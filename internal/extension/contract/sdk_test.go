@@ -60,6 +60,16 @@ func TestHookContractsResolveDescriptors(t *testing.T) {
 			patch   string
 		}{
 			{
+				event:   hooks.HookBrowserPreNavigate,
+				payload: "BrowserPayload",
+				patch:   "ControlPatch",
+			},
+			{
+				event:   hooks.HookBrowserNavigated,
+				payload: "BrowserPayload",
+				patch:   "BrowserObservationPatch",
+			},
+			{
 				event:   hooks.HookLoopGenerationPre,
 				payload: "LoopGenerationPrePayload",
 				patch:   "LoopGenerationPrePatch",

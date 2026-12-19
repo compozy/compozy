@@ -2072,6 +2072,17 @@ type OperatorNoticeOutbox struct {
 	CreatedAt   string         `json:"created_at"`
 }
 
+type PendingDesktopPartitionPurge struct {
+	PurgeID        string        `json:"purge_id"`
+	Partition      string        `json:"partition"`
+	ProfileID      string        `json:"profile_id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	ProfileGen     int64         `json:"profile_gen"`
+	Status         string        `json:"status"`
+	RequestedAt    int64         `json:"requested_at"`
+	AcknowledgedAt sql.NullInt64 `json:"acknowledged_at"`
+}
+
 type PermissionLog struct {
 	InitiatorKind string `json:"initiator_kind"`
 	InitiatorID   string `json:"initiator_id"`
@@ -2486,6 +2497,7 @@ type SessionInputQueue struct {
 	HumanIngress             int64          `json:"human_ingress"`
 	AppIngress               int64          `json:"app_ingress"`
 	UnattendedCounted        int64          `json:"unattended_counted"`
+	BrowserAnnotationsJson   string         `json:"browser_annotations_json"`
 }
 
 type SessionLabel struct {
@@ -2561,6 +2573,8 @@ type SessionMonitor struct {
 	States             string        `json:"states"`
 	Targets            string        `json:"targets"`
 	TargetScopes       string        `json:"target_scopes"`
+	BrowserTabID       string        `json:"browser_tab_id"`
+	StatusMin          int64         `json:"status_min"`
 }
 
 type SessionMove struct {
@@ -2732,6 +2746,7 @@ type SessionPromptAdmission struct {
 	MentionsJson           string         `json:"mentions_json"`
 	HumanIngress           int64          `json:"human_ingress"`
 	AppIngress             int64          `json:"app_ingress"`
+	BrowserAnnotationsJson string         `json:"browser_annotations_json"`
 }
 
 type SessionPromptReplyWatch struct {
@@ -3013,6 +3028,15 @@ type UserScopeMigrationArchive struct {
 	RowJson           string `json:"row_json"`
 	Reason            string `json:"reason"`
 	ArchivedAt        string `json:"archived_at"`
+}
+
+type VaultBrowserPolicy struct {
+	ProfileID          string `json:"profile_id"`
+	WorkspaceID        string `json:"workspace_id"`
+	Ref                string `json:"ref"`
+	AllowedOriginsJson string `json:"allowed_origins_json"`
+	CreatedAt          int64  `json:"created_at"`
+	UpdatedAt          int64  `json:"updated_at"`
 }
 
 type VaultSecret struct {

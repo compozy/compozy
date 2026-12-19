@@ -86,7 +86,7 @@ func TestSessionMoveMonitorRecovery(t *testing.T) {
 			requireMoveOK(t, err)
 			if len(before) != 1 || before[0].Monitor.ID != created.ID ||
 				before[0].Monitor.Status != monitor.StatusActive ||
-				before[0].OwnerCheckFailedAt.IsZero() {
+				before[0].OwnerCheckFailedAt == nil || before[0].OwnerCheckFailedAt.IsZero() {
 				t.Fatalf("monitor after the transient boot owner check = %+v", before)
 			}
 			if tc.commit {

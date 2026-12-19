@@ -41,7 +41,7 @@ func (h *BaseHandlers) ReadExtensionAsset(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", media)
-	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header(contentTypeOptionsHeader, contentTypeNoSniff)
 	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Header("Cross-Origin-Resource-Policy", "same-origin")
 	c.Header("Cache-Control", "private, immutable")

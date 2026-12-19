@@ -1,0 +1,145 @@
+import type { IpcRenderer } from "electron";
+
+const channels = [
+  "open_tab",
+  "popup",
+  "crash",
+  "turn",
+  "pointer",
+  "viewer_size",
+  "pick",
+  "pick_cancelled",
+  "devtools",
+] as const;
+type BrowserEvent = (typeof channels)[number];
+
+export function validBrowserID(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
+}
+
+export function browserOpenRequest(data: unknown) {
+  if (!data || typeof data !== "object") return null;
+  const { tab_id, product_wc_id, driver_gen, workspace_id } = data as Record<string, unknown>;
+  if (
+    !validBrowserID(tab_id) ||
+    (workspace_id !== undefined && workspace_id !== "@user" && !validBrowserID(workspace_id)) ||
+    typeof product_wc_id !== "number" ||
+    !Number.isSafeInteger(product_wc_id) ||
+    product_wc_id <= 0 ||
+    typeof driver_gen !== "number" ||
+    !Number.isSafeInteger(driver_gen) ||
+    driver_gen <= 0
+  )
+    return null;
+  const request = { tab_id, product_wc_id, driver_gen };
+  return workspace_id === undefined ? request : { ...request, workspace_id };
+}
+
+function validAttachReply(data: unknown, tab: string): data is { src: string; partition: string } {
+  if (!data || typeof data !== "object" || !("src" in data) || !("partition" in data)) return false;
+  if (
+    typeof data.src !== "string" ||
+    typeof data.partition !== "string" ||
+    !data.src.startsWith("about:blank#") ||
+    data.src.length > 1024 ||
+    !/^(?:persist:browser-[a-f0-9]{20}|incognito-[A-Za-z0-9_-]{16,80})$/u.test(data.partition)
+  )
+    return false;
+  const params = new URLSearchParams(data.src.slice(12));
+  return (
+    params.get("tab") === tab &&
+    /^[1-9]\d*$/u.test(params.get("gen") ?? "") &&
+    /^[a-f0-9]{48}$/u.test(params.get("nonce") ?? "")
+  );
+}
+
+function validEvent(
+  event: Exclude<BrowserEvent, "open_tab">,
+  data: unknown
+): data is Record<string, unknown> {
+  if (!data || typeof data !== "object" || !("tab_id" in data) || !validBrowserID(data.tab_id))
+    return false;
+  const value = data as Record<string, unknown>;
+  switch (event) {
+    case "pick_cancelled":
+      return validBrowserID(value.annotation_session_id);
+    case "pick":
+      return (
+        validBrowserID(value.annotation_session_id) &&
+        Number.isFinite(value.x) &&
+        Number.isFinite(value.y)
+      );
+    case "popup":
+      return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
+    case "crash":
+      return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
+    case "devtools":
+      return typeof value.open === "boolean";
+    case "turn":
+      return typeof value.active === "boolean";
+    case "viewer_size":
+    case "pointer":
+      return !!value.params && typeof value.params === "object";
+  }
+}
+
+export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "removeListener">) {
+  const waiting = new Map<
+    string,
+    { request: NonNullable<ReturnType<typeof browserOpenRequest>>; expires: number }
+  >();
+  const observers = new Set<(data: Record<string, unknown>) => void>();
+  ipc.on("browser:open_tab", (_event, data: unknown) => {
+    const request = browserOpenRequest(data);
+    if (!request) return;
+    if (observers.size) {
+      for (const observer of observers) observer(request);
+      return;
+    }
+    const now = Date.now();
+    for (const [id, entry] of waiting) {
+      if (entry.expires <= now) waiting.delete(id);
+    }
+    if (waiting.size >= 256 && !waiting.has(request.tab_id)) return;
+    waiting.set(request.tab_id, { request, expires: now + 30_000 });
+  });
+  return {
+    async authorize(tab: string) {
+      if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
+      const result: unknown = await ipc.invoke("browser:authorize", tab);
+      if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
+      return { src: result.src, partition: result.partition };
+    },
+    async toggleDevTools(tab: string): Promise<void> {
+      if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
+      await ipc.invoke("browser:toggle-devtools", tab);
+    },
+    async pick(tab: string, annotation: string | null): Promise<void> {
+      if (!validBrowserID(tab) || (annotation !== null && !validBrowserID(annotation))) {
+        throw new TypeError("Invalid browser annotation.");
+      }
+      await ipc.invoke("browser:pick-mode", tab, annotation);
+    },
+    on(event: BrowserEvent, listener: (data: Record<string, unknown>) => void) {
+      if (!channels.includes(event) || typeof listener !== "function")
+        throw new TypeError("Invalid browser event.");
+      if (event === "open_tab") {
+        observers.add(listener);
+        const now = Date.now();
+        for (const [id, entry] of waiting) {
+          waiting.delete(id);
+          if (entry.expires > now) listener(entry.request);
+        }
+        return () => {
+          observers.delete(listener);
+        };
+      }
+      const channel = "browser:" + event;
+      const wrapped = (_event: unknown, data: unknown) => {
+        if (validEvent(event, data)) listener(data);
+      };
+      ipc.on(channel, wrapped);
+      return () => ipc.removeListener(channel, wrapped);
+    },
+  };
+}

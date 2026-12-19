@@ -63,6 +63,9 @@ func (m *Manager) sidePromptIngress(ctx context.Context, id string, opts SendPro
 	if parseErr != nil && len(opts.Attachments) == 0 {
 		return nil, parseErr
 	}
+	if len(opts.BrowserAnnotations) != 0 {
+		return nil, fmt.Errorf("%w: side prompts do not accept browser annotations", ErrValidation)
+	}
 	inputs := make([]SideAttachmentInput, 0, len(opts.Attachments))
 	for _, file := range opts.Attachments {
 		inputs = append(inputs, SideAttachmentInput{SourceAttachmentID: strings.TrimSpace(file.ID)})

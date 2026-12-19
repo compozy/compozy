@@ -50,7 +50,27 @@ export interface DesktopShellEventMap {
   "shell:summon": { command_id: string };
 }
 
+interface DesktopBrowserBridge {
+  authorize(tabId: string): Promise<{ src: string; partition: string }>;
+  pick(tabId: string, annotationId: string | null): Promise<void>;
+  on(
+    event:
+      | "open_tab"
+      | "popup"
+      | "crash"
+      | "turn"
+      | "pointer"
+      | "viewer_size"
+      | "pick"
+      | "pick_cancelled"
+      | "devtools",
+    listener: (data: Record<string, unknown>) => void
+  ): () => void;
+  toggleDevTools(tabId: string): Promise<void>;
+}
+
 export interface CompozyShellBridge {
+  readonly browser?: DesktopBrowserBridge;
   readonly platform: string;
   on<Event extends keyof DesktopShellEventMap>(
     event: Event,
@@ -95,6 +115,7 @@ export interface CompozyShellBridge {
 declare global {
   interface Window {
     compozyShell?: CompozyShellBridge;
+    compozyDesktop?: { browser?: DesktopBrowserBridge };
   }
 }
 
@@ -105,6 +126,11 @@ export function parseGlobalShortcutRegistrations(value: unknown): GlobalShortcut
 export function desktopShellBridge(): CompozyShellBridge | null {
   if (typeof window === "undefined") return null;
   return window.compozyShell ?? null;
+}
+
+export function desktopBrowserBridge(): DesktopBrowserBridge | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.compozyDesktop?.browser ?? window.compozyShell?.browser;
 }
 
 export function isDesktopShell(): boolean {

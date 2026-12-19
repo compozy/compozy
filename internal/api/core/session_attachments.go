@@ -222,7 +222,7 @@ func readSessionAttachmentFile(reader *multipart.Reader, maxFileBytes int64) (st
 		return "", nil, fmt.Errorf("%w: read attachment multipart field: %w", errInvalidSessionAttachmentUpload, err)
 	}
 	name := part.FileName()
-	if part.FormName() != "file" || strings.TrimSpace(name) == "" {
+	if part.FormName() != fileField || strings.TrimSpace(name) == "" {
 		closeErr := part.Close()
 		return "", nil, errors.Join(
 			fmt.Errorf("%w: exactly one attachment file field is required", errInvalidSessionAttachmentUpload),

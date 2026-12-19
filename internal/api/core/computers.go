@@ -180,7 +180,7 @@ func (h *BaseHandlers) StreamComputers(c *gin.Context) {
 
 func (h *BaseHandlers) computersReady(c *gin.Context) bool {
 	if h.Computers != nil {
-		c.Header("Cache-Control", "no-store")
+		c.Header(cacheControlHeader, cacheControlNoStore)
 		return true
 	}
 	c.AbortWithStatusJSON(http.StatusServiceUnavailable,

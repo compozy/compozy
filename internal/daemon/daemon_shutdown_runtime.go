@@ -67,6 +67,9 @@ func shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, 
 	if targets.stdioMCP != nil {
 		appendWrappedError(errs, "daemon: close stdio MCP sessions", targets.stdioMCP.Close(ctx))
 	}
+	if targets.browser != nil {
+		appendWrappedError(errs, "daemon: shutdown browser runtime", targets.browser.shutdown(ctx))
+	}
 	if targets.terminals != nil {
 		appendWrappedError(errs, "daemon: shutdown terminal runtime", targets.terminals.Shutdown(ctx))
 	}

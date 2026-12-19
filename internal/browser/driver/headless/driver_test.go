@@ -1,0 +1,289 @@
+package headless
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
+)
+
+type command struct {
+	ID      uint64         `json:"id"`
+	Method  string         `json:"method"`
+	Session string         `json:"sessionId"`
+	Params  map[string]any `json:"params"`
+}
+
+type step struct{ method, result string }
+
+func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
+	t.Helper()
+	a, b := net.Pipe()
+	if err := b.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	client := cdp.New(a)
+	proc := &process{client: client}
+	d := &Driver{
+		proc:      proc,
+		control:   client.NewSession(),
+		root:      "root",
+		sessions:  map[string]string{"root": "page"},
+		documents: map[string]document{},
+	}
+	calls := make(chan []command, 1)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		var seen []command
+		defer func() { calls <- seen }()
+		r := bufio.NewReader(b)
+		for _, s := range steps {
+			data, err := r.ReadBytes(0)
+			if err != nil {
+				t.Errorf("read %s: %v", s.method, err)
+				return
+			}
+			var cmd command
+			if err := json.Unmarshal(data[:len(data)-1], &cmd); err != nil {
+				t.Errorf("decode command: %v", err)
+				return
+			}
+			seen = append(seen, cmd)
+			if cmd.Method != s.method {
+				t.Errorf("got %s, want %s", cmd.Method, s.method)
+			}
+			if s.result == "stall" {
+				continue
+			}
+			if _, err := fmt.Fprintf(
+				b,
+				"{\"id\":%d,\"sessionId\":%q,\"result\":%s}\x00",
+				cmd.ID,
+				cmd.Session,
+				s.result,
+			); err != nil {
+				t.Errorf("write reply: %v", err)
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		if err := errors.Join(client.Close(), b.Close()); err != nil {
+			t.Errorf("close: %v", err)
+		}
+		<-finished
+	})
+	return d, calls
+}
+
+func TestNavigate(t *testing.T) {
+	t.Run("Should terminate synchronous JavaScript after a one second probe", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(
+			t,
+			[]step{{"Page.navigate", "{}"}, {"Runtime.evaluate", "stall"}, {"Runtime.terminateExecution", "{}"}},
+		)
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		defer cancel()
+		if err := d.Navigate(ctx, "", 1, "https://example.test"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		seen := <-calls
+		if len(seen) != 3 || seen[2].Session != "root" {
+			t.Fatal(seen)
+		}
+	})
+}
+
+func TestFillFocusedIfMatched(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		node   int64
+		gen    uint64
+		origin string
+		match  bool
+	}{
+		{"Should abort on node drift", 9, 1, "https://example.test", false},
+		{"Should abort on document drift", 8, 2, "https://example.test", false},
+		{"Should abort on origin drift", 8, 1, "https://other.test", false},
+		{"Should deliver only to a matching receiver", 8, 1, "https://example.test", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			steps := []step{
+				{
+					"Page.getFrameTree",
+					`{"frameTree":{"frame":{"id":"f","loaderId":"l","securityOrigin":"https://example.test"}}}`,
+				},
+				{"Page.createIsolatedWorld", `{"executionContextId":51}`},
+				{"Runtime.evaluate", `{"result":{"objectId":"node"}}`},
+				{"DOM.describeNode", `{"node":{"backendNodeId":8}}`},
+			}
+			if tc.match {
+				steps = append(steps, step{"Input.insertText", "{}"})
+			}
+			steps = append(steps, step{"Runtime.releaseObject", "{}"})
+			d, calls := scriptedPage(t, steps)
+			binding := FocusedReceiverBinding{"f", tc.origin, tc.node, tc.gen}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			err := d.FillFocusedIfMatched(ctx, "", 2, binding, "fixture")
+			if tc.match && err != nil || !tc.match && !errors.Is(err, ErrReceiverChanged) {
+				t.Fatal(err)
+			}
+			seen := <-calls
+			if len(seen) != len(steps) {
+				t.Fatalf("got %d calls", len(seen))
+			}
+			if tc.match && seen[4].Params["text"] != "fixture" {
+				t.Fatal("missing input")
+			}
+		})
+	}
+}
+
+func TestCookies(t *testing.T) {
+	t.Run("Should clear only the selected browser context before replacement and on empty import", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(t, []step{
+			{
+				"Storage.getCookies",
+				`{"cookies":[{"name":"a","value":"b","domain":"example.test","path":"/","session":true,"expires":-1,"partitionKey":{"topLevelSite":"https://example.test","hasCrossSiteAncestor":false}}]}`,
+			},
+			{"Storage.clearCookies", "{}"},
+			{"Storage.setCookies", "{}"},
+			{"Storage.clearCookies", "{}"},
+		})
+		d.contextID = "private"
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		cookies, err := d.ExportCookies(ctx)
+		if err != nil || len(cookies) != 1 {
+			t.Fatal(err)
+		}
+		if report, err := d.ImportCookies(ctx, cookies); err != nil || report.ImportedCount != 1 {
+			t.Fatal(err, report)
+		}
+		if _, err := d.ImportCookies(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		seen := <-calls
+		for _, cmd := range seen {
+			if cmd.Session != "" || cmd.Params["browserContextId"] != "private" {
+				t.Fatalf("wrong context for %s", cmd.Method)
+			}
+		}
+		params := seen[2].Params["cookies"].([]any)[0].(map[string]any)
+		if params["expires"] != nil || params["partitionKey"] == nil {
+			t.Fatal("incorrect session or partition")
+		}
+	})
+}
+
+func TestDriverEvents(t *testing.T) {
+	t.Run("Should close a popup before the root and release the process once", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}, {"Target.closeTarget", "{}"}})
+		d.target = "page"
+		d.sessions["popup"] = "child"
+		d.eventsDone = make(chan struct{})
+		close(d.eventsDone)
+		d.cancel = func() {}
+		releases := 0
+		d.release = func() error { releases++; return nil }
+		for range 2 {
+			if err := d.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seen := <-calls
+		if len(seen) != 2 || seen[0].Params["targetId"] != "child" || seen[1].Params["targetId"] != "page" ||
+			releases != 1 {
+			t.Fatalf("calls = %v, releases = %d", seen, releases)
+		}
+	})
+	t.Run("Should route paused frames and popups only to their owner", func(t *testing.T) {
+		t.Parallel()
+		d := &Driver{
+			root:        "r",
+			sessions:    map[string]string{"r": "page"},
+			subscribers: make(map[chan cdp.Event]struct{}),
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		events, err := d.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []cdp.Event{
+			{SessionID: "unrelated", Method: "Network.responseReceived"},
+			{Method: "Target.attachedToTarget", Params: json.RawMessage(`{"sessionId":"foreign","targetInfo":{"targetId":"other","openerId":"unrelated"}}`)},
+			{Method: "Target.attachedToTarget", Params: json.RawMessage(`{"sessionId":"popup","targetInfo":{"targetId":"p","openerId":"page"}}`)},
+			{SessionID: "r", Method: "Target.attachedToTarget", Params: json.RawMessage(`{"sessionId":"child","targetInfo":{"targetId":"f"}}`)},
+			{SessionID: "child", Method: "Fetch.requestPaused"},
+		} {
+			if !d.route(e) {
+				t.Fatal("failed to route event")
+			}
+		}
+		if len(events) != 3 {
+			t.Fatalf("received %d events", len(events))
+		}
+		for _, session := range []string{"", "", "child"} {
+			if got := (<-events).SessionID; got != session {
+				t.Fatalf("session = %q, want %q", got, session)
+			}
+		}
+		if _, err := d.session("foreign"); err == nil {
+			t.Fatal("foreign session admitted")
+		}
+		if _, err := d.session("popup"); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestPoolAcquire(t *testing.T) {
+	t.Run("Should reserve a process slot without blocking other profiles during launch", func(t *testing.T) {
+		t.Parallel()
+		p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})
+		cfg := p.launchConfig()
+		t.Cleanup(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		started := make(chan struct{})
+		release := make(chan struct{})
+		p.launch = func(ctx context.Context, _, _ string, _ bool) (*process, error) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+				return nil, context.Canceled
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { _, err := p.acquire(ctx, Profile{ProfileID: "a"}, "", cfg); result <- err }()
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err := p.acquire(ctx, Profile{ProfileID: "b"}, "", cfg)
+		close(release)
+		if got := <-result; !errors.Is(got, context.Canceled) || !errors.Is(err, ErrProcessLimitReached) {
+			t.Fatalf("launch = %v, second profile = %v", got, err)
+		}
+	})
+}

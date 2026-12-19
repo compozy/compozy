@@ -230,6 +230,7 @@ var builtinToolsets = []toolspkg.Toolset{
 	{ID: toolspkg.ToolsetIDExtensions, Tools: []string{"compozy__extensions_*"}},
 	{ID: toolspkg.ToolsetIDResources, Tools: []string{"compozy__resources_*"}},
 	terminalToolset(),
+	browserToolset(),
 	{
 		ID: toolspkg.ToolsetIDWindowManager,
 		Tools: []string{

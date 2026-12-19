@@ -23,7 +23,7 @@ func (h *BaseHandlers) SessionComponentActions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	ids, err := h.SessionComponents.AvailableActions(c.Request.Context(), info, c.Param(componentBlockIDParam))
 	if err != nil {
 		h.respondComponentActionError(c, err)

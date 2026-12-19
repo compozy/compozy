@@ -93,6 +93,7 @@ func corsMiddleware(boundHost string) gin.HandlerFunc {
 }
 
 func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bool) gin.HandlerFunc {
+	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	return func(c *gin.Context) {
 		origin := strings.TrimSpace(c.GetHeader("Origin"))
 		headers := c.Writer.Header()
@@ -123,6 +124,11 @@ func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bo
 			headers.Set("Access-Control-Allow-Origin", allowedOrigin)
 		}
 
+		// Preflight and public routes can bypass the API route guard.
+		if loopback && !requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
+			abortForbiddenRequest(c, errRequestHostNotAllowed)
+			return
+		}
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
@@ -156,9 +162,10 @@ func browserRequestProtectionMiddlewareWithForwardedTarget(
 	boundHost string,
 	allowForwardedTarget bool,
 ) gin.HandlerFunc {
+	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	protection := http.NewCrossOriginProtection()
 	return func(c *gin.Context) {
-		if requestorigin.HasBrowserRequestMetadata(c.Request) &&
+		if (loopback || requestorigin.HasBrowserRequestMetadata(c.Request)) &&
 			!requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
 			abortForbiddenRequest(c, errRequestHostNotAllowed)
 			return
@@ -202,7 +209,11 @@ func requestBodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
 func uploadRouteBodyLimits(session config.SessionConfig) map[string]int64 {
 	return map[string]int64{
 		sessionAttachmentUploadRoutePath: core.SessionAttachmentRequestBodyLimit(session.Attachments.MaxFileBytes),
-		contract.VoiceTranscriptionPath:  core.VoiceTranscriptionRequestBodyLimit(session.Voice.MaxBytes),
+		// The multipart handler enforces 50 MiB per file and 256 MiB across all files.
+		"/api/workspaces/:workspace_id/browsers/:tab_id/uploads": (256 << 20) + core.SessionAttachmentMultipartOverheadBytes,
+		contract.VoiceTranscriptionPath: core.VoiceTranscriptionRequestBodyLimit(
+			session.Voice.MaxBytes,
+		),
 	}
 }
 

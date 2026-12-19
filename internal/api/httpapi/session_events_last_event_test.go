@@ -28,7 +28,7 @@ func TestSessionEventsLastEventIDHeader(t *testing.T) {
 		request := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/workspaces/ws-workspace/sessions/sess-123/events?after_sequence=5&limit=10",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/events?after_sequence=5&limit=10",
 			http.NoBody,
 		)
 		request.Header.Set("Last-Event-ID", "9")

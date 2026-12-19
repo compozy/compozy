@@ -51,6 +51,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		httpapi.WithWindowManagerProvider(deps.WindowManagers),
 		httpapi.WithTerminalProvider(deps.Terminals),
+		httpapi.WithBrowser(deps.Browser),
 		httpapi.WithAgentCatalog(deps.AgentCatalog),
 		httpapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		httpapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),
@@ -76,6 +77,15 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithHeartbeatWakeEventReader(deps.WakeEvents),
 		httpapi.WithSkillsRegistry(deps.SkillsRegistry),
 		httpapi.WithSkillResourceSyncer(deps.SkillResources),
+	}
+	options = append(options, httpRuntimeOptions(deps)...)
+	options = append(options, httpClockOptions(deps)...)
+	options = append(options, httpRemoteAccessOptions(deps)...)
+	return append(options, httpProjectFileOptions(deps)...)
+}
+
+func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
+	return []httpapi.Option{
 		httpapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		httpapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		httpapi.WithTelemetryStatus(deps.TelemetryStatus),
@@ -83,9 +93,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithExtensionService(deps.Extensions),
 		httpapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
-	options = append(options, httpClockOptions(deps)...)
-	options = append(options, httpRemoteAccessOptions(deps)...)
-	return append(options, httpProjectFileOptions(deps)...)
 }
 
 // httpClockOptions forwards the daemon clock so HTTP handlers read the same
@@ -145,6 +152,7 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		udsapi.WithWindowManagerProvider(deps.WindowManagers),
 		udsapi.WithTerminalProvider(deps.Terminals),
+		udsapi.WithBrowser(deps.Browser),
 		udsapi.WithAgentCatalog(deps.AgentCatalog),
 		udsapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		udsapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),

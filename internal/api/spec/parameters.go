@@ -30,10 +30,10 @@ func queryParam(name string, description string, required bool) ParameterSpec {
 	return ParameterSpec{Name: name, In: specParameterInQuery, Description: description, Required: required}
 }
 
-func decimalUint64QueryParam(name string, description string, required bool) ParameterSpec {
+func decimalUint64QueryParam(name string, description string) ParameterSpec {
 	maximumLength := terminalpkg.DecimalUint64MaxLength
 	return ParameterSpec{
-		Name: name, In: specParameterInQuery, Description: description, Required: required,
+		Name: name, In: specParameterInQuery, Description: description,
 		Pattern: terminalpkg.DecimalUint64Pattern, MaxLength: &maximumLength,
 	}
 }

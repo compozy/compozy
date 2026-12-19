@@ -1,0 +1,51 @@
+---
+title: "compozy browser profiles import"
+description: "Confirm a browser cookie selection or redeem its consent."
+---
+
+## compozy browser profiles import
+
+Confirm a browser cookie selection or redeem its consent.
+
+```
+compozy browser profiles import [flags]
+```
+
+### Options
+
+```
+      --browser-profile string     browser profile
+      --confirm                    confirm
+  -h, --help                       help for import
+      --host-filter string         host filter
+      --import-consent-id string   import consent id
+      --source string              source
+      --source-profile string      source profile
+      --workspace string           Workspace ID, name or path
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy browser profiles import -o json
+```

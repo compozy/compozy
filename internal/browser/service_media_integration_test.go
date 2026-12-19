@@ -1,0 +1,210 @@
+//go:build integration
+
+package browser
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type mediaPNGWriter struct {
+	session string
+	png     []byte
+}
+
+func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, data []byte) (string, error) {
+	w.session = session
+	w.png = bytes.Clone(data)
+	return fmt.Sprintf("att_%x", sha256.Sum256(data)), nil
+}
+
+func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should bind picks and style rollback to the current page and persist one marked crop", func(t *testing.T) {
+		t.Parallel()
+		m, agent, db := chromiumService(t)
+		ctx := t.Context()
+		writer := new(mediaPNGWriter)
+		m.cfg.Media.Attachments = writer
+		human := Actor{
+			ID:          "operator",
+			Kind:        ActorHuman,
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(
+				w,
+				`<!doctype html><button id="buy" style="position:absolute;`+
+					`top:10px;left:10px;width:100px;height:40px;color:red">Buy</button>`,
+			)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, human, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		id := tab.TabID
+		s, err := m.StartAnnotation(ctx, human, id)
+		requireOK(t, err)
+		_, err = m.Act(ctx, agent, id, ActRequest{Action: "press", Key: "Enter"})
+		requireCode(t, err, ErrorCodeAnnotating)
+		invoke := func(op string, payload any) any {
+			t.Helper()
+			raw, err := json.Marshal(payload)
+			requireOK(t, err)
+			result, err := m.Execute(ctx, human, op, id, raw)
+			requireOK(t, err)
+			return result
+		}
+		picked := invoke("pick", map[string]any{"annotation_session_id": s.ID, "x": 25, "y": 25}).(MediaSelection)
+		elem := picked.Element
+		if elem == nil || elem.Selector != "#buy" || elem.Role != "button" || elem.Name != "Buy" ||
+			len(picked.Quads) != 1 {
+			t.Fatalf("pick = %+v", picked)
+		}
+		invoke(
+			"style-preview",
+			map[string]string{
+				"annotation_session_id": s.ID,
+				"target_id":             elem.TargetID,
+				"property":              "color",
+				"value":                 "blue",
+			},
+		)
+		result := invoke("annotation-commit", map[string]any{
+			"annotation_session_id": s.ID,
+			"session_id":            "session",
+			"comment":               "Contrast",
+			"target_ids":            []string{elem.TargetID},
+		}).(MediaRecord)
+		cfg, err := png.DecodeConfig(bytes.NewReader(writer.png))
+		requireOK(t, err)
+		if writer.session != "session" || !strings.HasPrefix(result.AttachmentID, "att_") || cfg.Width != 100 ||
+			cfg.Height != 40 ||
+			len(result.StyleChanges) != 1 ||
+			result.StyleChanges[0].Before != "red" ||
+			result.StyleChanges[0].After != "blue" {
+			t.Fatalf("commit = %+v, crop = %v", result, cfg)
+		}
+		style, err := m.Evaluate(
+			ctx,
+			human,
+			id,
+			EvaluateRequest{Expression: "document.querySelector('#buy').style.color"},
+		)
+		requireOK(t, err)
+		if string(style.Value) != `"red"` {
+			t.Fatalf("style after commit = %s", style.Value)
+		}
+		private, err := m.Open(ctx, human, OpenRequest{URL: site.URL, Ephemeral: true})
+		requireOK(t, err)
+		privateSession, err := m.StartAnnotation(ctx, human, private.TabID)
+		requireOK(t, err)
+		raw, err := json.Marshal(MediaCommit{
+			Session:       privateSession.ID,
+			TargetSession: "private-target",
+			Confirm:       true,
+			Region:        &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
+		})
+		requireOK(t, err)
+		privateResult, err := m.Execute(ctx, human, "annotation-commit", private.TabID, raw)
+		requireOK(t, err)
+		if writer.session != "private-target" || privateResult.(MediaRecord).AttachmentID == "" {
+			t.Fatal("The private transfer did not reach the selected session.")
+		}
+		rows, err := db.ListBrowserArtifacts(ctx, human.ProfileID, 2)
+		requireOK(t, err)
+		if len(rows) != 1 || rows[0].Kind != "annotation" || rows[0].TabID != id {
+			t.Fatalf("artifacts = %+v", rows)
+		}
+	})
+	t.Run("Should send workspace bytes to a live chooser without a viewer and refuse replay", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		root := t.TempDir()
+		requireOK(t, os.WriteFile(filepath.Join(root, "report.txt"), []byte("contents"), 0600))
+		m.cfg.Media.UploadRoots = func(context.Context, Actor) ([]string, error) { return []string{root}, nil }
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><input id="upload" type="file" accept=".txt">`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Ephemeral: true})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "#upload"})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(
+			t,
+			live.until(ctx, func() (bool, error) { return len(live.snapshot().PendingFileChoosers) == 1, nil }),
+		)
+		current, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		req := ActRequest{
+			Action:    "upload",
+			ChooserID: current.PendingFileChoosers[0].ChooserID,
+			Paths:     []string{"report.txt"},
+		}
+		_, err = m.Act(ctx, a, tab.TabID, req)
+		requireOK(t, err)
+		result, err := m.Evaluate(
+			ctx,
+			a,
+			tab.TabID,
+			EvaluateRequest{Expression: "document.querySelector('#upload').files[0].text()", AwaitPromise: true},
+		)
+		requireOK(t, err)
+		if string(result.Value) != `"contents"` {
+			t.Fatalf("uploaded bytes = %s", result.Value)
+		}
+		_, err = m.Act(ctx, a, tab.TabID, req)
+		requireCode(t, err, ErrorCodeNoFileChooser)
+	})
+	t.Run("Should retain twenty downloads per tab without exposing another tab's bytes", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx := t.Context()
+		first, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		var last SaveScreenshotResult
+		for i := range maxTabDownloads + 1 {
+			last, err = m.storeMedia(
+				ctx,
+				a,
+				first.TabID,
+				"download",
+				"data.txt",
+				"application/octet-stream",
+				strings.NewReader(fmt.Sprint(i)),
+			)
+			requireOK(t, err)
+		}
+		_, err = m.Download(ctx, a, second.TabID, last.ArtifactID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		file, err := m.Download(ctx, a, first.TabID, last.ArtifactID)
+		requireOK(t, err)
+		data, err := io.ReadAll(file.Body)
+		requireOK(t, file.Body.Close())
+		requireOK(t, err)
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 25)
+		requireOK(t, err)
+		if len(rows) != 20 || string(data) != "20" {
+			t.Fatalf("retained = %d, last = %q", len(rows), data)
+		}
+	})
+}

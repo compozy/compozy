@@ -2990,8 +2990,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSwarmSessionSchemaFields(t, baseline, oldComponents)
 		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
-		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
-		addLoopExecutionHookEvents(t, baseline)
+		addBrowserAndLoopHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
@@ -2999,6 +2998,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		addBrowserAnnotationFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3047,6 +3047,36 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+// Prompt and steer requests and queued input payloads accept optional browser annotations.
+func addBrowserAnnotationFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, change := range []struct {
+		component string
+		signature []string
+	}{
+		{"SendPromptRequest", []string{"attachments", "messages", "message_id", "idempotency_key"}},
+		{"SteerPromptRequest", []string{"attachments", "text", "expected_turn_id", "message_id", "idempotency_key"}},
+		{"SessionInputPayload", []string{"queue_generation", "enqueued_at", "delivery", "session_id"}},
+	} {
+		source := nodeAt(t, components, change.component, "properties")
+		field := nodeAt(t, source, "browser_annotations")
+		if field["type"] != "array" ||
+			nodeAt(t, field, "items")["$ref"] != "#/components/schemas/PromptBrowserAnnotation" {
+			t.Fatalf("%s.browser_annotations must be an array of PromptBrowserAnnotation", change.component)
+		}
+		if addSchemaPropertiesBySignature(
+			baseline,
+			change.signature,
+			0,
+			[]string{"browser_annotations"},
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("no historical match for browser annotations on %s", change.component)
+		}
 	}
 }
 
@@ -7200,10 +7230,17 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// loop-substrate adds nine loop.execution.* lifecycle events after agent.instance.proposal.picked.
-func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
+// Browser events precede agent.instance.proposal.picked. Loop execution events follow it.
+func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	events := []any{
+	browserEvents := []any{
+		string(hooks.HookBrowserPreNavigate),
+		string(hooks.HookBrowserNavigated),
+		string(hooks.HookBrowserConsoleError),
+		string(hooks.HookBrowserControlTaken),
+		string(hooks.HookBrowserLoginRequested),
+	}
+	loopEvents := []any{
 		string(hooks.HookLoopExecutionEnqueued),
 		string(hooks.HookLoopExecutionPreClaim),
 		string(hooks.HookLoopExecutionClaimed),
@@ -7219,9 +7256,13 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	walk = func(value any) {
 		switch node := value.(type) {
 		case map[string]any:
-			if values, ok := node["enum"].([]any); ok &&
-				slices.Contains(values, any(string(hooks.HookAgentInstanceProposalPicked))) {
-				node["enum"] = append(values, events...)
+			values, _ := node["enum"].([]any)
+			if index := slices.Index(values, any(string(hooks.HookAgentInstanceProposalPicked))); index >= 0 {
+				if index == 0 || values[index-1] != string(hooks.HookTerminalLimitRejected) {
+					t.Fatal("expected terminal.limit_rejected before agent.instance.proposal.picked")
+				}
+				values = slices.Insert(values, index, browserEvents...)
+				node["enum"] = append(values, loopEvents...)
 				changes++
 			}
 			for _, child := range node {
@@ -7235,7 +7276,7 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	}
 	walk(baseline)
 	if changes != 5 {
-		t.Fatalf("approved loop.execution hook events: updated %d historical enums, want 5", changes)
+		t.Fatalf("approved browser and loop hook events: updated %d historical enums, want 5", changes)
 	}
 }
 

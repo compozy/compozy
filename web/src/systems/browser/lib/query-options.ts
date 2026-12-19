@@ -1,0 +1,91 @@
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { browserApi as api } from "../adapters/browser-api";
+import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../types";
+import { browserKeys as keys } from "./query-keys";
+
+const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
+export const browserQueries = {
+  artifact: (scope: BrowserScope, id: string) =>
+    queryOptions({
+      queryKey: keys.artifact(scope, id),
+      queryFn: ({ signal }) => api.artifact(scope, id, signal),
+      enabled: active(scope) && Boolean(id),
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+    }),
+  engine: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.engine(scope),
+      queryFn: ({ signal }) => api.status(scope, signal),
+      enabled: active(scope),
+      refetchInterval: query => (query.state.data?.engine.state === "installing" ? 1200 : false),
+    }),
+  tabs: (scope: BrowserScope) =>
+    infiniteQueryOptions({
+      queryKey: keys.tabs(scope),
+      queryFn: ({ signal, pageParam }) =>
+        api.list(scope, { cursor: pageParam, limit: 100 }, signal),
+      initialPageParam: "",
+      getNextPageParam: page => page.next_cursor || undefined,
+      refetchInterval: 5000,
+      enabled: active(scope),
+    }),
+  tab: (scope: BrowserScope, id: string) =>
+    queryOptions({
+      queryKey: keys.tab(scope, id),
+      queryFn: ({ signal }) => api.get(scope, id, signal),
+      refetchInterval: 3000,
+      enabled: active(scope) && Boolean(id),
+      retry: false,
+    }),
+  profiles: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.profiles(scope),
+      queryFn: ({ signal }) => api.profiles(scope, signal),
+      enabled: active(scope),
+    }),
+  importSources: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.importSources(scope),
+      queryFn: ({ signal }) => api.importSources(scope, signal),
+      enabled: active(scope),
+      retry: false,
+    }),
+  servers: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.servers(scope),
+      queryFn: ({ signal }) => api.servers(scope, signal),
+      enabled: active(scope),
+      refetchInterval: 15000,
+    }),
+  policies: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.policies(scope),
+      queryFn: ({ signal }) => api.vaultPolicies(scope, signal),
+      enabled: active(scope),
+    }),
+  login: (scope: BrowserScope, tab: string, id: string) =>
+    queryOptions({
+      queryKey: keys.login(scope, tab, id),
+      queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
+      enabled: active(scope) && Boolean(tab && id),
+      refetchInterval: q => (q.state.data?.status === "pending" ? 2000 : false),
+    }),
+  journal: (scope: BrowserScope, filters: BrowserJournalFilters = {}) =>
+    infiniteQueryOptions({
+      queryKey: keys.journal(scope, filters),
+      queryFn: ({ signal, pageParam }) =>
+        api.journal(scope, { ...filters, cursor: pageParam }, signal),
+      initialPageParam: "",
+      getNextPageParam: page => page.next_cursor || undefined,
+      enabled: active(scope),
+    }),
+  logs: (scope: BrowserScope, tab: string, filters: BrowserLogFilters = {}) =>
+    queryOptions({
+      queryKey: keys.logs(scope, tab, filters),
+      queryFn: ({ signal }) => api.logs(scope, tab, filters, signal),
+      enabled: active(scope) && Boolean(tab),
+      refetchInterval: 2500,
+    }),
+};

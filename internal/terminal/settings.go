@@ -3,6 +3,8 @@ package terminal
 import "time"
 
 type Settings struct {
+	// BrowserOpenHome is the absolute Compozy home when browser.terminal_open is enabled.
+	BrowserOpenHome        string
 	DefaultShell           string
 	ShellIntegration       bool
 	ScrollbackBytes        int

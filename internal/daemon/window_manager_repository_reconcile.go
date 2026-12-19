@@ -22,6 +22,26 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 	// Decoding already applied any snapshot-version migration, so reconciliation
 	// sees retired app ids only after they were rewritten to their replacements.
 	reconciled, changed := windowmanager.ReconcileRegisteredApps(snapshot, corecmds.RegisteredApp)
+	if r.browserTabs != nil {
+		for _, window := range reconciled.Windows {
+			if window.App != windowmanager.BrowserAppID {
+				continue
+			}
+			ids, err := r.browserTabs(ctx, r.profileID, workspaceID)
+			if err != nil {
+				return windowmanager.Snapshot{}, err
+			}
+			if ids != nil {
+				var repaired bool
+				reconciled, repaired = windowmanager.ReconcileBrowserWindows(
+					reconciled,
+					func(id string) bool { return ids[id] },
+				)
+				changed = changed || repaired
+			}
+			break
+		}
+	}
 	pending, err := r.emptyDesktopsPending(ctx, workspaceID)
 	if err != nil {
 		return windowmanager.Snapshot{}, err

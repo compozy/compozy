@@ -85,7 +85,7 @@ export function useVaultPage(search: VaultRouteSearch = {}) {
     });
   };
 
-  const editor = useVaultEditor(pageFlow, putMutation, allSecretsQuery);
+  const editor = useVaultEditor(pageFlow, putMutation, allSecretsQuery, search.namespace);
   const inspect = useVaultInspect(pageFlow, {
     putMutation,
     selectedSecret,

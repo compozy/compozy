@@ -2,8 +2,7 @@ import { VaultApiError } from "../adapters/vault-api";
 import type { VaultNamespaceFilter } from "../lib/vault-route-search";
 import type { VaultListFilter, VaultSecret } from "../types";
 import type { VaultDraft, VaultEditorState } from "./vault-page-logic";
-
-const VAULT_REF_PREFIX = "vault:";
+import { browserSecretNameError, normalizeVaultRef } from "../lib/normalize-vault-ref";
 
 function emptyVaultDraft(): VaultDraft {
   return {
@@ -12,16 +11,6 @@ function emptyVaultDraft(): VaultDraft {
     secretValue: "",
     overwriteConfirmed: false,
   };
-}
-
-/**
- * Mirrors `vault.NormalizeRef` (trim only) and adds the `vault:` prefix when
- * the user typed a bare name, so the submitted ref keeps its wire shape.
- */
-function normalizeVaultRef(ref: string): string {
-  const trimmed = ref.trim();
-  if (trimmed === "" || trimmed.startsWith(VAULT_REF_PREFIX)) return trimmed;
-  return `${VAULT_REF_PREFIX}${trimmed}`;
 }
 
 function vaultErrorMessage(error: unknown): string | null {
@@ -78,7 +67,12 @@ function checkVaultEditor(
   return {
     editorRef,
     editorRefExists,
-    editorIsValid: editorRef !== "" && editor.draft.secretValue.trim() !== "" && !overwriteBlocked,
+    editorIsValid:
+      editorRef !== "" &&
+      !editorRef.endsWith("/") &&
+      !browserSecretNameError(editorRef) &&
+      editor.draft.secretValue.trim() !== "" &&
+      !overwriteBlocked,
   };
 }
 

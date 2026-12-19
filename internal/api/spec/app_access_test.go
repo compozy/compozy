@@ -12,6 +12,10 @@ func TestAppAccessPolicy(t *testing.T) {
 	t.Parallel()
 	decisions := map[AppAccess][]string{
 		AppAccessAllowed: {
+			"browserStatus", "browserOpen", "browserList", "browserGet", "browserClose", "browserNavigate",
+			"browserAttachTicket", "browserStream", "browserSnapshot", "browserSaveScreenshot", "browserArtifact",
+			"browserAct", "browserWait", "browserLogs", "browserProfiles", "browserServers", "browserUploads",
+			"browserDownload", "browserPdf", "browserJournalList", "browserJournalExport",
 			"getComputerMove", "listComputerMoves", "resolveComputerMoveChain",
 			"getVoiceStatus",
 			"transcribeVoice",
@@ -217,6 +221,13 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"browserInstall", "browserControl", "browserEvaluate", "browserRelayTicket", "browserDesktopRelay",
+			"browserRuntime", "browserProfileCreate", "browserProfileClear", "browserProfileDelete",
+			"browserImportSources", "browserProfileImport", "browserCookieBatch",
+			"browserAnnotationStart", "browserPick", "browserStylePreview",
+			"browserAnnotationCommit", "browserAnnotationCancel",
+			"browserRequestLogin", "browserLoginGet", "browserLoginResolve", "browserLoginAck",
+			"browserVaultPolicies", "browserVaultPut", "browserVaultDelete",
 			"getVoiceLocalModel", "downloadVoiceLocalModel", "removeVoiceLocalModel", "readVoiceLocalModelFile",
 			"confirmComputerMove",
 			"dismissComputerMove",

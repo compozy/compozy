@@ -1,0 +1,34 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { browserApi } from "../adapters/browser-api";
+import type { BrowserScope, BrowserOpenRequest } from "../types";
+import { browserQueries } from "../lib/query-options";
+import { browserKeys } from "../lib/query-keys";
+
+export function useBrowserTabs(scope: BrowserScope, enabled = true) {
+  const client = useQueryClient();
+  const query = useInfiniteQuery({
+    ...browserQueries.tabs(scope),
+    enabled: enabled && Boolean(scope.workspaceId),
+  });
+  const refresh = () => client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
+  const open = useMutation({
+    mutationFn: (input: BrowserOpenRequest) => browserApi.open(scope, input),
+    onSuccess: result => {
+      if ("tab_id" in result) client.setQueryData(browserKeys.tab(scope, result.tab_id), result);
+      else client.setQueryData(browserKeys.engine(scope), result.status);
+      void refresh();
+    },
+  });
+  const close = useMutation({
+    mutationFn: (id: string) => browserApi.close(scope, id),
+    onSuccess: result => {
+      client.removeQueries({ queryKey: browserKeys.tab(scope, result.tab_id) });
+      void refresh();
+    },
+  });
+  return { ...query, tabs: query.data?.pages.flatMap(page => page.tabs ?? []) ?? [], open, close };
+}
+
+export function useBrowserTab(scope: BrowserScope, tabId: string) {
+  return useQuery(browserQueries.tab(scope, tabId));
+}

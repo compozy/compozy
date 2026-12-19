@@ -1,0 +1,247 @@
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  Pill,
+  Spinner,
+  toast,
+  useTopbarSlot,
+} from "@compozy/ui";
+import { Globe, Lock, ShieldCheck } from "@compozy/ui/icons";
+import { useBrowserWindow, type BrowserWindowState } from "../hooks/use-browser-window";
+import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
+import type { BrowserTab, BrowserWindowAppProps } from "../types";
+import { BrowserChromeBar } from "./browser-chrome-bar";
+import { BrowserFindBar } from "./browser-find-bar";
+import { BrowserDeviceToolbar } from "./browser-device-toolbar";
+import { BrowserTabDrawer } from "./browser-tab-drawer";
+import { BrowserAnnotationPanel } from "./browser-annotation-panel";
+import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
+import { ElectronBrowserHost } from "./electron-browser-host";
+
+type WindowProps = { app: BrowserWindowAppProps; tab: BrowserTab };
+type ControlProps = WindowProps & { view: BrowserWindowState };
+export function BrowserTabWindow({ app, tab }: WindowProps) {
+  const view = useBrowserWindow(app, tab);
+  useTopbarSlot({
+    glyph: <Globe />,
+    crumb: tab.title || "Browser",
+    status: <BrowserTabStatus app={app} tab={tab} view={view} />,
+    toolbar: <BrowserChromeBar {...view.chrome} />,
+  });
+  return (
+    <>
+      <ControlBanner view={view} app={app} tab={tab} />
+      {view.navigationError && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 border-b border-line px-4 py-2 text-small-body"
+        >
+          <span className="min-w-0 flex-1 break-words">{view.navigationError}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={view.locked}
+            onClick={view.retryNavigation}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      <BrowserTabDrawer
+        scope={app}
+        tab={tab}
+        readOnly={app.readOnly}
+        open={view.drawer}
+        onClose={() => view.setDrawer(false)}
+        onOpenJournal={app.onOpenJournal}
+      >
+        <BrowserTabContent app={app} tab={tab} view={view} />
+      </BrowserTabDrawer>
+      <ProfileActionDialog view={view} />
+    </>
+  );
+}
+
+function BrowserTabStatus({ app, tab, view }: ControlProps) {
+  return (
+    <div className="flex items-center gap-2">
+      {app.readOnly && <Pill>Read-only</Pill>}
+      {tab.vault_tainted && (
+        <Button size="sm" variant="ghost" onClick={app.onOpenVault}>
+          <ShieldCheck />
+          Vault protected
+        </Button>
+      )}
+      {tab.control.devtools && <Pill tone="info">DevTools open · Automation paused</Pill>}
+      {view.remote && <Pill tone="info">{app.computerId}</Pill>}
+      <Pill form="plain">{view.desktop ? "Desktop" : "Headless"}</Pill>
+      {view.chrome.loading && <Spinner />}
+    </div>
+  );
+}
+
+function BrowserTabContent({ app, tab, view }: ControlProps) {
+  const { editor } = view;
+  return (
+    <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <BrowserDeviceToolbar
+          open={view.device}
+          zoom={view.zoom}
+          readOnly={view.locked || view.resize.isPending}
+          viewport={tab.viewport}
+          onResize={view.resize.mutate}
+          autoFill={view.driving}
+          onClose={() => view.setDevice(false)}
+        >
+          <ElectronBrowserHost
+            scope={app}
+            tab={tab}
+            readOnly={Boolean(app.readOnly)}
+            interactive={view.driving && !view.locked}
+            agentName={view.agentName}
+            onPopup={view.openPopup}
+            onDevTools={view.refresh}
+            annotationSessionId={
+              editor.tool === "select" ? editor.session?.annotation_session_id : undefined
+            }
+            onPick={point => editor.select({ point })}
+          />
+          {editor.session && <BrowserAnnotationOverlay editor={editor} viewport={tab.viewport} />}
+        </BrowserDeviceToolbar>
+        {view.find && !view.locked && !tab.vault_tainted && (
+          <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+        )}
+      </div>
+      {editor.session && <BrowserAnnotationPanel editor={editor} />}
+    </div>
+  );
+}
+
+function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
+  return (
+    <Dialog
+      open={Boolean(view.confirm)}
+      onOpenChange={open => {
+        if (!open) view.setConfirm(undefined);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {view.confirm === "clear"
+              ? "Clear cookies and cache?"
+              : "Switch runtime for this profile?"}
+          </DialogTitle>
+        </DialogHeader>
+        <p className="text-small-body">
+          {view.confirm === "clear"
+            ? "This signs you out of sites in this profile."
+            : "All tabs in this profile will reload. Unsaved page changes may be lost."}
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => view.setConfirm(undefined)}>
+            Cancel
+          </Button>
+          <Button
+            disabled={view.profileAction.isPending || view.locked}
+            onClick={() => {
+              if (view.confirm) view.profileAction.mutate(view.confirm);
+            }}
+          >
+            {view.confirm === "clear" ? "Clear data" : "Switch runtime"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ControlBanner({ app, tab, view }: ControlProps) {
+  const login = useBrowserLoginRequests(
+    app,
+    tab.control.login_req_id && !app.readOnly ? [tab] : []
+  );
+  const request = login.requests[0];
+  const agent = tab.control.owner.startsWith("agent:");
+  return (
+    <div
+      aria-live="polite"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body"
+    >
+      {request?.status === "pending" ? (
+        <>
+          <Lock className="size-4 text-attn" />
+          <span className="max-w-sm truncate" title={request.reason}>
+            {request.reason || "Sign in to continue"}
+          </span>
+        </>
+      ) : null}
+      <Pill tone={agent ? "info" : "neutral"} form="plain">
+        <Pill.Dot />
+        {controlLabel(tab, view)}
+      </Pill>
+      {!app.readOnly && (
+        <div className="ml-auto flex items-center gap-2">
+          {request?.status === "pending" && (
+            <SignInActions
+              tabId={tab.tab_id}
+              requestId={request.request_id}
+              mutation={login.resolve}
+            />
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={view.controlPending || view.control.isPending}
+            onClick={() => view.control.mutate(view.driving ? "release" : "take")}
+          >
+            {view.driving ? "Release control" : "Take control"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function controlLabel(tab: BrowserTab, view: BrowserWindowState) {
+  if (tab.control.draining) return "Transferring control…";
+  if (view.driving) return "You are driving";
+  if (tab.control.owner.startsWith("agent:")) return view.agentName + " is driving";
+  return tab.control.owner === "unclaimed" ? "No one is driving" : "Another operator is driving";
+}
+
+function SignInActions({
+  tabId,
+  requestId,
+  mutation,
+}: {
+  tabId: string;
+  requestId: string;
+  mutation: ReturnType<typeof useBrowserLoginRequests>["resolve"];
+}) {
+  const resolve = (outcome: "completed" | "canceled") => {
+    mutation.mutate(
+      { tabId, requestId, outcome },
+      { onError: error => toast.error(error.message) }
+    );
+  };
+  return (
+    <>
+      <Button size="sm" disabled={mutation.isPending} onClick={() => resolve("completed")}>
+        Done signing in
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={mutation.isPending}
+        onClick={() => resolve("canceled")}
+      >
+        Cancel
+      </Button>
+    </>
+  );
+}

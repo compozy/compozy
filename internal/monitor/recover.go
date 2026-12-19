@@ -87,7 +87,9 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 			Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
 		}),
 		profileID: record.ProfileID, binding: record.OwnerBinding, version: record.Version,
-		ownerCheckFailedAt: record.OwnerCheckFailedAt,
+	}
+	if record.OwnerCheckFailedAt != nil {
+		item.ownerCheckFailedAt = *record.OwnerCheckFailedAt
 	}
 	if mon.Kind == KindPullRequest {
 		watch, err := decodePullRequestWatch(record.RepoKey, record.Cursor)
@@ -362,6 +364,8 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	var watch Watch
 	switch mon.Kind {
+	case KindBrowser:
+		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonBrowserUnavailable}, nil }
 	case KindTimer:
 		spec.Delay = remaining
 	case KindSession:

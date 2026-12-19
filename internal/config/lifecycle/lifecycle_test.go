@@ -14,6 +14,18 @@ func TestClassifyPath(t *testing.T) {
 		wantErr       bool
 	}{
 		{
+			name:          "Should apply browser remote stream limits to new viewers",
+			path:          "browser.remote.max_width",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
+			name:          "Should apply the default browser runtime to new tabs",
+			path:          "browser.default_runtime",
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
+		},
+		{
 			name:          "Should classify disabled skills as live",
 			path:          "skills.disabled_skills",
 			wantLifecycle: Live,

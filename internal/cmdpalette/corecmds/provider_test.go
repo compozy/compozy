@@ -97,6 +97,19 @@ func TestProviderAbsorption(t *testing.T) {
 		}
 	})
 
+	t.Run("Should register Browser as a navigable app the window manager keeps", func(t *testing.T) {
+		t.Parallel()
+		if !RegisteredApp("browser") {
+			t.Fatal("Browser is absent from the app inventory")
+		}
+		if !slices.ContainsFunc(mustCommands(t), func(command cmdpalette.Descriptor) bool {
+			return command.ID == "app.open.browser" && command.Action.Kind == cmdpalette.ActionKindNavigate &&
+				command.Action.App == "browser"
+		}) {
+			t.Fatal("app.open.browser must navigate to Browser")
+		}
+	})
+
 	t.Run("Should register Usage as a navigable app the window manager keeps", func(t *testing.T) {
 		t.Parallel()
 		commands := mustCommands(t)

@@ -1,0 +1,342 @@
+import { session, dialog } from "electron";
+import { expect, it, onTestFinished, vi } from "vitest";
+
+import { CdpRelay } from "../cdp-relay";
+import { electronFixture, grant, policy, relayPeer, site } from "./browser-fixture";
+
+vi.mock("electron", () => ({
+  app: { getPath: () => "" },
+  session: { fromPartition: vi.fn() },
+  dialog: { showMessageBox: vi.fn() },
+}));
+
+const identity = { tab_id: grant.tab_id, driver_gen: grant.driver_gen, guest_wc_id: 42 };
+const open = {
+  type: "open_tab",
+  tab_id: grant.tab_id,
+  driver_gen: grant.driver_gen,
+  product_wc_id: grant.product_wc_id,
+};
+const purge = {
+  type: "pending_partition_purges",
+  purges: [{ partition: grant.partition, purge_id: "clear" }],
+};
+
+function fixture() {
+  const electron = electronFixture();
+  vi.mocked(session.fromPartition).mockReturnValue(electron.session);
+  const peer = relayPeer();
+  const relay = new CdpRelay(peer.stream, electron.productContents, []);
+  onTestFinished(() => relay.close());
+  async function authorize(overrides: Record<string, unknown> = {}) {
+    const pending = relay.authorize(grant.tab_id, grant.product_wc_id);
+    const request = await peer.next();
+    expect(request).toMatchObject({
+      type: "authorize_tab_req",
+      tab_id: grant.tab_id,
+      product_wc_id: grant.product_wc_id,
+    });
+    peer.receive({
+      ...grant,
+      request_id: request.request_id,
+      type: "authorize_tab_res",
+      ...overrides,
+    });
+    return pending;
+  }
+  return { ...electron, ...peer, relay, authorize };
+}
+
+async function attached() {
+  const f = fixture();
+  f.receive(open);
+  const approved = await f.authorize();
+  expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
+  expect(await f.next()).toMatchObject({ type: "attached", ...grant, guest_wc_id: f.guest.id });
+  return f;
+}
+
+it.each([
+  { type: "nav_guard_res" },
+  { tab_id: "other" },
+  { product_wc_id: 99 },
+  { driver_gen: 4 },
+  { attach_nonce: "" },
+])("rejects a mismatched authorization reply %j", async overrides => {
+  const f = fixture();
+  f.receive(open);
+  await expect(f.authorize(overrides)).rejects.toThrow("Browser attach denied");
+});
+
+it("revokes an unconsumed grant only when the released generation matches", async () => {
+  const f = fixture();
+  f.receive(open);
+  const approved = await f.authorize();
+  f.receive({ ...identity, type: "release", driver_gen: grant.driver_gen + 1 });
+  expect(f.relay.permits(approved)).toBe(true);
+  f.receive({ ...identity, type: "release" });
+  expect(f.relay.permits(approved)).toBe(false);
+});
+
+it("consumes the exact grant once and restricts the guest to its host window and partition", async () => {
+  const f = fixture();
+  const approved = await f.authorize();
+  const other = electronFixture();
+  other.product.id = 23;
+  expect(f.relay.attach(f.browserWindow, f.contents, { ...approved })).toBe(false);
+  expect(f.relay.attach(other.browserWindow, f.contents, approved)).toBe(false);
+  expect(f.relay.attach(f.browserWindow, other.contents, approved)).toBe(false);
+  expect(f.relay.permits(approved)).toBe(false);
+  const fresh = await f.authorize();
+  expect(f.relay.attach(f.browserWindow, f.contents, fresh)).toBe(true);
+  expect(f.relay.attach(f.browserWindow, f.contents, fresh)).toBe(false);
+  expect(f.relay.guestForWindow(other.browserWindow, grant.tab_id)).toBeUndefined();
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBe(f.contents);
+  expect(await f.next()).toMatchObject({ type: "attached" });
+  await expect(f.authorize()).rejects.toThrow("Browser attach denied");
+  f.guest.isDestroyed.mockReturnValue(true);
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
+});
+
+it("routes only current-generation commands and closes the previous guest on migration", async () => {
+  const f = await attached();
+  f.product.send.mockClear();
+  const call = {
+    ...identity,
+    type: "cdp_call",
+    method: "Page.getFrameTree",
+    request_id: "r",
+    cdp_session_id: "frame",
+  };
+  f.receive({ ...call, driver_gen: 2 });
+  f.receive({ ...call, tab_id: "other" });
+  expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+  f.receive(call);
+  expect(await f.next()).toEqual({ ...identity, type: "cdp_reply", request_id: "r", result: {} });
+  expect(f.guest.debugger.sendCommand).toHaveBeenCalledExactlyOnceWith(
+    call.method,
+    undefined,
+    "frame"
+  );
+  f.receive({ ...identity, type: "fence_drain", epoch: 5 });
+  expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 5 });
+  f.receive({ ...identity, type: "reload_tainted_guest" });
+  expect(f.guest.reloadIgnoringCache).toHaveBeenCalledOnce();
+  for (const type of ["pointer", "viewer_size", "turn"]) {
+    f.receive({ ...identity, type, params: { x: 17 }, active: true });
+    expect(f.product.send).toHaveBeenLastCalledWith("browser:" + type, {
+      tab_id: grant.tab_id,
+      params: { x: 17 },
+      active: true,
+    });
+  }
+  f.guest.emit("devtools-opened");
+  expect(await f.next()).toEqual({ ...identity, type: "devtools", open: true });
+  expect(f.product.send).toHaveBeenLastCalledWith("browser:devtools", {
+    tab_id: grant.tab_id,
+    open: true,
+  });
+  f.receive(open);
+  expect(f.guest.close).not.toHaveBeenCalled();
+  f.receive({ ...open, driver_gen: 4 });
+  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(f.product.send).toHaveBeenLastCalledWith("browser:open_tab", {
+    tab_id: grant.tab_id,
+    product_wc_id: 7,
+    driver_gen: 4,
+  });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
+});
+
+it("checks the navigation reply's operation, tab, generation, policy and explicit allow decision", async () => {
+  const f = await attached();
+  const request = { url: site, webContentsId: f.guest.id, resourceType: "mainFrame" };
+  expect(await f.intercept(request)).toBe(true);
+  f.receive(policy);
+  for (const mismatch of [
+    { type: "authorize_tab_res" },
+    { tab_id: "other" },
+    { driver_gen: 4 },
+    { policy_version: 2 },
+    { allow: false },
+    {},
+  ]) {
+    const cancelled = f.intercept(request);
+    const sent = await f.next();
+    expect(sent).toMatchObject({
+      ...identity,
+      type: "nav_guard_req",
+      url: site,
+      resource_type: "mainFrame",
+      top_level: true,
+      policy_version: 1,
+    });
+    f.receive({ ...sent, type: "nav_guard_res", allow: true, ...mismatch });
+    expect(await cancelled).toBe(Object.keys(mismatch).length !== 0);
+  }
+  const pending = f.intercept(request);
+  const sent = await f.next();
+  f.receive({ ...policy, policy_version: 2 });
+  f.receive({ ...sent, type: "nav_guard_res", allow: true });
+  expect(await pending).toBe(true);
+});
+
+it("forwards permitted popups and denies a permission dialog if its window closes", async () => {
+  const f = await attached();
+  expect(f.popup(site)).toEqual({ action: "deny" });
+  expect(f.product.send).toHaveBeenLastCalledWith("browser:popup", {
+    tab_id: grant.tab_id,
+    url: site,
+  });
+  const answer = vi.mocked(dialog.showMessageBox);
+  answer.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+  expect(await f.request("media")).toBe(false);
+  expect(answer).toHaveBeenLastCalledWith(
+    f.browserWindow,
+    expect.objectContaining({ defaultId: 0, cancelId: 0 })
+  );
+  answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+  expect(await f.request("media")).toBe(true);
+  answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+  const pending = f.request("geolocation");
+  f.window.isDestroyed.mockReturnValue(true);
+  expect(await pending).toBe(false);
+  f.product.send.mockClear();
+  f.popup(site);
+  f.receive({ ...identity, type: "pointer" });
+  expect(f.product.send).not.toHaveBeenCalled();
+});
+
+it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async reason => {
+  const f = await attached();
+  f.product.send.mockClear();
+  if (reason === "release") f.receive({ ...identity, type: "release" });
+  if (reason === "destroyed") f.guest.close();
+  if (reason === "crash") f.guest.emit("render-process-gone");
+  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
+  if (reason === "crash") {
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:crash", {
+      tab_id: grant.tab_id,
+      exhausted: false,
+      delay: 250,
+    });
+  } else {
+    expect(f.product.send).not.toHaveBeenCalled();
+  }
+});
+
+it("closes live guests before acknowledging a partition purge", async () => {
+  const f = await attached();
+  f.receive(purge);
+  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: true });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.partition.closeAllConnections).toHaveBeenCalledOnce();
+});
+
+it("revokes unused grants and blocks authorization until a failed purge succeeds", async () => {
+  const f = fixture();
+  const approved = await f.authorize();
+  f.partition.clearCache.mockRejectedValueOnce(new Error("busy"));
+  f.receive(purge);
+  expect(f.relay.permits(approved)).toBe(false);
+  expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: false });
+  await expect(f.authorize()).rejects.toThrow("Browser attach denied");
+  f.receive(purge);
+  expect(await f.next()).toMatchObject({ type: "purge_ack", ok: true });
+  expect(f.relay.permits(await f.authorize())).toBe(true);
+});
+
+it("never acknowledges a timed out guest close as a successful purge", async () => {
+  const f = await attached();
+  vi.useFakeTimers();
+  try {
+    f.guest.close.mockImplementation(() => {});
+    f.receive(purge);
+    expect(await f.next()).toMatchObject({ type: "detached" });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: false });
+    expect(f.partition.clearStorageData).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ignores unrelated replies and discards late replies after the authorization deadline", async () => {
+  const f = fixture();
+  vi.useFakeTimers();
+  try {
+    const pending = f.relay.authorize(grant.tab_id, grant.product_wc_id);
+    const request = await f.next();
+    f.receive({ type: "authorize_tab_res" });
+    f.receive({ type: "authorize_tab_res", request_id: "unknown" });
+    const timedOut = expect(pending).rejects.toThrow("Browser relay timeout");
+    await vi.advanceTimersByTimeAsync(30000);
+    await timedOut;
+    f.receive({ ...request, ...grant, type: "authorize_tab_res" });
+    expect(f.relay.permits(await f.authorize())).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["end", "error", "close", "malformed"])(
+  "rejects pending authorizations on %s",
+  async reason => {
+    const f = fixture();
+    const pending = f.relay.authorize(grant.tab_id, grant.product_wc_id);
+    if (reason === "malformed") f.stream.emit("data", "invalid\n");
+    else f.stream.emit(reason);
+    await expect(pending).rejects.toThrow("disconnected");
+    await expect(f.relay.authorize(grant.tab_id, grant.product_wc_id)).rejects.toThrow(
+      "disconnected"
+    );
+    expect(f.stream.destroyed).toBe(true);
+  }
+);
+
+it("accepts a split open frame and multiple lines without disclosing private fields", () => {
+  const f = fixture();
+  const line = JSON.stringify({ ...open, attach_nonce: "private" });
+  f.stream.emit("data", line.slice(0, 10));
+  expect(f.product.send).not.toHaveBeenCalled();
+  f.stream.emit("data", line.slice(10) + "\n" + JSON.stringify(open) + "\n");
+  expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:open_tab", {
+    tab_id: grant.tab_id,
+    driver_gen: grant.driver_gen,
+    product_wc_id: grant.product_wc_id,
+  });
+});
+
+it("disconnects on outbound backpressure without enqueuing an authorization", async () => {
+  const f = fixture();
+  Object.defineProperty(f.stream, "writableLength", { value: 64 * 1024 * 1024 });
+  await expect(f.relay.authorize(grant.tab_id, grant.product_wc_id)).rejects.toThrow(
+    "disconnected"
+  );
+  expect(f.stream.destroyed).toBe(true);
+  expect(f.frames).toEqual([]);
+});
+
+it("keeps a different partition's guest active during a purge", async () => {
+  const f = await attached();
+  const other = electronFixture();
+  vi.mocked(session.fromPartition).mockReturnValueOnce(other.session);
+  f.receive({
+    type: "pending_partition_purges",
+    purges: [
+      {
+        partition: "incognito-fedcba9876543210",
+        purge_id: "other",
+      },
+    ],
+  });
+  expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "other", ok: true });
+  expect(other.partition.clearStorageData).toHaveBeenCalledOnce();
+  expect(f.guest.close).not.toHaveBeenCalled();
+  expect(f.partition.clearStorageData).not.toHaveBeenCalled();
+  expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBe(f.contents);
+});

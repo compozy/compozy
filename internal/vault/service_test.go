@@ -602,6 +602,27 @@ func TestSecretRefValidationSupportsSessionNamespace(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept browser secrets and list prefixes [UT-033]", func(t *testing.T) {
+		t.Parallel()
+
+		if err := ValidateNamespace("browser"); err != nil {
+			t.Fatal(err)
+		}
+		ref := "vault:browser/example.org/login"
+		if err := ValidateSecretRefNamespace(ref, "browser"); err != nil {
+			t.Fatal(err)
+		}
+		for _, prefix := range []string{"vault:browser/", "vault:browser/example.org/"} {
+			namespace, err := SecretRefPrefixNamespace(prefix)
+			if err != nil || namespace != "browser" || !RefMatchesPrefix(ref, prefix) {
+				t.Fatalf("prefix %q namespace = %q, error = %v", prefix, namespace, err)
+			}
+		}
+		if err := ValidateSecretRef("vault:browser/"); !errors.Is(err, ErrUnsupportedSecretRef) {
+			t.Fatalf("empty browser secret error = %v", err)
+		}
+	})
+
 	t.Run("Should accept observability vault refs and return observability namespace", func(t *testing.T) {
 		t.Parallel()
 

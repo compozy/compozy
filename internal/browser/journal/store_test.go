@@ -1,0 +1,245 @@
+package journal
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/store/workspacedb"
+)
+
+type rows struct {
+	entries []Entry
+	assets  map[string]int64
+}
+
+func (r *rows) Insert(_ context.Context, _ Scope, e Entry) error {
+	r.entries = append(r.entries, e)
+	return nil
+}
+func (r *rows) Scan(_ context.Context, s Scope, f Filter, p Position, n int) ([]Entry, error) {
+	var page []Entry
+	for _, e := range r.entries {
+		if e.ProfileID != s.ProfileID || !f.Matches(e) ||
+			p.ID != "" && (e.CreatedAt > p.CreatedAt || e.CreatedAt == p.CreatedAt && e.ID >= p.ID) {
+			continue
+		}
+		page = append(page, e)
+		if len(page) == n {
+			break
+		}
+	}
+	return page, nil
+}
+func (r *rows) OpenPNG(_ context.Context, _ Scope, id string) (io.ReadCloser, error) {
+	if _, ok := r.assets[id]; !ok {
+		return nil, errors.New("missing asset")
+	}
+	return io.NopCloser(strings.NewReader("image")), nil
+}
+func (r *rows) PruneTransaction(_ context.Context, _ Scope, run func(PruneTx) error) error {
+	return run(r)
+}
+func (r *rows) DeleteEntriesBefore(_ context.Context, ms int64) error {
+	r.entries = slices.DeleteFunc(r.entries, func(e Entry) bool { return e.CreatedAt < ms })
+	return nil
+}
+func (r *rows) DeleteUnreferencedBefore(_ context.Context, ms int64) error {
+	for id, at := range r.assets {
+		if at <= ms && !slices.ContainsFunc(r.entries, func(e Entry) bool { return e.ArtifactID == id }) {
+			delete(r.assets, id)
+		}
+	}
+	return nil
+}
+
+type retentionWorkspace struct {
+	Workspace
+	db *workspacedb.DB
+}
+
+func (w retentionWorkspace) Database(context.Context, Scope) (*sql.DB, error) {
+	return w.db.DB(), nil
+}
+
+func (retentionWorkspace) DeleteEntry(ctx context.Context, tx *sql.Tx, scope Scope, id string) error {
+	return workspacedb.DeleteBrowserJournalEntry(ctx, tx, scope.ProfileID, id)
+}
+
+func (retentionWorkspace) DeleteArtifact(ctx context.Context, tx *sql.Tx, scope Scope, id string) error {
+	_, err := workspacedb.DeleteBrowserJournalArtifact(ctx, tx, scope.ProfileID, id)
+	return err
+}
+
+func TestJournalStore(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enforce persistence scope and keep cursor filters across tied timestamps", func(t *testing.T) {
+		t.Parallel()
+		db := &rows{}
+		s := Store{Scope{"p", "ws"}, db, nil}
+		e := Entry{ID: "d", TabID: "a", Kind: "act", SessionID: "s", CreatedAt: 10}
+		if err := s.Record(
+			t.Context(),
+			"incognito",
+			e,
+		); !errors.Is(err, &browser.Error{Code: browser.ErrorCodeIncognitoPersistenceDenied}) ||
+			len(db.entries) > 0 {
+			t.Fatal(err)
+		}
+		if err := s.Export(t.Context(), "incognito", browser.JournalExportRequest{}, io.Discard); err == nil {
+			t.Fatal("incognito export")
+		}
+		for _, id := range []string{"d", "c", "b", "a"} {
+			e.ID = id
+			e.TabID = "a"
+			if id == "d" {
+				e.TabID = "other"
+			}
+			if err := s.Record(t.Context(), "default", e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q := browser.JournalListRequest{
+			TabID:     "a",
+			SessionID: "s",
+			Kind:      "act",
+			Since:     time.UnixMilli(9),
+			Until:     time.UnixMilli(10),
+			Limit:     2,
+		}
+		page, err := s.List(t.Context(), q)
+		if err != nil || len(page.Entries) != 2 || page.Entries[0].ID != "c" || page.NextCursor == "" {
+			t.Fatal(page, err)
+		}
+		q.Cursor = page.NextCursor
+		page, err = s.List(t.Context(), q)
+		if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "a" || page.NextCursor != "" {
+			t.Fatal(page, err)
+		}
+		q.SessionID = "other"
+		if _, err = s.List(t.Context(), q); err == nil {
+			t.Fatal("cursor crossed filters")
+		}
+	})
+	t.Run("Should export all pages and deduplicate local image links after redaction", func(t *testing.T) {
+		t.Parallel()
+		db := &rows{assets: map[string]int64{"bart_1": 1}}
+		values := &browser.RedactedValues{}
+		values.Register("private")
+		s := Store{Scope{"p", "ws"}, db, values}
+		for _, id := range []string{"b", "a"} {
+			err := s.Record(
+				t.Context(),
+				"default",
+				Entry{
+					ID:         id,
+					TabID:      "tab",
+					ArtifactID: "bart_1",
+					Summary:    "private /api/workspaces/ws/browser-artifacts/bart_1",
+					Detail:     json.RawMessage(`{"note":"private"}`),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, format := range []string{"markdown-zip", "json-zip"} {
+			var buf bytes.Buffer
+			req := browser.JournalExportRequest{
+				Format: format,
+				Limit:  1,
+			}
+			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
+				t.Fatal(err)
+			}
+			z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+			if err != nil || len(z.File) != 2 || z.File[0].Name != "assets/bart_1.png" {
+				t.Fatal(err)
+			}
+			file, err := z.File[1].Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(file)
+			if err = errors.Join(err, file.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("/api/workspaces/")) ||
+				bytes.Count(data, []byte("assets/bart_1.png")) != 4 ||
+				format == "json-zip" && !json.Valid(data) {
+				t.Fatal("invalid portable document")
+			}
+		}
+	})
+	t.Run("Should prune expired SQLite artifacts only when no entry references them", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := workspacedb.Open(ctx, workspacedb.Options{
+			HomeDir: t.TempDir(), WorkspaceID: "ws-browser", WorkspaceRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		now := time.Unix(10000000, 0).UTC()
+		for _, item := range []workspacedb.BrowserArtifact{
+			{ID: "expired", ProfileID: "a", CreatedAt: now.UnixMilli() - 1, ExpiresAt: now.UnixMilli()},
+			{ID: "active", ProfileID: "a", CreatedAt: 1, ExpiresAt: now.UnixMilli() + 1},
+			{ID: "linked", ProfileID: "a", CreatedAt: 1, ExpiresAt: 2},
+			{ID: "other", ProfileID: "b", CreatedAt: 1, ExpiresAt: 2},
+		} {
+			item.Kind = "screenshot"
+			item.Path = item.ID
+			if err := db.InsertBrowserArtifact(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.InsertBrowserJournalEntry(ctx, workspacedb.BrowserJournalEntry{
+			ID: "entry", ProfileID: "a", ArtifactID: "linked", CreatedAt: now.UnixMilli(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		pruner := Pruner{Retention: SQLite{Workspace: retentionWorkspace{db: db}}, Days: 30}
+		if err := pruner.Prune(ctx, Scope{"a", "ws-browser"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.GetBrowserArtifact(ctx, "a", "expired"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expired artifact error = %v", err)
+		}
+		for id, profile := range map[string]string{"linked": "a", "active": "a", "other": "b"} {
+			if _, err := db.GetBrowserArtifact(ctx, profile, id); err != nil {
+				t.Fatalf("artifact %s: %v", id, err)
+			}
+		}
+	})
+	t.Run("Should delete only old entries and expired orphan images", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(10000000, 0).UTC()
+		cutoff := now.AddDate(0, 0, -30).UnixMilli()
+		db := &rows{
+			entries: []Entry{{CreatedAt: cutoff, ArtifactID: "live"}, {CreatedAt: 1, ArtifactID: "old"}},
+			assets:  map[string]int64{"live": 1, "old": 1, "recent": now.UnixMilli() + 1, "expired": now.UnixMilli()},
+		}
+		p := Pruner{db, 30}
+		if err := p.Prune(t.Context(), Scope{"p", "ws"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if len(db.entries) != 1 || len(db.assets) != 2 || db.assets["live"] != 1 ||
+			db.assets["recent"] != now.UnixMilli()+1 {
+			t.Fatal(db)
+		}
+	})
+}

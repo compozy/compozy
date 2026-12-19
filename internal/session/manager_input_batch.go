@@ -70,7 +70,7 @@ func (m *Manager) applyQueuedInputInstancePause(ctx context.Context, session *Se
 // slash commands or mentions. Only those may share a turn; human input is never merged.
 func batchableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 	if entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) > 0 ||
-		hasStoredMentions(entry.MentionsJSON) {
+		hasStoredMentions(entry.MentionsJSON) || entry.BrowserAnnotationsJSON != "" {
 		return false
 	}
 	if entry.Mode != store.SessionInputQueueModeQueue && entry.Mode != store.SessionInputQueueModeSteer {
@@ -143,6 +143,11 @@ func (session *Session) rememberConsumedQueue(head string, batch []batchedPrompt
 	session.mu.Unlock()
 }
 
+type queuedPromptBatch struct {
+	entries []queuedInput
+	dropped map[string]struct{}
+}
+
 // batchedPromptInput is one queued message carried by a turn another entry started.
 type batchedPromptInput struct {
 	request promptRequest
@@ -160,11 +165,11 @@ func (m *Manager) prepareBatchedPromptInputs(
 	session *Session,
 	req *promptRequest,
 ) []batchedPromptInput {
-	if len(req.batch) == 0 {
+	if req.batch == nil {
 		return nil
 	}
-	inputs := make([]batchedPromptInput, 0, len(req.batch))
-	for _, entry := range req.batch {
+	inputs := make([]batchedPromptInput, 0, len(req.batch.entries))
+	for _, entry := range req.batch.entries {
 		input, err := m.prepareBatchedPromptInput(ctx, session, req, entry)
 		if err != nil {
 			m.dropBatchedPromptInput(session, req, entry, err)
@@ -203,9 +208,7 @@ func (m *Manager) dropBatchedPromptInput(session *Session, req *promptRequest, e
 	if err := m.inputQueue.Release(m.fallbackLifecycleContext(), req.target, entry.id); err != nil {
 		logger.Warn("session: release dropped batched input failed", "entry_id", entry.id, "error", err)
 	}
-	if req.batchDropped != nil {
-		req.batchDropped(entry.id)
-	}
+	req.batch.dropped[entry.id] = struct{}{}
 }
 
 // batchedPromptMessage appends every batched message, each under its own sender header, to the
@@ -275,7 +278,11 @@ func (m *Manager) requestDispatchMessage(
 	if err != nil {
 		return preparedPromptInput{}, err
 	}
-	prepared.message = batchedPromptMessage(prepared.message, batched)
+	projected, err := projectBrowserAnnotations(prepared.message, req.browserAnnotationsJSON)
+	if err != nil {
+		return preparedPromptInput{}, err
+	}
+	prepared.message = batchedPromptMessage(projected, batched)
 	prepared.batched = batched
 	return prepared, nil
 }

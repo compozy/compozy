@@ -385,7 +385,7 @@ func sessionMessageRateLimitDetails(err error) map[string]string {
 	}
 	return map[string]string{
 		"target_session_id":   limit.TargetSessionID,
-		"limit":               strconv.Itoa(limit.Limit),
+		limitKey:              strconv.Itoa(limit.Limit),
 		"window":              limit.Window.String(),
 		"retry_after_seconds": strconv.FormatInt(int64(limit.RetryAfter.Seconds()), 10),
 	}

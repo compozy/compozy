@@ -1,0 +1,302 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+)
+
+var ErrLoginSessionEnded = errors.New("browser: the login session ended")
+
+// LoginReceipt retains the authenticated requester even if its session stops.
+type LoginReceipt struct {
+	LoginRequestRecord
+	Requester Actor
+}
+
+// LoginRepository uses the workspace of the requester. InsertPending assigns
+// blr_<ulid> and returns false for the partial unique index conflict. ResolvePending
+// updates only pending rows. AdvanceReceipt never regresses acknowledged rows.
+type LoginRepository interface {
+	InsertPending(context.Context, LoginReceipt) (id string, inserted bool, err error)
+	LookupLogin(ctx context.Context, scope Actor, id string) (LoginReceipt, error)
+	ResolvePending(ctx context.Context, scope Actor, id, status, resolver string) (bool, error)
+	AdvanceReceipt(ctx context.Context, scope Actor, id, state string) error
+	Outstanding(ctx context.Context, scope Actor) ([]LoginReceipt, error)
+}
+
+// LoginLifecycle applies idempotent tab and attention changes keyed by request ID.
+// FinishLogin releases control, clears attention and checkpoints completed logins.
+type LoginLifecycle interface {
+	PinLogin(ctx context.Context, r LoginReceipt) error
+	FinishLogin(ctx context.Context, r LoginReceipt) error
+}
+
+type LoginHandoff struct {
+	Store        LoginRepository
+	Tabs         LoginLifecycle
+	Attention    AttentionNotifier
+	Waker        SessionWaker
+	Now          func() time.Time
+	mu           sync.Mutex
+	disconnected map[string]bool
+}
+
+func (h *LoginHandoff) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
+func (h *LoginHandoff) RequestLogin(
+	ctx context.Context,
+	a Actor,
+	tab string,
+	req LoginRequest,
+) (LoginRequestRecord, error) {
+	var empty LoginRequestRecord
+	if !validActor(a) || a.ProfileID == "" || a.WorkspaceID == "" ||
+		(a.Kind != ActorAgent && a.Kind != ActorExtension && a.Kind != ActorHuman) {
+		return empty, denied()
+	}
+	if tab == "" || strings.TrimSpace(req.Reason) == "" || req.TimeoutSeconds < 0 || req.TimeoutSeconds > 3600 {
+		return empty, failure(
+			ErrorCodeInvalidRequest,
+			"Specify a tab, a login reason and a timeout of up to 3600 seconds.",
+		)
+	}
+	if req.TimeoutSeconds == 0 {
+		req.TimeoutSeconds = 900
+	}
+	r := LoginReceipt{
+		Requester:     a,
+		LoginRequest:  req,
+		TabID:         tab,
+		Status:        loginPending,
+		DeliveryMode:  "inline",
+		DeliveryState: loginPending,
+		DeadlineAt:    h.now().Add(time.Duration(req.TimeoutSeconds) * time.Second),
+	}
+	if a.Kind == ActorAgent {
+		r.SessionID = a.ID
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id, inserted, err := h.Store.InsertPending(ctx, r)
+	if err != nil {
+		return empty, err
+	}
+	if !inserted {
+		return empty, failure(ErrorCodeLoginRequestPending, "This tab already has a pending login request.")
+	}
+	r.ID = id
+	err = h.Tabs.PinLogin(ctx, r)
+	if err == nil {
+		err = h.Attention.NotifyLogin(ctx, a, r.LoginRequestRecord)
+	}
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, finishErr := h.finish(cleanup, r, "interrupted", "")
+		return r.LoginRequestRecord, errors.Join(err, finishErr)
+	}
+	return r.LoginRequestRecord, nil
+}
+
+func (h *LoginHandoff) lookup(ctx context.Context, a Actor, tab, id string) (LoginReceipt, error) {
+	if !validActor(a) || a.Kind == ActorApp || tab == "" || id == "" {
+		return LoginReceipt{}, denied()
+	}
+	r, err := h.Store.LookupLogin(ctx, a, id)
+	if err != nil {
+		return LoginReceipt{}, err
+	}
+	if r.TabID != tab || r.ID != id || r.Requester.ProfileID != a.ProfileID ||
+		r.Requester.WorkspaceID != a.WorkspaceID ||
+		a.Kind != ActorHuman && a.OwnerKey() != r.Requester.OwnerKey() {
+		return LoginReceipt{}, denied()
+	}
+	return r, nil
+}
+
+func (h *LoginHandoff) Get(ctx context.Context, a Actor, tab, id string) (LoginRequestRecord, error) {
+	r, err := h.lookup(ctx, a, tab, id)
+	return r.LoginRequestRecord, err
+}
+
+func (h *LoginHandoff) Ack(ctx context.Context, a Actor, tab, id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.lookup(ctx, a, tab, id)
+	if err != nil {
+		return err
+	}
+	if a.OwnerKey() != r.Requester.OwnerKey() {
+		return denied()
+	}
+	if r.Status == loginPending {
+		return failure(ErrorCodeLoginRequestPending, "Wait for a login result before acknowledgement.")
+	}
+	if r.DeliveryState == loginAcknowledged {
+		return nil
+	}
+	return h.Store.AdvanceReceipt(ctx, a, id, loginAcknowledged)
+}
+
+func (h *LoginHandoff) ResolveLogin(
+	ctx context.Context,
+	a Actor,
+	tab, id string,
+	res LoginResolution,
+) (LoginRequestRecord, error) {
+	if a.Kind != ActorHuman {
+		return LoginRequestRecord{}, failure(
+			ErrorCodeOperatorOnly,
+			"Only a human operator can resolve a login request.",
+		)
+	}
+	if res.Outcome != "completed" && res.Outcome != "canceled" {
+		return LoginRequestRecord{}, failure(ErrorCodeInvalidRequest, "Choose completed or canceled.")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.lookup(ctx, a, tab, id)
+	if err != nil {
+		return LoginRequestRecord{}, err
+	}
+	if !h.now().Before(r.DeadlineAt) {
+		return h.finish(ctx, r, "timed_out", "")
+	}
+	return h.finish(ctx, r, res.Outcome, a.ID)
+}
+
+func (h *LoginHandoff) finish(
+	ctx context.Context,
+	r LoginReceipt,
+	status, resolver string,
+) (LoginRequestRecord, error) {
+	won, err := h.Store.ResolvePending(ctx, r.Requester, r.ID, status, resolver)
+	if err != nil {
+		return LoginRequestRecord{}, err
+	}
+	if !won {
+		return h.Get(ctx, r.Requester, r.TabID, r.ID)
+	}
+	r.Status = status
+	if err := h.Tabs.FinishLogin(ctx, r); err != nil {
+		return r.LoginRequestRecord, err
+	}
+	if h.disconnected[r.ID] {
+		return r.LoginRequestRecord, h.wake(ctx, r)
+	}
+	return r.LoginRequestRecord, nil
+}
+
+// Receive records inline delivery. Only Ack suppresses a recovery wake.
+func (h *LoginHandoff) Receive(ctx context.Context, a Actor, tab, id string) (LoginRequestRecord, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, err := h.lookup(ctx, a, tab, id)
+	if err != nil {
+		return LoginRequestRecord{}, err
+	}
+	if r.Requester.OwnerKey() != a.OwnerKey() {
+		return LoginRequestRecord{}, denied()
+	}
+	if r.Status != loginPending && r.DeliveryState == loginPending {
+		if err := h.Store.AdvanceReceipt(ctx, a, id, loginDelivered); err != nil {
+			return LoginRequestRecord{}, err
+		}
+		r.DeliveryState = loginDelivered
+	}
+	return r.LoginRequestRecord, nil
+}
+
+func (h *LoginHandoff) Recover(ctx context.Context, scope Actor) error {
+	return h.reconcile(ctx, scope, true, "", "")
+}
+func (h *LoginHandoff) Sweep(ctx context.Context, scope Actor) error {
+	return h.reconcile(ctx, scope, false, "", "")
+}
+func (h *LoginHandoff) TabClosed(ctx context.Context, scope Actor, tab string) error {
+	return h.reconcile(ctx, scope, false, tab, "")
+}
+func (h *LoginHandoff) Disconnected(ctx context.Context, scope Actor, sessionID string) error {
+	return h.reconcile(ctx, scope, false, "", sessionID)
+}
+
+func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, closed, session string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rows, err := h.Store.Outstanding(ctx, scope)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, r := range rows {
+		if r.Requester.ProfileID != scope.ProfileID || r.Requester.WorkspaceID != scope.WorkspaceID {
+			return denied()
+		}
+		if r.DeliveryState == loginAcknowledged {
+			continue
+		}
+		if r.SessionID != "" && (boot || session == r.SessionID || r.DeliveryMode == "wake") {
+			if h.disconnected == nil {
+				h.disconnected = make(map[string]bool)
+			}
+			h.disconnected[r.ID] = true
+		}
+		if r.Status == loginPending {
+			var status string
+			switch {
+			case boot:
+				status = "interrupted"
+			case closed != "" && closed == r.TabID:
+				status = "tab_closed"
+			case !h.now().Before(r.DeadlineAt):
+				status = "timed_out"
+			default:
+				continue
+			}
+			_, finishErr := h.finish(ctx, r, status, "")
+			if finishErr != nil {
+				result = errors.Join(result, finishErr)
+				continue
+			}
+			continue
+		} else if boot {
+			if err := h.Tabs.FinishLogin(ctx, r); err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+		}
+		if h.disconnected[r.ID] {
+			result = errors.Join(result, h.wake(ctx, r))
+		}
+	}
+	return result
+}
+
+// The session store deduplicates this ID across restarts, including a crash
+// after session delivery but before the receipt advances.
+func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
+	state := loginDelivered
+	if err := h.Waker.WakeSession(
+		ctx,
+		r.SessionID,
+		"browser-login-"+r.ID,
+		"Browser login "+r.ID+" "+r.Status,
+	); errors.Is(err, ErrLoginSessionEnded) {
+		state = loginAcknowledged
+	} else if err != nil {
+		return err
+	}
+	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, state); err != nil {
+		return err
+	}
+	delete(h.disconnected, r.ID)
+	return nil
+}

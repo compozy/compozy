@@ -59,12 +59,36 @@ function useRemoteSessionGuard() {
   const isRemote = isRemoteComputerId(computerId);
   const computers = useComputers({ enabled: isRemote });
   const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
+  const scopes: readonly string[] = remoteComputer?.scopes ?? [];
   return {
+    browserRead:
+      !isRemote || scopes.includes("browsers:read") || scopes.includes("browsers:operate"),
+    browserOperate: !isRemote || scopes.includes("browsers:operate"),
     remoteOfflineComputerName:
       isRemote && remoteComputer?.status === "offline" ? remoteComputer.name : null,
     remoteEntitlementPausedComputerName:
       isRemote && remoteComputer?.status === "needs_pro" ? remoteComputer.name : null,
   };
+}
+
+type SessionBrowserBinding = NonNullable<Parameters<typeof useSessionTopbarSlot>[0]["browser"]>;
+
+function buildSessionBrowserBinding(input: {
+  enabled: boolean;
+  guard: ReturnType<typeof useRemoteSessionGuard>;
+  binding: Omit<SessionBrowserBinding, "readOnly">;
+  successorId: string | null | undefined;
+  archivedAt: string | null | undefined;
+}): SessionBrowserBinding | undefined {
+  const { guard } = input;
+  const available =
+    input.enabled &&
+    guard.browserRead &&
+    !guard.remoteOfflineComputerName &&
+    !guard.remoteEntitlementPausedComputerName;
+  if (!available) return undefined;
+  const inactive = Boolean(input.successorId || input.archivedAt);
+  return { ...input.binding, readOnly: !guard.browserOperate || inactive };
 }
 
 function buildWorktreeTopbarProps(
@@ -245,7 +269,20 @@ export function useSessionWindowController(input: {
       (summary.unread_failures_count ?? 0)
     : undefined;
 
+  const browser = buildSessionBrowserBinding({
+    enabled: liveDataEnabled,
+    guard: remoteGuard,
+    binding: {
+      windowId,
+      scope: { workspaceId, computerId, profile: session.profile_name },
+      sessionId,
+    },
+    successorId,
+    archivedAt: session.archived_at,
+  });
+
   useSessionTopbarSlot({
+    browser,
     session,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,
@@ -289,6 +326,7 @@ export function useSessionWindowController(input: {
   });
 
   return {
+    browser,
     controls,
     inspector,
     review,

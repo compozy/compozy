@@ -1,0 +1,89 @@
+{
+    "version": 3,
+    "key": "integrated-browser-10-vault",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "integrated-browser-10-vault-1",
+            "slug": "integrated-browser-10-vault",
+            "status": "resolved",
+            "createdAt": "2026-12-19T02:26:01.244Z",
+            "updatedAt": "2026-12-19T02:39:41.512Z",
+            "resolvedAt": "2026-12-19T02:39:40.680Z",
+            "context": {
+                "commit": "69e1da2c62997af2f75635bf2d4b10058c7e2459",
+                "state": "list",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1861,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "section > div:nth-of-type(2) > div > div > div",
+                "testId": null,
+                "tag": "div",
+                "text": "Values are encrypted. You can't view a secret after you save it. Browser can fill a secret only on an approved origin i…",
+                "source": "src/drafts/integrated-browser-shared/vault.tsx:90:5",
+                "sourceChain": [
+                    "src/drafts/integrated-browser-shared/vault.tsx:90:5",
+                    "src/drafts/integrated-browser-10-vault/index.proto.tsx:21:10",
+                    "src/systems/os/components/os-window-surface.tsx:50:5",
+                    "src/systems/os/components/os-window-surface.tsx:177:9",
+                    "src/drafts/integrated-browser-shared/vault.tsx:150:7",
+                    "src/drafts/integrated-browser-shared/desk.tsx:184:7",
+                    "src/drafts/integrated-browser-shared/desk.tsx:97:5",
+                    "src/drafts/integrated-browser-shared/vault.tsx:149:5"
+                ],
+                "rect": {
+                    "x": 301,
+                    "y": 185,
+                    "width": 1320,
+                    "height": 1029
+                },
+                "rectNormalized": {
+                    "x": 0.1617409994626545,
+                    "y": 0.15238879736408567,
+                    "width": 0.7092960773777539,
+                    "height": 0.8476112026359144
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "fe177836-f95b-4df0-8045-f7fa161a9cab",
+                    "at": "2026-12-19T02:26:01.266Z",
+                    "editedAt": null,
+                    "body": "layout todo quebrado e errado",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "5cb3c174-a2da-436c-8219-fa1fb49ffba9",
+                    "at": "2026-12-19T02:39:40.680Z",
+                    "editedAt": "2026-12-19T02:39:41.512Z",
+                    "body": "Rebuilt integrated-browser-10-vault (vault.tsx & hooks/use-vault-preview.ts) to compose the production Vault list, cards, FiltersWithSearch, security note, sheet, and editor across all 6 states. Verified visually at 1861px dark.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "e4a7ce27-b03e-4c64-8a17-65753d82415b",
+                            "name": "list--dark--1861.png",
+                            "type": "image/png",
+                            "size": 53127,
+                            "width": 1861,
+                            "height": 900,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

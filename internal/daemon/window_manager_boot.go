@@ -96,6 +96,7 @@ func (d *Daemon) bootWindowManager(
 	}
 	state.windowManagerStoreResolver = resolver
 	state.windowManagerStore = engine
+	registry.browserTabs = state.restorableBrowserTabs
 	state.windowManagers = registry
 	return nil
 }
@@ -196,7 +197,17 @@ func installWorkspaceRemovalPreparer(state *bootState, sessions SessionManager) 
 				)
 				return nil, errors.Join(err, rollbackErr)
 			}
-			return &workspaceRemovalPreparation{
+			removal, err := state.browser.prepareRemoval(ctx, workspace.ID)
+			if err != nil {
+				clean := context.WithoutCancel(ctx)
+				return nil, errors.Join(
+					err,
+					windowPreparation.Rollback(clean),
+					terminalPreparation.Rollback(clean),
+					sessionPreparation.Rollback(clean),
+				)
+			}
+			return &workspaceRemovalPreparation{browser: removal,
 				windowManager: windowPreparation,
 				session:       sessionPreparation,
 				terminal:      terminalPreparation,
@@ -211,6 +222,7 @@ func installWorkspaceRemovalPreparer(state *bootState, sessions SessionManager) 
 }
 
 type workspaceRemovalPreparation struct {
+	browser       *browserRemoval
 	registry      *windowManagerRegistry
 	windowManager workspacepkg.UnregisterPreparation
 	session       workspacepkg.UnregisterPreparation
@@ -251,6 +263,9 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 	if p.retired {
 		return nil
 	}
+	if err := p.browser.commit(ctx); err != nil {
+		return err
+	}
 	var terminalErr, windowManagerErr, sessionErr error
 	if !p.terminalCommitted {
 		terminalErr = p.terminal.Commit(ctx)
@@ -286,6 +301,7 @@ func (p *workspaceRemovalPreparation) Rollback(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return errors.Join(
+		p.browser.rollback(ctx),
 		p.terminal.Rollback(ctx),
 		p.session.Rollback(ctx),
 		p.windowManager.Rollback(ctx),

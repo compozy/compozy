@@ -109,15 +109,6 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/marketplace", "internal/extension"},
 		{"internal/marketplace", "internal/settings"},
 		{"internal/marketplace", "internal/mcp"},
-		{"internal/terminal", "internal/daemon"},
-		{"internal/terminal", "internal/api/httpapi"},
-		{"internal/terminal", "internal/api/udsapi"},
-		{"internal/terminal", "internal/api/core"},
-		{"internal/terminal", "internal/api/contract"},
-		{"internal/terminal", "internal/cli"},
-		{"internal/terminal", "internal/tools"},
-		{"internal/terminal", "internal/acp"},
-		{"internal/terminal", "internal/session"},
 		{"internal/terminal", "internal/profile"},
 		{"internal/store/workspacedb", "internal/daemon"},
 		{"internal/store/workspacedb", "internal/api/httpapi"},
@@ -138,7 +129,7 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/extension", "internal/api/httpapi"},
 		{"internal/extension", "internal/api/udsapi"},
 	}
-	return forbidden
+	return appendRuntimeDomainImportBoundaries(forbidden)
 }
 
 // Boundaries verifies direct package rules, strict leaf imports, and dependency closures.

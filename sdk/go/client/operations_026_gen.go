@@ -9,67 +9,47 @@ import (
 	"strings"
 )
 
-// ListSessionsParams carries the path, query, and header parameters.
-type ListSessionsParams struct {
-	WorkspaceID               *string   `url:"workspace_id"`
-	AllWorkspaces             *bool     `url:"all_workspaces"`
-	WorkspaceIds              *[]string `url:"workspace_ids"`
-	WorkspaceMatch            *string   `url:"workspace_match"`
-	IncludeHealth             *bool     `url:"include_health"`
-	IncludeAncestors          *bool     `url:"include_ancestors"`
-	AncestorScope             *string   `url:"ancestor_scope"`
-	SkipTotal                 *bool     `url:"skip_total"`
-	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
-	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
-	ExcludeAutomation         *bool     `url:"exclude_automation"`
-	State                     *string   `url:"state"`
-	Type                      *string   `url:"type"`
-	Agent                     *string   `url:"agent"`
-	AnnotationNamespace       *string   `url:"annotation_namespace"`
-	AnnotationKey             *string   `url:"annotation_key"`
-	Kind                      *[]string `url:"kind"`
-	KindMatch                 *string   `url:"kind_match"`
-	Agents                    *[]string `url:"agents"`
-	AgentsMatch               *string   `url:"agents_match"`
-	Model                     *[]string `url:"model"`
-	ModelMatch                *string   `url:"model_match"`
-	Subagents                 *string   `url:"subagents"`
-	Children                  *string   `url:"children"`
-	Parent                    *string   `url:"parent"`
-	Root                      *string   `url:"root"`
-	ExcludeRoot               *string   `url:"exclude_root"`
-	Worktree                  *string   `url:"worktree"`
-	Folder                    *string   `url:"folder"`
-	Q                         *string   `url:"q"`
-	SearchFields              *string   `url:"search_fields"`
-	Resumable                 *bool     `url:"resumable"`
-	Attention                 *bool     `url:"attention"`
-	BoardColumn               *[]string `url:"board_column"`
-	Badge                     *string   `url:"badge"`
-	Archive                   *string   `url:"archive"`
-	Later                     *string   `url:"later"`
-	Pinned                    *string   `url:"pinned"`
-	Sort                      *string   `url:"sort"`
-	Cursor                    *string   `url:"cursor"`
-	Limit                     *int      `url:"limit"`
-	IncludeLabels             *bool     `url:"include_labels"`
-	Label                     *[]string `url:"label"`
-	ExcludeLabel              *[]string `url:"exclude_label"`
-	Unlabeled                 *bool     `url:"unlabeled"`
-	WithoutLabelGroup         *[]string `url:"without_label_group"`
-	LabelSortGroup            *string   `url:"label_sort_group"`
-	LabelSortOrder            *[]string `url:"label_sort_order"`
-	LabelCatalogRevision      *string   `url:"label_catalog_revision"`
-	LabelView                 *string   `url:"label_view"`
-	LabelGroupBy              *string   `url:"label_group_by"`
-	LabelBucket               *string   `url:"label_bucket"`
-	Profile                   *string   `url:"profile"`
-	AllProfiles               *bool     `url:"all_profiles"`
+// ListPermissionEntries List the newest permission decisions with their initiators
+func (c *Client) ListPermissionEntries(ctx context.Context, params ListPermissionEntriesParams) (*PermissionEntriesResponse, error) {
+	path := "/api/permissions"
+	query := url.Values{}
+	if params.Days != nil {
+		query.Set("days", *params.Days)
+	}
+	if params.Agent != nil {
+		query.Set("agent", *params.Agent)
+	}
+	if params.Unattended != nil {
+		query.Set("unattended", strconv.FormatBool(*params.Unattended))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out PermissionEntriesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// ListSessions List sessions
-func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*SessionCatalogResponse, error) {
-	path := "/api/sessions"
+// ListProcessesParams carries the path, query, and header parameters.
+type ListProcessesParams struct {
+	WorkspaceID   *string `url:"workspace_id"`
+	AllWorkspaces *bool   `url:"all_workspaces"`
+	Orphaned      *bool   `url:"orphaned"`
+	Profile       *string `url:"profile"`
+	AllProfiles   *bool   `url:"all_profiles"`
+}
+
+// ListProcesses List processes grouped by session, including left-running processes
+func (c *Client) ListProcesses(ctx context.Context, params ListProcessesParams) (*ProcessesResponse, error) {
+	path := "/api/processes"
 	query := url.Values{}
 	if params.WorkspaceID != nil {
 		query.Set("workspace_id", *params.WorkspaceID)
@@ -77,173 +57,8 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	if params.AllWorkspaces != nil {
 		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
 	}
-	if params.WorkspaceIds != nil {
-		for _, value := range *params.WorkspaceIds {
-			query.Add("workspace_ids", value)
-		}
-	}
-	if params.WorkspaceMatch != nil {
-		query.Set("workspace_match", *params.WorkspaceMatch)
-	}
-	if params.IncludeHealth != nil {
-		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
-	}
-	if params.IncludeAncestors != nil {
-		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
-	}
-	if params.AncestorScope != nil {
-		query.Set("ancestor_scope", *params.AncestorScope)
-	}
-	if params.SkipTotal != nil {
-		query.Set("skip_total", strconv.FormatBool(*params.SkipTotal))
-	}
-	if params.ExcludeInstanceMain != nil {
-		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
-	}
-	if params.ExcludeFinishedAutomation != nil {
-		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))
-	}
-	if params.ExcludeAutomation != nil {
-		query.Set("exclude_automation", strconv.FormatBool(*params.ExcludeAutomation))
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Type != nil {
-		query.Set("type", *params.Type)
-	}
-	if params.Agent != nil {
-		query.Set("agent", *params.Agent)
-	}
-	if params.AnnotationNamespace != nil {
-		query.Set("annotation_namespace", *params.AnnotationNamespace)
-	}
-	if params.AnnotationKey != nil {
-		query.Set("annotation_key", *params.AnnotationKey)
-	}
-	if params.Kind != nil {
-		for _, value := range *params.Kind {
-			query.Add("kind", value)
-		}
-	}
-	if params.KindMatch != nil {
-		query.Set("kind_match", *params.KindMatch)
-	}
-	if params.Agents != nil {
-		for _, value := range *params.Agents {
-			query.Add("agents", value)
-		}
-	}
-	if params.AgentsMatch != nil {
-		query.Set("agents_match", *params.AgentsMatch)
-	}
-	if params.Model != nil {
-		for _, value := range *params.Model {
-			query.Add("model", value)
-		}
-	}
-	if params.ModelMatch != nil {
-		query.Set("model_match", *params.ModelMatch)
-	}
-	if params.Subagents != nil {
-		query.Set("subagents", *params.Subagents)
-	}
-	if params.Children != nil {
-		query.Set("children", *params.Children)
-	}
-	if params.Parent != nil {
-		query.Set("parent", *params.Parent)
-	}
-	if params.Root != nil {
-		query.Set("root", *params.Root)
-	}
-	if params.ExcludeRoot != nil {
-		query.Set("exclude_root", *params.ExcludeRoot)
-	}
-	if params.Worktree != nil {
-		query.Set("worktree", *params.Worktree)
-	}
-	if params.Folder != nil {
-		query.Set("folder", *params.Folder)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.SearchFields != nil {
-		query.Set("search_fields", *params.SearchFields)
-	}
-	if params.Resumable != nil {
-		query.Set("resumable", strconv.FormatBool(*params.Resumable))
-	}
-	if params.Attention != nil {
-		query.Set("attention", strconv.FormatBool(*params.Attention))
-	}
-	if params.BoardColumn != nil {
-		for _, value := range *params.BoardColumn {
-			query.Add("board_column", value)
-		}
-	}
-	if params.Badge != nil {
-		query.Set("badge", *params.Badge)
-	}
-	if params.Archive != nil {
-		query.Set("archive", *params.Archive)
-	}
-	if params.Later != nil {
-		query.Set("later", *params.Later)
-	}
-	if params.Pinned != nil {
-		query.Set("pinned", *params.Pinned)
-	}
-	if params.Sort != nil {
-		query.Set("sort", *params.Sort)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.IncludeLabels != nil {
-		query.Set("include_labels", strconv.FormatBool(*params.IncludeLabels))
-	}
-	if params.Label != nil {
-		for _, value := range *params.Label {
-			query.Add("label", value)
-		}
-	}
-	if params.ExcludeLabel != nil {
-		for _, value := range *params.ExcludeLabel {
-			query.Add("exclude_label", value)
-		}
-	}
-	if params.Unlabeled != nil {
-		query.Set("unlabeled", strconv.FormatBool(*params.Unlabeled))
-	}
-	if params.WithoutLabelGroup != nil {
-		for _, value := range *params.WithoutLabelGroup {
-			query.Add("without_label_group", value)
-		}
-	}
-	if params.LabelSortGroup != nil {
-		query.Set("label_sort_group", *params.LabelSortGroup)
-	}
-	if params.LabelSortOrder != nil {
-		for _, value := range *params.LabelSortOrder {
-			query.Add("label_sort_order", value)
-		}
-	}
-	if params.LabelCatalogRevision != nil {
-		query.Set("label_catalog_revision", *params.LabelCatalogRevision)
-	}
-	if params.LabelView != nil {
-		query.Set("label_view", *params.LabelView)
-	}
-	if params.LabelGroupBy != nil {
-		query.Set("label_group_by", *params.LabelGroupBy)
-	}
-	if params.LabelBucket != nil {
-		query.Set("label_bucket", *params.LabelBucket)
+	if params.Orphaned != nil {
+		query.Set("orphaned", strconv.FormatBool(*params.Orphaned))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -254,29 +69,211 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionCatalogResponse
+	var out ProcessesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListSettingsApplyRecordsParams carries the path, query, and header parameters.
-type ListSettingsApplyRecordsParams struct {
-	Status *string `url:"status"`
-	Actor  *string `url:"actor"`
-	Limit  *int    `url:"limit"`
+// ListProfileOperations List profile lifecycle operations
+func (c *Client) ListProfileOperations(ctx context.Context) (*[]ProfileOperation, error) {
+	path := "/api/profiles/ops"
+	var out []ProfileOperation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// ListSettingsApplyRecords List config apply records for desired and active generation reconciliation
-func (c *Client) ListSettingsApplyRecords(ctx context.Context, params ListSettingsApplyRecordsParams) (*ConfigApplyRecordsResponse, error) {
-	path := "/api/settings/apply"
-	query := url.Values{}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
+// ListProfiles List profiles
+func (c *Client) ListProfiles(ctx context.Context) (*[]Profile, error) {
+	path := "/api/profiles"
+	var out []Profile
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
 	}
-	if params.Actor != nil {
-		query.Set("actor", *params.Actor)
+	return &out, nil
+}
+
+// ListProviderModelsParams carries the path, query, and header parameters.
+type ListProviderModelsParams struct {
+	ProviderID   *string `url:"provider_id"`
+	View         *string `url:"view"`
+	SourceID     *string `url:"source_id"`
+	Refresh      *bool   `url:"refresh"`
+	IncludeStale *bool   `url:"include_stale"`
+	Profile      *string `url:"profile"`
+}
+
+// ListProviderModels List provider model catalog entries across providers
+func (c *Client) ListProviderModels(ctx context.Context, params ListProviderModelsParams) (*ProviderModelListResponse, error) {
+	path := "/api/model-catalog/models"
+	query := url.Values{}
+	if params.ProviderID != nil {
+		query.Set("provider_id", *params.ProviderID)
+	}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
+	if params.SourceID != nil {
+		query.Set("source_id", *params.SourceID)
+	}
+	if params.Refresh != nil {
+		query.Set("refresh", strconv.FormatBool(*params.Refresh))
+	}
+	if params.IncludeStale != nil {
+		query.Set("include_stale", strconv.FormatBool(*params.IncludeStale))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderModelListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProviderModelsByProviderParams carries the path, query, and header parameters.
+type ListProviderModelsByProviderParams struct {
+	ProviderID   string  `url:"provider_id"`
+	View         *string `url:"view"`
+	SourceID     *string `url:"source_id"`
+	Refresh      *bool   `url:"refresh"`
+	IncludeStale *bool   `url:"include_stale"`
+}
+
+// ListProviderModelsByProvider List provider model catalog entries for one provider
+func (c *Client) ListProviderModelsByProvider(ctx context.Context, params ListProviderModelsByProviderParams) (*ProviderModelListResponse, error) {
+	path := "/api/model-catalog/providers/{provider_id}/models"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	query := url.Values{}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
+	if params.SourceID != nil {
+		query.Set("source_id", *params.SourceID)
+	}
+	if params.Refresh != nil {
+		query.Set("refresh", strconv.FormatBool(*params.Refresh))
+	}
+	if params.IncludeStale != nil {
+		query.Set("include_stale", strconv.FormatBool(*params.IncludeStale))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderModelListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProviderUsageParams carries the path, query, and header parameters.
+type ListProviderUsageParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ListProviderUsage Read cached provider usage (experimental) Experimental: pin the exact SDK version.
+func (c *Client) ListProviderUsage(ctx context.Context, params ListProviderUsageParams) (*ProviderUsageEnvelope, error) {
+	path := "/api/provider-usage"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderUsageEnvelope
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProvidersParams carries the path, query, and header parameters.
+type ListProvidersParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ListProviders List providers and declared auth status
+func (c *Client) ListProviders(ctx context.Context, params ListProvidersParams) (*ProviderListResponse, error) {
+	path := "/api/providers"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListRemoteDevices List devices allowed on this computer
+func (c *Client) ListRemoteDevices(ctx context.Context) (*RemoteDevicesResponse, error) {
+	path := "/api/remote/devices"
+	var out RemoteDevicesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListRemovedBuiltinExtensions List permanently removed built-in extensions
+func (c *Client) ListRemovedBuiltinExtensions(ctx context.Context) (*ExtensionRemovedBuiltinsResponse, error) {
+	path := "/api/extensions/removed-builtins"
+	var out ExtensionRemovedBuiltinsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListResourcesParams carries the path, query, and header parameters.
+type ListResourcesParams struct {
+	Kind       *string `url:"kind"`
+	ScopeKind  *string `url:"scope_kind"`
+	ScopeID    *string `url:"scope_id"`
+	OwnerKind  *string `url:"owner_kind"`
+	OwnerID    *string `url:"owner_id"`
+	SourceKind *string `url:"source_kind"`
+	SourceID   *string `url:"source_id"`
+	Limit      *int    `url:"limit"`
+}
+
+// ListResources List desired-state resources on the local operator control plane
+func (c *Client) ListResources(ctx context.Context, params ListResourcesParams) (*ResourcesResponse, error) {
+	path := "/api/resources"
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.ScopeKind != nil {
+		query.Set("scope_kind", *params.ScopeKind)
+	}
+	if params.ScopeID != nil {
+		query.Set("scope_id", *params.ScopeID)
+	}
+	if params.OwnerKind != nil {
+		query.Set("owner_kind", *params.OwnerKind)
+	}
+	if params.OwnerID != nil {
+		query.Set("owner_id", *params.OwnerID)
+	}
+	if params.SourceKind != nil {
+		query.Set("source_kind", *params.SourceKind)
+	}
+	if params.SourceID != nil {
+		query.Set("source_id", *params.SourceID)
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
@@ -284,128 +281,138 @@ func (c *Client) ListSettingsApplyRecords(ctx context.Context, params ListSettin
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out ConfigApplyRecordsResponse
+	var out ResourcesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListSettingsHooksParams carries the path, query, and header parameters.
-type ListSettingsHooksParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
+// ListResourcesByKindParams carries the path, query, and header parameters.
+type ListResourcesByKindParams struct {
+	Kind       string  `url:"kind"`
+	ScopeKind  *string `url:"scope_kind"`
+	ScopeID    *string `url:"scope_id"`
+	OwnerKind  *string `url:"owner_kind"`
+	OwnerID    *string `url:"owner_id"`
+	SourceKind *string `url:"source_kind"`
+	SourceID   *string `url:"source_id"`
+	Limit      *int    `url:"limit"`
 }
 
-// ListSettingsHooks List settings-backed hook declarations
-func (c *Client) ListSettingsHooks(ctx context.Context, params ListSettingsHooksParams) (*SettingsHooksResponse, error) {
-	path := "/api/settings/hooks"
+// ListResourcesByKind List one desired-state resource kind on the local operator control plane
+func (c *Client) ListResourcesByKind(ctx context.Context, params ListResourcesByKindParams) (*ResourcesResponse, error) {
+	path := "/api/resources/{kind}"
+	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
 	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
+	if params.ScopeKind != nil {
+		query.Set("scope_kind", *params.ScopeKind)
 	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
+	if params.ScopeID != nil {
+		query.Set("scope_id", *params.ScopeID)
 	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
+	if params.OwnerKind != nil {
+		query.Set("owner_kind", *params.OwnerKind)
+	}
+	if params.OwnerID != nil {
+		query.Set("owner_id", *params.OwnerID)
+	}
+	if params.SourceKind != nil {
+		query.Set("source_kind", *params.SourceKind)
+	}
+	if params.SourceID != nil {
+		query.Set("source_id", *params.SourceID)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SettingsHooksResponse
+	var out ResourcesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListSettingsMCPServersParams carries the path, query, and header parameters.
-type ListSettingsMCPServersParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ListSettingsMCPServers List manual and extension-owned MCP servers
-func (c *Client) ListSettingsMCPServers(ctx context.Context, params ListSettingsMCPServersParams) (*SettingsMCPServersResponse, error) {
-	path := "/api/settings/mcp-servers"
-	query := url.Values{}
-	if params.Scope != nil {
-		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SettingsMCPServersResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSettingsProviders List settings-backed providers
-func (c *Client) ListSettingsProviders(ctx context.Context) (*SettingsProvidersResponse, error) {
-	path := "/api/settings/providers"
-	var out SettingsProvidersResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSkillsParams carries the path, query, and header parameters.
-type ListSkillsParams struct {
+// ListRolesParams carries the path, query, and header parameters.
+type ListRolesParams struct {
 	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-	ForAgent  *string `url:"for_agent"`
 }
 
-// ListSkills List effective skills for the selected global, workspace, or agent scope
-func (c *Client) ListSkills(ctx context.Context, params ListSkillsParams) (*SkillsResponse, error) {
-	path := "/api/skills"
+// ListRoles List effective background role configuration
+func (c *Client) ListRoles(ctx context.Context, params ListRolesParams) (*RolesResponse, error) {
+	path := "/api/roles"
 	query := url.Values{}
 	if params.Workspace != nil {
 		query.Set("workspace", *params.Workspace)
 	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.ForAgent != nil {
-		query.Set("for_agent", *params.ForAgent)
-	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SkillsResponse
+	var out RolesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListTerminalInputRequestsParams carries the path, query, and header parameters.
-type ListTerminalInputRequestsParams struct {
+// ListRuntimeMCPServersParams carries the path, query, and header parameters.
+type ListRuntimeMCPServersParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Runtime     *string `url:"runtime"`
+}
+
+// ListRuntimeMCPServers List runtime MCP servers from native configuration files
+func (c *Client) ListRuntimeMCPServers(ctx context.Context, params ListRuntimeMCPServersParams) (*Inventory, error) {
+	path := "/api/settings/runtime-mcp-servers"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Runtime != nil {
+		query.Set("runtime", *params.Runtime)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out Inventory
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSessionChangeBasesParams carries the path, query, and header parameters.
+type ListSessionChangeBasesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
-	TerminalID  *string `url:"terminal_id"`
+	SessionID   string  `url:"session_id"`
+	Q           *string `url:"q"`
+	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListTerminalInputRequests List pending terminal input requests
-func (c *Client) ListTerminalInputRequests(ctx context.Context, params ListTerminalInputRequestsParams) (*TerminalInputRequestsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/input-requests"
+// ListSessionChangeBases Read session changes
+func (c *Client) ListSessionChangeBases(ctx context.Context, params ListSessionChangeBasesParams) (*SessionChangeBasesResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/changes/bases"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
-	if params.TerminalID != nil {
-		query.Set("terminal_id", *params.TerminalID)
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -416,16 +423,19 @@ func (c *Client) ListTerminalInputRequests(ctx context.Context, params ListTermi
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TerminalInputRequestsResponse
+	var out SessionChangeBasesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListTerminalsParams carries the path, query, and header parameters.
-type ListTerminalsParams struct {
+// ListSessionCheckpointsParams carries the path, query, and header parameters.
+type ListSessionCheckpointsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Q           *string `url:"q"`
+	Limit       *int    `url:"limit"`
+	Cursor      *string `url:"cursor"`
 	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -1,0 +1,347 @@
+//go:build integration
+
+package core_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/httpapi"
+	"github.com/compozy/compozy/internal/api/udsapi"
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/gorilla/websocket"
+)
+
+type browserSessions struct{ core.SessionManager }
+type browserObserver struct{ core.Observer }
+type browserWorkspace struct{ core.WorkspaceService }
+
+func (browserWorkspace) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{ID: id}, nil
+}
+func browserCheck(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) string {
+	t.Helper()
+	srv, err := httpapi.New(
+		append(
+			opts,
+			httpapi.WithHost("127.0.0.1"),
+			httpapi.WithPort(0),
+			httpapi.WithSessionManager(browserSessions{}),
+			httpapi.WithObserver(browserObserver{}),
+			httpapi.WithWorkspaceResolver(browserWorkspace{}),
+			httpapi.WithBrowser(m),
+		)...)
+	browserCheck(t, err)
+	browserCheck(t, srv.Start(t.Context()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
+}
+func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
+	t.Helper()
+	// Keep the socket below the 103-byte limit regardless of TMPDIR and the subtest name.
+	socketDir, err := os.MkdirTemp("/tmp", "cz-br-")
+	browserCheck(t, err)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(socketDir); err != nil {
+			t.Errorf("remove browser socket directory: %v", err)
+		}
+	})
+	path := filepath.Join(socketDir, "api.sock")
+	srv, err := udsapi.New(
+		udsapi.WithSocketPath(path),
+		udsapi.WithSessionManager(browserSessions{}),
+		udsapi.WithObserver(browserObserver{}),
+		udsapi.WithWorkspaceResolver(browserWorkspace{}),
+		udsapi.WithBrowser(m),
+	)
+	browserCheck(t, err)
+	browserCheck(t, srv.Start(t.Context()))
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		}},
+	}
+	t.Cleanup(func() {
+		client.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return client
+}
+
+type delayedBrowserPage struct {
+	browser.PageDriver
+	frame            string
+	started, drained chan struct{}
+	fenced           atomic.Bool
+}
+
+func (p *delayedBrowserPage) DriverGeneration() uint64 { return 1 }
+func (p *delayedBrowserPage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	return nil, nil
+}
+func (p *delayedBrowserPage) Close(context.Context) error { return nil }
+func (p *delayedBrowserPage) Call(ctx context.Context, _ string, _ uint64, method string, _ any, result any) error {
+	switch method {
+	case "Runtime.evaluate":
+		if result == nil {
+			return nil
+		}
+		return json.Unmarshal([]byte(`{"result":{"value":{"url":"about:blank","title":"Blank","text":""}}}`), result)
+	case "Page.captureScreenshot":
+		return json.Unmarshal([]byte(`{"data":"`+p.frame+`"}`), result)
+	case "Input.dispatchKeyEvent":
+		close(p.started)
+		<-ctx.Done()
+		close(p.drained)
+		return ctx.Err()
+	}
+	return nil
+}
+func (p *delayedBrowserPage) FenceTakeover(ctx context.Context, _ uint64) error {
+	select {
+	case <-p.drained:
+		p.fenced.Store(true)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestBrowserLocalTransports(t *testing.T) {
+	t.Run("Should return the same browser status on HTTP and UDS", func(t *testing.T) { // IT-008
+		t.Parallel()
+		service := browser.NewService(browser.ServiceConfig{})
+		defer func() { browserCheck(t, service.Shutdown(t.Context())) }()
+		origin := browserHTTP(t, service)
+		read := func(client *http.Client, base string) browser.StatusResult {
+			req, err := http.NewRequestWithContext(t.Context(), "GET", base+"/api/browser/engine", nil)
+			browserCheck(t, err)
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			data, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != 200 {
+				t.Fatalf("status %d: %s", resp.StatusCode, data)
+			}
+			var result browser.StatusResult
+			browserCheck(t, json.Unmarshal(data, &result))
+			return result
+		}
+		a := read(&http.Client{Timeout: 5 * time.Second}, origin)
+		b := read(browserSocket(t, service), "http://localhost")
+		if a.Engine.State == "" || a.Engine != b.Engine {
+			t.Fatalf("different engine states: %v and %v", a.Engine, b.Engine)
+		}
+	})
+	t.Run("Should send JPEG frames and drain agent input before human takeover", func(t *testing.T) { // IT-012
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		var buf bytes.Buffer
+		browserCheck(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil))
+		p := &delayedBrowserPage{
+			frame:   base64.StdEncoding.EncodeToString(buf.Bytes()),
+			started: make(chan struct{}),
+			drained: make(chan struct{}),
+		}
+		m := browser.NewService(
+			browser.ServiceConfig{
+				OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
+			},
+		)
+		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+		origin := browserHTTP(t, m)
+		a := browser.Actor{
+			Kind:          browser.ActorAgent,
+			ID:            "session",
+			RunID:         "run",
+			RunGeneration: 1,
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   "ws",
+		}
+		tab, err := m.Open(ctx, a, browser.OpenRequest{Ephemeral: true})
+		browserCheck(t, err)
+		human := browser.Actor{
+			Kind:        browser.ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			WorkspaceID: a.WorkspaceID,
+			ProfileID:   a.ProfileID,
+		}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			browser.AttachBinding{
+				WorkspaceID: a.WorkspaceID,
+				ProfileID:   a.ProfileID,
+				TabID:       tab.TabID,
+				Mode:        browser.AttachOperate,
+			},
+		)
+		browserCheck(t, err)
+		endpoint := "ws" + strings.TrimPrefix(
+			origin,
+			"http",
+		) + "/api/workspaces/ws/browsers/" + tab.TabID + "/stream?ticket=" + ticket.Token
+		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint, nil)
+		if resp != nil {
+			browserCheck(t, resp.Body.Close())
+		}
+		browserCheck(t, err)
+		defer func() { browserCheck(t, conn.Close()) }()
+		browserCheck(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		browserCheck(t, conn.SetWriteDeadline(time.Now().Add(5*time.Second)))
+		for {
+			kind, data, err := conn.ReadMessage()
+			browserCheck(t, err)
+			if kind == websocket.BinaryMessage && len(data) > 0 {
+				_, err = jpeg.Decode(bytes.NewReader(data))
+				browserCheck(t, err)
+				browserCheck(t, conn.WriteJSON(map[string]string{"type": "ack"}))
+				break
+			}
+		}
+		result := make(chan error, 1)
+		go func() {
+			_, err := m.Act(ctx, a, tab.TabID, browser.ActRequest{Action: "press", Key: "Enter"})
+			result <- err
+		}()
+		select {
+		case <-p.started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		browserCheck(t, conn.WriteJSON(map[string]string{"type": "take_control"}))
+		select {
+		case err := <-result:
+			if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+				t.Fatalf("act = %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		for {
+			_, data, err := conn.ReadMessage()
+			browserCheck(t, err)
+			if bytes.Contains(data, []byte(human.OwnerKey())) {
+				break
+			}
+		}
+		if !p.fenced.Load() {
+			t.Fatal("takeover preceded input drain")
+		}
+	})
+}
+
+type countedBrowser struct {
+	core.BrowserService
+	hits atomic.Int32
+}
+
+func (s *countedBrowser) Execute(context.Context, browser.Actor, string, string, []byte) (any, error) {
+	s.hits.Add(1)
+	return browser.StatusResult{}, nil
+}
+func TestBrowserLoopbackIsolation(t *testing.T) {
+	t.Run("Should block browser requests to the daemon and reject alias hosts", func(t *testing.T) { // IT-019
+		t.Parallel()
+		target := new(countedBrowser)
+		origin := browserHTTP(t, target)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "GET", origin+"/api/browser/engine", nil)
+		browserCheck(t, err)
+		req.Host = "alias.example"
+		resp, err := http.DefaultClient.Do(req)
+		browserCheck(t, err)
+		browserCheck(t, resp.Body.Close())
+		if resp.StatusCode != 403 {
+			t.Fatalf("DNS alias = %d", resp.StatusCode)
+		}
+		conn, resp, err := websocket.DefaultDialer.DialContext(
+			ctx,
+			"ws"+strings.TrimPrefix(origin, "http")+"/api/workspaces/ws/browsers/id/stream",
+			http.Header{"Origin": {"https://evil.example"}},
+		)
+		if conn != nil {
+			browserCheck(t, conn.Close())
+		}
+		if resp != nil {
+			browserCheck(t, resp.Body.Close())
+		}
+		if err == nil || resp == nil || resp.StatusCode != 403 {
+			t.Fatalf("upgrade = %v, %v", resp, err)
+		}
+		installer := headless.NewInstaller("", "")
+		if installer.Status().State != "installed" {
+			if os.Getenv("GITHUB_ACTIONS") == "true" {
+				t.Fatal("Missing Chromium cache")
+			}
+			t.Skip("Chromium is unavailable")
+		}
+		pool := headless.NewPool(
+			headless.Config{
+				Installer:      installer,
+				ProfileRoot:    t.TempDir(),
+				DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
+			},
+		)
+		m := browser.NewService(
+			browser.ServiceConfig{Installer: installer, Pool: pool, Guard: browser.NavGuard{Origins: []string{origin}}},
+		)
+		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+		a := browser.Actor{Kind: browser.ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile"}
+		tab, err := m.Open(ctx, a, browser.OpenRequest{Ephemeral: true})
+		browserCheck(t, err)
+		url := origin + "/api/browser/engine"
+		_, err = m.Navigate(ctx, a, tab.TabID, browser.NavigateRequest{URL: url})
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) {
+			t.Fatalf("navigation = %v", err)
+		}
+		_, err = m.Evaluate(
+			ctx,
+			a,
+			tab.TabID,
+			browser.EvaluateRequest{Expression: fmt.Sprintf("fetch(%q)", url), AwaitPromise: true},
+		)
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) || target.hits.Load() != 0 {
+			t.Fatalf("fetch = %v, hits = %d", err, target.hits.Load())
+		}
+	})
+}

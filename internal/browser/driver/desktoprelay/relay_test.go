@@ -1,0 +1,336 @@
+package desktoprelay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+)
+
+type testSocket struct {
+	frames chan Envelope
+	closed bool
+}
+
+func (s *testSocket) Send(ctx context.Context, line []byte) error {
+	if line[len(line)-1] != '\n' {
+		return errors.New("missing newline")
+	}
+	var e Envelope
+	if err := json.Unmarshal(line, &e); err != nil {
+		return err
+	}
+	select {
+	case s.frames <- e:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (s *testSocket) Close() error { s.closed = true; return nil }
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func send(t *testing.T, r *Relay, e Envelope) error {
+	t.Helper()
+	raw, err := json.Marshal(e)
+	must(t, err)
+	return r.Handle(t.Context(), raw)
+}
+func connect(t *testing.T, h *Hub) (*Relay, *testSocket) {
+	t.Helper()
+	s := &testSocket{frames: make(chan Envelope, 24)}
+	policy := Policy{Version: 1, Hooks: []browser.NavigationHook{{Timeout: time.Second, Required: true}}}
+	r, err := h.Connect(
+		t.Context(),
+		"p",
+		"client",
+		false,
+		s,
+		Callbacks{Guard: func(context.Context, Envelope) error { return nil }},
+		policy,
+		nil,
+	)
+	must(t, err)
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	e := <-s.frames
+	if e.Type != "nav_guard_policy" || e.TimeoutMS != 2000 || e.Required == nil || !*e.Required {
+		t.Fatal(e)
+	}
+	return r, s
+}
+func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
+	t.Helper()
+	must(t, r.Register(TabBinding{"tab", "jar", 7, 1}))
+	must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7}))
+	a := <-s.frames
+	must(
+		t,
+		send(t, r, Envelope{Type: "attached", TabID: "tab", DriverGen: 1, GuestWCID: 8, AttachNonce: a.AttachNonce}),
+	)
+	d, err := r.Driver("tab")
+	must(t, err)
+	return d
+}
+
+func TestRelay(t *testing.T) {
+	t.Parallel()
+	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {
+		t.Parallel()
+		frame, err := json.Marshal(Envelope{Type: "cdp_call", Binding: &browser.FocusedReceiverBinding{
+			FrameID: "child", Origin: "https://form.invalid", DocumentGen: 1, BackendNodeID: 42,
+		}})
+		must(t, err)
+		var guest struct {
+			Binding struct {
+				FrameID       string `json:"frame_id"`
+				Origin        string `json:"origin"`
+				DocumentGen   uint64 `json:"document_gen"`
+				BackendNodeID int64  `json:"backend_node_id"`
+			} `json:"binding"`
+		}
+		must(t, json.Unmarshal(frame, &guest))
+		b := guest.Binding
+		if b.FrameID != "child" || b.Origin != "https://form.invalid" || b.DocumentGen != 1 || b.BackendNodeID != 42 {
+			t.Fatalf("guest receiver = %+v", b)
+		}
+	})
+	t.Run("Should allow replacement only from the same registered client", func(t *testing.T) {
+		t.Parallel()
+		h := &Hub{}
+		r, s := connect(t, h)
+		d := attach(t, r, s)
+		for _, id := range []string{"other", "client"} {
+			_, err := h.Connect(t.Context(), "p", id, id == "other", s, Callbacks{}, Policy{Version: 1}, nil)
+			if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeRelayAlreadyConnected}) {
+				t.Fatal(err)
+			}
+		}
+		next, err := h.Connect(
+			t.Context(),
+			"p",
+			"client",
+			true,
+			&testSocket{frames: make(chan Envelope, 1)},
+			Callbacks{},
+			Policy{Version: 2},
+			nil,
+		)
+		must(t, err)
+		if !s.closed || d.DriverGeneration() != 2 {
+			t.Fatal("old connection survived")
+		}
+		must(t, next.Close())
+	})
+	t.Run("Should fence pending purges and bind a single nonce to each exact guest", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		for _, tab := range []string{"a", "b"} {
+			must(t, r.Register(TabBinding{tab, "jar", 7, 3}))
+		}
+		must(t, r.PendingPurges(t.Context(), []Purge{{"1", "jar", "pending"}, {"2", "other", "staged"}}))
+		if e := <-s.frames; len(e.Purges) != 1 || e.Purges[0].ID != "1" {
+			t.Fatal(e)
+		}
+		req := Envelope{Type: "authorize_tab_req", TabID: "a", ProductWCID: 7}
+		ok := false
+		ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: &ok}
+		must(t, send(t, r, ack))
+		if send(t, r, req) == nil {
+			t.Fatal("unacknowledged purge")
+		}
+		ok = true
+		must(t, send(t, r, ack))
+		must(t, send(t, r, ack))
+		must(t, send(t, r, req))
+		a := <-s.frames
+		e := Envelope{Type: "attached", TabID: "b", GuestWCID: 9, DriverGen: 3, AttachNonce: a.AttachNonce}
+		if send(t, r, e) == nil {
+			t.Fatal("cross-tab attachment")
+		}
+		e.TabID = "a"
+		e.ProductWCID = 8
+		if send(t, r, e) == nil {
+			t.Fatal("wrong window")
+		}
+		e.ProductWCID = 7
+		must(t, send(t, r, e))
+		if send(t, r, e) == nil {
+			t.Fatal("nonce replay")
+		}
+		if err := send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}); !errors.Is(err, ErrStaleGuest) {
+			t.Fatalf("stale detach returned %v", err)
+		}
+		wrongGuest := Envelope{Type: "cdp_event", TabID: "a", DriverGen: 3, GuestWCID: 10}
+		if err := send(t, r, wrongGuest); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			t.Fatalf("mismatched guest returned %v", err)
+		}
+	})
+	t.Run("Should multiplex calls and retain web request guards during DevTools", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		open := true
+		e := Envelope{Type: "devtools", TabID: "tab", DriverGen: 1, Open: &open}
+		must(t, send(t, r, e))
+		if err := d.Call(
+			t.Context(),
+			"",
+			0,
+			"DOM.getDocument",
+			nil,
+			nil,
+		); !errors.Is(
+			err,
+			&browser.Error{Code: browser.ErrorCodeDevToolsOpen},
+		) {
+			t.Fatal(err)
+		}
+		must(t, send(t, r, Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, PolicyVersion: 1}))
+		if e := <-s.frames; e.Allow == nil || !*e.Allow {
+			t.Fatal(e)
+		}
+		open = false
+		must(t, send(t, r, e))
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		events, err := d.SubscribeEvents(ctx)
+		must(t, err)
+		done := make(chan error, 1)
+		var out string
+		go func() { done <- d.Call(ctx, "child", 1, "Input.insertText", map[string]string{"text": "test"}, &out) }()
+		var call Envelope
+		select {
+		case call = <-s.frames:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if call.SessionID != "child" || call.ExpectedEpoch != 1 {
+			t.Fatal(call)
+		}
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{
+					Type:      "cdp_event",
+					TabID:     "tab",
+					DriverGen: 1,
+					SessionID: "other",
+					Method:    "Page.frameNavigated",
+				},
+			),
+		)
+		if event := <-events; event.SessionID != "other" {
+			t.Fatal(event)
+		}
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{
+					Type:      "cdp_reply",
+					RequestID: call.RequestID,
+					TabID:     "tab",
+					DriverGen: 1,
+					Result:    json.RawMessage(`"ok"`),
+				},
+			),
+		)
+		must(t, <-done)
+		if out != "ok" {
+			t.Fatal(out)
+		}
+	})
+	t.Run("Should fence dispatched input and invalidate the guest after a lost acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			d := attach(t, r, s)
+			done := make(chan error, 1)
+			go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", nil, nil) }()
+			<-s.frames
+			must(t, send(t, r, Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}))
+			if err := <-done; !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+				t.Fatal(err)
+			}
+			if e := <-s.frames; e.Type != "fence_drain" || e.Epoch != 2 {
+				t.Fatal(e)
+			}
+			if d.Call(t.Context(), "", 2, "Runtime.evaluate", nil, nil) == nil {
+				t.Fatal("unguarded input")
+			}
+			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
+			must(t, d.FenceTakeover(t.Context(), 2))
+			if d.Call(t.Context(), "", 1, "DOM.setFileInputFiles", nil, nil) == nil {
+				t.Fatal("stale epoch")
+			}
+			start := time.Now()
+			if d.FenceTakeover(t.Context(), 3) == nil || d.DriverGeneration() != 2 ||
+				time.Since(start) != browser.DrainTimeout {
+				t.Fatal("dirty driver admitted")
+			}
+		})
+	})
+	t.Run("Should preserve cookie partitions and replace the target jar before import", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			d := attach(t, r, s)
+			reply := func(method, body string) {
+				t.Helper()
+				frame := <-s.frames
+				if frame.Method != method {
+					t.Fatal(frame.Method)
+				}
+				if method == "Network.setCookies" &&
+					!strings.Contains(string(frame.Params), `"hasCrossSiteAncestor":true`) {
+					t.Fatal("lost partition key")
+				}
+				must(
+					t,
+					send(
+						t,
+						r,
+						Envelope{
+							Type:      "cdp_reply",
+							TabID:     "tab",
+							DriverGen: 1,
+							RequestID: frame.RequestID,
+							Result:    json.RawMessage(body),
+						},
+					),
+				)
+			}
+			done := make(chan error, 1)
+			go func() {
+				cookies, err := d.ExportCookies(t.Context())
+				if err == nil {
+					_, err = d.ImportCookies(t.Context(), cookies)
+				}
+				done <- err
+			}()
+			reply(
+				"Network.getAllCookies",
+				`{"cookies":[{"name":"sid","partitionKey":{"topLevelSite":"https://example.org","hasCrossSiteAncestor":true}}]}`,
+			)
+			reply("Network.clearBrowserCookies", "{}")
+			reply("Network.setCookies", "{}")
+			must(t, <-done)
+		})
+	})
+}

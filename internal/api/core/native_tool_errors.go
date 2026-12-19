@@ -142,7 +142,7 @@ func nativeSessionSuccessorError(
 	if existing, ok := errors.AsType[*toolspkg.ToolError](cause); ok && existing.PartialResult != nil {
 		return withReplacementDetails(result, existing.PartialResult, key, successor)
 	}
-	payload, err := json.Marshal(map[string]string{"code": code, key: sessionID})
+	payload, err := json.Marshal(map[string]string{errorCodeKey: code, key: sessionID})
 	if err != nil {
 		return result
 	}

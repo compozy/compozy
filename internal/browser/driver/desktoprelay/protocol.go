@@ -1,0 +1,287 @@
+package desktoprelay
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+)
+
+const MaxFrameBytes = 64 << 20
+
+// Envelope types used in more than one relay path.
+const (
+	envelopeRelease      = "release"
+	envelopeCDPEvent     = "cdp_event"
+	envelopeFenceDrained = "fence_drained"
+	envelopeCDPReply     = "cdp_reply"
+	envelopeHumanInput   = "human_input"
+)
+
+var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
+var ErrStaleGuest = errors.New("the desktop guest is no longer active")
+
+type Envelope struct {
+	Type            string                          `json:"type"`
+	TabID           string                          `json:"tab_id,omitempty"`
+	WorkspaceID     string                          `json:"workspace_id,omitempty"`
+	Partition       string                          `json:"partition,omitempty"`
+	DriverGen       uint64                          `json:"driver_gen,omitempty"`
+	GuestWCID       int64                           `json:"guest_wc_id,omitempty"`
+	ProductWCID     int64                           `json:"product_wc_id,omitempty"`
+	AttachNonce     string                          `json:"attach_nonce,omitempty"`
+	RequestID       string                          `json:"request_id,omitempty"`
+	SessionID       string                          `json:"cdp_session_id,omitempty"`
+	Method          string                          `json:"method,omitempty"`
+	Params          json.RawMessage                 `json:"params,omitempty"`
+	Result          json.RawMessage                 `json:"result,omitempty"`
+	Error           json.RawMessage                 `json:"error,omitempty"`
+	ExpectedEpoch   uint64                          `json:"expected_epoch,omitempty"`
+	Epoch           uint64                          `json:"epoch,omitempty"`
+	DesktopInputSeq uint64                          `json:"desktop_input_seq,omitempty"`
+	Open            *bool                           `json:"open,omitempty"`
+	Active          *bool                           `json:"active,omitempty"`
+	URL             string                          `json:"url,omitempty"`
+	ResourceType    string                          `json:"resource_type,omitempty"`
+	TopLevel        bool                            `json:"top_level,omitempty"`
+	PolicyVersion   uint64                          `json:"policy_version,omitempty"`
+	Required        *bool                           `json:"has_required_pre_navigate_hook,omitempty"`
+	TimeoutMS       int64                           `json:"chain_timeout_ms,omitempty"`
+	Allow           *bool                           `json:"allow,omitempty"`
+	OK              *bool                           `json:"ok,omitempty"`
+	PurgeID         string                          `json:"purge_id,omitempty"`
+	Purges          []Purge                         `json:"purges,omitempty"`
+	Binding         *browser.FocusedReceiverBinding `json:"binding,omitempty"`
+}
+
+func (r *Relay) send(ctx context.Context, e Envelope) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if len(line) > MaxFrameBytes {
+		return ErrOversize
+	}
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return lost()
+	}
+	if err = r.transport.Send(ctx, append(line, '\n')); err != nil {
+		return errors.Join(err, r.Close())
+	}
+	return nil
+}
+
+func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
+	r.mu.Lock()
+	if p.Version <= r.policy.Version || r.closed {
+		r.mu.Unlock()
+		return denied()
+	}
+	p.Hooks = slices.Clone(p.Hooks)
+	r.policy = p
+	r.mu.Unlock()
+	required := false
+	for _, h := range p.Hooks {
+		required = required || h.Required
+	}
+	return r.send(
+		ctx,
+		Envelope{
+			Type:          "nav_guard_policy",
+			PolicyVersion: p.Version,
+			Required:      &required,
+			TimeoutMS:     browser.HookChainDeadline(p.Hooks).Milliseconds(),
+		},
+	)
+}
+
+func (r *Relay) guard(ctx context.Context, e Envelope) error {
+	r.mu.Lock()
+	p := r.policy
+	r.mu.Unlock()
+	guardCtx, cancel := context.WithTimeout(ctx, browser.HookChainDeadline(p.Hooks))
+	defer cancel()
+	allow := false
+	if e.PolicyVersion == p.Version && r.callbacks.Guard != nil {
+		err := r.callbacks.Guard(guardCtx, e)
+		allow = err == nil
+		if errors.Is(err, context.DeadlineExceeded) || err == nil && guardCtx.Err() != nil {
+			allow = !slices.ContainsFunc(p.Hooks, func(h browser.NavigationHook) bool { return h.Required })
+		}
+	}
+	r.mu.Lock()
+	allow = allow && r.policy.Version == p.Version
+	r.mu.Unlock()
+	return r.send(
+		ctx,
+		Envelope{
+			Type:          "nav_guard_res",
+			TabID:         e.TabID,
+			DriverGen:     e.DriverGen,
+			RequestID:     e.RequestID,
+			PolicyVersion: p.Version,
+			Allow:         &allow,
+		},
+	)
+}
+
+// Handle consumes one NDJSON line. The socket reader must also enforce
+// MaxFrameBytes before allocating a complete frame.
+func (r *Relay) Handle(ctx context.Context, line []byte) error {
+	line = bytes.TrimSuffix(line, []byte{'\n'})
+	if len(line) > MaxFrameBytes {
+		return errors.Join(ErrOversize, r.Close())
+	}
+	var e Envelope
+	if bytes.ContainsRune(line, '\n') || json.Unmarshal(line, &e) != nil {
+		return reject(browser.ErrorCodeInvalidRequest)
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return lost()
+	}
+	r.mu.Unlock()
+	switch e.Type {
+	case "authorize_tab_req":
+		response, err := r.authorize(e)
+		if err != nil {
+			return err
+		}
+		return r.send(ctx, response)
+	case "attached":
+		if err := r.attach(e); err != nil {
+			return err
+		}
+		if r.callbacks.Notify != nil {
+			e.AttachNonce = ""
+			r.callbacks.Notify(e)
+		}
+		return nil
+	case "purge_ack":
+		return r.ack(ctx, e)
+	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
+		envelopeFenceDrained, "shown", "load_failed":
+		return r.handleGuest(ctx, e)
+	default:
+		return reject(browser.ErrorCodeInvalidRequest)
+	}
+}
+
+func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
+	// Compact input and drain messages carry an epoch instead of a generation.
+	if e.TabID == "" || e.DriverGen == 0 && e.Type != envelopeHumanInput && e.Type != envelopeFenceDrained {
+		return nil, denied()
+	}
+	d := r.drivers[e.TabID]
+	if d == nil || e.DriverGen != 0 && e.DriverGen != d.generation {
+		return nil, ErrStaleGuest
+	}
+	if e.GuestWCID != 0 && d.guest != e.GuestWCID {
+		return nil, denied()
+	}
+	return d, nil
+}
+
+func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
+	r.mu.Lock()
+	d, err := r.guestLocked(e)
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	e.DriverGen = d.generation
+	switch e.Type {
+	case "nav_guard_req":
+		r.mu.Unlock()
+		return r.guard(ctx, e)
+	case envelopeHumanInput:
+		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
+			r.mu.Unlock()
+			return denied()
+		}
+		d.inputSeq = e.DesktopInputSeq
+		epoch := max(e.Epoch, d.epoch+1)
+		if d.fence != nil {
+			r.mu.Unlock()
+			return lost()
+		}
+		d.startFenceLocked(epoch)
+		e.Epoch = epoch
+		r.mu.Unlock()
+		if r.callbacks.Notify != nil {
+			r.callbacks.Notify(e)
+		}
+		return r.send(ctx, Envelope{Type: "fence_drain", TabID: e.TabID, DriverGen: e.DriverGen, Epoch: epoch})
+	}
+	err = d.handleLocked(e)
+	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent {
+		r.callbacks.Notify(e)
+	}
+	return nil
+}
+
+func (d *Driver) startFenceLocked(epoch uint64) {
+	d.epoch = epoch
+	d.abortLocked(lost(), true)
+	f := &drain{done: make(chan struct{})}
+	d.fence = f
+	f.timer = time.AfterFunc(browser.DrainTimeout, func() {
+		d.relay.mu.Lock()
+		defer d.relay.mu.Unlock()
+		if d.fence == f {
+			d.invalidateLocked()
+		}
+	})
+}
+
+func (d *Driver) handleLocked(e Envelope) error {
+	switch e.Type {
+	case "detached":
+		d.invalidateLocked()
+	case envelopeCDPReply:
+		pending := d.requests[e.RequestID]
+		if pending == nil {
+			return denied()
+		}
+		delete(d.requests, e.RequestID)
+		pending.done <- reply{frame: e}
+	case envelopeCDPEvent:
+		for sub := range d.events {
+			select {
+			case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
+			default:
+				d.invalidateLocked()
+				return lost()
+			}
+		}
+	case "devtools":
+		if e.Open == nil {
+			return denied()
+		}
+		d.devtools = *e.Open
+		if d.devtools {
+			d.abortLocked(reject(browser.ErrorCodeDevToolsOpen), false)
+		}
+	case envelopeFenceDrained:
+		if d.fence == nil || d.epoch != e.Epoch {
+			return denied()
+		}
+		d.finishFenceLocked(nil)
+	case "shown", "load_failed":
+	default:
+		return reject(browser.ErrorCodeInvalidRequest)
+	}
+	return nil
+}

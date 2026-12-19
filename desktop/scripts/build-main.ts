@@ -126,6 +126,12 @@ await Promise.all([
     external: ["electron"],
   }),
   build({
+    ...sharedOptions,
+    entryPoints: [join(root, "src", "browser", "pick-preload.ts")],
+    outfile: join(output, "pick-preload.cjs"),
+    external: ["electron"],
+  }),
+  build({
     entryPoints: [join(root, "src", "boot", "page", "main.ts")],
     outfile: join(output, "pages", "boot.js"),
     bundle: true,

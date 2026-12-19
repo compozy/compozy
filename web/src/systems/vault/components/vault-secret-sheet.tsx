@@ -15,6 +15,8 @@ import {
 import { vaultSecretTitle } from "../lib/vault-secret-title";
 import type { VaultSecret } from "../types";
 
+import { BrowserPolicyNote } from "./vault-security-note";
+
 export interface VaultSecretSheetProps {
   secret: VaultSecret | null;
   open: boolean;
@@ -56,6 +58,7 @@ export function VaultSecretSheet({
             <div className="min-h-0 overflow-y-auto px-5 py-4.5">
               <SheetFacts secret={secret} />
               <SheetValueSection present={secret.present} />
+              {secret.namespace === "browser" && <BrowserPolicyNote />}
               <SheetReplaceSection
                 error={replaceError}
                 isPending={replaceIsPending}

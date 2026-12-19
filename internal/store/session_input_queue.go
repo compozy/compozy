@@ -134,7 +134,8 @@ type SessionInputQueueEntry struct {
 	Runtime           SessionInputRuntime
 	SkillInvocations  []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
-	MentionsJSON string
+	MentionsJSON           string
+	BrowserAnnotationsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.
 	HumanIngress             bool
 	AppIngress               bool
@@ -245,11 +246,12 @@ type SessionInputQueueInsert struct {
 	Delivery          string
 	SteerDelivery     SteerDeliveryMode
 	Text              string
-	Runtime           SessionInputRuntime
+	Runtime           *SessionInputRuntime
 	SkillInvocations  []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
-	MentionsJSON string
-	Origin       json.RawMessage
+	MentionsJSON           string
+	BrowserAnnotationsJSON string
+	Origin                 json.RawMessage
 	// OriginClass and OriginSessionID default from OwnerKind and Origin; set
 	// OriginClass explicitly only when a human re-authors an agent row.
 	OriginClass     string
@@ -286,9 +288,15 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 		normalized.Delivery = SessionInputDeliveryAfterTurn
 	}
 	normalized.Text = NormalizeSessionInputText(normalized.Text, normalized.Origin)
-	normalized.Runtime = normalized.Runtime.Normalize()
+	// Each normalized insert owns its runtime, including the default selection.
+	if r.Runtime == nil {
+		normalized.Runtime = new(SessionInputRuntime)
+	} else {
+		normalized.Runtime = new(r.Runtime.Normalize())
+	}
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
+	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
 	normalized.Origin = append(json.RawMessage(nil), normalized.Origin...)
 	normalized.Attachments = cloneSessionInputAttachments(normalized.Attachments)
 	normalized.TaskRunID = strings.TrimSpace(normalized.TaskRunID)
@@ -309,6 +317,9 @@ func (r SessionInputQueueInsert) Validate() error {
 	if err := normalized.validateSyntheticPrompt(); err != nil {
 		return err
 	}
+	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {
+		return err
+	}
 	if err := ValidateMentionsJSON(normalized.MentionsJSON); err != nil {
 		return err
 	}
@@ -318,7 +329,7 @@ func (r SessionInputQueueInsert) Validate() error {
 	if normalized.SteerDelivery != "" && normalized.Mode != SessionInputQueueModeSteer {
 		return errors.New("store: steer delivery requires steer input")
 	}
-	if err := ValidateSessionInputRuntime(normalized.Runtime); err != nil {
+	if err := ValidateSessionInputRuntime(*normalized.Runtime); err != nil {
 		return err
 	}
 	switch {
@@ -326,7 +337,7 @@ func (r SessionInputQueueInsert) Validate() error {
 		return errors.New("store: session input queue id is required")
 	case normalized.SessionID == "":
 		return errors.New("store: session input queue session id is required")
-	case normalized.Text == "" && len(normalized.Attachments) == 0:
+	case normalized.Text == "" && len(normalized.Attachments) == 0 && normalized.BrowserAnnotationsJSON == "":
 		return errors.New("store: session input queue text is required")
 	case normalized.QueueCap <= 0:
 		return fmt.Errorf("store: session input queue cap must be positive: %d", normalized.QueueCap)

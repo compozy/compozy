@@ -1,0 +1,19 @@
+const VAULT_REF_PREFIX = "vault:";
+
+/**
+ * Mirrors `vault.NormalizeRef` (trim only) and adds the `vault:` prefix when
+ * the user typed a bare name, so the submitted ref keeps its wire shape.
+ */
+export function normalizeVaultRef(ref: string): string {
+  const trimmed = ref.trim();
+  if (trimmed === "" || trimmed.startsWith(VAULT_REF_PREFIX)) return trimmed;
+  return `${VAULT_REF_PREFIX}${trimmed}`;
+}
+
+/** Browser origin policies accept exactly one name after the namespace. */
+export function browserSecretNameError(ref: string): string | undefined {
+  if (!ref.startsWith("vault:browser/") || ref === "vault:browser/") return undefined;
+  return /^vault:browser\/[a-z0-9][a-z0-9_.-]*$/.test(ref)
+    ? undefined
+    : "Use one lowercase name after browser/, for example browser/checkout-reader.";
+}

@@ -1,0 +1,45 @@
+---
+title: "compozy browser profiles"
+description: "Manage browser profiles"
+---
+
+## compozy browser profiles
+
+Manage browser profiles
+
+### Options
+
+```
+  -h, --help   help for profiles
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                                              | Description                                               |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| [compozy browser profiles clear](/docs/cli/browser/profiles/clear)                   | Clear data for a browser profile.                         |
+| [compozy browser profiles create](/docs/cli/browser/profiles/create)                 | Create a named browser profile.                           |
+| [compozy browser profiles delete](/docs/cli/browser/profiles/delete)                 | Delete a named browser profile.                           |
+| [compozy browser profiles import](/docs/cli/browser/profiles/import)                 | Confirm a browser cookie selection or redeem its consent. |
+| [compozy browser profiles import-sources](/docs/cli/browser/profiles/import-sources) | List available browser import sources.                    |
+| [compozy browser profiles list](/docs/cli/browser/profiles/list)                     | List browser profiles.                                    |

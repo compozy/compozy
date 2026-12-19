@@ -134,14 +134,16 @@ var (
 
 // Spec describes one monitor request from an agent session.
 type Spec struct {
-	WorkspaceID string
-	ProfileID   string
-	SessionID   string
-	Kind        Kind
-	Description string
-	TerminalID  string
-	Until       string
-	Pattern     string
+	WorkspaceID  string
+	ProfileID    string
+	SessionID    string
+	Kind         Kind
+	Description  string
+	TerminalID   string
+	BrowserTabID string
+	StatusMin    int
+	Until        string
+	Pattern      string
 	// Branch selects a pull_request monitor's pull request; empty means the session's branch.
 	Branch string
 	// Timeout bounds terminal and pull_request monitors; on expiry the monitor still fires with ReasonTimeout.
@@ -158,20 +160,22 @@ type Spec struct {
 
 // Monitor is the observable state of one monitor.
 type Monitor struct {
-	ID          string    `json:"monitor_id"`
-	SessionID   string    `json:"session_id"`
-	Kind        Kind      `json:"kind"`
-	Description string    `json:"description"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	Until       string    `json:"until,omitempty"`
-	Pattern     string    `json:"pattern,omitempty"`
-	Branch      string    `json:"branch,omitempty"`
-	Status      Status    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-	DeadlineAt  time.Time `json:"deadline_at"`
-	FiredAt     time.Time `json:"fired_at,omitzero"`
-	Reason      string    `json:"reason,omitempty"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
+	ID           string    `json:"monitor_id"`
+	SessionID    string    `json:"session_id"`
+	Kind         Kind      `json:"kind"`
+	Description  string    `json:"description"`
+	TerminalID   string    `json:"terminal_id,omitempty"`
+	BrowserTabID string    `json:"tab_id,omitempty"`
+	StatusMin    int       `json:"status_min,omitempty"`
+	Until        string    `json:"until,omitempty"`
+	Pattern      string    `json:"pattern,omitempty"`
+	Branch       string    `json:"branch,omitempty"`
+	Status       Status    `json:"status"`
+	CreatedAt    time.Time `json:"created_at"`
+	DeadlineAt   time.Time `json:"deadline_at"`
+	FiredAt      time.Time `json:"fired_at,omitzero"`
+	Reason       string    `json:"reason,omitempty"`
+	ExitCode     *int      `json:"exit_code,omitempty"`
 	// FireCount and LastFiredAt track a repeating monitor's wakes; FiredAt stays the moment it ended.
 	FireCount   int       `json:"fire_count,omitempty"`
 	LastFiredAt time.Time `json:"last_fired_at,omitzero"`
@@ -217,25 +221,34 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	if spec.Description == "" || len([]rune(spec.Description)) > MaxDescriptionRunes {
 		return Spec{}, invalid("description must be 1-200 characters")
 	}
+	if spec.Kind != KindBrowser && (spec.BrowserTabID != "" || spec.StatusMin != 0) {
+		return Spec{}, invalid("tab_id and status_min require kind browser")
+	}
 	switch spec.Kind {
+	case KindBrowser:
+		return normalizeBrowserSpec(spec)
 	case KindTerminal:
 		return normalizeTerminalSpec(spec)
 	case KindPullRequest:
 		return normalizePullRequestSpec(spec)
 	case KindTimer:
-		if spec.TerminalID != "" || spec.Pattern != "" || spec.Until != "" || spec.Branch != "" {
-			return Spec{}, invalid("timer monitors accept only delay_seconds")
-		}
-		if spec.Delay < MinTimerDelay || spec.Delay > MaxTimerDelay {
-			return Spec{}, invalid("timer delay must be between 5 seconds and 24 hours")
-		}
-		spec.Timeout = 0
-		return spec, nil
+		return normalizeTimerSpec(spec)
 	case KindSession:
 		return normalizeSessionSpec(spec)
 	default:
-		return Spec{}, invalid("kind must be terminal, timer, session or pull_request")
+		return Spec{}, invalid("kind must be terminal, timer, browser, session or pull_request")
 	}
+}
+
+func normalizeTimerSpec(spec Spec) (Spec, error) {
+	if spec.TerminalID != "" || spec.Pattern != "" || spec.Until != "" || spec.Branch != "" {
+		return Spec{}, invalid("timer monitors accept only delay_seconds")
+	}
+	if spec.Delay < MinTimerDelay || spec.Delay > MaxTimerDelay {
+		return Spec{}, invalid("timer delay must be between 5 seconds and 24 hours")
+	}
+	spec.Timeout = 0
+	return spec, nil
 }
 
 func normalizePullRequestSpec(spec Spec) (Spec, error) {

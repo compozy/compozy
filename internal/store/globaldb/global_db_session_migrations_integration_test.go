@@ -246,22 +246,23 @@ func TestSidePromotionMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := raw.Close(); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		t.Cleanup(func() {
+			if err := raw.Close(); err != nil {
+				t.Errorf("close migration database: %v", err)
+			}
+		})
+		// The prefix fixture has no relocated telemetry database, so upgrade the
+		// raw stream like the other prefix migration tests instead of OpenGlobalDB.
+		err = applyGlobalMigrationUpgradeWithSlots(
+			ctx, t, raw, MigrationStream(), globalMigrationTestTimeout, globalMigrationTestUpgradeSlots,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			if err := upgraded.Close(testutil.Context(t)); err != nil {
-				t.Error(err)
-			}
-		})
 		var source, kind string
 		var at, parent sql.NullString
 		var generation sql.NullInt64
-		err = upgraded.db.QueryRowContext(ctx, `SELECT source_session_id,kind,promoted_at,promoted_from_parent_id,promoted_generation
+		err = raw.QueryRowContext(ctx, `SELECT source_session_id,kind,promoted_at,promoted_from_parent_id,promoted_generation
  FROM session_derivations WHERE child_session_id='child'`).
 			Scan(&source, &kind, &at, &parent, &generation)
 		if err != nil || source != "main" || kind != "side" || at.Valid || parent.Valid || generation.Valid {

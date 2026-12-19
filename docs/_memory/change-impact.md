@@ -1,3 +1,37 @@
+## Integrated Browser (`integrated-browser`)
+
+- **Compatibility and storage.** The public browser interfaces are additive under SD-013.
+  Workspace migration `00006_schema.sql` adds browser profiles, tabs, artifacts, journal entries,
+  recent URLs and login requests. Global migrations preserve existing monitors and prompt queues.
+  They add browser watches, annotation metadata, Vault policies and pending desktop partition purges.
+  Session events retain browser annotations across prompt delivery, steering and replay.
+- **Workspace isolation.** A CompozyOS profile and workspace own each persistent browser profile.
+  Each browser profile uses one active runtime. Loop cancellation closes only the owning run's tabs.
+  Incognito tabs have no durable browser history, artifacts or journal. An operator can explicitly send an annotation to a session.
+  A Vault fill requires a policy for the profile, workspace, reference and receiving origin.
+  The daemon masks sensitive output and denies agent evaluation on affected pages and their popups.
+- **CLI, native tools and APIs.** `compozy browser`, the 16 `compozy__browser_*` tools, HTTP, UDS and app SDKs share workspace operations.
+  `compozy__window_open` accepts `app: "browser"`. `compozy__monitor_create` accepts `kind: "browser"`.
+  App permissions apply independently of HTTP origin. The desktop relay requires the local socket.
+  Remote streams distinguish `browsers:read` from `browsers:operate`.
+  Cloud issues browser scopes only for capable hosts within device and operator limits. Live sessions keep their issued scopes.
+- **Extensions, hooks and configuration.** The Host API derives `browser.read` and `browser.write` from 14 declared methods.
+  `browser.pre_navigate` guards each request once. Four observation hooks report navigation, console errors, control changes and login requests.
+  `[browser]` adds live preferences and optional terminal integration.
+  Daemon settings control Chromium, global limits, Vault restrictions, import consent and `[browser.remote]`.
+  Operator consent binds one listed source and filter to a persistent destination for 60 seconds.
+- **Web and desktop.** Browser windows support session splits, desktop guests, streamed pages, control transfer and visual annotations.
+  The Session header opens Browser beside the conversation. It lists development servers for that session only.
+  Browser tool results link to the original tab. **Needs you** shows pending login and CAPTCHA requests for the active session.
+  The composer scopes pending annotations by computer, profile, workspace and session.
+  Prompt and steer retries retain the original `browser_annotations`. Acceptance removes only the submitted annotations.
+  Settings exposes Browser preferences and origin policies. Vault filters secrets by the `browser` namespace.
+  The workspace Browser Journal retains evidence for persistent tabs.
+- **Official skill, docs and QA.** `skills/compozy/SKILL.md` routes browser work to `references/browser.md`.
+  The glossary defines five browser terms. `packages/site/content/docs/browser/` covers operation, automation and settings.
+  [The Integrated Browser journey](../qa/journeys/J-integrated-browser.md) connects the `BR-browser-*` scenarios across S1–S13.
+  The import scenario distinguishes consent checks from fixture transfer. Integration QA must verify runtime behavior separately.
+
 ## Side Chat v2: parallel side chats, full composer, lifecycle, and bridges (`.compozy/tasks/side-chat-v2/_spec.md`; S1–S7) — 2026-12-18
 
 - **Domain and storage (SD-013 Regime 1, lossless).** Append-only Goose migration `00261_schema.sql`

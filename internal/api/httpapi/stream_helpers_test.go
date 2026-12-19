@@ -81,7 +81,7 @@ func TestStreamSessionHandlerPollsForNewEvents(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
+		"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -117,7 +117,7 @@ func TestStreamSessionHandlerStopsWhenSessionIsAlreadyStopped(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
+		"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream?frames=raw&limit=200",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -165,7 +165,7 @@ func TestStreamSessionHandlerEmitsTerminalErrorWhenTranscriptInitializationFails
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/workspaces/ws-workspace/sessions/sess-123/stream",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stream",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -251,7 +251,7 @@ func TestStreamLogsPollsForNewEvents(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/logs/stream?workspace_id=ws-workspace",
+		"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -312,7 +312,12 @@ func TestStreamLogsResumePages(t *testing.T) {
 		handlers := newTestHandlers(t, &stubSessionManager{}, observer, newTestHomePaths(t))
 		handlers.setStreamDone(done)
 		recorder := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/logs/stream?limit=1", http.NoBody)
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"http://127.0.0.1/api/logs/stream?limit=1",
+			http.NoBody,
+		)
 		req.Header.Set("Last-Event-ID", boundary.Format(time.RFC3339Nano)+"|legacy-id")
 		newTestRouter(t, handlers).ServeHTTP(recorder, req)
 
@@ -371,7 +376,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?workspace_id=ws-workspace&replay=false",
+			"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -421,7 +426,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?component=profile&replay=false",
+			"http://127.0.0.1/api/logs/stream?component=profile&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -457,7 +462,7 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?workspace_id=ws-workspace&replay=false",
+			"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)
@@ -500,7 +505,7 @@ func TestStreamLogsCarriesHarnessLifecyclePayloads(t *testing.T) {
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodGet,
-		"/api/logs/stream?workspace_id=ws-workspace&session_id=sess-harness",
+		"http://127.0.0.1/api/logs/stream?workspace_id=ws-workspace&session_id=sess-harness",
 		http.NoBody,
 	)
 	engine.ServeHTTP(recorder, req)
@@ -572,7 +577,7 @@ func TestStreamLogsCarriesProfileLifecyclePayloads(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			"/api/logs/stream?component=profile&replay=false",
+			"http://127.0.0.1/api/logs/stream?component=profile&replay=false",
 			http.NoBody,
 		)
 		engine.ServeHTTP(recorder, req)

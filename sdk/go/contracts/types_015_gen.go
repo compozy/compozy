@@ -2,218 +2,229 @@
 
 package contracts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
+type MessageStartPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	Role       *string `json:"role,omitempty"`
+	DeltaType  *string `json:"delta_type,omitempty"`
+	Text       *string `json:"text,omitempty"`
 }
 
-type PanelFilter struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+type MessageStartPayload struct {
+	Event           HookEvent       `json:"event"`
+	Timestamp       time.Time       `json:"timestamp"`
+	LineageKind     string          `json:"lineage_kind,omitempty"`
+	ParentSessionID string          `json:"parent_session_id,omitempty"`
+	ProfileID       string          `json:"profile_id,omitempty"`
+	SessionID       string          `json:"session_id,omitempty"`
+	SessionName     string          `json:"session_name,omitempty"`
+	SessionType     string          `json:"session_type,omitempty"`
+	AgentName       string          `json:"agent_name,omitempty"`
+	WorkspaceID     string          `json:"workspace_id,omitempty"`
+	Workspace       string          `json:"workspace,omitempty"`
+	WorktreeID      string          `json:"worktree_id,omitempty"`
+	ACPSessionID    string          `json:"acp_session_id,omitempty"`
+	State           string          `json:"state,omitempty"`
+	SoulSnapshotID  string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string          `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	TurnID          string          `json:"turn_id,omitempty"`
+	MessageID       string          `json:"message_id,omitempty"`
+	Role            string          `json:"role,omitempty"`
+	DeltaType       string          `json:"delta_type,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
+type MetaField struct {
+	Label    string            `json:"label"`
+	Value    string            `json:"value"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
 }
 
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
+type ModelCatalogCostPayload struct {
+	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
+	OutputPerMillion     *float64 `json:"output_per_million,omitempty"`
+	CacheReadPerMillion  *float64 `json:"cache_read_per_million,omitempty"`
+	CacheWritePerMillion *float64 `json:"cache_write_per_million,omitempty"`
+	ReasoningPerMillion  *float64 `json:"reasoning_per_million,omitempty"`
 }
 
-type PanelHostCapabilities struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Blocks          []string `json:"blocks"`
-	Capabilities    []string `json:"capabilities"`
+type ModelCatalogSourceRefPayload struct {
+	SourceID    string `json:"source_id"`
+	SourceKind  string `json:"source_kind"`
+	Priority    int    `json:"priority"`
+	RefreshedAt string `json:"refreshed_at,omitempty"`
+	Stale       bool   `json:"stale"`
+	LastError   string `json:"last_error,omitempty"`
 }
 
-type PanelItem struct {
-	Key        string        `json:"key,omitempty"`
-	Number     *int64        `json:"number,omitempty"`
-	Author     string        `json:"author,omitempty"`
-	Kind       string        `json:"kind,omitempty"`
-	Time       string        `json:"time,omitempty"`
-	Spans      []PanelSpan   `json:"spans,omitempty"`
-	Media      []PanelMedia  `json:"media,omitempty"`
-	ID         string        `json:"id,omitempty"`
-	Text       string        `json:"text,omitempty"`
-	Since      string        `json:"since,omitempty"`
-	Actions    []PanelAction `json:"actions,omitempty"`
-	Label      string        `json:"label,omitempty"`
-	Status     string        `json:"status,omitempty"`
-	StartMS    *int64        `json:"start_ms,omitempty"`
-	DurationMS *int64        `json:"duration_ms,omitempty"`
-	Duration   string        `json:"duration,omitempty"`
-	Detail     string        `json:"detail,omitempty"`
-	RepairNote string        `json:"repair_note,omitempty"`
-	Excerpt    string        `json:"excerpt,omitempty"`
+type ModelCatalogSourceStatusPayload struct {
+	FailureReason string `json:"failure_reason,omitempty"`
+	SourceID      string `json:"source_id"`
+	SourceKind    string `json:"source_kind"`
+	ProviderID    string `json:"provider_id"`
+	Priority      int    `json:"priority"`
+	LastRefresh   string `json:"last_refresh,omitempty"`
+	NextRefresh   string `json:"next_refresh,omitempty"`
+	LastSuccess   string `json:"last_success,omitempty"`
+	LastError     string `json:"last_error,omitempty"`
+	RefreshState  string `json:"refresh_state"`
+	RowCount      int    `json:"row_count"`
+	Stale         bool   `json:"stale"`
 }
 
-type PanelLaneArc struct {
-	ID       string `json:"id"`
-	FromLane string `json:"from_lane"`
-	ToLane   string `json:"to_lane"`
-	At       int64  `json:"at"`
-	Kind     string `json:"kind"`
-	Label    string `json:"label,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+type ModelSourceListParams struct {
+	ProviderID   string `json:"provider_id,omitempty"`
+	Refresh      bool   `json:"refresh,omitempty"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
 }
 
-type PanelLink struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
+type ModelSourceListResponse struct {
+	Rows []ModelSourceRow `json:"rows"`
 }
 
-type PanelLogEntry struct {
-	ID        string   `json:"id"`
-	Action    string   `json:"action"`
-	Actor     string   `json:"actor,omitempty"`
-	Subject   string   `json:"subject,omitempty"`
-	After     string   `json:"after,omitempty"`
-	Quote     string   `json:"quote,omitempty"`
-	At        *int64   `json:"at,omitempty"`
-	TimeLabel string   `json:"time_label,omitempty"`
-	Status    string   `json:"status,omitempty"`
-	Group     string   `json:"group,omitempty"`
-	Thread    string   `json:"thread,omitempty"`
-	Merges    []string `json:"merges,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
+type ModelSourceOptionDescriptor struct {
+	ID             string                   `json:"id"`
+	Label          string                   `json:"label,omitempty"`
+	Description    string                   `json:"description,omitempty"`
+	Category       string                   `json:"category,omitempty"`
+	Kind           ModelSourceOptionKind    `json:"kind"`
+	CurrentValueID string                   `json:"current_value_id,omitempty"`
+	CurrentBool    *bool                    `json:"current_bool,omitempty"`
+	Values         []ModelSourceOptionValue `json:"values,omitempty"`
 }
 
-type PanelLoop struct {
-	ID      string   `json:"id"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	Count   int      `json:"count"`
-	Label   string   `json:"label,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
-	Failed  bool     `json:"failed,omitzero"`
+type ModelSourceOptionKind string
+
+const (
+	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
+	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
+)
+
+type ModelSourceOptionSelection struct {
+	ID        string `json:"id"`
+	ValueID   string `json:"value_id,omitempty"`
+	BoolValue *bool  `json:"bool_value,omitempty"`
 }
 
-type PanelMark struct {
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Ref   string `json:"ref"`
-	ID    string `json:"id,omitempty"`
-	Label string `json:"label,omitempty"`
-	Tone  string `json:"tone,omitempty"`
+type ModelSourceOptionValue struct {
+	ValueID     string `json:"value_id"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
+	Order       int    `json:"order,omitempty"`
 }
 
-type PanelMedia struct {
-	Asset   string `json:"asset"`
-	Caption string `json:"caption,omitempty"`
-	Meta    string `json:"meta,omitempty"`
-	Ref     string `json:"ref,omitempty"`
-	Time    string `json:"time,omitempty"`
+type ModelSourceRow struct {
+	SourceID               string                        `json:"source_id"`
+	ProviderID             string                        `json:"provider_id"`
+	ModelID                string                        `json:"model_id"`
+	DisplayName            string                        `json:"display_name,omitempty"`
+	Priority               int                           `json:"priority,omitempty"`
+	Available              *bool                         `json:"available,omitempty"`
+	Stale                  bool                          `json:"stale,omitempty"`
+	RefreshedAt            time.Time                     `json:"refreshed_at"`
+	ExpiresAt              time.Time                     `json:"expires_at"`
+	ContextWindow          *int64                        `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                        `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                        `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                         `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                         `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                      `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                       `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []ModelSourceOptionDescriptor `json:"config_options,omitempty"`
+	TransportBindings      []ModelSourceTransportBinding `json:"transport_bindings,omitempty"`
+	Cost                   *ModelCatalogCostPayload      `json:"cost,omitempty"`
+	Deprecated             *bool                         `json:"deprecated,omitempty"`
+	Hidden                 *bool                         `json:"hidden,omitempty"`
+	Featured               *bool                         `json:"featured,omitempty"`
+	ReleaseDate            *string                       `json:"release_date,omitempty"`
+	LastError              string                        `json:"last_error,omitempty"`
 }
 
-type PanelMediaSeries struct {
-	ID        string       `json:"id"`
-	Title     string       `json:"title"`
-	Items     []PanelMedia `json:"items"`
-	Originals []string     `json:"originals,omitempty"`
+type ModelSourceTransportBinding struct {
+	TransportModelID string                       `json:"transport_model_id"`
+	Label            string                       `json:"label,omitempty"`
+	ReasoningEffort  *Effort                      `json:"reasoning_effort,omitempty"`
+	Fast             *bool                        `json:"fast,omitempty"`
+	Thinking         *bool                        `json:"thinking,omitempty"`
+	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
 }
 
-type PanelMetric struct {
-	Label string          `json:"label"`
-	Value json.RawMessage `json:"value"`
-	Hint  string          `json:"hint,omitempty"`
+type ModelsListParams struct {
+	ProviderID   string `json:"provider_id,omitempty"`
+	SourceID     string `json:"source_id,omitempty"`
+	Refresh      bool   `json:"refresh,omitempty"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
 }
 
-type PanelMilestone struct {
-	ID    string `json:"id"`
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Label string `json:"label"`
-	Code  string `json:"code,omitempty"`
+type ModelsRefreshParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	Force      bool   `json:"force,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
 }
 
-type PanelNode struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	ShortLabel string     `json:"short_label,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
-	Subtitle   string     `json:"subtitle,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Owner      string     `json:"owner,omitempty"`
-	Badge      *int       `json:"badge,omitempty"`
-	Critical   bool       `json:"critical,omitzero"`
-	Meta       string     `json:"meta,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Link       *PanelLink `json:"link,omitempty"`
+type ModelsStatusParams struct {
+	ProviderID string `json:"provider_id,omitempty"`
 }
 
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
+type ObserveHealth struct {
+	Status             string                  `json:"status"`
+	UptimeSeconds      int64                   `json:"uptime_seconds"`
+	ActiveSessions     int                     `json:"active_sessions"`
+	ActiveAgents       int                     `json:"active_agents"`
+	GlobalDBSizeBytes  int64                   `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                   `json:"session_db_size_bytes"`
+	Persistence        PersistenceHealth       `json:"persistence"`
+	Retention          RetentionHealth         `json:"retention"`
+	Failures           FailureHealth           `json:"failures"`
+	AgentProbes        []ProbeResult           `json:"agent_probes,omitempty"`
+	LoopExecutions     LoopExecutionHealth     `json:"loop_executions"`
+	SchedulerPause     SchedulerPauseHealth    `json:"scheduler_pause"`
+	Activities         []SessionActivityHealth `json:"activities,omitempty"`
+	Version            string                  `json:"version"`
 }
 
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
+type OpenAppEffect struct {
+	App string `json:"app"`
 }
 
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
+type OpenURLEffect struct {
+	URL string `json:"url"`
 }
 
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
+type OriginKind string
+
+type Pagination struct {
+	HasMore  bool `json:"has_more"`
+	PageSize int  `json:"page_size,omitempty"`
 }
 
-type PanelSegment struct {
-	Value     float64 `json:"value"`
-	Tone      string  `json:"tone"`
-	Label     string  `json:"label"`
-	ID        string  `json:"id,omitempty"`
-	Formatted string  `json:"formatted,omitempty"`
-	Secondary string  `json:"secondary,omitempty"`
+type Panel struct {
+	ProtocolVersion int          `json:"protocol_version,omitzero"`
+	Requires        []string     `json:"requires,omitempty"`
+	Header          *PanelBlock  `json:"header,omitempty"`
+	Tabs            []PanelTab   `json:"tabs,omitempty"`
+	Blocks          []PanelBlock `json:"blocks,omitempty"`
+	Focus           *PanelFocus  `json:"focus,omitempty"`
 }
 
-type PanelSessionContext struct {
-	ID         string          `json:"id"`
-	Workspace  string          `json:"workspace"`
-	ProfileID  string          `json:"profile_id"`
-	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
-}
-
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
+type PanelAction struct {
+	ID      string                     `json:"id"`
+	Label   string                     `json:"label"`
+	Tool    string                     `json:"tool"`
+	Input   map[string]json.RawMessage `json:"input"`
+	Fields  []string                   `json:"fields,omitempty"`
+	Confirm *PanelConfirmation         `json:"confirm,omitempty"`
+	Tone    string                     `json:"tone,omitempty"`
 }

@@ -51,6 +51,7 @@ type canonicalEventPayload struct {
 	SkillInvocations         []commandpkg.Invocation          `json:"skill_invocations,omitempty"`
 	Mentions                 []mention.Mention                `json:"mentions,omitempty"`
 	Attachments              []acp.EventAttachment            `json:"attachments,omitempty"`
+	BrowserAnnotations       json.RawMessage                  `json:"browser_annotations,omitempty"`
 	Delivery                 *acp.DeliveryManifest            `json:"delivery,omitzero"`
 	Usage                    *acp.TokenUsage                  `json:"usage,omitempty"`
 	CanonicalUsageProjection bool                             `json:"canonical_usage_projection,omitempty"`

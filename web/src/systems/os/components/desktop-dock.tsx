@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 
 import { useDesktopDock, type DockPreload } from "../hooks/use-desktop-dock";
+import { useBrowserDockBadges } from "../hooks/use-browser-dock-badges";
 import { useTerminalDockRunning } from "../hooks/use-terminal-dock-running";
 import { useTerminalLauncherEntry } from "../hooks/use-terminal-launcher";
 import { useShellDockPreload } from "../hooks/use-shell-dock-preload";
@@ -123,6 +124,7 @@ export function DesktopDock({
 export function ShellDesktopDock(
   props: Omit<DesktopDockProps, "terminalLive" | "onPreload" | "onOpenTerminalLauncher">
 ) {
+  const browserBadges = useBrowserDockBadges(!props.dormant);
   const terminalLive = useTerminalDockRunning();
   const launcher = useTerminalLauncherEntry();
   const onPreload = useShellDockPreload();
@@ -130,6 +132,7 @@ export function ShellDesktopDock(
     <>
       <DesktopDock
         {...props}
+        badges={{ ...props.badges, ...browserBadges }}
         onOpenTerminalLauncher={launcher.onOpen}
         onPreload={onPreload}
         terminalLive={terminalLive}

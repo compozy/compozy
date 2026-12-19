@@ -309,6 +309,7 @@ func New(opts ...Option) (*Server, error) {
 	server.ensureEngine()
 	server.staticSource = staticSource.source
 	server.handlers = newHandlers(server.handlerConfig(staticSource.fs))
+	server.handlers.Browser = server.browser
 	ginutil.QuietDebug(func() {
 		RegisterRoutes(server.engine, server.handlers)
 	})

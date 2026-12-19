@@ -30,6 +30,7 @@
 		mentions_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(mentions_json)),
 		human_ingress INTEGER NOT NULL DEFAULT 0,
 		app_ingress INTEGER NOT NULL DEFAULT 1,
+		browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)),
 		FOREIGN KEY (workspace_id, session_id) REFERENCES sessions(workspace_id, id) ON DELETE CASCADE,
 		UNIQUE (workspace_id, session_id, idempotency_key),
 		UNIQUE (workspace_id, session_id, message_id)
@@ -81,7 +82,8 @@
 			mentions_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(mentions_json)),
 			human_ingress INTEGER NOT NULL DEFAULT 0,
 			app_ingress INTEGER NOT NULL DEFAULT 1,
-			unattended_counted INTEGER NOT NULL DEFAULT 0);
+			unattended_counted INTEGER NOT NULL DEFAULT 0,
+			browser_annotations_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(browser_annotations_json)));
 
 CREATE INDEX idx_session_input_queue_generation
 			ON session_input_queue(session_id, session_generation, status);

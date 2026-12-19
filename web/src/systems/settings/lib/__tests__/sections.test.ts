@@ -18,6 +18,7 @@ describe("settings sections metadata", () => {
     expect(SETTINGS_SECTIONS.map(section => section.slug)).toEqual([
       "general",
       "terminal",
+      "browser",
       "appearance",
       "layouts",
       "profiles",

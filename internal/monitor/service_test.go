@@ -1830,7 +1830,7 @@ func TestServiceRecoveryAnchorsTheOwnerRetryHorizonAcrossBoots(t *testing.T) {
 				return service
 			}
 			second := boot()
-			if got := store.records[created.ID].OwnerCheckFailedAt; got.IsZero() {
+			if got := store.records[created.ID].OwnerCheckFailedAt; got == nil || got.IsZero() {
 				t.Fatal("the first transient failure was not persisted")
 			}
 			time.Sleep(10 * time.Minute)
@@ -1872,13 +1872,13 @@ func TestServiceOwnerCheckAnchorSurvivesAFailedWrite(t *testing.T) {
 			if err := second.Recover(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if !store.records[created.ID].OwnerCheckFailedAt.IsZero() {
+			if store.records[created.ID].OwnerCheckFailedAt != nil {
 				t.Fatal("anchor written while the store was failing")
 			}
 			store.setFail(false)
 			time.Sleep(durableRetryInterval + time.Second)
 			synctest.Wait()
-			if store.records[created.ID].OwnerCheckFailedAt.IsZero() {
+			if got := store.records[created.ID].OwnerCheckFailedAt; got == nil || got.IsZero() {
 				t.Fatal("the anchor never landed; a restart would restart the retry window")
 			}
 		})
@@ -1900,7 +1900,7 @@ func TestServiceRecoveryStartsTheWatchOnlyAfterTheAnchorClearIsDurable(t *testin
 				t.Fatal(err)
 			}
 			record := store.records[created.ID]
-			record.OwnerCheckFailedAt = time.Now()
+			record.OwnerCheckFailedAt = new(time.Now())
 			record.Version++
 			store.records[created.ID] = record
 
@@ -1914,7 +1914,7 @@ func TestServiceRecoveryStartsTheWatchOnlyAfterTheAnchorClearIsDurable(t *testin
 			if got := waker.notifications(); len(got) != 0 {
 				t.Fatalf("watch started before the cleared anchor was durable: %+v", got)
 			}
-			if store.records[created.ID].OwnerCheckFailedAt.IsZero() {
+			if got := store.records[created.ID].OwnerCheckFailedAt; got == nil || got.IsZero() {
 				t.Fatal("anchor cleared in the store while it was failing")
 			}
 			// The window outlasts the timer's deadline, so a watch that started early would have attempted
@@ -1924,7 +1924,7 @@ func TestServiceRecoveryStartsTheWatchOnlyAfterTheAnchorClearIsDurable(t *testin
 				t.Fatal("the anchor clear was never attempted while the store was failing")
 			}
 			for _, attempt := range attempts {
-				if attempt.Monitor.Status != StatusActive || !attempt.OwnerCheckFailedAt.IsZero() {
+				if attempt.Monitor.Status != StatusActive || attempt.OwnerCheckFailedAt != nil {
 					t.Fatalf("write attempted before the anchor clear was durable: %+v, want only active clears",
 						attempt)
 				}
@@ -1932,7 +1932,7 @@ func TestServiceRecoveryStartsTheWatchOnlyAfterTheAnchorClearIsDurable(t *testin
 			store.setFail(false)
 			time.Sleep(durableRetryInterval + 2*time.Second)
 			synctest.Wait()
-			if !store.records[created.ID].OwnerCheckFailedAt.IsZero() {
+			if store.records[created.ID].OwnerCheckFailedAt != nil {
 				t.Fatal("the cleared anchor never landed")
 			}
 			if got := waker.notifications(); len(got) != 1 || got[0].Monitor.ID != created.ID {

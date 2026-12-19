@@ -1,0 +1,50 @@
+---
+title: "compozy browser logs"
+description: "Read console and network events after the specified sequence number."
+---
+
+## compozy browser logs
+
+Read console and network events after the specified sequence number.
+
+```
+compozy browser logs <tab_id> [flags]
+```
+
+### Options
+
+```
+      --after-seq uint     after seq
+      --failed-only        failed only
+  -h, --help               help for logs
+      --kind string        kind
+      --level string       level
+      --limit uint         limit
+      --workspace string   Workspace ID, name or path
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy browser logs <tab_id> -o json
+```

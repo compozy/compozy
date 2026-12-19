@@ -1,0 +1,212 @@
+import { randomUUID, X509Certificate } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { BrowserWindow, Session, WebContents } from "electron";
+
+import { parseURL, type NavigationGuard, type NavigationPolicy } from "./navigation";
+
+export function partitionHash(partition: string): string | null {
+  if (/^incognito-[A-Za-z0-9_-]{16,80}$/u.test(partition)) return null;
+  const hash = /^persist:browser-([a-f0-9]{20})$/u.exec(partition)?.[1];
+  if (!hash) throw new Error("Invalid browser partition.");
+  return hash;
+}
+
+function site(raw: string): string | null {
+  const url = parseURL(raw);
+  return url && ["http:", "https:"].includes(url.protocol) ? url.origin : null;
+}
+
+export function guestPermission(
+  permission: string,
+  requesting: string,
+  embedding: string,
+  main: boolean
+) {
+  if (!main || !site(requesting) || site(requesting) !== site(embedding)) return "deny";
+  if (["clipboard-sanitized-write", "fullscreen", "pointerLock"].includes(permission))
+    return "allow";
+  if (["media", "geolocation", "clipboard-read"].includes(permission)) return "prompt";
+  return "deny";
+}
+
+export class PartitionGrants {
+  readonly #path: string | null;
+  #keys = new Set<string>();
+  #generation = 0;
+
+  constructor(root: string, partition: string) {
+    const hash = partitionHash(partition);
+    this.#path = hash && join(root, "browser-partitions", hash + ".json");
+    if (!this.#path) return;
+    try {
+      const keys: unknown = JSON.parse(readFileSync(this.#path, "utf8"));
+      if (Array.isArray(keys) && keys.every(k => typeof k === "string")) this.#keys = new Set(keys);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+
+  permits(key: string): boolean {
+    return this.#keys.has(key);
+  }
+
+  async request(key: string, ask: () => Promise<boolean>): Promise<boolean> {
+    if (this.permits(key)) return true;
+    const generation = this.#generation;
+    if (!(await ask()) || generation !== this.#generation) return false;
+    const next = new Set(this.#keys).add(key);
+    if (this.#path) {
+      mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+      const temp = this.#path + "." + randomUUID();
+      try {
+        writeFileSync(temp, JSON.stringify([...next]), { mode: 0o600, flag: "wx" });
+        renameSync(temp, this.#path);
+      } finally {
+        rmSync(temp, { force: true });
+      }
+    }
+    this.#keys = next;
+    return true;
+  }
+
+  clear(): void {
+    this.#generation++;
+    this.#keys.clear();
+    if (this.#path) rmSync(this.#path, { force: true });
+  }
+}
+
+export function tlsKey(url: string, fingerprint: string, error: string): string {
+  const origin = site(url);
+  if (!origin?.startsWith("https://") || !fingerprint || !error)
+    throw new Error("Invalid certificate exception.");
+  return JSON.stringify(["tls", origin, fingerprint, error]);
+}
+
+export interface GuestPolicy {
+  window: BrowserWindow;
+  guard: NavigationGuard;
+  check: (
+    url: string,
+    resource: string,
+    top: boolean,
+    policy: NavigationPolicy
+  ) => Promise<boolean>;
+  popup: (url: string) => void;
+  prompt: (message: string) => Promise<boolean>;
+}
+
+// Install exactly one set of request and permission handlers per Electron session.
+export class BrowserSession {
+  readonly #guests = new Map<number, GuestPolicy>();
+  readonly #session: Session;
+  readonly #grants: PartitionGrants;
+  #purging = false;
+
+  constructor(session: Session, grants: PartitionGrants) {
+    this.#session = session;
+    this.#grants = grants;
+    session.setDevicePermissionHandler(() => false);
+    session.setPermissionCheckHandler((wc, permission, origin, details) => {
+      if (!wc || this.#purging) return false;
+      const guest = this.#guests.get(wc.id);
+      if (!guest) return false;
+      const top = wc.getURL();
+      if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
+      if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
+      const decision = guestPermission(permission, origin, top, details.isMainFrame);
+      return (
+        decision === "allow" ||
+        (decision === "prompt" &&
+          !guest.window.isDestroyed() &&
+          guest.window.isVisible() &&
+          grants.permits(JSON.stringify([site(top), permission])))
+      );
+    });
+    session.setPermissionRequestHandler((wc, permission, reply, details) => {
+      const guest = this.#guests.get(wc.id);
+      if (!guest || this.#purging) return reply(false);
+      const top = wc.getURL();
+      const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
+      if (decision !== "prompt") return reply(decision === "allow");
+      if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
+      const key = JSON.stringify([site(top), permission]);
+      void grants
+        .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
+        .then(
+          ok =>
+            reply(
+              ok &&
+                !wc.isDestroyed() &&
+                site(wc.getURL()) === site(top) &&
+                this.#guests.get(wc.id) === guest
+            ),
+          () => reply(false)
+        );
+    });
+    session.webRequest.onBeforeRequest((details, reply) => {
+      const id = details.webContentsId;
+      if (id === undefined) return reply({ cancel: true });
+      const guest = this.#guests.get(id);
+      if (!guest || this.#purging) return reply({ cancel: true });
+      const top = details.resourceType === "mainFrame";
+      void guest.guard
+        .allows(details.url, top, policy =>
+          guest.check(details.url, details.resourceType, top, policy)
+        )
+        .then(
+          ok => reply({ cancel: !ok || this.#purging || this.#guests.get(id) !== guest }),
+          () => reply({ cancel: true })
+        );
+    });
+  }
+
+  attach(wc: WebContents, policy: GuestPolicy): void {
+    if (this.#purging || wc.session !== this.#session)
+      throw new Error("Browser partition unavailable.");
+    const id = wc.id;
+    this.#guests.set(id, policy);
+    wc.once("destroyed", () => this.#guests.delete(id));
+    wc.on("will-navigate", event => {
+      if (!policy.guard.staticAllowed(event.url, true)) event.preventDefault();
+    });
+    wc.setWindowOpenHandler(({ url }) => {
+      if (policy.guard.staticAllowed(url, true)) policy.popup(url);
+      return { action: "deny" };
+    });
+    wc.on("certificate-error", (event, url, error, cert, reply, main) => {
+      event.preventDefault();
+      if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
+        return reply(false);
+      try {
+        const fingerprint = new X509Certificate(cert.data).fingerprint256;
+        const key = tlsKey(url, fingerprint, error);
+        void this.#grants
+          .request(key, () =>
+            policy.prompt("Trust " + site(url) + " for " + error + "?\nSHA-256 " + fingerprint)
+          )
+          .then(
+            ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),
+            () => reply(false)
+          );
+      } catch {
+        reply(false);
+      }
+    });
+  }
+
+  async purge(): Promise<void> {
+    if (this.#guests.size || this.#purging) throw new Error("Browser partition is in use.");
+    this.#purging = true;
+    try {
+      this.#grants.clear();
+      await this.#session.clearStorageData();
+      await this.#session.clearCache();
+      await this.#session.clearAuthCache();
+      await this.#session.closeAllConnections();
+    } finally {
+      this.#purging = false;
+    }
+  }
+}

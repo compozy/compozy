@@ -29,7 +29,10 @@ type Link struct {
 
 func (s *Service) OpenLink(ctx context.Context, identity store.ControlComputer) (Link, error) {
 	link := Link{ComputerID: identity.ID, AccountID: identity.AccountID, id: rand.Text()}
-	err := s.accountTransaction(ctx, link.AccountID, func(q *store.Queries, _ store.ControlAccount) error {
+	if identity.BrowserScopes {
+		link.id = store.BrowserScopeLinkPrefix + link.id
+	}
+	err := s.accountTransaction(ctx, link.AccountID, func(q *store.Queries, account store.ControlAccount) error {
 		current, err := q.ControlComputer(ctx, link.ComputerID)
 		if err != nil || !current.UnlinkedAt.IsZero() {
 			return err
@@ -39,6 +42,23 @@ func (s *Service) OpenLink(ctx context.Context, identity store.ControlComputer) 
 		}
 		if err := q.OpenComputerControlLink(ctx, current, link.id, s.config.Now()); err != nil {
 			return err
+		}
+		// Hosts reject equal-epoch snapshots. Advance once when an upgraded host
+		// still has the pre-browser snapshot and at least one device gains access.
+		if identity.BrowserScopes && identity.LegacySnapshotEpoch == account.SecurityEpoch {
+			devices, err := q.ControlSnapshotDevices(ctx, account.ID, current.ID)
+			if err != nil {
+				return err
+			}
+			snapshot := remoteproto.SecuritySnapshot{Devices: devices}
+			if snapshot.HasBrowserScopes() {
+				if _, err := q.AdvanceSecurity(
+					ctx,
+					store.ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account.ID},
+				); err != nil {
+					return err
+				}
+			}
 		}
 		if current.LinkID == "" {
 			return notifyComputerChanged(ctx, q, current)

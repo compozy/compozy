@@ -1,0 +1,168 @@
+package headless
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/procutil"
+)
+
+type pipes struct {
+	io.ReadCloser
+	io.WriteCloser
+}
+
+var _ cdp.PipeTransport = (*pipes)(nil)
+
+func (p *pipes) Close() error { return errors.Join(p.WriteCloser.Close(), p.ReadCloser.Close()) }
+
+type process struct {
+	client  *cdp.Client
+	cmd     *exec.Cmd
+	done    <-chan error
+	temp    string
+	refs    int
+	idle    time.Time
+	cookies sync.Mutex
+}
+
+func (p *process) stop() error {
+	err := errors.Join(p.client.Close(), procutil.StopParentOwnedCommand(p.cmd, p.done))
+	if p.temp != "" {
+		err = errors.Join(err, os.RemoveAll(p.temp))
+	}
+	return err
+}
+
+// Keep only startup diagnostics. Renderer logs can contain private page data.
+type startupLog struct {
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	stopped bool
+}
+
+func (l *startupLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.stopped {
+		l.buf.Write(b[:min(len(b), 32768-l.buf.Len())])
+	}
+	return len(b), nil
+}
+
+func (l *startupLog) finish() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stopped = true
+	defer l.buf.Reset()
+	return l.buf.String()
+}
+
+func startPipe(cmd *exec.Cmd) (*process, error) {
+	chromeIn, writer, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	reader, chromeOut, err := os.Pipe()
+	if err != nil {
+		return nil, errors.Join(err, chromeIn.Close(), writer.Close())
+	}
+	parent := &pipes{reader, writer}
+	err = configurePipe(cmd, chromeIn, chromeOut)
+	var done <-chan error
+	if err == nil {
+		done, err = procutil.StartParentOwnedCommand(cmd)
+	}
+	err = errors.Join(err, chromeIn.Close(), chromeOut.Close())
+	if err != nil {
+		err = errors.Join(err, parent.Close())
+		if done != nil {
+			err = errors.Join(err, procutil.StopParentOwnedCommand(cmd, done))
+		}
+		return nil, err
+	}
+	return &process{client: cdp.New(parent), cmd: cmd, done: done}, nil
+}
+
+func launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	if err := CleanSingletonLock(dir); err != nil {
+		return nil, err
+	}
+	args := []string{
+		"--remote-debugging-pipe", "--user-data-dir=" + dir, "--no-first-run",
+		"--disable-background-networking", "--disable-default-apps", "--no-startup-window",
+	}
+	if disableSandbox {
+		args = append(args, "--no-sandbox")
+	}
+	var log startupLog
+	// The pool owns the process after startup. Closing the first tab must not stop other tabs.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), path, args...)
+	cmd.Stderr = &log
+	cmd.Env = procutil.FilteredDaemonEnv(nil)
+	cmd.WaitDelay = time.Second
+	proc, err := startPipe(cmd)
+	if err != nil {
+		return nil, err
+	}
+	boot, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// Pause new top-level pages, including popups. Each page attaches its own frames.
+	params := map[string]any{
+		"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
+		"filter": []map[string]string{{"type": "page"}},
+	}
+	if err := proc.client.Call(boot, "", 0, "Target.setAutoAttach", params, nil); err != nil {
+		stopErr := proc.stop()
+		uid := os.Getuid()
+		if disableSandbox {
+			uid = -1
+		}
+		return nil, errors.Join(ClassifyHostFailure(runtime.GOOS, runtime.GOARCH, uid, log.finish()), err, stopErr)
+	}
+	log.finish()
+	return proc, nil
+}
+
+// CleanSingletonLock removes only a local Chromium symlink with a dead owner.
+func CleanSingletonLock(dir string) error {
+	path := filepath.Join(dir, "SingletonLock")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	owner, err := os.Readlink(path)
+	if err != nil {
+		return err
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return err
+	}
+	suffix, local := strings.CutPrefix(owner, host+"-")
+	pid, err := strconv.Atoi(suffix)
+	if !local || err != nil || pid <= 0 || procutil.Alive(pid) {
+		return nil
+	}
+	return os.Remove(path)
+}

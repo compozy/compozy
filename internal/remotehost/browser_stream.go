@@ -44,6 +44,7 @@ func browserStreamRoutes() *http.ServeMux {
 		"/api/workspaces/{workspace}/sessions/{session}/stream",
 		"/api/terminals/catalog-stream", "/api/workspaces/{workspace}/terminals/stream",
 		"/api/workspaces/{workspace}/terminals/{terminal}/stream",
+		"/api/workspaces/{workspace}/browsers/{tab}/stream",
 		"/api/worktrees/catalog-stream", "/api/workspaces/{workspace}/worktrees/{worktree}/stream",
 		"/api/tasks/{task}/stream", "/api/logs/stream", "/api/provider-usage/stream",
 		"/api/workspaces/{workspace}/window-manager/stream", "/api/workspaces/{workspace}/loop-runs/{run}/events",

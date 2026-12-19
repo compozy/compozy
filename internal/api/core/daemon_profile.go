@@ -43,6 +43,6 @@ func (h *BaseHandlers) CaptureDaemonProfile(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="`+c.Param("kind")+`.pprof"`)
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Data(http.StatusOK, "application/octet-stream", data.Bytes())
 }

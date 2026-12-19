@@ -36,6 +36,21 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 	if value.IdleReleaseAfter != nil {
 		payload.IdleReleaseAfter = value.IdleReleaseAfter.String()
 	}
+	if b := value.Browser; b != nil {
+		payload.Browser = &contract.SettingsBrowserPayload{
+			DefaultRuntime:       b.DefaultRuntime,
+			LinkTarget:           b.LinkTarget,
+			TerminalOpen:         b.TerminalOpen,
+			SearchEngine:         b.SearchEngine,
+			CustomSearchURL:      b.CustomSearchURL,
+			DefaultViewport:      b.DefaultViewport,
+			DefaultZoom:          b.DefaultZoom,
+			DefaultAppearance:    b.DefaultAppearance,
+			JournalRetentionDays: b.JournalRetentionDays,
+			CookieImportEnabled:  b.CookieImportEnabled,
+			Remote:               contract.SettingsBrowserRemotePayload(b.Remote),
+		}
+	}
 	if value.Desktop != nil {
 		payload.Desktop = &contract.SettingsDesktopPayload{EditorCommand: value.Desktop.EditorCommand}
 	}

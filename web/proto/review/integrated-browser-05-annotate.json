@@ -1,0 +1,89 @@
+{
+    "version": 3,
+    "key": "integrated-browser-05-annotate",
+    "sequence": 1,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "integrated-browser-05-annotate-1",
+            "slug": "integrated-browser-05-annotate",
+            "status": "resolved",
+            "createdAt": "2026-12-19T02:24:05.799Z",
+            "updatedAt": "2026-12-19T02:39:37.174Z",
+            "resolvedAt": "2026-12-19T02:39:36.334Z",
+            "context": {
+                "commit": "69e1da2c62997af2f75635bf2d4b10058c7e2459",
+                "state": "selected",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1861,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "div:nth-of-type(2) > div > div > div > div:nth-of-type(3)",
+                "testId": null,
+                "tag": "div",
+                "text": "Browser annotation 1 element · 0 marks Review checkout Order history PayButton OrderTotal ShippingAddress OrderTitle Li…",
+                "source": "src/drafts/integrated-browser-shared/annotation.tsx:137:5",
+                "sourceChain": [
+                    "src/drafts/integrated-browser-shared/annotation.tsx:137:5",
+                    "src/drafts/integrated-browser-shared/annotation.tsx:79:19",
+                    "src/drafts/integrated-browser-shared/annotation.tsx:40:5",
+                    "src/drafts/integrated-browser-05-annotate/index.proto.tsx:26:10",
+                    "src/drafts/integrated-browser-shared/window.tsx:266:5",
+                    "src/drafts/integrated-browser-shared/window.tsx:142:9",
+                    "src/drafts/integrated-browser-shared/journal.tsx:198:5",
+                    "src/drafts/integrated-browser-shared/window.tsx:141:7"
+                ],
+                "rect": {
+                    "x": 77,
+                    "y": 924,
+                    "width": 384,
+                    "height": 274
+                },
+                "rectNormalized": {
+                    "x": 0.04137560451370231,
+                    "y": 0.7611202635914333,
+                    "width": 0.2063406770553466,
+                    "height": 0.2257001647446458
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "877bdbf6-f8c0-42a0-8550-330f4889c9d6",
+                    "at": "2026-12-19T02:24:05.817Z",
+                    "editedAt": null,
+                    "body": "é melhor que seja na direita e não na esquerda",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "b405cdef-4a01-4373-8dce-a32e8296f29b",
+                    "at": "2026-12-19T02:39:36.333Z",
+                    "editedAt": "2026-12-19T02:39:37.174Z",
+                    "body": "Moved the Browser annotation toolbar and composer HUD to the right side across all 11 states of integrated-browser-05-annotate (annotation.tsx & hooks/use-annotation-editor.ts). Verified visually at 1861px dark (operator) with proto check 0 errors.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "1a472717-518d-412e-bf19-177217389eb6",
+                            "name": "selected--dark--1861.png",
+                            "type": "image/png",
+                            "size": 89599,
+                            "width": 1861,
+                            "height": 900,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

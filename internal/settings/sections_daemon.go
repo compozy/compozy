@@ -2,6 +2,7 @@ package settings
 
 import (
 	"reflect"
+	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
@@ -60,6 +61,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if desired.Timezone != nil && cfg.Defaults.Timezone != *desired.Timezone {
 		changed = append(changed, sectionsDefaultsKey+"."+sectionsTimezoneKey)
 	}
+	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
 	return changed
 }
@@ -105,6 +107,9 @@ func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralS
 		{path: []string{"redact", sectionsEnabledKey}, value: settings.Redact.Enabled},
 	}
 	updates = append(updates, terminalSettingUpdates(settings.Terminal)...)
+	if settings.Browser != nil {
+		updates = append(updates, browserSettingUpdates(*settings.Browser)...)
+	}
 	if settings.FollowUpMode != nil {
 		if err := editor.SetValue(
 			[]string{"session", "busy_input", "default_mode"},
@@ -175,4 +180,47 @@ func normalizeDaemonReloadTimeouts(
 		value.MCP = defaults.MCP
 	}
 	return value
+}
+
+func diffBrowserSettings(current compozyconfig.BrowserConfig, desired *compozyconfig.BrowserConfig) []string {
+	if desired == nil {
+		return nil
+	}
+	var changed []string
+	before := browserSettingUpdates(current)
+	for i, field := range browserSettingUpdates(*desired) {
+		if before[i].value != field.value {
+			changed = append(changed, strings.Join(field.path, "."))
+		}
+	}
+	return changed
+}
+
+// Only the editable browser fields can enter the general settings overlay.
+func browserSettingUpdates(b compozyconfig.BrowserConfig) []struct {
+	path  []string
+	value any
+} {
+	const root = "browser"
+	path := func(key string) []string { return []string{root, key} }
+	remote := func(key string) []string { return []string{root, "remote", key} }
+	return []struct {
+		path  []string
+		value any
+	}{
+		{path: path("default_runtime"), value: b.DefaultRuntime},
+		{path: path("link_target"), value: b.LinkTarget},
+		{path: path("terminal_open"), value: b.TerminalOpen},
+		{path: path("search_engine"), value: b.SearchEngine},
+		{path: path("custom_search_url"), value: b.CustomSearchURL},
+		{path: path("default_viewport"), value: b.DefaultViewport},
+		{path: path("default_zoom"), value: b.DefaultZoom},
+		{path: path("default_appearance"), value: b.DefaultAppearance},
+		{path: path("journal_retention_days"), value: b.JournalRetentionDays},
+		{path: path("cookie_import_enabled"), value: b.CookieImportEnabled},
+		{path: remote(sectionsEnabledKey), value: b.Remote.Enabled},
+		{path: remote("max_fps"), value: b.Remote.MaxFPS},
+		{path: remote("max_quality"), value: b.Remote.MaxQuality},
+		{path: remote("max_width"), value: b.Remote.MaxWidth},
+	}
 }

@@ -112,6 +112,9 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Shell != nil {
 		return fmt.Errorf("workspace config %q: shell settings are global-only", path)
 	}
+	if key := overlay.Browser.globalKey(); key != "" {
+		return fmt.Errorf("workspace config %q: browser.%s is global-only", path, key)
+	}
 	if overlay.Desktop != nil {
 		return fmt.Errorf("workspace config %q: desktop settings are global-only", path)
 	}

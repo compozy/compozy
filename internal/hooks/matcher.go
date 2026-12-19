@@ -126,6 +126,7 @@ var allowedMatcherFieldsByFamily = map[HookEventFamily]map[string]struct{}{
 		matcherWorkspaceRootKey: {},
 		matcherWorktreeIDKey:    {},
 	},
+	HookEventFamilyBrowser: {matcherWorkspaceIDKey: {}},
 	HookEventFamilyTerminal: {
 		matcherWorkspaceIDKey: {},
 	},

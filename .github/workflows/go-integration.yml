@@ -93,6 +93,17 @@ jobs:
           build-cache-job: go-race
           save-cache: "false"
 
+      - name: Cache Chromium
+        if: matrix.group != 'globaldb'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/compozy/chrome-headless-shell
+          key: compozy-chrome-headless-shell-${{ runner.os }}-${{ runner.arch }}-158.0.8127.88
+
+      - name: Provision Chromium
+        if: matrix.group != 'globaldb'
+        run: go run ./internal/browser/driver/headless/cmd/chromium
+
       - name: Build ACP mock fixture driver
         if: matrix.group != 'globaldb'
         timeout-minutes: 5

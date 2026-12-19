@@ -3,6 +3,7 @@ package mcp
 import extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 
 const (
+	projectionReasonBrowserExcluded    = "browser operations use the native browser tools"
 	projectionReasonAgentsExcluded     = "agents are outside the approved MCP families"
 	projectionReasonAutomationExcluded = "automation is outside the approved MCP families"
 	projectionReasonModelsExcluded     = "models are outside the approved MCP families"
@@ -76,6 +77,20 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 		Reason: "method requires an extension-owned view session",
 	},
 	extensionprotocol.HostAPIMethodLoopsUsage:               {Publish: true},
+	extensionprotocol.HostAPIMethodBrowserOpen:              {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserList:              {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserGet:               {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserClose:             {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserNavigate:          {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserSnapshot:          {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserSaveScreenshot:    {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserAct:               {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserWait:              {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserLogs:              {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserProfilesList:      {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserRequestLogin:      {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserJournalList:       {Reason: projectionReasonBrowserExcluded},
+	extensionprotocol.HostAPIMethodBrowserJournalExport:     {Reason: projectionReasonBrowserExcluded},
 	extensionprotocol.HostAPIMethodAutomationJobs:           {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationJobsGet:        {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationJobsCreate:     {Reason: projectionReasonAutomationExcluded},

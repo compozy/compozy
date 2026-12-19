@@ -661,6 +661,188 @@
         }
     },
     {
+        "constant": "HostAPIMethodBrowserOpen",
+        "wire": "browser/open",
+        "family": "core",
+        "params": {
+            "name": "BrowserOpenParams",
+            "value": "BrowserOpenParams{}"
+        },
+        "result": {
+            "name": "BrowserTabSnapshot",
+            "value": "apicontract.BrowserTabSnapshot{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserList",
+        "wire": "browser/list",
+        "family": "core",
+        "params": {
+            "name": "BrowserListParams",
+            "value": "BrowserListParams{}"
+        },
+        "result": {
+            "name": "BrowserTabPage",
+            "value": "apicontract.BrowserTabPage{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserGet",
+        "wire": "browser/get",
+        "family": "core",
+        "params": {
+            "name": "BrowserGetParams",
+            "value": "BrowserGetParams{}"
+        },
+        "result": {
+            "name": "BrowserTabSnapshot",
+            "value": "apicontract.BrowserTabSnapshot{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserClose",
+        "wire": "browser/close",
+        "family": "core",
+        "params": {
+            "name": "BrowserCloseParams",
+            "value": "BrowserCloseParams{}"
+        },
+        "result": {
+            "name": "BrowserCloseResult",
+            "value": "apicontract.BrowserCloseResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserNavigate",
+        "wire": "browser/navigate",
+        "family": "core",
+        "params": {
+            "name": "BrowserNavigateParams",
+            "value": "BrowserNavigateParams{}"
+        },
+        "result": {
+            "name": "BrowserNavigateResult",
+            "value": "apicontract.BrowserNavigateResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserSnapshot",
+        "wire": "browser/snapshot",
+        "family": "core",
+        "params": {
+            "name": "BrowserSnapshotParams",
+            "value": "BrowserSnapshotParams{}"
+        },
+        "result": {
+            "name": "BrowserSnapshotResult",
+            "value": "apicontract.BrowserSnapshotResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserSaveScreenshot",
+        "wire": "browser/save_screenshot",
+        "family": "core",
+        "params": {
+            "name": "BrowserSaveScreenshotParams",
+            "value": "BrowserSaveScreenshotParams{}"
+        },
+        "result": {
+            "name": "BrowserSaveScreenshotResult",
+            "value": "apicontract.BrowserSaveScreenshotResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserAct",
+        "wire": "browser/act",
+        "family": "core",
+        "params": {
+            "name": "BrowserActParams",
+            "value": "BrowserActParams{}"
+        },
+        "result": {
+            "name": "BrowserActResult",
+            "value": "apicontract.BrowserActResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserWait",
+        "wire": "browser/wait",
+        "family": "core",
+        "params": {
+            "name": "BrowserWaitParams",
+            "value": "BrowserWaitParams{}"
+        },
+        "result": {
+            "name": "BrowserWaitResult",
+            "value": "apicontract.BrowserWaitResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserLogs",
+        "wire": "browser/logs",
+        "family": "core",
+        "params": {
+            "name": "BrowserLogsParams",
+            "value": "BrowserLogsParams{}"
+        },
+        "result": {
+            "name": "BrowserLogsResult",
+            "value": "apicontract.BrowserLogsResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserProfilesList",
+        "wire": "browser/profiles/list",
+        "family": "core",
+        "params": {
+            "name": "BrowserProfilesListParams",
+            "value": "BrowserProfilesListParams{}"
+        },
+        "result": {
+            "name": "BrowserProfilesResult",
+            "value": "apicontract.BrowserProfilesResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserRequestLogin",
+        "wire": "browser/request_login",
+        "family": "core",
+        "params": {
+            "name": "BrowserRequestLoginParams",
+            "value": "BrowserRequestLoginParams{}"
+        },
+        "result": {
+            "name": "BrowserLoginRequestRecord",
+            "value": "apicontract.BrowserLoginRequestRecord{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserJournalList",
+        "wire": "browser/journal/list",
+        "family": "core",
+        "params": {
+            "name": "BrowserJournalListParams",
+            "value": "BrowserJournalListParams{}"
+        },
+        "result": {
+            "name": "BrowserJournalPage",
+            "value": "apicontract.BrowserJournalPage{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserJournalExport",
+        "wire": "browser/journal/export",
+        "family": "core",
+        "params": {
+            "name": "BrowserJournalExportParams",
+            "value": "BrowserJournalExportParams{}"
+        },
+        "result": {
+            "name": "BrowserJournalExport",
+            "value": "apicontract.BrowserJournalExport{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodAutomationJobs",
         "wire": "automation/jobs",
         "family": "automation",

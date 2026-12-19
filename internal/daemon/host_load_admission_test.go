@@ -168,7 +168,7 @@ func assertServerHostResources(
 ) {
 	t.Helper()
 	recorder := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, compozycontract.HostResourcesPath, http.NoBody)
+	req := apitest.NewRequest(t, http.MethodGet, compozycontract.HostResourcesPath, http.NoBody)
 	engine.ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf(
@@ -202,7 +202,7 @@ func assertServerDoctorClock(
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	path := "/api/doctor?only=" + doctor.HostLoadProbeID
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+	req := apitest.NewRequest(t, http.MethodGet, path, http.NoBody)
 	engine.ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("%s GET %s = %d, body=%s", transport, path, recorder.Code, recorder.Body.String())

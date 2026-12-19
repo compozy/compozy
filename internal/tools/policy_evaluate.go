@@ -71,7 +71,7 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 	if requiresSourceApproval {
 		requireApproval(&decision, e.inputs.ApprovalAvailable)
 	}
-	if d.ID == ToolIDMCPAllow || d.ID == ToolIDSessionSideDelete {
+	if d.ID == ToolIDMCPAllow || d.ID == ToolIDBrowserEvaluate || d.ID == ToolIDSessionSideDelete {
 		requireApproval(&decision, e.inputs.ApprovalAvailable)
 	}
 	if SessionContinueReplacesSource(d, input) {

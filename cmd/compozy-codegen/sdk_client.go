@@ -96,8 +96,7 @@ func sdkClientOperations(registry []spec.OperationSpec) ([]sdkgo.ClientOperation
 				value := reflect.Zero(bodyType).Interface()
 				op.ResponseVariants = append(op.ResponseVariants, value)
 			}
-			if response.ContentType != "" && response.ContentType != "application/json" &&
-				response.ContentType != sdkContentTypeSSE {
+			if sdkBinaryResponse(response.ContentType) {
 				op.Response = []byte{}
 				op.ResponseVariants = nil
 			}
@@ -109,6 +108,10 @@ func sdkClientOperations(registry []spec.OperationSpec) ([]sdkgo.ClientOperation
 		ops = append(ops, op)
 	}
 	return ops, nil
+}
+
+func sdkBinaryResponse(contentType string) bool {
+	return contentType != "" && contentType != "application/json" && contentType != sdkContentTypeSSE
 }
 
 func sdkParameterType(parameter spec.ParameterSpec) (string, error) {

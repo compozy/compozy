@@ -1,0 +1,75 @@
+---
+title: Browser settings
+description: Choose browser defaults, limit resources and control remote access in config.toml.
+---
+
+Use [config.toml](/docs/configuration/config-toml) to set browser preferences.
+This example opens terminal links in CompozyOS and limits each remote viewer to ten frames per second.
+Apply it at daemon scope because it includes remote settings.
+
+```toml
+[browser]
+terminal_open = true
+link_target = "app"
+
+[browser.remote]
+max_fps = 10
+```
+
+## Profile and workspace preferences
+
+Profile and workspace configuration can override these `[browser]` keys. Changes apply without a daemon restart.
+
+| Key                      | Default        | Behavior                                                                                    |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------- |
+| `enabled`                | `true`         | Enable the integrated browser.                                                              |
+| `default_runtime`        | `"auto"`       | Join the active runtime or choose one for the caller. Use `"headless"` to request Chromium. |
+| `max_tabs_per_workspace` | `16`           | Accept 1–32 tabs, up to the daemon limit.                                                   |
+| `idle_tab_timeout`       | `"30m"`        | Close idle autonomous tabs without viewers, monitors or pending login requests.             |
+| `idle_browser_timeout`   | `"5m"`         | Stop Chromium after the last tab closes.                                                    |
+| `default_viewport`       | `"fill"`       | Use `fill`, `preset:<id>` or dimensions such as `1280x800`.                                 |
+| `default_zoom`           | `1.0`          | Set a zoom factor from 0.25 to 5.0.                                                         |
+| `default_appearance`     | `"system"`     | Use `system`, `light` or `dark`.                                                            |
+| `search_engine`          | `"duckduckgo"` | Choose `duckduckgo`, `google`, `bing`, `brave`, `kagi` or `custom`.                         |
+| `custom_search_url`      | `""`           | Include `%s` for the search text when you select `custom`.                                  |
+| `terminal_open`          | `false`        | Set `BROWSER` in integrated terminals to the CompozyOS wrapper.                             |
+| `link_target`            | `"app"`        | Choose `app` or `system` for links.                                                         |
+| `journal_retention_days` | `30`           | Remove old journal entries and unreferenced browser artifacts after this period.            |
+
+## Daemon settings
+
+Only an operator can set these `[browser]` keys at daemon scope.
+Profile overrides, workspace overrides and agent writes cannot change them.
+
+| Key                     | Default | Behavior                                                                                                |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `executable_path`       | `""`    | Specify a Chromium binary to skip the automatic download.                                               |
+| `sandbox`               | `true`  | Run Chromium with its sandbox.                                                                          |
+| `max_tabs_daemon`       | `32`    | Limit all workspaces together to 1–64 tabs.                                                             |
+| `max_browser_processes` | `8`     | Allow 1–16 persistent Chromium processes.                                                               |
+| `vault_allowed_origins` | `[]`    | Optionally narrow the origins in each [Vault policy](/docs/browser/automation#login-handoff-and-vault). |
+| `cookie_import_enabled` | `false` | Allow operator consent for cookie import on hosts with an import adapter.                               |
+
+Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
+An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
+
+Cookie import is off by default. Disabled hosts return `browser_cookie_import_disabled` (HTTP 403).
+The bundled host can list source metadata but cannot import cookies.
+If you enable import without an adapter, the host returns `browser_import_unavailable` (HTTP 503) before consent.
+
+## Remote Computers
+
+All `[browser.remote]` settings require daemon scope. Each remote viewer has separate limits.
+A slow remote connection does not reduce the quality of a local viewer's stream.
+
+| Key           | Default | Behavior                                    |
+| ------------- | ------- | ------------------------------------------- |
+| `enabled`     | `true`  | Allow remote browser streaming.             |
+| `max_fps`     | `15`    | Limit the stream to 1–30 frames per second. |
+| `max_quality` | `60`    | Limit JPEG quality to 10–90.                |
+| `max_width`   | `1440`  | Limit frame width to 320–2560 pixels.       |
+
+The `browsers:read` scope permits viewing. Input and login confirmation require `browsers:operate`.
+Browser profile administration and Vault policy changes require `remote:admin`.
+Existing sessions retain their issued permissions. New grants depend on host support, device permissions and the operator's `remote.max_scopes` limit.
+If you receive `remote_scope_denied`, check all three before you reconnect.

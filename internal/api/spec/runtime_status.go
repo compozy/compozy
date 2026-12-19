@@ -102,7 +102,7 @@ func daemonProfileOperation() OperationSpec {
 		Auth: map[Transport]OperationAuth{TransportUDS: OperationAuthLocalSocket},
 		Parameters: []ParameterSpec{
 			{
-				Name:     "kind",
+				Name:     specKindKey,
 				In:       "path",
 				Required: true,
 				Kind:     "string",

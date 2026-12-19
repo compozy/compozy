@@ -892,6 +892,17 @@ jobs:
           install-gotestsum: "true"
           build-cache-job: go-race
 
+      - &cache-chromium
+        name: Cache Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/compozy/chrome-headless-shell
+          key: compozy-chrome-headless-shell-${{ runner.os }}-${{ runner.arch }}-158.0.8127.88
+
+      - &install-chromium
+        name: Provision Chromium
+        run: go run ./internal/browser/driver/headless/cmd/chromium
+
       - name: Set up Bun (runtime build dependencies)
         uses: ./.github/actions/setup-bun
         with:
@@ -973,6 +984,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           build-cache-job: go-build
+
+      - *cache-chromium
+      - *install-chromium
 
       - name: Set up Bun (web deps + Playwright)
         uses: ./.github/actions/setup-bun
@@ -1133,6 +1147,9 @@ jobs:
         run: |
           echo "GOCACHE=$(go env GOCACHE)" >> "$GITHUB_ENV"
           echo "GOMODCACHE=$(go env GOMODCACHE)" >> "$GITHUB_ENV"
+
+      - *cache-chromium
+      - *install-chromium
 
       - name: Set up Bun (desktop deps + Playwright)
         uses: ./.github/actions/setup-bun

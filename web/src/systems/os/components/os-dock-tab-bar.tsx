@@ -56,6 +56,8 @@ function TabBarItem({
         <PillCount
           data-slot="os-dock-badge"
           count={item.badge}
+          tone={item.pendingLogins === 0 ? "neutral" : "attn"}
+          solid={item.pendingLogins !== 0}
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}

@@ -25,6 +25,7 @@ type SettingsGeneralConfigPayload struct {
 	Daemon           SettingsDaemonPayload   `json:"daemon"`
 	Redact           SettingsRedactPayload   `json:"redact"`
 	Terminal         SettingsTerminalPayload `json:"terminal"`
+	Browser          *SettingsBrowserPayload `json:"browser,omitzero"`
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
 	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
@@ -34,6 +35,27 @@ type SettingsGeneralConfigPayload struct {
 	Timezone *string `json:"timezone,omitempty"`
 	// Voice mirrors [session.voice]; omitted on update keeps the current value.
 	Voice *SettingsVoicePayload `json:"voice,omitzero"`
+}
+
+type SettingsBrowserPayload struct {
+	DefaultRuntime       string                       `json:"default_runtime"`
+	LinkTarget           string                       `json:"link_target"`
+	TerminalOpen         bool                         `json:"terminal_open"`
+	SearchEngine         string                       `json:"search_engine"`
+	CustomSearchURL      string                       `json:"custom_search_url"`
+	DefaultViewport      string                       `json:"default_viewport"`
+	DefaultZoom          float64                      `json:"default_zoom"`
+	DefaultAppearance    string                       `json:"default_appearance"`
+	JournalRetentionDays int                          `json:"journal_retention_days"`
+	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
+	Remote               SettingsBrowserRemotePayload `json:"remote"`
+}
+
+type SettingsBrowserRemotePayload struct {
+	Enabled    bool `json:"enabled"`
+	MaxFPS     int  `json:"max_fps"`
+	MaxQuality int  `json:"max_quality"`
+	MaxWidth   int  `json:"max_width"`
 }
 
 // SettingsVoicePayload projects [session.voice]. Timeout is a Go duration string.

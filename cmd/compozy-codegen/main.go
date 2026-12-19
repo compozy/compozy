@@ -25,7 +25,7 @@ const (
 )
 
 const usage = "usage: compozy-codegen " +
-	"<host-api|openapi|sdk-contracts|sdk-contracts-go|sdk-client-go|sdk-samples|loop-enums|terminal-wire|" +
+	"<host-api|openapi|sdk-contracts|sdk-contracts-go|sdk-client-go|sdk-samples|loop-enums|terminal-wire|browser-wire|" +
 	"lifecycle-matrix|native-tool-catalog|all|check>"
 
 const defaultSDKContractsPath = "sdk/typescript/src/generated/contracts.ts"
@@ -103,6 +103,8 @@ func runWithAllPaths(
 			return checkSDKSampleMethods(filepath.Dir(filepath.Dir(openapiPath)))
 		}
 		return writeSDKSamples(openapiPath)
+	case "browser-wire":
+		return runBrowserWire(ctx, browserWirePathFor(openapiPath), checkOnly)
 	case "loop-enums", "terminal-wire":
 		return runProtocolCodegenTarget(ctx, args[0], loopEnumsPath, terminalWirePaths)
 	case "lifecycle-matrix":

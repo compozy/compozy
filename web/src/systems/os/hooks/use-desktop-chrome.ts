@@ -12,6 +12,8 @@ import {
 } from "@/systems/workspace";
 
 import type { OsShellHandle } from "../contexts/os-shell-context";
+import { subscribeBrowserTabOpen } from "../lib/browser-open-target";
+import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import { ClientCommandChannel } from "../lib/client-command-channel";
 import { TerminalWindowClose } from "../lib/terminal-window-close";
 import { composeCloseGuards, UnsavedWindowClose } from "../lib/unsaved-window-close";
@@ -251,6 +253,13 @@ export function useDesktopChrome(
       shell.coordinator.completeHydration();
     }
   }, [client.status, configQuery.data, query.data, shell]);
+
+  // The preload buffers open_tab until a listener subscribes. Drain it only after hydration.
+  const canOpen = useAtom(shell.projection, windowManagerCommandsAvailable);
+  useEffect(() => {
+    if (!canOpen || firstRun) return;
+    return subscribeBrowserTabOpen(target => void shell.coordinator.userOpen(target));
+  }, [canOpen, firstRun, shell]);
 
   const pending = useAtom(shell.projection, state => state.hydration === "pending");
   const restoring = useInitialRestore(

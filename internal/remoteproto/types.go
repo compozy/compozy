@@ -64,6 +64,8 @@ type Scope string
 const (
 	ScopeSessions Scope = "sessions:operate"
 	ScopeTerminal Scope = "terminal:operate"
+	ScopeBrowserR Scope = "browsers:read"
+	ScopeBrowserW Scope = "browsers:operate"
 	ScopeFilesR   Scope = "files:read"
 	ScopeFilesW   Scope = "files:write"
 	ScopeTasks    Scope = "tasks:operate"
@@ -72,7 +74,15 @@ const (
 )
 
 func DefaultScopes(admin bool) []Scope {
+	return HostScopes(admin, true)
+}
+
+// HostScopes excludes new grants until an authenticated host advertises support.
+func HostScopes(admin, browserScopes bool) []Scope {
 	scopes := []Scope{ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings}
+	if browserScopes {
+		scopes = append(scopes, ScopeBrowserR, ScopeBrowserW)
+	}
 	if admin {
 		scopes = append(scopes, ScopeAdmin)
 	}
@@ -81,7 +91,8 @@ func DefaultScopes(admin bool) []Scope {
 
 func (s Scope) Valid() bool {
 	switch s {
-	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin:
+	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin,
+		ScopeBrowserR, ScopeBrowserW:
 		return true
 	default:
 		return false
@@ -240,6 +251,15 @@ type ComputerChallenge struct {
 	Nonce string `json:"nonce"`
 }
 
+// HasBrowserScopes distinguishes an upgraded device snapshot from a legacy one.
+func (s SecuritySnapshot) HasBrowserScopes() bool {
+	return slices.ContainsFunc(s.Devices, func(d SnapshotDevice) bool {
+		return slices.Contains(d.Scopes, ScopeBrowserR) || slices.Contains(d.Scopes, ScopeBrowserW)
+	})
+}
+
 type ComputerAuthentication struct {
-	Signature string `json:"signature"`
+	LegacySnapshotEpoch uint64 `json:"legacy_snapshot_epoch,omitzero"`
+	BrowserScopes       bool   `json:"browser_scopes,omitempty"`
+	Signature           string `json:"signature"`
 }

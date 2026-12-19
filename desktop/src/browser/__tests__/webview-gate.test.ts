@@ -1,0 +1,425 @@
+import { join } from "node:path";
+import { session, type WebPreferences } from "electron";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { openBrowserTransport } from "../uds-transport";
+import {
+  attachURL,
+  bindBrowserRelay,
+  installWebviewGate,
+  validateWebviewAttach,
+  type AttachGrant,
+} from "../webview-gate";
+import { electronFixture, grant as approved, origin, relayPeer } from "./browser-fixture";
+
+vi.mock("electron", () => ({
+  app: { getPath: () => "" },
+  session: { fromPartition: vi.fn() },
+  dialog: {},
+}));
+vi.mock("../uds-transport", () => ({ openBrowserTransport: vi.fn() }));
+
+const grant: AttachGrant = {
+  product_wc_id: 7,
+  tab_id: "tab-1",
+  partition: "persist:browser-0123456789abcdef0123",
+  driver_gen: 4,
+  attach_nonce: "one-use",
+};
+
+function grants() {
+  return new Map([[grant.attach_nonce, { grant, expires: 100 }]]);
+}
+
+describe("validateWebviewAttach", () => {
+  it("consumes the exact binding and removes renderer preferences", () => {
+    const entries = grants();
+    const params = { src: attachURL(grant), partition: grant.partition, allowpopups: "true" };
+    const prefs: WebPreferences = {
+      preload: "/untrusted.cjs",
+      sandbox: false,
+      nodeIntegration: true,
+      webSecurity: false,
+      additionalArguments: ["unsafe"],
+    };
+    expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toEqual(grant);
+    expect(prefs).toMatchObject({
+      sandbox: true,
+      preload: "/pick.cjs",
+      contextIsolation: true,
+      webSecurity: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
+    });
+    expect(prefs.additionalArguments).toBeUndefined();
+    expect(params).not.toHaveProperty("allowpopups");
+    expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toBeNull();
+  });
+
+  it.each([
+    { tab_id: "tab-2" },
+    { driver_gen: 5 },
+    { product_wc_id: 8 },
+    { partition: "persist:browser-00000000000000000000" },
+    { attach_nonce: "wrong" },
+  ])("rejects a substituted field %o", change => {
+    const attempt = { ...grant, ...change };
+    const params = { src: attachURL(attempt), partition: attempt.partition };
+    expect(
+      validateWebviewAttach(grants(), attempt.product_wc_id, params, {}, "/pick.cjs", 1)
+    ).toBeNull();
+  });
+
+  it("expires the nonce at the deadline", () => {
+    const params = { src: attachURL(grant), partition: grant.partition };
+    expect(validateWebviewAttach(grants(), 7, params, {}, "/pick.cjs", 100)).toBeNull();
+  });
+});
+
+it.each([{ partition: "persist:other" }, { tab_id: "" }, { driver_gen: 0 }, { driver_gen: 1.5 }])(
+  "rejects a malformed grant even with an exact pending nonce %j",
+  change => {
+    const invalid = { ...grant, ...change };
+    const entries = new Map([[invalid.attach_nonce, { grant: invalid, expires: 100 }]]);
+    const params = { src: attachURL(invalid), partition: invalid.partition };
+    expect(validateWebviewAttach(entries, 7, params, {}, "/pick.cjs", 1)).toBeNull();
+    expect(entries.size).toBe(0);
+  }
+);
+
+function gateFixture() {
+  const f = electronFixture();
+  const peer = relayPeer();
+  vi.mocked(session.fromPartition).mockReturnValue(f.session);
+  const connect = vi.mocked(openBrowserTransport);
+  connect.mockReset().mockResolvedValue({ stream: peer.stream, origins: [] });
+  installWebviewGate(f.browserWindow, origin, join("preloads", "product.cjs"));
+  onTestFinished(() => {
+    f.product.emit("destroyed");
+    peer.stream.destroy();
+  });
+  const event = { sender: f.product, senderFrame: f.product.mainFrame };
+  const invoke = f.handlers.get("browser:authorize")!;
+  const toggle = f.handlers.get("browser:toggle-devtools")!;
+  const pick = f.handlers.get("browser:pick-mode")!;
+  async function authorize(nonce = approved.attach_nonce) {
+    const result = invoke(event, approved.tab_id);
+    const request = await peer.next();
+    expect(request).toMatchObject({
+      type: "authorize_tab_req",
+      tab_id: approved.tab_id,
+      product_wc_id: f.product.id,
+    });
+    const reply = { ...approved, attach_nonce: nonce };
+    peer.receive({ ...reply, type: "authorize_tab_res", request_id: request.request_id });
+    const params = { src: attachURL(reply), partition: reply.partition };
+    await expect(result).resolves.toEqual(params);
+    return params;
+  }
+  function attempt(params: Record<string, string>, sender: unknown = f.product) {
+    const preventDefault = vi.fn();
+    const preferences: WebPreferences = { preload: "unsafe", nodeIntegration: true };
+    f.product.emit("will-attach-webview", { preventDefault, sender }, preferences, { ...params });
+    return { preferences, preventDefault };
+  }
+  function attach() {
+    f.product.emit("did-attach-webview", {}, f.guest);
+  }
+  function navigate() {
+    f.product.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+  }
+  return {
+    ...f,
+    ...peer,
+    event,
+    connect,
+    invoke,
+    toggle,
+    pick,
+    authorize,
+    attempt,
+    attach,
+    navigate,
+  };
+}
+
+async function attachedGate() {
+  const f = gateFixture();
+  f.product.emit("did-finish-load");
+  const params = await f.authorize();
+  expect(f.connect).toHaveBeenCalledOnce();
+  const { preventDefault, preferences } = f.attempt(params);
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(preferences).toMatchObject({
+    preload: join("preloads", "pick-preload.cjs"),
+    sandbox: true,
+    webviewTag: false,
+    contextIsolation: true,
+    nodeIntegration: false,
+  });
+  f.attach();
+  expect(await f.next()).toMatchObject({ type: "attached", ...approved, guest_wc_id: f.guest.id });
+  return f;
+}
+
+describe("product webview gate", () => {
+  it("rejects direct guests, subframes and malformed IPC before any transport opens", async () => {
+    const f = gateFixture();
+    for (const src of ["https://a.invalid", "about:blank#tab=tab_1", attachURL(approved)]) {
+      expect(
+        f.attempt({ src, partition: approved.partition }).preventDefault
+      ).toHaveBeenCalledOnce();
+    }
+    f.attach();
+    expect(f.guest.close).toHaveBeenCalledOnce();
+    const child = { ...f.event, senderFrame: { origin } };
+    await expect(f.invoke(child, approved.tab_id)).rejects.toThrow("denied");
+    await expect(f.invoke(f.event, "../tab")).rejects.toThrow("denied");
+    expect(() => f.toggle(child, approved.tab_id)).toThrow("denied");
+    expect(() => f.toggle(f.event, "../tab")).toThrow("denied");
+    expect(() => f.pick(child, approved.tab_id, "pick")).toThrow("denied");
+    expect(() => f.pick(f.event, "../tab", "pick")).toThrow("denied");
+    expect(() => f.pick(f.event, approved.tab_id, "../pick")).toThrow("denied");
+    expect(() => f.pick(f.event, approved.tab_id, null)).toThrow("unavailable");
+    expect(() => f.toggle(f.event, approved.tab_id)).toThrow("unavailable");
+    f.product.mainFrame.origin = "https://other.invalid";
+    f.product.emit("did-finish-load");
+    expect(f.connect).not.toHaveBeenCalled();
+  });
+
+  it("shares startup, enforces the guest preload and toggles only the attached guest's DevTools", async () => {
+    const f = await attachedGate();
+    f.toggle(f.event, approved.tab_id);
+    expect(f.guest.openDevTools).toHaveBeenCalledExactlyOnceWith({ mode: "detach" });
+    f.guest.isDevToolsOpened.mockReturnValue(true);
+    f.toggle(f.event, approved.tab_id);
+    expect(f.guest.closeDevTools).toHaveBeenCalledOnce();
+    expect(() => f.toggle(f.event, "other")).toThrow("unavailable");
+    expect(
+      f.attempt({ src: attachURL(approved), partition: approved.partition }).preventDefault
+    ).toHaveBeenCalledOnce();
+    f.product.emit("destroyed");
+    expect(f.connect.mock.calls[0]![1].aborted).toBe(true);
+    expect(f.stream.destroyed).toBe(true);
+    expect(f.guest.close).toHaveBeenCalledOnce();
+  });
+
+  it("rejects foreign senders, replaced nonces and expired grants without connecting twice", async () => {
+    const f = gateFixture();
+    const first = await f.authorize();
+    const second = await f.authorize("b".repeat(48));
+    expect(f.attempt(first).preventDefault).toHaveBeenCalledOnce();
+    expect(f.attempt(second, {}).preventDefault).toHaveBeenCalledOnce();
+    expect(f.attempt(second).preventDefault).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    try {
+      const old = await f.authorize();
+      await vi.advanceTimersByTimeAsync(30001);
+      expect(f.attempt(old).preventDefault).toHaveBeenCalledOnce();
+      expect(f.connect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("invalidates pending attaches only on a new main document", async () => {
+    const f = gateFixture();
+    const params = await f.authorize();
+    f.product.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+    f.product.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+    expect(f.attempt(params).preventDefault).not.toHaveBeenCalled();
+    f.navigate();
+    f.attach();
+    expect(f.guest.close).toHaveBeenCalledOnce();
+    const next = await f.authorize("c".repeat(48));
+    f.navigate();
+    expect(f.attempt(next).preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it.each(["host", "relay", "partition"])(
+    "closes guests if the %s changes between attach events",
+    async change => {
+      const f = gateFixture();
+      const params = await f.authorize();
+      expect(f.attempt(params).preventDefault).not.toHaveBeenCalled();
+      if (change === "host") f.guest.hostWebContents = electronFixture().product;
+      if (change === "relay") bindBrowserRelay(f.productContents, relayPeer().stream, []);
+      if (change === "partition") f.guest.session = electronFixture().session;
+      f.attach();
+      expect(f.guest.close).toHaveBeenCalledOnce();
+      expect(f.guest.debugger.attach).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects authorization when the document changes during connect or while awaiting a grant", async () => {
+    const f = gateFixture();
+    const starting = f.invoke(f.event, approved.tab_id);
+    f.navigate();
+    await expect(starting).rejects.toThrow("expired");
+    expect(f.frames).toEqual([]);
+    const waiting = f.invoke(f.event, approved.tab_id);
+    const request = await f.next();
+    f.navigate();
+    f.receive({ ...approved, type: "authorize_tab_res", request_id: request.request_id });
+    await expect(waiting).rejects.toThrow("expired");
+    expect(
+      f.attempt({ src: attachURL(approved), partition: approved.partition }).preventDefault
+    ).toHaveBeenCalledOnce();
+  });
+
+  it.each(["destroyed", "origin", "stream"])(
+    "discards a connection that lost its binding during startup: %s",
+    async reason => {
+      const f = gateFixture();
+      const result = f.invoke(f.event, approved.tab_id);
+      if (reason === "origin") f.product.mainFrame.origin = "https://other.invalid";
+      if (reason === "destroyed") f.product.isDestroyed.mockReturnValue(true);
+      if (reason === "stream") f.stream.destroy();
+      await expect(result).rejects.toThrow("unavailable");
+      expect(f.stream.destroyed).toBe(true);
+    }
+  );
+
+  it("retries a failed transport and prevents attachment after policy revocation or origin change", async () => {
+    const f = gateFixture();
+    f.connect.mockRejectedValueOnce(new Error("disabled"));
+    await expect(f.invoke(f.event, approved.tab_id)).rejects.toThrow("disabled");
+    const params = await f.authorize();
+    expect(f.connect).toHaveBeenCalledTimes(2);
+    f.receive({ type: "open_tab", ...approved, driver_gen: 4 });
+    expect(f.attempt(params).preventDefault).toHaveBeenCalledOnce();
+    const waiting = f.invoke(f.event, approved.tab_id);
+    const request = await f.next();
+    f.receive({
+      ...approved,
+      driver_gen: 4,
+      type: "authorize_tab_res",
+      request_id: request.request_id,
+    });
+    const next = (await waiting) as Record<string, string>;
+    f.product.mainFrame.origin = "https://other.invalid";
+    expect(f.attempt(next).preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe("guest picks", () => {
+  const point = {
+    isTrusted: true,
+    tab_id: approved.tab_id,
+    annotation_session_id: "pick",
+    x: 20,
+    y: 30,
+  };
+
+  it("forwards one trusted pick from the bound main frame and rejects forged or invalid points", async () => {
+    const f = await attachedGate();
+    const event = { sender: f.guest, senderFrame: f.guest.mainFrame };
+    f.pick(f.event, approved.tab_id, "pick");
+    const send = (data: unknown) => f.guest.ipc.emit("browser:pick", event, data);
+    f.guest.ipc.emit("browser:pick", { ...event, sender: f.product }, point);
+    f.guest.ipc.emit("browser:pick", { ...event, senderFrame: {} }, point);
+    for (const invalid of [
+      null,
+      "point",
+      { isTrusted: false },
+      { tab_id: "other" },
+      { annotation_session_id: "other" },
+      { x: "x" },
+      { y: "y" },
+      { x: NaN },
+      { y: Infinity },
+      { x: -1 },
+      { y: -1 },
+    ]) {
+      send(invalid && typeof invalid === "object" ? { ...point, ...invalid } : invalid);
+    }
+    expect(f.product.send).not.toHaveBeenCalled();
+    send(point);
+    send(point);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:pick", {
+      tab_id: approved.tab_id,
+      annotation_session_id: "pick",
+      x: 20,
+      y: 30,
+    });
+    expect(f.guest.send).toHaveBeenLastCalledWith("browser:pick-mode", null);
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+  });
+
+  it("keeps picking until the main document changes and notifies the product once", async () => {
+    const f = await attachedGate();
+    f.pick(f.event, approved.tab_id, "pick");
+    f.guest.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
+    expect(f.product.send).not.toHaveBeenCalled();
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+    expect(f.guest.send).toHaveBeenLastCalledWith("browser:pick-mode", null);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:pick_cancelled", {
+      tab_id: approved.tab_id,
+      annotation_session_id: "pick",
+    });
+  });
+
+  it.each(["stop", "product navigation", "timeout", "guest closed", "product closed"])(
+    "cancels and removes pick listeners on %s",
+    async reason => {
+      const f = await attachedGate();
+      vi.useFakeTimers();
+      try {
+        f.pick(f.event, approved.tab_id, "prior");
+        f.pick(f.event, approved.tab_id, "pick");
+        expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
+        if (reason === "stop") f.pick(f.event, approved.tab_id, null);
+        if (reason === "product navigation") f.navigate();
+        if (reason === "timeout") await vi.advanceTimersByTimeAsync(15 * 60_000);
+        if (reason === "guest closed") f.guest.close();
+        if (reason === "product closed") f.product.emit("destroyed");
+        expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+        f.guest.ipc.emit(
+          "browser:pick",
+          { sender: f.guest, senderFrame: f.guest.mainFrame },
+          point
+        );
+        expect(f.product.send).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+});
+
+it("drops late picks after a frame replacement and after a product origin change", async () => {
+  const f = await attachedGate();
+  const event = { sender: f.guest, senderFrame: f.guest.mainFrame };
+  const point = {
+    isTrusted: true,
+    tab_id: approved.tab_id,
+    annotation_session_id: "active",
+    x: 0,
+    y: 0,
+  };
+  f.pick(f.event, approved.tab_id, "active");
+  f.guest.mainFrame = { ...event.senderFrame };
+  f.guest.ipc.emit("browser:pick", event, point);
+  expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
+  f.pick(f.event, approved.tab_id, "active");
+  f.product.mainFrame.origin = "https://other.invalid";
+  f.guest.ipc.emit("browser:pick", { ...event, senderFrame: f.guest.mainFrame }, point);
+  expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+  expect(f.product.send).not.toHaveBeenCalled();
+});
+
+it("rejects overlapping attach attempts and closes the guest when a new grant supersedes its binding", async () => {
+  const f = gateFixture();
+  const first = await f.authorize();
+  expect(f.attempt(first).preventDefault).not.toHaveBeenCalled();
+  const second = await f.authorize("c".repeat(48));
+  expect(f.attempt(second).preventDefault).toHaveBeenCalledOnce();
+  f.attach();
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.guest.debugger.attach).not.toHaveBeenCalled();
+});

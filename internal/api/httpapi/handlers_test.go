@@ -91,6 +91,49 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/account/logout",
 		"POST /api/account/sign-in-notices/dismiss",
 		"POST /api/account/tokens",
+		"GET /api/browser/engine",
+		"GET /api/browser/import-sources",
+		"POST /api/browser/engine/install",
+		"DELETE /api/workspaces/:workspace_id/browser-profiles/:id",
+		"DELETE /api/workspaces/:workspace_id/browser-vault-policies",
+		"DELETE /api/workspaces/:workspace_id/browsers/:tab_id",
+		"DELETE /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		"GET /api/workspaces/:workspace_id/browser-artifacts/:id",
+		"GET /api/workspaces/:workspace_id/browser-journal",
+		"GET /api/workspaces/:workspace_id/browser-journal/export",
+		"GET /api/workspaces/:workspace_id/browser-profiles",
+		"GET /api/workspaces/:workspace_id/browser-servers",
+		"GET /api/workspaces/:workspace_id/browser-vault-policies",
+		"GET /api/workspaces/:workspace_id/browsers",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/logs",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/pdf",
+		"GET /api/workspaces/:workspace_id/browsers/:tab_id/stream",
+		"POST /api/workspaces/:workspace_id/browser-profiles",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/clear",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
+		"POST /api/workspaces/:workspace_id/browser-profiles/:id/import",
+		"POST /api/workspaces/:workspace_id/browsers",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/act",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/attach-ticket",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/control",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/navigate",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/pick",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/runtime",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/screenshot",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/uploads",
+		"POST /api/workspaces/:workspace_id/browsers/:tab_id/wait",
+		"PUT /api/workspaces/:workspace_id/browser-vault-policies",
 		"DELETE /api/computers/:id",
 		"DELETE /api/computers/:id/routes/:route_id",
 		"DELETE /api/computers/setups/:setup_id",
@@ -861,10 +904,8 @@ func TestRemovedRoutesUseUnknownRouteBehaviorIT011(t *testing.T) {
 	} {
 		t.Run("Should use unknown route behavior for "+tc.method+" "+tc.path, func(t *testing.T) {
 			t.Parallel()
-			unknown := httptest.NewRecorder()
-			engine.ServeHTTP(unknown, httptest.NewRequestWithContext(t.Context(), tc.method, "/api/nope", http.NoBody))
-			response := httptest.NewRecorder()
-			engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			unknown := performRequest(t, engine, tc.method, "/api/nope", nil)
+			response := performRequest(t, engine, tc.method, tc.path, nil)
 			if response.Code != http.StatusNotFound || response.Code != unknown.Code ||
 				response.Body.String() != unknown.Body.String() ||
 				response.Header().Get("Content-Type") != unknown.Header().Get("Content-Type") {
@@ -3347,7 +3388,7 @@ func TestPromptSessionHandlerSeparatesPromptExecutionFromDelivery(t *testing.T) 
 		req := httptest.NewRequestWithContext(
 			requestCtx,
 			http.MethodPost,
-			"/api/workspaces/ws-workspace/sessions/sess-123/prompt",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/prompt",
 			strings.NewReader(
 				`{"message":"hello","message_id":"msg-delivery-cancel","idempotency_key":"idem-delivery-cancel"}`,
 			),
@@ -4889,7 +4930,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			if verb == "archive" {
 				method, path = http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/archive?stop=true&processes=terminate"
 			}
-			request := httptest.NewRequestWithContext(ctx, method, path, http.NoBody)
+			request := httptest.NewRequestWithContext(ctx, method, "http://127.0.0.1"+path, http.NoBody)
 			response := httptest.NewRecorder()
 			newTestRouter(t, handlers).ServeHTTP(response, request)
 			if response.Code < 400 || processes.afterStop == nil || processes.calls != 0 {
@@ -4935,7 +4976,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 		request := httptest.NewRequestWithContext(
 			ctx,
 			http.MethodDelete,
-			"/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
 			http.NoBody,
 		)
 		response := httptest.NewRecorder()
@@ -4979,7 +5020,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 				request := httptest.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+					"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 					strings.NewReader(tc.body),
 				)
 				request.Header.Set("Content-Type", "application/json")
@@ -5023,7 +5064,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
-				"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+				"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 				strings.NewReader(body),
 			)
 			request.Header.Set("Content-Type", "application/json")

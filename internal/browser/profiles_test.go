@@ -1,0 +1,142 @@
+package browser
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+)
+
+type profileFixture struct {
+	rows    []ProfileRecord
+	staged  map[string][]PartitionPurge
+	pending []PartitionPurge
+}
+
+func (f *profileFixture) Profiles(_ context.Context, id, ws string) ([]ProfileRecord, error) {
+	var out []ProfileRecord
+	for _, p := range f.rows {
+		if p.ProfileID == id && p.WorkspaceID == ws {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+func (f *profileFixture) InsertProfile(_ context.Context, p ProfileRecord) error {
+	f.rows = append(f.rows, p)
+	return nil
+}
+func (f *profileFixture) ClearBrowserProfile(_ context.Context, p ProfileRecord, remove bool) error {
+	i := slices.Index(f.rows, p)
+	if remove {
+		f.rows = slices.Delete(f.rows, i, i+1)
+	} else {
+		f.rows[i].Generation++
+	}
+	return nil
+}
+func (f *profileFixture) Stage(_ context.Context, rows []PartitionPurge) error {
+	if f.staged == nil {
+		f.staged = make(map[string][]PartitionPurge)
+	}
+	for _, p := range rows {
+		f.staged[p.WorkspaceID] = append(f.staged[p.WorkspaceID], p)
+	}
+	return nil
+}
+func (f *profileFixture) FinishStage(_ context.Context, ws string, commit bool) error {
+	if commit {
+		f.pending = append(f.pending, f.staged[ws]...)
+	}
+	delete(f.staged, ws)
+	return nil
+}
+func (f *profileFixture) StagedWorkspaces(context.Context) ([]string, error) {
+	var ids []string
+	for id := range f.staged {
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+func (f *profileFixture) Enqueue(_ context.Context, p PartitionPurge) error {
+	f.pending = append(f.pending, p)
+	return nil
+}
+func (f *profileFixture) Pending(context.Context) ([]PartitionPurge, error) { return f.pending, nil }
+func (f *profileFixture) Acknowledge(_ context.Context, id string) error {
+	f.pending = slices.DeleteFunc(f.pending, func(p PartitionPurge) bool { return p.ID == id })
+	return nil
+}
+
+func TestProfileManager(t *testing.T) {
+	t.Parallel()
+	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "w", IsOperator: true}
+	t.Run("Should isolate named profiles by owner and exclude virtual profiles from storage", func(t *testing.T) {
+		t.Parallel()
+		f := &profileFixture{}
+		m := ProfileManager{Profiles: f, Purges: f}
+		for _, owner := range []string{"p", "q"} {
+			actor := a
+			actor.ProfileID = owner
+			for i := range 24 {
+				_, err := m.CreateProfile(
+					t.Context(),
+					actor,
+					CreateProfileRequest{ID: fmt.Sprintf("qa-%d", i), Name: "QA"},
+				)
+				requireOK(t, err)
+			}
+			_, err := m.CreateProfile(t.Context(), actor, CreateProfileRequest{ID: "overflow", Name: "Overflow"})
+			requireCode(t, err, ErrorCodeProfileLimitReached)
+			_, err = m.OpenProfile(t.Context(), actor, OpenRequest{Ephemeral: true})
+			requireOK(t, err)
+		}
+		if len(f.rows) != 50 || f.rows[0].Partition() == f.rows[25].Partition() ||
+			f.rows[1].Partition() == f.rows[26].Partition() {
+			t.Fatal("unexpected profile scope or count")
+		}
+		if WorkspaceStorageID("p", "@user") != "user-p" {
+			t.Fatal("incorrect storage scope")
+		}
+	})
+	t.Run(
+		"Should keep staged removals private and fence a committed purge until successful acknowledgement",
+		func(t *testing.T) {
+			t.Parallel()
+			f := &profileFixture{}
+			m := ProfileManager{Profiles: f, Purges: f}
+			ctx := t.Context()
+			p, err := m.OpenProfile(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			for _, present := range []bool{true, false} {
+				requireOK(t, m.PrepareWorkspaceRemoval(ctx, "w", f.rows))
+				if len(f.pending) != 0 {
+					t.Fatal("premature dispatch")
+				}
+				requireOK(t, m.RecoverPurges(ctx, func(context.Context, string) (bool, error) { return present, nil }))
+				if present && len(f.pending) != 0 {
+					t.Fatal("rollback dispatched")
+				}
+			}
+			requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
+			id := f.pending[0].ID
+			requireOK(t, m.AcknowledgePurge(ctx, id, false))
+			requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
+			for range 2 {
+				requireOK(t, m.AcknowledgePurge(ctx, id, true))
+			}
+			requireOK(t, m.CanAttach(ctx, p.Partition()))
+			requireOK(t, m.ClearProfile(ctx, a, "default"))
+			if f.rows[0].Generation != 2 || len(f.pending) != 1 {
+				t.Fatal("clear did not fence old generation")
+			}
+		},
+	)
+}
+func TestProfileValidation(t *testing.T) {
+	t.Parallel()
+	_, err := ValidateProfile("default", "qa", false)
+	requireCode(t, err, ErrorCodeProfileImmutable)
+	_, err = ValidateProfile("", "qa", true)
+	requireCode(t, err, ErrorCodeInvalidRequest)
+}

@@ -36,6 +36,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		HTTP:          HTTPConfig{Host: "localhost", Port: 2123},
 		App:           defaultAppConfig(),
 		WindowManager: DefaultWindowManagerConfig(),
+		Browser:       DefaultBrowserConfig(),
 		Terminal:      DefaultTerminalConfig(),
 		CmdPalette:    DefaultCmdPaletteConfig(),
 		UserScope:     UserScopeConfig{WorkDir: "~"},

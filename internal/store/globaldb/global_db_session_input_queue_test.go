@@ -614,7 +614,7 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 			SessionID:         sessionID,
 			Mode:              store.SessionInputQueueModeQueue,
 			Text:              "queued input",
-			Runtime:           inputRuntime,
+			Runtime:           &inputRuntime,
 			SessionGeneration: 0,
 			QueueCap:          10,
 			Now:               now,

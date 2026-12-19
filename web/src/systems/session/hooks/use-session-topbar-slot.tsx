@@ -1,3 +1,4 @@
+import { SessionBrowserActions } from "../components/session-browser-actions";
 import { useCallback, useState } from "react";
 import { AgentAvatar, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
@@ -433,6 +434,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
       <>
         {instance && <Pill size="sm">{instance.state === "paused" ? "Paused" : "Always-on"}</Pill>}
         {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
+        {input.browser && <SessionBrowserActions {...input.browser} />}
         {input.panelsControl}
         <SessionActionsMenu key={input.session.id} {...menu} />
       </>

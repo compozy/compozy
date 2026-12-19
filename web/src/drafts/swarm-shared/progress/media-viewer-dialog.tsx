@@ -8,7 +8,7 @@ import { Columns2, MessageSquare } from "@compozy/ui/icons";
 
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
-import { PanelMediaViewer } from "@/systems/session-panels";
+import { PanelMediaViewer } from "@/systems/session-panels/components/panel-media-viewer";
 
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
 import type { SwarmCapture, SwarmCaptureSeries } from "../model";

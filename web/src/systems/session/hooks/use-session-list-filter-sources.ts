@@ -6,7 +6,6 @@ import {
   humanizeAgentSlug,
 } from "@/systems/agent";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
-import { useSettingsRuntimeCatalog } from "@/systems/settings";
 
 /** What the Model filter lists: the providers and models the runtime selector lists. */
 export interface SessionListModelCatalog {
@@ -14,21 +13,18 @@ export interface SessionListModelCatalog {
   models: readonly RuntimeModelOption[];
 }
 
-function useLiveModelCatalog(): SessionListModelCatalog {
-  const catalog = useSettingsRuntimeCatalog();
-  return { providers: catalog.providers, models: catalog.models };
-}
-
 /**
  * The hook that reads the Model filter's catalog. The app reads the configured providers and
  * their models, as every runtime selector does; a prototype supplies fixtures, so its views stay
  * network-free. Only an open Model picker or a Model chip reads it.
  */
-export const SessionListModelCatalogContext =
-  createContext<() => SessionListModelCatalog>(useLiveModelCatalog);
+export const SessionListModelCatalogContext = createContext<(() => SessionListModelCatalog) | null>(
+  null
+);
 
 export function useSessionListModelCatalog(): SessionListModelCatalog {
   const useCatalog = use(SessionListModelCatalogContext);
+  if (!useCatalog) throw new Error("The model filter requires a catalog provider.");
   return useCatalog();
 }
 

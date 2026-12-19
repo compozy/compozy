@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	loopKindField = "kind"
 	loopModeField = "mode"
 )
 
@@ -100,7 +99,7 @@ func loopEmitSchema() *openapi3.Schema {
 		WithProperty("kind", openapi3.NewStringSchema()).
 		WithProperty("payload", loopFreeformObjectSchema()).
 		WithoutAdditionalProperties()
-	schema.Required = []string{loopKindField}
+	schema.Required = []string{specKindKey}
 	return schema
 }
 
@@ -137,7 +136,7 @@ func loopGraphNodeSchema() *openapi3.Schema {
 	schema := withLoopLifecycleProperties(openapi3.NewObjectSchema()).
 		WithProperty("id", openapi3.NewStringSchema()).
 		WithProperty("class", openapi3.NewStringSchema().WithEnum(enumAsAny(loopNodeClassValues())...)).
-		WithProperty(loopKindField, openapi3.NewStringSchema()).
+		WithProperty(specKindKey, openapi3.NewStringSchema()).
 		WithProperty("session", loopFreeformObjectSchema()).
 		WithProperty("timeout", openapi3.NewStringSchema()).
 		WithProperty("retry", loopRetrySchema()).
@@ -172,7 +171,7 @@ func loopGraphNodeSchema() *openapi3.Schema {
 		WithProperty("watch", loopFreeformObjectSchema()).
 		WithProperty("events", openapi3.NewArraySchema().WithItems(loopWatchEventSubscriptionSchema())).
 		WithAdditionalProperties(openapi3.NewSchema())
-	schema.Required = []string{"class", "id", loopKindField}
+	schema.Required = []string{"class", "id", specKindKey}
 	return schema
 }
 
@@ -225,11 +224,11 @@ func loopStrategySchema() *openapi3.Schema {
 		{Value: count},
 	}}
 	object := openapi3.NewObjectSchema().
-		WithProperty(loopKindField, openapi3.NewStringSchema().WithEnum(kinds...)).
+		WithProperty(specKindKey, openapi3.NewStringSchema().WithEnum(kinds...)).
 		WithProperty("threshold", threshold).
 		WithProperty("missing", openapi3.NewStringSchema().WithEnum(string(dsl.MissingAcceptable))).
 		WithoutAdditionalProperties()
-	object.Required = []string{loopKindField}
+	object.Required = []string{specKindKey}
 	return &openapi3.Schema{OneOf: []*openapi3.SchemaRef{
 		{Value: openapi3.NewStringSchema().WithEnum(shorthandKinds...)},
 		{Value: object},
@@ -248,11 +247,11 @@ func loopRouteSpecSchema() *openapi3.Schema {
 func loopWatchEventSubscriptionSchema() *openapi3.Schema {
 	schema := openapi3.NewObjectSchema().
 		WithProperty(
-			loopKindField,
+			specKindKey,
 			openapi3.NewStringSchema().WithEnum(enumAsAny(contract.LoopWatchEventKindValues())...),
 		).
 		WithProperty("filter", openapi3.NewStringSchema())
-	schema.Required = []string{loopKindField}
+	schema.Required = []string{specKindKey}
 	return schema
 }
 

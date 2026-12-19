@@ -14,6 +14,8 @@ type PermissionContract struct {
 }
 
 const (
+	permissionBrowserRead     = "browser.read"
+	permissionBrowserWrite    = "browser.write"
 	permissionAutomationRead  = "automation.read"
 	permissionAutomationWrite = "automation.write"
 	permissionHeartbeatRead   = "heartbeat.read"
@@ -28,6 +30,20 @@ const (
 )
 
 var consentByHostAPIMethod = map[string]string{
+	"browser/open":               permissionBrowserWrite,
+	"browser/list":               permissionBrowserRead,
+	"browser/get":                permissionBrowserRead,
+	"browser/close":              permissionBrowserWrite,
+	"browser/navigate":           permissionBrowserWrite,
+	"browser/snapshot":           permissionBrowserRead,
+	"browser/save_screenshot":    permissionBrowserWrite,
+	"browser/act":                permissionBrowserWrite,
+	"browser/wait":               permissionBrowserRead,
+	"browser/logs":               permissionBrowserRead,
+	"browser/profiles/list":      permissionBrowserRead,
+	"browser/request_login":      permissionBrowserWrite,
+	"browser/journal/list":       permissionBrowserRead,
+	"browser/journal/export":     permissionBrowserRead,
 	"loops/executions/list":      permissionLoopRead,
 	"loops/executions/get":       permissionLoopRead,
 	"loops/executions/result":    permissionLoopRead,

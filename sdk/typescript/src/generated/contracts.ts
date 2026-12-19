@@ -32,6 +32,20 @@ export type HostAPIMethod =
   | "automation/triggers/get"
   | "automation/triggers/runs"
   | "automation/triggers/update"
+  | "browser/act"
+  | "browser/close"
+  | "browser/get"
+  | "browser/journal/export"
+  | "browser/journal/list"
+  | "browser/list"
+  | "browser/logs"
+  | "browser/navigate"
+  | "browser/open"
+  | "browser/profiles/list"
+  | "browser/request_login"
+  | "browser/save_screenshot"
+  | "browser/snapshot"
+  | "browser/wait"
   | "clarify/ask"
   | "logs/list"
   | "loops/executions/get"
@@ -174,6 +188,11 @@ export type HookEvent =
   | "terminal.recording_stopped"
   | "terminal.subscriber_evicted"
   | "terminal.limit_rejected"
+  | "browser.pre_navigate"
+  | "browser.navigated"
+  | "browser.console_error"
+  | "browser.control_taken"
+  | "browser.login_requested"
   | "agent.instance.proposal.picked"
   | "loop.execution.enqueued"
   | "loop.execution.pre_claim"
@@ -1167,6 +1186,321 @@ export interface AutonomyMatcher {
 
 export interface AutonomyObservationPatch {
   labels?: Record<string, string>;
+}
+
+export interface Viewport {
+  mode: string;
+  preset_id?: string;
+  width: number;
+  height: number;
+}
+
+export interface DialogResponse {
+  accept: boolean;
+  prompt_text?: string;
+}
+
+export interface BrowserActParams {
+  workspace_id: string;
+  tab_id: string;
+  action: string;
+  ref?: string;
+  selector?: string;
+  x?: number;
+  y?: number;
+  text?: string;
+  values?: string[];
+  source_ref?: string;
+  target_ref?: string;
+  key?: string;
+  modifiers?: string[];
+  delta_x?: number;
+  delta_y?: number;
+  viewport?: Viewport;
+  color_scheme?: string;
+  dialog?: DialogResponse;
+  timeout_ms?: number;
+}
+
+export interface BrowserActResult {
+  tab_id: string;
+  action: string;
+  url: string;
+  title: string;
+  ok: boolean;
+  epoch: number;
+}
+
+export interface BrowserCloseParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserCloseResult {
+  tab_id: string;
+  closed: boolean;
+}
+
+export interface BrowserGetParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserJournalExport {
+  format: string;
+  bundle_base64: number[];
+  artifacts: string[];
+}
+
+export interface BrowserJournalExportParams {
+  workspace_id: string;
+  tab_id?: string;
+  session_id?: string;
+  kind?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+  limit?: number;
+  format: string;
+}
+
+export interface BrowserJournalListParams {
+  workspace_id: string;
+  tab_id?: string;
+  session_id?: string;
+  kind?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface JournalEntry {
+  id: string;
+  tab_id: string;
+  kind: string;
+  summary: string;
+  url: string;
+  artifact_id: string;
+  created_at: ISODateTime;
+}
+
+export interface BrowserJournalPage {
+  entries: JournalEntry[];
+  next_cursor: string;
+}
+
+export interface BrowserListParams {
+  workspace_id: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface BrowserLoginRequestRecord {
+  request_id: string;
+  tab_id: string;
+  session_id: string;
+  status: string;
+  delivery_mode: string;
+  delivery_state: string;
+  deadline_at: ISODateTime;
+  reason: string;
+  expected_url_pattern: string;
+  timeout_seconds: number;
+  outcome?: string;
+  url: string;
+  title: string;
+}
+
+export interface BrowserLogsParams {
+  workspace_id: string;
+  tab_id: string;
+  kind?: string;
+  level?: string;
+  failed_only?: boolean;
+  after_seq?: number;
+  limit?: number;
+}
+
+export interface LogEntry {
+  seq: number;
+  timestamp: ISODateTime;
+  kind: string;
+  level?: string;
+  text?: string;
+  method?: string;
+  url?: string;
+  status?: number;
+  failed?: boolean;
+  error_text?: string;
+  duration_ms?: number;
+}
+
+export interface BrowserLogsResult {
+  tab_id: string;
+  entries: LogEntry[];
+  next_after_seq: number;
+  dropped_before_seq: number;
+}
+
+export interface BrowserNavigateParams {
+  workspace_id: string;
+  tab_id: string;
+  url?: string;
+  direction?: string;
+  reload?: boolean;
+  readiness?: string;
+  timeout_ms?: number;
+}
+
+export interface BrowserNavigateResult {
+  tab_id: string;
+  url: string;
+  title: string;
+  load_error: string;
+  http_status: number;
+}
+
+export type BrowserObservationPatch = Record<string, never>;
+
+export interface BrowserOpenParams {
+  workspace_id: string;
+  url?: string;
+  browser_profile?: string;
+  ephemeral?: boolean;
+  runtime?: string;
+  viewport?: Viewport;
+  reveal?: boolean;
+  reuse_existing?: boolean;
+}
+
+export interface BrowserPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  workspace_id: string;
+  profile_id: string;
+  tab_id: string;
+  session_id?: string;
+  url?: string;
+  actor?: string;
+  from_url?: string;
+  to_url?: string;
+  is_redirect?: boolean;
+  top_level?: boolean;
+  vault_tainted?: boolean;
+}
+
+export interface BrowserProfilesListParams {
+  workspace_id: string;
+}
+
+export interface BrowserProfileSummary {
+  id: string;
+  name: string;
+  kind: string;
+  cookie_count: number;
+}
+
+export interface BrowserProfilesResult {
+  profiles: BrowserProfileSummary[];
+}
+
+export interface BrowserRequestLoginParams {
+  workspace_id: string;
+  tab_id: string;
+  reason: string;
+  expected_url_pattern?: string;
+  timeout_seconds?: number;
+}
+
+export interface BrowserSaveScreenshotParams {
+  workspace_id: string;
+  tab_id: string;
+}
+
+export interface BrowserSaveScreenshotResult {
+  tab_id: string;
+  artifact_id: string;
+  artifact_url: string;
+  screenshot_path: string;
+}
+
+export interface BrowserSnapshotParams {
+  workspace_id: string;
+  tab_id: string;
+  include_image?: boolean;
+  max_bytes?: number;
+}
+
+export interface BrowserSnapshotResult {
+  tab_id: string;
+  generation: number;
+  url: string;
+  title: string;
+  viewport: Viewport;
+  visible_text: string;
+  tree: string;
+  omitted: string[];
+  image?: number[];
+}
+
+export type RuntimeKind = string;
+
+export interface ControlState {
+  owner: string;
+  epoch: number;
+  draining: boolean;
+  annotating: boolean;
+  devtools: boolean;
+  login_req_id?: string;
+}
+
+export interface FileChooser {
+  chooser_id: string;
+  accept: string[];
+  multiple: boolean;
+}
+
+export interface Dialog {
+  type: string;
+  message: string;
+  default_prompt: string;
+}
+
+export interface BrowserTabSnapshot {
+  tab_id: string;
+  browser_profile: string;
+  url: string;
+  title: string;
+  runtime: RuntimeKind;
+  viewport: Viewport;
+  control: ControlState;
+  vault_tainted: boolean;
+  pending_file_choosers: FileChooser[];
+  pending_dialog?: Dialog;
+}
+
+export interface BrowserTabPage {
+  tabs: BrowserTabSnapshot[];
+  next_cursor: string;
+}
+
+export interface BrowserWaitParams {
+  workspace_id: string;
+  tab_id: string;
+  selector?: string;
+  ref?: string;
+  text?: string;
+  url_includes?: string;
+  network_idle?: boolean;
+  timeout_ms?: number;
+}
+
+export interface BrowserWaitResult {
+  tab_id: string;
+  url: string;
+  matched: boolean;
+  elapsed_ms: number;
 }
 
 export interface ClarifyItemAnswer {
@@ -2444,7 +2778,8 @@ export type HookEventFamily =
   | "spawn"
   | "window_manager"
   | "worktree"
-  | "terminal";
+  | "terminal"
+  | "browser";
 
 export type HookRunOutcome = "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
 
@@ -7051,6 +7386,11 @@ export interface HookPayloadByEvent {
   "terminal.recording_stopped": TerminalRecordingStoppedPayload;
   "terminal.subscriber_evicted": TerminalSubscriberEvictedPayload;
   "terminal.limit_rejected": TerminalLimitRejectedPayload;
+  "browser.pre_navigate": BrowserPayload;
+  "browser.navigated": BrowserPayload;
+  "browser.console_error": BrowserPayload;
+  "browser.control_taken": BrowserPayload;
+  "browser.login_requested": BrowserPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
   "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
   "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
@@ -7153,6 +7493,11 @@ export interface HookPatchByEvent {
   "terminal.recording_stopped": TerminalObservationPatch;
   "terminal.subscriber_evicted": TerminalObservationPatch;
   "terminal.limit_rejected": TerminalObservationPatch;
+  "browser.pre_navigate": ControlPatch;
+  "browser.navigated": BrowserObservationPatch;
+  "browser.console_error": BrowserObservationPatch;
+  "browser.control_taken": BrowserObservationPatch;
+  "browser.login_requested": BrowserObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
   "loop.execution.enqueued": LoopObservationPatch;
   "loop.execution.pre_claim": LoopExecutionPreClaimPatch;
@@ -7365,6 +7710,62 @@ export interface HostAPIMethodMap {
   "view/patch": {
     params: ViewFrame;
     result: EmptyResult;
+  };
+  "browser/open": {
+    params: BrowserOpenParams;
+    result: BrowserTabSnapshot;
+  };
+  "browser/list": {
+    params: BrowserListParams;
+    result: BrowserTabPage;
+  };
+  "browser/get": {
+    params: BrowserGetParams;
+    result: BrowserTabSnapshot;
+  };
+  "browser/close": {
+    params: BrowserCloseParams;
+    result: BrowserCloseResult;
+  };
+  "browser/navigate": {
+    params: BrowserNavigateParams;
+    result: BrowserNavigateResult;
+  };
+  "browser/snapshot": {
+    params: BrowserSnapshotParams;
+    result: BrowserSnapshotResult;
+  };
+  "browser/save_screenshot": {
+    params: BrowserSaveScreenshotParams;
+    result: BrowserSaveScreenshotResult;
+  };
+  "browser/act": {
+    params: BrowserActParams;
+    result: BrowserActResult;
+  };
+  "browser/wait": {
+    params: BrowserWaitParams;
+    result: BrowserWaitResult;
+  };
+  "browser/logs": {
+    params: BrowserLogsParams;
+    result: BrowserLogsResult;
+  };
+  "browser/profiles/list": {
+    params: BrowserProfilesListParams;
+    result: BrowserProfilesResult;
+  };
+  "browser/request_login": {
+    params: BrowserRequestLoginParams;
+    result: BrowserLoginRequestRecord;
+  };
+  "browser/journal/list": {
+    params: BrowserJournalListParams;
+    result: BrowserJournalPage;
+  };
+  "browser/journal/export": {
+    params: BrowserJournalExportParams;
+    result: BrowserJournalExport;
   };
   "automation/jobs": {
     params: AutomationJobsParams | undefined;

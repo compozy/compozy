@@ -30,7 +30,7 @@ func TestToolRoutesStayHTTPAndUDSBehaviorallyAligned(t *testing.T) {
 	t.Parallel()
 
 	// Each case reads the same immutable registry and artifact fixtures.
-	httpEngine := newToolParityHTTPEngine(t)
+	httpEngine, origin := newToolParityHTTPEngine(t)
 	udsEngine := newToolParityUDSEngine(t)
 	artifactID := fmt.Sprintf("art_%x", sha256.Sum256([]byte(toolParityArtifactContent)))
 	requests := []struct {
@@ -101,7 +101,7 @@ func TestToolRoutesStayHTTPAndUDSBehaviorallyAligned(t *testing.T) {
 		t.Run(request.name, func(t *testing.T) {
 			t.Parallel()
 
-			httpResp := testutil.PerformRequest(t, httpEngine, request.method, request.path, request.body)
+			httpResp := testutil.PerformRequest(t, httpEngine, request.method, origin+request.path, request.body)
 			udsResp := testutil.PerformRequest(t, udsEngine, request.method, request.path, request.body)
 			if httpResp.Code != udsResp.Code {
 				t.Fatalf("status mismatch http=%d uds=%d", httpResp.Code, udsResp.Code)
@@ -145,7 +145,7 @@ func TestToolRoutesStayHTTPAndUDSBehaviorallyAligned(t *testing.T) {
 	}
 }
 
-func newToolParityHTTPEngine(t *testing.T) *gin.Engine {
+func newToolParityHTTPEngine(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 	homePaths := testutil.NewTestHomePaths(t)
 	cfg := testutil.ConfigForTest(homePaths)
@@ -171,7 +171,7 @@ func newToolParityHTTPEngine(t *testing.T) *gin.Engine {
 	); err != nil {
 		t.Fatalf("httpapi.New() error = %v", err)
 	}
-	return engine
+	return engine, fmt.Sprintf("http://%s:%d", cfg.HTTP.Host, cfg.HTTP.Port)
 }
 
 func newToolParityUDSEngine(t *testing.T) *gin.Engine {

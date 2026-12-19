@@ -1,3 +1,4 @@
+import { pendingBrowserAnnotationsStore } from "@/systems/browser";
 import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -2497,6 +2498,57 @@ describe("session actions", () => {
       );
     }
   );
+
+  it("keeps refused browser feedback and removes it only after steer acceptance", async () => {
+    const scope = { workspaceId: WORKSPACE_ID };
+    const id = createdSession.id;
+    const annotation = {
+      id: "note",
+      kind: "browser-annotation",
+      tab_id: "brw_preview",
+      page_title: "Preview",
+      page_url: "http://localhost:5173",
+      comment: "Fix the total",
+      target_summary: "Total",
+    };
+    const store = pendingBrowserAnnotationsStore;
+    store.add({ ...scope, targetSessionId: id, annotation });
+    try {
+      vi.mocked(sendSessionPrompt).mockRejectedValueOnce(new Error("Busy")).mockResolvedValueOnce({
+        delivery: "injected",
+        disposition: "steering",
+        idempotency_key: "key",
+        message_id: "message",
+        queue_position: 0,
+        replayed: false,
+        status: "steering",
+      });
+      const { result } = renderHook(() => useSendSessionPrompt(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      const request = {
+        id,
+        message: "Review",
+        mode: "steer" as const,
+        browserAnnotations: [annotation],
+      };
+      await act(async () => {
+        await expect(result.current.mutateAsync(request)).rejects.toThrow("Busy");
+      });
+      expect(store.get(id, scope)).toHaveLength(1);
+      await act(async () => {
+        await result.current.mutateAsync(request);
+      });
+      expect(sendSessionPrompt).toHaveBeenLastCalledWith(
+        WORKSPACE_ID,
+        id,
+        expect.objectContaining({ mode: "steer", browser_annotations: [annotation] })
+      );
+      expect(store.get(id, scope)).toHaveLength(0);
+    } finally {
+      store.clear(id, scope);
+    }
+  });
 
   it("useSendSessionPrompt builds the canonical durable request with the resolved busy verb", async () => {
     vi.mocked(sendSessionPrompt).mockResolvedValue({

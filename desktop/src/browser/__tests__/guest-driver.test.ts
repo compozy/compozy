@@ -1,0 +1,364 @@
+import { EventEmitter } from "node:events";
+import type { WebContents } from "electron";
+import { expect, it, vi } from "vitest";
+
+import { type Command, GuestDriver } from "../guest-driver";
+
+function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unknown>) {
+  const contents = Object.assign(new EventEmitter(), {
+    debugger: Object.assign(new EventEmitter(), {
+      attach: vi.fn(),
+      detach: vi.fn(),
+      isAttached: vi.fn<() => boolean>().mockReturnValue(true),
+      sendCommand,
+    }),
+    isDestroyed: () => false,
+    isDevToolsOpened: vi.fn<() => boolean>().mockReturnValue(false),
+    close: vi.fn(),
+  });
+  const emit = vi.fn();
+  const driver = new GuestDriver(contents as unknown as WebContents, emit);
+  return { contents, emit, driver };
+}
+
+const command = {
+  type: "cdp_call",
+  request_id: "r",
+  tab_id: "tab",
+  driver_gen: 1,
+  expected_epoch: 1,
+  method: "Input.dispatchKeyEvent",
+  params: { type: "keyDown", code: "ShiftLeft" },
+};
+
+it("accepts a page observation with the current relay epoch after a takeover", async () => {
+  const send = vi.fn().mockResolvedValue({ result: { value: "Title" } });
+  const { driver, emit } = makeGuest(send);
+  await driver.drain(2);
+  const params = { expression: "document.title", silent: true, returnByValue: true };
+  await driver.call({ ...command, method: "Runtime.evaluate", expected_epoch: 2, params });
+  expect(send).toHaveBeenCalledExactlyOnceWith("Runtime.evaluate", params, undefined);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    result: { result: { value: "Title" } },
+  });
+});
+
+it("releases held keys before fence acknowledgement and rejects stale commands", async () => {
+  const events: string[] = [];
+  const { driver, emit } = makeGuest(async (_method, params) => {
+    events.push((params as { type: string }).type);
+  });
+  await driver.call(command);
+  await driver.drain(2);
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+  await driver.call(command);
+  expect(events).toEqual(["keyDown", "keyUp"]);
+  expect(emit).toHaveBeenLastCalledWith(
+    "cdp_reply",
+    expect.objectContaining({ error: expect.any(String) })
+  );
+});
+
+it("invalidates a stalled guest without acknowledging a timed out fence", async () => {
+  vi.useFakeTimers();
+  try {
+    let release: () => void = () => {};
+    const { driver, contents, emit } = makeGuest(
+      () =>
+        new Promise<void>(resolve => {
+          release = resolve;
+        })
+    );
+    const call = driver.call(command);
+    const drain = driver.drain(2);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(contents.close).toHaveBeenCalledOnce();
+    release();
+    await Promise.all([call, drain]);
+    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("pauses automation during DevTools and reattaches without a navigation", async () => {
+  const sendCommand = vi.fn().mockResolvedValue({});
+  const { contents, emit, driver } = makeGuest(sendCommand);
+  contents.emit("devtools-opened");
+  expect(contents.debugger.detach).toHaveBeenCalledOnce();
+  expect(emit).toHaveBeenCalledWith("devtools", { open: true });
+  await driver.call(command);
+  expect(sendCommand).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "browser_devtools_open",
+  });
+  contents.debugger.isAttached.mockReturnValue(false);
+  contents.emit("devtools-closed");
+  expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
+  expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
+  await driver.call(command);
+  expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
+
+// Go desktoprelay.Envelope with a browser.FocusedReceiverBinding.
+const fill: Command & { binding: NonNullable<Command["binding"]> } = JSON.parse(`{
+  "type":"cdp_call","tab_id":"tab","driver_gen":1,"request_id":"r","cdp_session_id":"sub",
+  "method":"Input.insertText","params":{"text":"example"},"expected_epoch":1,
+  "binding":{"frame_id":"child","origin":"https://form.invalid","backend_node_id":42,"document_gen":1}
+}`);
+const { binding } = fill;
+const child = { id: "child", securityOrigin: binding.origin, loaderId: "v1" };
+
+function focusedGuest(
+  options: { focused?: boolean; node?: number; beforeDescribe?: () => void } = {}
+) {
+  const send = vi.fn(async (method: string, _params: unknown, _session?: string) => {
+    switch (method) {
+      case "Page.getFrameTree":
+        return {
+          frameTree: {
+            frame: { id: "root" },
+            childFrames: [{ frame: { id: "other" } }, { frame: child }],
+          },
+        };
+      case "Page.createIsolatedWorld":
+        return { executionContextId: 17 };
+      case "Runtime.evaluate":
+        return { result: options.focused === false ? {} : { objectId: "active" } };
+      case "DOM.describeNode":
+        options.beforeDescribe?.();
+        return { node: { backendNodeId: options.node ?? 42 } };
+      default:
+        return {};
+    }
+  });
+  return { ...makeGuest(send), send };
+}
+
+it("fills the focused receiver in its own session and releases the remote object", async () => {
+  const { driver, contents, emit, send } = focusedGuest();
+  contents.debugger.emit("message", {}, "Page.frameNavigated", { frame: child }, "sub");
+  expect(emit).toHaveBeenCalledWith("cdp_event", {
+    method: "Page.frameNavigated",
+    params: { frame: child },
+    cdp_session_id: "sub",
+  });
+  await driver.call(fill);
+  expect(send.mock.calls.map(([method]) => method)).toEqual([
+    "Page.getFrameTree",
+    "Page.createIsolatedWorld",
+    "Runtime.evaluate",
+    "DOM.describeNode",
+    "Input.insertText",
+    "Runtime.releaseObject",
+  ]);
+  expect(send).toHaveBeenCalledWith(
+    "Page.createIsolatedWorld",
+    { frameId: "child", worldName: "compozy-focus" },
+    "sub"
+  );
+  expect(send).toHaveBeenCalledWith(
+    "Runtime.evaluate",
+    expect.objectContaining({ contextId: 17, silent: true }),
+    "sub"
+  );
+  expect(send).toHaveBeenCalledWith("Input.insertText", fill.params, "sub");
+  expect(send).toHaveBeenLastCalledWith("Runtime.releaseObject", { objectId: "active" }, "sub");
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+});
+
+it.each([
+  { ...binding, frame_id: "" },
+  { ...binding, origin: "" },
+  { ...binding, backend_node_id: 0 },
+  { ...binding, frame_id: "missing" },
+  { ...binding, origin: "https://different.invalid" },
+  { ...binding, document_gen: 2 },
+])("does not insert text into a stale or invalid receiver %j", async receiver => {
+  const { driver, emit, send } = focusedGuest();
+  await driver.call({ ...fill, binding: receiver });
+  expect(send.mock.calls.map(([method]) => method)).not.toContain("Input.insertText");
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "Browser command failed.",
+  });
+});
+
+it("requires an active element and never treats a binding as permission for another method", async () => {
+  const { driver, emit, send } = focusedGuest({ focused: false });
+  await driver.call({ ...fill, method: "Page.navigate" });
+  expect(send).not.toHaveBeenCalled();
+  await driver.call(fill);
+  expect(send.mock.calls.map(([method]) => method)).toEqual([
+    "Page.getFrameTree",
+    "Page.createIsolatedWorld",
+    "Runtime.evaluate",
+  ]);
+  expect(emit).toHaveBeenCalledTimes(2);
+});
+
+it.each(["navigation", "refocus"])(
+  "releases the object without typing after %s during resolution",
+  async reason => {
+    const { driver, contents, emit, send } = focusedGuest({
+      node: reason === "refocus" ? 43 : 42,
+      beforeDescribe: () => {
+        if (reason === "navigation")
+          contents.debugger.emit(
+            "message",
+            {},
+            "Page.frameNavigated",
+            { frame: { ...child, loaderId: "v2" } },
+            "sub"
+          );
+      },
+    });
+    await driver.call(fill);
+    expect(send.mock.calls.map(([method]) => method)).not.toContain("Input.insertText");
+    expect(send).toHaveBeenLastCalledWith("Runtime.releaseObject", { objectId: "active" }, "sub");
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: "r",
+      error: "Browser command failed.",
+    });
+  }
+);
+
+it.each([
+  "",
+  "Browser.close",
+  "Fetch.enable",
+  "Target.attachToBrowserTarget",
+  "DOM.focus",
+  "DOM.setFileInputFiles",
+  "Runtime.evaluate",
+  "Page.navigate",
+  "Input.insertText",
+])("rejects restricted or unfenced method %s before dispatch", async method => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, emit } = makeGuest(send);
+  await driver.call({ ...command, method, expected_epoch: 0 });
+  expect(send).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "Browser command failed.",
+  });
+});
+
+it("lets reads pass through a takeover and only consumes the first human input of each agent turn", async () => {
+  const send = vi.fn().mockResolvedValue(undefined);
+  const { driver, contents, emit } = makeGuest(send);
+  const event = { preventDefault: vi.fn() };
+  contents.emit("before-input-event", event, { type: "keyUp" });
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  contents.emit("before-input-event", event, { type: "keyDown" });
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  expect(emit).toHaveBeenCalledExactlyOnceWith("human_input", { epoch: 2, desktop_input_seq: 1 });
+  await driver.call(command);
+  expect(send).not.toHaveBeenCalled();
+  await driver.call({ ...command, method: "Page.getFrameTree", expected_epoch: 0 });
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+  await driver.drain(1);
+  await driver.drain(2);
+  contents.emit("before-input-event", event, { type: "keyDown" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  driver.setAgentActive(true);
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(emit).toHaveBeenLastCalledWith("human_input", { epoch: 3, desktop_input_seq: 2 });
+  await driver.drain(4);
+  expect(contents.close).toHaveBeenCalledOnce();
+});
+
+it("releases only held buttons and keys and clears the input state after a fence", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver } = makeGuest(send);
+  const mouse = { ...command, method: "Input.dispatchMouseEvent" };
+  await driver.call(command);
+  await driver.call({ ...command, params: { type: "keyUp", code: "ShiftLeft" } });
+  await driver.call({ ...command, params: { type: "rawKeyDown", key: "A", modifiers: 1 } });
+  await driver.call({ ...mouse, params: { type: "mousePressed", button: "right" } });
+  await driver.call({ ...mouse, params: { type: "mouseReleased", button: "right" } });
+  await driver.call({
+    ...mouse,
+    params: { type: "mousePressed", button: "left", x: 1, y: 2, buttons: 1 },
+  });
+  send.mockClear();
+  await driver.drain(2);
+  await driver.drain(3);
+  expect(send.mock.calls).toEqual([
+    [command.method, { type: "keyUp", key: "A", modifiers: 0 }],
+    [mouse.method, { type: "mouseReleased", button: "left", x: 1, y: 2, buttons: 0 }],
+  ]);
+});
+
+it("closes once when a held key cannot be released and suppresses later events", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, contents, emit } = makeGuest(send);
+  await driver.call(command);
+  send.mockRejectedValueOnce(new Error("target closed"));
+  emit.mockClear();
+  await driver.drain(2);
+  driver.close();
+  contents.emit("devtools-opened");
+  contents.emit("devtools-closed");
+  contents.emit("did-fail-load", {}, -1, "failed", "https://a.invalid", true);
+  contents.debugger.emit("message", {}, "Page.loadEventFired", {});
+  await driver.call(command);
+  expect(emit).toHaveBeenCalledExactlyOnceWith("detached");
+  expect(contents.close).toHaveBeenCalledOnce();
+});
+
+it("reports only main-frame failures and closes if DevTools cannot return the debugger", () => {
+  const { contents, emit } = makeGuest(vi.fn());
+  contents.emit("did-fail-load", {}, -1, "failed", "https://child.invalid", false);
+  contents.emit("did-fail-load", {}, -1, "failed", "https://main.invalid", true);
+  expect(emit).toHaveBeenCalledExactlyOnceWith("load_failed", { url: "https://main.invalid" });
+  contents.emit("devtools-opened");
+  contents.emit("devtools-opened");
+  expect(contents.debugger.detach).toHaveBeenCalledOnce();
+  contents.debugger.isAttached.mockReturnValue(false);
+  contents.debugger.attach.mockImplementationOnce(() => {
+    throw new Error("target closed");
+  });
+  contents.emit("devtools-closed");
+  expect(emit).toHaveBeenLastCalledWith("detached");
+  expect(contents.close).toHaveBeenCalledOnce();
+});
+
+it("blocks text insertion when a human takes control during focus verification", async () => {
+  const event = { preventDefault: vi.fn() };
+  const { driver, contents, send, emit } = focusedGuest({
+    beforeDescribe: () => {
+      contents.emit("before-mouse-event", event, { type: "mouseDown" });
+      contents.emit("before-input-event", event, { type: "keyDown" });
+    },
+  });
+  await driver.call(fill);
+  await driver.drain(2);
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls.map(([method]) => method)).not.toContain("Input.insertText");
+  expect(send).toHaveBeenLastCalledWith("Runtime.releaseObject", { objectId: "active" }, "sub");
+  expect(emit.mock.calls).toEqual([
+    ["human_input", { epoch: 2, desktop_input_seq: 1 }],
+    ["fence_drained", { epoch: 2 }],
+  ]);
+});
+
+it("rejects invalid epochs and commands while native DevTools is already open", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, contents, emit } = makeGuest(send);
+  await driver.drain(Number.NaN);
+  await driver.call({ ...command, expected_epoch: 1.25 });
+  await driver.call({ type: "cdp_call", tab_id: "tab", driver_gen: 1 });
+  contents.isDevToolsOpened.mockReturnValue(true);
+  await driver.call(command);
+  expect(send).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenCalledTimes(3);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "Browser command failed.",
+  });
+});

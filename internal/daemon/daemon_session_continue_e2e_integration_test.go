@@ -313,7 +313,7 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 		if id == "" || opened.Derived.Seed != "replay" {
 			t.Fatalf("open = %+v", opened)
 		}
-		requireSideFilePrompt(t, h, "side-native-agent", id)
+		requireSideFilePrompt(t, h, "side-native-agent", id, acpmock.ProviderClaude)
 		testutil.Eventually(t, "completed side reply", 10*time.Second, func() bool {
 			var list compozycontract.SessionSidesResponse
 			return h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list) == nil && len(list.Sides) == 1 &&
@@ -374,7 +374,7 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 			response.Prompt.Side == nil {
 			t.Fatalf("btw = %+v, %v", response, err)
 		}
-		requireSideFilePrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
+		requireSideFilePrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID, acpmock.ProviderName)
 		// IT-007 crosses HTTP and the real CLI's UDS transport.
 		tip := switched.Derived.ChildSessionID
 		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "list", source.ID, "--json")
@@ -719,13 +719,34 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 func startSideDaemonHarness(t *testing.T) *e2etest.RuntimeHarness {
 	t.Helper()
 	fixture := mockFixturePath(t, "browser_side_chat_fixture.json")
+	// Only the Claude override negotiates effort. The native fork inherits the plain mock runtime.
+	const claudeFixture = "side-claude-agent"
+	driver := acpmock.RequireDriver(t)
+	diagnostics := filepath.Join(t.TempDir(), "side-native-agent.jsonl")
+	claude := acpmock.ProviderConfig(acpmock.BuildCommand(
+		driver, fixture, claudeFixture, diagnostics, acpmock.ProviderClaude,
+	))
+	claude.Models.Discovery.Command = acpmock.BuildCommand(
+		driver,
+		fixture,
+		claudeFixture,
+		"",
+		acpmock.ProviderClaude,
+	)
+	claude.Models.Discovery.Enabled = new(true)
 	return e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
 		ConfigSeed: e2etest.ConfigSeedOptions{
-			Mutate: func(cfg *compozyconfig.Config) { cfg.Roles.AutoTitle.Enabled = false },
+			Mutate: func(cfg *compozyconfig.Config) {
+				cfg.Roles.AutoTitle.Enabled = false
+				cfg.Providers[acpmock.ProviderClaude] = claude
+			},
 		},
 		MockAgents: []e2etest.MockAgentSpec{
 			{FixturePath: fixture, FixtureAgent: "side-web-agent", AgentName: "side-web-agent"},
-			{FixturePath: fixture, FixtureAgent: "side-native-agent", AgentName: "side-native-agent"},
+			{
+				FixturePath: fixture, FixtureAgent: "side-native-agent", AgentName: "side-native-agent",
+				DiagnosticsPath: diagnostics,
+			},
 		},
 	})
 }
@@ -737,9 +758,12 @@ func waitSideDaemonPrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id str
 	return waitSidePromptRecord(t, h, agent, id).Prompt
 }
 
-func requireSideFilePrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) {
+func requireSideFilePrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id, provider string) {
 	t.Helper()
 	record := waitSidePromptRecord(t, h, agent, id)
+	if record.Provider != provider {
+		t.Fatalf("side %s used provider %q, want %q", id, record.Provider, provider)
+	}
 	// ACP sends a text file as either an embedded resource or a labeled text block.
 	for _, text := range []string{"example", "--- question.txt ---\nexample"} {
 		if slices.Contains(record.PromptTextDigests, fmt.Sprintf("%x", sha256.Sum256([]byte(text)))) {

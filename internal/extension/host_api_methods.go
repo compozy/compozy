@@ -50,6 +50,7 @@ func hostAPIMethodHandlers(handler *HostAPIHandler) map[string]hostAPIMethodFunc
 	handlers[string(extensioncontract.HostAPIMethodWorktreesGet)] = handler.handleWorktreesGet
 	handlers[string(extensioncontract.HostAPIMethodWorktreesRemove)] = handler.handleWorktreesRemove
 	registerHostAPISessionMethodHandlers(handler, handlers)
+	registerBrowserMethods(handler, handlers)
 	registerHostAPIClarifyMethodHandler(handler, handlers)
 	registerHostAPIViewMethodHandler(handler, handlers)
 	return handlers

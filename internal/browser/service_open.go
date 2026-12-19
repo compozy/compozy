@@ -1,0 +1,199 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+)
+
+func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
+		return nil, denied()
+	}
+	if existing := m.tabs[t.id]; existing != nil {
+		if !restore || !existing.same(t.owner) {
+			return nil, denied()
+		}
+		if existing.ready {
+			return existing, nil
+		}
+		return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
+	}
+	if restore && !m.canRestoreLocked(t) {
+		return nil, missingTab()
+	}
+	count := 0
+	for _, old := range m.tabs {
+		if !old.same(t.owner) {
+			continue
+		}
+		count++
+		if reuse && old.canReuse(t) {
+			return old, nil
+		}
+	}
+	cfg := m.liveConfig()
+	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
+		return nil, failure(ErrorCodeTabLimitReached, "Close a browser tab before you open another tab.")
+	}
+	m.tabs[t.id] = t
+	return nil, nil
+}
+
+func (m *Manager) canRestoreLocked(t *liveTab) bool {
+	d, ok := m.dormant[t.id]
+	return ok && !d.closing && d.workspace == t.owner.WorkspaceID && d.profile == t.owner.ProfileID
+}
+
+func (t *liveTab) canReuse(candidate *liveTab) bool {
+	if !t.ready || t.profile != candidate.profile {
+		return false
+	}
+	requested := candidate.info.Runtime
+	if requested != "" && requested != RuntimeAuto && requested != t.snapshot().Runtime {
+		return false
+	}
+	if t.snapshot().URL != candidate.info.URL {
+		return false
+	}
+	state := t.control.Observe()
+	return state.Owner == Unclaimed || state.Owner == candidate.owner.OwnerKey()
+}
+
+func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
+	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
+}
+
+func (m *Manager) open(
+	ctx context.Context,
+	a Actor,
+	id string,
+	r OpenRequest,
+	restore bool,
+) (_ TabSnapshot, err error) {
+	if err := m.prepareOpen(ctx, a, &r); err != nil {
+		return TabSnapshot{}, err
+	}
+	t := &liveTab{
+		manager:  m,
+		id:       id,
+		owner:    a,
+		activity: time.Now(),
+		frames:   map[string]string{"": ""},
+		requests: make(map[string]LogEntry),
+		profile: headless.Profile{
+			ProfileID:      a.ProfileID,
+			WorkspaceID:    a.WorkspaceID,
+			BrowserProfile: r.BrowserProfile,
+			Ephemeral:      r.BrowserProfile == profileIncognito,
+		},
+		info: TabSnapshot{
+			TabID:               id,
+			BrowserProfile:      r.BrowserProfile,
+			Runtime:             r.Runtime,
+			URL:                 r.URL,
+			Viewport:            r.Viewport,
+			PendingFileChoosers: []FileChooser{},
+		},
+	}
+	existing, err := m.reserve(t, r.ReuseExisting, restore)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	if existing != nil {
+		return existing.snapshot(), nil
+	}
+	defer func() {
+		if err != nil {
+			m.mu.Lock()
+			delete(m.tabs, id)
+			m.mu.Unlock()
+			m.dropLogin(t)
+			err = errors.Join(driverError(err), t.stop(ctx))
+		}
+	}()
+	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
+		return TabSnapshot{}, err
+	}
+	if err := m.persist(ctx, t, !restore); err != nil {
+		return TabSnapshot{}, err
+	}
+	m.mu.Lock()
+	if m.closed || m.removing[a.WorkspaceID] != "" || restore && !m.canRestoreLocked(t) {
+		m.mu.Unlock()
+		if !restore && !t.profile.Ephemeral {
+			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			return TabSnapshot{}, errors.Join(denied(), m.markClosed(clean, a, id))
+		}
+		return TabSnapshot{}, missingTab()
+	}
+	delete(m.dormant, id)
+	t.ready = true
+	m.mu.Unlock()
+	return t.snapshot(), nil
+}
+
+func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+
+	if r.URL == "" {
+		r.URL = blankURL
+	}
+	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
+		return err
+	}
+	var err error
+	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return err
+	}
+	cfg := m.liveConfig()
+	if r.Runtime == "" {
+		r.Runtime = cfg.DefaultRuntime
+	}
+	media := m.cfg.Media
+	media.DefaultViewport = cfg.DefaultViewport
+	r.Viewport, err = media.initialViewport(r.Viewport)
+	if err != nil {
+		return err
+	}
+	if !validSize(r.Viewport) {
+		return invalidAction()
+	}
+	return nil
+}
+
+func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenRequest, restore bool) error {
+	if err := m.openRuntime(ctx, t, r); err != nil {
+		return err
+	}
+	t.control = NewSessionControl(t.driver)
+
+	t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
+	if err := m.openLogin(ctx, t, restore, ""); err != nil {
+		return err
+	}
+	t.logs = NewLogBuffers(t.id, t.values)
+	t.media.manager = m
+	if err := t.start(ctx, m.cfg); err != nil {
+		return err
+	}
+	if err := t.resize(ctx, 1, r.Viewport); err != nil {
+		return err
+	}
+	if r.URL != blankURL {
+		if _, err := t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -42,13 +42,13 @@ func (h *BaseHandlers) readProjectFileBytes(c *gin.Context, worktreeID string) {
 	if inline {
 		disposition = "inline"
 	}
-	if named := mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(file.Path)}); named != "" {
+	if named := mime.FormatMediaType(disposition, map[string]string{filenameKey: path.Base(file.Path)}); named != "" {
 		disposition = named
 	}
 	headers := c.Writer.Header()
 	headers.Set("Content-Type", mediaType)
 	headers.Set("Content-Disposition", disposition)
-	headers.Set("X-Content-Type-Options", "nosniff")
+	headers.Set(contentTypeOptionsHeader, contentTypeNoSniff)
 	headers.Set("Content-Security-Policy", rawFileContentSecurityPolicy)
 	headers.Set("Cross-Origin-Resource-Policy", "same-origin")
 	headers.Set("Cache-Control", "private, no-cache")

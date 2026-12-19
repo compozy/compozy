@@ -1,0 +1,337 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/vault"
+)
+
+type browserReleaseRecorder struct {
+	turn    browser.Actor
+	stopped string
+}
+
+func (r *browserReleaseRecorder) TurnSettled(_ context.Context, owner browser.Actor) error {
+	r.turn = owner
+	return nil
+}
+
+func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) error {
+	r.stopped = id
+	return nil
+}
+
+func TestBrowserControlLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
+		t.Parallel()
+		controls := &browserReleaseRecorder{}
+		observer := browserLifecycleObserver{controls: controls}
+		sessions := &fakeSessionManager{}
+		sessions.AddTurnEndNotifier(observer.turnEnded)
+		run := session.PromptRunIdentity{
+			SessionID: "agent", ProfileID: "profile", WorkspaceID: "workspace", RunID: "run", Generation: 3,
+		}
+		sessions.turnEndNotifier(t.Context(), run)
+		want := browser.Actor{
+			Kind: browser.ActorAgent, ID: run.SessionID, ProfileID: run.ProfileID, WorkspaceID: run.WorkspaceID,
+			RunID: run.RunID, RunGeneration: 3,
+		}
+		if controls.turn != want {
+			t.Fatalf("settled owner = %+v, want %+v", controls.turn, want)
+		}
+		newSessionLifecycleFanout(observer).OnSessionStopped(t.Context(), &session.Session{ID: run.SessionID})
+		if controls.stopped != run.SessionID {
+			t.Fatalf("stopped session = %q", controls.stopped)
+		}
+	})
+}
+
+func TestBrowserRuntimeStorage(t *testing.T) {
+	t.Parallel()
+	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {
+		t.Parallel()
+		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
+		previous.Browser.Enabled = false
+		runtime := &browserRuntime{}
+		settings := &runtime.settings
+		settings.download = headless.NewInstaller(t.TempDir(), "")
+		settings.active.Store(settings.prepare(previous.Browser))
+		before := settings.launchConfig()
+		state := &bootState{cfg: previous, browser: runtime}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
+		path, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := previous
+		next.Browser.Enabled = true
+		next.Browser.Sandbox = false
+		next.Browser.ExecutablePath = path
+		next.Browser.MaxBrowserProcesses = 2
+		next.Browser.MaxTabsPerWorkspace = 3
+		next.Browser.DefaultRuntime = "headless"
+		next.Browser.DefaultViewport = "1280x800"
+		next.Browser.IdleTabTimeout = time.Minute
+		next.Browser.IdleBrowserTimeout = 2 * time.Minute
+		next.Browser.JournalRetentionDays = 7
+		next.Browser.CookieImportEnabled = true
+		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig failed: %v", failures)
+		}
+		cfg := settings.liveConfig()
+		if cfg.Disabled || cfg.DefaultRuntime != browser.RuntimeHeadless || cfg.DefaultViewport != "1280x800" ||
+			cfg.WorkspaceTabs != 3 || cfg.IdleTimeout != time.Minute {
+			t.Fatalf("live settings = %+v", cfg)
+		}
+		launch := settings.launchConfig()
+		if before.DisableSandbox || !launch.DisableSandbox || launch.MaxBrowserProcesses != 2 ||
+			launch.IdleBrowserTimeout != 2*time.Minute || launch.Installer.Status().ExecutablePath != path ||
+			launch.Installer != cfg.Installer || launch.Installer == before.Installer {
+			t.Fatalf("launch settings = %+v", launch)
+		}
+		if got := state.browserConfig(); got.JournalRetentionDays != 7 || !got.CookieImportEnabled {
+			t.Fatal("the journal or importer retained its startup configuration")
+		}
+	})
+	t.Run("Should authenticate the checkpoint scope and reject a different encryption key", func(t *testing.T) {
+		t.Parallel()
+		makeCipher := func() browser.CookieCipher {
+			t.Helper()
+			return browserCookieCipher{
+				keys: vault.NewFileKeyProvider(t.TempDir(), func(string) (string, bool) { return "", false }),
+			}
+		}
+		a := makeCipher()
+		plain := []byte("example")
+		aad := []byte("profile-1")
+		sealed, err := a.Seal(plain, aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := a.Open(sealed, aad)
+		if err != nil || !bytes.Equal(result, plain) {
+			t.Fatalf("Cannot restore the checkpoint. Error = %v", err)
+		}
+		if _, err := a.Open(sealed, []byte("profile-2")); err == nil {
+			t.Fatal("The cipher accepted another profile.")
+		}
+		if _, err := makeCipher().Open(sealed, aad); err == nil {
+			t.Fatal("The cipher accepted another key.")
+		}
+	})
+
+	t.Run("Should recover only committed workspace purges and accept duplicate acknowledgments", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		repo := browserPurges{db: openDaemonTestGlobalDB(t).DB()}
+		staged := []browser.PartitionPurge{
+			{ID: "alpha", ProfileID: "a", Partition: "persist:alpha", Generation: 1, WorkspaceID: "keep"},
+			{ID: "beta", ProfileID: "b", Partition: "persist:beta", Generation: 2, WorkspaceID: "gone"},
+		}
+		if err := repo.Stage(ctx, staged); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := repo.Pending(ctx); err != nil || len(rows) != 0 {
+			t.Fatalf("Pending before recovery = %v, %v", rows, err)
+		}
+		manager := browser.ProfileManager{Purges: repo}
+		err := manager.RecoverPurges(ctx, func(_ context.Context, id string) (bool, error) { return id == "keep", nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = repo.Enqueue(ctx, staged[0]); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := repo.Pending(ctx)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("Pending after recovery = %v, %v", rows, err)
+		}
+		if err = manager.AcknowledgePurge(ctx, "beta", false); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err = manager.AcknowledgePurge(ctx, "alpha", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err = repo.Pending(ctx)
+		if err != nil || len(rows) != 1 || rows[0] != staged[1] {
+			t.Fatalf("Pending after acknowledgment = %v, %v", rows, err)
+		}
+	})
+}
+
+func TestBrowserDesktopTransport(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send scoped purges and bind the guest to the daemon partition", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		client, server := net.Pipe()
+		if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		desktop := &browserDesktop{sessions: make(map[string]*browserRelaySession)}
+		var workers sync.WaitGroup
+		defer func() {
+			if err := errors.Join(client.Close(), desktop.Close()); err != nil {
+				t.Error(err)
+			}
+			workers.Wait()
+		}()
+		var revision atomic.Int64
+		revision.Store(1)
+		cfg := browser.DesktopConnection{
+			Policy: func(profile, workspace string) (int64, browser.NavigationHook) {
+				version := revision.Load()
+				if profile == "alpha" && workspace == "team" {
+					return version, browser.NavigationHook{Required: version == 1, Timeout: 7 * time.Second}
+				}
+				return version, browser.NavigationHook{}
+			},
+			ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
+			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
+				return []browser.PartitionPurge{
+					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
+					{ID: "p2", ProfileID: "beta", Partition: "persist:private"},
+				}, nil
+			},
+		}
+		done := make(chan error, 1)
+		workers.Go(func() { done <- desktop.Serve(ctx, cfg, server) })
+		input := json.NewDecoder(client)
+		output := json.NewEncoder(client)
+		next := func(kind string) desktoprelay.Envelope {
+			t.Helper()
+			var e desktoprelay.Envelope
+			if err := input.Decode(&e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Type != kind {
+				t.Fatalf("Frame = %s, want %s", e.Type, kind)
+			}
+			return e
+		}
+		initial := next("nav_guard_policy")
+		if p := next("pending_partition_purges"); len(p.Purges) != 1 || p.Purges[0].ID != "p1" {
+			t.Fatal("The relay sent a foreign purge.")
+		}
+		if !desktop.Connected("alpha", "desktop") || desktop.Connected("beta", "desktop") {
+			t.Fatal("The relay used the wrong profile.")
+		}
+		tab := browser.DesktopTab{
+			ID:          "test",
+			ProfileID:   "alpha",
+			WorkspaceID: "team",
+			Partition:   "persist:test",
+			Notify:      func(context.Context, string, bool, uint64, string) error { return nil },
+		}
+		type opened struct {
+			driver browser.PageDriver
+			err    error
+		}
+		result := make(chan opened, 1)
+		workers.Go(func() { driver, err := desktop.Open(ctx, tab); result <- opened{driver, err} })
+		strict := next("nav_guard_policy")
+		if strict.Required == nil || !*strict.Required || strict.TimeoutMS != 8000 ||
+			strict.PolicyVersion <= initial.PolicyVersion {
+			t.Fatal("The relay did not apply the workspace policy before attachment.")
+		}
+		open := next("open_tab")
+		if open.TabID != tab.ID || open.WorkspaceID != tab.WorkspaceID || open.ProductWCID != 17 ||
+			open.DriverGen == 0 {
+			t.Fatal("The relay lost the product binding.")
+		}
+		open.Type = "authorize_tab_req"
+		open.RequestID = "grant"
+		if err := output.Encode(open); err != nil {
+			t.Fatal(err)
+		}
+		grant := next("authorize_tab_res")
+		if grant.AttachNonce == "" || grant.Partition != tab.Partition || grant.DriverGen != open.DriverGen {
+			t.Fatal("The relay returned an invalid grant.")
+		}
+		grant.Type = "attached"
+		grant.GuestWCID = 91
+		if err := output.Encode(grant); err != nil {
+			t.Fatal(err)
+		}
+		page := <-result
+		if page.err != nil || page.driver.Runtime() != browser.RuntimeDesktop {
+			t.Fatalf("Attach error = %v", page.err)
+		}
+		pending := tab
+		pending.ID = "pending"
+		attach, abort := context.WithCancel(ctx)
+		defer abort()
+		workers.Go(func() { driver, err := desktop.Open(attach, pending); result <- opened{driver, err} })
+		second := next("open_tab")
+		abort()
+		release := next("release")
+		if release.TabID != pending.ID || release.DriverGen != second.DriverGen {
+			t.Fatalf("Released the wrong guest: %+v", release)
+		}
+		if canceled := <-result; !errors.Is(canceled.err, context.Canceled) {
+			t.Fatalf("Canceled attach returned %v", canceled.err)
+		}
+		for _, stale := range []desktoprelay.Envelope{
+			{Type: "cdp_event", TabID: pending.ID, DriverGen: second.DriverGen},
+			{Type: "cdp_event", TabID: tab.ID, DriverGen: second.DriverGen},
+			{Type: "attached", TabID: pending.ID, DriverGen: second.DriverGen, GuestWCID: 92},
+		} {
+			if err := output.Encode(stale); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := make(chan error, 1)
+		workers.Go(func() {
+			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
+			read <- page.driver.Call(ctx, "", 0, "Runtime.evaluate", params, nil)
+		})
+		call := next("cdp_call")
+		if call.TabID != tab.ID || call.ExpectedEpoch != 1 || call.Method != "Runtime.evaluate" {
+			t.Fatalf("Unfenced desktop page read: %+v", call)
+		}
+		call.Type = "cdp_reply"
+		if err := output.Encode(call); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-read; err != nil {
+			t.Fatal(err)
+		}
+		revision.Store(2)
+		updated := make(chan error, 1)
+		workers.Go(func() { updated <- desktop.RefreshPolicy(ctx) })
+		relaxed := next("nav_guard_policy")
+		if err := <-updated; err != nil {
+			t.Fatal(err)
+		}
+		if relaxed.Required == nil || *relaxed.Required || relaxed.PolicyVersion <= strict.PolicyVersion {
+			t.Fatal("The relay did not publish the new policy.")
+		}
+		if err := output.Encode(grant); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			t.Fatalf("Replay error = %v", err)
+		}
+		if desktop.Connected("alpha", "desktop") {
+			t.Fatal("The relay survived nonce replay.")
+		}
+	})
+}

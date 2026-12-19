@@ -6,7 +6,7 @@ CREATE TABLE session_monitors (
   session_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
   profile_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('terminal', 'timer', 'pull_request', 'session')),
+  kind TEXT NOT NULL CHECK (kind IN ('terminal', 'timer', 'pull_request', 'session', 'browser')),
   description TEXT NOT NULL,
   terminal_id TEXT NOT NULL DEFAULT '',
   until TEXT NOT NULL DEFAULT '',
@@ -32,7 +32,9 @@ CREATE TABLE session_monitors (
   states TEXT NOT NULL DEFAULT '[]',
   targets TEXT NOT NULL DEFAULT '[]',
   -- Immutable target owners for access checks after deletion, private to the daemon.
-  target_scopes TEXT NOT NULL DEFAULT '[]'
+  target_scopes TEXT NOT NULL DEFAULT '[]',
+  browser_tab_id TEXT NOT NULL DEFAULT '',
+  status_min INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_session_monitors_session ON session_monitors (session_id);
 CREATE INDEX idx_session_monitors_status ON session_monitors (status, fired_at);

@@ -5,6 +5,7 @@ import {
   Command,
   Cpu,
   Gauge,
+  Globe,
   Keyboard,
   Laptop,
   Palette,
@@ -52,6 +53,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDescriptor[] = [
     group: "workspace",
     keywords:
       "terminal shell scrollback recording retention detached ttl subscribers daemon workspace default_shell",
+  },
+  {
+    slug: "browser",
+    label: "Browser",
+    icon: Globe,
+    group: "workspace",
+    keywords: "engine chromium profiles cookies vault origins journal search remote",
   },
   {
     slug: "appearance",

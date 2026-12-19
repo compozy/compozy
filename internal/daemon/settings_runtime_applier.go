@@ -51,7 +51,14 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, failures)
 	}
 
+	var nextBrowser *browserSnapshot
+	if a.state.browser != nil {
+		nextBrowser = a.state.browser.settings.prepare(next.Browser)
+	}
 	a.daemon.mu.Lock()
+	if nextBrowser != nil {
+		a.state.browser.settings.active.Store(nextBrowser)
+	}
 	if nextLoopTargetHealth != nil {
 		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
 	}

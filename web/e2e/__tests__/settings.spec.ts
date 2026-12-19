@@ -58,6 +58,7 @@ test("operator can navigate the settings shell and complete a restart-aware gene
     .toEqual([
       "General",
       "Terminal",
+      "Browser",
       "Appearance",
       "Layouts",
       "Profiles",

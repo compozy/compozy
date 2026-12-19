@@ -67,6 +67,46 @@ const sessionInputOutputSchema = `{
 	"additionalProperties":false
 }`
 
+const sessionBrowserAnnotationSchema = `{
+	"type":"object",
+	"required":["id","kind","tab_id","page_url","page_title","comment","target_summary"],
+	"properties":{
+		"id":{"type":"string","minLength":1},
+		"kind":{"type":"string","enum":["browser-annotation"]},
+		"tab_id":{"type":"string","minLength":1},
+		"page_url":{"type":"string"},
+		"page_title":{"type":"string"},
+		"comment":{"type":"string","maxLength":8000},
+		"target_summary":{"type":"string"},
+		"style_changes":{"type":"array","maxItems":200,"items":{
+			"type":"object",
+			"required":["selector","property","before","after"],
+			"properties":{
+				"selector":{"type":"string"},
+				"property":{"type":"string"},
+				"before":{"type":"string"},
+				"after":{"type":"string"}
+			},
+			"additionalProperties":false
+		}},
+		"elements":{"type":"array","maxItems":50,"items":{
+			"type":"object",
+			"required":["selector","tag_name"],
+			"properties":{
+				"selector":{"type":"string"},
+				"tag_name":{"type":"string"},
+				"text":{"type":"string"},
+				"outer_html":{"type":"string"}
+			},
+			"additionalProperties":false
+		}},
+		"region_count":{"type":"integer","minimum":0},
+		"stroke_count":{"type":"integer","minimum":0},
+		"attachment_id":{"type":"string"}
+	},
+	"additionalProperties":false
+}`
+
 const sessionInputPayloadSchema = `{
 	"type":"object",
 	"required":["id","session_id","status","mode","delivery","text","queue_generation","enqueued_at"],
@@ -130,6 +170,7 @@ const sessionInputPayloadSchema = `{
 			},
 			"additionalProperties":false
 		}},
+		"browser_annotations":{"type":"array","items":` + sessionBrowserAnnotationSchema + `},
 		"attachments":{"type":"array","items":{
 			"type":"object",
 			"required":["id","name","mime_type","bytes","sha256","kind","width","height"],

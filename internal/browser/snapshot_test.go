@@ -1,0 +1,200 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type mockPage struct {
+	PageDriver
+	call func(context.Context, string, uint64, string, any, any) error
+}
+
+func (p mockPage) Call(ctx context.Context, s string, epoch uint64, method string, params, result any) error {
+	return p.call(ctx, s, epoch, method, params, result)
+}
+
+func TestRefRegistry(t *testing.T) {
+	t.Parallel()
+	a := Actor{Kind: ActorHuman, ID: "one"}
+	b := Actor{Kind: ActorExtension, ID: "two"}
+	nodes := map[int]NodeRef{1: {"child", "f", 41}}
+	t.Run("Should keep each observer generation and reject late publication", func(t *testing.T) {
+		t.Parallel()
+		r := NewRefRegistry()
+		requireOK(t, r.Publish(r.Begin(a), nodes))
+		requireOK(t, r.Publish(r.Begin(b), nodes))
+		ref, err := r.Resolve(a, "ref=1:1")
+		requireOK(t, err)
+		if ref != nodes[1] {
+			t.Fatal(ref)
+		}
+		_, err = r.Resolve(b, "1:1")
+		requireCode(t, err, ErrorCodeStaleRef)
+		older := r.Begin(a)
+		requireOK(t, r.Publish(r.Begin(a), nodes))
+		requireCode(t, r.Publish(older, nodes), ErrorCodeStaleRef)
+		_, err = r.Resolve(b, "2:1")
+		requireOK(t, err)
+	})
+	t.Run("Should revoke all generations across document and owner changes", func(t *testing.T) {
+		t.Parallel()
+		for _, event := range []string{
+			"Page.frameNavigated",
+			"Page.frameDetached",
+			"Page.frameAttached",
+			"Target.detachedFromTarget",
+			"takeover",
+			"runtime",
+		} {
+			c := NewSessionControl(fenceDriver{})
+			r := c.Refs()
+			requireOK(t, r.Publish(r.Begin(a), nodes))
+			requireOK(t, r.Publish(r.Begin(b), nodes))
+			pending := r.Begin(a)
+			switch event {
+			case "takeover":
+				requireOK(t, c.Take(t.Context(), a))
+			case "runtime":
+				r.Invalidate()
+			default:
+				r.HandleEvent(CDPEvent{Method: event})
+			}
+			requireCode(t, r.Publish(pending, nodes), ErrorCodeStaleRef)
+			_, err := r.Resolve(a, "1:1")
+			requireCode(t, err, ErrorCodeStaleRef)
+			_, err = r.Resolve(b, "2:1")
+			requireCode(t, err, ErrorCodeStaleRef)
+		}
+	})
+}
+
+func TestFormatSnapshot(t *testing.T) {
+	t.Parallel()
+	t.Run("Should redact sensitive content and shed visible text before deep tree nodes", func(t *testing.T) {
+		t.Parallel()
+		values := &RedactedValues{}
+		values.Register("top-secret")
+		page := SnapshotPage{Title: "top-secret", VisibleText: strings.Repeat("x", SnapshotBudget), Nodes: []AXNode{
+			{Role: "main", Name: "data:text/plain,hidden"},
+			{Role: "textbox", Name: "Password", Password: true, Value: "sensitive", Depth: 1},
+			{Role: "button", Name: "top-secret", Depth: 1, NodeRef: NodeRef{"child", "frame", 32}},
+		}}
+		out, refs := FormatSnapshot(page, 4, 0, values)
+		if !slices.Equal(out.Omitted, []string{"visible_text"}) || out.VisibleText != "" ||
+			!strings.Contains(out.Tree, "[ref=4:3]") ||
+			refs[3].BackendNodeID != 32 {
+			t.Fatal(out, refs)
+		}
+		for _, secret := range []string{"sensitive", "hidden", "top-secret"} {
+			if strings.Contains(out.Title+out.Tree, secret) {
+				t.Fatal("unmasked value")
+			}
+		}
+		page.Nodes = append(
+			page.Nodes,
+			AXNode{Role: "link", Depth: 2, Name: strings.Repeat("界", 8000), BackendNodeID: 99},
+			AXNode{Role: "footer"},
+		)
+		out, refs = FormatSnapshot(page, 5, 0, values)
+		if len(out.Tree) > SnapshotBudget || !strings.Contains(out.Tree, "footer") || len(refs) != 1 ||
+			!slices.Equal(out.Omitted, []string{"visible_text", "tree"}) {
+			t.Fatal(out.Omitted, refs)
+		}
+	})
+	t.Run("Should hide passwords echoed in other nodes and visible text", func(t *testing.T) {
+		t.Parallel()
+		page := SnapshotPage{VisibleText: "Echoed password-value", Nodes: []AXNode{
+			{Role: "textbox", Name: "Password", Value: "password-value", Password: true},
+			{Role: "heading", Name: "password-value"},
+		}}
+		out, _ := FormatSnapshot(page, 3, 0, nil)
+		if strings.Contains(out.Tree+out.VisibleText, "password-value") || !strings.Contains(out.Tree, "Password") {
+			t.Fatal("password disclosure or missing label")
+		}
+	})
+	t.Run("Should read local and remote frames once without taking control", func(t *testing.T) {
+		t.Parallel()
+		var reads []FrameSession
+		driver := mockPage{
+			call: func(_ context.Context, session string, epoch uint64, method string, params any, result any) error {
+				if epoch != 0 {
+					t.Fatalf("read %s used control epoch %d", method, epoch)
+				}
+				if method == "Page.getFrameTree" {
+					if session == "" {
+						return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"top"},"childFrames":[
+							{"frame":{"id":"local"},"childFrames":[{"frame":{"id":"child"}}]}
+						]}}`), result)
+					}
+					return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"child"},
+						"childFrames":[{"frame":{"id":"nested"}}]}}`), result)
+				}
+				if method != "Accessibility.getFullAXTree" {
+					t.Fatal(method)
+				}
+				frame := params.(map[string]string)["frameId"]
+				reads = append(reads, FrameSession{session, frame})
+				if frame == "child" {
+					return json.Unmarshal([]byte(
+						`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Submit"},"backendDOMNodeId":42}]}`,
+					), result)
+				}
+				return json.Unmarshal(
+					[]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"},"backendDOMNodeId":11}]}`),
+					result,
+				)
+			},
+		}
+		source := &DriverSnapshotSource{
+			Driver: driver,
+			Frames: []FrameSession{{"", ""}, {"o", "child"}},
+			State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{TabID: "tab"}, nil },
+		}
+		c := NewSessionControl(fenceDriver{})
+		a := Actor{Kind: ActorHuman, ID: "a"}
+		out, err := c.Refs().Snapshot(t.Context(), a, source, SnapshotRequest{}, nil)
+		requireOK(t, err)
+		want := []FrameSession{{"", "top"}, {"", "local"}, {"o", "child"}, {"o", "nested"}}
+		if !slices.Equal(reads, want) {
+			t.Fatalf("frame reads = %v, want %v", reads, want)
+		}
+		if !strings.Contains(out.Tree, `button "Submit" [ref=1:3]`) || c.Observe().Owner != Unclaimed {
+			t.Fatal(out)
+		}
+		for ref, wantNode := range map[string]NodeRef{
+			"1:2": {"", "local", 11}, "1:3": {"o", "child", 42}, "1:4": {"o", "nested", 11},
+		} {
+			node, err := c.Refs().Resolve(a, ref)
+			requireOK(t, err)
+			if node != wantNode {
+				t.Fatalf("ref %s = %+v, want %+v", ref, node, wantNode)
+			}
+		}
+	})
+	t.Run("Should report unfinished stages after ten seconds", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			driver := mockPage{call: func(ctx context.Context, _ string, _ uint64, _ string, _, _ any) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}}
+			source := &DriverSnapshotSource{
+				Driver: driver,
+				State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{}, nil },
+			}
+			start := time.Now()
+			_, err := NewRefRegistry().Snapshot(t.Context(), Actor{}, source, SnapshotRequest{IncludeImage: true}, nil)
+			requireCode(t, err, ErrorCodeTimeout)
+			if time.Since(start) != 10*time.Second ||
+				!slices.Equal(err.(*Error).PendingStages, []string{"ax_tree", "screenshot"}) {
+				t.Fatal(err)
+			}
+		})
+	})
+}

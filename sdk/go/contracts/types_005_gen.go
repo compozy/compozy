@@ -2,209 +2,201 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
-type ClarifyItem struct {
-	Question           string   `json:"question"`
-	Description        string   `json:"description,omitempty"`
-	Choices            []string `json:"choices,omitempty"`
-	ChoicesOnly        bool     `json:"choices_only,omitzero"`
-	Recommended        *int     `json:"recommended,omitzero"`
-	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
-	Multiple           bool     `json:"multiple,omitempty"`
-	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
+type BrowserGetParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
 }
 
-type ClarifyItemAnswer struct {
-	Choice        *int   `json:"choice"`
-	ChoiceIndices []int  `json:"choice_indices"`
-	Text          string `json:"text"`
+type BrowserJournalExport struct {
+	Format    string   `json:"format"`
+	Content   []uint8  `json:"bundle_base64"`
+	Artifacts []string `json:"artifacts"`
 }
 
-type ClientID string
-
-type CmdPaletteAction struct {
-	Kind string         `json:"kind"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
+type BrowserJournalExportParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Since       string `json:"since,omitempty"`
+	Until       string `json:"until,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+	Format      string `json:"format"`
 }
 
-type CmdPaletteArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Options     []string `json:"options,omitempty"`
+type BrowserJournalListParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Since       string `json:"since,omitempty"`
+	Until       string `json:"until,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
 }
 
-type CmdPaletteCommand struct {
-	ID              string                     `json:"id"`
-	Title           string                     `json:"title"`
-	Section         string                     `json:"section,omitempty"`
-	Icon            string                     `json:"icon"`
-	Profile         string                     `json:"profile,omitempty"`
-	Keywords        []string                   `json:"keywords,omitempty"`
-	Arguments       []CmdPaletteArgument       `json:"arguments,omitempty"`
-	Action          CmdPaletteAction           `json:"action"`
-	Destructive     bool                       `json:"destructive,omitempty"`
-	Confirmation    *CmdPaletteConfirmation    `json:"confirmation,omitempty"`
-	DefaultShortcut string                     `json:"default_shortcut,omitempty"`
-	Execution       *CmdPaletteExecutionPolicy `json:"execution,omitempty"`
+type BrowserJournalPage struct {
+	Entries    []JournalEntry `json:"entries"`
+	NextCursor string         `json:"next_cursor"`
 }
 
-type CmdPaletteConfig struct {
-	Commands []CmdPaletteCommand `json:"commands,omitempty"`
-	Views    []CmdPaletteView    `json:"views,omitempty"`
+type BrowserListParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
 }
 
-type CmdPaletteConfirmation struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Confirm string `json:"confirm"`
+type BrowserLoginRequestRecord struct {
+	ID                 string    `json:"request_id"`
+	TabID              string    `json:"tab_id"`
+	SessionID          string    `json:"session_id"`
+	Status             string    `json:"status"`
+	DeliveryMode       string    `json:"delivery_mode"`
+	DeliveryState      string    `json:"delivery_state"`
+	DeadlineAt         time.Time `json:"deadline_at"`
+	Reason             string    `json:"reason"`
+	ExpectedURLPattern string    `json:"expected_url_pattern"`
+	TimeoutSeconds     int       `json:"timeout_seconds"`
+	Outcome            string    `json:"outcome,omitempty"`
+	URL                string    `json:"url"`
+	Title              string    `json:"title"`
 }
 
-type CmdPaletteExecutionPolicy struct {
-	SingleFlight *bool `json:"single_flight,omitempty"`
-	RetrySafe    *bool `json:"retry_safe,omitempty"`
+type BrowserLogsParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	Kind        string `json:"kind,omitempty"`
+	Level       string `json:"level,omitempty"`
+	FailedOnly  bool   `json:"failed_only,omitempty"`
+	AfterSeq    uint64 `json:"after_seq,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
 }
 
-type CmdPaletteView struct {
-	ID      string                `json:"id"`
-	Title   string                `json:"title"`
-	Kind    string                `json:"kind"`
-	Profile string                `json:"profile,omitempty"`
-	Source  *CmdPaletteViewSource `json:"source,omitempty"`
-	Program bool                  `json:"program,omitempty"`
+type BrowserLogsResult struct {
+	TabID            string     `json:"tab_id"`
+	Entries          []LogEntry `json:"entries"`
+	NextAfterSeq     uint64     `json:"next_after_seq"`
+	DroppedBeforeSeq uint64     `json:"dropped_before_seq"`
 }
 
-type CmdPaletteViewSource struct {
-	Tool string `json:"tool"`
+type BrowserNavigateParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	URL         string `json:"url,omitempty"`
+	Direction   string `json:"direction,omitempty"`
+	Reload      bool   `json:"reload,omitempty"`
+	Readiness   string `json:"readiness,omitempty"`
+	TimeoutMS   int    `json:"timeout_ms,omitempty"`
 }
 
-type CommandFlag struct {
-	Name       string          `json:"name"`
-	Field      string          `json:"field"`
-	Type       CommandFlagType `json:"type"`
-	Repeatable bool            `json:"repeatable"`
-	Required   bool            `json:"required"`
-	Nullable   bool            `json:"nullable"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Minimum    *float64        `json:"minimum,omitempty"`
-	Maximum    *float64        `json:"maximum,omitempty"`
+type BrowserNavigateResult struct {
+	TabID      string `json:"tab_id"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	LoadError  string `json:"load_error"`
+	HTTPStatus int    `json:"http_status"`
 }
 
-type CommandFlagType string
+type BrowserObservationPatch struct{}
 
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-type CompactionMatcher struct {
-	Trigger string `json:"compaction_trigger,omitempty"`
+type BrowserOpenParams struct {
+	WorkspaceID    string    `json:"workspace_id"`
+	URL            string    `json:"url,omitempty"`
+	BrowserProfile string    `json:"browser_profile,omitempty"`
+	Ephemeral      bool      `json:"ephemeral,omitempty"`
+	Runtime        string    `json:"runtime,omitempty"`
+	Viewport       *Viewport `json:"viewport,omitempty"`
+	Reveal         bool      `json:"reveal,omitempty"`
+	ReuseExisting  bool      `json:"reuse_existing,omitempty"`
 }
 
-type ComponentContext struct {
-	SessionID  string           `json:"session_id,omitempty"`
-	Workspace  string           `json:"workspace"`
-	Origin     TranscriptOrigin `json:"origin"`
-	ToolCallID string           `json:"tool_call_id,omitempty"`
+type BrowserPayload struct {
+	Event        HookEvent `json:"event"`
+	Timestamp    time.Time `json:"timestamp"`
+	WorkspaceID  string    `json:"workspace_id"`
+	ProfileID    string    `json:"profile_id"`
+	TabID        string    `json:"tab_id"`
+	SessionID    string    `json:"session_id,omitempty"`
+	URL          string    `json:"url,omitempty"`
+	Actor        string    `json:"actor,omitempty"`
+	FromURL      string    `json:"from_url,omitempty"`
+	ToURL        string    `json:"to_url,omitempty"`
+	IsRedirect   bool      `json:"is_redirect,omitempty"`
+	TopLevel     bool      `json:"top_level,omitempty"`
+	VaultTainted bool      `json:"vault_tainted,omitempty"`
 }
 
-type ComponentRenderRequest struct {
-	Component string           `json:"component"`
-	Props     json.RawMessage  `json:"props"`
-	Context   ComponentContext `json:"context"`
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
 }
 
-type ComponentRenderResponse struct {
-	Block TranscriptBlock `json:"block"`
+type BrowserProfilesListParams struct {
+	WorkspaceID string `json:"workspace_id"`
 }
 
-type Confirmation struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Confirm string `json:"confirm"`
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
 }
 
-type ConsentArea struct {
-	Area   string `json:"area"`
-	Access string `json:"access"`
+type BrowserRequestLoginParams struct {
+	WorkspaceID        string `json:"workspace_id"`
+	TabID              string `json:"tab_id"`
+	Reason             string `json:"reason"`
+	ExpectedURLPattern string `json:"expected_url_pattern,omitempty"`
+	TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
 }
 
-type ContextBlock struct {
-	Kind     string            `json:"kind,omitempty"`
-	Text     string            `json:"text,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty"`
+type BrowserSaveScreenshotParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
 }
 
-type ContextCompactionPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
+type BrowserSaveScreenshotResult struct {
+	TabID          string `json:"tab_id"`
+	ArtifactID     string `json:"artifact_id"`
+	ArtifactURL    string `json:"artifact_url"`
+	ScreenshotPath string `json:"screenshot_path"`
 }
 
-type ContextCompactionPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	CompactionID    string    `json:"compaction_id"`
-	Trigger         string    `json:"trigger"`
-	Status          string    `json:"status,omitempty"`
-	Summary         string    `json:"summary,omitempty"`
-	Error           string    `json:"error,omitempty"`
+type BrowserSnapshotParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	TabID        string `json:"tab_id"`
+	IncludeImage bool   `json:"include_image,omitempty"`
+	MaxBytes     int    `json:"max_bytes,omitempty"`
 }
 
-type ContextPostCompactPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
+type BrowserSnapshotResult struct {
+	TabID       string   `json:"tab_id"`
+	Generation  uint64   `json:"generation"`
+	URL         string   `json:"url"`
+	Title       string   `json:"title"`
+	Viewport    Viewport `json:"viewport"`
+	VisibleText string   `json:"visible_text"`
+	Tree        string   `json:"tree"`
+	Omitted     []string `json:"omitted"`
+	Image       []uint8  `json:"image,omitempty"`
 }
 
-type ContextPostCompactPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	CompactionID    string    `json:"compaction_id"`
-	Trigger         string    `json:"trigger"`
-	Status          string    `json:"status,omitempty"`
-	Summary         string    `json:"summary,omitempty"`
-	Error           string    `json:"error,omitempty"`
+type BrowserTabPage struct {
+	Tabs       []BrowserTabSnapshot `json:"tabs"`
+	NextCursor string               `json:"next_cursor"`
+}
+
+type BrowserTabSnapshot struct {
+	TabID               string        `json:"tab_id"`
+	BrowserProfile      string        `json:"browser_profile"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	Runtime             RuntimeKind   `json:"runtime"`
+	Viewport            Viewport      `json:"viewport"`
+	Control             ControlState  `json:"control"`
+	VaultTainted        bool          `json:"vault_tainted"`
+	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
+	PendingDialog       *Dialog       `json:"pending_dialog"`
 }

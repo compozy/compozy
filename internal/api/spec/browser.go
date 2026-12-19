@@ -1,0 +1,363 @@
+package spec
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
+)
+
+const (
+	browserWorkspacePath = "/api/workspaces/{workspace_id}"
+	browserTabsPath      = browserWorkspacePath + "/browsers"
+	browserTabPath       = browserTabsPath + "/{tab_id}"
+	browserRelayID       = "browserDesktopRelay"
+	browserStreamID      = "browserStream"
+	browserExportID      = "browserJournalExport"
+	browserPDFID         = "browserPdf"
+	browserUploadsID     = "browserUploads"
+)
+
+type browserRoute struct {
+	method, path, id, summary string
+	access                    AppAccess
+	in, out                   any
+}
+
+func browserOperations() []OperationSpec {
+	routes := slices.Concat(
+		browserTabRoutes(),
+		browserInteractionRoutes(),
+		browserRuntimeRoutes(),
+		browserAnnotationAndFileRoutes(),
+		browserLoginAndAuditRoutes(),
+	)
+	result := make([]OperationSpec, 0, len(routes))
+	for _, entry := range routes {
+		spec := OperationSpec{
+			Method:      entry.method,
+			Path:        entry.path,
+			OperationID: entry.id,
+			Summary:     entry.summary,
+			AppAccess:   entry.access,
+			RequestBody: entry.in,
+			Tags:        []string{specWorkspacesKey},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			Parameters:  browserParameters(entry.path, entry.id),
+			Responses:   browserResponses(entry.id, entry.out),
+		}
+		if entry.id == browserUploadsID {
+			spec.RequestContentType = RequestUploadForm
+		}
+		if entry.id == browserRelayID || entry.id == "browserRelayTicket" {
+			spec.Transports = []Transport{TransportUDS}
+			spec.Auth = map[Transport]OperationAuth{TransportUDS: OperationAuthLocalSocket}
+		}
+		result = append(result, spec)
+	}
+	return result
+}
+
+func browserTabRoutes() []browserRoute {
+	return []browserRoute{
+		{
+			httpMethodGet, "/api/browser/engine", "browserStatus", "Browser status",
+			AppAccessAllowed, nil, contract.BrowserStatusResult{},
+		},
+		{
+			httpMethodPost, "/api/browser/engine/install", "browserInstall", "Browser install",
+			AppAccessDenied, nil, contract.BrowserStatusResult{},
+		},
+		{
+			httpMethodPost, browserTabsPath, "browserOpen", "Browser open",
+			AppAccessAllowed, contract.BrowserOpenRequest{}, contract.BrowserTabSnapshot{},
+		},
+		{
+			httpMethodGet, browserTabsPath, "browserList", "Browser list",
+			AppAccessAllowed, nil, contract.BrowserTabPage{},
+		},
+		{
+			httpMethodGet, browserTabPath, "browserGet", "Browser get",
+			AppAccessAllowed, nil, contract.BrowserTabSnapshot{},
+		},
+		{
+			httpMethodDelete, browserTabPath, "browserClose", "Browser close",
+			AppAccessAllowed, nil, contract.BrowserCloseResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/navigate", "browserNavigate", "Browser navigate",
+			AppAccessAllowed, contract.BrowserNavigateRequest{}, contract.BrowserNavigateResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/control", "browserControl", "Browser control",
+			AppAccessDenied, contract.BrowserControlRequest{}, contract.BrowserControlResult{},
+		},
+	}
+}
+
+func browserInteractionRoutes() []browserRoute {
+	return []browserRoute{
+		{
+			httpMethodPost, browserTabPath + "/attach-ticket",
+			"browserAttachTicket", "Browser attach ticket",
+			AppAccessAllowed, contract.BrowserTicketRequest{}, contract.BrowserTicketResult{},
+		},
+		{
+			httpMethodGet, browserTabPath + "/stream", browserStreamID, "Browser stream",
+			AppAccessAllowed, nil, nil,
+		},
+		{
+			httpMethodPost, browserTabPath + "/snapshot", "browserSnapshot", "Browser snapshot",
+			AppAccessAllowed, contract.BrowserSnapshotRequest{}, contract.BrowserSnapshotResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/screenshot",
+			"browserSaveScreenshot", "Browser save screenshot",
+			AppAccessAllowed, nil, contract.BrowserSaveScreenshotResult{},
+		},
+		{
+			httpMethodGet, browserWorkspacePath + "/browser-artifacts/{id}",
+			"browserArtifact", "Browser artifact",
+			AppAccessAllowed, nil, nil,
+		},
+		{
+			httpMethodPost, browserTabPath + "/act", "browserAct", "Browser act",
+			AppAccessAllowed, contract.BrowserActRequest{}, contract.BrowserActResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/wait", "browserWait", "Browser wait",
+			AppAccessAllowed, contract.BrowserWaitRequest{}, contract.BrowserWaitResult{},
+		},
+		{
+			httpMethodGet, browserTabPath + "/logs", "browserLogs", "Browser logs",
+			AppAccessAllowed, nil, contract.BrowserLogsResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/evaluate", "browserEvaluate", "Browser evaluate",
+			AppAccessDenied, contract.BrowserEvaluateRequest{}, contract.BrowserEvaluateResult{},
+		},
+	}
+}
+
+func browserRuntimeRoutes() []browserRoute {
+	const profiles = browserWorkspacePath + "/browser-profiles"
+	const profile = profiles + "/{id}"
+	return []browserRoute{
+		{
+			httpMethodPost, "/api/browser/desktop-relay/ticket",
+			"browserRelayTicket", "Browser relay ticket",
+			AppAccessDenied, contract.BrowserRelayTicketRequest{}, contract.BrowserRelayTicket{},
+		},
+		{
+			httpMethodGet, "/api/browser/desktop-relay", browserRelayID, "Browser desktop relay",
+			AppAccessDenied, nil, nil,
+		},
+		{
+			httpMethodPost, browserTabPath + "/runtime", "browserRuntime", "Browser runtime",
+			AppAccessDenied, contract.BrowserSwitchRuntimeRequest{},
+			contract.BrowserSwitchRuntimeResult{},
+		},
+		{
+			httpMethodGet, profiles, "browserProfiles", "Browser profiles",
+			AppAccessAllowed, nil, contract.BrowserProfilesResult{},
+		},
+		{
+			httpMethodPost, profiles, "browserProfileCreate", "Browser profile create",
+			AppAccessDenied, contract.BrowserCreateProfileRequest{}, contract.BrowserProfileSummary{},
+		},
+		{
+			httpMethodPost, profile + "/clear", "browserProfileClear", "Browser profile clear",
+			AppAccessDenied, nil, contract.BrowserClearedProfile{},
+		},
+		{
+			httpMethodDelete, profile, "browserProfileDelete", "Browser profile delete",
+			AppAccessDenied, nil, contract.BrowserClearedProfile{},
+		},
+		{
+			httpMethodGet, "/api/browser/import-sources",
+			"browserImportSources", "Browser import sources",
+			AppAccessDenied, nil, contract.BrowserImportSources{},
+		},
+		{
+			httpMethodPost, profile + "/import", "browserProfileImport", "Browser profile import",
+			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserImportResult{},
+		},
+		{
+			httpMethodPost, profile + "/cookies/import-batch",
+			"browserCookieBatch", "Browser cookie batch",
+			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserCookieImportReport{},
+		},
+	}
+}
+
+func browserAnnotationAndFileRoutes() []browserRoute {
+	const annotation = browserTabPath + "/annotations/{sid}"
+	return []browserRoute{
+		{
+			httpMethodPost, browserTabPath + "/annotations/start",
+			"browserAnnotationStart", "Browser annotation start",
+			AppAccessDenied, nil, contract.BrowserAnnotationSession{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/pick", "browserPick", "Browser pick",
+			AppAccessDenied, contract.BrowserPickRequest{}, contract.BrowserPickedTarget{},
+		},
+		{
+			httpMethodPost, annotation + "/style-preview", "browserStylePreview", "Browser style preview",
+			AppAccessDenied, contract.BrowserStylePreviewRequest{}, contract.BrowserOK{},
+		},
+		{
+			httpMethodPost, annotation + "/commit",
+			"browserAnnotationCommit", "Browser annotation commit",
+			AppAccessDenied, contract.BrowserCommitAnnotationRequest{},
+			contract.BrowserAnnotationRecord{},
+		},
+		{
+			httpMethodDelete, annotation, "browserAnnotationCancel", "Browser annotation cancel",
+			AppAccessDenied, nil, contract.BrowserOK{},
+		},
+		{
+			httpMethodGet, browserWorkspacePath + "/browser-servers", "browserServers", "Browser servers",
+			AppAccessAllowed, nil, contract.BrowserServersResult{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/uploads", browserUploadsID, "Browser uploads",
+			AppAccessAllowed, nil, contract.BrowserActResult{},
+		},
+		{
+			httpMethodGet, browserTabPath + "/downloads/{download_id}",
+			"browserDownload", "Browser download",
+			AppAccessAllowed, nil, nil,
+		},
+		{
+			httpMethodGet, browserTabPath + "/pdf", browserPDFID, "Browser pdf",
+			AppAccessAllowed, nil, nil,
+		},
+	}
+}
+
+func browserLoginAndAuditRoutes() []browserRoute {
+	const login = browserTabPath + "/login-requests"
+	const vault = browserWorkspacePath + "/browser-vault-policies"
+	const journal = browserWorkspacePath + "/browser-journal"
+	return []browserRoute{
+		{
+			httpMethodPost, login, "browserRequestLogin", "Browser request login",
+			AppAccessDenied, contract.BrowserLoginRequest{}, contract.BrowserLoginRequestRecord{},
+		},
+		{
+			httpMethodGet, login + "/{req_id}", "browserLoginGet", "Browser login get",
+			AppAccessDenied, nil, contract.BrowserLoginRequestRecord{},
+		},
+		{
+			httpMethodPost, login + "/{req_id}/resolve", "browserLoginResolve", "Browser login resolve",
+			AppAccessDenied, contract.BrowserLoginResolution{}, contract.BrowserLoginRequestRecord{},
+		},
+		{
+			httpMethodPost, login + "/{req_id}/ack", "browserLoginAck", "Browser login ack",
+			AppAccessDenied, nil, contract.BrowserLoginRequestRecord{},
+		},
+		{
+			httpMethodGet, vault, "browserVaultPolicies", "Browser vault policies",
+			AppAccessDenied, nil, contract.BrowserVaultPolicies{},
+		},
+		{
+			httpMethodPut, vault, "browserVaultPut", "Browser vault put",
+			AppAccessDenied, contract.BrowserSetVaultPolicyRequest{}, contract.BrowserVaultPolicy{},
+		},
+		{
+			httpMethodDelete, vault, "browserVaultDelete", "Browser vault delete",
+			AppAccessDenied, nil, contract.BrowserVaultDeleted{},
+		},
+		{
+			httpMethodGet, journal, "browserJournalList", "Browser journal list",
+			AppAccessAllowed, nil, contract.BrowserJournalPage{},
+		},
+		{
+			httpMethodGet, journal + "/export", browserExportID, "Browser journal export",
+			AppAccessAllowed, nil, nil,
+		},
+	}
+}
+
+func browserParameters(path, operationID string) []ParameterSpec {
+	var params []ParameterSpec
+	for _, id := range []string{specWorkspaceIDKey, "tab_id", "id", "download_id", "sid", "req_id"} {
+		if strings.Contains(path, "{"+id+"}") {
+			params = append(params, pathParam(id, "Browser resource identifier"))
+		}
+	}
+	limit := intQueryParam("limit", "Page size")
+	switch operationID {
+	case "browserStatus":
+		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
+	case browserPDFID:
+		params = append(params, queryParam("doc_id", "Current document identifier", true))
+	case "browserVaultDelete":
+		params = append(params, queryParam("ref", "Vault reference", true))
+	case "browserJournalList", browserExportID:
+		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "since", "until", "cursor"} {
+			params = append(params, queryParam(key, "Journal filter", false))
+		}
+		params = append(params, limit)
+		if operationID == browserExportID {
+			params = append(params, queryParam("format", "Archive format", true))
+		}
+	case browserRelayID:
+		params = append(params, boolQueryParam("replace", "Replace the current connection"))
+		fallthrough
+	case browserStreamID:
+		params = append(params, queryParam("ticket", "Single-use browser ticket", true))
+	case "browserList":
+		params = append(
+			params,
+			limit,
+			queryParam("cursor", "Next page cursor", false),
+		)
+	case "browserLogs":
+		params = append(
+			params,
+			queryParam(specKindKey, "Log type", false),
+			queryParam("level", "Log level", false),
+			boolQueryParam("failed_only", "Only failed requests"),
+			decimalUint64QueryParam("after_seq", "Exclusive event sequence"),
+			limit,
+		)
+	}
+	return withProfileSelector(params...)
+}
+
+func browserResponses(operationID string, body any) []ResponseSpec {
+	response := ResponseSpec{Status: 200, Description: "OK", Body: body}
+	switch operationID {
+	case browserStreamID, browserRelayID:
+		response.Status = 101
+		response.Description = "WebSocket upgrade"
+	case "browserArtifact":
+		response.ContentType = "image/png"
+	case browserPDFID:
+		response.ContentType = "application/pdf"
+	case "browserDownload":
+		response.ContentType = "application/octet-stream"
+	case browserExportID:
+		response.ContentType = "application/zip"
+	}
+	responses := []ResponseSpec{response}
+	for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
+		responses = append(
+			responses,
+			ResponseSpec{Status: status, Description: "Browser operation failed", Body: contract.BrowserError{}},
+		)
+	}
+	if operationID == "browserOpen" || operationID == "browserInstall" {
+		responses = append(
+			responses,
+			ResponseSpec{
+				Status:      202,
+				Description: "Chromium installation in progress",
+				Body:        contract.BrowserInstallingResponse{},
+			},
+		)
+	}
+	return responses
+}

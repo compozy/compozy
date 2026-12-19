@@ -149,6 +149,7 @@ func (a *mockAgent) Initialize(
 		Meta:            map[string]any{"steering": map[string]any{"supported": a.agent.SteerOutcome != ""}},
 		AgentCapabilities: acpsdk.AgentCapabilities{
 			LoadSession:         a.agent.SupportsLoadSession(),
+			PromptCapabilities:  acpsdk.PromptCapabilities{EmbeddedContext: a.agent.EmbeddedContext},
 			SessionCapabilities: a.sessionCapabilities(),
 		},
 		AuthMethods: []acpsdk.AuthMethod{},

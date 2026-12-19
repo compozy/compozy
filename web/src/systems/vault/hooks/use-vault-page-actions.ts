@@ -69,7 +69,8 @@ interface VaultInventoryQuery {
 function useVaultEditor(
   { pageStore, flow }: VaultPageFlowHandle,
   putMutation: VaultPutMutation,
-  inventory: VaultInventoryQuery
+  inventory: VaultInventoryQuery,
+  namespace: VaultRouteSearch["namespace"]
 ) {
   const isCreating = flow.editor.mode === "create";
   const { editorRefExists, editorIsValid } = checkVaultEditor(
@@ -89,7 +90,9 @@ function useVaultEditor(
 
   const openCreate = () => {
     putMutation.reset();
-    pageStore.trigger.createOpened({ draft: emptyVaultDraft() });
+    pageStore.trigger.createOpened({
+      draft: { ...emptyVaultDraft(), ref: namespace ? namespace + "/" : "" },
+    });
   };
   const closeEditor = () => {
     if (flow.pendingPutAttempt !== null) return;

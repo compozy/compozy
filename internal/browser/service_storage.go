@@ -1,0 +1,283 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/compozy/compozy/internal/store/workspacedb"
+)
+
+func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string, error) {
+	if m.cfg.Database == nil {
+		return nil, "", denied()
+	}
+	ws := a.WorkspaceID
+	if ws == userWorkspace {
+		ws = userWorkspacePrefix + a.ProfileID
+	}
+	db, err := m.cfg.Database(ctx, ws)
+	if err != nil {
+		return nil, "", err
+	}
+	return db, filepath.Dir(db.Path()), nil
+}
+
+func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
+	if t.profile.Ephemeral {
+		return nil
+	}
+	q, _, err := m.storage(ctx, t.owner)
+	if err != nil {
+		return err
+	}
+	info := t.snapshot()
+	raw, err := json.Marshal(info.Viewport)
+	if err != nil {
+		return err
+	}
+	row := workspacedb.BrowserTab{
+		ID:             t.id,
+		ProfileID:      t.owner.ProfileID,
+		BrowserProfile: info.BrowserProfile,
+		CreatorKind: string(
+			t.owner.Kind,
+		),
+		CreatorID:             t.owner.ID,
+		OwnerLoopRunID:        t.owner.LoopRunID,
+		TaintedSecretRefsJSON: "[]",
+		LastURL:               info.URL,
+		Title:                 info.Title,
+		ViewportJSON:          string(raw),
+	}
+	if create {
+		if t.owner.Kind == ActorAgent {
+			row.OwnerSessionID = t.owner.ID
+			row.Autonomous = true
+		}
+		if err := t.loginInsert(&row); err != nil {
+			return err
+		}
+	}
+	return q.SaveBrowserTab(ctx, row, create)
+}
+
+func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return err
+	}
+	return q.CloseBrowserTab(ctx, a.ProfileID, id)
+}
+
+type dormantTab struct {
+	closing            bool
+	loopRunID          string
+	profile, workspace string
+	request            OpenRequest
+}
+
+// ReconcileWorkspace indexes persisted windows. It does not install or launch Chromium at startup.
+func (m *Manager) ReconcileWorkspace(
+	ctx context.Context,
+	a Actor,
+	windowIDs func() (map[string]bool, error),
+	liveRun func(string) (bool, error),
+) error {
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return err
+	}
+	if m.cfg.Journal != nil {
+		m.cfg.Journal.Watch(a)
+	}
+	if err := m.recoverLogin(ctx, a); err != nil {
+		slog.WarnContext(ctx, "Cannot recover browser login requests", "workspace_id", a.WorkspaceID,
+			"profile_id", a.ProfileID, "error", err)
+	}
+	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	windows, err := windowIDs()
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		live := windows[r.ID]
+		if live && r.Autonomous && r.OwnerLoopRunID != "" {
+			live, err = liveRun(r.OwnerLoopRunID)
+			if err != nil {
+				return err
+			}
+		}
+		if !live && r.Autonomous {
+			if err := m.markClosed(ctx, a, r.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		if !live {
+			continue
+		}
+		var v Viewport
+		if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		m.dormant[r.ID] = dormantTab{
+			loopRunID: r.OwnerLoopRunID,
+			profile:   a.ProfileID,
+			workspace: a.WorkspaceID,
+			request:   OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v},
+		}
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+// RestoreWorkspace opens requested windows through the same quota and guard checks as a new tab.
+func (m *Manager) RestoreWorkspace(ctx context.Context, a Actor, windows, liveRuns map[string]bool) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+	err := m.ReconcileWorkspace(
+		ctx,
+		a,
+		func() (map[string]bool, error) { return windows, nil },
+		func(id string) (bool, error) { return liveRuns[id], nil },
+	)
+	if err != nil {
+		return err
+	}
+	for id := range windows {
+		m.mu.Lock()
+		d, ok := m.dormant[id]
+		m.mu.Unlock()
+		if ok && d.profile == a.ProfileID && d.workspace == a.WorkspaceID {
+			if _, err := m.Get(ctx, a, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveScreenshotResult, error) {
+	t, err := m.lookup(ctx, a, id)
+	if err != nil {
+		return SaveScreenshotResult{}, err
+	}
+	if t.profile.Ephemeral {
+		return SaveScreenshotResult{}, failure(
+			ErrorCodeIncognitoPersistenceDenied,
+			"Private tabs cannot save screenshots.",
+		)
+	}
+	var out SaveScreenshotResult
+	err = t.control.Mutate(ctx, a, func(ctx context.Context, _ uint64) error {
+		data, err := t.capture(ctx, 0)
+		if err != nil {
+			return err
+		}
+		out, err = m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+		return err
+	})
+	return out, err
+}
+
+func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {
+	if err := m.authorize(ctx, a); err != nil {
+		return ArtifactHandle{}, err
+	}
+	q, base, err := m.storage(ctx, a)
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ArtifactHandle{}, missingTab()
+	}
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	rel, err := filepath.Rel(base, row.Path)
+	if err != nil || !filepath.IsLocal(rel) || row.ExpiresAt <= time.Now().UnixMilli() {
+		return ArtifactHandle{}, missingTab()
+	}
+	f, err := os.OpenInRoot(base, rel)
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	return ArtifactHandle{
+		Filename: row.Filename,
+		MIMEType: row.MIMEType,
+		Digest:   row.Digest,
+		Bytes:    row.Bytes,
+		Body:     f,
+	}, nil
+}
+
+func (m *Manager) RestorableTabs(
+	ctx context.Context,
+	a Actor,
+	liveRun func(string) (bool, error),
+) (map[string]bool, error) {
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.Autonomous && r.OwnerLoopRunID != "" {
+			live, err := liveRun(r.OwnerLoopRunID)
+			if err != nil {
+				return nil, err
+			}
+			if !live {
+				continue
+			}
+		}
+		ids[r.ID] = true
+	}
+	return ids, nil
+}
+func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
+	m.mu.Lock()
+	pending := make(map[string]dormantTab)
+	for id, tab := range m.dormant {
+		if tab.loopRunID == runID && !tab.closing {
+			tab.closing = true
+			m.dormant[id] = tab
+			pending[id] = tab
+		}
+	}
+	m.mu.Unlock()
+	var result error
+	for id, tab := range pending {
+		a := Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: tab.workspace, ProfileID: tab.profile}
+		err := m.markClosed(ctx, a, id)
+		m.mu.Lock()
+		if current, ok := m.dormant[id]; ok && current.closing {
+			if err == nil {
+				delete(m.dormant, id)
+			} else {
+				current.closing = false
+				m.dormant[id] = current
+			}
+		}
+		m.mu.Unlock()
+		result = errors.Join(result, err)
+	}
+	return result
+}

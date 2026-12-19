@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
+import { MousePointerClick, X } from "@compozy/ui/icons";
+import { sessionAttachmentBytesURL } from "@/systems/session/lib/attachment-url";
+import type { PendingBrowserAnnotation } from "../types";
+
+export interface BrowserAnnotationChipProps {
+  item: PendingBrowserAnnotation;
+  onRemove?: (annotationId: string) => void;
+  onOpenTab?: (tabId: string) => void;
+}
+export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnnotationChipProps) {
+  const { annotation, workspaceId, targetSessionId, computerId } = item;
+  const [failed, setFailed] = useState<string>();
+  const url = annotation.attachment_id
+    ? sessionAttachmentBytesURL(
+        workspaceId,
+        targetSessionId,
+        "compozy://session-attachments/" + annotation.attachment_id,
+        computerId
+      )
+    : null;
+  const image = url && failed !== url && !annotation.screenshot_failed ? url : null;
+  const title = annotationTitle(annotation);
+  return (
+    <div className="inline-flex max-w-full items-center rounded-md bg-surface-2 pr-1">
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              aria-label={"Inspect " + title}
+              className="h-auto! min-w-0 gap-2 rounded-md py-1.5"
+            />
+          }
+        >
+          {image ? (
+            <img
+              className="h-8 w-12 rounded-sm object-cover"
+              alt=""
+              src={image}
+              onError={() => setFailed(image)}
+            />
+          ) : (
+            <MousePointerClick />
+          )}
+          <span className="truncate">{title}</span>
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          className="max-h-96 w-80 space-y-3 overflow-auto p-4"
+        >
+          <Eyebrow>Browser annotation</Eyebrow>
+          {image ? (
+            <img
+              alt={annotation.page_title || title}
+              className="max-h-48 w-full rounded-md object-contain"
+              src={image}
+              onError={() => setFailed(image)}
+            />
+          ) : (
+            <p className="text-meta text-muted-foreground">No image available</p>
+          )}
+          <AnnotationDetails annotation={annotation} title={title} onOpenTab={onOpenTab} />
+        </PopoverContent>
+      </Popover>
+      {onRemove && (
+        <Button
+          size="icon-xs"
+          variant="quiet"
+          aria-label={"Remove " + title}
+          onClick={() => onRemove(annotation.id)}
+        >
+          <X />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function annotationTitle(annotation: PendingBrowserAnnotation["annotation"]) {
+  if (annotation.target_summary) return annotation.target_summary;
+  const count = annotation.elements?.length ?? 0;
+  if (!count) return "Marked region";
+  return count + (count === 1 ? " element" : " elements");
+}
+
+function AnnotationDetails({
+  annotation,
+  title,
+  onOpenTab,
+}: {
+  annotation: PendingBrowserAnnotation["annotation"];
+  title: string;
+  onOpenTab?: BrowserAnnotationChipProps["onOpenTab"];
+}) {
+  const marks = (annotation.region_count ?? 0) + (annotation.stroke_count ?? 0);
+  return (
+    <>
+      <p className="break-all text-meta">{annotation.page_url}</p>
+      <p className="text-body font-medium">{title}</p>
+      <p className="whitespace-pre-wrap break-words text-small-body">{annotation.comment}</p>
+      {marks > 0 && <p className="text-meta">Visual marks · {marks}</p>}
+      {annotation.style_changes?.map(change => (
+        <p key={change.target_id + "-" + change.property} className="break-all font-mono text-meta">
+          {change.property} · {change.before} → {change.after}
+        </p>
+      ))}
+      {onOpenTab && (
+        <Button size="sm" variant="ghost" onClick={() => onOpenTab(annotation.tab_id)}>
+          Open tab
+        </Button>
+      )}
+    </>
+  );
+}

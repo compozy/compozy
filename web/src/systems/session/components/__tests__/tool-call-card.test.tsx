@@ -177,6 +177,27 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     vi.restoreAllMocks();
   });
 
+  it("opens the Browser tab from a nested artifact in the transcript project", async () => {
+    const userOpen = vi.fn().mockResolvedValue("browser-window");
+    const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+    const message = makeToolMessage({
+      toolName: "compozy__browser_screenshot",
+      toolInput: {},
+      toolResult: {
+        rawOutput: { structuredContent: { browser_artifact: { tab_id: "brw_image" } } },
+      },
+    });
+    render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open in Browser" }));
+    expect(userOpen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        app: "browser",
+        instanceKey: "brw_image",
+        route: { pathname: "/browser/brw_image", search: { workspace: "ws-atlas" } },
+      })
+    );
+  });
+
   it("Should map Bash command summaries to the row preview slot", () => {
     const longCommand =
       "compozy tool invoke compozy__tool_info --input " + '{"tool_id":"compozy__skill_view"}';

@@ -23,6 +23,8 @@ export interface PaletteRegistryInput {
   readonly stale: boolean;
   /** Platform string used to render ⌘ vs ⌃ in chord badges. */
   readonly platform: string;
+  readonly browserTab?: boolean;
+  readonly desktopBrowserTab?: boolean;
 }
 
 /**
@@ -41,6 +43,8 @@ export function buildPaletteRegistry({
   daemonReachable,
   stale,
   platform,
+  browserTab,
+  desktopBrowserTab,
 }: PaletteRegistryInput): PaletteRegistry {
   if (catalog === null) {
     return { ...EMPTY_PALETTE_REGISTRY, stale, daemonReachable };
@@ -48,6 +52,8 @@ export function buildPaletteRegistry({
   const primaryModifier = primaryShortcutModifier(platform);
   const commands: ResolvedPaletteCommand[] = [];
   for (const command of catalog.commands) {
+    if (command.id === "browser.annotate" && !browserTab) continue;
+    if (command.id === "browser.toggle_devtools" && !desktopBrowserTab) continue;
     const availability = resolvePaletteAvailability(command, context, { daemonReachable });
     if (!availability.visible) continue;
     commands.push({
@@ -59,9 +65,13 @@ export function buildPaletteRegistry({
       }),
     });
   }
+  const byId = new Map(commands.map(command => [command.id, command]));
   return {
-    commands,
-    byId: new Map(commands.map(command => [command.id, command])),
+    // The Go menu resolves app.open.browser by ID. The palette has one Open Browser row.
+    commands: byId.has("browser.open")
+      ? commands.filter(command => command.id !== "app.open.browser")
+      : commands,
+    byId,
     sources: catalog.sources,
     catalogRevision: catalog.catalogRevision,
     stale,

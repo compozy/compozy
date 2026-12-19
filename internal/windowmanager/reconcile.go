@@ -6,12 +6,16 @@ func ReconcileRegisteredApps(snapshot Snapshot, registered func(app string) bool
 }
 
 func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool) {
+	return reconcileWindowBindings(snapshot, keep, reconcileAppRoutes)
+}
+
+func reconcileWindowBindings(snapshot Snapshot, keep func(Window) bool, repair func(*Window) bool) (Snapshot, bool) {
 	reconciled := cloneSnapshot(snapshot)
-	changed := reconcileAppWindows(reconciled.Windows, keep)
+	changed := reconcileAppWindows(reconciled.Windows, keep, repair)
 	for _, entries := range [][]HistoryEntry{reconciled.History.Undo, reconciled.History.Redo} {
 		for index := range entries {
 			for _, state := range []*State{&entries[index].Before, &entries[index].After} {
-				candidate, stateChanged := reconcileWindows(
+				candidate, stateChanged := reconcileWindowBindings(
 					Snapshot{
 						Version:       SnapshotVersion,
 						WorkspaceID:   reconciled.WorkspaceID,
@@ -19,7 +23,7 @@ func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool
 						Windows:       state.Windows,
 						ClosedEntries: state.ClosedEntries,
 					},
-					keep,
+					keep, repair,
 				)
 				if stateChanged {
 					changed = true
@@ -36,7 +40,7 @@ func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool
 				changed = true
 				continue
 			}
-			if reconcileAppRoutes(&window) {
+			if repair(&window) {
 				changed = true
 			}
 			windows = append(windows, window)
@@ -55,7 +59,7 @@ func reconcileWindows(snapshot Snapshot, keep func(Window) bool) (Snapshot, bool
 	return NormalizeSnapshot(reconciled), true
 }
 
-func reconcileAppWindows(windows map[WindowID]Window, keep func(Window) bool) bool {
+func reconcileAppWindows(windows map[WindowID]Window, keep func(Window) bool, repair func(*Window) bool) bool {
 	changed := false
 	for id, window := range windows {
 		if !keep(window) {
@@ -63,7 +67,7 @@ func reconcileAppWindows(windows map[WindowID]Window, keep func(Window) bool) bo
 			changed = true
 			continue
 		}
-		if reconcileAppRoutes(&window) {
+		if repair(&window) {
 			windows[id] = window
 			changed = true
 		}

@@ -182,7 +182,7 @@ func (h *BaseHandlers) renderMCPOAuthPage(c *gin.Context, code int, page mcpoaut
 		return
 	}
 	c.Header("Content-Security-Policy", mcpoauthpage.ContentSecurityPolicy())
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Header("Referrer-Policy", "no-referrer")
 	c.Data(code, "text/html; charset=utf-8", body.Bytes())
 }

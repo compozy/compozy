@@ -1,0 +1,88 @@
+package extensionpkg
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/subprocess"
+)
+
+type browserHostStub struct {
+	actor     browser.Actor
+	operation string
+}
+
+func (s *browserHostStub) Execute(_ context.Context, a browser.Actor, op, _ string, _ []byte) (any, error) {
+	s.actor = a
+	s.operation = op
+	return browser.TabSnapshot{TabID: "brw_test"}, nil
+}
+
+func TestBrowserHostAPI(t *testing.T) {
+	t.Run("Should derive separate consent and deny undeclared methods before dispatch", func(t *testing.T) { // IT-008
+		t.Parallel()
+		checker := &CapabilityChecker{}
+		checker.Register(
+			"fixture",
+			SourceUser,
+			&Manifest{Permissions: PermissionsConfig{Requires: []string{"browser/open"}}},
+		)
+		service := new(browserHostStub)
+		h := NewHostAPIHandler(
+			nil,
+			nil,
+			nil,
+			WithHostAPICapabilityChecker(checker),
+			WithHostAPIBrowser(func() HostAPIBrowser { return service }),
+		)
+		raw := json.RawMessage(`{"workspace_id":"ws","ephemeral":true}`)
+		_, err := h.Handle(t.Context(), "fixture", "browser/open", raw)
+		if err != nil || service.actor.Kind != browser.ActorExtension || service.actor.ID != "fixture" ||
+			service.actor.WorkspaceID != "ws" ||
+			service.operation != "open" {
+			t.Fatalf("open = %+v, %v", service, err)
+		}
+		_, err = h.Handle(
+			t.Context(),
+			"fixture",
+			"browser/get",
+			json.RawMessage(`{"workspace_id":"ws","tab_id":"brw_test"}`),
+		)
+		rpc, ok := errors.AsType[*subprocess.RPCError](err)
+		if !ok || rpc.Code != browser.CapabilityDeniedRPC || service.operation != "open" {
+			t.Fatalf("undeclared get = %v", err)
+		}
+		for method, access := range map[string]string{"browser/open": "write", "browser/snapshot": "read"} {
+			areas, err := DeriveConsentAreas([]string{method})
+			if err != nil || len(areas) != 1 || areas[0].Area != "browser" || areas[0].Access != access {
+				t.Fatalf("consent = %+v, %v", areas, err)
+			}
+		}
+	})
+	t.Run("Should deny declared browser access to marketplace extensions before dispatch", func(t *testing.T) {
+		t.Parallel()
+		checker := &CapabilityChecker{}
+		checker.Register("published", SourceMarketplace, &Manifest{
+			Permissions: PermissionsConfig{Requires: []string{"browser/open", "browser/get"}},
+		})
+		service := new(browserHostStub)
+		h := NewHostAPIHandler(
+			nil, nil, nil,
+			WithHostAPICapabilityChecker(checker),
+			WithHostAPIBrowser(func() HostAPIBrowser { return service }),
+		)
+		for method, raw := range map[string]json.RawMessage{
+			"browser/open": json.RawMessage(`{"workspace_id":"ws","ephemeral":true}`),
+			"browser/get":  json.RawMessage(`{"workspace_id":"ws","tab_id":"brw_test"}`),
+		} {
+			_, err := h.Handle(t.Context(), "published", method, raw)
+			rpc, ok := errors.AsType[*subprocess.RPCError](err)
+			if !ok || rpc.Code != browser.CapabilityDeniedRPC || service.operation != "" {
+				t.Fatalf("marketplace %s dispatched %q, error = %v", method, service.operation, err)
+			}
+		}
+	})
+}

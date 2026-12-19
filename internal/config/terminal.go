@@ -14,7 +14,7 @@ const (
 	DefaultTerminalMaxPerWorkspace        = 8
 	DefaultTerminalMaxPerDaemon           = 32
 	DefaultTerminalMaxSubscribers         = 16
-	terminalPositiveValueMessage          = "must be greater than zero"
+	positiveValueMessage                  = "must be greater than zero"
 )
 
 // TerminalConfig controls terminal process, retention, and capacity policy.
@@ -62,14 +62,14 @@ func (c TerminalConfig) Validate() error {
 	}
 	for _, check := range checks {
 		if check.value <= 0 {
-			return ValidationError{Path: check.path, Message: terminalPositiveValueMessage}
+			return ValidationError{Path: check.path, Message: positiveValueMessage}
 		}
 	}
 	if c.DetachedTTL <= 0 {
-		return ValidationError{Path: "terminal.detached_ttl", Message: terminalPositiveValueMessage}
+		return ValidationError{Path: "terminal.detached_ttl", Message: positiveValueMessage}
 	}
 	if c.ExitRetention <= 0 {
-		return ValidationError{Path: "terminal.exit_retention", Message: terminalPositiveValueMessage}
+		return ValidationError{Path: "terminal.exit_retention", Message: positiveValueMessage}
 	}
 	return nil
 }

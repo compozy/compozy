@@ -5,6 +5,7 @@ import { ListingRowSkeleton, ListingToolbar, Section, Skeleton, SkeletonText } f
 import { ProfileSettingsListSkeleton } from "@/systems/profiles";
 
 import type { SettingsSectionSlug } from "../types";
+import { BrowserSettingsSkeleton } from "./browser-settings-skeleton";
 import { MarketplaceSourceRowSkeletons } from "./marketplace-source-row";
 import { MCPServersTableSkeleton } from "./mcp-servers-table";
 import { ProviderCardGrid, ProviderCardSkeleton } from "./provider-card";
@@ -465,6 +466,7 @@ function MarketplaceSkeleton() {
 const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   general: GeneralSkeleton,
   terminal: TerminalSkeleton,
+  browser: BrowserSettingsSkeleton,
   appearance: AppearanceSkeleton,
   layouts: LayoutsSkeleton,
   account: AccountSkeleton,

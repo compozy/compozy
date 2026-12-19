@@ -146,6 +146,32 @@ func TestGlobalDBToolProcessRecords(t *testing.T) {
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
+	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspaceID, owner := registerHeartbeatWorkspaceAndSession(t, db, "browser-watch", "sess-browser")
+		record := monitor.Record{
+			WorkspaceID: workspaceID,
+			ProfileID:   store.DefaultProfileID,
+			Version:     1,
+			Timeout:     time.Hour,
+			Monitor: monitor.Monitor{ID: "mon-browser", SessionID: owner, Kind: monitor.KindBrowser,
+				BrowserTabID: "brw_a", Until: monitor.UntilHTTPError, StatusMin: 500, Description: "checkout",
+				Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now().Add(time.Hour)},
+		}
+		if err := db.SaveMonitor(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.LoadMonitors(t.Context())
+		if err != nil || !slices.ContainsFunc(records, func(r monitor.Record) bool {
+			return r.Monitor.ID == record.Monitor.ID && r.Monitor.BrowserTabID == "brw_a" &&
+				r.Monitor.StatusMin == 500 &&
+				r.Timeout == time.Hour
+		}) {
+			t.Fatalf("restored records = %+v, error = %v", records, err)
+		}
+	})
+
 	// Invariant (UT-029): a lost main-session wake and its one report commit together; stale writes do not report.
 	// Owning layer: durable monitor persistence; canonical suite: TestGlobalDBSessionMonitors.
 	for _, status := range []monitor.Status{monitor.StatusInterrupted, monitor.StatusUndelivered, monitor.StatusCanceled} {
@@ -261,7 +287,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 			CreatedAt: at, DeadlineAt: at.Add(time.Hour),
 		},
 		WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, OwnerBinding: `{"turn_id":""}`, Version: 1,
-		OwnerCheckFailedAt: at.Add(time.Minute),
+		OwnerCheckFailedAt: new(at.Add(time.Minute)),
 	}
 	t.Run("Should require a next-idle reader only until settlement", func(t *testing.T) {
 		t.Parallel()
@@ -396,7 +422,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		got, err := db.LoadMonitors(ctx)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Monitor, active.Monitor) ||
 			got[0].Timeout != time.Hour || got[0].OwnerBinding != active.OwnerBinding ||
-			!got[0].OwnerCheckFailedAt.Equal(active.OwnerCheckFailedAt) ||
+			got[0].OwnerCheckFailedAt == nil || !got[0].OwnerCheckFailedAt.Equal(*active.OwnerCheckFailedAt) ||
 			got[0].WorkspaceID != "ws-1" || got[0].ProfileID != "prof-1" ||
 			got[0].Version != active.Version {
 			t.Fatalf("LoadMonitors() = %+v, %v; want %+v", got, err, active)
@@ -454,7 +480,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		fired.Monitor.Status, fired.Monitor.Reason, fired.Monitor.ExitCode = monitor.StatusFired, monitor.ReasonExit, &code
 		fired.Monitor.FiredAt, fired.Version = at.Add(time.Minute), 3
 		// A newer write that clears the owner-check anchor must clear it in the store.
-		fired.OwnerCheckFailedAt = time.Time{}
+		fired.OwnerCheckFailedAt = nil
 		if err := db.SaveMonitor(ctx, fired); err != nil {
 			t.Fatal(err)
 		}
@@ -472,7 +498,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].Version != 3 || got[0].Monitor.Status != monitor.StatusFired ||
 			got[0].Monitor.Reason != monitor.ReasonExit ||
 			got[0].Monitor.ExitCode == nil || *got[0].Monitor.ExitCode != code ||
-			!got[0].Monitor.FiredAt.Equal(fired.Monitor.FiredAt) || !got[0].OwnerCheckFailedAt.IsZero() {
+			!got[0].Monitor.FiredAt.Equal(fired.Monitor.FiredAt) || got[0].OwnerCheckFailedAt != nil {
 			t.Fatalf("LoadMonitors() = %+v, %v; want the version-3 fired row with the anchor cleared", got, err)
 		}
 	})

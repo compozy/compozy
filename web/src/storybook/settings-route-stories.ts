@@ -122,6 +122,13 @@ export const settingsRouteStories = [
   },
   {
     system: "settings",
+    routePath: "/settings/browser",
+    storybookPath: "/settings/browser",
+    title: "systems/settings/routes/SettingsBrowser",
+    storyName: "Default",
+  },
+  {
+    system: "settings",
     routePath: "/settings/defaults",
     storybookPath: "/settings/defaults",
     title: "systems/settings/routes/SettingsGeneral",

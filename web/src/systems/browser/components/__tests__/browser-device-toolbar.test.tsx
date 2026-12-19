@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { BrowserDeviceToolbar } from "../browser-device-toolbar";
+import { browserPoint } from "../../lib/browser-input";
+
+const viewport = { mode: "freeform", width: 640, height: 320 };
+function toolbar(readOnly = false) {
+  const onResize = vi.fn();
+  render(
+    <BrowserDeviceToolbar
+      viewport={viewport}
+      readOnly={readOnly}
+      onResize={onResize}
+      onClose={vi.fn()}
+    />
+  );
+  return onResize;
+}
+describe("BrowserDeviceToolbar", () => {
+  it("uses daemon preset ids and resets to fill", async () => {
+    const onResize = toolbar();
+    expect(screen.getAllByRole("option")).toHaveLength(19);
+    await userEvent.selectOptions(screen.getByLabelText("Device"), "iphone-14-pro-max");
+    expect(onResize).toHaveBeenCalledWith({
+      mode: "preset",
+      preset_id: "iphone-14-pro-max",
+      width: 430,
+      height: 932,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Fill" }));
+    expect(onResize).toHaveBeenLastCalledWith({ ...viewport, mode: "fill" });
+  });
+  it("keeps an invalid size local and discards it on Escape", () => {
+    const onResize = toolbar();
+    const width = screen.getByLabelText("Viewport width");
+    fireEvent.change(width, { target: { value: "4097" } });
+    fireEvent.blur(width);
+    expect(screen.getByRole("alert")).toHaveTextContent("4,096");
+    expect(onResize).not.toHaveBeenCalled();
+    fireEvent.keyDown(width, { key: "Escape" });
+    expect(width).toHaveValue(640);
+  });
+  it("preserves the aspect ratio and swaps dimensions on rotation", async () => {
+    const onResize = toolbar();
+    await userEvent.click(screen.getByRole("button", { name: "Lock aspect ratio" }));
+    const height = screen.getByLabelText("Viewport height");
+    fireEvent.change(height, { target: { value: "400" } });
+    fireEvent.blur(height);
+    expect(onResize).toHaveBeenCalledWith({ mode: "freeform", width: 800, height: 400 });
+    await userEvent.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(onResize).toHaveBeenLastCalledWith({ mode: "freeform", width: 320, height: 640 });
+  });
+  it("resizes from the keyboard and blocks viewer changes", () => {
+    const onResize = toolbar();
+    fireEvent.keyDown(screen.getByLabelText("Resize width"), { key: "ArrowRight" });
+    expect(onResize).toHaveBeenCalledWith({ ...viewport, width: 641 });
+  });
+  it("disables the viewer controls", () => {
+    toolbar(true);
+    expect(screen.getByLabelText("Device")).toBeDisabled();
+    expect(screen.getByLabelText("Resize height")).toBeDisabled();
+    expect(screen.getByLabelText("Rotate")).toBeDisabled();
+  });
+  it("translates scaled coordinates and clamps input to the viewport", () => {
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 30, 320, 160));
+    expect(browserPoint(canvas, { clientX: 210, clientY: 110 }, viewport)).toEqual({
+      x: 320,
+      y: 160,
+    });
+    expect(browserPoint(canvas, { clientX: 30, clientY: 201 }, viewport)).toEqual({ x: 0, y: 319 });
+  });
+});

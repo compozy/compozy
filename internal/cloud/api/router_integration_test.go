@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/jonboulle/clockwork"
 
 	"github.com/compozy/compozy/internal/cloud"
@@ -145,7 +146,7 @@ func TestCloudComputerAdmission(t *testing.T) {
 		db.SeedAccount(t, "acc_other")
 		owner := db.SeedControlDevice(t, "acc_owner", "dev_owner", true, signer, now())
 		other := db.SeedControlDevice(t, "acc_other", "dev_other", true, signer, now())
-		db.SeedControlComputer(t, owner.AccountID, "cmp_owner", now())
+		hostKey := db.SeedControlComputer(t, owner.AccountID, "cmp_owner", now())
 		replica := startControlReplica(t, db, "grants", config)
 		const path = "/v1/computers/cmp_owner/grants"
 
@@ -167,8 +168,65 @@ func TestCloudComputerAdmission(t *testing.T) {
 		if err != nil || claims.Audience != "cmp_owner" || claims.AccountID != owner.AccountID ||
 			claims.Subject != owner.ID || claims.Cnf.JKT != owner.JKT || claims.SecurityEpoch != 1 ||
 			claims.Route != remoteproto.RouteSSH || claims.ExpiresAt-claims.IssuedAt != 60 ||
-			!slices.Equal(claims.Scopes, remoteproto.DefaultScopes(true)) {
+			!slices.Equal(claims.Scopes, remoteproto.HostScopes(true, false)) {
 			t.Fatalf("grant claims = %+v, %v", claims, err)
+		}
+		endpoint := "ws" + strings.TrimPrefix(
+			replica.Server.URL,
+			"http",
+		) + "/v1/computers/control?computer_id=cmp_owner"
+		link, resp, err := websocket.DefaultDialer.DialContext(t.Context(), endpoint, nil)
+		if err != nil {
+			if resp != nil {
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Log(closeErr)
+				}
+			}
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := link.Close(); err != nil {
+				t.Log(err)
+			}
+		})
+		frame := remotetest.ReadControlMessage(t, link, 2*time.Second)
+		var challenge remoteproto.ComputerChallenge
+		if frame.Type != remoteproto.ControlChallenge || json.Unmarshal(frame.Data, &challenge) != nil ||
+			challenge.Nonce == "" {
+			t.Fatal("missing host challenge")
+		}
+		remotetest.SendControl(t, link, remoteproto.ControlAuthenticate, remoteproto.ComputerAuthentication{
+			Signature: remoteproto.SignComputerChallenge(
+				hostKey,
+				remoteproto.CloudIssuer,
+				"cmp_owner",
+				challenge.Nonce,
+			),
+			BrowserScopes:       true,
+			LegacySnapshotEpoch: claims.SecurityEpoch,
+		})
+		frame = remotetest.ReadControlMessage(t, link, 2*time.Second)
+		var token string
+		if frame.Type != remoteproto.ControlSnapshot || json.Unmarshal(frame.Data, &token) != nil {
+			t.Fatal("missing security snapshot")
+		}
+		snapshot, err := verifier.VerifySnapshot(t.Context(), token)
+		if err != nil || snapshot.SecurityEpoch <= claims.SecurityEpoch || len(snapshot.Devices) != 1 ||
+			!slices.Equal(snapshot.Devices[0].Scopes, remoteproto.DefaultScopes(true)) {
+			t.Fatalf("capable snapshot = %+v, error = %v", snapshot, err)
+		}
+		controlRequest(
+			t,
+			replica,
+			now(),
+			owner,
+			http.MethodPost,
+			path,
+			map[string]string{"route": "ssh"},
+		).decode(t, http.StatusOK, &grant)
+		renewed, err := verifier.VerifyGrant(t.Context(), grant.Grant, now())
+		if err != nil || !slices.Equal(renewed.Scopes, remoteproto.DefaultScopes(true)) {
+			t.Fatalf("renewed capable grant = %+v, error = %v", renewed, err)
 		}
 	})
 

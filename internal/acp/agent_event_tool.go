@@ -40,6 +40,7 @@ type agentEventPayload struct {
 	skillInvocations         []commandpkg.Invocation
 	mentions                 []mention.Mention
 	attachments              []EventAttachment
+	browserAnnotations       json.RawMessage
 	nativeTask               *NativeTaskObservation
 }
 
@@ -79,7 +80,9 @@ func (payload *agentEventPayload) hasStructuredFacts() bool {
 	return payload.expiresAt != nil || payload.promptRuntime != nil || payload.availableCommands != nil ||
 		payload.delivery != nil ||
 		payload.goal != nil || payload.origin != nil || len(payload.skillInvocations) > 0 ||
-		len(payload.mentions) > 0 || len(payload.attachments) > 0 || payload.nativeTask != nil ||
+		len(
+			payload.browserAnnotations,
+		) > 0 || len(payload.mentions) > 0 || len(payload.attachments) > 0 || payload.nativeTask != nil ||
 		payload.canonicalUsageProjection || payload.providerUsageMissing
 }
 
@@ -134,6 +137,20 @@ func (e AgentEvent) Mentions() []mention.Mention {
 		return nil
 	}
 	return append([]mention.Mention(nil), e.payload.mentions...)
+}
+
+func (e AgentEvent) WithBrowserAnnotations(raw json.RawMessage) AgentEvent {
+	payload := e.clonePayload()
+	payload.browserAnnotations = CloneRawMessage(raw)
+	e.payload = normalizeAgentEventPayload(payload)
+	return e
+}
+
+func (e AgentEvent) BrowserAnnotations() json.RawMessage {
+	if e.payload == nil {
+		return nil
+	}
+	return CloneRawMessage(e.payload.browserAnnotations)
 }
 
 // WithAttachments returns an event carrying isolated attachment metadata.

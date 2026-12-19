@@ -10041,8 +10041,8 @@ func TestDaemonBootToolRegistry(t *testing.T) {
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(
 				response,
-				httptest.NewRequestWithContext(
-					t.Context(),
+				apitest.NewRequest(
+					t,
 					http.MethodGet,
 					"/api/workspaces/@user/tool-artifacts/"+id,
 					nil,
@@ -18245,6 +18245,8 @@ func TestNativeSessionSideTools(t *testing.T) {
 				t.Helper()
 				res := httptest.NewRecorder()
 				req := httptest.NewRequestWithContext(t.Context(), method, base+path, nil)
+				// The loopback HTTP guard accepts only the bound host. UDS ignores it.
+				req.Host = "127.0.0.1:2123"
 				if path == "restricted/promote" {
 					req.Header.Set(agentidentity.HeaderSessionID, "caller")
 					req.Header.Set(agentidentity.HeaderAgent, "coder")

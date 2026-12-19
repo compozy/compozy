@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { DataSurface, ListingRowSkeleton, type ListingViewMode } from "@compozy/ui";
 
+import type { VaultNamespaceFilter } from "../lib/vault-route-search";
 import type { VaultSecret } from "../types";
 import { VaultSecretsCard, VaultSecretsCardSkeleton } from "./vault-secrets-card";
 import { VaultSecretsRow } from "./vault-secrets-row";
@@ -19,6 +20,7 @@ interface VaultSecretsListProps {
   error?: Error | null;
   onSelect?: (secret: VaultSecret) => void;
   onDelete?: (secret: VaultSecret) => void;
+  namespace?: VaultNamespaceFilter;
   emptyTitle?: string;
   emptyDescription?: string;
   emptyAction?: ReactNode;
@@ -33,8 +35,13 @@ export function VaultSecretsList({
   error = null,
   onSelect,
   onDelete,
-  emptyTitle = "No secrets yet",
-  emptyDescription = "Secrets you save show up here.",
+  namespace,
+  emptyTitle = namespace === "browser" ? "No browser secrets" : "No secrets yet",
+  emptyDescription = namespace === "browser"
+    ? "This namespace has no saved secrets."
+    : namespace
+      ? "Add an API key or token so agents and extensions can use it."
+      : "Secrets you save show up here.",
   emptyAction,
   "data-testid": testId = "vault-secrets-list",
 }: VaultSecretsListProps) {

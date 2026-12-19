@@ -107,6 +107,48 @@ describe("cmd-palette registry projection", () => {
     expect(registry.daemonReachable).toBe(true);
   });
 
+  it("Should keep the Go menu entry and expose one set of Browser commands per surface", () => {
+    const commands = catalog([
+      { id: "app.open.browser", action: { kind: "navigate", app: "browser" } },
+      { id: "browser.open", action: { kind: "navigate", app: "browser" } },
+      {
+        id: "browser.new_tab",
+        action: { kind: "navigate", app: "browser", args: { pathname: "/browser" } },
+      },
+      {
+        id: "browser.journal",
+        action: { kind: "navigate", app: "browser", args: { pathname: "/browser/journal" } },
+      },
+      {
+        id: "browser.clear_profile",
+        action: { kind: "navigate", app: "settings", args: { pathname: "/settings/browser" } },
+      },
+      { id: "browser.annotate", action: { kind: "client_op", op: "browser.annotate" } },
+      {
+        id: "browser.toggle_devtools",
+        action: { kind: "client_op", op: "browser.toggle_devtools" },
+      },
+    ]);
+    const idle = buildPaletteRegistry({ ...base, catalog: commands });
+    expect(idle.byId.get("app.open.browser")?.available).toBe(true);
+    expect(idle.commands.map(command => command.id)).toEqual([
+      "browser.open",
+      "browser.new_tab",
+      "browser.journal",
+      "browser.clear_profile",
+    ]);
+    const web = buildPaletteRegistry({ ...base, catalog: commands, browserTab: true });
+    expect(web.byId.has("browser.annotate")).toBe(true);
+    expect(web.byId.has("browser.toggle_devtools")).toBe(false);
+    const desktop = buildPaletteRegistry({
+      ...base,
+      catalog: commands,
+      browserTab: true,
+      desktopBrowserTab: true,
+    });
+    expect(desktop.byId.has("browser.toggle_devtools")).toBe(true);
+  });
+
   it("Should expose the Profiles view and the stable profile.* actions (UT-096)", () => {
     // Membership is the daemon's; this asserts the projection keeps the ids and
     // routes them by kind — switch is a client op, every mutation navigates to

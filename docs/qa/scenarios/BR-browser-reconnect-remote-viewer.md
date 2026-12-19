@@ -1,0 +1,27 @@
+---
+id: BR-browser-reconnect-remote-viewer
+area: BR
+title: Reconnect to a remote page with the right permissions
+persona: Iris
+journey: J-integrated-browser
+expected: The viewer can watch without input and an authorized operator can reconnect without affecting local viewers.
+entry_points: Remote Computers; hosted Browser window
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps:
+---
+
+Integrated Browser · S11 · US-020 · E2E-011 · IT-021
+
+1. Open a fixture on the linked computer's localhost. Attach local and remote viewers.
+2. Use a read ticket. Confirm frames arrive and input cannot change the page.
+3. With `browsers:operate`, open an interactive stream and type into a test field.
+4. Reduce the remote stream limits. Check that the local viewer retains its quality.
+5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
+6. Revoke the remote session. Confirm immediate disconnection and no further input.
+7. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.

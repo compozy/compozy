@@ -1,0 +1,238 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rootCertificates } from "node:tls";
+import { describe, expect, it, vi } from "vitest";
+
+import { BrowserSession, guestPermission, PartitionGrants, tlsKey } from "../browser-session";
+import { NavigationGuard } from "../navigation";
+import { electronFixture, grant, origin, policy } from "./browser-fixture";
+
+const a = "https://a.invalid";
+const b = "https://b.invalid";
+
+describe("partition decisions", () => {
+  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
+    "allows only same-origin main frame %s",
+    permission => {
+      expect(guestPermission(permission, a, a, true)).toBe("allow");
+      expect(guestPermission(permission, a, b, true)).toBe("deny");
+      expect(guestPermission(permission, a, a, false)).toBe("deny");
+    }
+  );
+
+  it.each(["media", "geolocation", "clipboard-read"])("requires approval for %s", permission => {
+    expect(guestPermission(permission, a, a, true)).toBe("prompt");
+    expect(guestPermission(permission, a, b, false)).toBe("deny");
+  });
+
+  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])("denies %s", permission => {
+    expect(guestPermission(permission, a, a, true)).toBe("deny");
+  });
+
+  it("binds exceptions to origin, fingerprint and error and forgets them on purge", async () => {
+    const root = mkdtempSync(join(tmpdir(), "guest-grants-"));
+    try {
+      const key = tlsKey(a, "first", "expired");
+      const partition = "persist:browser-0123456789abcdef0123";
+      const incognito = new PartitionGrants(root, "incognito-0123456789abcdef");
+      expect(await incognito.request(key, async () => false)).toBe(false);
+      expect(await incognito.request(key, async () => true)).toBe(true);
+      expect(readdirSync(root)).toEqual([]);
+      const grants = new PartitionGrants(root, partition);
+      expect(grants.permits(key)).toBe(false);
+      await grants.request(key, async () => true);
+      const reopened = new PartitionGrants(root, partition);
+      expect(reopened.permits(key)).toBe(true);
+      expect(reopened.permits(tlsKey(a, "second", "expired"))).toBe(false);
+      expect(reopened.permits(tlsKey(b, "first", "expired"))).toBe(false);
+      expect(reopened.permits(tlsKey(a, "first", "invalid"))).toBe(false);
+      const pending = reopened.request("pending", async () => true);
+      reopened.clear();
+      expect(await pending).toBe(false);
+      expect(new PartitionGrants(root, partition).permits(key)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("guest navigation", () => {
+  it("keeps static blocks and required policy on disconnect and rejects stale replies", async () => {
+    const guard = new NavigationGuard(["http://localhost:4190", "https://hosted.invalid"]);
+    for (const url of [
+      "javascript:void(0)",
+      "data:text/plain,blocked",
+      "file:///tmp",
+      "http://127.1:4190",
+      "ws://[::1]:4190",
+      "blob:https://hosted.invalid/id",
+    ]) {
+      expect(guard.staticAllowed(url, true)).toBe(false);
+    }
+    const policy = {
+      policy_version: 1,
+      chain_timeout_ms: 1000,
+      has_required_pre_navigate_hook: true,
+    };
+    const disconnect = async () => {
+      throw new Error("disconnected");
+    };
+    const url = "http://127.0.0.1:3000";
+    expect(await guard.allows(url, true, disconnect)).toBe(false);
+    guard.update(policy);
+    expect(await guard.allows(url, true, disconnect)).toBe(false);
+    const stale = guard.allows(url, true, async () => true);
+    guard.update({ ...policy, policy_version: 2, has_required_pre_navigate_hook: false });
+    expect(await stale).toBe(false);
+    expect(await guard.allows(url, true, disconnect)).toBe(true);
+    guard.update(policy);
+    expect(await guard.allows(url, true, async () => true)).toBe(false);
+  });
+});
+
+function attachedSession() {
+  const electron = electronFixture();
+  const grants = new PartitionGrants("", grant.partition);
+  const session = new BrowserSession(electron.session, grants);
+  const guard = new NavigationGuard([origin]);
+  guard.update(policy);
+  const guestPolicy = {
+    guard,
+    window: electron.browserWindow,
+    check: vi.fn(async () => true),
+    prompt: vi.fn(async () => true),
+    popup: vi.fn(),
+  };
+  session.attach(electron.contents, guestPolicy);
+  function certificate(data: string, main = true, url = a, error = "expired") {
+    const event = { preventDefault: vi.fn() };
+    const result = new Promise<boolean>(resolve => {
+      electron.guest.emit("certificate-error", event, url, error, { data }, resolve, main);
+    });
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    return result;
+  }
+  return { ...electron, session, grants, guestPolicy, certificate };
+}
+
+describe("Electron partition handlers", () => {
+  it("isolates device access and only caches visible, same-origin main-frame grants", async () => {
+    const { partition, check, request, guestPolicy, window, guest, productContents } =
+      attachedSession();
+    expect(partition.setDevicePermissionHandler.mock.calls[0]![0]()).toBe(false);
+    expect(check("fullscreen", {}, null)).toBe(false);
+    expect(check("fullscreen", {}, productContents)).toBe(false);
+    expect(check("fullscreen", { embeddingOrigin: b })).toBe(false);
+    expect(check("fullscreen", { securityOrigin: b })).toBe(false);
+    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
+    expect(check("geolocation")).toBe(false);
+    expect(await request("fullscreen")).toBe(true);
+    expect(await request("geolocation", { requestingUrl: b })).toBe(false);
+    expect(await request("geolocation", { isMainFrame: false })).toBe(false);
+    expect(guestPolicy.prompt).not.toHaveBeenCalled();
+    expect(await request("geolocation")).toBe(true);
+    expect(check("geolocation")).toBe(true);
+    expect(await request("geolocation")).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(
+      "Allow geolocation for https://a.invalid?"
+    );
+    window.isVisible.mockReturnValue(false);
+    expect(check("geolocation")).toBe(false);
+    expect(await request("geolocation")).toBe(false);
+    window.isVisible.mockReturnValue(true);
+    window.isDestroyed.mockReturnValue(true);
+    expect(check("geolocation")).toBe(false);
+    expect(await request("media")).toBe(false);
+    guest.close();
+    expect(await request("fullscreen")).toBe(false);
+  });
+
+  it("rejects permission replies after navigation, destruction or a failed prompt", async () => {
+    const { guest, request, guestPolicy } = attachedSession();
+    guestPolicy.prompt.mockRejectedValueOnce(new Error("window closed"));
+    expect(await request("media")).toBe(false);
+    guestPolicy.prompt.mockResolvedValueOnce(false);
+    expect(await request("media")).toBe(false);
+    const moved = request("media");
+    guest.getURL.mockReturnValue(b);
+    expect(await moved).toBe(false);
+    guest.getURL.mockReturnValue(a);
+    const closed = request("clipboard-read");
+    guest.close();
+    expect(await closed).toBe(false);
+  });
+
+  it("blocks protected navigations and delegates only permitted popups to the product", () => {
+    const { guest, popup, guestPolicy } = attachedSession();
+    const preventDefault = vi.fn();
+    guest.emit("will-navigate", { url: a, preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    guest.emit("will-navigate", { url: origin, preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(popup("javascript:void(0)")).toEqual({ action: "deny" });
+    expect(popup(b)).toEqual({ action: "deny" });
+    expect(guestPolicy.popup).toHaveBeenCalledExactlyOnceWith(b);
+  });
+
+  it("cancels unowned requests, rejected checks and requests whose guest disappears", async () => {
+    const { intercept, guest, guestPolicy } = attachedSession();
+    const request = { url: a, resourceType: "mainFrame" };
+    expect(await intercept(request)).toBe(true);
+    expect(await intercept({ ...request, webContentsId: 1 })).toBe(true);
+    const owned = { ...request, webContentsId: guest.id };
+    expect(await intercept({ ...owned, url: origin })).toBe(true);
+    expect(guestPolicy.check).not.toHaveBeenCalled();
+    expect(await intercept(owned)).toBe(false);
+    expect(guestPolicy.check).toHaveBeenCalledWith(a, "mainFrame", true, policy);
+    guestPolicy.check.mockResolvedValueOnce(false);
+    expect(await intercept({ ...owned, resourceType: "image" })).toBe(true);
+    expect(guestPolicy.check).toHaveBeenLastCalledWith(a, "image", false, policy);
+    vi.spyOn(guestPolicy.guard, "allows").mockRejectedValueOnce(new Error("disconnected"));
+    expect(await intercept(owned)).toBe(true);
+    const late = intercept(owned);
+    guest.close();
+    expect(await late).toBe(true);
+  });
+
+  it("binds certificate decisions to the fingerprint, error, origin and living guest", async () => {
+    const { certificate, window, guestPolicy, guest } = attachedSession();
+    const pem = rootCertificates[0]!;
+    expect(await certificate("invalid")).toBe(false);
+    expect(await certificate(pem, false)).toBe(false);
+    expect(await certificate(pem, true, "http://a.invalid")).toBe(false);
+    window.isVisible.mockReturnValue(false);
+    expect(await certificate(pem)).toBe(false);
+    window.isVisible.mockReturnValue(true);
+    expect(guestPolicy.prompt).not.toHaveBeenCalled();
+    expect(await certificate(pem)).toBe(true);
+    expect(await certificate(pem, true, a + "/next")).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("SHA-256 "));
+    guestPolicy.prompt.mockRejectedValueOnce(new Error("window closed"));
+    expect(await certificate(pem, true, a, "untrusted")).toBe(false);
+    const stale = certificate(pem, true, b);
+    guest.close();
+    expect(await stale).toBe(false);
+  });
+
+  it("serializes purge, drops grants and releases the partition even on failure", async () => {
+    const { session, partition, guest, guestPolicy, grants, check } = attachedSession();
+    await expect(session.purge()).rejects.toThrow("in use");
+    guest.close();
+    const foreign = electronFixture();
+    expect(() => session.attach(foreign.contents, guestPolicy)).toThrow("unavailable");
+    await grants.request("prior", async () => true);
+    partition.clearStorageData.mockRejectedValueOnce(new Error("storage failure"));
+    const failed = session.purge();
+    expect(check("fullscreen")).toBe(false);
+    expect(() => session.attach(foreign.contents, guestPolicy)).toThrow("unavailable");
+    await expect(session.purge()).rejects.toThrow("in use");
+    await expect(failed).rejects.toThrow("storage failure");
+    expect(grants.permits("prior")).toBe(false);
+    expect(partition.clearCache).not.toHaveBeenCalled();
+    await session.purge();
+    expect(partition.clearCache).toHaveBeenCalledOnce();
+    expect(partition.clearAuthCache).toHaveBeenCalledOnce();
+    expect(partition.closeAllConnections).toHaveBeenCalledOnce();
+  });
+});

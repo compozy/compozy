@@ -1,0 +1,155 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/compozy/compozy/internal/browser"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeToolBinding {
+	availability := n.dependencyAvailability(func() bool { return n.deps.Browser != nil && n.deps.Browser() != nil })
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDBrowserRequestLogin:   {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserProfiles:       {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserJournal:        {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserStatus:         {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserOpen:           {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserList:           {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserGet:            {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserClose:          {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserNavigate:       {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserControl:        {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserSnapshot:       {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserSaveScreenshot: {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserAct:            {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserWait:           {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserLogs:           {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserEvaluate:       {call: n.browserCall, availability: availability},
+	}
+}
+
+func (n *daemonNativeTools) browserCall(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	var empty toolspkg.ToolResult
+	if n.deps.Browser == nil || n.deps.Browser() == nil {
+		return empty, &browser.Error{Code: browser.ErrorCodeDisabled, Message: "The browser service is disabled."}
+	}
+	a, err := n.browserActor(ctx, scope, req)
+	if err != nil {
+		return empty, err
+	}
+	ws, id, raw, err := browser.SplitInput(req.Input)
+	if err != nil {
+		return empty, err
+	}
+	if ws != "" && ws != a.WorkspaceID {
+		return empty, browserSessionDenied()
+	}
+	op, raw, err := browserToolOperation(req.ToolID, raw)
+	if err != nil {
+		return empty, err
+	}
+	value, err := n.deps.Browser().Execute(ctx, a, op, id, raw)
+	if err != nil {
+		return empty, err
+	}
+	var image json.RawMessage
+	if snap, ok := value.(browser.SnapshotResult); ok && len(snap.Image) > 0 {
+		image, err = json.Marshal(snap.Image)
+		if err != nil {
+			return empty, err
+		}
+		snap.Image = nil
+		value = snap
+	}
+	result, err := structuredResult(value, "Browser "+op)
+	result.Trust = toolspkg.ResultTrustUntrustedModel
+	if image != nil {
+		result.Content = append(result.Content, toolspkg.ToolContent{Type: "image", Data: image, MIMEType: "image/png"})
+	}
+	return result, err
+}
+
+func browserSessionDenied() error {
+	return &browser.Error{
+		Code:    browser.ErrorCodePermissionDenied,
+		Message: "This operation requires a matching active session.",
+	}
+}
+
+func (n *daemonNativeTools) browserActor(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (browser.Actor, error) {
+	if scope.AllProfiles || scope.ProfileID == "" {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	a := browser.Actor{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+	if a.WorkspaceID == "" {
+		a.WorkspaceID = workspaceaccess.UserSelector
+	}
+	if scope.Operator && req.SessionID == "" {
+		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, nativeOperatorActor, true
+		return a, nil
+	}
+	if req.SessionID == "" || req.RunID == "" || n.deps.Sessions == nil {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	generation := req.Generation
+	if generation <= 0 {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	run, err := n.deps.Sessions.ActivePromptRun(ctx, req.SessionID)
+	if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID ||
+		run.WorkspaceID != scope.WorkspaceID || run.RunID != req.RunID || run.Generation != generation ||
+		scope.SessionID != "" && scope.SessionID != req.SessionID {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	a.LoopRunID = run.LoopRunID
+	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
+	return a, nil
+}
+
+const browserControlOperation = "control"
+
+func browserToolOperation(toolID toolspkg.ToolID, raw []byte) (string, []byte, error) {
+	op := strings.TrimPrefix(toolID.String(), "compozy__browser_")
+	switch op {
+	case "request_login":
+		return "request-login", raw, nil
+	case "journal", browserControlOperation:
+	default:
+		return op, raw, nil
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return "", nil, err
+	}
+	var action string
+	if err := json.Unmarshal(params["action"], &action); err != nil {
+		return "", nil, browserSessionDenied()
+	}
+	switch {
+	case op == browserControlOperation && action == "switch_runtime":
+		op = "runtime"
+	case op == browserControlOperation:
+		return op, raw, nil
+	case action == nativeListAction:
+		op = "journal-list"
+	case action == "export":
+		op = "journal-export"
+	default:
+		return "", nil, browserSessionDenied()
+	}
+	delete(params, "action")
+	body, err := json.Marshal(params)
+	return op, body, err
+}

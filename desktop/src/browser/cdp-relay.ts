@@ -1,0 +1,344 @@
+import { randomUUID } from "node:crypto";
+import type { Duplex } from "node:stream";
+import { app, dialog, session, type BrowserWindow, type WebContents } from "electron";
+
+import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
+import { webviewCrashRecovery } from "./compositor-nudge";
+import { GuestDriver, type Command } from "./guest-driver";
+import { NavigationGuard, type NavigationPolicy } from "./navigation";
+import { browserOpenRequest } from "./renderer-bridge";
+import type { AttachGrant } from "./webview-gate";
+
+interface Envelope extends Command, NavigationPolicy {
+  product_wc_id: number;
+  workspace_id?: string;
+  attach_nonce: string;
+  partition: string;
+  allow?: boolean;
+  active?: boolean;
+  purges?: { purge_id: string; partition: string }[];
+}
+
+interface Guest {
+  grant: AttachGrant;
+  driver: GuestDriver;
+  contents: WebContents;
+  window: BrowserWindow;
+}
+
+interface Pending {
+  resolve: (reply: Envelope) => void;
+  reject: (error: Error) => void;
+}
+
+const sessions = new WeakMap<Electron.Session, BrowserSession>();
+
+function partitionSession(partition: string): BrowserSession {
+  partitionHash(partition);
+  const target = session.fromPartition(partition);
+  let current = sessions.get(target);
+  if (!current) {
+    current = new BrowserSession(target, new PartitionGrants(app.getPath("userData"), partition));
+    sessions.set(target, current);
+  }
+  return current;
+}
+
+const maxFrame = 64 * 1024 * 1024;
+
+// The main process supplies the authenticated, ticket-bound UDS stream.
+// No renderer sees the socket, desktop ticket or raw debugger messages.
+export class CdpRelay {
+  readonly #product: WebContents;
+  readonly #origin: string;
+  readonly #opens = new Map<string, number>();
+  readonly #stream: Duplex;
+  readonly #guard: NavigationGuard;
+  readonly #pending = new Map<string, Pending>();
+  readonly #grants = new Map<string, AttachGrant>();
+  readonly #guests = new Map<string, Guest>();
+  readonly #purges = new Set<string>();
+  readonly #crashes = new Map<string, ReturnType<typeof webviewCrashRecovery>>();
+  #closed = false;
+  #line = "";
+
+  constructor(stream: Duplex, product: WebContents, protectedOrigins: readonly string[]) {
+    this.#product = product;
+    this.#origin = product.mainFrame.origin;
+    this.#guard = new NavigationGuard([this.#origin, ...protectedOrigins]);
+    this.#stream = stream;
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk: string) => {
+      try {
+        const lines = (this.#line + chunk).split("\n");
+        this.#line = lines.pop() ?? "";
+        if (Buffer.byteLength(this.#line) > maxFrame) return this.close();
+        for (const line of lines) {
+          if (Buffer.byteLength(line) > maxFrame) return this.close();
+          this.#receive(JSON.parse(line));
+        }
+      } catch {
+        this.close();
+      }
+    });
+    stream.once("error", () => this.close());
+    stream.once("end", () => this.close());
+    stream.once("close", () => this.close());
+  }
+
+  #send(frame: Record<string, unknown>): void {
+    if (this.#closed) return;
+    const line = JSON.stringify(frame) + "\n";
+    if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close();
+    this.#stream.write(line);
+  }
+
+  #request(frame: Record<string, unknown>, ms: number): Promise<Envelope> {
+    const request_id = randomUUID();
+    return new Promise((resolve, reject) => {
+      if (this.#closed) return reject(new Error("Browser relay disconnected."));
+      const timer = setTimeout(() => {
+        this.#pending.delete(request_id);
+        reject(new Error("Browser relay timeout."));
+      }, ms);
+      this.#pending.set(request_id, {
+        resolve: reply => {
+          clearTimeout(timer);
+          resolve(reply);
+        },
+        reject: error => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      this.#send({ ...frame, request_id });
+    });
+  }
+
+  async authorize(tab: string, product: number): Promise<AttachGrant> {
+    const generation = this.#opens.get(tab);
+    const reply = await this.#request(
+      { type: "authorize_tab_req", tab_id: tab, product_wc_id: product, driver_gen: generation },
+      30_000
+    );
+    if (
+      reply.type !== "authorize_tab_res" ||
+      reply.tab_id !== tab ||
+      reply.product_wc_id !== product ||
+      this.#opens.get(tab) !== generation ||
+      (generation !== undefined && reply.driver_gen !== generation) ||
+      !reply.attach_nonce ||
+      this.#purges.has(reply.partition) ||
+      this.#guests.has(tab)
+    ) {
+      throw new Error("Browser attach denied.");
+    }
+    partitionSession(reply.partition);
+    this.#grants.set(tab, reply);
+    return reply;
+  }
+
+  guestForWindow(window: BrowserWindow, tab: string): WebContents | undefined {
+    const guest = this.#guests.get(tab);
+    if (!guest || guest.window !== window || guest.contents.isDestroyed()) return undefined;
+    return guest.contents;
+  }
+
+  permits(grant: AttachGrant): boolean {
+    return (
+      !this.#closed &&
+      !this.#purges.has(grant.partition) &&
+      this.#grants.get(grant.tab_id) === grant
+    );
+  }
+
+  attach(window: BrowserWindow, contents: WebContents, grant: AttachGrant): boolean {
+    if (!this.permits(grant) || window.webContents.id !== grant.product_wc_id) return false;
+    const { tab_id, driver_gen, partition, attach_nonce, product_wc_id } = grant;
+    this.#grants.delete(tab_id);
+    const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
+    const emit = (type: string, data?: Record<string, unknown>) => {
+      if (type === "detached") this.#guests.delete(tab_id);
+      if (type === "devtools" && !window.isDestroyed()) {
+        window.webContents.send("browser:devtools", { tab_id, open: data?.open });
+      }
+      this.#send({ type, ...identity, ...data });
+    };
+    try {
+      partitionSession(partition).attach(contents, {
+        window,
+        guard: this.#guard,
+        check: async (url, resource_type, top_level, policy) => {
+          const reply = await this.#request(
+            {
+              type: "nav_guard_req",
+              ...identity,
+              url,
+              resource_type,
+              top_level,
+              policy_version: policy.policy_version,
+            },
+            policy.chain_timeout_ms
+          );
+          return (
+            reply.type === "nav_guard_res" &&
+            reply.tab_id === tab_id &&
+            reply.driver_gen === driver_gen &&
+            reply.policy_version === policy.policy_version &&
+            reply.allow === true
+          );
+        },
+        popup: url => {
+          if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
+        },
+        prompt: async message => {
+          if (window.isDestroyed() || !window.isVisible()) return false;
+          const answer = await dialog.showMessageBox(window, {
+            type: "warning",
+            message,
+            buttons: ["Deny", "Allow"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
+        },
+      });
+      const driver = new GuestDriver(contents, emit);
+      this.#guests.set(tab_id, { driver, grant, contents, window });
+      contents.once("destroyed", () => driver.close());
+      contents.once("render-process-gone", () => {
+        driver.close();
+        const recover = this.#crashes.get(tab_id) ?? webviewCrashRecovery();
+        this.#crashes.set(tab_id, recover);
+        const decision = recover(Date.now());
+        if (!window.isDestroyed())
+          window.webContents.send("browser:crash", { tab_id, ...decision });
+      });
+      emit("attached", { partition, attach_nonce, product_wc_id });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  #receive(frame: Envelope): void {
+    if (this.#closed) return;
+    switch (frame.type) {
+      case "open_tab": {
+        const request = browserOpenRequest(frame);
+        if (
+          !request ||
+          this.#product.isDestroyed() ||
+          request.product_wc_id !== this.#product.id ||
+          this.#product.mainFrame.origin !== this.#origin
+        )
+          return;
+        const { tab_id, driver_gen } = request;
+        const previous = this.#guests.get(tab_id);
+        const last = Math.max(
+          this.#opens.get(tab_id) ?? 0,
+          previous?.grant.driver_gen ?? 0,
+          this.#grants.get(tab_id)?.driver_gen ?? 0
+        );
+        if (driver_gen <= last) return;
+        this.#opens.set(tab_id, driver_gen);
+        this.#grants.delete(tab_id);
+        previous?.driver.close();
+        this.#product.send("browser:open_tab", request);
+        return;
+      }
+      case "nav_guard_policy":
+        this.#guard.update(frame);
+        return;
+      case "nav_guard_res":
+      case "authorize_tab_res": {
+        if (!frame.request_id) return;
+        const pending = this.#pending.get(frame.request_id);
+        this.#pending.delete(frame.request_id);
+        pending?.resolve(frame);
+        return;
+      }
+      case "pending_partition_purges":
+        for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
+        return;
+      case "release":
+        if (this.#opens.get(frame.tab_id) === frame.driver_gen) this.#opens.delete(frame.tab_id);
+        if (this.#grants.get(frame.tab_id)?.driver_gen === frame.driver_gen)
+          this.#grants.delete(frame.tab_id);
+        break;
+    }
+    const guest = this.#guests.get(frame.tab_id);
+    if (!guest || guest.grant.driver_gen !== frame.driver_gen) return;
+    switch (frame.type) {
+      case "cdp_call":
+        void guest.driver.call(frame);
+        break;
+      case "fence_drain":
+        void guest.driver.drain(frame.epoch ?? 0);
+        break;
+      case "release":
+        guest.driver.close();
+        break;
+      case "reload_tainted_guest":
+        guest.contents.reloadIgnoringCache();
+        break;
+      case "pointer":
+      case "viewer_size":
+      case "turn":
+        if (frame.type === "turn") guest.driver.setAgentActive(frame.active === true);
+        if (!guest.window.isDestroyed())
+          guest.window.webContents.send("browser:" + frame.type, {
+            tab_id: frame.tab_id,
+            params: frame.params,
+            active: frame.active,
+          });
+        break;
+    }
+  }
+
+  async #closePartition(partition: string): Promise<void> {
+    const closed: Promise<void>[] = [];
+    for (const guest of this.#guests.values()) {
+      if (guest.grant.partition !== partition || guest.contents.isDestroyed()) continue;
+      closed.push(
+        new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("Guest close timeout.")), 5_000);
+          guest.contents.once("destroyed", () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+        })
+      );
+      guest.driver.close();
+    }
+    await Promise.all(closed);
+  }
+
+  async #purge(purge_id: string, partition: string): Promise<void> {
+    this.#purges.add(partition);
+    for (const [id, grant] of this.#grants) {
+      if (grant.partition === partition) this.#grants.delete(id);
+    }
+    try {
+      await this.#closePartition(partition);
+      await partitionSession(partition).purge();
+      this.#purges.delete(partition);
+      this.#send({ type: "purge_ack", purge_id, ok: true });
+    } catch {
+      this.#send({ type: "purge_ack", purge_id, ok: false });
+    }
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    for (const pending of this.#pending.values())
+      pending.reject(new Error("Browser relay disconnected."));
+    this.#pending.clear();
+    this.#grants.clear();
+    this.#opens.clear();
+    for (const guest of this.#guests.values()) guest.driver.close();
+    this.#guests.clear();
+    this.#stream.destroy();
+  }
+}

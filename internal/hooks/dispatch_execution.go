@@ -30,6 +30,12 @@ func (h *Hooks) executeDispatch[P any, R any](
 		return payload, nil
 	}
 
+	// Use the same matched snapshot for the deadline and the ordered chain.
+	if event == HookBrowserPreNavigate {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, browserHookTimeout(syncHooks))
+		defer cancel()
+	}
 	ctx, endTrace := h.startDispatchTrace(ctx, event)
 	dispatchDepth := currentDispatchDepth(ctx) + 1
 	dispatchStarted := time.Now()

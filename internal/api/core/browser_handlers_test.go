@@ -1,0 +1,228 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/apptoken"
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+)
+
+type browserHandlerStub struct {
+	BrowserService
+	actor browser.Actor
+}
+
+func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, _, id string, _ []byte) (any, error) {
+	s.actor = a
+	return browser.TabSnapshot{TabID: id}, nil
+}
+
+func TestBrowserHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enforce app access with and without an Origin header", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
+		stub := new(browserHandlerStub)
+		h.Browser = stub
+		router := gin.New()
+		operations := []string{
+			"get", "control", "evaluate", "install", "vault-put", "login-resolve",
+			"profile-import", "runtime", "annotation-start", "relay-ticket",
+		}
+		for _, op := range operations {
+			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
+		}
+		for _, origin := range []string{"", "https://client.example"} {
+			for _, op := range operations {
+				stub.actor = browser.Actor{}
+				ctx := ContextWithAppToken(t.Context(), apptoken.Token{ID: "app-1"})
+				req := httptest.NewRequestWithContext(ctx, "POST", "/workspaces/ws/browsers/tab/"+op, http.NoBody)
+				req.Header.Set("Origin", origin)
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if op == "get" {
+					if rec.Code != 200 || !stub.actor.AppAllowed || stub.actor.Kind != browser.ActorApp ||
+						stub.actor.IsOperator {
+						t.Fatalf("app get = %d %+v", rec.Code, stub.actor)
+					}
+				} else if rec.Code != 403 || stub.actor.ID != "" ||
+					op == "install" && !strings.Contains(rec.Body.String(), "browser_operator_only") {
+					t.Fatalf("%s = %d %s", op, rec.Code, rec.Body)
+				}
+			}
+		}
+	})
+	t.Run("Should reject foreign stream origins before upgrade or ticket consumption", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
+		h.Browser = new(browserHandlerStub)
+		router := gin.New()
+		router.GET("/stream", h.StreamBrowser)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "http://127.0.0.1/stream", http.NoBody)
+		req.Header.Set("Origin", "https://untrusted.example")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != 403 {
+			t.Fatalf("upgrade = %d", rec.Code)
+		}
+	})
+}
+
+func TestBrowserStream(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use current remote caps for each viewer and fail closed on a settings error", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(nil)
+		h.Config.Browser.Remote = config.DefaultBrowserConfig().Remote
+		settings := &activeProviderSettings{}
+		h.Settings = settings
+		for _, want := range []config.BrowserRemoteConfig{
+			{Enabled: true, MaxWidth: 800, MaxQuality: 50, MaxFPS: 8},
+			{Enabled: false, MaxWidth: 640, MaxQuality: 40, MaxFPS: 4},
+		} {
+			settings.config.Browser.Remote = want
+			got, err := h.browserRemoteLimits(t.Context())
+			if err != nil || got != want {
+				t.Fatalf("remote limits = %+v, %v, want %+v", got, err, want)
+			}
+		}
+		settings.err = errors.New("active settings unavailable")
+		got, err := h.browserRemoteLimits(t.Context())
+		if !errors.Is(err, settings.err) || got.Enabled {
+			t.Fatalf("settings failure returned %+v, %v", got, err)
+		}
+	})
+	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
+		t.Parallel()
+		conn := openProbeSocket(t)
+		deadline := time.Now().Add(5 * time.Second)
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.SetWriteDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
+		for {
+			kind, data, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == websocket.BinaryMessage && len(data) > 0 {
+				break
+			}
+		}
+		for _, msg := range []string{`{"type":"pause"}`, `{"type":"frame_cap","max_fps":1}`} {
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"probe"}`)); err != nil {
+				t.Fatal(err)
+			}
+			kind, data, err := conn.ReadMessage()
+			if err != nil || kind != websocket.BinaryMessage || len(data) != 0 {
+				t.Fatalf("probe type = %d, bytes = %d, error = %v", kind, len(data), err)
+			}
+		}
+	})
+}
+
+type probePage struct {
+	browser.PageDriver
+	frame []byte
+}
+
+func (*probePage) DriverGeneration() uint64                                         { return 1 }
+func (*probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) { return nil, nil }
+func (*probePage) Close(context.Context) error                                      { return nil }
+func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
+	if method == "Page.captureScreenshot" {
+		return json.Unmarshal(p.frame, result)
+	}
+	return nil
+}
+
+func openProbeSocket(t *testing.T) *websocket.Conn {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	page := &probePage{frame: []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)}
+	m := browser.NewService(browser.ServiceConfig{
+		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		if err := m.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	owner := browser.Actor{
+		Kind: browser.ActorHuman, ID: "operator", ProfileID: store.DefaultProfileID, WorkspaceID: "ws",
+	}
+	tab, err := m.Open(t.Context(), owner, browser.OpenRequest{Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := owner
+	app.Kind, app.ID, app.AppAllowed = browser.ActorApp, "probe-client", true
+	ticket, err := m.MintAttachTicket(t.Context(), app, browser.AttachBinding{
+		WorkspaceID: app.WorkspaceID, ProfileID: app.ProfileID, TabID: tab.TabID, Mode: browser.AttachRead,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewBaseHandlers(nil)
+	h.Browser = m
+	router := gin.New()
+	done := make(chan struct{})
+	router.GET("/:workspace_id/:tab_id", func(c *gin.Context) {
+		defer close(done)
+		ctx := ContextWithAppToken(c.Request.Context(), apptoken.Token{ID: app.ID})
+		c.Request = c.Request.WithContext(ctx)
+		h.StreamBrowser(c)
+	})
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/" + tab.TabID + "?ticket=" + ticket.Token
+	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	if resp != nil {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("The stream did not close.")
+		}
+	})
+	return conn
+}
