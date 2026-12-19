@@ -131,7 +131,7 @@ func newSessionChangesCommand(deps commandDeps) *cobra.Command {
 			}
 			changesClient, ok := client.(sessionChangesClient)
 			if !ok {
-				return errors.New("cli: session changes are unavailable")
+				return cliErrorf("cli: session changes are unavailable")
 			}
 			paths := make([]string, 0, len(options.Paths))
 			for _, path := range options.Paths {
@@ -141,7 +141,7 @@ func newSessionChangesCommand(deps commandDeps) *cobra.Command {
 			}
 			options.Paths = paths
 			if len(paths) > 20 {
-				return errors.New("request at most 20 paths (too_many_paths)")
+				return cliErrorf("request at most 20 paths (too_many_paths)")
 			}
 			record, err := changesClient.SessionChanges(cmd.Context(), strings.TrimSpace(args[0]), options)
 			if err != nil {
@@ -174,34 +174,41 @@ func sessionChangesTable(record sessionChangesRecord) string {
 	if record.Scope == worktreeBranchKey {
 		fmt.Fprintf(
 			&out,
-			"Branch · %s → %s (merge base %.7s)",
+			humanLabel("Branch · %s → %s (merge base %.7s)"),
 			record.Head.Branch,
 			record.Base.Ref,
 			record.Base.MergeBaseSHA,
 		)
 	} else {
-		fmt.Fprintf(&out, "Uncommitted · %s", record.Head.Branch)
+		fmt.Fprintf(&out, humanLabel("Uncommitted · %s"), record.Head.Branch)
 	}
 	if record.PullRequest != nil {
 		fmt.Fprintf(&out, " · PR #%d", record.PullRequest.Number)
 	}
 	out.WriteByte('\n')
 	table := tabwriter.NewWriter(&out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "STATUS\t+ADD\t−DEL\tPATH")
+	fmt.Fprintln(table, humanLabel("STATUS\t+ADD\t−DEL\tPATH"))
 	for _, file := range record.Files {
 		path := file.Path
 		if file.OldPath != "" {
 			path = file.OldPath + " → " + path
 		}
 		if file.Generated {
-			path += " (generated)"
+			path += humanLabel(" (generated)")
 		}
 		status := map[string]string{"added": "A", "untracked": "A", "modified": "M",
 			"deleted": "D", "renamed": "R", "copied": "C", "conflicted": "U"}[file.Status]
 		if status == "" {
 			status = file.Status
 		}
-		fmt.Fprintf(table, "%s\t%d\t%d\t%s\n", status, file.Additions, file.Deletions, path)
+		fmt.Fprintf(
+			table,
+			"%s\t%s\t%s\t%s\n",
+			status,
+			OutputHuman.count(file.Additions),
+			OutputHuman.count(file.Deletions),
+			path,
+		)
 	}
 	table.Flush()
 	if record.Truncated {
@@ -209,29 +216,38 @@ func sessionChangesTable(record sessionChangesRecord) string {
 		if len(record.Files) == 1 {
 			noun = "file"
 		}
-		fmt.Fprintf(&out, "Summary truncated at %d %s.\n", len(record.Files), noun)
+		fmt.Fprintf(
+			&out,
+			humanLabel("Summary truncated at %s %s.\n"),
+			OutputHuman.count(len(record.Files)),
+			humanLabel(noun),
+		)
 	}
 	if record.Totals.Partial {
-		out.WriteString("Totals are a lower bound.\n")
+		out.WriteString(humanLabel("Totals are a lower bound.\n"))
 	}
 	fmt.Fprintf(
 		&out,
-		"%d files changed, +%d −%d\n",
-		record.Totals.Files,
-		record.Totals.Additions,
-		record.Totals.Deletions,
+		"%s, +%s −%s\n",
+		humanQuantity(int64(record.Totals.Files), "1 file changed", "%s files changed"),
+		OutputHuman.count(record.Totals.Additions),
+		OutputHuman.count(record.Totals.Deletions),
 	)
-	for _, patch := range record.Patches {
+	writeChangePatches(&out, record.Patches)
+	return out.String()
+}
+
+func writeChangePatches(out *strings.Builder, patches []contract.ChangePatchPayload) {
+	for _, patch := range patches {
 		switch {
 		case patch.Sensitive:
-			fmt.Fprintf(&out, "%s (sensitive)\n", patch.Path)
+			fmt.Fprintf(out, humanLabel("%s (sensitive)\n"), patch.Path)
 		case patch.TooLarge:
-			fmt.Fprintf(&out, "%s (patch too large to display)\n", patch.Path)
+			fmt.Fprintf(out, humanLabel("%s (patch too large to display)\n"), patch.Path)
 		case patch.Patch == "":
-			fmt.Fprintf(&out, "%s (patch unavailable)\n", patch.Path)
+			fmt.Fprintf(out, humanLabel("%s (patch unavailable)\n"), patch.Path)
 		default:
 			out.WriteString(patch.Patch)
 		}
 	}
-	return out.String()
 }

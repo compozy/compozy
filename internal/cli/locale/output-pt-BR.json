@@ -1790,5 +1790,18 @@
     "already_exited": "já encerrado",
     "identity_mismatch": "identidade divergente",
     "unproven": "identidade não confirmada",
-    "cli: process %d is %s": "cli: processo %d: %s"
+    "cli: process %d is %s": "cli: processo %d: %s",
+    "1 file changed": "1 arquivo alterado",
+    "%s files changed": "%s arquivos alterados",
+    "Summary truncated at %s %s.\n": "Resumo limitado a %s %s.\n",
+    "Branch · %s → %s (merge base %.7s)": "Branch · %s → %s (base de merge %.7s)",
+    "Uncommitted · %s": "Alterações sem commit · %s",
+    "STATUS\t+ADD\t−DEL\tPATH": "ESTADO\t+ADIÇÕES\t−REMOÇÕES\tCAMINHO",
+    " (generated)": " (gerado)",
+    "Totals are a lower bound.\n": "Os totais indicam os valores mínimos.\n",
+    "%s (sensitive)\n": "%s (conteúdo confidencial)\n",
+    "%s (patch too large to display)\n": "%s (patch grande demais para exibir)\n",
+    "%s (patch unavailable)\n": "%s (patch indisponível)\n",
+    "cli: session changes are unavailable": "cli: as alterações da sessão estão indisponíveis",
+    "request at most 20 paths (too_many_paths)": "solicite no máximo 20 caminhos (too_many_paths)"
 }

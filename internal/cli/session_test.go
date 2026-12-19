@@ -6676,6 +6676,31 @@ func TestSessionPendingDescendants(t *testing.T) {
 	})
 }
 
+func TestSessionChangesLanguage(t *testing.T) {
+	t.Run("Should localize the summary and keep paths and patches intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := sessionChangesRecord{
+			SessionChangesResponse: contract.SessionChangesResponse{
+				Truncated: true, Totals: contract.ChangeTotalsPayload{Files: 1, Additions: 1234, Partial: true},
+				Files: []contract.FileChangePayload{{Path: "active", Status: "modified", Generated: true}},
+			},
+			Patches: []contract.ChangePatchPayload{
+				{Path: "active", Patch: "diff --git a/active b/active\n+running\n"},
+				{Path: "unknown"},
+			},
+		}
+		report := sessionChangesTable(record)
+		for _, want := range []string{
+			"active (gerado)", "Resumo limitado a 1 arquivo.", "Os totais indicam os valores mínimos.",
+			"1 arquivo alterado, +1.234 −0", record.Patches[0].Patch, "unknown (patch indisponível)",
+		} {
+			if !strings.Contains(report, want) {
+				t.Fatalf("missing %q in %s", want, report)
+			}
+		}
+	})
+}
+
 func TestSessionChanges(t *testing.T) {
 	t.Run("Should disclose incomplete reports and unavailable patches", func(t *testing.T) {
 		t.Parallel()
