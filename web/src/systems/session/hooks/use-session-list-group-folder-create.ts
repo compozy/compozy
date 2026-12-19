@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -149,15 +150,20 @@ async function createGroupFolder(
   const layout = folders.layout;
   if (!layout) {
     throw new Error(
-      folders.loadError ? "Couldn't load folders. Try again." : "Folders are still loading."
+      folders.loadError
+        ? m.session_actions_couldnt_load_folders_try_again()
+        : m.session_actions_folders_are_still_loading()
     );
   }
   const folder = await layout.createFolder(name);
   const where = destination.filter(Boolean);
   toast.success(
     where.length > 0
-      ? `Folder “${folder.name}” created in ${where.join(" · ")}`
-      : `Folder “${folder.name}” created`
+      ? m.session_actions_folder_name_created_in_detail1({
+          name: folder.name,
+          detail1: where.join(" · "),
+        })
+      : m.session_actions_folder_name_created({ name: folder.name })
   );
   return folder;
 }

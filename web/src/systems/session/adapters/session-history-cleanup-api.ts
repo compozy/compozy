@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type { components } from "@compozy/client";
@@ -24,9 +25,10 @@ export async function previewSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to count archived sessions");
+    throwSessionRequestError(response, error, m.session_api_failed_to_count_archived_sessions());
   }
-  return requireResponseData(data, response, "Failed to count archived sessions").plan;
+  return requireResponseData(data, response, m.session_api_failed_to_count_archived_sessions())
+    .plan;
 }
 
 /** Starts the cleanup in the daemon's background; the run reports progress on the catalog stream. */
@@ -41,12 +43,16 @@ export async function startSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to start cleaning up history");
+    throwSessionRequestError(response, error, m.session_api_failed_to_start_cleaning_up_history());
   }
   // The route answers a dry run with 200 and a started run with 202; only the latter has a run.
-  const started = requireResponseData(data, response, "Failed to start cleaning up history");
+  const started = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_start_cleaning_up_history()
+  );
   if (!("run" in started)) {
-    throw new Error("Failed to start cleaning up history: no run was started");
+    throw new Error(m.session_api_failed_to_start_cleaning_up_history_no_run());
   }
   return started.run;
 }
@@ -61,9 +67,12 @@ export async function fetchSessionHistoryCleanupRun(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to read the history cleanup");
+    throwSessionRequestError(response, error, m.session_api_failed_to_read_the_history_cleanup());
   }
-  return requireResponseData(data, response, "Failed to read the history cleanup").run ?? null;
+  return (
+    requireResponseData(data, response, m.session_api_failed_to_read_the_history_cleanup()).run ??
+    null
+  );
 }
 
 /** Stops the running cleanup after the deletes in flight; what it deleted stays deleted. */
@@ -76,7 +85,10 @@ export async function stopSessionHistoryCleanup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to stop cleaning up history");
+    throwSessionRequestError(response, error, m.session_api_failed_to_stop_cleaning_up_history());
   }
-  return requireResponseData(data, response, "Failed to stop cleaning up history").run ?? null;
+  return (
+    requireResponseData(data, response, m.session_api_failed_to_stop_cleaning_up_history()).run ??
+    null
+  );
 }

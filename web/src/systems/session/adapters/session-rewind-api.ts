@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { computerApiPath, daemonFetch } from "@/lib/api-client";
 
@@ -261,12 +262,17 @@ export async function listSessionCheckpoints(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, "Couldn't load checkpoints for this session", id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_load_checkpoints_for_this_session(),
+      id
+    );
   }
   const payload = parseCheckpointsResponse(await response.json());
   if (!payload) {
     throw new SessionApiError(
-      `Failed to list checkpoints for session "${id}": invalid response payload`,
+      m.session_api_failed_to_list_checkpoints_for_session_id_invalid({ id }),
       response.status,
       id
     );
@@ -299,14 +305,19 @@ export async function previewSessionRewind(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, "Couldn't preview rewind for this session", id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_couldnt_preview_rewind_for_this_session(),
+      id
+    );
   }
   const payload = parsePreviewResponse(await response.json(), {
     paged: Boolean(params.files_cursor?.trim()),
   });
   if (!payload) {
     throw new SessionApiError(
-      `Failed to preview rewind for session "${id}": invalid response payload`,
+      m.session_api_failed_to_preview_rewind_for_session_id_invalid({ id }),
       response.status,
       id
     );
@@ -338,13 +349,13 @@ export async function rewindSession(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, "Couldn't rewind this session", id);
+    throwSessionRequestError(response, error, m.session_api_couldnt_rewind_this_session(), id);
   }
 
   const payload: unknown = await response.json();
   if (!isSessionRewindResult(payload)) {
     throw new SessionApiError(
-      `Failed to rewind session "${id}": invalid response payload`,
+      m.session_api_failed_to_rewind_session_id_invalid_response_payload({ id }),
       response.status,
       id
     );
@@ -377,13 +388,13 @@ export async function recoverCheckoutRewind(
   const response = await daemonFetch(request);
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);
-    throwSessionRequestError(response, error, "Couldn't recover this checkout");
+    throwSessionRequestError(response, error, m.session_api_couldnt_recover_this_checkout());
   }
 
   const payload: unknown = await response.json();
   if (!isRecoverResponse(payload)) {
     throw new SessionApiError(
-      "Failed to recover checkout rewind: invalid response payload",
+      m.session_api_failed_to_recover_checkout_rewind_invalid_response_payload(),
       response.status
     );
   }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
@@ -81,7 +82,7 @@ function derivePickerMeta({
     isError && !isStaleCursorError
       ? error instanceof Error
         ? error.message
-        : "Couldn't load checkpoints for this session."
+        : m.session_actions_couldnt_load_checkpoints_for_this_session()
       : null;
   return { totalCount, remainingCount, errorMessage };
 }

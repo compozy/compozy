@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -38,9 +39,18 @@ export async function moveSessionToLater(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to move session "${id}" to Later`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_move_session_id_to_later({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to move session "${id}" to Later`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_move_session_id_to_later({ id })
+  ).session;
 }
 
 /** Brings a parked session back to the normal flow; the runtime is not started. */
@@ -64,7 +74,13 @@ export async function resumeSessionFromLater(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to bring session "${id}" back`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_bring_session_id_back({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to bring session "${id}" back`).session;
+  return requireResponseData(data, response, m.session_api_failed_to_bring_session_id_back({ id }))
+    .session;
 }

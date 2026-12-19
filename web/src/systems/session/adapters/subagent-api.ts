@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationQuery, OperationResponse } from "@/lib/api-contract";
@@ -39,9 +40,9 @@ export async function fetchSessionSubagents(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch subagents", sessionId);
+    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_subagents(), sessionId);
   }
-  return requireResponseData(data, response, "Failed to fetch subagents");
+  return requireResponseData(data, response, m.session_api_failed_to_fetch_subagents());
 }
 
 /** The session delete answers the subagent route applies with the row, in one commit. */
@@ -79,7 +80,11 @@ export async function deleteSubagent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to delete subagent "${subagentId}"`);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_delete_subagent_subagent_id({ subagent_id: subagentId })
+    );
   }
 }
 
@@ -102,9 +107,17 @@ export async function cancelSubagent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to stop subagent "${subagentId}"`);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_stop_subagent_subagent_id({ subagent_id: subagentId })
+    );
   }
-  return requireResponseData(data, response, `Failed to stop subagent "${subagentId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_stop_subagent_subagent_id({ subagent_id: subagentId })
+  );
 }
 
 export type SubagentActionResponse = OperationResponse<"archiveSubagent", 200>;
@@ -129,7 +142,10 @@ async function postSubagentLifecycle(
     },
     signal,
   });
-  const fallback = `Failed to ${verb} subagent "${subagentId}"`;
+  const fallback = m.session_api_failed_to_verb_subagent_subagent_id({
+    verb: verb === "archive" ? m.session_api_archive() : m.session_api_unarchive(),
+    subagent_id: subagentId,
+  });
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -198,7 +214,7 @@ export async function renameSubagent(
       signal,
     }
   );
-  const fallback = `Failed to rename subagent "${subagentId}"`;
+  const fallback = m.session_api_failed_to_rename_subagent_subagent_id({ subagent_id: subagentId });
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }

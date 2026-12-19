@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 import { use, useEffect, useRef } from "react";
@@ -150,6 +152,8 @@ function useRuntimeProviderAvailability(
  * dispatch boundary, so catalog refetches never overwrite a user choice.
  */
 export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const session = use(SessionPromptRuntimeSessionContext);
   const owner = use(AgentIdentityScopeContext);
@@ -266,7 +270,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
           toast.error(
             error instanceof Error && error.message.trim().length > 0
               ? error.message
-              : "Couldn't save the session runtime."
+              : m.session_actions_couldnt_save_the_session_runtime({}, { locale })
           );
         },
         onSettled: () => {
@@ -404,6 +408,6 @@ function describeProviderAvailabilityError(
   if (!error) return null;
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return workspaceError
-    ? "Couldn't load workspace providers. Retry to choose a runtime."
-    : "Couldn't load provider authentication. Retry to choose a runtime.";
+    ? m.session_actions_couldnt_load_workspace_providers_retry_to_choose_a()
+    : m.session_actions_couldnt_load_provider_authentication_retry_to_choose_a();
 }

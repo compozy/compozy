@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -15,7 +16,9 @@ export async function refreshSessionPullRequest(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionPullRequestRefreshResult> {
-  const fallback = `Failed to refresh the pull request of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_refresh_the_pull_request_of_session({
+    session_id: sessionId,
+  });
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/sessions/{session_id}/pull-request/refresh",
     {

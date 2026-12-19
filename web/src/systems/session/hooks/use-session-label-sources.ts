@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
@@ -154,6 +156,8 @@ export function useSessionLabelSources({
   includeArchived = false,
   labelView = null,
 }: UseSessionLabelSourcesOptions = {}): SessionLabelSourcesModel {
+  const locale = useLocale();
+
   const profileScope = useProfileReadScope();
   const localProfilesQuery = useProfiles(enabled);
   const localProfiles = localProfilesQuery.isError
@@ -167,7 +171,7 @@ export function useSessionLabelSources({
           error:
             localProfilesQuery.error instanceof Error
               ? localProfilesQuery.error.message
-              : "Access to profiles is denied",
+              : m.session_actions_access_to_profiles_is_denied({}, { locale }),
         };
       }
       return {
@@ -175,7 +179,7 @@ export function useSessionLabelSources({
         error:
           localProfilesQuery.error instanceof Error
             ? localProfilesQuery.error.message
-            : "Failed to load profiles",
+            : m.session_actions_failed_to_load_profiles({}, { locale }),
         retry: () => void localProfilesQuery.refetch(),
       };
     }
@@ -183,7 +187,7 @@ export function useSessionLabelSources({
       return { status: "ok", retry: () => void localProfilesQuery.refetch() };
     }
     return { status: "loading" };
-  }, [localProfilesQuery]);
+  }, [localProfilesQuery, locale]);
 
   // Closed lists and views that share a parent catalog need no per-profile observers.
   const plans = useMemo<LabelCatalogSourcePlan[]>(() => {
@@ -270,14 +274,16 @@ export function useSessionLabelSources({
       if (!group) {
         return {
           invalid: true,
-          reason: `“${ref.fallbackGroupName ?? "Label group"}” was deleted. Restored the default view.`,
+          reason: m.session_actions_group_was_deleted_restored_the_default_view({
+            group: ref.fallbackGroupName ?? m.session_actions_label_group(),
+          }),
         };
       }
       const resolved = findFacetByGroupRef(facets, ref);
       if (!resolved) {
         return {
           invalid: true,
-          reason: `“${group.name}” is no longer available in this view.`,
+          reason: m.session_actions_name_is_no_longer_available_in_this_view({ name: group.name }),
         };
       }
       return { invalid: false };

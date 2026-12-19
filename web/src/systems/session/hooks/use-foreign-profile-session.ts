@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery } from "@tanstack/react-query";
 
 import { ownerFromRow, useProfileReadScope, type ProfileOwner } from "@/systems/profiles";
@@ -60,5 +61,7 @@ export function useForeignProfileSession(
 }
 
 function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Could not resolve the session owner.");
+  return error instanceof Error
+    ? error
+    : new Error(m.session_actions_could_not_resolve_the_session_owner());
 }

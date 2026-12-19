@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useContext, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { QueryClientContext } from "@tanstack/react-query";
@@ -189,7 +190,9 @@ export function useSessionCreateComputerActions(
           void queryClient?.invalidateQueries({ queryKey: computerRegistryKeys.all });
         })
         .catch(err => {
-          toast.error(err instanceof Error ? err.message : "Failed to reconnect computer.");
+          toast.error(
+            err instanceof Error ? err.message : m.session_actions_failed_to_reconnect_computer()
+          );
         })
         .finally(() => {
           setReconnectingComputerIds(prev => prev.filter(item => item !== targetId));

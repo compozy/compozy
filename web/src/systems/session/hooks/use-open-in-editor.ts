@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -30,6 +32,8 @@ export interface OpenInEditor {
  * clients, on desktop shells without the `files` bridge, and outside a session transcript.
  */
 export function useOpenInEditor(): OpenInEditor | null {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -50,7 +54,10 @@ export function useOpenInEditor(): OpenInEditor | null {
       const { base, roots } = await readFilePathResolutionBase(queryClient, scope);
       const path = resolveFilePath(token, base, { windows: bridge.platform === "win32" });
       if (path === null) {
-        notifyUser({ tone: "error", message: `File not found: ${token.path}` });
+        notifyUser({
+          tone: "error",
+          message: m.session_actions_file_not_found_path({ path: token.path }, { locale }),
+        });
         return;
       }
       let result: OpenInEditorResult;
@@ -68,7 +75,10 @@ export function useOpenInEditor(): OpenInEditor | null {
         result = {
           status: "error",
           code: "editor_failed",
-          message: "Couldn't open the editor. Check the editor command in Settings.",
+          message: m.session_actions_couldnt_open_the_editor_check_the_editor_command(
+            {},
+            { locale }
+          ),
         };
       }
       // The remembered editor went away (US-006.EC-1): re-detect so Open in stops offering it.

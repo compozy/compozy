@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useRef } from "react";
 import { toast } from "@compozy/ui";
 
@@ -37,20 +38,25 @@ function admissionKey(command: AgentCommandMessage): string {
 }
 
 function mismatchMessage(addressed: string, actual: string): string {
-  return `command_agent_mismatch: @${addressed} is not this session's agent (${actual}).`;
+  return m.session_actions_command_agent_mismatch_addressed_is_not_this_sessions({
+    addressed,
+    actual,
+  });
 }
 
 function receiptMessage(advertised: boolean): string {
-  return advertised ? "Command accepted." : "Sent (not advertised).";
+  return advertised
+    ? m.session_actions_command_accepted()
+    : m.session_actions_sent_not_advertised();
 }
 
 function attachmentsRefusedMessage(): string {
-  return "Agent commands can't include files. Send the command alone.";
+  return m.session_actions_agent_commands_cant_include_files_send_the_command();
 }
 
 function describeFailure(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "The agent command was refused.";
+  return m.session_actions_the_agent_command_was_refused();
 }
 
 function newAdmission(): AgentCommandAdmission {

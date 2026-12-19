@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -39,8 +41,6 @@ export interface SessionBulkFolderSource {
 }
 
 /** A selection spanning groups names no single layout to move into. */
-export const SESSION_BULK_MOVE_MIXED_PAIRS =
-  "Select sessions from one project and profile to move them.";
 
 /**
  * Moves the list selection into a folder from the selection bar menu or by
@@ -60,6 +60,8 @@ export function useSessionListBulkFolders(options: {
   busy: boolean;
   onMoved: () => void;
 }) {
+  const locale = useLocale();
+
   const { source } = options;
   const { move, selectionPair, pairBlockedReason } = bulkFolderSelection(options);
   const [pending, setPending] = useState(false);
@@ -88,8 +90,19 @@ export function useSessionListBulkFolders(options: {
     return target.moveSessions(ids, folderId).then(
       () => {
         setPending(false);
-        const destination = folderId === null ? "out of folders" : `to “${name ?? "folder"}”`;
-        toast.success(`Moved ${sessionCountLabel(ids.length)} ${destination}`);
+        const destination =
+          folderId === null
+            ? m.session_actions_out_of_folders({}, { locale })
+            : m.session_actions_to_folder(
+                { folder: name ?? m.session_actions_folder({}, { locale }) },
+                { locale }
+              );
+        toast.success(
+          m.session_actions_moved_value_destination(
+            { value: sessionCountLabel(ids.length), destination },
+            { locale }
+          )
+        );
         options.onMoved();
       },
       // The layout write already rolled the list back and reported why; the
@@ -170,7 +183,7 @@ function bulkFolderSelection({
     distinctComputers.size > 1
       ? SESSION_BULK_MOVE_DIFFERENT_COMPUTERS
       : pairs.length > 1
-        ? SESSION_BULK_MOVE_MIXED_PAIRS
+        ? m.session_actions_select_sessions_from_one_project_and_profile_to()
         : null;
   return { move, selectionPair: pairs.length === 1 ? (pairs[0] ?? null) : null, pairBlockedReason };
 }

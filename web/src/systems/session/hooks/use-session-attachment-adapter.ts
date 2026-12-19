@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import type {
   Attachment,
   AttachmentAdapter,
@@ -48,10 +49,10 @@ function pendingId(): string {
 
 function persistFailureMessage(error: unknown): string {
   if (error instanceof SessionAttachmentApiError) {
-    if (error.statusCode === 413) return "File exceeds the server upload limit";
+    if (error.statusCode === 413) return m.session_actions_file_exceeds_the_server_upload_limit();
     if (error.statusCode === 415) return ATTACHMENT_ALLOWED_REASON;
   }
-  return "Couldn't save";
+  return m.session_actions_couldnt_save();
 }
 
 export class SessionAttachmentAdapter implements AttachmentAdapter {
@@ -169,7 +170,9 @@ export class SessionAttachmentAdapter implements AttachmentAdapter {
     }
     const uploaded = this.uploads.get(attachment.id);
     if (!uploaded) {
-      throw new Error(`Attachment "${attachment.name}" is not ready to send`);
+      throw new Error(
+        m.session_actions_attachment_name_is_not_ready_to_send({ name: attachment.name })
+      );
     }
     this.uploads.delete(attachment.id);
     this.uploadedFiles.delete(attachment.id);

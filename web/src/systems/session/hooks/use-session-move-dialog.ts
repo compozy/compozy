@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -307,7 +308,9 @@ function moveDialogActions({
         input.onClose();
       },
       onError: error =>
-        toast.error(error instanceof Error ? error.message : "Couldn't cancel the move."),
+        toast.error(
+          error instanceof Error ? error.message : m.session_actions_couldnt_cancel_the_move()
+        ),
     });
   };
   return { submit, confirmWriters, cancelMove, retry: () => store.trigger.retried() };

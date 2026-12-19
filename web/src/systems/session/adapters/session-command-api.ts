@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -29,11 +30,15 @@ export async function fetchSessionCommands(
     throwSessionRequestError(
       response,
       error,
-      `Failed to fetch commands for session "${session}"`,
+      m.session_api_failed_to_fetch_commands_for_session_session({ session }),
       session
     );
   }
-  return requireResponseData(data, response, `Failed to fetch commands for session "${session}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_commands_for_session_session({ session })
+  );
 }
 
 /**
@@ -69,13 +74,13 @@ export async function invokeSessionCommand(
     throwSessionRequestError(
       response,
       error,
-      `Failed to invoke command "${name}" for session "${session}"`,
+      m.session_api_failed_to_invoke_command_name_for_session_session({ name, session }),
       session
     );
   }
   return requireResponseData(
     data,
     response,
-    `Failed to invoke command "${name}" for session "${session}"`
+    m.session_api_failed_to_invoke_command_name_for_session_session({ name, session })
   );
 }

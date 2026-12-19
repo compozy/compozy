@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import {
   toast,
   type ComponentBlockAction,
@@ -133,6 +135,8 @@ export function useComponentBlockActions(
   block: TranscriptBlock,
   live: ComponentLiveActions | null = null
 ) {
+  const locale = useLocale();
+
   const scope = useSessionComponentScope();
   const openApp = useOpenOsApp();
   const sendPrompt = useSendSessionPrompt({ workspaceId: scope.workspaceId });
@@ -163,10 +167,12 @@ export function useComponentBlockActions(
     }
     if (result.kind === "navigate") {
       const app = result.app ?? run.action.app ?? "";
-      if (openApp?.(app) !== true) toast.error(`Couldn't open "${app}"`);
+      if (openApp?.(app) !== true)
+        toast.error(m.session_actions_couldnt_open_app({ app }, { locale }));
       return;
     }
-    if (result.kind === "tool") toast.success("Done", { description: run.action.title });
+    if (result.kind === "tool")
+      toast.success(m.session_actions_done({}, { locale }), { description: run.action.title });
   };
 
   const execute = (run: ActionRun) => {
@@ -236,7 +242,9 @@ export function useComponentBlockActions(
         onSuccess: () => setSendRequest(null),
         onError: error => {
           setSendRequest(null);
-          toast.error("Couldn't send the message", { description: error.message });
+          toast.error(m.session_actions_couldnt_send_the_message({}, { locale }), {
+            description: error.message,
+          });
         },
       }
     );

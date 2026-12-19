@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -129,30 +130,40 @@ export function runSubagentBatch({
         await runSubagentVerb(verb, entry, processes);
       } catch (error) {
         if (goneIsDone?.(entry) && isSubagentRowGone(error)) return;
-        throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]));
+        throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]()));
       }
     },
   });
 }
 
-const SUBAGENT_FAILED: Record<SubagentVerb, string> = {
-  stop: "Couldn't stop the subagent.",
-  archive: "Couldn't archive the subagent.",
-  unarchive: "Couldn't unarchive the subagent.",
-  "mark-seen": "Couldn't mark the subagent as seen.",
-  delete: "Couldn't delete the subagent.",
+const SUBAGENT_FAILED: Record<SubagentVerb, () => string> = {
+  stop: m.session_actions_couldnt_stop_the_subagent,
+  archive: m.session_actions_couldnt_archive_the_subagent,
+  unarchive: m.session_actions_couldnt_unarchive_the_subagent,
+  "mark-seen": m.session_actions_couldnt_mark_the_subagent_as_seen,
+  delete: m.session_actions_couldnt_delete_the_subagent,
 };
 
-const PAST: Record<SubagentVerb, string> = {
-  stop: "stopped",
-  archive: "archived",
-  unarchive: "unarchived",
-  "mark-seen": "marked as seen",
-  delete: "deleted",
+const actions = {
+  stop: m.session_actions_stop,
+  archive: m.session_actions_archive,
+  unarchive: m.session_actions_unarchive,
+  delete: m.session_actions_delete,
+  "mark-seen": m.session_actions_mark,
 };
-
+function past(verb: SubagentVerb, count: number) {
+  const labels = {
+    stop: count === 1 ? m.session_actions_stopped : m.session_actions_stopped_many,
+    archive: count === 1 ? m.session_actions_archived : m.session_actions_archived_many,
+    unarchive: count === 1 ? m.session_actions_unarchived : m.session_actions_unarchived_many,
+    delete: count === 1 ? m.session_actions_deleted : m.session_actions_deleted_many,
+    "mark-seen":
+      count === 1 ? m.session_actions_marked_as_seen : m.session_actions_marked_as_seen_many,
+  };
+  return labels[verb]();
+}
 export const subagentCount = (count: number) =>
-  `${count} ${count === 1 ? "subagent" : "subagents"}`;
+  `${count} ${count === 1 ? m.session_actions_subagent() : m.session_actions_subagents()}`;
 
 /** "2 skipped: 1 still running, 1 not archived." */
 export function subagentSkipNote(skipped: ReadonlyMap<string, number>): string | undefined {
@@ -160,9 +171,9 @@ export function subagentSkipNote(skipped: ReadonlyMap<string, number>): string |
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ");
   const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
-    ? " Unarchive the parent session first."
+    ? m.session_actions_unarchive_the_parent_session_first()
     : "";
-  return `${total} skipped: ${reasons}.${next}`;
+  return m.session_actions_total_skipped_reasons_next({ total, reasons, next });
 }
 
 /** One toast per subagent batch: the done count, each failure by title, and the skipped rows. */
@@ -176,22 +187,33 @@ export function reportSubagentBatch(
   const failures = results.filter(result => result.status === "failed");
   const skipNote = subagentSkipNote(skipped);
   if (results.length === 0) {
-    if (skipNote) toast.info(`No subagents ${PAST[verb]}`, { description: skipNote });
+    if (skipNote)
+      toast.info(m.session_actions_no_subagents_value({ value: past(verb, 1) }), {
+        description: skipNote,
+      });
     return;
   }
   if (failures.length === 0) {
-    toast.success(`${subagentCount(done)} ${PAST[verb]}`, { description: skipNote });
+    toast.success(`${subagentCount(done)} ${past(verb, done)}`, { description: skipNote });
     return;
   }
   const titles = new Map(entries.map(entry => [entry.key, entry.subagent.title]));
   const details = failures
     .map(
-      result => `${titles.get(result.id) ?? result.id}: ${result.error ?? SUBAGENT_FAILED[verb]}`
+      result => `${titles.get(result.id) ?? result.id}: ${result.error ?? SUBAGENT_FAILED[verb]()}`
     )
     .join("; ");
   const title =
     done > 0
-      ? `${subagentCount(done)} ${PAST[verb]}, ${failures.length} failed`
-      : `Couldn't ${verb === "mark-seen" ? "mark" : verb} ${subagentCount(failures.length)}${verb === "mark-seen" ? " as seen" : ""}`;
+      ? m.session_actions_value_detail1_length_failed({
+          value: subagentCount(done),
+          detail1: past(verb, done),
+          length: failures.length,
+        })
+      : m.session_actions_couldnt_verb_count_suffix({
+          verb: actions[verb](),
+          count: subagentCount(failures.length),
+          suffix: verb === "mark-seen" ? m.session_actions_as_seen() : "",
+        });
   toast.error(title, { description: skipNote ? `${details} ${skipNote}` : details });
 }

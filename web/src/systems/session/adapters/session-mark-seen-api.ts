@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -31,7 +32,16 @@ export async function markSessionSeen(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to mark session "${id}" as seen`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_mark_session_id_as_seen({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to mark session "${id}" as seen`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_mark_session_id_as_seen({ id })
+  ).session;
 }

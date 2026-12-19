@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -23,9 +24,18 @@ export async function fetchSessionGoal(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch Goal for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_goal_for_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to fetch Goal for session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_goal_for_session_id({ id })
+  );
 }
 
 export async function mutateSessionGoal(
@@ -44,7 +54,16 @@ export async function mutateSessionGoal(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to control Goal for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_control_goal_for_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to control Goal for session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_control_goal_for_session_id({ id })
+  );
 }

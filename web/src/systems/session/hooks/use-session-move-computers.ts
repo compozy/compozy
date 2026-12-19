@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -40,6 +42,8 @@ export interface SessionMoveComputers {
  * reads none of them: it never starts a move.
  */
 export function useSessionMoveComputers(enabled = true): SessionMoveComputers {
+  const locale = useLocale();
+
   const readable = enabled && !isHostedBrowserMode();
   const registry = useComputers({ enabled: readable, passive: true });
   const remote = useQuery(remoteStatusOptions(readable));
@@ -49,7 +53,7 @@ export function useSessionMoveComputers(enabled = true): SessionMoveComputers {
     platform: registry.localView.platform,
     iconKind: registry.localView.iconKind,
   };
-  const localName = remote.data?.name?.trim() || "This computer";
+  const localName = remote.data?.name?.trim() || m.session_actions_this_computer({}, { locale });
   const mark = (computerId: string): SessionMoveComputerMark => {
     if (computerId === LOCAL_COMPUTER_ID || (localId !== "" && computerId === localId)) {
       return localMark;

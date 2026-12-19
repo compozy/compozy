@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { toast } from "@compozy/ui";
 
 import type { SessionBatchResult } from "../lib/session-batch";
@@ -76,8 +77,8 @@ function afterSessions(
 function skippingSubagents<T extends unknown[]>(handler: (...args: T) => void, subagents: number) {
   return (...args: T) => {
     handler(...args);
-    toast.info(`${subagentCount(subagents)} skipped`, {
-      description: "Subagents follow their parent session.",
+    toast.info(m.session_actions_value_skipped({ value: subagentCount(subagents) }), {
+      description: m.session_actions_subagents_follow_their_parent_session(),
     });
   };
 }
@@ -158,12 +159,12 @@ export function withSubagentVerbs(
         [...sessions.map(session => session.id), ...entries.map(entry => entry.subagent.id)].join(
           "\n"
         ),
-        "IDs"
+        m.session_actions_ids()
       ),
     onCopyTitles: () =>
       void copySessionText(
         [...sessions.map(titleOf), ...entries.map(entry => entry.subagent.title)].join("\n"),
-        "Titles"
+        m.session_actions_titles()
       ),
     branches: verbs.branches + sub.branches,
     subagents: { count: entries.length, ...sub },
@@ -176,7 +177,7 @@ export function withSubagentVerbs(
             return branch ? [branch] : [];
           }),
         ].join("\n"),
-        "Branch names"
+        m.session_actions_branch_names()
       ),
   };
 }

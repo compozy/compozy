@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,7 @@ export function useSessionPullRequestRefresh(
         toast.error(pullRequestCauseText(lookup.cause, lookup.retry_after));
     },
     onError: error => {
-      toast.error(error.message || "Couldn't refresh the pull request.");
+      toast.error(error.message || m.session_actions_couldnt_refresh_the_pull_request());
     },
     onSettled: () =>
       invalidateSessionMutationQueries(queryClient, workspaceId, session.id, computerId),

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -89,10 +90,10 @@ export function createSessionPermissionDecisionLogic() {
 function permissionDecisionFailureMessage(error: Error): string {
   const terminal = terminalPermissionFailure(error);
   if (terminal === "expired")
-    return "This permission request expired. The action was not approved.";
+    return m.session_actions_this_permission_request_expired_the_action_was_not();
   if (terminal === "canceled")
-    return "This permission request was canceled. The action was not approved.";
-  return "Failed to send permission response. The agent may continue waiting.";
+    return m.session_actions_this_permission_request_was_canceled_the_action_was();
+  return m.session_actions_failed_to_send_permission_response_the_agent_may();
 }
 
 function terminalPermissionFailure(error: Error): "expired" | "canceled" | null {
@@ -126,5 +127,7 @@ function enqueueDecision(
 }
 
 function normalizePermissionError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Failed to submit permission decision");
+  return error instanceof Error
+    ? error
+    : new Error(m.session_actions_failed_to_submit_permission_decision());
 }

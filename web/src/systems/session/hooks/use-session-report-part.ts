@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,9 +19,11 @@ import { useProjectedReport } from "./use-projected-report";
 const NO_INSTANCE = { id: "", profile_name: "" };
 
 export function useSessionReportPart(published: SessionReportData) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const { data, instance, instances } = useProjectedReport(published);
-  const agent = reportAgent(instance, "Your agent");
+  const agent = reportAgent(instance, m.session_actions_your_agent({}, { locale }));
   const { data: away } = useQuery({
     ...agentInstanceAwayOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),

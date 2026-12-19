@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClient,
   apiClientFor,
@@ -91,7 +92,7 @@ export async function fetchSessionDerivePreview(
       signal,
     }
   );
-  const fallback = `Failed to measure session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_measure_session_session_id({ session_id: sessionId });
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -116,7 +117,7 @@ export async function continueSession(
       signal,
     }
   );
-  const fallback = `Failed to continue session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_continue_session_session_id({ session_id: sessionId });
   if (apiRequestFailed(response, error)) {
     // The source was found when the dialog opened; a 404 now names the daemon's
     // reason (agent or source gone) and must reach the operator verbatim.
@@ -139,7 +140,7 @@ export async function forkSession(
       signal,
     }
   );
-  const fallback = `Failed to fork session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_fork_session_session_id({ session_id: sessionId });
   if (apiRequestFailed(response, error)) {
     // A 404 here is the daemon's `message_not_found` (or the source gone): its
     // text names the reason and reaches the operator verbatim.

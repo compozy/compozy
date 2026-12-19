@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -35,7 +36,9 @@ export async function setSessionPinned(
   const { data, error, response } = pinned
     ? await client.POST(path, options)
     : await client.DELETE(path, options);
-  const failure = pinned ? `Failed to pin session "${id}"` : `Failed to unpin session "${id}"`;
+  const failure = pinned
+    ? m.session_api_failed_to_pin_session_id({ id })
+    : m.session_api_failed_to_unpin_session_id({ id });
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, failure, id);
   return requireResponseData(data, response, failure).session;
 }

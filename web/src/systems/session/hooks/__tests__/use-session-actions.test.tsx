@@ -146,8 +146,8 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
-import { SUBAGENT_DELETE_WITHHELD } from "../use-session-delete-subagents";
-import { SESSION_SAME_SETUP_RUNTIME_FAILED, useSessionSameSetup } from "../use-session-same-setup";
+import { subagentDeleteWithheld } from "../use-session-delete-subagents";
+import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -468,7 +468,7 @@ describe("session actions", () => {
       act(() => result.current.start(source, land));
 
       await waitFor(() => expect(land).toHaveBeenCalledExactlyOnceWith(createdSession));
-      expect(toast.error).toHaveBeenCalledWith(SESSION_SAME_SETUP_RUNTIME_FAILED, {
+      expect(toast.error).toHaveBeenCalledWith(sessionSameSetupRuntimeFailed(), {
         description: "model unavailable",
       });
     });
@@ -3190,7 +3190,7 @@ describe("session lifecycle batches", () => {
     act(() => result.current.deleteDialog.onConfirm());
     await waitFor(() =>
       expect(result.current.batchResults).toEqual([
-        { id: createdSession.id, status: "failed", error: SUBAGENT_DELETE_WITHHELD },
+        { id: createdSession.id, status: "failed", error: subagentDeleteWithheld() },
       ])
     );
     expect(deleteSession).not.toHaveBeenCalled();

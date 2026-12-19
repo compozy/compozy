@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type { SessionAttentionSummary } from "../types";
@@ -16,7 +17,7 @@ export async function fetchSessionAttentionSummary(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch attention summary");
+    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_attention_summary());
   }
-  return requireResponseData(data, response, "Failed to fetch attention summary");
+  return requireResponseData(data, response, m.session_api_failed_to_fetch_attention_summary());
 }

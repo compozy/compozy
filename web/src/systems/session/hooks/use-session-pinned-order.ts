@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -160,7 +161,7 @@ export function useSessionPinnedOrder(
           queryClient.setQueryData<CatalogEnvelope>(key, before);
         }
       }
-      toast.error("Couldn't reorder the pinned sessions.", {
+      toast.error(m.session_actions_couldnt_reorder_the_pinned_sessions(), {
         description: error instanceof Error ? error.message : undefined,
       });
     },

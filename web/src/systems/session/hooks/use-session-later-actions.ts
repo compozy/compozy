@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
@@ -63,7 +64,10 @@ function eligibleFor(
   }
   if (eligible.length === 0) {
     const note = batchSkipNote(skipped);
-    if (note) toast.info(`No sessions ${batchVerbPast(action)}`, { description: note });
+    if (note)
+      toast.info(m.session_actions_no_sessions_value({ value: batchVerbPast(action) }), {
+        description: note,
+      });
   }
   return { eligible, skipped };
 }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 
 import type { ForkSessionRequest } from "../adapters/session-derive-api";
@@ -17,15 +18,8 @@ import {
 import { useSessionDeriveCommittedChild } from "./use-session-derive-committed-child";
 import { forkMovedPreviewOf, sessionForkMovedCopy } from "../lib/session-move-fork";
 
-export const SESSION_FORK_TURN_UNSETTLED = "That turn hasn't settled yet.";
-export const SESSION_FORK_FENCE_CONFLICT =
-  "Transcript changed — reopen to fork from the current state.";
-
 /** A fork always lands in this window; a host without a session window opens it in its own. */
 const FORK_PLACEMENT: SessionDerivePlacement = "this-window";
-
-const CHILD_DELETED_MESSAGE =
-  "The session this request already created was deleted. Nothing new was created.";
 
 /** Why the last submit was refused: the two drawn refusals, or the daemon's own words. */
 type ForkRefusal =
@@ -34,7 +28,8 @@ type ForkRefusal =
   | { kind: "message"; text: string };
 
 function refusalText(refusal: ForkRefusal | null): string | null {
-  if (refusal?.kind === "fence_conflict") return SESSION_FORK_FENCE_CONFLICT;
+  if (refusal?.kind === "fence_conflict")
+    return m.session_actions_transcript_changed_reopen_to_fork_from_the_current();
   if (refusal?.kind === "message") return refusal.text;
   return null;
 }
@@ -127,7 +122,10 @@ export function useSessionForkDialog({
       {
         onSuccess: result => {
           if (result.derived.child_deleted || !result.session) {
-            setRefusal({ kind: "message", text: CHILD_DELETED_MESSAGE });
+            setRefusal({
+              kind: "message",
+              text: m.session_actions_the_session_this_request_already_created_was_deleted(),
+            });
             return;
           }
           onClose();
@@ -153,7 +151,7 @@ export function useSessionForkDialog({
     previewView: preview.view,
     retryPreview: preview.retry,
     nativeClone,
-    previewRefusal: cutUnsettled ? SESSION_FORK_TURN_UNSETTLED : null,
+    previewRefusal: cutUnsettled ? m.session_actions_that_turn_hasnt_settled_yet() : null,
     submitError: refusalText(refusal),
     fenceConflict,
     isSubmitting,

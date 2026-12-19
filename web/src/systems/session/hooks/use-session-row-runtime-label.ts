@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 
 import { sessionComputerOf } from "../lib/session-row-ref";
@@ -14,6 +16,8 @@ import { useSessionRuntimeLabel } from "./use-session-runtime-label";
  * agree on what runs next.
  */
 export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRuntimeLabel {
+  const locale = useLocale();
+
   const computerId = sessionComputerOf(session);
   const { current, next } = sessionRuntimeProjection(session.runtime);
   const needsDefaults = !current && !!session.profile_name;
@@ -26,7 +30,8 @@ export function useSessionRowRuntimeLabel(session: SessionPayload): SessionRunti
     enabled: needsDefaults,
   });
   const runtime = useSessionRuntimeLabel(current ?? defaults, computerId, next);
-  if (!runtime) return { provider: "unknown", label: "Runtime not selected" };
+  if (!runtime)
+    return { provider: "unknown", label: m.session_actions_runtime_not_selected({}, { locale }) };
   if (!runtime.next || !current || !next) return runtime;
   // Labels leave speed out; a pending speed change names it on both sides so they differ.
   if ((current.speed ?? "normal") === (next.speed ?? "normal")) return runtime;
@@ -41,7 +46,7 @@ function withSpeed<T extends Omit<SessionRuntimeLabel, "next">>(
   if (speed !== "fast") return label;
   return {
     ...label,
-    label: `${label.label} Fast`,
-    model: label.model ? `${label.model} Fast` : "",
+    label: m.session_actions_label_fast({ label: label.label }),
+    model: label.model ? m.session_actions_label_fast({ label: label.model }) : "",
   };
 }

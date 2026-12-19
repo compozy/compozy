@@ -24,7 +24,7 @@ import {
   SessionForkContext,
   type SessionForkPoint,
 } from "../../contexts/session-fork-context-value";
-import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
+import { sessionDeriveTimedOut } from "../../hooks/use-session-derive";
 import { useSessionDeriveHost } from "../../hooks/use-session-derive-host";
 import { sessionScopedDetailOptions } from "../../lib/query-options";
 import {
@@ -378,7 +378,7 @@ describe("SessionForkDialog", () => {
     await measured();
     await user.click(screen.getByTestId("session-fork-submit"));
     expect(await screen.findByTestId("session-fork-submit-error")).toHaveTextContent(
-      SESSION_DERIVE_TIMED_OUT
+      sessionDeriveTimedOut()
     );
     expect(screen.getByTestId("session-fork-submit")).toBeEnabled();
     await user.click(screen.getByTestId("session-fork-submit"));

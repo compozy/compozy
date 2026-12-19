@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { withSessionComputer } from "../lib/session-row-ref";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -39,7 +40,9 @@ function rewindFence(
   const head = transcript?.pages[0];
   if (!head) {
     throw new SessionApiError(
-      `Cannot rewind session "${sessionId}" before its transcript has loaded`,
+      m.session_actions_cannot_rewind_session_session_id_before_its_transcript({
+        session_id: sessionId,
+      }),
       409,
       sessionId
     );

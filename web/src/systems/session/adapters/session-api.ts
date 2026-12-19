@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClient,
   apiClientFor,
@@ -136,13 +137,13 @@ export async function createSession(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       if (apiErrorCode(error) || apiErrorMessage(error)) {
-        throwSessionRequestError(response, error, "Max sessions reached");
+        throwSessionRequestError(response, error, m.session_api_max_sessions_reached());
       }
-      throw new SessionApiError("Max sessions reached", 409);
+      throw new SessionApiError(m.session_api_max_sessions_reached(), 409);
     }
-    throwSessionRequestError(response, error, "Failed to create session");
+    throwSessionRequestError(response, error, m.session_api_failed_to_create_session());
   }
-  const payload = requireResponseData(data, response, "Failed to create session");
+  const payload = requireResponseData(data, response, m.session_api_failed_to_create_session());
   if (payload.computer_id) {
     return { ...payload.session, computer_id: payload.computer_id };
   }
@@ -166,9 +167,10 @@ export async function fetchSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session "${id}"`, id);
+    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_session_id({ id }), id);
   }
-  return requireResponseData(data, response, `Failed to fetch session "${id}"`).session;
+  return requireResponseData(data, response, m.session_api_failed_to_fetch_session_id({ id }))
+    .session;
 }
 
 export async function cancelSessionPrompt(
@@ -196,7 +198,7 @@ export async function cancelSessionPrompt(
       throw new SessionNotFoundError(id);
     }
     throw new SessionApiError(
-      `Failed to cancel prompt for session "${id}": ${response.status}`,
+      m.session_api_failed_to_cancel_prompt_for_session_id_status({ id, status: response.status }),
       response.status,
       id
     );
@@ -241,9 +243,18 @@ export async function sendSessionPrompt(
     if (error && "prompt" in error && error.prompt.goal) {
       throw new SessionGoalCommandError(error.prompt.goal, response.status, id);
     }
-    throwSessionRequestError(response, error, `Failed to send prompt to session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_send_prompt_to_session_id({ id }),
+      id
+    );
   }
-  const body = requireResponseData(data, response, `Failed to send prompt to session "${id}"`);
+  const body = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_send_prompt_to_session_id({ id })
+  );
   if (isPromptEventStream(response)) {
     await body?.cancel();
     return {
@@ -256,7 +267,7 @@ export async function sendSessionPrompt(
   const result: SessionPromptResponse = await new Response(body).json();
   if (!("prompt" in result)) {
     throw new SessionApiError(
-      `Failed to send prompt to session "${id}": invalid response payload`,
+      m.session_api_failed_to_send_prompt_to_session_id_invalid({ id }),
       500,
       id
     );
@@ -284,9 +295,18 @@ export async function setSessionRuntime(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to save runtime for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_save_runtime_for_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to save runtime for session "${id}"`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_save_runtime_for_session_id({ id })
+  ).session;
 }
 
 export async function clearSessionRuntime(
@@ -306,9 +326,18 @@ export async function clearSessionRuntime(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to clear runtime for session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_clear_runtime_for_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to clear runtime for session "${id}"`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_clear_runtime_for_session_id({ id })
+  ).session;
 }
 
 export async function repairSession(
@@ -328,9 +357,15 @@ export async function repairSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to repair session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_repair_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to repair session "${id}"`).repair;
+  return requireResponseData(data, response, m.session_api_failed_to_repair_session_id({ id }))
+    .repair;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -357,14 +392,14 @@ export async function clearSessionConversation(
     if (response.status === 404) throw new SessionNotFoundError(id);
     const message =
       response.status === 409
-        ? `Cannot clear session "${id}" while a prompt is still running`
-        : `Failed to clear session "${id}": ${response.status}`;
+        ? m.session_api_cannot_clear_session_id_while_a_prompt_is({ id })
+        : m.session_api_failed_to_clear_session_id_status({ id, status: response.status });
     throw new SessionApiError(message, response.status, id);
   }
   const body: unknown = await response.json();
   if (!isSessionEnvelope(body)) {
     throw new SessionApiError(
-      `Failed to clear session "${id}": invalid response payload`,
+      m.session_api_failed_to_clear_session_id_invalid_response_payload({ id }),
       response.status,
       id
     );
@@ -388,6 +423,6 @@ export async function approveSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to approve permission", id);
+    throwSessionRequestError(response, error, m.session_api_failed_to_approve_permission(), id);
   }
 }

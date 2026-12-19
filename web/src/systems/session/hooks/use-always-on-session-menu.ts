@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
@@ -35,6 +37,8 @@ export function useAlwaysOnSessionMenu(
   onOpen?: () => void,
   openSession?: ((target: SessionListTarget) => void) | null
 ): SessionMenuAlwaysOn | null {
+  const locale = useLocale();
+
   const isAlwaysOn = isAlwaysOnSession(session);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
@@ -93,7 +97,7 @@ export function useAlwaysOnSessionMenu(
             void instanceActions
               .checkNowAsync(ref)
               .then(async () => {
-                toast.message(`Checking ${title}…`);
+                toast.message(m.session_actions_checking_title({ title }, { locale }));
                 await invalidate();
               })
               .catch(() => undefined);
@@ -116,7 +120,7 @@ export function useAlwaysOnSessionMenu(
             void instanceActions
               .unarchiveAsync(ref)
               .then(async () => {
-                toast.message(`Restored ${title}`);
+                toast.message(m.session_actions_restored_title({ title }, { locale }));
                 await invalidate();
               })
               .catch(() => undefined);

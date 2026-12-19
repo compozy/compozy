@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSessionBatchMenuActions } from "@/systems/session/hooks/use-session-batch-menu-actions";
@@ -79,6 +81,8 @@ export function useSessionLifecycleActions(
     computerNameOf?: (computerId: ComputerId) => string | undefined;
   } = {}
 ): UseSessionLifecycleActionsResult {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const titleOf = useSessionTitleOf();
   const windowComputerId = useCurrentComputerId();
@@ -217,7 +221,10 @@ export function useSessionLifecycleActions(
             ...policy,
           });
           if (!outcome.verified || outcome.state !== "stopped") {
-            throw new Error(outcome.attention || "Session stop could not be verified.");
+            throw new Error(
+              outcome.attention ||
+                m.session_actions_session_stop_could_not_be_verified({}, { locale })
+            );
           }
         }
       },
@@ -236,7 +243,11 @@ export function useSessionLifecycleActions(
     if (eligible.length === 0) {
       onSettled?.([]);
       const skipNote = batchSkipNote(skipped);
-      if (skipNote) toast.info(`No sessions ${batchVerbPast(action)}`, { description: skipNote });
+      if (skipNote)
+        toast.info(
+          m.session_actions_no_sessions_value({ value: batchVerbPast(action) }, { locale }),
+          { description: skipNote }
+        );
       return;
     }
     const run = (

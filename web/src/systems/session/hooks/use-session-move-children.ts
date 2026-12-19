@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -51,7 +53,7 @@ function blockingSessions(
       kind: "subagent",
       id: row.child_session_id,
       subagentId: row.subagent_id,
-      title: row.title || child?.title || "Subagent",
+      title: row.title || child?.title || m.session_actions_subagent(),
     });
   }
   return [...children.values()];
@@ -62,6 +64,8 @@ export function useSessionMoveChildren(
   computerId: ComputerId,
   refresh: () => Promise<unknown>
 ) {
+  const locale = useLocale();
+
   const { id, profile_name: profile } = source;
   const workspace = workspaceSelectorForScope(ownerDataScope(source.workspace_id));
   const client = useQueryClient();
@@ -84,7 +88,7 @@ export function useSessionMoveChildren(
       kind: "side" as const,
       id: side.id,
       parentId: hosts[index]?.id ?? id,
-      title: side.name || "Side chat",
+      title: side.name || m.session_actions_side_chat({}, { locale }),
     }))
   );
   children.push(...blockingSessions(id, sessions, agents.data?.subagents ?? []));
@@ -97,7 +101,7 @@ export function useSessionMoveChildren(
       } else {
         const result = await stopSession(workspace, child.id, profile, { wait: true }, computerId);
         if (!result.verified || result.state !== "stopped")
-          throw new Error("Couldn’t verify that this session stopped. Retry the stop.");
+          throw new Error(m.session_actions_couldnt_verify_that_this_session_stopped_retry_the());
       }
     },
     onSettled: async (_data, error, child) => {
