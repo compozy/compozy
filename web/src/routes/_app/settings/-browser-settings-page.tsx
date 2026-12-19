@@ -1,6 +1,19 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, NativeSelect, Pill, Progress, Spinner } from "@compozy/ui";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  Button,
+  Empty,
+  ListingRowSkeleton,
+  Switch,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  Pill,
+  Progress,
+  Spinner,
+} from "@compozy/ui";
 import {
   AppWindow,
   CircleCheck,
@@ -9,6 +22,7 @@ import {
   FolderOpen,
   RefreshCw,
   TriangleAlert,
+  Users,
 } from "@compozy/ui/icons";
 import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
@@ -30,7 +44,7 @@ import {
   type BrowserSettingsApi,
   type BrowserScope,
 } from "./-browser-settings-api";
-import { BrowserPreferences } from "./-browser-preferences";
+import { BrowserPreferences, JournalPreferences } from "./-browser-preferences";
 import { useBrowserPreferences } from "./-browser/hooks/use-browser-preferences";
 import { BrowserProfiles } from "./-browser-profiles";
 import { BrowserOriginPolicies } from "./-browser-origin-policies";
@@ -44,7 +58,7 @@ export function BrowserSettingsPage() {
   if (isAutoComputerId(computerId))
     return (
       <SettingsPageFrame slug="browser">
-        <SettingRow label="Select a computer to manage Browser." />
+        <Empty icon={AppWindow} title="Select a computer to manage Browser" />
       </SettingsPageFrame>
     );
   if (workspace.isError)
@@ -73,17 +87,25 @@ export function BrowserSettingsPage() {
           <SettingRow
             label="Workspace"
             control={
-              <NativeSelect
+              <Select
                 value={scope.workspaceId}
-                onChange={event => setChoice(event.target.value)}
+                onValueChange={next => next !== null && setChoice(next)}
               >
-                <option value="@user">User</option>
-                {workspace.workspaces.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label="Workspace">
+                  <SelectValue>
+                    {workspace.workspaces.find(item => item.id === scope.workspaceId)?.name ??
+                      "User"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="@user">User</SelectItem>
+                  {workspace.workspaces.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
         )
@@ -116,44 +138,11 @@ function BrowserSettingsContent({
       description={
         denied
           ? "Only operators can change browser settings."
-          : "Browser settings for " + scope.profile + " / " + workspaceName + "."
+          : "Manage Browser for " + workspaceName + "."
       }
       saveBar={!denied && <SettingsSaveBar slug="browser" {...preferences.saveBar} />}
     >
       {workspacePicker}
-      <BrowserEngine api={api} viewer={denied} />
-      {profiles.isPending ? (
-        <Spinner aria-label="Loading profiles" />
-      ) : profiles.isError ? (
-        <SettingRow
-          label="Browser profiles"
-          error={profiles.error.message}
-          control={
-            <div>
-              <Button size="sm" onClick={() => void profiles.refetch()}>
-                Retry
-              </Button>
-            </div>
-          }
-        />
-      ) : (
-        <BrowserProfiles
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-          profiles={profiles.data.profiles}
-          viewer={denied}
-          importDisabled={preferences.cookieImportEnabled === false}
-        />
-      )}
-      {!denied && (
-        <BrowserOriginPolicies
-          policies={policy}
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-        />
-      )}
       {!denied &&
         (preferences.fields ? (
           <BrowserPreferences {...preferences.fields} />
@@ -179,6 +168,24 @@ function BrowserSettingsContent({
             }
           />
         ))}
+      <ProfileSettings
+        api={api}
+        scope={scope}
+        workspaceName={workspaceName}
+        profiles={profiles}
+        preferences={preferences}
+        denied={denied}
+      />
+      {!denied && (
+        <BrowserOriginPolicies
+          policies={policy}
+          api={api}
+          scope={scope}
+          workspaceName={workspaceName}
+        />
+      )}
+      {!denied && preferences.fields && <JournalPreferences {...preferences.fields} />}
+      <BrowserEngine api={api} viewer={denied} />
     </SettingsPageFrame>
   );
 }
@@ -289,7 +296,7 @@ function EngineAction({
   return (
     <Button variant="secondary" size="sm" disabled={status === "Checking"} onClick={onInstall}>
       {ready ? <RefreshCw /> : <Download />}
-      {ready ? "Re-verify" : "Install"}
+      {ready ? "Verify installation" : "Install"}
     </Button>
   );
 }
@@ -315,5 +322,70 @@ function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Err
       On the computer that runs CompozyOS, run{" "}
       <code>{engine?.remediation_command || "compozy browser setup"}</code>.
     </p>
+  );
+}
+
+function ProfileSettings({
+  api,
+  scope,
+  workspaceName,
+  profiles,
+  preferences,
+  denied,
+}: {
+  api: BrowserSettingsApi;
+  scope: BrowserScope;
+  workspaceName: string;
+  profiles: UseQueryResult<OperationResponse<"browserProfiles", 200>>;
+  preferences: ReturnType<typeof useBrowserPreferences>;
+  denied: boolean;
+}) {
+  if (profiles.isPending || profiles.isError) {
+    return (
+      <SettingsGroup
+        title={<BrowserSettingLabel icon={Users}>Profiles and sign-ins</BrowserSettingLabel>}
+      >
+        {profiles.isError ? (
+          <SettingRow
+            label="Profiles could not load"
+            error={profiles.error.message}
+            control={
+              <Button size="sm" onClick={() => void profiles.refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : (
+          <ListingRowSkeleton count={3} />
+        )}
+      </SettingsGroup>
+    );
+  }
+  return (
+    <BrowserProfiles
+      api={api}
+      scope={scope}
+      workspaceName={workspaceName}
+      profiles={profiles.data.profiles}
+      viewer={denied}
+      importDisabled={preferences.cookieImportEnabled === false}
+      cookiePreference={
+        !denied &&
+        preferences.fields && (
+          <SettingRow
+            label="Enable cookie import"
+            control={
+              <Switch
+                disabled={preferences.fields.disabled}
+                checked={preferences.fields.value.cookie_import_enabled}
+                onCheckedChange={cookie_import_enabled =>
+                  preferences.fields?.update({ cookie_import_enabled })
+                }
+              />
+            }
+          />
+        )
+      }
+    />
   );
 }

@@ -19,19 +19,22 @@ import {
   DialogTitle,
   Pill,
   Progress,
+  ResizableDrawer,
   cn,
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, MousePointerClick } from "@compozy/ui/icons";
 import { useBrowserTab, type TabScene } from "./hooks/use-browser-tab";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
-import { TabDrawer } from "./journal";
+import { BrowserJournalPage } from "@/systems/browser/components/browser-journal-page";
+import { journalFixture } from "@/systems/browser/mocks/browser-journal";
 import { Desk } from "./desk";
 import { StorePage } from "./checkout";
 import { BrowserChromeBar } from "@/systems/browser/components/browser-chrome-bar";
 import { FindBar } from "./chrome";
 import { visit } from "./navigation";
-import { BrowserStart } from "./start";
+import { BrowserStartPage } from "@/systems/browser/components/browser-start-page";
+import { startFixture } from "@/systems/browser/mocks/browser-start";
 
 type Props = TabScene & {
   children?: ReactNode;
@@ -85,6 +88,7 @@ function Cursor() {
 }
 
 function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
+  const [drawerWidth, setDrawerWidth] = useState(420);
   const tab = useBrowserTab({ state, viewer, mode, initialAddress });
   const {
     url,
@@ -163,7 +167,14 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
         <ControlBanner tab={tab} viewer={viewer || state === "viewer"} />
       )}
       <PageNotice state={state} />
-      <TabDrawer state={state} viewer={viewer} open={drawer} close={() => setDrawer(false)}>
+      <ResizableDrawer
+        title="Journal"
+        open={drawer}
+        onOpenChange={setDrawer}
+        width={drawerWidth}
+        onWidthChange={setDrawerWidth}
+        content={<BrowserJournalPage {...journalFixture(state, viewer)} />}
+      >
         <PageSurface tab={tab} viewer={viewer}>
           {state === "closed" || state === "failed" ? (
             <BrowserViewportState {...viewportFixtures[state]} />
@@ -171,7 +182,7 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
             children
           )}
         </PageSurface>
-      </TabDrawer>
+      </ResizableDrawer>
       <RuntimeDialog tab={tab} />
     </>
   );
@@ -217,7 +228,7 @@ function ControlBanner({ tab, viewer }: TabView) {
 }
 function PageSurface({ tab, viewer, children }: TabView & { children: ReactNode }) {
   const { stage, tainted, find, query, setQuery, setFind } = tab;
-  if (stage) return <BrowserStart state={stage} viewer={viewer} />;
+  if (stage) return <BrowserStartPage {...startFixture(stage, viewer)} />;
   if (tainted) return <BrowserViewportState state="protected" />;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
