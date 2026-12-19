@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// SpawnBudgetPayload is a daemon API value.
+type SpawnBudgetPayload struct {
+	MaxChildren           int   `json:"max_children"`
+	MaxDepth              int   `json:"max_depth"`
+	TTLSeconds            int64 `json:"ttl_seconds"`
+	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
+}
+
+// SpawnNewWorktreeRequest is a daemon API value.
+type SpawnNewWorktreeRequest struct {
+	Name    string `json:"name,omitempty"`
+	BaseRef string `json:"base_ref,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+}
+
 // SpawnPermissionPolicyPayload is a daemon API value.
 type SpawnPermissionPolicyPayload struct {
 	Tools          []string `json:"tools"`
@@ -433,6 +448,3 @@ type TerminalCommandActorPayload struct {
 
 // TerminalCommandApproval is a daemon API value.
 type TerminalCommandApproval string
-
-// TerminalCommandDetection is a daemon API value.
-type TerminalCommandDetection string

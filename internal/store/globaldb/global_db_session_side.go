@@ -16,7 +16,7 @@ const sessionSideHiddenIDs = `WITH RECURSIVE side_family(id, workspace_id, profi
  SELECT id, workspace_id, profile_id FROM sessions WHERE lineage_kind = 'side'
  UNION
  SELECT receipt.child_session_id, receipt.workspace_id, receipt.profile_id
- FROM session_derivations receipt WHERE receipt.kind = 'side'
+ FROM session_derivations receipt WHERE receipt.kind = 'side' AND receipt.promoted_at IS NULL
    AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
  UNION
  SELECT child.id, child.workspace_id, child.profile_id
@@ -25,6 +25,30 @@ const sessionSideHiddenIDs = `WITH RECURSIVE side_family(id, workspace_id, profi
  WHERE child.lineage_kind NOT IN ('continue', 'fork')
 ) SELECT id FROM side_family`
 const sessionSideVisible = `id NOT IN (` + sessionSideHiddenIDs + `)`
+
+// Catalogs can embed a nil *GlobalDB during startup. Explicit methods guard the
+// receiver before Go resolves SessionRepo. An initialized repo still checks for closure.
+func (g *GlobalDB) hasSideStore() bool {
+	return g != nil && g.db != nil && g.SessionRepo != nil
+}
+
+func (g *GlobalDB) ListSessionSides(
+	ctx context.Context, workspaceID, sourceID string, archived bool,
+) ([]store.SessionInfo, error) {
+	if !g.hasSideStore() {
+		return nil, nil
+	}
+	return g.SessionRepo.ListSessionSides(ctx, workspaceID, sourceID, archived)
+}
+
+func (g *GlobalDB) ListSessionSidesForLifecycle(
+	ctx context.Context, workspaceID, sourceID string,
+) ([]store.SessionInfo, error) {
+	if !g.hasSideStore() {
+		return nil, nil
+	}
+	return g.SessionRepo.ListSessionSidesForLifecycle(ctx, workspaceID, sourceID)
+}
 
 // SessionSideAncestry reads a scoped hierarchy edge when its metadata is unavailable.
 func (g *SessionRepo) SessionSideAncestry(
@@ -49,12 +73,30 @@ func (g *SessionRepo) SessionSideAncestry(
 
 func (g *SessionRepo) ListSessionSides(
 	ctx context.Context, workspaceID, sourceID string, archived bool,
+) ([]store.SessionInfo, error) {
+	return g.listSessionSides(ctx, workspaceID, sourceID, archived, false)
+}
+
+func (g *SessionRepo) ListSessionSidesForLifecycle(
+	ctx context.Context,
+	workspaceID, sourceID string,
+) ([]store.SessionInfo, error) {
+	return g.listSessionSides(ctx, workspaceID, sourceID, true, true)
+}
+
+func (g *SessionRepo) listSessionSides(
+	ctx context.Context,
+	workspaceID, sourceID string,
+	archived, includeReplaced bool,
 ) (result []store.SessionInfo, err error) {
 	if err := g.checkReady(ctx, "list side chats"); err != nil {
 		return nil, err
 	}
 	// dynamic-sql: reuse the catalog's canonical row mapping with an optional archive filter.
 	query := sessionInfoSelectQuery + " WHERE workspace_id = ? AND parent_session_id = ? AND lineage_kind = 'side'"
+	if !includeReplaced {
+		query += " AND " + sessionNotReplaced
+	}
 	if !archived {
 		query += " AND archived_at IS NULL"
 	}

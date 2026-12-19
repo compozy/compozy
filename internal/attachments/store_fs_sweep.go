@@ -43,20 +43,20 @@ func (s *FilesystemAttachmentStore) sweepItemsLocked(
 ) ([]retainedAttachment, error) {
 	now := s.now().UTC()
 	retained := items[:0]
-	pinsBySession := make(map[string]map[string]struct{})
+	pinsBySession := make(map[string]sessionPins)
 	for index := range items {
 		item := &items[index]
-		if s.retentionPins != nil {
+		if s.retentionPins != nil || len(s.stagingPins) > 0 {
 			pins, ok := pinsBySession[item.sessionID]
 			if !ok {
 				var err error
-				pins, err = s.retentionPins.PinnedAttachmentIDs(ctx, item.sessionID)
+				pins, err = s.pinsLocked(ctx, item.sessionID)
 				if err != nil {
 					return nil, fmt.Errorf("read attachment retention pins for session %q: %w", item.sessionID, err)
 				}
 				pinsBySession[item.sessionID] = pins
 			}
-			_, item.pinned = pins[item.id]
+			item.pinned = pins.contains(item.id)
 		}
 		if !item.pinned && now.Sub(item.createdAt) > s.retention.MaxAge {
 			if err := s.removePair(item.contentPath); err != nil {

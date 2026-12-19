@@ -97,6 +97,8 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session tool-grant revoke":  singleArgSpec(kindSession),
 	"session side open":          singleArgSpec(kindSession),
 	"session side list":          singleArgSpec(kindSession),
+	"session side promote":       singleArgSpec(kindSideSession),
+	"session side delete":        singleArgSpec(kindSideSessionWithArchived),
 	"session subagents":          singleArgSpec(kindSession),
 	"session usage":              singleArgSpec(kindSession),
 	"session wait":               singleArgSpec(kindSession),

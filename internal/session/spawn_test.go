@@ -2216,7 +2216,7 @@ func TestManagerSpawnReportsTheExhaustedBudget(t *testing.T) {
 
 func TestSideSpawnRefusals(t *testing.T) {
 	t.Parallel()
-	t.Run("Should refuse governed spawn and delegation while preserving the helper exemption", func(t *testing.T) {
+	t.Run("Should reject workers and inactive delegation but allow helpers", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
@@ -2250,7 +2250,7 @@ func TestSideSpawnRefusals(t *testing.T) {
 				IdempotencyKey: "side-delegate",
 			},
 		)
-		if !errors.Is(err, ErrSideSpawnUnsupported) {
+		if !errors.Is(err, ErrSubagentParentNotActive) {
 			t.Fatalf("side delegate=%v", err)
 		}
 		helperHarness := newHostedMCPHarness(t)

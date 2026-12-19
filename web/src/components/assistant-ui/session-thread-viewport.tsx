@@ -90,6 +90,8 @@ export function ThreadViewport({
             className
           )}
           data-testid="chat-view"
+          // The transcript text a selection can quote into a side chat (S6).
+          data-session-transcript=""
           // `SCROLL_OWNER_ATTRIBUTE`: the transcript keeps its own reading position across a
           // hidden pane (`useThreadScrollResume`), and the pane host leaves it alone.
           data-scroll-owner=""

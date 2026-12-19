@@ -64,10 +64,39 @@ export type SessionComposerStopPhase = "idle" | "stopping";
  * Enter, the busy verbs, and the Send control all ask it first, so a claimed text never becomes a
  * message in this session's thread.
  */
+/** A file staged in the composer, as a claimed submission sees it. */
+export interface SessionComposerSubmittedAttachment {
+  /** The composer's own attachment id. */
+  localId: string;
+  /** The id the daemon gave the saved file. */
+  serverId: string;
+  name: string;
+  mimeType: string;
+  bytes: number;
+}
+
+/** What a claimed submission carries: the text, and the files staged beside it. */
+export interface SessionComposerClaimedSubmission {
+  text: string;
+  /** Every staged file, saved or not. */
+  attachmentCount: number;
+  /** The staged files the daemon already saved. */
+  attachments: readonly SessionComposerSubmittedAttachment[];
+  /** Why the staged files can't be sent yet (a file still saving or refused), else null. */
+  attachmentBlocker: string | null;
+}
+
+/**
+ * How a claimed submission settled: `false` keeps the draft where it was typed, `true` clears the
+ * text, and `{ consumeAttachments: true }` clears the text and the files it took with it.
+ */
+export type SessionComposerSubmitResult = boolean | { consumeAttachments: true };
+
 export interface SessionComposerSubmitInterceptor {
   claims: (text: string) => boolean;
-  /** Resolves whether the composer clears; `false` keeps the text where it was typed. */
-  submit: (submission: { text: string; attachmentCount: number }) => boolean | Promise<boolean>;
+  submit: (
+    submission: SessionComposerClaimedSubmission
+  ) => SessionComposerSubmitResult | Promise<SessionComposerSubmitResult>;
 }
 
 export interface SessionComposerProps {

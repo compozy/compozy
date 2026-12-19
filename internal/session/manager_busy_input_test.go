@@ -9200,6 +9200,48 @@ func (r *maxSequenceHookRecorder) MaxEventSequence(ctx context.Context) (int64, 
 
 func TestSideHumanPromptIngress(t *testing.T) {
 	t.Parallel()
+	// UT-006 covers both command aliases before ordinary prompt admission.
+	for _, command := range []string{"/btw", "/side"} {
+		t.Run("Should open an attachment-only question with "+command, func(t *testing.T) {
+			t.Parallel()
+			fs := newMoveTestAttachmentStore(t)
+			h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+			source := h.newDeriveSource(t)
+			file := h.sideUpload(t, fs, source, "question")
+			opts := SendPromptOpts{
+				Message:        command,
+				MessageID:      "bare-question",
+				IdempotencyKey: "bare-key",
+				AllowCommands:  true,
+				Caller:         PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}
+			if _, err := h.manager.SendPrompt(t.Context(), source.ID, opts); !errors.Is(err, ErrSideMessageRequired) {
+				t.Fatalf("bare command = %v", err)
+			}
+			opts.Attachments = []AttachmentMeta{AttachmentMetaFromRef(file)}
+			result, err := h.manager.SendPrompt(t.Context(), source.ID, opts)
+			if err != nil || result.Side == nil {
+				t.Fatalf("attachment question = %+v, %v", result, err)
+			}
+			waitForDeriveConsumption(t, h, result.Side.SessionID)
+			fp := h.childMeta(t, result.Side.SessionID).Derivation.FirstPrompt
+			if fp.Message != "" || len(fp.Attachments) != 1 || fp.Attachments[0].ID != file.ID {
+				t.Fatalf("first prompt = %+v", fp)
+			}
+			opts.Message = "/btw nested"
+			if _, err := h.manager.SendPrompt(
+				t.Context(),
+				result.Side.SessionID,
+				opts,
+			); !errors.Is(
+				err,
+				ErrSideNested,
+			) {
+				t.Fatalf("nested question = %v", err)
+			}
+		})
+	}
+
 	// Invariant: invalid modes cannot create a child; replay never reports a closed child as opened.
 	// Owner: prompt admission; canonical suite: TestSideHumanPromptIngress.
 	t.Run("Should reject an invalid mode before opening a side", func(t *testing.T) {
@@ -9404,37 +9446,39 @@ func TestSideHumanPromptIngress(t *testing.T) {
 			t.Fatalf("source namespace=%+v err=%v", distinct, err)
 		}
 	})
-	t.Run("Should deliver an agent's slash text verbatim", func(t *testing.T) {
-		t.Parallel()
-		h := newDeriveHarness(t)
-		source := h.newDeriveSource(t)
-		// UT-073
-		result, err := h.manager.SendPrompt(
-			t.Context(),
-			source.ID,
-			SendPromptOpts{
-				Message:        "/side literal",
-				MessageID:      "agent-msg",
-				IdempotencyKey: "agent-side",
-				Caller:         PromptCaller{Kind: LinkProvenanceAgent, ID: "caller"},
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Events != nil {
-			collectEvents(t, result.Events)
-		}
-		sides, err := h.manager.ListSides(t.Context(), h.workspaceID, source.ID, true)
-		if err != nil || len(sides) != 0 || result.Side != nil {
-			t.Fatalf("agent command opened side: %+v %v", result, err)
-		}
-		prompts := h.promptMessages()
-		if prompts[len(prompts)-1] != "/side literal" {
-			t.Fatalf("literal prompt=%q", prompts[len(prompts)-1])
-		}
-	})
-	t.Run("Should refuse attachments and Goals before recording side input", func(t *testing.T) {
+	for _, literal := range []string{"/side literal", "/btw literal"} {
+		t.Run("Should deliver agent text verbatim "+literal, func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			// UT-073
+			result, err := h.manager.SendPrompt(
+				t.Context(),
+				source.ID,
+				SendPromptOpts{
+					Message:        literal,
+					MessageID:      "agent-msg",
+					IdempotencyKey: "agent-side",
+					Caller:         PromptCaller{Kind: LinkProvenanceAgent, ID: "caller"},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Events != nil {
+				collectEvents(t, result.Events)
+			}
+			sides, err := h.manager.ListSides(t.Context(), h.workspaceID, source.ID, true)
+			if err != nil || len(sides) != 0 || result.Side != nil {
+				t.Fatalf("agent command opened side: %+v %v", result, err)
+			}
+			prompts := h.promptMessages()
+			if prompts[len(prompts)-1] != literal {
+				t.Fatalf("literal prompt=%q", prompts[len(prompts)-1])
+			}
+		})
+	}
+	t.Run("Should refuse malformed attachments and Goals before recording side input", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
@@ -9452,7 +9496,7 @@ func TestSideHumanPromptIngress(t *testing.T) {
 				Attachments:    []AttachmentMeta{{ID: "attachment"}},
 			},
 		)
-		if !errors.Is(err, ErrSideAttachmentsUnsupported) || len(readStoredEvents(t, source)) != before {
+		if !errors.Is(err, ErrValidation) || len(readStoredEvents(t, source)) != before {
 			t.Fatalf("attachment refusal=%v", err)
 		}
 		side := h.openSide(t, source, "goal-target")

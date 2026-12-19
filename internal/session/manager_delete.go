@@ -17,9 +17,12 @@ import (
 var ErrDeleteStopAccepted = errors.New("session: delete stop accepted")
 
 type sessionDeleteOptions struct {
-	archived      *store.ArchivedSessionDelete
-	beforeDelete  func(context.Context, *Info) error
-	deleteCatalog func(context.Context, string) error
+	onSideCommit           func([]string)
+	expectedFamilyRevision string
+	sideFamily             *store.OwnedSideChain
+	archived               *store.ArchivedSessionDelete
+	beforeDelete           func(context.Context, *Info) error
+	deleteCatalog          func(context.Context, string) error
 }
 
 // Delete removes one session from active runtime state and persisted history.
@@ -68,15 +71,14 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			finishSubagent(err == nil)
 		}
 	}()
-	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+	if err := m.validateSessionDeleteTarget(ctx, target, opts.archived); err != nil {
 		return err
 	}
-	if err := m.guardInstanceMain(ctx, target); err != nil {
-		return err
-	}
-	if opts.archived != nil {
-		if err := m.requireArchivedDelete(ctx, target, *opts.archived); err != nil {
-			return err
+	if opts.sideFamily != nil && opts.expectedFamilyRevision != "" {
+		release := m.reserveSideDeletePrompts(opts.sideFamily)
+		defer release()
+		if m.sideFamilyRevision(*opts.sideFamily, nil) != opts.expectedFamilyRevision {
+			return ErrSideFamilyChanged
 		}
 	}
 	if handled, finish, deleteErr := m.deleteMissingSession(ctx, target, opts); handled {
@@ -92,7 +94,8 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	// Stop settlement and its subagent/Goal callbacks can acquire lifecycleMu.
 	// Keep them outside the global staging lock. The conversation operation
 	// prevents resume, another deletion, or workspace removal from racing us.
-	info, err := m.prepareSessionDelete(ctx, target)
+	info, accepted, err := m.prepareSessionDelete(ctx, target)
+	defer func() { err = deleteStopError(accepted, err) }()
 	if err != nil {
 		return err
 	}
@@ -106,22 +109,41 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	if err := m.reconcileBudgetSessionBeforeDeletion(ctx, target); err != nil {
 		return err
 	}
-	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
 		return err
 	}
 
+	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
+		return err
+	}
 	return m.deletePreparedSession(ctx, target, info, opts)
 }
 
-func (m *Manager) cleanSessionBeforeDelete(
-	ctx context.Context, target string, info *Info, beforeDelete func(context.Context, *Info) error,
+func (m *Manager) validateSessionDeleteTarget(
+	ctx context.Context, target string, archived *store.ArchivedSessionDelete,
 ) error {
-	if beforeDelete != nil {
-		if err := beforeDelete(ctx, info); err != nil {
+	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+		return err
+	}
+	if err := m.guardInstanceMain(ctx, target); err != nil {
+		return err
+	}
+	if archived != nil {
+		return m.requireArchivedDelete(ctx, target, *archived)
+	}
+	return nil
+}
+
+func (m *Manager) cleanSessionBeforeDelete(
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
+) error {
+	if opts.beforeDelete != nil {
+		if err := opts.beforeDelete(ctx, info); err != nil {
 			return err
 		}
 	}
-	return m.deleteSideSessions(ctx, target)
+	// The visible side list dispatches only independent tips. Each tip owns its hidden predecessors.
+	return m.deleteSideSessions(ctx, target, opts.onSideCommit)
 }
 
 func (m *Manager) deletePreparedSession(
@@ -229,7 +251,10 @@ func (m *Manager) deleteMissingSession(
 	}
 	// Missing history still requires a stopped, eligible source before the cascade.
 	// Keep the cascade outside lifecycleMu, as in the live-history path.
-	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
+		return true, finishSubagent, err
+	}
+	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
 		return true, finishSubagent, err
 	}
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {
@@ -237,16 +262,25 @@ func (m *Manager) deleteMissingSession(
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
+	return true, finishSubagent, m.deleteCatalogOnlySession(ctx, target, info, opts)
+}
+
+func (m *Manager) deleteCatalogOnlySession(
+	ctx context.Context,
+	target string,
+	info *Info,
+	opts sessionDeleteOptions,
+) error {
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
-		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
+		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
 	predecessor, err := m.sessionReplacementSource(ctx, target)
 	if err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
 	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
@@ -258,7 +292,7 @@ func (m *Manager) deleteMissingSession(
 	); err != nil {
 		m.logger.Warn("session: reconcile deleted missing session windows", "session_id", target, "error", err)
 	}
-	return true, finishSubagent, nil
+	return nil
 }
 
 // requireArchivedDelete refuses an archived-only delete of a session that was
@@ -312,7 +346,7 @@ func (m *Manager) deleteSessionCatalogRow(
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.
 func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context.Context, func(), error) {
-	ctx, unlock, err := m.lockConversationOperations(ctx, []string{profileMoveLockPrefix + target, target})
+	ctx, unlock, err := m.lockLifecycleFamilies(ctx, target, true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -326,19 +360,26 @@ func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context
 func (m *Manager) lockDeleteTree(
 	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, rootID string,
 ) (context.Context, func(), map[string]string, error) {
-	ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, rootID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	replacements, err := m.sessionReplacements(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	predecessors := make(map[string]string, len(replacements))
-	for source, successor := range replacements {
-		predecessors[successor] = source
-	}
-	ctx, unlock, err := m.lockConversationOperations(ctx, deleteTreeLockKeys(ids, predecessors))
+	var predecessors map[string]string
+	ctx, unlock, err := m.lockStableFamily(ctx, func(ctx context.Context) ([]string, error) {
+		ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, rootID)
+		if err != nil {
+			return nil, err
+		}
+		ids, err = m.lifecycleFamilyIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		replacements, err := m.sessionReplacements(ctx)
+		if err != nil {
+			return nil, err
+		}
+		predecessors = make(map[string]string, len(replacements))
+		for source, successor := range replacements {
+			predecessors[successor] = source
+		}
+		return deleteTreeLockKeys(ids, predecessors), nil
+	})
 	return ctx, unlock, predecessors, err
 }
 
@@ -359,44 +400,50 @@ func deleteTreeLockKeys(ids []string, predecessors map[string]string) []string {
 }
 
 // prepareSessionDelete settles execution and owned Goals without holding lifecycleMu.
-func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Info, error) {
+func (m *Manager) prepareSessionDelete(ctx context.Context, target string) (*Info, bool, error) {
+	var accepted bool
 	// Restore durable stop settlement before deciding whether deletion can proceed.
 	if _, active := m.Get(target); !active {
 		if _, err := m.reconcileInactiveSession(ctx, target); err != nil {
-			return nil, err
+			return nil, accepted, err
 		}
 	}
 	info, err := m.Status(ctx, target)
 	if err != nil {
-		return nil, err
+		return nil, accepted, err
 	}
 	if m.isPending(target) {
-		return nil, fmt.Errorf("session: stage %q: %w", target, workspacepkg.ErrWorkspaceHasActiveSessions)
+		return nil, accepted, fmt.Errorf("session: stage %q: %w", target, workspacepkg.ErrWorkspaceHasActiveSessions)
 	}
 	_, active := m.Get(target)
 	if active || m.hasPendingStopSettlement(target) {
-		if err := stopSessionBeforeDelete(ctx, target, m.stopWithDeleteReceipt); err != nil {
-			return nil, fmt.Errorf("session: stop %q before delete: %w", target, err)
+		accepted, err = stopSessionBeforeDelete(ctx, target, m.stopWithCauseReceipt)
+		if err != nil {
+			return nil, accepted, fmt.Errorf("session: stop %q before delete: %w", target, err)
 		}
 		info, err = m.Status(ctx, target)
 		if err != nil {
-			return nil, fmt.Errorf("session: read %q after stop for delete: %w", target, err)
+			return nil, accepted, fmt.Errorf("session: read %q after stop for delete: %w", target, err)
 		}
 	}
 	if m.hasPendingStopSettlement(target) {
-		return nil, fmt.Errorf("%w: recovered stop for %s has pending persistence", ErrRecoveryPersistence, target)
+		return nil, accepted, fmt.Errorf(
+			"%w: recovered stop for %s has pending persistence",
+			ErrRecoveryPersistence,
+			target,
+		)
 	}
 	if info.State == StateStopping {
-		return nil, fmt.Errorf("%w: cannot delete %s before process exit", ErrStopVerificationFailed, target)
+		return nil, accepted, fmt.Errorf("%w: cannot delete %s before process exit", ErrStopVerificationFailed, target)
 	}
 	// A staging rollback restores stopped history, never the process or its
 	// canceled Goal. Also settle Goals left live by older versions for a stopped session.
 	stopInfo := *info
 	stopInfo.StopCause = CauseUserRequested
 	if err := m.removeSessionGoals(ctx, &stopInfo); err != nil {
-		return nil, fmt.Errorf("session: cancel Goals before delete: %w", err)
+		return nil, accepted, fmt.Errorf("session: cancel Goals before delete: %w", err)
 	}
-	return info, nil
+	return info, accepted, nil
 }
 
 func (m *Manager) quiesceSessionQueries(
@@ -420,18 +467,22 @@ func (m *Manager) quiesceSessionQueries(
 func stopSessionBeforeDelete(
 	ctx context.Context,
 	target string,
-	stop func(context.Context, string, StopCause, string) error,
-) error {
-	err := stop(ctx, target, CauseUserRequested, "session deleted")
-	if err == nil || errors.Is(err, ErrSessionNotFound) {
-		return nil
+	stop func(context.Context, string, StopCause, string) (bool, error),
+) (bool, error) {
+	accepted, err := stop(ctx, target, CauseUserRequested, "session deleted")
+	if errors.Is(err, ErrSessionNotFound) {
+		return accepted, nil
 	}
-	return err
+	return accepted, err
 }
 
 func (m *Manager) stopWithDeleteReceipt(ctx context.Context, id string, cause StopCause, detail string) error {
-	accepted, err := m.stopWithCauseReceipt(ctx, id, cause, detail)
-	if accepted && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	return deleteStopError(m.stopWithCauseReceipt(ctx, id, cause, detail))
+}
+
+func deleteStopError(accepted bool, err error) error {
+	if accepted && !errors.Is(err, ErrDeleteStopAccepted) &&
+		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return errors.Join(ErrDeleteStopAccepted, err)
 	}
 	return err

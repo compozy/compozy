@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsUpdateCancelResponse is a daemon API value.
+type SettingsUpdateCancelResponse struct {
+	Status      SettingsUpdateStatusKind     `json:"status"`
+	OperationID string                       `json:"operation_id,omitempty"`
+	Message     string                       `json:"message"`
+	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+}
+
 // SettingsUpdateHolderPayload is a daemon API value.
 type SettingsUpdateHolderPayload struct {
 	PID                int                 `json:"pid"`
@@ -209,6 +217,15 @@ type SettingsWriteTargetKind string
 
 // SetupState is a daemon API value.
 type SetupState string
+
+// SideRuntimeOverrideInput is a daemon API value.
+type SideRuntimeOverrideInput struct {
+	Provider        string                    `json:"provider,omitempty"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
 
 // SignalSourceState is a daemon API value.
 type SignalSourceState struct {
@@ -427,19 +444,4 @@ type SourceStatus struct {
 	Source string       `json:"source"`
 	Status SourceHealth `json:"status"`
 	Reason string       `json:"reason,omitempty"`
-}
-
-// SpawnBudgetPayload is a daemon API value.
-type SpawnBudgetPayload struct {
-	MaxChildren           int   `json:"max_children"`
-	MaxDepth              int   `json:"max_depth"`
-	TTLSeconds            int64 `json:"ttl_seconds"`
-	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
-}
-
-// SpawnNewWorktreeRequest is a daemon API value.
-type SpawnNewWorktreeRequest struct {
-	Name    string `json:"name,omitempty"`
-	BaseRef string `json:"base_ref,omitempty"`
-	Branch  string `json:"branch,omitempty"`
 }

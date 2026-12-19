@@ -45,6 +45,9 @@ func (s *Session) beginPromptSetupAfter(
 	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
 		return nil, err
 	}
+	if s.sideDeleteReserved {
+		return nil, ErrSessionNotActive
+	}
 	if predecessor != "" {
 		if !s.canResumeAfterLocked(predecessor) {
 			return nil, ErrPromptInProgress

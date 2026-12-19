@@ -2394,39 +2394,76 @@ remains a new wake. Admission-read failures are reported instead of silently sup
 
 ### Side chats
 
-A human `/side <question>` opens a separate user session with `lineage.kind: "side"` and
-`parent_session_id` pointing to its main session. The source must be a nonempty, nonarchived user
-session, including a stopped one; spawned sessions and sides cannot be sources. Opening does not
-write to the source transcript, queue, attention, or runtime. Agent-authored `/side` stays literal.
+A human `/side <question>` or its alias `/btw <question>` opens a separate user session with
+`lineage.kind: "side"` and `parent_session_id` pointing to its main session. Both accept prompt
+attachments; a bare `/side` or `/btw` with attachments is valid. The source must be a nonempty,
+nonarchived user session, including a stopped one; spawned sessions and sides cannot be sources.
+Opening does not write to the source transcript, queue, attention, or runtime. Agent-authored
+`/side` and `/btw` stay literal.
 
-Use `compozy session side open <id> "question" --idempotency-key <key> --json` or
-`compozy__session_side_open`; list with `session side list <id> [--archived] --json` or
-`compozy__session_side_list`. HTTP/UDS use POST/GET
-`/api/workspaces/{workspace_id}/sessions/{session_id}/sides`; POST requires `message` and
-`idempotency_key` and accepts `name`. Creation returns 201 `SessionDeriveResponse`, and retry returns
-200 with the same child and `derived.replayed: true`. A committed failure carries `child_session_id`.
-A human prompt `/side q` instead returns `prompt.status: "side_opened"`, `delivery: "none"`,
-and `side: {session_id, seed, source_turn_in_progress}`. Attachments are refused.
+Open with `compozy session side open <id> [message] --json` or `compozy__session_side_open`. Supply a
+message or at least one `--attachment` (source `att_...` ID or local path). Optional flags are
+`--name`, `--agent`, `--provider`, `--model`, `--reasoning-effort`, `--speed`, repeatable
+`--acp-option id=value`, and `--idempotency-key`. List with `session side list <id> [--archived] --json`
+or `compozy__session_side_list` (`include_archived`). HTTP/UDS use POST/GET
+`/api/workspaces/{workspace_id}/sessions/{session_id}/sides`; POST requires `idempotency_key` and a
+`message` or `attachments`, and accepts `name`, `agent_name`, and `runtime`. Creation returns 201
+`SessionDeriveResponse`; a retry returns 200 with the same child and `derived.replayed: true`. A
+committed failure carries `child_session_id`. A human prompt `/side q` or `/btw q` instead returns
+`prompt.status: "side_opened"`, `delivery: "none"`, and `side: {session_id, seed, source_turn_in_progress}`.
 
-Context is frozen at open time, including durable open-turn messages. A busy source uses replay
-and a `compozy_turn_in_progress` note; an idle source may use a native fork with replay fallback.
-The first dispatched prompt carries a `compozy_side_chat` boundary after inherited context, and
-the creation overlay retains the side-chat instructions. The side inherits effective runtime,
-permission mode/policy, cwd, and worktree. It starts unnamed unless `name` is supplied.
+Omitted agent and runtime inherit the source agent, effective runtime, and route. A different agent
+uses its own defaults. Omitted runtime fields resolve against the target agent or the source runtime.
+Any effective mismatch seeds through bounded replay. Permissions, permission ceiling, cwd, and worktree
+always come from the source. Context is frozen at open time, including durable open-turn messages. A
+busy source uses replay and a `compozy_turn_in_progress` note; an idle source with a matching runtime
+may use a native fork with replay fallback. The first dispatched prompt carries a `compozy_side_chat`
+boundary after inherited context. The side starts unnamed unless `name` is supplied.
+
+Switch the agent of a side in place with `session continue <side-id> --replace-source` or
+`compozy__session_continue` with `replace_source: true`. The successor keeps `lineage.kind: "side"`,
+the main parent, and the permission ceiling. A non-replacing continue or a fork refuses with
+`session_side_not_derivable`.
+
+A side may delegate subagents with `compozy__subagent_delegate`. They survive the side turn, wake only
+the side, and stay hidden with it. A side refuses Loops (`session_side_loop_unsupported`), Goals,
+governed `compozy__session_spawn` (`session_side_spawn_unsupported`), adoption, worktree changes,
+Later, pin, folders, forks, and nested sides.
+
+Promote with `session side promote <side-id>`, `compozy__session_side_promote`, or
+`POST /api/workspaces/{workspace_id}/sessions/{session_id}/promote`. The result is
+`{session, former_parent_session_id}`. The session keeps its ID, history, subagents, and replaced
+predecessors, becomes a root (`lineage.kind: ""`), and loses every side restriction. The source
+delete no longer reaches it. Promotion refuses a non-side (`session_not_side`), an archived side
+(`session_archived`), and an agent on an always-on lineage (`session_reparent_operator_required`).
+
+Delete one side family with `session side delete <side-id>`, `compozy__session_side_delete`
+(destructive, approval-gated), or `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}`.
+The family is the side, its replaced predecessors, and all their delegated subagents, open or archived.
+Legacy provenance children survive. The HTTP route and the native tool require
+`expected_family_revision` from the list. The CLI reads it from the list. An empty value refuses
+with HTTP 400. A changed family refuses with `session_side_family_changed` before anything stops. A promoted or non-side target refuses with `session_not_side`. A partial failure
+returns 500 `session_delete_partial` with `phase`, `deleted_ids`, and `failed_id`. Read the list again.
+`rolled_back` keeps all members and files. `rollback_failed` keeps all members, but some files may need
+recovery. `post_commit_cleanup` means the deletion committed and cleanup failed. The generic session
+DELETE keeps its 204 contract.
 
 Sides and their descendants are hidden from catalog/board/subagent/attention/history-cleanup
-populations; their usage remains in agent metrics. A surviving child stays out of workspace lists and
-catalogs after its side chat is deleted and remains accessible by ID. GET sides returns a complete
-newest-updated-first list with state, prompting, permission/clarify counts, and timestamps. Observe
-`session_side_changed` on the catalog stream (`session_id` is the main, `side_session_id` is the side)
-and reread the parent-owned list. Hook context adds optional `lineage_kind` and `parent_session_id`.
+populations; their usage remains in agent metrics. A surviving legacy child stays out of workspace
+lists and catalogs after its side chat is deleted and remains accessible by ID. GET sides returns a
+complete newest-updated-first list without replaced sides. Each item adds `agent_name`, `badge`,
+`has_failure`, `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, and optional
+`subagent_summary` to state, prompting, permission/clarify counts, and timestamps.
+`last_reply_revision` advances only on a completed visible reply. Observe `session_side_changed` on
+the catalog stream (`session_id` is the main, `side_session_id` is the side) and reread the
+parent-owned list. Promotion also emits `session_catalog_changed` with `kind: "upserted"`. Hook
+context adds optional `lineage_kind` and `parent_session_id`; promoted sessions omit both.
 
-A user-requested source stop stops its sides; idle release and shutdown do not cascade a source stop.
-Archive stops and archives open sides with the same timestamp, and restore reopens only those sides.
-Delete and archived cleanup delete sides before the source, including already archived sides. Profile
-move leaves sides with the archived original; the new copy has none. Later excludes sides. A side
-cannot fork/continue, open another side, spawn/delegate/adopt, change its parent/profile/worktree,
-set a Goal, be pinned/filed/reordered, or enter Later. Daemon auto-title helpers remain supported.
+A user-requested source stop stops its sides and their delegated subagents; idle release and shutdown
+do not cascade a source stop. Archive stops and archives open sides with the same timestamp, and
+restore reopens only those sides. Delete and archived cleanup delete side families before the source,
+including already archived sides. Profile move leaves sides with the archived original; the new copy
+has none. Later excludes sides. Daemon auto-title helpers remain supported.
 The Web keymap action `session.side.toggle` defaults to `meta+alt+KeyS` and `control+alt+KeyS`.
 The Web keymap action `session.panel.toggle` defaults to `meta+alt+KeyP` and `control+alt+KeyP`. It
 toggles the extension panel of the focused session window. The session's right region shows one

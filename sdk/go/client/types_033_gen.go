@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ToolBackendRefPayload is a daemon API value.
+type ToolBackendRefPayload struct {
+	Kind                 BackendKind `json:"kind"`
+	ExtensionID          string      `json:"extension_id,omitempty"`
+	Handler              string      `json:"handler,omitempty"`
+	MCPServer            string      `json:"mcp_server,omitempty"`
+	MCPTool              string      `json:"mcp_tool,omitempty"`
+	NativeName           string      `json:"native_name,omitempty"`
+	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
+}
+
 // ToolCallEventKind is a daemon API value.
 type ToolCallEventKind string
 
@@ -435,16 +446,4 @@ type UpdateSettingsAttentionPayload struct {
 	Sound           bool      `json:"sound"`
 	System          bool      `json:"system"`
 	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
-}
-
-// UpdateSettingsAttentionRequest is a daemon API value.
-type UpdateSettingsAttentionRequest struct {
-	Config           UpdateSettingsAttentionPayload `json:"config"`
-	ExpectedRevision string                         `json:"expected_revision,omitempty"`
-}
-
-// UpdateSettingsAutomationRequest is a daemon API value.
-type UpdateSettingsAutomationRequest struct {
-	Config           SettingsAutomationConfigPayload `json:"config"`
-	ExpectedRevision string                          `json:"expected_revision,omitempty"`
 }

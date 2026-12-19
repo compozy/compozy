@@ -207,7 +207,13 @@ export function SessionWindowContent({
           value={{ sessionId, canClear: controls.canClear, request: clearDialog.openDialog }}
         >
           <SessionSubagentDrawer openSession={sidebar.openSession} store={sideChat.store}>
-            <SessionSideDrawer chat={sideChat} session={session} workspaceId={workspaceId}>
+            <SessionSideDrawer
+              chat={sideChat}
+              openSession={sidebar.openSession}
+              readOnly={threadAccess.readOnly}
+              session={session}
+              workspaceId={workspaceId}
+            >
               <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <SessionPanelLinksContext value={panelLinks}>
                   <SessionWindowRightRegion

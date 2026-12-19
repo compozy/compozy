@@ -70,6 +70,7 @@ func sessionDeriveOperations() []OperationSpec {
 		previewSessionDeriveOperationSpec(),
 		openSessionSideOperationSpec(),
 		listSessionSidesOperationSpec(),
+		promoteSessionSideOperationSpec(), deleteSessionSideOperationSpec(),
 	}
 }
 

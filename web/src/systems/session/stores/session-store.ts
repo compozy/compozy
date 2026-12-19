@@ -110,6 +110,7 @@ export const sessionStore = createStore({
   schemas: {
     emitted: {
       goalDraftCompleted: z.object({ sessionId: z.string(), text: z.string() }),
+      composerTextAppended: z.object({ sessionId: z.string(), text: z.string() }),
     },
   },
   context: initialSessionContext,
@@ -117,6 +118,11 @@ export const sessionStore = createStore({
     /** Forwards the proposal to composer subscribers without persisting draft state. */
     goalDraftCompleted: (context, event: { sessionId: string; text: string }, enqueue) => {
       enqueue.emit.goalDraftCompleted(event);
+      return context;
+    },
+    /** Adds text to the session's composer draft and focuses it ("Send to main", S6). */
+    composerTextAppended: (context, event: { sessionId: string; text: string }, enqueue) => {
+      enqueue.emit.composerTextAppended(event);
       return context;
     },
     composerPromptRefused: (context, event: { sessionId: string; reason: string }) => ({

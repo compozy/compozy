@@ -1,11 +1,11 @@
 ---
 title: "compozy session side"
-description: "Open and list side chats attached to a session"
+description: "Open, list, promote and delete side chats"
 ---
 
 ## compozy session side
 
-Open and list side chats attached to a session
+Open, list, promote and delete side chats
 
 ### Options
 
@@ -35,7 +35,9 @@ This command displays human-readable help and its subcommand list. The inherited
 
 ## Subcommands
 
-| Command                                                  | Description                                          |
-| -------------------------------------------------------- | ---------------------------------------------------- |
-| [compozy session side list](/docs/cli/session/side/list) | List a session's side chats                          |
-| [compozy session side open](/docs/cli/session/side/open) | Ask a side question without interrupting the session |
+| Command                                                        | Description                                                                    |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [compozy session side delete](/docs/cli/session/side/delete)   | Permanently delete a side chat, its predecessors and their delegated subagents |
+| [compozy session side list](/docs/cli/session/side/list)       | List a session's side chats                                                    |
+| [compozy session side open](/docs/cli/session/side/open)       | Ask a side question without interrupting the session                           |
+| [compozy session side promote](/docs/cli/session/side/promote) | Promote a side chat to an independent session                                  |

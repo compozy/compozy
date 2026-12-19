@@ -2367,16 +2367,19 @@ type SessionCreationProfile struct {
 }
 
 type SessionDerivation struct {
-	WorkspaceID        string         `json:"workspace_id"`
-	IdempotencyKey     string         `json:"idempotency_key"`
-	ProfileID          string         `json:"profile_id"`
-	RequestFingerprint string         `json:"request_fingerprint"`
-	SourceSessionID    string         `json:"source_session_id"`
-	ChildSessionID     string         `json:"child_session_id"`
-	Kind               string         `json:"kind"`
-	OutcomeJson        string         `json:"outcome_json"`
-	CreatedAt          string         `json:"created_at"`
-	ChildDeletedAt     sql.NullString `json:"child_deleted_at"`
+	WorkspaceID          string         `json:"workspace_id"`
+	IdempotencyKey       string         `json:"idempotency_key"`
+	ProfileID            string         `json:"profile_id"`
+	RequestFingerprint   string         `json:"request_fingerprint"`
+	SourceSessionID      string         `json:"source_session_id"`
+	ChildSessionID       string         `json:"child_session_id"`
+	Kind                 string         `json:"kind"`
+	OutcomeJson          string         `json:"outcome_json"`
+	CreatedAt            string         `json:"created_at"`
+	ChildDeletedAt       sql.NullString `json:"child_deleted_at"`
+	PromotedAt           sql.NullString `json:"promoted_at"`
+	PromotedFromParentID sql.NullString `json:"promoted_from_parent_id"`
+	PromotedGeneration   sql.NullInt64  `json:"promoted_generation"`
 }
 
 type SessionFolder struct {

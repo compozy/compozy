@@ -206,7 +206,7 @@ func (m *Manager) submitPromptInReservedSlot(
 			m.finalizeTurnCheckpoint(turnState.checkpoint)
 		}
 	}()
-	dispatchMessage, replayBlock, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)
+	dispatchMessage, reserved, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (m *Manager) submitPromptInReservedSlot(
 		return nil, err
 	}
 	m.recordBatchedPromptInputs(ctx, session, req.queueEntryID, dispatchInput.batched)
-	m.consumeReservedPromptContext(session, req, replayBlock)
+	m.consumeReservedPromptContext(session, req, reserved)
 
 	// The pump keeps the lifecycle's cancellation and carries the turn span and write account for the work it persists.
 	lifecycleCtx := trace.ContextWithSpan(m.fallbackLifecycleContext(), trace.SpanFromContext(ctx))
@@ -415,46 +415,54 @@ func drainPromptSource(source <-chan acp.AgentEvent) {
 	}
 }
 
+// Only an accepted dispatch consumes its replay and promotion notice.
+type reservedPromptContext struct {
+	replayBlock         string
+	promotionGeneration int64
+}
+
 func (m *Manager) prepareReservedPromptInput(
 	ctx context.Context,
 	session *Session,
 	req *promptRequest,
 	input preparedPromptInput,
 	turnState *promptTurnDispatchState,
-) (string, string, error) {
+) (string, reservedPromptContext, error) {
+	var reserved reservedPromptContext
 	if err := m.validateSpawnWake(ctx, session.ID, req.meta.Synthetic); err != nil {
-		return "", "", err
+		return "", reserved, err
 	}
 	if err := m.recordRestartBoundary(session, *req); err != nil {
-		return "", "", err
+		return "", reserved, err
 	}
 	if req.delivery == PromptDeliveryMaintenance {
 		if err := m.recordCompactionRequest(ctx, session, *req); err != nil {
-			return "", "", err
+			return "", reserved, err
 		}
 	}
 	if err := m.recordPromptInputEvent(ctx, session, req); err != nil {
-		return "", "", err
+		return "", reserved, err
 	}
 	raiseBatchedPromptHops(session, input.batched)
-	replayBlock := ""
 	if req.delivery == PromptDeliveryNormal {
-		replayBlock = m.pendingResumeReplay(session.ID)
+		reserved.replayBlock = m.pendingResumeReplay(session.ID)
 		input.message = session.worktreeBindingNotice(input.message)
 	}
-	message := sideDispatchMessage(session, req, replayBlock, input.message)
+	message, generation := sideDispatchMessage(session, req.delivery, reserved.replayBlock, input.message)
+	reserved.promotionGeneration = generation
 	m.captureTurnCheckpoint(ctx, turnState, req)
 	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
-		return "", "", err
+		return "", reserved, err
 	}
-	return message, replayBlock, nil
+	return message, reserved, nil
 }
 
-func (m *Manager) consumeReservedPromptContext(session *Session, req promptRequest, replayBlock string) {
+func (m *Manager) consumeReservedPromptContext(session *Session, req promptRequest, reserved reservedPromptContext) {
 	if req.delivery != PromptDeliveryNormal {
 		return
 	}
-	m.consumeResumeReplay(session.ID, replayBlock)
+	m.consumePromotionNotice(session, reserved.promotionGeneration)
+	m.consumeResumeReplay(session.ID, reserved.replayBlock)
 	m.consumeWorktreeBindingNotice(session)
-	m.recordImportedContextConsumption(session, req, replayBlock)
+	m.recordImportedContextConsumption(session, req, reserved.replayBlock)
 }

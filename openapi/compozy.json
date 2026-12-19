@@ -10941,6 +10941,61 @@
         ],
         "type": "object"
       },
+      "DeleteSideFamilyPartialErrorPayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "deleted_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failed_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "deleted_ids",
+          "failed_id",
+          "message",
+          "phase"
+        ],
+        "type": "object"
+      },
+      "DeleteSideFamilyResponse": {
+        "properties": {
+          "deleted_predecessor_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "deleted_session_id": {
+            "type": "string"
+          },
+          "deleted_subagent_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "deleted_predecessor_ids",
+          "deleted_session_id",
+          "deleted_subagent_ids"
+        ],
+        "type": "object"
+      },
       "Deprecation": {
         "properties": {
           "code": {
@@ -25419,6 +25474,15 @@
       },
       "OpenSessionSideRequest": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "idempotency_key": {
             "type": "string"
           },
@@ -25427,11 +25491,23 @@
           },
           "name": {
             "type": "string"
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SideRuntimeOverrideInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
-          "idempotency_key",
-          "message"
+          "idempotency_key"
         ],
         "type": "object"
       },
@@ -28654,6 +28730,21 @@
           "idempotency_key",
           "message_id",
           "text"
+        ],
+        "type": "object"
+      },
+      "PromoteSessionSideResponse": {
+        "properties": {
+          "former_parent_session_id": {
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionPayload"
+          }
+        },
+        "required": [
+          "former_parent_session_id",
+          "session"
         ],
         "type": "object"
       },
@@ -39600,20 +39691,39 @@
       },
       "SessionSideItemPayload": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
           "archived_at": {
             "format": "date-time",
             "nullable": true,
+            "type": "string"
+          },
+          "badge": {
             "type": "string"
           },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
+          "delete_family_revision": {
+            "type": "string"
+          },
+          "has_failure": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
+          "last_reply_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
           "name": {
             "type": "string"
+          },
+          "owned_subagent_count": {
+            "type": "integer"
           },
           "pending_clarify_count": {
             "type": "integer"
@@ -39627,16 +39737,35 @@
           "state": {
             "type": "string"
           },
+          "subagent_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentSummaryPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
           }
         },
         "required": [
+          "agent_name",
           "archived_at",
+          "badge",
           "created_at",
+          "delete_family_revision",
+          "has_failure",
           "id",
+          "last_reply_revision",
           "name",
+          "owned_subagent_count",
           "pending_clarify_count",
           "pending_permission_count",
           "prompting",
@@ -45871,6 +46000,33 @@
           "exit_slack",
           "repeat_ratios"
         ],
+        "type": "object"
+      },
+      "SideRuntimeOverrideInput": {
+        "properties": {
+          "acp_options": {
+            "items": {
+              "$ref": "#/components/schemas/AgentACPOptionSelection"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SignalSourceState": {
@@ -119165,6 +119321,100 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/promote": {
+      "post": {
+        "operationId": "promoteSessionSide",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Side chat id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteSessionSideResponse"
+                }
+              }
+            },
+            "description": "Promoted session"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Promotion refused"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Side chat service is unavailable"
+          }
+        },
+        "summary": "Promote a side chat to an independent session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt": {
       "post": {
         "operationId": "sendSessionPrompt",
@@ -120764,7 +121014,7 @@
                 }
               }
             },
-            "description": "Complete side chat list"
+            "description": "Side chats with agent, status, and completed reply revision"
           },
           "400": {
             "content": {
@@ -120805,6 +121055,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Side chat service is unavailable"
           }
         },
         "summary": "List all side chats attached to a session, newest updated first",
@@ -120887,7 +121147,7 @@
                 }
               }
             },
-            "description": "Invalid side chat question or identity"
+            "description": "Invalid side chat question, attachment, runtime, or identity"
           },
           "404": {
             "content": {
@@ -120941,6 +121201,128 @@
           }
         },
         "summary": "Open a side chat without changing its source session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}": {
+      "delete": {
+        "operationId": "deleteSessionSide",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Parent session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Side chat id",
+            "in": "path",
+            "name": "side_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Family revision from the side chat list",
+            "in": "query",
+            "name": "expected_family_revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteSideFamilyResponse"
+                }
+              }
+            },
+            "description": "Deleted side chat family"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing family revision"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Side chat deletion refused"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteSideFamilyPartialErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog rollback or cleanup failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Side chat service is unavailable"
+          }
+        },
+        "summary": "Delete a side chat, its replaced predecessors and their delegated subagents",
         "tags": [
           "sessions"
         ],

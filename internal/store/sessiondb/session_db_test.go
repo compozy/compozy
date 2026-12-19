@@ -2646,6 +2646,35 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 }
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
+	t.Run("Should count raw numeric and array replies as visible text", func(t *testing.T) {
+		t.Parallel()
+		const id = "sess-raw-replies"
+		db := openTestSessionDB(t, id)
+		for i, text := range []string{"42", "true", "[1]"} {
+			turn := fmt.Sprintf("turn-%d", i)
+			reply := canonicalStoreEvent(
+				t,
+				acp.AgentEvent{SessionID: id, TurnID: turn, Type: acp.EventTypeAgentMessage, Text: text},
+				"coder",
+			)
+			reply.Content = text
+			stored, err := db.RecordPersisted(t.Context(), reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := canonicalStoreEvent(
+				t,
+				acp.AgentEvent{SessionID: id, TurnID: turn, Type: acp.EventTypeDone},
+				"coder",
+			)
+			if _, err := db.RecordPersisted(t.Context(), done); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := db.LastReplyRevision(t.Context()); err != nil || got != stored.Sequence {
+				t.Fatalf("revision for %q = %d, %v, want %d", text, got, err, stored.Sequence)
+			}
+		}
+	})
 	t.Run("Should append tool components without resetting the active entry [IT-029]", testComponentProjection)
 	t.Run("Should preserve block structure when redacting component snapshots [IT-030]", testComponentRedaction)
 

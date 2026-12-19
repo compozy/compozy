@@ -40,6 +40,9 @@ func (m *Manager) ReconcileDerivedSessionEvents(ctx context.Context, infos []*In
 			failures = append(failures, err)
 			continue
 		}
+		if err := m.recoverSideFirstPrompt(ctx, derivations, info); err != nil {
+			failures = append(failures, err)
+		}
 		if reemitted {
 			emitted++
 		}

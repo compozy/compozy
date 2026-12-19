@@ -309,6 +309,10 @@ func (h *BaseHandlers) mutateLoopRun(c *gin.Context, mutate func(LoopService) er
 }
 
 func (h *BaseHandlers) respondLoopError(c *gin.Context, err error) {
+	if payload, ok := SideLoopErrorPayload(err); ok {
+		c.JSON(StatusForLoopError(err), payload)
+		return
+	}
 	if conflict, ok := errors.AsType[*LoopVersionConflictError](err); ok {
 		c.JSON(http.StatusConflict, contract.LoopVersionConflictResponse{
 			Error:          ErrLoopVersionConflict.Error(),

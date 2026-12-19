@@ -4,6 +4,14 @@ package client
 
 import "encoding/json"
 
+// SettingsProviderModelsDiscoveryPayload is a daemon API value.
+type SettingsProviderModelsDiscoveryPayload struct {
+	Enabled  *bool  `json:"enabled,omitzero"`
+	Command  string `json:"command,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Timeout  string `json:"timeout,omitempty"`
+}
+
 // SettingsProviderModelsPayload is a daemon API value.
 type SettingsProviderModelsPayload struct {
 	Default   string                                  `json:"default,omitempty"`
@@ -440,11 +448,3 @@ type SettingsUpdateApplyResponse struct {
 
 // SettingsUpdateApplyStatus is a daemon API value.
 type SettingsUpdateApplyStatus string
-
-// SettingsUpdateCancelResponse is a daemon API value.
-type SettingsUpdateCancelResponse struct {
-	Status      SettingsUpdateStatusKind     `json:"status"`
-	OperationID string                       `json:"operation_id,omitempty"`
-	Message     string                       `json:"message"`
-	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
-}

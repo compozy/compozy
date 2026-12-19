@@ -63,18 +63,19 @@ func TestSideCommandAvailability(t *testing.T) {
 			t.Parallel()
 			// UT-030
 			catalog := applySideCommandAvailability(base, &Info{Type: SessionTypeUser, State: StateActive})
-			found := false
+			// UT-007 requires both aliases on eligible sessions.
+			found := map[string]bool{}
 			for _, d := range catalog.Commands {
-				if d.ID == "builtin:side" {
-					found = d.Available
+				if d.ID == "builtin:side" || d.ID == "builtin:btw" {
+					found[d.ID] = d.Available
 				}
 			}
-			if !found {
-				t.Fatal("side unavailable on user session")
+			if !found["builtin:side"] || !found["builtin:btw"] {
+				t.Fatal("side command unavailable on user session")
 			}
 			spawned := applySideCommandAvailability(base, &Info{Type: SessionTypeSpawned})
 			for _, d := range spawned.Commands {
-				if d.ID == "builtin:side" {
+				if d.ID == "builtin:side" || d.ID == "builtin:btw" {
 					t.Fatal("side present on spawned session")
 				}
 			}
@@ -88,6 +89,7 @@ func TestSideCommandAvailability(t *testing.T) {
 			&Info{Type: SessionTypeUser, Lineage: &store.SessionLineage{Kind: store.LineageKindSide}},
 		)
 		reasons := map[string]string{
+			"builtin:btw":      SideErrorMessage(ErrSideNested),
 			"builtin:side":     "Side chats can't open side chats.",
 			"builtin:goal":     "Set Goals in the main session.",
 			"builtin:worktree": "Change worktrees in the main session.",

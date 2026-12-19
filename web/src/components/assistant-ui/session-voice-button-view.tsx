@@ -20,7 +20,10 @@ function RecordingLevelMeter({ levels, frozen }: { levels: readonly number[]; fr
   return (
     <span
       aria-hidden="true"
-      className={cn("flex h-4 items-center gap-px", frozen ? "text-subtle" : "text-fg-2")}
+      className={cn(
+        "flex h-4 items-center gap-px @max-[320px]/composer:hidden",
+        frozen ? "text-subtle" : "text-fg-2"
+      )}
       data-frozen={frozen ? "true" : undefined}
       data-testid="composer-voice-level"
     >
@@ -75,7 +78,8 @@ function DictationPill({ children, testId }: { children: ReactNode; testId: stri
     <span
       role="group"
       aria-label="Voice dictation"
-      className="flex h-(--size-button-icon-default) items-center gap-1 rounded-full border border-line bg-canvas pr-0.5 pl-0.5"
+      data-slot="dictation"
+      className="flex h-(--size-button-icon-default) shrink-0 items-center gap-1 rounded-full whitespace-nowrap border border-line bg-canvas pr-0.5 pl-0.5"
       data-testid={testId}
     >
       {children}

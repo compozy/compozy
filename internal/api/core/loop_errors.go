@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
@@ -47,12 +48,23 @@ func (e *LoopLintFailedError) Error() string {
 	return fmt.Sprintf("loop lint failed: %d error(s)", len(e.Errors))
 }
 
+// SideLoopErrorPayload keeps HTTP, UDS and native Loop refusals identical.
+func SideLoopErrorPayload(err error) (contract.ErrorPayload, bool) {
+	if !errors.Is(err, session.ErrSideLoopUnsupported) {
+		return contract.ErrorPayload{}, false
+	}
+	return contract.ErrorPayload{
+		Code:  "session_side_loop_unsupported",
+		Error: "Start Loops from the main session.",
+	}, true
+}
+
 // StatusForLoopError maps loop-domain failures to transport statuses.
 func StatusForLoopError(err error) int {
 	if errors.Is(err, compozyconfig.ErrProviderDisabled) || errors.Is(err, admission.ErrLocalExecutionDisabled) {
 		return http.StatusConflict
 	}
-	if errors.Is(err, store.ErrWorkspaceArchived) {
+	if errors.Is(err, store.ErrWorkspaceArchived) || errors.Is(err, session.ErrSideLoopUnsupported) {
 		return http.StatusConflict
 	}
 	if status := StatusForActorError(err); status != http.StatusInternalServerError {

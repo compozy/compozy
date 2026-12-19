@@ -190,6 +190,8 @@ func (r *completionRuntime) candidates(
 		return r.models(ctx, providerOverride)
 	case kindSession:
 		return r.sessions(ctx, workspaceRef)
+	case kindSideSession, kindSideSessionWithArchived:
+		return r.sideSessions(ctx, workspaceRef, kind == kindSideSessionWithArchived)
 	case kindLoop:
 		return r.loops(ctx, workspaceRef)
 	case kindAutomation:
@@ -250,7 +252,15 @@ func (r *completionRuntime) sessionLabelCandidates(ctx context.Context, kind com
 
 func kindNeedsWorkspace(kind completionKind) bool {
 	switch kind {
-	case kindAgent, kindSession, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
+	case kindAgent,
+		kindSession,
+		kindSideSession,
+		kindSideSessionWithArchived,
+		kindLoop,
+		kindAutomation,
+		kindWorktree,
+		kindSessionFolder,
+		kindToolset:
 		return true
 	default:
 		return false

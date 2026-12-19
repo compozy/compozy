@@ -263,6 +263,36 @@ func (c *Client) DeleteSessionFolder(ctx context.Context, params DeleteSessionFo
 	return &out, nil
 }
 
+// DeleteSessionSideParams carries the path, query, and header parameters.
+type DeleteSessionSideParams struct {
+	WorkspaceID            string  `url:"workspace_id"`
+	SessionID              string  `url:"session_id"`
+	SideID                 string  `url:"side_id"`
+	ExpectedFamilyRevision string  `url:"expected_family_revision"`
+	Profile                *string `url:"profile"`
+}
+
+// DeleteSessionSide Delete a side chat, its replaced predecessors and their delegated subagents
+func (c *Client) DeleteSessionSide(ctx context.Context, params DeleteSessionSideParams) (*DeleteSideFamilyResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{side_id}", url.PathEscape(params.SideID))
+	query := url.Values{}
+	query.Set("expected_family_revision", params.ExpectedFamilyRevision)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DeleteSideFamilyResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DeleteSettingsHookParams carries the path, query, and header parameters.
 type DeleteSettingsHookParams struct {
 	Name        string  `url:"name"`
@@ -408,39 +438,4 @@ type DeleteTerminalParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
-}
-
-// DeleteTerminal Terminate one terminal
-func (c *Client) DeleteTerminal(ctx context.Context, params DeleteTerminalParams, body TerminalCloseRequest) (*TerminalExitResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalExitResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteVaultSecretParams carries the path, query, and header parameters.
-type DeleteVaultSecretParams struct {
-	Ref string `url:"ref"`
-}
-
-// DeleteVaultSecret Delete one vault secret
-func (c *Client) DeleteVaultSecret(ctx context.Context, params DeleteVaultSecretParams) error {
-	path := "/api/vault/secrets"
-	query := url.Values{}
-	query.Set("ref", params.Ref)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }

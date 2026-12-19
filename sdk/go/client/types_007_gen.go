@@ -423,6 +423,13 @@ type DeleteResourceRequest struct {
 	ExpectedVersion int64 `json:"expected_version"`
 }
 
+// DeleteSideFamilyResponse is a daemon API value.
+type DeleteSideFamilyResponse struct {
+	DeletedSessionID      string   `json:"deleted_session_id"`
+	DeletedSubagentIDs    []string `json:"deleted_subagent_ids"`
+	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
+}
+
 // Deprecation is a daemon API value.
 type Deprecation struct {
 	Code           string `json:"code"`

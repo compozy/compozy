@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -110,7 +109,10 @@ func readNativeAttachmentPath(
 	if err != nil {
 		return "", nil, err
 	}
-	file, err := os.Open(resolvedPath)
+	file, err := fileutil.OpenRegularFile(resolvedPath)
+	if errors.Is(err, fileutil.ErrDirectory) || errors.Is(err, fileutil.ErrNotRegular) {
+		return "", nil, fmt.Errorf("attachment path must identify a regular file: %w", err)
+	}
 	if err != nil {
 		return "", nil, fmt.Errorf("open attachment path: %w", err)
 	}
@@ -120,9 +122,6 @@ func readNativeAttachmentPath(
 	info, err := file.Stat()
 	if err != nil {
 		return "", nil, fmt.Errorf("stat attachment path: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return "", nil, errors.New("attachment path must identify a regular file")
 	}
 	if err := attachmentspkg.ValidateSize(info.Size(), maxBytes); err != nil {
 		return "", nil, err

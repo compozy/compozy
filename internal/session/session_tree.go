@@ -109,7 +109,7 @@ func (m *Manager) ArchiveWithChildren(
 		archiveTree = stoppedStore.ArchiveStoppedSessionTree
 	}
 	var archived store.SessionTreeArchive
-	archiveOnce := func() error {
+	archiveOnce := func(ctx context.Context) error {
 		var err error
 		archived, err = m.archiveTreeWithResumeGuard(
 			ctx,
@@ -119,26 +119,27 @@ func (m *Manager) ArchiveWithChildren(
 			sessionID,
 			opts.RefuseMember,
 		)
+		if refusal, ok := errors.AsType[*archiveRequiresStoppedError](err); ok && refusal.member != sessionID {
+			refusal.tree = treeStore
+		}
 		return err
 	}
-	archiveWithIdleStop := func() error {
-		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, archiveOnce)
-	}
-	attempt := func() error {
-		return m.archiveStoppingSideMembers(ctx, sessionID, archiveWithIdleStop)
+	archiveWithIdleStop := func(ctx context.Context) error {
+		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, func() error { return archiveOnce(ctx) })
 	}
 	switch {
 	case opts.StoppedOnly:
-		err = archiveOnce()
+		err = archiveOnce(ctx)
 	case opts.Stop:
 		subagentRoot := m.isSubagentArchiveTarget(ctx, workspaceID, sessionID)
-		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, func(member string) bool {
+		mayStop := func(_ context.Context, member string) bool {
 			return !subagentRoot || member != sessionID
-		})
+		}
+		err = m.archiveStoppingLiveMembers(ctx, sessionID, archiveWithIdleStop, mayStop)
 	case m.isSubagentArchiveTarget(ctx, workspaceID, sessionID):
-		err = archiveWithIdleStop()
+		err = archiveWithIdleStop(ctx)
 	default:
-		err = attempt()
+		err = m.archiveStoppingSideMembers(ctx, sessionID, archiveWithIdleStop)
 	}
 	if err != nil {
 		return nil, err
@@ -224,7 +225,14 @@ func (m *Manager) DeleteWithChildren(
 	workspaceID string,
 	sessionID string,
 ) ([]string, error) {
-	return m.deleteWithChildren(ctx, workspaceID, sessionID, m.Delete)
+	var families []string
+	opts := sessionDeleteOptions{onSideCommit: func(ids []string) {
+		families = append(families, ids...)
+	}}
+	deleted, err := m.deleteWithChildren(ctx, workspaceID, sessionID, func(ctx context.Context, id string) error {
+		return m.deleteSession(ctx, id, opts)
+	})
+	return mergeDeletedFamilies(deleted, families), err
 }
 
 func (m *Manager) deleteWithChildren(
@@ -290,6 +298,12 @@ func (m *Manager) tryDeleteTree(
 	}
 	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
 		return nil, false, err
+	}
+	if isSideLineage(root.Lineage) {
+		if err := deleteOne(ctx, sessionID); err != nil {
+			return nil, errors.Is(err, ErrDeleteStopAccepted), err
+		}
+		return []string{sessionID}, true, nil
 	}
 	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
 	if err != nil {
@@ -430,7 +444,7 @@ func readDeleteTreeDescendants(
 	if err != nil {
 		return nil, err
 	}
-	return descendants, ctx.Err()
+	return independentDeleteDescendants(descendants), ctx.Err()
 }
 
 func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {

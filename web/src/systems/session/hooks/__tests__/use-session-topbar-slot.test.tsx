@@ -206,6 +206,8 @@ describe("useSessionTopbarSlot", () => {
           attention: true,
           open: true,
           count: 2,
+          runningCount: 1,
+          unreadCount: 1,
           onToggle,
         }}
       />
@@ -217,8 +219,44 @@ describe("useSessionTopbarSlot", () => {
     expect(item).toHaveAttribute("data-state", "open");
     expect(within(item).getByTestId("session-side-toggle-count")).toHaveTextContent("2");
     expect(within(item).getByTestId("session-side-toggle-attention")).toBeInTheDocument();
+    // Attention outranks working and unread: one glyph per item.
+    expect(within(item).queryByTestId("session-side-toggle-running")).not.toBeInTheDocument();
     await user.click(item);
     expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+  // Invariant: the Side chats item shows one state, needs you > working > unread (`_uiux.md` S9).
+  // Owner: session actions menu; canonical suite: use-session-topbar-slot.
+  it("Should show working before unread on the Side chats item when nothing needs you", async () => {
+    const user = userEvent.setup();
+    const control = {
+      name: "Side chats",
+      testId: "session-side-toggle",
+      attention: false,
+      open: false,
+      count: 3,
+      runningCount: 1,
+      unreadCount: 2,
+      onToggle: vi.fn(),
+    };
+    const openItem = async (sideChatsControl: typeof control) => {
+      const view = renderWithTopbar(
+        <SessionPublisher onStop={vi.fn()} sideChatsControl={sideChatsControl} />
+      );
+      await user.click(screen.getByTestId("session-actions-trigger"));
+      const item = await screen.findByRole("menuitem", { name: "Side chats" });
+      return { item, unmount: view.unmount };
+    };
+
+    const working = await openItem(control);
+    expect(within(working.item).getByTestId("session-side-toggle-running")).toBeInTheDocument();
+    expect(
+      within(working.item).queryByTestId("session-side-toggle-unread")
+    ).not.toBeInTheDocument();
+    working.unmount();
+
+    const unread = await openItem({ ...control, runningCount: 0 });
+    expect(within(unread.item).getByTestId("session-side-toggle-unread")).toBeInTheDocument();
+    expect(within(unread.item).getByTestId("session-side-toggle-count")).toHaveTextContent("3");
   });
   // Invariant: stopping a Goal session explains its pause and requires confirmation before mutation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.

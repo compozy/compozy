@@ -144,6 +144,11 @@ func (m *Manager) readPersistedSessionInfos(
 
 // Status returns the current session status from memory or on-disk metadata.
 func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
+	if ctx != nil {
+		if err := m.repairPendingPromotion(ctx, id); err != nil {
+			return nil, err
+		}
+	}
 	info, err := m.StoredStatus(ctx, id)
 	if err != nil {
 		return nil, err
