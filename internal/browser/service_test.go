@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -31,9 +32,73 @@ func (p *servicePage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) 
 func (p *servicePage) Close(context.Context) error                              { p.closed = true; return nil }
 func (p *servicePage) FenceTakeover(context.Context, uint64) error              { return nil }
 
+type serviceJournal struct {
+	JournalBackend
+	operations []string
+	err        error
+}
+
+func (j *serviceJournal) Record(_ context.Context, _ Actor, _ TabSnapshot, _ *RedactedValues, op, _ string) error {
+	j.operations = append(j.operations, op)
+	return j.err
+}
+
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := loginService(t)
+		page := new(servicePage)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		j := &serviceJournal{err: errors.New("journal unavailable")}
+		m.cfg.Journal = j
+		page.methods = nil
+		raw := []byte(`{"action":"press","key":"Enter"}`)
+		result, err := m.Execute(ctx, a, opAct, tab.TabID, raw)
+		requireOK(t, err)
+		data, err := json.Marshal(result)
+		requireOK(t, err)
+		var reply struct {
+			ActResult
+			Warning JournalWarning `json:"journal_warning"`
+		}
+		requireOK(t, json.Unmarshal(data, &reply))
+		if !reply.OK || reply.TabID != tab.TabID || reply.Warning.Code != "applied_unrecorded" || reply.Warning.Retryable {
+			t.Fatalf("action result = %s", data)
+		}
+		if len(j.operations) != 1 || len(page.methods) != 2 || page.methods[0] != cdpDispatchKeyEvent ||
+			page.methods[1] != cdpDispatchKeyEvent {
+			t.Fatalf("journal = %v, key events = %v", j.operations, page.methods)
+		}
+		page.fail = cdpDispatchKeyEvent
+		_, err = m.Execute(ctx, a, opAct, tab.TabID, raw)
+		if err == nil || errors.Is(err, j.err) {
+			t.Fatalf("driver failure = %v", err)
+		}
+	})
+	t.Run("Should omit passive display changes from the journal", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		for _, raw := range []string{
+			`{"action":"set_appearance","color_scheme":"dark"}`,
+			`{"action":"resize","viewport":{"mode":"freeform","width":640,"height":480}}`,
+		} {
+			_, err := m.Execute(ctx, a, opAct, tab.TabID, []byte(raw))
+			requireOK(t, err)
+		}
+		if len(j.operations) != 0 {
+			t.Fatalf("passive display records = %v", j.operations)
+		}
+	})
 	t.Run("Should let queued observers finish after control changes return", func(t *testing.T) {
 		t.Parallel()
 		m, a, operator, _ := loginService(t)
