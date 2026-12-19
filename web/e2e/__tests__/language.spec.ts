@@ -61,15 +61,20 @@ async function changeLanguage(page: Page, name: string) {
   await expect(page.getByRole("menuitemradio")).toHaveCount(0);
 }
 
-async function verifyPlacement(page: Page, wide: boolean) {
+function railControls(page: Page, wide: boolean) {
   const foot = page.locator(
     wide ? '[data-slot="os-rail-foot"]' : '[data-slot="os-dock-tabbar-trailing"]'
   );
+  return { foot, themeToggle: foot.locator("button[data-resolved-theme]") };
+}
+
+async function verifyPlacement(page: Page, wide: boolean) {
+  const { foot, themeToggle } = railControls(page, wide);
   await expect(foot).toBeVisible();
   const controls = [
     languageButton(page),
     foot.getByTestId("os-menubar-profile"),
-    foot.locator('[data-slot="theme-toggle"]'),
+    themeToggle,
     foot.locator('[data-slot="os-rail-settings"]'),
   ];
   for (const control of controls) await expect(control).toBeInViewport();
@@ -180,10 +185,10 @@ for (const display of displays) {
     };
     await expect.poll(turn).not.toBe("");
     const id = await turn();
+    const { themeToggle } = railControls(page, display.width === 2560);
     for (const theme of ["dark", "light"]) {
       const root = page.locator("html");
-      if ((await root.getAttribute("data-theme")) !== theme)
-        await page.locator('[data-slot="theme-toggle"]').click();
+      if ((await root.getAttribute("data-theme")) !== theme) await themeToggle.click();
       await expect(root).toHaveAttribute("data-theme", theme);
       await changeLanguage(page, "English");
       await capture(page, info, "draft");
@@ -213,8 +218,7 @@ for (const display of displays) {
     await expect(approval.permissionPrompt).toBeVisible();
     for (const theme of ["dark", "light"]) {
       const root = page.locator("html");
-      if ((await root.getAttribute("data-theme")) !== theme)
-        await page.locator('[data-slot="theme-toggle"]').click();
+      if ((await root.getAttribute("data-theme")) !== theme) await themeToggle.click();
       await expect(root).toHaveAttribute("data-theme", theme);
       await changeLanguage(page, "English");
       await capture(page, info, "approval");
