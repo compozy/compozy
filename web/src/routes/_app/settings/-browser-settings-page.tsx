@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
   Button,
   Empty,
@@ -124,7 +124,7 @@ function BrowserSettingsContent({
 }) {
   const api = browserSettingsApi(scope);
   const preferences = useBrowserPreferences(scope.computerId);
-  const profiles = useSettingsProfiles(api);
+  const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);
   const denied = [profiles.error, policy.error, preferences.query.error].some(
     error => error instanceof BrowserSettingsError && error.status === 403
@@ -335,13 +335,12 @@ function ProfileSettings({
   api: BrowserSettingsApi;
   scope: BrowserScope;
   workspaceName: string;
-  profiles: ReturnType<typeof useSettingsProfiles>;
+  profiles: UseQueryResult<OperationResponse<"browserProfiles", 200>>;
   preferences: ReturnType<typeof useBrowserPreferences>;
   denied: boolean;
 }) {
   return (
     <>
-      {" "}
       {profiles.isPending ? (
         <ListingRowSkeleton count={3} />
       ) : profiles.isError ? (
@@ -385,8 +384,4 @@ function ProfileSettings({
       )}
     </>
   );
-}
-
-function useSettingsProfiles(api: BrowserSettingsApi) {
-  return useQuery(api.profiles);
 }

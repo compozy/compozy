@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { browserApi } from "../../adapters/browser-api";
 import { saveBrowserFile } from "../../lib/browser-download";
+import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
 import { BrowserJournalPage } from "../browser-journal-page";
 import { JournalCustomRange } from "../browser-journal-time";
@@ -24,15 +25,23 @@ const row = {
   artifact_id: "",
 };
 function journal(readOnly = false) {
+  journalLayout();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
-  const list = vi
-    .spyOn(browserApi, "journal")
-    .mockImplementation(async (_, filters) =>
-      filters?.cursor
-        ? { entries: [{ ...row, id: "older", summary: "Previous page" }], next_cursor: "" }
-        : { entries: [row], next_cursor: "cursor" }
-    );
+  const list = vi.spyOn(browserApi, "journal").mockImplementation(async (_, filters) => {
+    if (filters && "q" in filters && filters.q === "unrelated")
+      return { entries: [], next_cursor: "" };
+    if (filters && "q" in filters && filters.q === "invoice")
+      return { entries: [{ ...row, id: "invoice", summary: "Saved invoice" }], next_cursor: "" };
+    return filters?.cursor
+      ? {
+          entries: [
+            { ...row, id: "older", summary: "Previous page", created_at: "2026-12-17T20:00:00Z" },
+          ],
+          next_cursor: "",
+        }
+      : { entries: [row], next_cursor: "cursor" };
+  });
   const archive = new Blob(["zip"]);
   const download = vi.spyOn(browserApi, "exportJournal").mockResolvedValue(archive);
   render(
@@ -56,50 +65,82 @@ afterEach(() => {
 describe("BrowserWorkspaceJournal", () => {
   it("exports the selected closed tab and session with the selected format", async () => {
     const { download, archive } = journal();
-    const closed = await screen.findByRole("option", { name: /shop.example · Closed/ });
-    await userEvent.selectOptions(screen.getByLabelText("Tab"), closed);
-    await userEvent.selectOptions(screen.getByLabelText("Session"), "session");
-    await userEvent.selectOptions(screen.getByLabelText("Event kind"), "error");
-    await userEvent.selectOptions(screen.getByLabelText("Export format"), "json-zip");
     await screen.findByText("Checkout opened");
-    await userEvent.click(screen.getByRole("button", { name: "Export ZIP" }));
+    await userEvent.click(screen.getByLabelText("Tab"));
+    await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed/ }));
+    await userEvent.click(screen.getByLabelText("Session"));
+    await userEvent.click(await screen.findByRole("option", { name: /Review checkout/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Errors" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "JSON (.zip)" }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "one" }),
-        expect.objectContaining({ tab_id: "closed", kind: "error", session_id: "session" }),
+        expect.objectContaining({ tab_id: "closed", outcome: "failed", session_id: "session" }),
         "json-zip"
       )
     );
     expect(saveBrowserFile).toHaveBeenCalledWith(archive, "browser-journal.zip");
   });
-  it("loads another cursor before searching all loaded entries", async () => {
-    const { list } = journal();
-    await userEvent.click(await screen.findByRole("button", { name: "Load older entries" }));
+  it("loads by cursor, searches the server and exports the search", async () => {
+    const { list, download } = journal();
+    await screen.findByText("Checkout opened");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    fireEvent.scroll(document.querySelector('[data-slot="virtual-list"]')!, {
+      target: { scrollTop: 200 },
+    });
     await screen.findByText("Previous page");
     expect(list).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ cursor: "cursor" }),
       expect.any(AbortSignal)
     );
-    await userEvent.type(screen.getByLabelText("Search loaded entries"), "previous");
+    const search = screen.getByLabelText("Search the journal");
+    await userEvent.type(search, "invoice");
+    await screen.findByText("Saved invoice");
     expect(screen.queryByText("Checkout opened")).toBeNull();
-    expect(screen.getByText("Previous page")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export ZIP" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Markdown (.zip)" }));
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ q: "invoice" }),
+        "markdown-zip"
+      )
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(search).toHaveValue("");
+    expect(await screen.findByText("Checkout opened")).toBeVisible();
   });
-  it("blocks an inverted date range and recovers on reset", async () => {
-    journal();
-    fireEvent.change(screen.getByLabelText("Since"), { target: { value: "2026-12-19T15:00" } });
-    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "2026-12-18T12:00" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("The end must follow the start.");
-    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
-    expect(await screen.findByText("Checkout opened")).toBeInTheDocument();
-  });
-  it("shows empty search results and hides export in viewer mode", async () => {
+  it("keeps the viewer export restriction and clears empty results", async () => {
     journal(true);
     await screen.findByText("Checkout opened");
-    await userEvent.type(screen.getByLabelText("Search loaded entries"), "unrelated");
-    expect(await screen.findByText("No matching entries")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Export ZIP" })).toBeNull();
+    await userEvent.type(screen.getByLabelText("Search the journal"), "unrelated");
+    expect(await screen.findByText("No matching entries")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+    expect(await screen.findByText("Checkout opened")).toBeVisible();
+  });
+  it("uses the preset and clears all active filters together", async () => {
+    const { list } = journal();
+    await screen.findByText("Checkout opened");
+    await userEvent.click(screen.getByRole("button", { name: "Agents" }));
+    await userEvent.click(screen.getByRole("button", { name: "Time range" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Yesterday" }));
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          actor_kind: "agent",
+          since: expect.any(String),
+          until: expect.any(String),
+        }),
+        expect.anything()
+      )
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -110,10 +151,27 @@ function journalLayout() {
     return this.dataset.slot === "virtual-list" ? 480 : this.hasAttribute("data-index") ? 56 : 0;
   });
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1040);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(480);
 }
 
 describe("Journal timeline", () => {
+  it("labels old events and moves between details with arrow keys", async () => {
+    expect(journalTitle({ ...row, kind: "act", summary: "act" })).toBe("Used the page");
+    journalLayout();
+    const props = journalFixture("idle");
+    render(<BrowserJournalPage {...props} />);
+    await userEvent.click(
+      (await screen.findAllByRole("button", { name: "Clicked the Pay button" }))[0]!
+    );
+    const details = await screen.findByRole("dialog", { name: "Entry details" });
+    expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(within(details).getByText("Visited checkout")).toBeVisible();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
+  });
+
   it("renders one windowed rail for 1,000 entries and offers a jump for live arrivals", async () => {
     journalLayout();
     const props = journalFixture("scale");

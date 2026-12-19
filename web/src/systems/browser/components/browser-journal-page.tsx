@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useJournalRows, useJournalSelection } from "../hooks/use-browser-journal-view";
 import {
   Alert,
   AlertTitle,
@@ -14,7 +15,7 @@ import {
 import { AlertCircle, History, SearchX } from "@compozy/ui/icons";
 import { JournalToolbar, type ToolbarProps } from "./browser-journal-toolbar";
 import { JournalDetails, JournalEvent, type JournalActions } from "./browser-journal-event";
-import { journalRows, type JournalItem, type JournalRow } from "./browser-journal-rows";
+import type { JournalItem, JournalRow } from "./browser-journal-rows";
 
 export interface JournalProps extends ToolbarProps, JournalActions {
   items: JournalItem[];
@@ -97,30 +98,6 @@ function JournalEmpty({ lockedTab, filters, onChange, onStart }: JournalProps) {
   );
 }
 
-function useJournalSelection(items: JournalItem[]) {
-  const [selected, setSelected] = useState<string>();
-  const [width, setWidth] = useState(420);
-  const index = items.findIndex(i => i.entry.id === selected);
-  const item = items[index];
-  useEffect(() => {
-    if (!item) return;
-    function move(event: KeyboardEvent) {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest("input,textarea,[contenteditable=true]")
-      )
-        return;
-      const next = items[index + (event.key === "ArrowDown" ? 1 : -1)];
-      if (!next) return;
-      event.preventDefault();
-      setSelected(next.entry.id);
-    }
-    document.addEventListener("keydown", move);
-    return () => document.removeEventListener("keydown", move);
-  }, [index, item, items]);
-  return { item, setSelected, width, setWidth };
-}
 function JournalContent(props: JournalProps) {
   const { items, filters, tabs, lockedTab, onChange } = props;
   const { item, setSelected, width, setWidth } = useJournalSelection(items);
@@ -158,26 +135,6 @@ function JournalContent(props: JournalProps) {
   );
 }
 
-function useJournalRows(items: JournalItem[]) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const [anchor, setAnchor] = useState<string>();
-  const offset = anchor
-    ? Math.max(
-        0,
-        items.findIndex(item => item.entry.id === anchor)
-      )
-    : 0;
-  const rows = journalRows(offset ? items.slice(offset) : items, expanded);
-  function toggle(id: string) {
-    setExpanded(prev => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-  return { rows, toggle, offset, setAnchor };
-}
-
 type TimelineRow = JournalRow | { id: "footer" | "start" };
 function rowHeight(row: TimelineRow) {
   if (!("item" in row)) return row.id === "start" ? 1 : 36;
@@ -201,12 +158,9 @@ function JournalTimeline({
   const [scrollTop, setScrollTop] = useState(0);
   const visible = list.virtualItems.find(r => r.end > scrollTop);
   const day = rows[Math.max(0, (visible?.index ?? 1) - 1)]?.day ?? rows.at(-1)?.day;
-  const atEnd = list.visibleKeys.includes("footer");
-  useEffect(() => {
-    if (atEnd && more && !fetching && !failed) onMore();
-  }, [atEnd, more, fetching, failed, onMore]);
   function scroll(event: React.UIEvent<HTMLDivElement>) {
-    const top = event.currentTarget.scrollTop;
+    const { scrollTop: top, scrollHeight, clientHeight } = event.currentTarget;
+    if (more && !fetching && !failed && top + clientHeight >= scrollHeight - 64) onMore();
     setScrollTop(top);
     if (top <= 1) setAnchor(undefined);
     else if (!offset) setAnchor(items[0]?.entry.id);
@@ -248,7 +202,31 @@ function JournalTimeline({
                 <JournalEvent row={row} {...actions} onSelect={onSelect} onToggle={toggle} />
               </div>
             ) : (
-              <p className="px-6 py-2 text-meta text-muted-foreground" role="status">
+              <p
+                className="px-6 py-2 text-meta text-muted-foreground"
+                role="status"
+                ref={node => {
+                  if (
+                    !node ||
+                    !more ||
+                    fetching ||
+                    failed ||
+                    typeof IntersectionObserver === "undefined"
+                  )
+                    return;
+                  const observer = new IntersectionObserver(
+                    ([entry]) => {
+                      if (entry?.isIntersecting) {
+                        observer.disconnect();
+                        onMore();
+                      }
+                    },
+                    { root: node.closest('[data-slot="virtual-list"]') }
+                  );
+                  observer.observe(node);
+                  return () => observer.disconnect();
+                }}
+              >
                 {more ? (failed ? "" : "Loading older entries…") : "Start of the journal"}
               </p>
             )

@@ -1,6 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { browserApi } from "../../adapters/browser-api";
+import { browserKeys } from "../../lib/query-keys";
+import type { BrowserTab, BrowserWindowAppProps } from "../../types";
+import { BrowserStartView } from "../browser-start-view";
+import { act, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFixture } from "../../mocks/browser-start";
 import { BrowserStartPage } from "../browser-start-page";
 
@@ -65,5 +70,110 @@ describe("Browser start", () => {
   ])("shows the %s state", (state, copy) => {
     render(<BrowserStartPage {...startFixture(state)} />);
     expect(screen.getByText(new RegExp(copy))).toBeVisible();
+  });
+});
+
+const tab: BrowserTab = {
+  tab_id: "existing",
+  browser_profile: "default",
+  url: "http://localhost:5173/",
+  title: "Storefront",
+  runtime: "headless",
+  viewport: { mode: "fill", width: 0, height: 0 },
+  control: {
+    owner: "human:operator",
+    epoch: 1,
+    annotating: false,
+    draining: false,
+    devtools: false,
+  },
+  vault_tainted: false,
+  pending_dialog: null,
+  pending_file_choosers: [],
+};
+function start(state = "installed") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const props: BrowserWindowAppProps = {
+    mode: "start",
+    workspaceId: "start-test",
+    searchUrl: "https://search.example/?q=%s",
+    defaultRuntime: "headless",
+    defaultViewport: { mode: "fixed", width: 800, height: 600 },
+    onOpenJournal: vi.fn(),
+    onOpenTab: vi.fn(),
+    onOpenSettings: vi.fn(),
+    onOpenSession: vi.fn(),
+    onOpenVault: vi.fn(),
+  };
+  const status = {
+    engine: {
+      state,
+      bytes_downloaded: 20,
+      bytes_total: 30,
+      version: "",
+      executable_path: "",
+      remediation_command: "",
+    },
+    active_tabs: 1,
+    desktop_bridge: false,
+    dev_servers: [],
+  };
+  vi.spyOn(browserApi, "status").mockResolvedValue(status);
+  vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles: [] });
+  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+  vi.spyOn(browserApi, "servers").mockResolvedValue({
+    servers: [{ url: tab.url, label: "Vite", session_id: "one" }],
+  });
+  vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
+  const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "new" });
+  const close = vi
+    .spyOn(browserApi, "close")
+    .mockResolvedValue({ tab_id: tab.tab_id, closed: true });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserStartView {...props} />
+    </QueryClientProvider>
+  );
+  return { client, status, props, open, close };
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+describe("Browser start controller", () => {
+  it("uses the selected search engine, runtime and viewport after installation", async () => {
+    const { client, status, props, open } = start("installing");
+    await screen.findByText("Installing Chromium");
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Address" }), "red shoes{Enter}");
+    await screen.findByText("Opens when the browser is ready.");
+    expect(open).not.toHaveBeenCalled();
+    act(() => {
+      client.setQueryData(browserKeys.engine(props), {
+        ...status,
+        engine: { ...status.engine, state: "installed" },
+      });
+    });
+    await waitFor(() => expect(props.onOpenTab).toHaveBeenCalledWith("new"));
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId: "start-test" }),
+      expect.objectContaining({
+        url: "https://search.example/?q=red%20shoes",
+        runtime: "headless",
+        viewport: props.defaultViewport,
+      })
+    );
+  });
+  it("omits a live server and closes through the tab mutation", async () => {
+    const { close, props } = start();
+    await screen.findByRole("button", { name: "Storefront" });
+    expect(screen.queryByText("Dev servers")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Close tab" }));
+    await waitFor(() =>
+      expect(close).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ workspaceId: "start-test" }),
+        "existing"
+      )
+    );
+    expect(props.onOpenTab).not.toHaveBeenCalled();
   });
 });
