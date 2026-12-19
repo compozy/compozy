@@ -29,3 +29,5 @@ overlaps: BR-browser-restore-window
 11. Switch workspaces and profiles. Check that neither operation closes the original page.
 12. Close a page from an agent. Check the reason, then select **Reopen**.
 13. Repeat on a Remote Computer and with a local native tab.
+14. Open a popup that closes itself. Verify that only the popup disappears, without a closure notice.
+15. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.

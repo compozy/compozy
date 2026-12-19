@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
@@ -15,6 +16,7 @@ import { useBrowserPageInbox } from "../../hooks/use-browser-page-events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
+import { BrowserViewportState } from "../browser-viewport-state";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -138,6 +140,34 @@ it("offers Browser when the saved window points to a closed tab with no cached a
   expect(onOpenStart).toHaveBeenCalledOnce();
 });
 
+it.each(["closed_by_page", "navigation_blocked"])(
+  "handles the popup close reason %s from the tab request",
+  async reason => {
+    const onClose = vi.fn();
+    const request = vi
+      .spyOn(api, "daemonFetch")
+      .mockResolvedValue(
+        Response.json(
+          { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
+          { status: 404 }
+        )
+      );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindowApp {...app} onClose={onClose} />
+      </QueryClientProvider>
+    );
+    if (reason === "closed_by_page") {
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(screen.queryByText("This tab closed")).toBeNull();
+    } else {
+      await screen.findByText("The browser blocked this popup.");
+      expect(onClose).not.toHaveBeenCalled();
+    }
+    expect(request).toHaveBeenCalledOnce();
+  }
+);
+
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;
 }
@@ -235,15 +265,22 @@ it("follows new console messages beyond the first page and returns to the previo
   const user = userEvent.setup();
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1024);
   vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
-  const entries = Array.from({ length: 101 }, (_, i) => ({
+  const entries = Array.from({ length: 200 }, (_, i) => ({
     kind: "console",
     seq: i + 1,
     timestamp: "2026-12-19T12:00:00Z",
     text: "Event " + (i + 1),
   }));
   vi.spyOn(browserApi, "logs").mockImplementation(async (_scope, id, filters) => {
-    const page = entries.slice(0, Number(filters?.limit));
-    return { tab_id: id, entries: page, next_after_seq: page.length, dropped_before_seq: 0 };
+    const after = Number(filters?.after_seq || 0);
+    const next = Math.min(entries.length, after + Number(filters?.limit));
+    return {
+      tab_id: id,
+      entries: entries.slice(after, next),
+      next_after_seq: next,
+      has_more: next < entries.length,
+      dropped_before_seq: 0,
+    };
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -261,6 +298,12 @@ it("follows new console messages beyond the first page and returns to the previo
   await user.click(follow);
   await screen.findByText("Event 100");
   expect(screen.queryByText("Event 101")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show newer" }));
+  await screen.findByText("Event 200");
+  expect(screen.queryByText("Event 100")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show newer" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show earliest" }));
+  await screen.findByText("Event 100");
 });
 
 function displayTab(current: BrowserTab) {
@@ -363,19 +406,74 @@ it("keeps the native driver attached while DevTools suspends page input", async 
   expect(screen.getByRole("button", { name: "Close DevTools" })).toBeEnabled();
 });
 
+it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
+  await screen.findByLabelText("Page");
+  expect(screen.queryByText(/streamed browser/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
+});
+
+it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const change = vi.spyOn(browserApi, "runtime");
+  vi.spyOn(browserApi, "list").mockResolvedValue({
+    next_cursor: "",
+    tabs: [tab, { ...tab, tab_id: "brw_2" }],
+  });
+  displayTab({ ...tab, runtime_reason: "profile_lease" });
+  await screen.findByText(/shares the streamed browser/);
+  await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
+  await screen.findByText(/reloads 2 tabs in Default/);
+  expect(change).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
+  expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+});
+
 it("uses the snapshot for history and renders navigation failures inside the viewport", async () => {
   displayTab({
     ...tab,
     can_go_back: true,
     can_go_forward: false,
-    load_error: { code: "ERR_CONNECTION_REFUSED", url: tab.url },
+    load_error: { code: "net::ERR_CONNECTION_REFUSED", url: tab.url },
   });
   await screen.findByText("This page could not load");
-  expect(screen.getByText("ERR_CONNECTION_REFUSED")).toBeInTheDocument();
+  expect(screen.getByText(/server refused the connection/)).toBeInTheDocument();
+  expect(screen.getByText("net::ERR_CONNECTION_REFUSED")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
 });
+
+it.each([
+  ["net::ERR_NAME_NOT_RESOLVED", /could not find this site/],
+  ["net::ERR_CONNECTION_RESET", /connection closed/],
+  ["net::ERR_INTERNET_DISCONNECTED", /browser is offline/],
+  ["net::ERR_TIMED_OUT", /page took too long to load/],
+  ["net::ERR_CONNECTION_TIMED_OUT", /server took too long to accept/],
+  ["net::ERR_SSL_PROTOCOL_ERROR", /could not establish a secure connection/],
+  ["net::ERR_CERT_COMMON_NAME_INVALID", /certificate does not match/],
+  ["net::ERR_CERT_DATE_INVALID", /certificate is not valid on the current date/],
+  ["net::ERR_CERT_AUTHORITY_INVALID", /does not trust the issuer/],
+  ["net::ERR_TOO_MANY_REDIRECTS", /redirected the browser too many times/],
+  ["net::ERR_ABORTED", /stopped loading the page/],
+  ["load_failed", /could not open this address/],
+] as const)("explains the navigation failure %s in the tab", (code, message) => {
+  render(<BrowserViewportState state="failed" loadCode={code} />);
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(screen.getByText(code)).toBeInTheDocument();
+});
+
+it("shows the generic failure for unknown codes from older browsers", () => {
+  const code = "https://shop.example/?token=private";
+  render(<BrowserViewportState state="failed" loadCode={code} />);
+  expect(screen.getByText(/could not open this address/)).toBeInTheDocument();
+  expect(screen.getByText("load_failed")).toBeInTheDocument();
+  expect(screen.queryByText(/token=private/)).toBeNull();
+});
+
 it("stops only the navigation that the loading snapshot identifies", async () => {
   const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
     tab_id: tab.tab_id,

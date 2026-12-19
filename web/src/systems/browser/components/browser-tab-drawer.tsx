@@ -154,13 +154,16 @@ function BrowserLogs({
   const [follow, setFollow] = useState(false);
   const tail = useRef<HTMLDivElement>(null);
   // Follow the entire ring for this log kind. A paged read can miss the newest entry.
+  const limit = follow ? 200 : 100;
   const logs = useBrowserLogs(scope, tabId, {
     kind,
     ...filters,
     after_seq: follow ? "" : filters.after_seq,
-    limit: follow ? 200 : 100,
+    limit,
   });
   const entries = logs.data?.entries ?? [];
+  const hasMore =
+    logs.data && "has_more" in logs.data ? logs.data.has_more === true : entries.length === limit;
   const last = entries.at(-1)?.seq;
   useEffect(() => {
     if (follow) tail.current?.scrollIntoView({ block: "nearest" });
@@ -245,7 +248,7 @@ function BrowserLogs({
           Show earliest
         </Button>
       )}
-      {!follow && entries.length === 100 && logs.data?.next_after_seq && (
+      {!follow && hasMore && Boolean(logs.data?.next_after_seq) && (
         <Button
           variant="ghost"
           size="sm"

@@ -50,6 +50,10 @@ export const noticeFixtures = {
   },
   pdf: { text: "PDF ready", label: "Open" },
   clipboard: { text: "Page text available", label: "Copy" },
+  streamed: {
+    text: "This tab shares the streamed browser with other tabs in this profile.",
+    label: "Use this computer",
+  },
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
 };
@@ -60,7 +64,7 @@ export const viewportFixtures = {
     onRetry: noop,
     onBrowser: noop,
   },
-  failed: { state: "failed", description: "ERR_CONNECTION_REFUSED", onRetry: noop },
+  failed: { state: "failed", loadCode: "net::ERR_CONNECTION_REFUSED", onRetry: noop },
   unavailable: {
     state: "unavailable",
     description: "The computer is offline.",
