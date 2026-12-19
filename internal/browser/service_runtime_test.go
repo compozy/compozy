@@ -387,6 +387,8 @@ func TestServiceRuntime(t *testing.T) {
 		if len(desktop.pages) != 1 || !desktop.pages[0].closed {
 			t.Fatal("The disconnected page was not retired.")
 		}
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		desktop.offline = false
 		m.restoreDesktop(ctx, a)
 		recovered, err := m.Get(ctx, a, initial.TabID)

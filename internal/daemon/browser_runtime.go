@@ -176,7 +176,22 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 		return err
 	}
 	p.epoch.Store(epoch)
-	p.writer.Store(browser.ActorKind(""))
+	return p.syncWriter(ctx)
+}
+
+func (p *browserDesktopPage) syncWriter(ctx context.Context) error {
+	writer := p.binding.tab.Writer
+	if writer == nil {
+		return nil
+	}
+	kind := writer()
+	if previous := p.writer.Load(); previous == kind {
+		return nil
+	}
+	if err := p.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
+		return err
+	}
+	p.writer.Store(kind)
 	return nil
 }
 
@@ -187,12 +202,9 @@ func (p *browserDesktopPage) Call(
 	method string,
 	params, result any,
 ) error {
-	if writer := p.binding.tab.Writer; writer != nil && epoch > 0 {
-		kind := writer()
-		if previous := p.writer.Swap(kind); previous != kind {
-			if err := p.Driver.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
-				return err
-			}
+	if epoch > 0 {
+		if err := p.syncWriter(ctx); err != nil {
+			return err
 		}
 	}
 	if epoch == 0 && method == "Runtime.evaluate" {

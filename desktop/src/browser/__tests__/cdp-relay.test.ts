@@ -122,7 +122,7 @@ it("routes only current-generation commands and closes the previous guest on mig
   expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 5 });
   f.receive({ ...identity, type: "reload_tainted_guest" });
   expect(f.guest.reloadIgnoringCache).toHaveBeenCalledOnce();
-  for (const type of ["pointer", "viewer_size", "turn"]) {
+  for (const type of ["pointer", "turn"]) {
     f.receive({ ...identity, type, params: { x: 17 }, active: true });
     expect(f.product.send).toHaveBeenLastCalledWith("browser:" + type, {
       tab_id: grant.tab_id,
@@ -347,4 +347,16 @@ it("keeps a different partition's guest active during a purge", async () => {
   expect(f.guest.close).not.toHaveBeenCalled();
   expect(f.partition.clearStorageData).not.toHaveBeenCalled();
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBe(f.contents);
+});
+
+it("reports transport loss once and never requests a runtime change", async () => {
+  const f = await attached();
+  f.product.send.mockClear();
+  f.stream.emit("end");
+  f.stream.emit("close");
+  expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:disconnected", {
+    tab_id: grant.tab_id,
+  });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(f.frames).toEqual([]);
 });

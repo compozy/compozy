@@ -120,11 +120,29 @@ func TestRelay(t *testing.T) {
 		e.Type = "cdp_reply"
 		e.Result = json.RawMessage(`{"errorText":"net::ERR_FAILED","loaderId":"main"}`)
 		must(t, send(t, r, e))
-		if nav, ok := errors.AsType[*NavigationError](
+		if nav, ok := errors.AsType[*browser.DesktopNavigationError](
 			<-done,
 		); !ok || nav.LoaderID != "main" ||
 			nav.Code != "net::ERR_FAILED" {
 			t.Fatal("navigation failure was discarded")
+		}
+	})
+	t.Run("Should match a guest load failure to the pending main document", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		done := make(chan error, 1)
+		const url = "https://unavailable.invalid"
+		go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", map[string]string{"url": url}, nil) }()
+		<-s.frames
+		failed := Envelope{Type: "load_failed", TabID: "tab", DriverGen: 1, URL: "https://old.invalid", Code: -101}
+		must(t, send(t, r, failed))
+		failed.URL = url
+		failed.Code = -102
+		must(t, send(t, r, failed))
+		nav, ok := errors.AsType[*browser.DesktopNavigationError](<-done)
+		if !ok || nav.Code != "net_102" {
+			t.Fatalf("wrong navigation failure: %v", nav)
 		}
 	})
 	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {

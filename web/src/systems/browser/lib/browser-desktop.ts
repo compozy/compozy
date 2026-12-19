@@ -7,6 +7,7 @@ export interface BrowserDesktopBridge {
     event:
       | "open_tab"
       | "release"
+      | "disconnected"
       | "popup"
       | "crash"
       | "turn"

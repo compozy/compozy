@@ -1963,7 +1963,17 @@ for (const scale of [1, 2])
         })
         .toEqual([true, scale, scale]);
       const initial = await metrics();
-      await expect(browser.getByText("Desktop", { exact: true })).toBeVisible();
+      const loops = product
+        .locator('[data-slot="os-dock"]')
+        .getByRole("button", { name: "Loops", exact: true });
+      await loops.click({ button: "right" });
+      await product.getByTestId("os-dock-app-menu-loops-tab").click();
+      await expect(tab).toHaveAttribute("aria-selected", "false");
+      await expect(product.locator("[data-browser-guest]")).toHaveAttribute("inert", "");
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(guest).toBeInViewport();
+      expect((await metrics()).values.start).toEqual(initial.values.start);
       await expect(browser.getByRole("heading", { name: title })).toHaveCount(0);
       const toolbar = browser.locator('[data-slot="os-window-toolbar"]');
       const more = toolbar.getByRole("button", { name: "More", exact: true });
@@ -1998,7 +2008,7 @@ for (const scale of [1, 2])
       ).toBe(true);
       await more.click();
       await product.getByText("Open DevTools", { exact: true }).click();
-      const paused = browser.getByText("DevTools open · Automation paused", { exact: true });
+      const paused = browser.getByText(/DevTools.*paused/u);
       await expect(paused).toBeVisible();
       await product.bringToFront();
       await more.click();

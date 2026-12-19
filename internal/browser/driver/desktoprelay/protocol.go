@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver"
@@ -288,9 +289,24 @@ func (d *Driver) handleLocked(e Envelope) error {
 			return ErrStaleGuest
 		}
 		d.finishFenceLocked(nil)
-	case "shown", "load_failed", "viewer_size":
+	case "load_failed":
+		return d.failNavigationLocked(e)
+	case "shown", "viewer_size":
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
+	}
+	return nil
+}
+
+func (d *Driver) failNavigationLocked(e Envelope) error {
+	if e.URL == "" || e.Code >= 0 || e.Code == -3 {
+		return ErrStaleGuest
+	}
+	for id, p := range d.requests {
+		if p.navigationURL == e.URL {
+			delete(d.requests, id)
+			p.done <- reply{err: &browser.DesktopNavigationError{Code: "net_" + strconv.Itoa(-e.Code)}}
+		}
 	}
 	return nil
 }

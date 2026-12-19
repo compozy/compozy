@@ -57,11 +57,11 @@ interface DesktopBrowserBridge {
     event:
       | "open_tab"
       | "release"
+      | "disconnected"
       | "popup"
       | "crash"
       | "turn"
       | "pointer"
-      | "viewer_size"
       | "pick"
       | "pick_cancelled"
       | "devtools",

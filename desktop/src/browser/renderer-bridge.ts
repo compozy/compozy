@@ -7,7 +7,7 @@ const channels = [
   "crash",
   "turn",
   "pointer",
-  "viewer_size",
+  "disconnected",
   "pick",
   "pick_cancelled",
   "devtools",
@@ -62,6 +62,7 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
+    case "disconnected":
     case "release":
       return true;
     case "pick_cancelled":
@@ -80,7 +81,6 @@ function validEvent(
       return typeof value.open === "boolean";
     case "turn":
       return typeof value.active === "boolean";
-    case "viewer_size":
     case "pointer":
       return !!value.params && typeof value.params === "object";
   }

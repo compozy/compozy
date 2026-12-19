@@ -73,24 +73,24 @@ export class CdpRelay {
       try {
         const lines = (this.#line + chunk).split("\n");
         this.#line = lines.pop() ?? "";
-        if (Buffer.byteLength(this.#line) > maxFrame) return this.close();
+        if (Buffer.byteLength(this.#line) > maxFrame) return this.close(true);
         for (const line of lines) {
-          if (Buffer.byteLength(line) > maxFrame) return this.close();
+          if (Buffer.byteLength(line) > maxFrame) return this.close(true);
           this.#receive(JSON.parse(line));
         }
       } catch {
-        this.close();
+        this.close(true);
       }
     });
-    stream.once("error", () => this.close());
-    stream.once("end", () => this.close());
-    stream.once("close", () => this.close());
+    stream.once("error", () => this.close(true));
+    stream.once("end", () => this.close(true));
+    stream.once("close", () => this.close(true));
   }
 
   #send(frame: Record<string, unknown>): void {
     if (this.#closed) return;
     const line = JSON.stringify(frame) + "\n";
-    if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close();
+    if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close(true);
     this.#stream.write(line);
   }
 
@@ -297,7 +297,6 @@ export class CdpRelay {
         guest.contents.reloadIgnoringCache();
         break;
       case "pointer":
-      case "viewer_size":
       case "turn":
         if (frame.type === "turn")
           guest.driver.setAgentActive(frame.active === true, frame.human === true);
@@ -344,13 +343,21 @@ export class CdpRelay {
     }
   }
 
-  close(): void {
+  close(disconnected = false): void {
     if (this.#closed) return;
     this.#closed = true;
     for (const pending of this.#pending.values())
       pending.reject(new Error("Browser relay disconnected."));
     this.#pending.clear();
     this.#grants.clear();
+    if (
+      disconnected &&
+      !this.#product.isDestroyed() &&
+      this.#product.mainFrame.origin === this.#origin
+    ) {
+      for (const tab_id of this.#opens.keys())
+        this.#product.send("browser:disconnected", { tab_id });
+    }
     this.#opens.clear();
     for (const guest of this.#guests.values()) guest.driver.close("disconnected");
     this.#guests.clear();

@@ -51,6 +51,8 @@ export class GuestDriver {
   #closed = false;
   readonly #input: GuestInput;
   #toolsRevision = 0;
+  #inspecting = false;
+  #navigating = "";
   #blockInput = false;
   #size = "";
   #reporting = false;
@@ -73,18 +75,29 @@ export class GuestDriver {
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
     guest.on("devtools-opened", () => {
-      if (this.#closed || (this.#devTools && this.#guest.debugger.isAttached())) return;
+      if (this.#closed || this.#inspecting) return;
+      this.#inspecting = true;
       this.#toolsRevision++;
       this.#devTools = true;
       emit("devtools", { open: true });
       if (guest.debugger.isAttached()) guest.debugger.detach();
     });
-    guest.on("devtools-closed", () => void this.#restoreDebugger(++this.#toolsRevision));
+    guest.on("devtools-closed", () => {
+      this.#inspecting = false;
+      void this.#restoreDebugger(++this.#toolsRevision);
+    });
     this.#input = new GuestInput(guest, press =>
       this.#draining ? this.#blockInput : press && this.#humanInput()
     );
+    guest.on("did-start-navigation", event => {
+      if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
+    });
+    guest.on("did-redirect-navigation", event => {
+      if (event.isMainFrame) this.#navigating = event.url;
+    });
     guest.on("did-fail-load", (_e, code, _text, url, main) => {
-      if (main && code !== -3 && !this.#closed) emit("load_failed", { url, code });
+      if (main && code !== -3 && !this.#closed && (!this.#navigating || url === this.#navigating))
+        emit("load_failed", { url, code });
     });
   }
 

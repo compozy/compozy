@@ -10,17 +10,14 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 )
 
-type NavigationError struct{ LoaderID, Code string }
-
-func (*NavigationError) Error() string { return "Chromium could not load the page." }
-
 type reply struct {
 	frame Envelope
 	err   error
 }
 type request struct {
-	mutation bool
-	done     chan reply
+	navigationURL string
+	mutation      bool
+	done          chan reply
 }
 type drain struct {
 	done chan struct{}
@@ -165,6 +162,10 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	e.Params = raw
 	mutation := e.ExpectedEpoch > 0 || strings.HasPrefix(e.Method, "Input.") || e.Method == "Runtime.evaluate" ||
 		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
+	destination, err := e.navigationDestination()
+	if err != nil {
+		return err
+	}
 	r := d.relay
 	r.mu.Lock()
 	if d.detached || mutation && (e.ExpectedEpoch < d.epoch || d.fence != nil) {
@@ -177,7 +178,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	}
 	d.seq++
 	e.RequestID = d.binding.TabID + "-" + strconv.FormatUint(d.generation, 10) + "-" + strconv.FormatUint(d.seq, 10)
-	p := &request{mutation: mutation, done: make(chan reply, 1)}
+	p := &request{navigationURL: destination, mutation: mutation, done: make(chan reply, 1)}
 	d.requests[e.RequestID] = p
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(d.requests, e.RequestID); r.mu.Unlock() }()
@@ -188,29 +189,33 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	case <-ctx.Done():
 		return ctx.Err()
 	case resp := <-p.done:
-		if resp.err != nil {
-			return resp.err
-		}
-		if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
-			return errors.New("desktop CDP call failed")
-		}
-		if e.Method == "Page.navigate" {
-			var nav struct {
-				LoaderID  string `json:"loaderId"`
-				ErrorText string `json:"errorText"`
-			}
-			if err := json.Unmarshal(resp.frame.Result, &nav); err != nil {
-				return err
-			}
-			if nav.ErrorText != "" {
-				return &NavigationError{LoaderID: nav.LoaderID, Code: nav.ErrorText}
-			}
-		}
-		if result == nil {
-			return nil
-		}
-		return json.Unmarshal(resp.frame.Result, result)
+		return resp.decode(e.Method, result)
 	}
+}
+
+func (resp reply) decode(method string, result any) error {
+	if resp.err != nil {
+		return resp.err
+	}
+	if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
+		return errors.New("desktop CDP call failed")
+	}
+	if method == "Page.navigate" {
+		var nav struct {
+			LoaderID  string `json:"loaderId"`
+			ErrorText string `json:"errorText"`
+		}
+		if err := json.Unmarshal(resp.frame.Result, &nav); err != nil {
+			return err
+		}
+		if nav.ErrorText != "" {
+			return &browser.DesktopNavigationError{LoaderID: nav.LoaderID, Code: nav.ErrorText}
+		}
+	}
+	if result == nil {
+		return nil
+	}
+	return json.Unmarshal(resp.frame.Result, result)
 }
 
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan browser.CDPEvent, error) {
@@ -341,4 +346,17 @@ func (d *Driver) Close(ctx context.Context) error {
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
 	return d.send(ctx, Envelope{Type: envelopeRelease})
+}
+
+func (e Envelope) navigationDestination() (string, error) {
+	if e.Method != "Page.navigate" || e.SessionID != "" {
+		return "", nil
+	}
+	var navigation struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(e.Params, &navigation); err != nil {
+		return "", err
+	}
+	return navigation.URL, nil
 }

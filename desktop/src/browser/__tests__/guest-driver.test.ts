@@ -328,6 +328,13 @@ it("closes once when a held key cannot be released and suppresses later events",
 
 it("reports only main-frame failures and keeps automation paused if DevTools cannot return the debugger", () => {
   const { contents, emit } = makeGuest(vi.fn());
+  contents.emit("did-start-navigation", {
+    isMainFrame: true,
+    isSameDocument: false,
+    url: "https://main.invalid",
+  });
+  contents.emit("did-fail-load", {}, -2, "stale", "https://previous.invalid", true);
+  contents.emit("did-fail-load", {}, -3, "cancelled", "https://main.invalid", true);
   contents.emit("did-fail-load", {}, -1, "failed", "https://child.invalid", false);
   contents.emit("did-fail-load", {}, -1, "failed", "https://main.invalid", true);
   expect(emit).toHaveBeenCalledExactlyOnceWith("load_failed", {

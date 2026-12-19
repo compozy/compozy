@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -173,9 +174,6 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 // enters this path. Only the affected tab is eligible for desktop recovery.
 func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 	info := t.snapshot()
-	if err := m.closeTab(ctx, t, false); err != nil {
-		return err
-	}
 	req := OpenRequest{
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
@@ -187,10 +185,13 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 		Ephemeral:      t.profile.Ephemeral,
 	}
 	m.mu.Lock()
-	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != nil {
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != t || !t.ready {
 		m.mu.Unlock()
 		return nil
 	}
+	// Publish the recovery intent before dropping the lease. A close that already
+	// reserved this binding wins. Recovery must not emit a user-close event.
+	t.ready = false
 	m.dormant[t.id] = dormantTab{
 		loopRunID: t.owner.LoopRunID,
 		profile:   t.owner.ProfileID,
@@ -198,11 +199,19 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 		request:   req,
 	}
 	m.mu.Unlock()
-	if !m.desktopConnected(t.owner.ProfileID) {
-		return nil
+	m.tickets.InvalidateTab(t.owner.ProfileID, t.owner.WorkspaceID, t.id)
+	cleanup := errors.Join(m.closeLogin(ctx, t, false), t.stop(ctx))
+	m.mu.Lock()
+	if m.tabs[t.id] == t {
+		delete(m.tabs, t.id)
+	}
+	recoverable := m.canRestoreLocked(t) && !m.closed && m.removing[t.owner.WorkspaceID] == ""
+	m.mu.Unlock()
+	if !recoverable || !m.desktopConnected(t.owner.ProfileID) {
+		return cleanup
 	}
 	_, err := m.open(ctx, t.owner, t.id, req, true)
-	return err
+	return errors.Join(cleanup, err)
 }
 
 // A new relay must read replies while it restores its own desktop pages.

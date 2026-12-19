@@ -134,10 +134,7 @@ export class BrowserSession {
       const decision = guestPermission(permission, origin, top, details.isMainFrame);
       return (
         decision === "allow" ||
-        (decision === "prompt" &&
-          !guest.window.isDestroyed() &&
-          guest.window.isVisible() &&
-          grants.permits(JSON.stringify([site(top), permission])))
+        (decision === "prompt" && grants.permits(JSON.stringify([site(top), permission])))
       );
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
@@ -147,7 +144,6 @@ export class BrowserSession {
       const top = wc.getURL();
       const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
       if (decision !== "prompt") return reply(decision === "allow");
-      if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
       const key = JSON.stringify([site(top), permission]);
       void grants
         .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))

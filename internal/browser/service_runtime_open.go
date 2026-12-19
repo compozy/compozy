@@ -22,9 +22,17 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 	if !auto && kind != RuntimeHeadless && kind != RuntimeDesktop {
 		return invalidAction()
 	}
-	m.mu.Lock()
-	_, restored := m.dormant[t.id]
-	m.mu.Unlock()
+	restored, pending := m.desktopRestoreIntent(t)
+	if pending {
+		if cfg.Remote != nil && cfg.Remote(ctx) {
+			return denied()
+		}
+		if kind == RuntimeHeadless {
+			return failure(ErrorCodeProfileRuntimeConflict, "Reconnect the desktop before you switch this profile.")
+		}
+		kind = RuntimeDesktop
+		auto = false
+	}
 	visible := r.Reveal || restored && t.owner.Kind == ActorHuman && t.owner.IsOperator
 	desktop := cfg.canOpenDesktop(ctx, t.owner, visible)
 	if !t.profile.Ephemeral {
@@ -135,4 +143,21 @@ func (cfg RuntimeConfig) canOpenDesktop(ctx context.Context, a Actor, reveal boo
 	return local && cfg.Desktop != nil &&
 		(reveal && cfg.Desktop.Connected(a.ProfileID, "") ||
 			a.Kind == ActorHuman && cfg.Desktop.Connected(a.ProfileID, a.ID))
+}
+
+func (m *Manager) desktopRestoreIntent(t *liveTab) (bool, bool) {
+	m.mu.Lock()
+	_, restored := m.dormant[t.id]
+	pending := false
+	if !t.profile.Ephemeral {
+		for _, other := range m.dormant {
+			if !other.closing && other.profile == t.owner.ProfileID && other.workspace == t.owner.WorkspaceID &&
+				other.request.BrowserProfile == t.profile.BrowserProfile && other.request.Runtime == RuntimeDesktop {
+				pending = true
+				break
+			}
+		}
+	}
+	m.mu.Unlock()
+	return restored, pending
 }

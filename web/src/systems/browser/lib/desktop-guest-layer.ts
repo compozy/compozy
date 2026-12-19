@@ -36,6 +36,13 @@ class DesktopGuest {
     document.body.append(this.#stage);
     this.#subscriptions = [
       subscribeToBrowser(bridge, id, "release", () => this.dispose()),
+      subscribeToBrowser(bridge, id, "disconnected", () => {
+        ++this.#attempt;
+        this.#retryAt = 0;
+        clearTimeout(this.#retry);
+        this.#stage.replaceChildren();
+        this.fail("Reconnecting…");
+      }),
       subscribeToBrowser(bridge, id, "open_tab", () => {
         clearTimeout(this.#retry);
         if (!Number.isFinite(this.#retryAt)) return;
