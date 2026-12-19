@@ -209,7 +209,7 @@ func (m *panelModel) reviewNotice(blockers []contracts.PanelFinding) notice {
 	if !slices.ContainsFunc(blockers, func(f contracts.PanelFinding) bool { return f.Disposition != findingSentBack }) {
 		n.summary = m.locale.text("spec_cycle_findings_sent_back")
 		if len(blockers) == 1 {
-			n.summary = m.locale.text("spec_cycle_finding_sent_back")
+			n.summary = m.locale.text("spec_cycle_finding_sent_back_notice")
 		}
 	}
 	for _, finding := range blockers[:min(len(blockers), 6)] {

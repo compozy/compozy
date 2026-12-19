@@ -60,6 +60,7 @@
     "spec_cycle_finding_needs_fix": "Este problema exige correção. A revisão será repetida após a integração da correção.",
     "spec_cycle_finding_open": "em aberto",
     "spec_cycle_finding_sent_back": "devolvido",
+    "spec_cycle_finding_sent_back_notice": "O coordenador devolveu o item para correção. A revisão será repetida após a integração da correção.",
     "spec_cycle_finding_verified": "verificado",
     "spec_cycle_findings": "Problemas",
     "spec_cycle_findings_empty": "Os problemas aparecerão quando os revisores os registrarem.",

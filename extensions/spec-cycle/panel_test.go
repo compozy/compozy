@@ -90,6 +90,18 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		if got := model.reviewNotice(model.openBlockers()).summary; !strings.Contains(got, "sent it back") {
 			t.Fatalf("dispatched finding notice = %q", got)
 		}
+		local := panelLanguage("pt-BR").derive(&source)
+		if got := local.reviewNotice(
+			local.openBlockers(),
+		).summary; !strings.Contains(
+			got,
+			"devolveu o item para correção",
+		) {
+			t.Fatalf("Portuguese repair notice = %q", got)
+		}
+		if got := local.locale.findingLabel(findingSentBack); got != "devolvido" {
+			t.Fatalf("Portuguese finding status = %q", got)
+		}
 	})
 
 	t.Run("Should honor a canceled offline render", func(t *testing.T) {

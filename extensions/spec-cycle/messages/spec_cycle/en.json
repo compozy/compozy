@@ -60,6 +60,7 @@
     "spec_cycle_finding_needs_fix": "This finding needs a fix. Review checks again once the fix lands.",
     "spec_cycle_finding_open": "open",
     "spec_cycle_finding_sent_back": "sent back",
+    "spec_cycle_finding_sent_back_notice": "The conductor sent it back for a fix. Review checks again once the fix lands.",
     "spec_cycle_finding_verified": "verified",
     "spec_cycle_findings": "Findings",
     "spec_cycle_findings_empty": "Findings will appear when the reviewers record them.",
