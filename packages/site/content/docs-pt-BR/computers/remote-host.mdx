@@ -1,0 +1,101 @@
+---
+title: Acesso remoto a este computador
+description: Vincule este computador, confira se ele está acessível e gerencie os dispositivos que podem se conectar.
+---
+
+No computador que você quer acessar, abra **Configurações → Computadores**. Ative **Acesso remoto**. O CompozyOS vincula o computador à conta e abre a porta de escuta remota. Se aparecer um código de verificação nas configurações, abra a página de verificação e conclua o login. Volte às configurações e confirme que **Acesso remoto** está ativado.
+
+Se o CompozyOS pedir um novo login, use a mesma conta para retomar a vinculação. Para cancelar uma tentativa de verificação, selecione **Cancelar** ou feche as configurações.
+
+Na CLI, execute `compozy remote link` nesse computador. Se o comando exibir um código de verificação, abra a página de ativação e informe o código.
+
+```sh
+compozy remote status --json
+compozy remote devices list
+compozy remote devices scopes dev_5k1p9z --set sessions:operate,files:read
+```
+
+Use `compozy remote disable` para fechar as portas de escuta e liberar a vaga do computador remoto sem desfazer o vínculo com a conta. O comando `compozy remote enable` reabre o acesso remoto. Para remover o computador do diretório da conta, entre nessa conta e execute `compozy remote unlink`.
+
+## Renomeie este computador
+
+O nome inicial de um computador vinculado é o nome do host. Para mudar o nome que os outros dispositivos veem, execute o comando a seguir.
+
+```sh
+compozy computer rename local "Studio"
+```
+
+O computador usa a própria chave para salvar o novo nome na conta. Ele mantém o nome entre reinicializações e o mostra imediatamente aos navegadores e controladores. `GET /api/remote` e `compozy remote status --json` informam o `name` atual. Envie `name` para `PATCH /api/remote` para renomear o computador por HTTP local ou UDS. Vincule o computador antes da solicitação. Sem o vínculo, ela retorna `409 remote_not_linked`. O endereço da rota hospedada permanece igual.
+
+## Portas de escuta
+
+Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
+
+O HTTP local e o UDS compartilham as mesmas rotas remotas, inclusive `GET /api/remote`, para consultar o status, as configurações do vínculo e os dispositivos. A ferramenta `compozy__remote_status` informa aos agentes o mesmo status que a CLI exibe em JSON.
+
+Use HTTP local ou UDS no computador para chamar `POST /api/remote/link` ou `DELETE /api/remote/link`. Você também pode remover o vínculo do computador pela conta no Compozy Cloud.
+
+## Permissões do operador
+
+| Permissão          | Acesso neste computador                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions:operate` | Sessões, prompts, aprovações, Automações, listas de perfis e workspaces, estado do login nos provedores, catálogos de modelos e nomes das entradas do Vault |
+| `terminal:operate` | Abrir e fechar terminais, conectar-se a eles, escrever e enviar sinais                                                                                      |
+| `files:read`       | Navegar pelos arquivos do workspace, ler Alterações e inspecionar worktrees                                                                                 |
+| `files:write`      | Gravar arquivos e criar ou remover worktrees                                                                                                                |
+| `tasks:operate`    | Gerenciar tarefas, enfileirar execuções e operar o agendador de tarefas                                                                                     |
+| `settings:write`   | Gerenciar configurações, provedores, extensões, MCP, entradas do Vault, hooks e agentes                                                                     |
+| `remote:admin`     | Gerenciar acesso remoto, dispositivos, vínculos de entrada e tokens de app                                                                                  |
+
+Nos [checkpoints de sessão](/docs/sessions/checkpoints), `sessions:operate` permite listar checkpoints, prever o impacto na conversa e voltar a um ponto anterior. Acrescente `files:read` para ver os caminhos e o hash do plano na prévia. Sem essa permissão, a prévia retorna `200` e `files_read_scope_required`, sem caminhos nem hash. Restaurar arquivos exige `sessions:operate` e `files:write`. Sem acesso de gravação, o daemon retorna `403 remote_scope_required` antes de interromper um turno ou alterar arquivos. Somente um operador com `files:write` pode confirmar remotamente que está ciente de uma recuperação incompleta. Antes da inspeção, use `files:read` para obter `recovery_checkout_root` e `recovery_token` na prévia.
+
+Um dispositivo com acesso ao terminal pode executar comandos como o usuário do sistema operacional que executa o daemon. Após uma queda de conexão, um terminal ativo reproduz a saída retida a partir do último byte recebido pelo cliente. O shell e o comando de login do provedor são executados neste computador.
+
+## Rota hospedada
+
+Em um computador vinculado com Compozy Pro, execute `compozy remote cloud-route enable`. O Compozy Cloud atribui um nome de host em `compozy.run`. No primeiro uso, o daemon baixa e verifica o conector. O conector abre uma conexão de saída com a Cloudflare e encaminha as solicitações para a porta de escuta da rota hospedada, por padrão em `127.0.0.1:47824`.
+
+Use `compozy remote status --json` para consultar o nome de host atribuído e o estado da rota. A rota informa `ready` quando o nome de host público passa na verificação de TLS e retorna o descritor deste computador. Se o TLS falhar, o daemon tenta novamente e informa o problema em `cloud_route.diagnosis`. Se aparecer **A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)**, permita a conexão de saída pela porta 7844.
+
+Se o resolvedor do sistema retornar uma resposta DNS negativa para o nome de host atribuído, o daemon tenta novamente pelo resolvedor público da Cloudflare. Só a verificação de prontidão usa essa alternativa. Se a verificação não resolver o nome de host, consulte `cloud_route.diagnosis`.
+
+Execute `compozy remote cloud-route disable` para remover a rota hospedada e o túnel. Desvincular o computador também exclui o túnel.
+
+### Acesso pelo navegador
+
+A rota hospedada disponibiliza o app web instalável do CompozyOS. O manifesto do app web independente fica em `/manifest.webmanifest`. O service worker gerencia os arquivos versionados do app. Os dados de sessão e as respostas da API sempre vêm do computador.
+
+O login pelo navegador começa no Compozy Cloud. O navegador envia o código de uso único e o verificador PKCE para `POST /remote/v1/browser/session` com uma prova `DPoP` da chave da origem. Uma resposta bem-sucedida define o cookie de sessão `__Host-compozy_rs` com as opções Secure e HttpOnly. Cada chamada à API pelo navegador inclui uma nova prova `DPoP`. `DELETE /remote/v1/browser/session` encerra essa sessão.
+
+Para conexões `EventSource` ou WebSocket, chame `POST /remote/v1/stream-tickets` com o cookie, uma nova prova `DPoP` e o caminho do fluxo. Em até 30 segundos, abra esse caminho com o ticket recebido no parâmetro de consulta `remote_ticket`. Para fluxos de terminal, inclua também o `ticket` independente de conexão ao terminal.
+
+`GET /remote/v1/browser/peers` lista os demais computadores da conta com rotas hospedadas ativas. Abra cada computador no endereço hospedado dele. A ponte `/c/` não está disponível nos navegadores conectados pela rota hospedada. Revogar o dispositivo do navegador encerra as sessões e os fluxos dele em todas as origens hospedadas. Se o plano do computador vencer enquanto a rota hospedada estiver mantida, `GET /remote/v1/browser/status` retorna `plan_required`. A interface básica do app continua disponível.
+
+## Entrada de webhooks
+
+Uma rota hospedada ativa fornece a URL pública de base para receber webhooks. Em um computador vinculado com acesso remoto ativo, você também pode usar seu próprio endpoint HTTPS. Defina `remote.ingress.public_url` e encaminhe as solicitações de webhook para a porta de escuta do túnel em loopback. A URL divulgada mantém o caminho atual do gatilho.
+
+- O caminho de um gatilho global é `/api/webhooks/global/{slug}--{webhook_id}`.
+- O caminho de um gatilho de workspace é `/api/webhooks/workspaces/{workspace_id}/{slug}--{webhook_id}`.
+
+Consulte o gatilho para obter a URL completa. Confirme a URL com `POST /api/ingress/bindings` por HTTP local ou UDS. Envie `subject_kind: "webhook_trigger"`, o ID do gatilho em `subject_id` e `confirmed: true`. Nas entregas, use os cabeçalhos atuais de assinatura, data e hora e ID de entrega do gatilho. Se a base pública mudar, o gatilho exibe **Precisa de confirmação**. Confirme a nova URL antes de repetir as entregas.
+
+Se a solicitação de vínculo retornar `503 webhook_ingress_unavailable`, confira o status da rota local. Tente vincular novamente após a rota hospedada informar `ready`.
+
+## Avisos de atualização
+
+Após atualizar uma instalação que usava o Remote Gateway, consulte os avisos pendentes com `GET /api/migration-notices` por HTTP local ou UDS. O payload `gateway_removed` inclui as quantidades de dispositivos, provedores e perfis de conexão removidos. Também informa quantos vínculos de webhook precisam de confirmação. `POST /api/migration-notices/gateway_removed/dismiss` registra a dispensa do aviso nesta instalação.
+
+## Aprovação e revogação de dispositivos
+
+A lista mostra os dispositivos que abriram uma sessão ou solicitaram aprovação neste computador. O horário do último acesso corresponde à sessão mais recente aberta aqui.
+
+Defina `remote.require_device_approval = true` para aprovar novas chaves de dispositivos neste computador. Execute `compozy remote devices list --json` para ver as solicitações pendentes e as impressões digitais das chaves. Use `compozy remote devices approve <device>` ou `compozy remote devices deny <device>`. Se houver várias solicitações pendentes do mesmo dispositivo, acrescente `--approval-id` para selecionar uma chave.
+
+Um administrador da conta com chave de dispositivo já aprovada no destino pode decidir pela própria instalação, via HTTP local ou UDS. Use `POST /api/account/approvals/{id}/decision`. O daemon assina a decisão com a chave do dispositivo e retorna `202` quando o Compozy Cloud aceita a decisão para entrega. Acompanhe `GET /api/account/stream` ou consulte `GET /api/account/approvals/{id}` para confirmar o resultado aplicado no computador de destino.
+
+Um navegador que recebe `device_pending_approval` pode consultar periodicamente `GET /remote/v1/browser/approvals/{id}` com uma prova `DPoP` da chave solicitante. Após a aprovação, ele precisa de um novo código de autorização e de um novo verificador PKCE para a mesma chave.
+
+Um dispositivo autenticado com `remote:admin` pode definir as permissões de um dispositivo neste computador com `PATCH /api/remote/devices/{id}`. Para revogar o dispositivo em toda a conta, use `DELETE /api/remote/devices/{id}`. Um computador vinculado pela configuração SSH pode processar essas solicitações com a prova do dispositivo do administrador solicitante.
+
+A revogação e a redução de permissões encerram os fluxos remotos afetados. Se perder contato com o Compozy Cloud, o computador pode respeitar uma concessão válida por até 15 minutos. Após reiniciar, ele aguarda uma concessão mais recente antes de aceitar conexões remotas.
