@@ -1,3 +1,6 @@
+import { humanizeFilterKey } from "./trigger-filter";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Event vocabulary the editor offers: the four event cards, friendly condition
  * fields, and the click-to-insert detail chips for event and link messages.
@@ -21,32 +24,36 @@ export interface EditorEventCard {
   description: string;
 }
 
-export const EDITOR_EVENT_CARDS: readonly EditorEventCard[] = [
+export const EDITOR_EVENT_CARDS = (locale = getLocale()): readonly EditorEventCard[] => [
   {
     id: "session.created",
-    label: "A session starts",
-    description: "An agent session begins in this project.",
+    label: m.automation_a_session_starts_2({}, { locale }),
+    description: m.automation_an_agent_session_begins_in_this_project({}, { locale }),
   },
   {
     id: "session.stopped",
-    label: "A session stops",
-    description: "It finished, was canceled, or failed.",
+    label: m.automation_a_session_stops_2({}, { locale }),
+    description: m.automation_it_finished_was_canceled_or_failed({}, { locale }),
   },
   {
     id: "hook.completed",
-    label: "A hook finishes",
-    description: "A named hook succeeds or fails.",
+    label: m.automation_a_hook_finishes({}, { locale }),
+    description: m.automation_a_named_hook_succeeds_or_fails({}, { locale }),
   },
   {
     id: "ext",
-    label: "An extension sends an event",
-    description: "A custom event from an installed extension.",
+    label: m.automation_an_extension_sends_an_event({}, { locale }),
+    description: m.automation_a_custom_event_from_an_installed_extension({}, { locale }),
   },
 ];
 
 /** Runtime event id for a chosen card, keeping the hook/extension parts already typed. */
-export function editorEventIdFor(card: EditorEventCardId, current: EventSelection): string {
-  const def = getEventDef(card);
+export function editorEventIdFor(
+  card: EditorEventCardId,
+  current: EventSelection,
+  locale = getLocale()
+): string {
+  const def = getEventDef(card, locale);
   return composeEventId({
     family: def?.family ?? "fixed",
     catalogId: card,
@@ -57,19 +64,19 @@ export function editorEventIdFor(card: EditorEventCardId, current: EventSelectio
 }
 
 /** The event definition behind a start: the webhook definition for links. */
-export function editorEventDef(event: string): EventDef | undefined {
-  return getEventDef(parseEventSelection(event).catalogId);
+export function editorEventDef(event: string, locale = getLocale()): EventDef | undefined {
+  return getEventDef(parseEventSelection(event, locale).catalogId, locale);
 }
 
 /** `data.stop_reason` → `Stop reason`; envelope keys keep their own name. */
-export function conditionFieldName(path: string): string {
-  const bare = path.replace(/^data\./, "").replaceAll(/[._]/g, " ");
+export function conditionFieldName(path: string, locale = getLocale()): string {
+  const bare = humanizeFilterKey(path, locale);
   return bare.charAt(0).toUpperCase() + bare.slice(1);
 }
 
 /** Field picker label: the friendly name with its path (`Stop reason (data.stop_reason)`). */
-export function conditionFieldLabel(path: string): string {
-  return `${conditionFieldName(path)} (${path})`;
+export function conditionFieldLabel(path: string, locale = getLocale()): string {
+  return `${conditionFieldName(path, locale)} (${path})`;
 }
 
 export function conditionFieldOptions(def: EventDef | undefined): string[] {

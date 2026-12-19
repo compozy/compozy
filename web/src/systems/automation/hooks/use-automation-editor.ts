@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
@@ -66,34 +69,41 @@ interface AutomationEditorParams {
 
 const editorLogic = createWorkspaceEditorLogic<AutomationEditorState, AutomationSaveResult>();
 
-function agentCatalogErrorMessage(error: unknown): string | null {
-  if (!(error instanceof Error)) return error ? "Unable to load agents." : null;
-  return error.message.trim() || "Unable to load agents.";
+function agentCatalogErrorMessage(error: unknown, locale = getLocale()): string | null {
+  if (!(error instanceof Error))
+    return error ? m.automation_unable_to_load_agents({}, { locale }) : null;
+  return error.message.trim() || m.automation_unable_to_load_agents({}, { locale });
 }
 
 const NAME_TAKEN = /name already exists/i;
 
 /** A name conflict belongs to the Name field; anything else stays a dialog alert. */
-export function automationSaveFailure(name: string) {
+export function automationSaveFailure(name: string, locale = getLocale()) {
   return (error: unknown): WorkspaceEditorFailure => {
     if (
       error instanceof AutomationApiError &&
       error.status === 409 &&
       NAME_TAKEN.test(error.message)
     ) {
-      const message = `An automation named ${name.trim()} already exists.`;
+      const message = m.automation_an_automation_named_value_already_exists(
+        { value: name.trim() },
+        { locale }
+      );
       return { submitError: message, submitErrorField: "name", toastError: message };
     }
     if (error instanceof AutomationApiError && error.status === 0) {
       return {
-        submitError: "Couldn't save the automation. Check your connection and try again.",
-        toastError: "Couldn't save the automation.",
+        submitError: m.automation_couldnt_save_the_automation_check_your_connection_and(
+          {},
+          { locale }
+        ),
+        toastError: m.automation_couldnt_save_the_automation({}, { locale }),
       };
     }
     const detail =
       error instanceof Error && error.message.trim() !== ""
         ? error.message.trim()
-        : "Couldn't save the automation.";
+        : m.automation_couldnt_save_the_automation({}, { locale });
     return { submitError: detail, toastError: detail };
   };
 }
@@ -120,6 +130,8 @@ export function useAutomationEditor({
   onSaved,
   workspaces,
 }: AutomationEditorParams) {
+  const locale = useLocale();
+
   const { store } = useStoreBinding(activeWorkspaceId, () =>
     editorLogic.createStore({ workspaceId: activeWorkspaceId })
   );
@@ -179,7 +191,7 @@ export function useAutomationEditor({
 
   const openCreate = ({ section, ...draftOptions }: AutomationEditorCreateOptions = {}) =>
     open({
-      draft: createAutomationFormDraft(activeWorkspaceId, draftOptions),
+      draft: createAutomationFormDraft(activeWorkspaceId, draftOptions, locale),
       lockedLoop: draftOptions.loop,
       mode: "create",
       section,
@@ -233,12 +245,12 @@ export function useAutomationEditor({
     const current = editor;
     if (!current) return;
     store.trigger.submissionRequested({
-      describeFailure: automationSaveFailure(current.draft.name),
+      describeFailure: automationSaveFailure(current.draft.name, locale),
       execute: () => save(current),
       successMessage: (mode, result) =>
         mode === "create"
-          ? `Created ${result.automation.name}.`
-          : `Saved ${result.automation.name}.`,
+          ? m.automation_created_name({ name: result.automation.name }, { locale })
+          : m.automation_saved_name({ name: result.automation.name }, { locale }),
       workspaceId: activeWorkspaceId,
     });
   };
@@ -246,7 +258,7 @@ export function useAutomationEditor({
   const editorDialogProps = {
     activeWorkspaceId,
     agents: agentsQuery.data ?? [],
-    agentsError: agentCatalogErrorMessage(agentsQuery.error),
+    agentsError: agentCatalogErrorMessage(agentsQuery.error, locale),
     agentsLoading: agentsQuery.isLoading,
     handle,
     workspaces: effectiveWorkspaces,

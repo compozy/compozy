@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import type { StateGlyphState } from "@compozy/ui";
 import { DESTINATION_COPY } from "@/systems/workspace";
 
@@ -11,9 +13,9 @@ import type {
   AutomationScope,
 } from "../types";
 
-export function formatRelativeTime(dateStr?: string | null): string {
+export function formatRelativeTime(dateStr?: string | null, locale = getLocale()): string {
   if (!dateStr) {
-    return "Not scheduled";
+    return m.automation_not_scheduled({}, { locale });
   }
 
   const date = new Date(dateStr);
@@ -26,75 +28,106 @@ export function formatRelativeTime(dateStr?: string | null): string {
   const absMinutes = Math.abs(diffMinutes);
 
   if (absMinutes < 1) {
-    return diffMinutes >= 0 ? "Now" : "Just now";
+    return diffMinutes >= 0
+      ? m.automation_now_2({}, { locale })
+      : m.automation_just_now({}, { locale });
   }
 
   if (absMinutes < 60) {
-    return diffMinutes >= 0 ? `In ${absMinutes}m` : `${absMinutes}m ago`;
+    return diffMinutes >= 0
+      ? m.automation_in_absminutes_m({ absMinutes }, { locale })
+      : m.automation_absminutes_m_ago({ absMinutes }, { locale });
   }
 
   const absHours = Math.round(absMinutes / 60);
   if (absHours < 24) {
-    return diffMinutes >= 0 ? `In ${absHours}h` : `${absHours}h ago`;
+    return diffMinutes >= 0
+      ? m.automation_in_abshours_h({ absHours }, { locale })
+      : m.automation_abshours_h_ago({ absHours }, { locale });
   }
 
   const absDays = Math.round(absHours / 24);
-  return diffMinutes >= 0 ? `In ${absDays}d` : `${absDays}d ago`;
+  if (absDays === 1)
+    return diffMinutes >= 0
+      ? m.automation_in_1d({}, { locale })
+      : m.automation_1d_ago({}, { locale });
+  return diffMinutes >= 0
+    ? m.automation_in_absdays_d({ absDays }, { locale })
+    : m.automation_absdays_d_ago({ absDays }, { locale });
 }
 
-export function describeFireLimit(limit: AutomationFireLimit): string {
-  return `Up to ${limit.max} ${limit.max === 1 ? "run" : "runs"} per ${humanizeFireWindow(limit.window)}`;
+export function describeFireLimit(limit: AutomationFireLimit, locale = getLocale()): string {
+  return m.automation_up_to_max_value_per_value3(
+    {
+      max: limit.max,
+      value: limit.max === 1 ? m.automation_run({}, { locale }) : m.automation_runs({}, { locale }),
+      value3: humanizeFireWindow(limit.window, locale),
+    },
+    { locale }
+  );
 }
 
 /** `1h` → `hour`, `30m` → `30 minutes`; unknown formats stay verbatim. */
-export function humanizeFireWindow(window: string): string {
+export function humanizeFireWindow(window: string, locale = getLocale()): string {
   const match = /^(\d+)([smhd])$/.exec(window.trim());
   if (!match) return window;
   const count = Number(match[1]);
-  const unit = { d: "day", h: "hour", m: "minute", s: "second" }[match[2] as "d" | "h" | "m" | "s"];
-  return count === 1 ? unit : `${count} ${unit}s`;
+  const unit = {
+    d: m.automation_day({}, { locale }),
+    h: m.automation_hour({}, { locale }),
+    m: m.automation_minute({}, { locale }),
+    s: m.automation_second({}, { locale }),
+  }[match[2] as "d" | "h" | "m" | "s"];
+  return count === 1 ? unit : m.automation_count_unit_s({ count, unit }, { locale });
 }
 
 /** Rail Reliability row: `No retries` / `Up to 2, waiting longer each time`. */
-export function describeRetryPlain(retry: AutomationRetry): string {
-  if (retry.strategy === "none") return "No retries";
-  return `Up to ${retry.max_retries}, waiting longer each time`;
+export function describeRetryPlain(retry: AutomationRetry, locale = getLocale()): string {
+  if (retry.strategy === "none") return m.automation_no_retries({}, { locale });
+  return m.automation_up_to_max_retries_waiting_longer_each_time(
+    { max_retries: retry.max_retries },
+    { locale }
+  );
 }
 
-const AUTOMATION_RUN_STATUS_LABELS = {
-  running: "Running",
-  scheduled: "Scheduled",
-  delegated: "Handed off",
-  completed: "Completed",
-  failed: "Failed",
-  canceled: "Canceled",
-} as const satisfies Record<AutomationRunStatus, string>;
+const automationRunStatusLabelsForLocale = (locale = getLocale()) =>
+  ({
+    running: m.automation_running({}, { locale }),
+    scheduled: m.automation_scheduled({}, { locale }),
+    delegated: m.automation_handed_off({}, { locale }),
+    completed: m.automation_completed({}, { locale }),
+    failed: m.automation_failed({}, { locale }),
+    canceled: m.automation_canceled({}, { locale }),
+  }) as const satisfies Record<AutomationRunStatus, string>;
 
 /** Sentence-case label for a job/trigger run status. */
-export function automationRunStatusLabel(status: AutomationRunStatus): string {
-  return AUTOMATION_RUN_STATUS_LABELS[status] ?? status;
+export function automationRunStatusLabel(
+  status: AutomationRunStatus,
+  locale = getLocale()
+): string {
+  return automationRunStatusLabelsForLocale(locale)[status] ?? status;
 }
 
-export function formatRunDuration(run: AutomationRun): string {
+export function formatRunDuration(run: AutomationRun, locale = getLocale()): string {
   const startedAt = run.started_at ? new Date(run.started_at) : null;
   if (!startedAt || Number.isNaN(startedAt.getTime())) {
-    return "Queued";
+    return m.automation_queued({}, { locale });
   }
 
   if (!run.ended_at) {
-    return "Running";
+    return m.automation_running({}, { locale });
   }
 
   const endedAt = new Date(run.ended_at);
   if (Number.isNaN(endedAt.getTime())) {
-    return "Unavailable";
+    return m.automation_unavailable({}, { locale });
   }
 
   const diffMs = Math.max(0, endedAt.getTime() - startedAt.getTime());
   const totalSeconds = Math.round(diffMs / 1000);
 
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return m.automation_totalseconds_s({ totalSeconds }, { locale });
   }
 
   const hours = Math.floor(totalSeconds / 3600);
@@ -102,10 +135,10 @@ export function formatRunDuration(run: AutomationRun): string {
   const seconds = totalSeconds % 60;
 
   if (hours > 0) {
-    return `${hours}h ${minutes}m`;
+    return m.automation_hours_h_minutes_m({ hours, minutes }, { locale });
   }
 
-  return `${minutes}m ${seconds}s`;
+  return m.automation_minutes_m_seconds_s({ minutes, seconds }, { locale });
 }
 
 export function formatPromptPreview(prompt: string, maxLength = 72): string {
@@ -136,30 +169,34 @@ export function automationRunStateGlyph(status: AutomationRunStatus): StateGlyph
   return AUTOMATION_RUN_GLYPH[status] ?? "idle";
 }
 
-const CATCH_UP_POLICY_LABELS = {
-  skip_missed: "Skip missed",
-  coalesce: "Catch up once",
-  replay: "Run every missed time",
-  run_once_on_catchup: "Run once, then continue",
-} as const satisfies Record<AutomationCatchUpPolicy, string>;
+const catchUpPolicyLabelsForLocale = (locale = getLocale()) =>
+  ({
+    skip_missed: m.automation_skip_missed({}, { locale }),
+    coalesce: m.automation_catch_up_once({}, { locale }),
+    replay: m.automation_run_every_missed_time({}, { locale }),
+    run_once_on_catchup: m.automation_run_once_then_continue({}, { locale }),
+  }) as const satisfies Record<AutomationCatchUpPolicy, string>;
 
 /**
  * Human label for a scheduler catch-up policy. An omitted policy is the
  * target-aware default the daemon resolves per target type — never the removed
  * legacy `skip` value.
  */
-export function catchUpPolicyLabel(policy?: AutomationCatchUpPolicy): string {
-  return policy ? CATCH_UP_POLICY_LABELS[policy] : "Default";
+export function catchUpPolicyLabel(policy?: AutomationCatchUpPolicy, locale = getLocale()): string {
+  return policy
+    ? catchUpPolicyLabelsForLocale(locale)[policy]
+    : m.automation_default({}, { locale });
 }
 
 /** Durable skip reasons the daemon records on a canceled run's `metadata.reason`. */
-const AUTOMATION_SKIP_REASON_LABELS = {
-  self_overlap: "Skipped",
-  misfire_grace_exceeded: "Missed",
-  "no inputs": "No inputs",
-} as const;
+const automationSkipReasonLabelsForLocale = (locale = getLocale()) =>
+  ({
+    self_overlap: m.automation_skipped({}, { locale }),
+    misfire_grace_exceeded: m.automation_missed({}, { locale }),
+    "no inputs": m.automation_no_inputs({}, { locale }),
+  }) as const;
 
-export type AutomationSkipReason = keyof typeof AUTOMATION_SKIP_REASON_LABELS;
+export type AutomationSkipReason = keyof ReturnType<typeof automationSkipReasonLabelsForLocale>;
 
 /**
  * Narrow a run's durable skip evidence to a known scheduler skip reason. The
@@ -178,28 +215,41 @@ export function automationRunSkipReason(run: AutomationRun): AutomationSkipReaso
   return null;
 }
 
-export function automationSkipReasonLabel(reason: AutomationSkipReason): string {
-  return AUTOMATION_SKIP_REASON_LABELS[reason];
+export function automationSkipReasonLabel(
+  reason: AutomationSkipReason,
+  locale = getLocale()
+): string {
+  return automationSkipReasonLabelsForLocale(locale)[reason];
 }
 
-export function automationSourceLabel(source: AutomationJob["source"]): string {
-  return { config: "From config", dynamic: "Created here", package: "From package" }[source];
+export function automationSourceLabel(
+  source: AutomationJob["source"],
+  locale = getLocale()
+): string {
+  return {
+    config: m.automation_from_config({}, { locale }),
+    dynamic: m.automation_created_here({}, { locale }),
+    package: m.automation_from_package({}, { locale }),
+  }[source];
 }
 
 /** Scope label: `workspace` reads as "Project" per the COPY.md surface aliases. */
-export function automationScopeLabel(scope: AutomationScope): string {
-  return scope === "workspace" ? "Project" : DESTINATION_COPY.user;
+export function automationScopeLabel(scope: AutomationScope, locale = getLocale()): string {
+  return scope === "workspace" ? m.automation_project({}, { locale }) : DESTINATION_COPY.user;
 }
 
 /** Run label that names a durable skip: `Skipped` / `Missed`, else the status label. */
-export function automationLastRunLabel(run: {
-  status: AutomationRunStatus;
-  skipReason?: AutomationSkipReason;
-}): string {
+export function automationLastRunLabel(
+  run: {
+    status: AutomationRunStatus;
+    skipReason?: AutomationSkipReason;
+  },
+  locale = getLocale()
+): string {
   if (run.status === "canceled" && run.skipReason) {
-    return automationSkipReasonLabel(run.skipReason);
+    return automationSkipReasonLabel(run.skipReason, locale);
   }
-  return automationRunStatusLabel(run.status);
+  return automationRunStatusLabel(run.status, locale);
 }
 
 export interface AutomationLastRunMeta {
@@ -211,20 +261,22 @@ export interface AutomationLastRunMeta {
   at?: string;
 }
 
-const LAST_RUN_SKIP_TEXT = {
-  self_overlap: "Last run skipped — the one before was still going",
-  misfire_grace_exceeded: "Last run missed — CompozyOS was off at the start time",
-  "no inputs": "Last run skipped — the input command found no work",
-} as const satisfies Record<AutomationSkipReason, string>;
+const lastRunSkipTextForLocale = (locale = getLocale()) =>
+  ({
+    self_overlap: m.automation_last_run_skipped_the_one_before_was_still({}, { locale }),
+    misfire_grace_exceeded: m.automation_last_run_missed_compozyos_was_off_at_the({}, { locale }),
+    "no inputs": m.automation_last_run_skipped_the_input_command_found_no({}, { locale }),
+  }) as const satisfies Record<AutomationSkipReason, string>;
 
-const LAST_RUN_TEXT = {
-  scheduled: "Last run scheduled",
-  running: "Running now",
-  delegated: "Last run handed off",
-  completed: "Last run completed",
-  failed: "Last run failed",
-  canceled: "Last run canceled",
-} as const satisfies Record<AutomationRunStatus, string>;
+const lastRunTextForLocale = (locale = getLocale()) =>
+  ({
+    scheduled: m.automation_last_run_scheduled({}, { locale }),
+    running: m.automation_running_now({}, { locale }),
+    delegated: m.automation_last_run_handed_off({}, { locale }),
+    completed: m.automation_last_run_completed({}, { locale }),
+    failed: m.automation_last_run_failed({}, { locale }),
+    canceled: m.automation_last_run_canceled({}, { locale }),
+  }) as const satisfies Record<AutomationRunStatus, string>;
 
 /** The one instant a last run is dated by, on every surface: its start, else its end. */
 export function automationLastRunAt(
@@ -242,17 +294,22 @@ export function automationLastRunMeta(
         endedAt?: string;
         skipReason?: AutomationSkipReason;
       }
-    | undefined
+    | undefined,
+  locale = getLocale()
 ): AutomationLastRunMeta | null {
   if (!run) return null;
   if (run.status === "canceled" && run.skipReason) {
-    return { tone: "neutral", glyph: "skip", text: LAST_RUN_SKIP_TEXT[run.skipReason] };
+    return {
+      tone: "neutral",
+      glyph: "skip",
+      text: lastRunSkipTextForLocale(locale)[run.skipReason],
+    };
   }
   const at = automationLastRunAt(run);
   return {
     tone: run.status === "failed" ? "destructive" : "neutral",
     glyph: run.status === "failed" ? "fail" : null,
-    text: LAST_RUN_TEXT[run.status],
+    text: lastRunTextForLocale(locale)[run.status],
     ...(run.status !== "running" && at ? { at } : {}),
   };
 }

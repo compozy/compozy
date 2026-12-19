@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -26,6 +28,8 @@ export function AutomationDeleteAction({
   onOpenChange,
   hideTrigger = false,
 }: AutomationDeleteActionProps) {
+  const locale = useLocale();
+
   const store = useStore(automationDeleteLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const pending = isPending || state.phase === "submitting";
@@ -42,7 +46,7 @@ export function AutomationDeleteAction({
   const handleConfirm = () => {
     store.trigger.submissionRequested({
       execute: onConfirm,
-      fallbackError: "Failed to delete the automation.",
+      fallbackError: m.automation_failed_to_delete_the_automation({}, { locale }),
       permitted: !isPending,
       onSucceeded: () => onOpenChange?.(false),
     });
@@ -54,16 +58,21 @@ export function AutomationDeleteAction({
         "data-testid": "cancel-delete-automation-btn",
         disabled: pending,
       }}
-      cancelLabel="Cancel"
+      cancelLabel={m.automation_cancel({}, { locale })}
       confirmButtonProps={{ "data-testid": "confirm-delete-automation-btn" }}
       confirmIcon={Trash2}
       confirmInputProps={{ "data-testid": "automation-delete-confirm-typing" }}
-      confirmLabel={pending ? "Deleting…" : "Delete automation"}
+      confirmLabel={
+        pending
+          ? m.automation_deleting({}, { locale })
+          : m.automation_delete_automation_2({}, { locale })
+      }
       confirmTyping={name}
       contentProps={{ "data-testid": "automation-delete-dialog" }}
       description={
         <>
-          This permanently deletes <span className="font-mono text-fg">{name}</span>. {consequence}
+          {m.automation_this_permanently_deletes({}, { locale })}{" "}
+          <span className="font-mono text-fg">{name}</span>. {consequence}
         </>
       }
       error={state.error}
@@ -74,7 +83,7 @@ export function AutomationDeleteAction({
         setOpen(next);
       }}
       open={open}
-      title="Delete automation?"
+      title={m.automation_delete_automation_3({}, { locale })}
       tone="destructive"
     >
       {hideTrigger ? null : (
@@ -90,7 +99,7 @@ export function AutomationDeleteAction({
           }
         >
           <Trash2 />
-          Delete automation
+          {m.automation_delete_automation_2({}, { locale })}
         </DialogTrigger>
       )}
     </ConfirmDialog>

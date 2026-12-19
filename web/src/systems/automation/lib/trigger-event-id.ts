@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { getLocale } from "@compozy/i18n";
 /**
  * Bridges the curated catalog selection and the runtime `event` string.
  *
@@ -24,7 +26,7 @@ const HOOK_PREFIX = "hook.";
 const HOOK_SUFFIX = ".completed";
 const EXT_PREFIX = "ext.";
 
-export function parseEventSelection(event: string): EventSelection {
+export function parseEventSelection(event: string, locale = getLocale()): EventSelection {
   const trimmed = event.trim();
 
   if (trimmed === "webhook") {
@@ -44,7 +46,7 @@ export function parseEventSelection(event: string): EventSelection {
     return { catalogId: "ext", family: "ext", hookName: "", extExt, extEvent };
   }
 
-  const def = getEventDef(trimmed);
+  const def = getEventDef(trimmed, locale);
   if (def) {
     return { catalogId: def.id, family: def.family, hookName: "", extExt: "", extEvent: "" };
   }
@@ -78,14 +80,14 @@ export function composeEventId(selection: {
  * for the parts the operator has not filled in yet (matches the summary and
  * sample-event preview).
  */
-export function formatEventKind(selection: EventSelection): string {
+export function formatEventKind(selection: EventSelection, locale = getLocale()): string {
   switch (selection.family) {
     case "webhook":
       return "webhook";
     case "hook":
-      return `${HOOK_PREFIX}${selection.hookName || "<name>"}${HOOK_SUFFIX}`;
+      return `${HOOK_PREFIX}${selection.hookName || m.automation_name_placeholder({}, { locale })}${HOOK_SUFFIX}`;
     case "ext":
-      return `${EXT_PREFIX}${selection.extExt || "<ext>"}.${selection.extEvent || "<event>"}`;
+      return `${EXT_PREFIX}${selection.extExt || "<ext>"}.${selection.extEvent || m.automation_event_placeholder({}, { locale })}`;
     default:
       return selection.catalogId;
   }

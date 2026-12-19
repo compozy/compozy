@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/automation";
 import {
   apiClient,
   apiClientFor,
@@ -46,7 +47,7 @@ function normalizeOptionalText(value?: string | null): string | undefined {
 function requireProfileName(value: string): string {
   const profile = normalizeOptionalText(value);
   if (!profile) {
-    throw new AutomationApiError("Automation profile is required", 400);
+    throw new AutomationApiError(m.automation_automation_profile_is_required(), 400);
   }
   return profile;
 }
@@ -91,12 +92,12 @@ export async function listAutomationJobs(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage("Failed to fetch automation jobs", response, error),
+      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_jobs(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch automation jobs");
+  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_jobs());
 }
 
 export async function getAutomationJob(
@@ -115,16 +116,21 @@ export async function getAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation job not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to fetch automation job "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_automation_job_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch automation job "${id}"`).job;
+  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_job_id({ id }))
+    .job;
 }
 
 export async function createAutomationJob(
@@ -142,12 +148,12 @@ export async function createAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage("Failed to create automation job", response, error),
+      defaultApiErrorMessage(m.automation_failed_to_create_automation_job(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to create automation job").job;
+  return requireResponseData(data, response, m.automation_failed_to_create_automation_job()).job;
 }
 
 export async function updateAutomationJob(
@@ -168,16 +174,24 @@ export async function updateAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation job not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to update automation job "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_update_automation_job_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to update automation job "${id}"`).job;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_update_automation_job_id({ id })
+  ).job;
 }
 
 export async function deleteAutomationJob(
@@ -193,11 +207,15 @@ export async function deleteAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation job not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to delete automation job "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_delete_automation_job_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
@@ -219,16 +237,24 @@ export async function triggerAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation job not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to trigger automation job "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_trigger_automation_job_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to trigger automation job "${id}"`).run;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_trigger_automation_job_id({ id })
+  ).run;
 }
 
 export async function listAutomationJobRuns(
@@ -250,17 +276,24 @@ export async function listAutomationJobRuns(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation job not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to fetch runs for automation job "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_runs_for_automation_job_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch runs for automation job "${id}"`)
-    .runs;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_runs_for_automation_job_id({ id })
+  ).runs;
 }
 
 export async function listAutomationTriggers(
@@ -291,12 +324,12 @@ export async function listAutomationTriggers(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage("Failed to fetch automation triggers", response, error),
+      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_triggers(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch automation triggers");
+  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_triggers());
 }
 
 export async function getAutomationTrigger(
@@ -311,16 +344,24 @@ export async function getAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation trigger not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to fetch automation trigger "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_automation_trigger_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch automation trigger "${id}"`).trigger;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_trigger_id({ id })
+  ).trigger;
 }
 
 export async function createAutomationTrigger(
@@ -337,12 +378,13 @@ export async function createAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage("Failed to create automation trigger", response, error),
+      defaultApiErrorMessage(m.automation_failed_to_create_automation_trigger(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to create automation trigger").trigger;
+  return requireResponseData(data, response, m.automation_failed_to_create_automation_trigger())
+    .trigger;
 }
 
 export async function updateAutomationTrigger(
@@ -359,16 +401,24 @@ export async function updateAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation trigger not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to update automation trigger "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_update_automation_trigger_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to update automation trigger "${id}"`).trigger;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_update_automation_trigger_id({ id })
+  ).trigger;
 }
 
 export async function deleteAutomationTrigger(
@@ -383,11 +433,15 @@ export async function deleteAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation trigger not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
-      defaultApiErrorMessage(`Failed to delete automation trigger "${id}"`, response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_delete_automation_trigger_id({ id }),
+        response,
+        error
+      ),
       response.status
     );
   }
@@ -408,12 +462,12 @@ export async function listAutomationTriggerRuns(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(`Automation trigger not found: ${id}`, 404);
+      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        `Failed to fetch runs for automation trigger "${id}"`,
+        m.automation_failed_to_fetch_runs_for_automation_trigger_id({ id }),
         response,
         error
       ),
@@ -421,8 +475,11 @@ export async function listAutomationTriggerRuns(
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch runs for automation trigger "${id}"`)
-    .runs;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_runs_for_automation_trigger_id({ id })
+  ).runs;
 }
 
 export async function listAutomationRuns(
@@ -447,10 +504,10 @@ export async function listAutomationRuns(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage("Failed to fetch automation runs", response, error),
+      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_runs(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch automation runs").runs;
+  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_runs()).runs;
 }

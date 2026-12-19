@@ -21,7 +21,7 @@ describe("schedule builder", () => {
     ["Every hour", "0 * * * *", "Every hour, on the hour", null],
     ["Midnight", "0 0 * * *", "Every day at midnight UTC", ALL_DAYS],
   ])("quick pick %s compiles to %s and reads %s", (label, expr, phrase, days) => {
-    expect(SCHEDULE_QUICK_PICKS.find(pick => pick.label === label)?.expr).toBe(expr);
+    expect(SCHEDULE_QUICK_PICKS().find(pick => pick.label === label)?.expr).toBe(expr);
     expect(describeSchedule({ mode: "cron", expr })).toBe(phrase);
     expect(scheduleDayTime(expr)?.days ?? null).toEqual(days);
   });

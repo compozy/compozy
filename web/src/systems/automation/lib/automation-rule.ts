@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Detail-page rule descriptors for a persisted trigger (Starts / Only if
  * descriptors, webhook path). The sentence itself is
@@ -37,64 +39,89 @@ export interface TriggerIfDescriptor {
 }
 
 /** Event display label for the subhead pill and the rail Event row. */
-export function triggerEventLabel(trigger: AutomationTrigger): string {
-  const selection = parseEventSelection(trigger.event);
-  return getEventDef(selection.catalogId)?.label ?? trigger.event;
+export function triggerEventLabel(trigger: AutomationTrigger, locale = getLocale()): string {
+  const selection = parseEventSelection(trigger.event, locale);
+  return getEventDef(selection.catalogId, locale)?.label ?? trigger.event;
 }
 
 export function describeTriggerWhen(
   trigger: AutomationTrigger,
-  workspaceName: string | null
+  workspaceName: string | null,
+  locale = getLocale()
 ): TriggerWhenDescriptor {
-  const selection = parseEventSelection(trigger.event);
-  const def = getEventDef(selection.catalogId);
+  const selection = parseEventSelection(trigger.event, locale);
+  const def = getEventDef(selection.catalogId, locale);
   const icon = def?.icon ?? "extension";
   const workspaceSub =
     trigger.scope === "workspace"
       ? `In project ${workspaceName ?? trigger.workspace_id ?? ""}`.trimEnd()
-      : "In any project";
+      : m.automation_in_any_project_2({}, { locale });
   switch (selection.catalogId) {
     case "session.created":
-      return { icon, headline: "A session starts", eventId: trigger.event, sub: workspaceSub };
+      return {
+        icon,
+        headline: m.automation_a_session_starts_2({}, { locale }),
+        eventId: trigger.event,
+        sub: workspaceSub,
+      };
     case "session.stopped":
-      return { icon, headline: "A session stops", eventId: trigger.event, sub: workspaceSub };
+      return {
+        icon,
+        headline: m.automation_a_session_stops_2({}, { locale }),
+        eventId: trigger.event,
+        sub: workspaceSub,
+      };
     case "hook.completed":
       return {
         icon,
-        headline: `Hook ${selection.hookName} completed`,
+        headline: m.automation_hook_hookname_completed(
+          { hookName: selection.hookName },
+          { locale }
+        ),
         eventId: trigger.event,
-        sub: "Runs when this hook finishes",
+        sub: m.automation_runs_when_this_hook_finishes({}, { locale }),
       };
     case "webhook":
       return {
         icon,
-        headline: "Another app calls this link",
+        headline: m.automation_another_app_calls_this_link({}, { locale }),
         eventId: trigger.event,
-        sub: "Requests must be signed with the secret. Unsigned or older-than-5-minute requests are rejected.",
+        sub: m.automation_requests_must_be_signed_with_the_secret_unsigned({}, { locale }),
       };
     default:
       return {
         icon,
-        headline: "Extension event",
+        headline: m.automation_extension_event({}, { locale }),
         eventId: trigger.event,
-        sub: "Anywhere in CompozyOS",
+        sub: m.automation_anywhere_in_compozyos({}, { locale }),
       };
   }
 }
 
-export function describeTriggerIf(trigger: AutomationTrigger): TriggerIfDescriptor {
+export function describeTriggerIf(
+  trigger: AutomationTrigger,
+  locale = getLocale()
+): TriggerIfDescriptor {
   const entries = triggerFilterEntries(trigger);
   if (entries.length === 0) {
     return { clauses: [], note: null };
   }
   const clauses = entries.map(([key, value], index) => {
-    const prose = humanizeFilterKey(key);
+    const prose = humanizeFilterKey(key, locale);
     const lead =
-      index === 0 ? `${prose.charAt(0).toUpperCase()}${prose.slice(1)} is` : `and ${prose} is`;
+      index === 0
+        ? m.automation_value_value2_is(
+            { value: prose.charAt(0).toUpperCase(), value2: prose.slice(1) },
+            { locale }
+          )
+        : m.automation_and_prose_is({ prose }, { locale });
     return { lead, value };
   });
   const paths = entries.map(([key]) => key);
-  const note = entries.length === 1 ? { lead: "Exact match on", paths } : { lead: "AND of", paths };
+  const note =
+    entries.length === 1
+      ? { lead: m.automation_exact_match_on({}, { locale }), paths }
+      : { lead: m.automation_and_of({}, { locale }), paths };
   return { clauses, note };
 }
 

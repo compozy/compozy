@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -50,7 +52,7 @@ export function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function parseCronField(raw: string, lo: number, hi: number): CronField {
+function parseCronField(raw: string, lo: number, hi: number, locale = getLocale()): CronField {
   if (raw === "*") return { any: true, set: new Set() };
 
   const set = new Set<number>();
@@ -61,7 +63,8 @@ function parseCronField(raw: string, lo: number, hi: number): CronField {
     if (slash >= 0) {
       rangeText = part.slice(0, slash);
       step = Number.parseInt(part.slice(slash + 1), 10);
-      if (!Number.isInteger(step) || step < 1) throw new Error("invalid cron step");
+      if (!Number.isInteger(step) || step < 1)
+        throw new Error(m.automation_invalid_cron_step({}, { locale }));
     }
 
     let start: number;
@@ -78,33 +81,33 @@ function parseCronField(raw: string, lo: number, hi: number): CronField {
       end = start;
     }
     if (Number.isNaN(start) || Number.isNaN(end) || start < lo || end > hi || start > end) {
-      throw new Error("cron field out of range");
+      throw new Error(m.automation_cron_field_out_of_range({}, { locale }));
     }
     for (let value = start; value <= end; value += step) set.add(value);
   }
-  if (set.size === 0) throw new Error("empty cron field");
+  if (set.size === 0) throw new Error(m.automation_empty_cron_field({}, { locale }));
   return { any: false, set };
 }
 
 /** Parse a five-field cron into matchable fields, or `null` when malformed. */
-export function parseCron(expr: string): ParsedCron | null {
+export function parseCron(expr: string, locale = getLocale()): ParsedCron | null {
   const parts = String(expr).trim().split(/\s+/);
   if (parts.length !== 5) return null;
   try {
     return {
-      minute: parseCronField(parts[0], 0, 59),
-      hour: parseCronField(parts[1], 0, 23),
-      dayOfMonth: parseCronField(parts[2], 1, 31),
-      month: parseCronField(parts[3], 1, 12),
-      dayOfWeek: parseCronField(parts[4], 0, 6),
+      minute: parseCronField(parts[0], 0, 59, locale),
+      hour: parseCronField(parts[1], 0, 23, locale),
+      dayOfMonth: parseCronField(parts[2], 1, 31, locale),
+      month: parseCronField(parts[3], 1, 12, locale),
+      dayOfWeek: parseCronField(parts[4], 0, 6, locale),
     };
   } catch {
     return null;
   }
 }
 
-export function isValidCron(expr: string): boolean {
-  return parseCron(expr) !== null;
+export function isValidCron(expr: string, locale = getLocale()): boolean {
+  return parseCron(expr, locale) !== null;
 }
 
 function singleValue(field: string): number | null {
@@ -112,9 +115,9 @@ function singleValue(field: string): number | null {
 }
 
 /** Reverse a cron string into the friendly builder model, or `null` for custom shapes. */
-export function decodeCron(expr: string): Partial<CronModel> | null {
+export function decodeCron(expr: string, locale = getLocale()): Partial<CronModel> | null {
   const parts = String(expr).trim().split(/\s+/);
-  if (parts.length !== 5 || !parseCron(expr)) return null;
+  if (parts.length !== 5 || !parseCron(expr, locale)) return null;
   const [minuteField, hourField, domField, monthField, dowField] = parts;
   const everyMatch = minuteField.match(/^\*\/(\d+)$/);
 
@@ -157,7 +160,7 @@ export function decodeCron(expr: string): Partial<CronModel> | null {
     dowField !== "*"
   ) {
     try {
-      const field = parseCronField(dowField, 0, 6);
+      const field = parseCronField(dowField, 0, 6, locale);
       const weekdays = Array.from({ length: 7 }, (_, day) => day).filter(day => field.set.has(day));
       return weekdays.length > 0 ? { frequency: "weekly", hour, minute, weekdays } : null;
     } catch {
