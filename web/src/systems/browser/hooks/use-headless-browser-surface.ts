@@ -6,7 +6,11 @@ import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { browserKeys } from "../lib/query-keys";
-import type { BrowserWireEvent, BrowserPoint } from "../lib/browser-wire-client";
+import {
+  browserStreamError,
+  type BrowserWireEvent,
+  type BrowserPoint,
+} from "../lib/browser-wire-client";
 import type { BrowserScope, BrowserTab, BrowserViewport } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
@@ -138,7 +142,7 @@ export function useHeadlessBrowserSurface({
         onPageEvent(event);
         break;
       case "error":
-        toast.error(event.message || event.code || "Browser action failed.");
+        toast.error(browserStreamError(event.message || event.code));
         break;
     }
   }

@@ -47,7 +47,14 @@ export type BrowserWireInput =
 
 export type BrowserWireEvent =
   | ({ type: "control"; features?: string[] } & BrowserControl)
-  | { type: "viewport"; viewport: BrowserViewport; revision?: number; scale?: number }
+  | {
+      type: "viewport";
+      viewport: BrowserViewport;
+      width?: number;
+      height?: number;
+      revision?: number;
+      scale?: number;
+    }
   | ({ type: "frame_meta" } & FrameMeta)
   | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
@@ -82,6 +89,10 @@ export interface BrowserWireOptions {
   onEvent: (event: BrowserWireEvent) => void;
   onTabMissing?: () => void;
   onStatus: (state: BrowserStreamState, reason?: string) => void;
+}
+
+export function browserStreamError(message?: string) {
+  return message && !/agent:|sess-/i.test(message) ? message : "Browser action failed.";
 }
 
 function parseEvent(data: string): BrowserWireEvent | undefined {
@@ -269,7 +280,7 @@ export class BrowserWireClient {
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus("error", error.message);
+        onStatus("error", browserStreamError(error.message));
         if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
@@ -343,7 +354,9 @@ export class BrowserWireClient {
         }
         if (event.type === "viewport") {
           if (event.revision !== undefined && event.revision < this.revision) return;
-          this.viewport = event.viewport;
+          // The preview keeps its configured size. Input follows the page in CSS pixels.
+          const { viewport, width, height } = event;
+          this.viewport = width && height ? { ...viewport, width, height } : viewport;
           this.revision = event.revision ?? 0;
           this.scale = event.scale;
           this.invalidatePaint();
@@ -372,7 +385,7 @@ export class BrowserWireClient {
         }
         // A failed display update leaves the painted viewport available for input.
         if (event.type === "error" && (event.code !== "browser_display_failed" || !this.painted)) {
-          onStatus("degraded", event.message ?? event.code);
+          onStatus("degraded", browserStreamError(event.message || event.code));
         }
         onEvent(event);
       } catch {

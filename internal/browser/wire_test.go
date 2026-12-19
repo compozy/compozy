@@ -8,7 +8,9 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -270,8 +272,14 @@ func TestStreamInput(t *testing.T) {
 	t.Run("Should sample the latest viewport cursor without delaying a press", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			var queries []string
-			var stopped error
+			var mu sync.Mutex
+			var lookups []string
+			var lookupErr error
+			observed := func() ([]string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return slices.Clone(lookups), lookupErr
+			}
 			var pressed bool
 			release := make(chan struct{}, 1)
 			page := mockPage{
@@ -288,11 +296,15 @@ func TestStreamInput(t *testing.T) {
 					if !ok || method != cdpEvaluate {
 						return invalidAction()
 					}
-					queries = append(queries, expr)
+					mu.Lock()
+					lookups = append(lookups, expr)
+					mu.Unlock()
 					select {
 					case <-ctx.Done():
-						stopped = ctx.Err()
-						return stopped
+						mu.Lock()
+						lookupErr = ctx.Err()
+						mu.Unlock()
+						return ctx.Err()
 					case <-release:
 						return json.Unmarshal([]byte(`{"result":{"value":"pointer"}}`), result)
 					}
@@ -312,7 +324,7 @@ func TestStreamInput(t *testing.T) {
 			send(`{"type":"mouse","action":"mouseMoved","x":3,"y":4}`)
 			send(`{"type":"mouse","action":"mouseMoved","x":5,"y":6}`)
 			send(`{"type":"mouse","action":"mousePressed","x":5,"y":6,"button":"left"}`)
-			if !pressed || len(queries) != 1 || stopped != nil {
+			if queries, stopped := observed(); !pressed || len(queries) != 1 || stopped != nil {
 				t.Fatalf("press = %v, queries = %d, error = %v", pressed, len(queries), stopped)
 			}
 			release <- struct{}{}
@@ -320,7 +332,7 @@ func TestStreamInput(t *testing.T) {
 			synctest.Wait()
 			messages, err := s.window.Flush(time.Time{})
 			requireOK(t, err)
-			if len(queries) != 1 || len(messages) != 1 {
+			if queries, _ := observed(); len(queries) != 1 || len(messages) != 1 {
 				t.Fatalf("queries = %d, cursor messages = %+v", len(queries), messages)
 			}
 			var cursor struct{ Type, CSS string }
@@ -330,6 +342,7 @@ func TestStreamInput(t *testing.T) {
 			}
 			time.Sleep(time.Millisecond)
 			synctest.Wait()
+			queries, _ := observed()
 			if len(queries) != 2 || !strings.Contains(queries[1], "elementFromPoint(5.000000,6.000000)") {
 				t.Fatalf("cursor queries = %v", queries)
 			}
@@ -337,7 +350,7 @@ func TestStreamInput(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			synctest.Wait()
 			requireOK(t, s.Close(ctx))
-			if len(queries) != 2 || !errors.Is(stopped, context.Canceled) {
+			if queries, stopped := observed(); len(queries) != 2 || !errors.Is(stopped, context.Canceled) {
 				t.Fatalf("queries = %d, lookup error on close = %v", len(queries), stopped)
 			}
 		})

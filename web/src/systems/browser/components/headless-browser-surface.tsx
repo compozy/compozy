@@ -69,7 +69,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {canInput && (
         <BrowserPagePrompts
           scope={scope}
-          tab={tab}
+          tab={{ ...tab, viewport }}
           menu={menu}
           send={send}
           onRefresh={refresh}

@@ -154,7 +154,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	if quality <= 0 {
 		quality = DefaultStreamQuality
 	}
-	vp := info.Viewport
+	vp := info.pageViewport()
 	width, height := display.frameSize(vp, limits.width)
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
 	if display.DPR > 0 {
@@ -251,7 +251,7 @@ func (t *liveTab) castJPEG(
 func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
 	var shot struct{ Data string }
 	params := map[string]any{"format": "jpeg", "quality": quality}
-	vp := info.Viewport
+	vp := info.pageViewport()
 	scale := info.Scale
 	if scale <= 0 {
 		scale = 1

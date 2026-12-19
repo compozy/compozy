@@ -85,7 +85,7 @@ func (t *liveTab) metadata(ctx context.Context) (SnapshotPage, error) {
 		TabID:       t.id,
 		URL:         t.info.URL,
 		Title:       t.info.Title,
-		Viewport:    t.info.Viewport,
+		Viewport:    t.info.pageViewport(),
 		VisibleText: t.values.Scrub(state.Text),
 	}, nil
 }

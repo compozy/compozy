@@ -77,7 +77,7 @@ func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string
 		return nil
 	}
 	info := t.snapshot()
-	if info.Runtime != RuntimeDesktop && state.box.Mode == viewportFill && info.Zoom != *zoom {
+	if info.Runtime != RuntimeDesktop && info.Zoom != *zoom {
 		v := zoomViewport(state.box, *zoom)
 		scale := t.displayScale(v, *zoom)
 		if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
@@ -86,11 +86,7 @@ func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string
 		if state.current != v {
 			state.revision++
 		}
-		state.current = v
-		t.mu.Lock()
-		t.info.Zoom, t.info.Viewport, t.info.Scale = *zoom, v, scale
-		t.mu.Unlock()
-		t.broadcastMedia(viewportEvent(v, state.revision, scale))
+		t.publishDisplay(state.box, v, *zoom, scale)
 		return nil
 	}
 	t.mu.Lock()
@@ -161,14 +157,30 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 	}, nil)
 }
 
-func viewportEvent(v Viewport, revision uint64, scale float64) map[string]any {
+// The caller holds the viewport lock. Publish the preview box and page CSS
+// coordinates together so input can use the dimensions of the painted frame.
+func (t *liveTab) publishDisplay(box, page Viewport, zoom, scale float64) {
+	state := &t.media.viewport
+	state.box, state.current = box, page
+	if box.Mode == viewportFill {
+		box = page
+	}
+	t.mu.Lock()
+	t.info.Viewport, t.info.Zoom, t.info.Scale = box, zoom, scale
+	event := t.info.viewportEvent(state.revision)
+	t.mu.Unlock()
+	t.broadcastMedia(event)
+}
+
+func (info TabSnapshot) viewportEvent(revision uint64) map[string]any {
+	page := info.pageViewport()
 	return map[string]any{
 		fieldType:     fieldViewport,
-		fieldViewport: v,
+		fieldViewport: info.Viewport,
 		"revision":    revision,
-		fieldScale:    scale,
-		fieldWidth:    v.Width,
-		fieldHeight:   v.Height,
+		fieldScale:    info.Scale,
+		fieldWidth:    page.Width,
+		fieldHeight:   page.Height,
 	}
 }
 
@@ -190,12 +202,8 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 	if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
 		return err
 	}
-	state.current, state.box = v, box
 	state.revision++
-	t.mu.Lock()
-	t.info.Viewport, t.info.Scale = v, scale
-	t.mu.Unlock()
-	t.broadcastMedia(viewportEvent(v, state.revision, scale))
+	t.publishDisplay(box, v, info.Zoom, scale)
 	return nil
 }
 
@@ -204,7 +212,7 @@ func (s *Stream) sendViewport() error {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	info := s.tab.snapshot()
-	data, err := json.Marshal(viewportEvent(info.Viewport, state.revision, info.Scale))
+	data, err := json.Marshal(info.viewportEvent(state.revision))
 	if err != nil {
 		return err
 	}
@@ -287,7 +295,8 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 // without changing the owner. A density change alone never changes layout.
 func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, previous, next displayRequest) error {
 	state := &t.media.viewport
-	v, box := info.Viewport, state.box
+	current := info.pageViewport()
+	v, box := current, state.box
 	free := info.Control.Owner == Unclaimed && !info.Control.Annotating && !info.Control.DevTools &&
 		!info.Control.Draining
 	resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
@@ -300,21 +309,16 @@ func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, previous, ne
 		v = zoomViewport(box, info.Zoom)
 	}
 	scale := t.displayScale(v, info.Zoom)
-	if scale == info.Scale && v == info.Viewport {
+	if scale == info.Scale && v == current {
 		state.box = box
 		return nil
 	}
 	if err := t.applyMetrics(ctx, info.Control.Epoch, v, scale); err != nil {
 		return err
 	}
-	state.box = box
-	if v != info.Viewport {
-		state.current = v
+	if v != current {
 		state.revision++
 	}
-	t.mu.Lock()
-	t.info.Scale, t.info.Viewport = scale, v
-	t.mu.Unlock()
-	t.broadcastMedia(viewportEvent(v, state.revision, scale))
+	t.publishDisplay(box, v, info.Zoom, scale)
 	return nil
 }

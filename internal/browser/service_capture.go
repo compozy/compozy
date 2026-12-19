@@ -12,11 +12,12 @@ func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, err
 
 	params := map[string]any{"format": "png", "fromSurface": true}
 	if targetScale > 0 && info.Scale > 0 && info.Scale != targetScale {
+		page := info.pageViewport()
 		params["clip"] = map[string]any{
 			"x":         0,
 			"y":         0,
-			fieldWidth:  info.Viewport.Width,
-			fieldHeight: info.Viewport.Height,
+			fieldWidth:  page.Width,
+			fieldHeight: page.Height,
 			fieldScale:  targetScale / info.Scale,
 		}
 	}

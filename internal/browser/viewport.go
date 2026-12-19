@@ -150,11 +150,25 @@ func traits(v Viewport) deviceTraits {
 }
 
 func zoomViewport(box Viewport, zoom float64) Viewport {
-	if box.Mode == viewportFill && zoom > 0 {
-		box.Width = min(4096, max(100, int(math.Round(float64(box.Width)/zoom))))
-		box.Height = min(4096, max(100, int(math.Round(float64(box.Height)/zoom))))
+	if zoom > 0 && zoom != 1 {
+		// Only Fill persists the zoomed dimensions as a viewport setting.
+		minimum := 1
+		if box.Mode == viewportFill {
+			minimum = 100
+		}
+		box.Width = min(4096, max(minimum, int(math.Round(float64(box.Width)/zoom))))
+		box.Height = min(4096, max(minimum, int(math.Round(float64(box.Height)/zoom))))
 	}
 	return box
+}
+
+// Fixed previews retain the configured device size for rotation and restore.
+// Fill already reports page dimensions. Desktop guests apply their own zoom.
+func (info TabSnapshot) pageViewport() Viewport {
+	if info.Runtime == RuntimeDesktop || info.Viewport.Mode == viewportFill {
+		return info.Viewport
+	}
+	return zoomViewport(info.Viewport, info.Zoom)
 }
 
 func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
@@ -165,7 +179,7 @@ func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
 			step = max(step, min(3, math.Ceil(d)))
 		}
 	}
-	if v.Mode != viewportFill || zoom <= 0 {
+	if zoom <= 0 {
 		zoom = 1
 	}
 	limit := math.Sqrt(wire.MaxFramePixels / float64(v.Width*v.Height))
