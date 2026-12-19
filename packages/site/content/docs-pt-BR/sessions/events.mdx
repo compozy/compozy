@@ -1,0 +1,483 @@
+---
+title: Transmissão de eventos
+description: Como o CompozyOS registra eventos de sessão, os transmite por SSE e os salva em bancos SQLite individuais por sessão.
+---
+
+Os eventos formam o registro persistente da sessão. Eles permitem os seguintes recursos.
+
+- Visualização de sessões em tempo real nos clientes
+- Reprodução e reconstrução da transcrição
+- Histórico de turnos
+- Acompanhamento do uso de tokens
+- Trilhas de auditoria de permissões
+
+O CompozyOS armazena os eventos de cada sessão em um banco SQLite próprio e os disponibiliza por consultas e SSE.
+
+## Duas interfaces de eventos
+
+O CompozyOS oferece dois modelos de transmissão para o trabalho da sessão.
+
+| Interface                   | Endpoint                                                         | Conteúdo retornado                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Fluxo persistente da sessão | `GET /api/workspaces/:workspace_id/sessions/:session_id/stream`  | Quadros da transcrição já montados por padrão. Com `frames=raw`, linhas brutas dos eventos armazenados.                       |
+| Fluxo do prompt             | `POST /api/workspaces/:workspace_id/sessions/:session_id/prompt` | Eventos brutos do prompt em tempo real no formato de transmissão de interface do AI SDK (`x-vercel-ai-ui-message-stream: v1`) |
+
+Use o fluxo persistente da sessão quando precisar de reconexão ou de uma projeção da transcrição em tempo real. Nesse fluxo, use `frames=raw` para obter as linhas de eventos necessárias para auditoria. Use o fluxo do prompt ao conduzir uma única chamada interativa de prompt.
+
+Os fluxos brutos recuperam do histórico persistente as lacunas causadas pela publicação simultânea de eventos e continuam recebendo eventos ao vivo. Se a fila de um leitor exceder a capacidade, `stream.consumer_degraded` indica que ele deve retomar a partir do último cursor consumido. A execução do prompt continua de forma independente.
+
+### Eventos do log do daemon para continuações de sessões
+
+Uma sessão criada por `compozy session continue` registra um único evento `session.derived` no log do daemon logo após a confirmação da criação. Leia-o com `compozy logs --session <new-session-id> --type session.derived -o json`. Ele contém `kind`, `source_session_id`, `origin_message_id`, `origin_agent_name`, `through_turn_id`, `seed`, `native_state`, `replay_message_count`, `replay_bytes`, `truncated`, `omitted_count`, `native_fork_error`, `first_prompt` e `idempotency_key`. Nada é gravado na sessão de origem. Se o daemon parar entre a confirmação e a gravação do evento, na próxima inicialização ele usa o resultado salvo para gravar o evento uma única vez.
+
+## Identidade de prompts e novas tentativas seguras
+
+Cada requisição de prompt ou orientação exige dois valores fornecidos pelo solicitante.
+
+- `message_id` identifica a mensagem escrita pelo usuário. É o `UIMessage.id` persistente daquela entrada da transcrição. Os clientes devem mantê-lo ao reconectar ou reconciliar o estado otimista.
+- `idempotency_key` identifica o envio. Com ele, o CompozyOS distingue uma repetição do comando de uma reutilização conflitante da identidade de um comando anterior.
+
+Em requisições do AI SDK, `message_id` precisa ser igual ao `id` da mensagem mais recente do usuário. Se a requisição também incluir `message` no nível superior, seu valor deve coincidir com o texto dessa mensagem. A API rejeita identidades ausentes ou divergentes com `400`.
+
+Se houver dúvida sobre o resultado, repita a requisição com os mesmos `message_id`, `idempotency_key`, operação e dados. Quando houver um resultado persistente, o CompozyOS retorna o mesmo resultado do prompt no formato a seguir.
+
+```json
+{
+  "prompt": {
+    "status": "queued",
+    "message_id": "msg_1234",
+    "idempotency_key": "idem_1234",
+    "replayed": true,
+    "queued": true,
+    "queue_entry_id": "queue_1234"
+  }
+}
+```
+
+Prompts comuns enfileirados, preparados ou reproduzidos usam `202 Accepted`. Repetições de comandos de objetivo preservam o status da resposta original, como `200`, `404`, `409` ou `422`. Uma repetição nunca inicia um segundo fluxo de prompt nem repete o efeito já aceito. O cliente deve reconciliar a mensagem existente na transcrição pelo `message_id` exato, sem acrescentar outra linha de usuário.
+
+`409 Conflict` indica que não é seguro reutilizar a identidade. A chave de idempotência pode estar vinculada a outra requisição, o ID da mensagem pode estar vinculado a outra chave ou o envio anterior pode ter resultado indeterminado. Nesse último caso, evite reenviar automaticamente com identidades antigas ou novas. Inspecione a sessão e avalie com o operador se o trabalho original ocorreu. Só então, se essa for a decisão, envie deliberadamente um novo comando com novas identidades.
+
+## Estrutura externa do evento persistente
+
+Cada linha de evento armazenada retorna como `SessionEventPayload`.
+
+```json
+{
+  "id": "evt-000042",
+  "session_id": "sess-1234",
+  "sequence": 42,
+  "turn_id": "turn-9abc",
+  "type": "tool_result",
+  "agent_name": "general",
+  "workspace_id": "repo-alpha",
+  "workspace_path": "/absolute/path/to/repo",
+  "content": {
+    "schema": "compozy.session.event.v1",
+    "type": "tool_result",
+    "session_id": "acp-session-77",
+    "turn_id": "turn-9abc",
+    "timestamp": "2026-04-16T01:10:06Z",
+    "tool_call_id": "tool-call-1",
+    "tool_name": "Read",
+    "tool_result": {
+      "content": "package session"
+    },
+    "tool_error": false,
+    "prompt_runtime": {
+      "provider": "codex",
+      "model": "gpt-5.6-sol",
+      "reasoning_effort": "high",
+      "speed": "fast"
+    },
+    "raw": {
+      "status": "completed"
+    }
+  },
+  "timestamp": "2026-04-16T01:10:06Z"
+}
+```
+
+Dois IDs são importantes.
+
+- O campo externo `session_id` contém o ID estável da sessão do CompozyOS.
+- O campo interno `content.session_id` contém o ID da sessão ACP do runtime informado nos dados do evento original.
+
+Esses IDs podem divergir após uma retomada que precise recorrer a uma nova sessão ACP.
+
+## Catálogo de tipos de evento
+
+O CompozyOS emite atualmente os seguintes valores de `type` para eventos persistentes.
+
+| Tipo                           | Quando é registrado                                                                                                   | Principais campos de `content`                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `user_message`                 | Depois de vincular ou reconfigurar o runtime selecionado e antes de enviar o prompt ao ACP                            | `schema`, `type`, `session_id`, `turn_id`, `timestamp`, `text`, `message_id`, `attachments`, `prompt_runtime` |
+| `agent_message`                | Trecho de texto do agente                                                                                             | `text` e os campos canônicos compartilhados                                                                   |
+| `thought`                      | Trecho de raciocínio do agente                                                                                        | `text` e os campos canônicos compartilhados                                                                   |
+| `tool_call`                    | Início ou atualização de uma chamada de ferramenta antes da conclusão                                                 | `title`, `tool_name`, `tool_kind`, `tool_call_id` e, opcionalmente, `tool_input` e `raw`                      |
+| `tool_result`                  | Conclusão ou falha de uma chamada de ferramenta                                                                       | `tool_call_id`, `tool_name`, `tool_result`, `tool_error` e, opcionalmente, `raw`                              |
+| `plan`                         | Atualização do plano ACP                                                                                              | `raw` opcional. O CompozyOS armazena a estrutura canônica mesmo quando há poucos dados.                       |
+| `permission`                   | Pedido de permissão ACP ou decisão já tomada                                                                          | `request_id`, `action`, `resource`, `decision`, `title`, `tool_call_id`, `raw`                                |
+| `prompt_delivery`              | Entrega confirmada de contexto gerenciado pelo CompozyOS                                                              | `delivery` com turno, horário de envio, método de estimativa e intervalos sem sobreposição                    |
+| `usage`                        | Atualização do uso de tokens ou contexto                                                                              | `usage` com contagens de tokens e contexto, campos de custo e `timestamp`                                     |
+| `runtime_progress`             | Atualização periódica de baixa frequência sobre o progresso de um prompt demorado                                     | `text` e dados de atividade em `runtime`                                                                      |
+| `runtime_warning`              | Prazo do prompt excedido ou falha na verificação de integridade do runtime durante o prompt                           | `text`, dados de atividade em `runtime` e, opcionalmente, `raw`                                               |
+| `compaction`                   | Registro de uma compactação observada do agente, acrescentado quando muda o status, o resumo ou o erro (experimental) | `compaction_id`, `status`, `summary` opcional, `error` opcional e `terminal` no primeiro registro terminal    |
+| `session.compaction_fired`     | Primeira observação do ID de compactação de um agente (experimental)                                                  | `raw` com `compaction_id`, `trigger`, `context_used`, `context_size` (`null` quando desconhecido)             |
+| `session.compaction.requested` | Pedido de compactação aceito pelo CompozyOS para o turno que o contém (experimental)                                  | `raw` com `session_id`, `command`, `requested_by` (`cli`, `http`, `tool`, `goal` ou `web`)                    |
+| `transcript_marker.created`    | Evidência persistente do runtime adicionada à transcrição                                                             | Tipo de marcador, resumo, horário da ocorrência e evidência opcional                                          |
+| `transcript_marker.redacted`   | Marcador persistente com dados sensíveis removidos das evidências de diagnóstico                                      | Tipo de marcador, resumo, horário da ocorrência e metadados de ocultação                                      |
+| `system`                       | Atualizações de comandos disponíveis, modo ou outras atualizações de sistema ACP fora do chat                         | `title` e `raw` opcional                                                                                      |
+| `done`                         | Fim de um turno de prompt                                                                                             | `stop_reason` e, opcionalmente, `usage` e `raw`                                                               |
+| `error`                        | Erro no processamento do prompt                                                                                       | `error` e `raw` opcional                                                                                      |
+| `session_stopped`              | Encerramento da sessão                                                                                                | `stop_reason` e, opcionalmente, `failure`, `error` e `text`                                                   |
+
+### Eventos de supervisão do runtime
+
+Os eventos `runtime_progress` e `runtime_warning` são independentes de `agent_message`. Eles mostram o progresso aos clientes. Não acrescente esse conteúdo à resposta final como se fosse texto do assistente.
+
+O CompozyOS não grava cada heartbeat no log de eventos. Os heartbeats atualizam os metadados de atividade da sessão. Apenas os avisos menos frequentes de progresso, alerta e prazo excedido viram eventos armazenados.
+
+Exemplo de conteúdo de `runtime_progress`
+
+```json
+{
+  "schema": "compozy.session.event.v1",
+  "type": "runtime_progress",
+  "turn_id": "turn-9abc",
+  "timestamp": "2026-04-16T02:10:06Z",
+  "text": "Still working... (10 min elapsed)",
+  "runtime": {
+    "turn_id": "turn-9abc",
+    "turn_source": "user",
+    "last_activity_at": "2026-04-16T02:10:06Z",
+    "last_activity_kind": "agent_waiting",
+    "last_activity_detail": "waiting for session/prompt response",
+    "current_tool": "Bash",
+    "tool_call_id": "tool-call-1",
+    "last_progress_at": "2026-04-16T02:10:06Z",
+    "idle_seconds": 0,
+    "elapsed_seconds": 600
+  }
+}
+```
+
+O sistema emite `runtime_warning` uma vez ao ultrapassar um limite explícito de `session.supervision.prompt_deadline`. O CompozyOS solicita então o cancelamento cooperativo do prompt ativo. Se o prompt não terminar dentro de `timeout_cancel_grace`, o CompozyOS para a sessão com o motivo `timeout` e o detalhe `prompt_deadline_exceeded`. Uma falha na verificação de integridade do runtime durante o prompt também emite um único `runtime_warning`.
+
+A supervisão de silêncio registra fatos separados gerados pelo daemon. Os dados em `raw` incluem `workspace_id`, `session_id`, `turn_id`, `actor_id: "daemon"`, `actor_kind: "system"`, `cause: "inactivity"` e o estado atual de `supervision`.
+
+- O sistema registra `session.supervision_warning` uma vez por período de silêncio quando um turno em andamento permanece em silêncio por `session.supervision.quiet_after`. Uma sessão sem turno em andamento nunca registra esse evento.
+- O sistema registra `session.supervision_stopped` após confirmar o encerramento por inatividade, que usa o motivo de parada `timeout` e o detalhe `inactivity`.
+- O sistema registra `session.supervision_source_error` quando não consegue inspecionar uma fonte de sinais de trabalho.
+
+A liberação de um runtime ocioso (`session.supervision.idle_release_after`) não registra nenhum desses eventos nem `session_stopped`. A sessão continua ativa. Consulte [liberação do runtime ocioso](/docs/sessions/lifecycle#idle-runtime-release).
+
+### Campos canônicos compartilhados em `content`
+
+A estrutura canônica armazenada pode incluir os campos a seguir, quando aplicáveis.
+
+| Campo            | Significado                                                                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`         | Atualmente `compozy.session.event.v1`                                                                                                                                                              |
+| `type`           | Tipo interno de evento                                                                                                                                                                             |
+| `session_id`     | ID da sessão ACP do evento de runtime                                                                                                                                                              |
+| `turn_id`        | ID do turno de prompt                                                                                                                                                                              |
+| `message_id`     | Identidade persistente da mensagem escrita pelo usuário. Torna-se o `UIMessage.id` da transcrição.                                                                                                 |
+| `attachments`    | Metadados do anexo sem o conteúdo do arquivo. Incluem ID, nome, MIME, tamanho em bytes, resumo criptográfico, tipo e dimensões opcionais. Clientes derivam a URI no escopo correto a partir do ID. |
+| `request_id`     | ID do pedido de permissão                                                                                                                                                                          |
+| `timestamp`      | Data e hora do evento                                                                                                                                                                              |
+| `text`           | Texto do usuário, do assistente ou do raciocínio                                                                                                                                                   |
+| `title`          | Título da ferramenta ou atualização                                                                                                                                                                |
+| `tool_name`      | Nome derivado da ferramenta                                                                                                                                                                        |
+| `tool_kind`      | Tipo canônico de ferramenta ACP, inclusive `edit` para consolidar alterações em arquivos                                                                                                           |
+| `tool_call_id`   | ID estável de correlação da ferramenta                                                                                                                                                             |
+| `tool_input`     | Entrada estruturada da ferramenta, quando disponível                                                                                                                                               |
+| `tool_result`    | Saída estruturada da ferramenta (`stdout`, `stderr`, `file_path`, `content`, `structured_patch`, `error`, `raw_output`)                                                                            |
+| `tool_error`     | Indica se o CompozyOS classificou o resultado da ferramenta como falha                                                                                                                             |
+| `stop_reason`    | Motivo do encerramento do turno ou da sessão                                                                                                                                                       |
+| `failure`        | Objeto tipado de falha de ciclo de vida com `kind`, `summary` sem dados sensíveis e `crash_bundle_path` opcional                                                                                   |
+| `action`         | Nome da ação de permissão                                                                                                                                                                          |
+| `resource`       | Recurso de destino da permissão                                                                                                                                                                    |
+| `decision`       | Decisão de permissão                                                                                                                                                                               |
+| `error`          | Texto do erro                                                                                                                                                                                      |
+| `usage`          | Dados de tokens e custo                                                                                                                                                                            |
+| `runtime`        | Dados de atividade do prompt demorado com ferramenta atual, última atividade, progresso, tempo ocioso e tempo decorrido                                                                            |
+| `prompt_runtime` | Configuração imutável do runtime associada ao prompt, com `provider`, `model`, `reasoning_effort` e `speed`                                                                                        |
+| `raw`            | Dados brutos da atualização ACP preservados pelo CompozyOS                                                                                                                                         |
+
+Todos os eventos persistentes do turno incluem `prompt_runtime`, inclusive o `user_message` enviado pelo usuário. O campo registra o runtime aceito para o prompt, independentemente do vínculo da sessão no momento da leitura. Entradas na fila e interrupções mantêm a configuração aceita até o envio. Se o vínculo, a substituição ou a reversão do runtime falhar, o CompozyOS não salva o `user_message` escrito pelo usuário.
+
+O próprio CompozyOS registra a entrada local do usuário após a admissão. Ele descarta os ecos de `user_message_chunk` do provider ACP antes de chegarem ao fluxo persistente de eventos ou à transcrição. Assim, o eco do provider não gera uma segunda mensagem de usuário. A orientação é um prompt de substituição controlado pelo daemon e restrito ao turno ativo esperado. Ela não é inserida na entrega do resultado de uma ferramenta ao provider.
+
+## Custo e origem dos dados de uso
+
+A resposta de uso inclui totais de cache que aceitam nulo e um objeto `context`. O campo `context.state` tem o valor `reported` quando o agente informa o uso, `estimated_size` quando só há o tamanho da janela obtido no catálogo de modelos, `unknown` antes do primeiro relatório de contexto e `unavailable` quando não é possível ler o registro. A indisponibilidade do contexto preserva os totais agregados de tokens e custos. O contexto usa a observação mais recente do registro e nunca soma o uso da janela. A marca `stale` indica uma observação de outro turno anterior ao último turno encerrado. Quando uma compactação do agente chega a um estado terminal, `context` indica `state: "unknown"` e omite `used` e `size` (sem enviar `null`) até que o agente informe um novo valor de `used` do contexto. Um relatório só com contadores de tokens não restaura o uso. Os totais de tokens da resposta de um prompt também não o restauram, nem mesmo no turno da compactação. Esses totais mantêm contadores e custos, mas perdem os dados de ocupação anteriores à compactação. O CompozyOS não define um limite próprio de uso, por isso o objeto de contexto também não inclui esse limite.
+
+Use `GET /api/workspaces/{workspace_id}/sessions/{session_id}/usage/turns` ou `compozy session usage <session-id> --turns` para reunir turnos com dados de uso ou de entrega. A resposta retorna `turns` em ordem e `compactions` em separado. Cada marcador descreve uma compactação feita pelo agente e observada pelo CompozyOS (experimental), com `{turn_id, sequence, at, compaction_id, trigger, status, context_used, context_size}`. Os campos `context_used` e `context_size` ficam ausentes quando desconhecidos. Apenas compactações observadas geram marcadores. Consulte [Compactação de contexto](/docs/sessions/compaction#usage-markers-and-the-context-meter). O endpoint de turnos retorna erro se a leitura do registro falhar.
+
+O fluxo da transcrição emite `session_usage_changed` com `{sequence, turn_id, kind}` para novos eventos `usage`, `done`, `prompt_delivery`, `compaction` e `session.compaction_fired`. Assim, o medidor e os marcadores refletem a compactação ainda durante o turno. Use esse sinal para atualizar as consultas de uso e de turnos. O sinal auxiliar não contém ID de evento SSE nem avança o cursor de retomada da transcrição.
+
+Os contadores de resposta ao prompt ACP usam `cachedReadTokens` e `cachedWriteTokens`. O CompozyOS os expõe como `cache_read_tokens` e `cache_write_tokens` nos dados de uso e os acumula nas estatísticas da sessão. Uma contagem ausente continua sem valor informado. Um zero explícito permanece zero. Após a atualização, as estatísticas históricas mantêm contagens de cache desconhecidas até que um adaptador as informe.
+
+A partir da v0.6.1, o decodificador ignora os aliases removidos `cacheReadTokens` e `cacheWriteTokens`. Envie `cachedReadTokens` e `cachedWriteTokens`. Valores canônicos ausentes permanecem sem valor informado. O sistema descarta contadores negativos, uso de contexto negativo e tamanho de contexto igual ou inferior a zero, com um aviso por sessão.
+
+Metadados do tipo objeto em `usage_update._meta` ficam disponíveis no campo opcional `usage.meta` dos dados ao vivo, da transcrição e do conteúdo canônico do evento. O CompozyOS remove chaves `claim_token` aninhadas e oculta os valores desses tokens antes de armazenar ou entregar os dados. Metadados de outros tipos são ignorados. Metadados nunca entram na projeção de tokens nem nas colunas agregadas. Quando presente, `usage.sequence` identifica o evento do registro que contém a observação. Sem sequência, não se pode presumir que a observação foi salva.
+
+Consulte o uso agregado de tokens de uma sessão em `GET /api/workspaces/{workspace_id}/sessions/{session_id}/usage`. A contagem de tokens é independente do status do custo. O CompozyOS continua contando tokens quando o custo está incluso em uma assinatura ou não pode ser determinado.
+
+Para inspeção gerenciada por agente via UDS, execute `compozy session usage <session-id> -o json`. O comando devolve os mesmos dados de uso. Omita `-o json` para ver o painel destinado ao operador.
+
+O resumo opcional `work_time` mede os turnos encerrados da própria sessão. O campo `active_duration_ms` soma os intervalos entre a primeira entrega confirmada do prompt de cada turno e o evento terminal. O campo `turn_count` conta os turnos medidos. Intervalos ociosos e sessões filhas ficam de fora. Entregas repetidas durante a recuperação contam como um único turno. Sem os dois limites, o turno não contribui para a duração medida. Se a leitura do registro estiver indisponível, o resumo fica ausente. Com `last_completed_turn_id`, os clientes evitam somar um turno em execução já incluído no resumo.
+
+No inspetor de Contexto, **Atividade** mostra o **Trabalho total** dos turnos medidos e soma o tempo decorrido no turno atual durante a execução. **Trabalhando há** continua indicando apenas o turno atual. O total persiste após reabrir a sessão e dispensa consultas periódicas extras. O horário relativo da lista de sessões continua indicando a última atividade.
+
+Na resposta, `cost_status` indica o significado de `total_cost`.
+
+| Status      | Significado                                                                                                  | Valor                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| `actual`    | O agente informou o custo.                                                                                   | Presente quando informado    |
+| `estimated` | O CompozyOS multiplicou as contagens informadas de tokens pelas tarifas consolidadas do catálogo de modelos. | Presente com `cost_currency` |
+| `included`  | Um provider `native_cli` gerencia a cobrança da assinatura.                                                  | Omitido                      |
+| `unknown`   | Falta uma tarifa obrigatória ou há conflito de origem ou moeda no agregado.                                  | Omitido                      |
+
+`cost_source` identifica `agent_reported`, `catalog_config`, `models_dev`, `builtin` ou `none`. O CompozyOS nunca soma um valor informado pelo agente a uma estimativa. Os agregados mantêm um valor monetário apenas quando status, origem e moeda coincidem. A soma de tokens continua mesmo quando o agregado monetário passa a `unknown`.
+
+As estimativas calculam separadamente os preços dos tokens de entrada, saída, leitura de cache, gravação de cache e raciocínio. Cada categoria com quantidade diferente de zero exige uma tarifa própria, finita e não negativa no catálogo. O CompozyOS nunca usa a tarifa de entrada para tokens de cache nem a de saída para tokens de raciocínio.
+
+`included` indica a forma de cobrança e não verifica o saldo da conta do provider. O CompozyOS não lê os repositórios de credenciais das CLIs nativas nem expõe as cotas de assinatura do provider.
+
+## Estimativas do contexto entregue
+
+Após o transporte confirmar um prompt, o CompozyOS registra um evento `prompt_delivery`. Seu manifesto mede as seções de inicialização e o prompt do agente, as seções completas ou inalteradas efetivamente enviadas por turno e os anexos. O texto usa `ceil(bytes / 4)` (`bytes_div_4`). Anexos binários informam bytes e nome, sem estimativa de tokens. Essas estimativas abrangem apenas o texto gerenciado pelo CompozyOS. Elas não medem as instruções privadas do agente, os resultados de ferramentas nem o histórico da conversa.
+
+`context.injected` consolida esses comprovantes sob um único responsável por seção. Uma referência abreviada a uma seção inalterada mantém o responsável pelo conteúdo completo e informa o último turno em que a seção apareceu. Quando um hook substitui o prompt de inicialização, o texto final aparece como uma única linha opaca de Prompt do sistema. As seções sem duplicatas indicam que fazem parte desse prompt de inicialização. Uma linha só é considerada possivelmente resumida após o agente informar uma queda no uso de contexto posterior ao envio dela. Uma entrega completa atualiza a linha.
+
+A rota por turno e `compozy session usage --turns` mantêm os bytes reais e as estimativas de cada comprovante. O comando `compozy session events` expõe o mesmo objeto tipado `delivery` com `sent_at`, `startup_dedup`, `hook_modified`, nomes dos anexos e flags explícitas `unchanged`. Requisições com falha de transporte não geram comprovantes de entrega.
+
+## Como consultar eventos armazenados
+
+Leia os eventos recentes pela CLI.
+
+```bash
+compozy session events sess-1234 --last 20
+```
+
+Filtre por um único tipo.
+
+```bash
+compozy session events sess-1234 --type tool_call
+```
+
+Agrupe por turno.
+
+```bash
+compozy session history sess-1234
+```
+
+As consultas HTTP aceitam os filtros a seguir.
+
+- `type`
+- `agent_name`
+- `turn_id`
+- `since`
+- `limit`
+- `after_sequence`
+- `archive` (`active`, `archived` ou `all`)
+
+Em HTTP, `since` deve usar RFC3339 ou RFC3339Nano. Na CLI, `compozy session events --since 5m` converte a duração em uma data e hora UTC absolutas antes de chamar a API.
+
+Por padrão, `events` retorna as 200 linhas correspondentes mais recentes. Já `history` agrupa todas as linhas correspondentes e retorna os 200 turnos mais recentes. Ambos aceitam no máximo 1000 itens por `limit` e rejeitam `before_sequence`.
+
+O endpoint de transcrição aceita `limit` e `before_sequence`. Ele retorna uma página limitada em ordem cronológica. Os cursores estáveis de início são independentes da sequência do último evento que contribuiu para cada entrada.
+
+```json
+{
+  "entries": [
+    {
+      "message": {
+        "id": "msg-42",
+        "role": "assistant",
+        "parts": [{ "type": "text", "text": "Done.", "state": "done" }]
+      },
+      "start_sequence": 40,
+      "sequence": 42
+    }
+  ],
+  "epoch": 3,
+  "generation": 7,
+  "max_sequence": 42,
+  "has_older": true,
+  "next_before_sequence": 40,
+  "limit": 200
+}
+```
+
+Use `next_before_sequence` como `before_sequence` da próxima requisição enquanto `has_older` for verdadeiro. O campo `start_sequence` é o cursor estável da paginação retroativa. Já `sequence` pode avançar se eventos posteriores atualizarem a mesma entrada lógica. O endpoint rejeita cursores de avanço e filtros de linhas de eventos porque as alterações seguintes da transcrição pertencem ao fluxo SSE com controle de consistência.
+
+## Como assinar o fluxo por SSE
+
+Acompanhe eventos persistentes pela CLI.
+
+```bash
+compozy session events sess-1234 --follow
+```
+
+`compozy session events --follow` solicita `frames=raw` porque o comando da CLI é um leitor operacional de eventos.
+
+Abra diretamente o fluxo SSE padrão da transcrição.
+
+```bash
+curl -N 'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/stream?limit=200'
+```
+
+O fluxo padrão grava os seguintes campos e eventos.
+
+- `id:` com a sequência do cursor da transcrição
+- `event: transcript_snapshot` para a janela inicial limitada da transcrição ou uma redefinição explícita com controle de consistência
+- `event: transcript_delta` para um lote limitado de inclusões ou atualizações de entradas materializadas após o cursor atual
+- `event: session_stopped` quando não restam linhas para entregar de uma sessão parada
+- `event: error` quando uma falha impede a continuação do fluxo. Esse quadro é terminal.
+
+Exemplo de quadro com o estado completo da janela da transcrição
+
+```text
+id: 42
+event: transcript_snapshot
+data: {"session_id":"sess-1234","workspace_id":"ws_alpha","epoch":3,"generation":7,"entries":[{"message":{"id":"msg-42","role":"assistant","parts":[{"type":"text","text":"Done.","state":"done"}]},"start_sequence":40,"sequence":42}],"max_sequence":42,"has_older":true,"next_before_sequence":40,"reset":false}
+```
+
+Abra o fluxo bruto de eventos armazenados para obter as linhas dos eventos.
+
+```bash
+curl -N 'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/stream?frames=raw&limit=200'
+```
+
+Quadros brutos gravam os seguintes campos.
+
+- `id:` com o número de sequência do evento persistente
+- `event:` com o tipo do evento persistente
+- `event: error` quando uma falha impede a continuação do fluxo. Esse quadro é terminal.
+- `data:` com um `SessionEventPayload`
+
+Exemplo de quadro SSE bruto
+
+```text
+id: 42
+event: tool_result
+data: {"id":"evt-000042","session_id":"sess-1234","sequence":42,"turn_id":"turn-9abc","type":"tool_result","agent_name":"general","content":{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"tool-call-1","tool_result":{"content":"package session"}},"timestamp":"2026-04-16T01:10:06Z"}
+```
+
+### Reconexão com controle de consistência da transcrição
+
+Ao reconectar a partir de um cursor, use apenas os valores de `epoch` e `generation` retornados pela página ou versão da transcrição à qual ele pertence.
+
+```bash
+curl -N \
+  -H "Last-Event-ID: 42" \
+  'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/stream?epoch=3&generation=7&limit=200'
+```
+
+`Last-Event-ID` deve ser um cursor numérico não negativo da transcrição. Quando as condições de consistência coincidem, o CompozyOS emite lotes limitados de `transcript_delta`. Se uma condição estiver ausente ou desatualizada ou o cursor ultrapassar a projeção atual, o sistema gera um `transcript_snapshot` com `reset: true` e um dos motivos `fence_missing`, `epoch_mismatch`, `generation_mismatch`, `sequence_reset` ou `cursor_expired`. O motivo `cursor_expired` indica que a retenção removeu o ponto de retomada. O novo quadro substitui a janela antiga pelo histórico ainda disponível. Ao receber uma redefinição explícita, substitua apenas a transcrição daquela sessão no cache. Um novo fluxo sem cursor recebe uma janela limitada da transcrição com `reset: false`.
+
+O sistema rejeita o parâmetro antigo `replay`. O modo bruto mantém um contrato separado para os eventos armazenados. Com `frames=raw`, o CompozyOS retoma as linhas persistentes após `Last-Event-ID` e acompanha as novas linhas. Cursores brutos não incluem as condições de consistência da projeção da transcrição.
+
+Uma requisição bruta inicial exige um `limit` finito. O sistema rejeita requisições sem limite. A CLI fornece uma janela inicial de 200 eventos. Um `after_sequence` explícito, inclusive zero, junto de `limit` lê os **próximos** eventos correspondentes em sequência crescente, mesmo que haja eventos mais recentes. A reprodução pelo cursor percorre a lacuna retida em páginas limitadas.
+
+As reativações da transcrição se agrupam em um marco persistente de sequência, com uma janela curta para envio durante picos. O quadro SSE `stream.consumer_degraded` indica apenas uma condição da entrega. Ele inclui `after_sequence`, `through_sequence` e `refresh: true`. Não tem `id` nem pode avançar o cursor de reprodução. Recupere os dados até esse marco antes de considerar a visualização atualizada em tempo real. Sinais auxiliares de objetivos e comandos também preservam o cursor da transcrição. Se a reconexão já estiver no marco atual, recebe um `transcript_delta` vazio com `has_more: false`, que confirma a atualização sem avançar o cursor nem adicionar mensagens.
+
+Durante um POST de prompt, a Web fecha o fluxo paralelo da transcrição e consulta os detalhes da sessão, a fila e as decisões a cada segundo. Quando o POST termina ou a conexão cai, o fluxo reabre com o cursor e as condições de consistência da projeção armazenados. Sem confirmação, a identidade do envio fica disponível para reconciliação. A Web aguarda dois segundos antes de indicar uma interrupção breve. Interrupções mais longas mostram o estado da conexão. Quando as tentativas se esgotam, a opção **Tentar novamente** preserva o rascunho.
+
+A transmissão de logs usa um cursor `event_summaries.seq` monotônico. Atualizações preservam os cursores numéricos de log existentes. A retenção, o VACUUM e a reabertura nunca reutilizam uma sequência descartada.
+
+Se a sessão já estiver parada e não chegarem novas linhas armazenadas, o CompozyOS emite um evento SSE terminal sintético `session_stopped` e fecha o fluxo. Quando a sessão parada tem diagnósticos de falha, o evento terminal inclui o mesmo objeto `failure` armazenado nos metadados da sessão.
+
+### Marcadores de limpeza da fila
+
+A limpeza explícita da fila salva `transcript_marker.queue_cleared` para cada entrada removida. A evidência inclui `queue_entry_id`, `queue_generation`, `queue_status`, `actor_kind` e `actor_id`. O sistema confirma a alteração na fila e o registro dela juntos. Uma projeção de transcrição pendente persiste após reiniciar o daemon. Entradas já em envio preservam o resultado do envio e não recebem marcador de remoção. Uma interrupção preserva as entradas da fila e nunca emite marcadores de limpeza.
+
+Se um prompt da fila chegar ao envio, mas não for possível salvar o comprovante, `transcript_marker.prompt_dropped` registra a falha e a entrada da fila passa a `failed`. O marcador distingue uma falha de registro do comprovante após o envio de uma recusa anterior ao envio.
+
+### Marcador de verificação de alteração de arquivo
+
+O CompozyOS consolida os eventos persistentes de ferramentas `edit` dentro de um turno. Se uma alteração de arquivo falhar, nenhuma alteração posterior no mesmo caminho tiver sucesso e o turno tiver salvo texto do assistente, o CompozyOS acrescenta um marcador `transcript_marker.file_mutation_unverified` após a conclusão do turno. A evidência contém uma lista limitada de caminhos afetados e o total `failure_count`. O campo `paths_truncated = true` indica que havia mais de 32 caminhos sem resolução.
+
+O marcador pede uma verificação. Ele não comprova um problema no sistema de arquivos. Uma alteração posterior bem-sucedida no mesmo caminho impede sua emissão. Falhas de leitura, comandos e ferramentas que não operam em arquivos não geram esse marcador.
+
+Exemplo de dados de uma falha terminal
+
+```json
+{
+  "id": "session-stopped-sess-1234",
+  "session_id": "sess-1234",
+  "type": "session_stopped",
+  "stop_reason": "agent_crashed",
+  "failure": {
+    "kind": "process_exit",
+    "summary": "provider exited with status 1",
+    "crash_bundle_path": "/Users/you/.compozy/logs/crash-bundles/sess-1234-process_exit-1770000000000000000.json"
+  },
+  "timestamp": "2026-04-16T01:10:06Z"
+}
+```
+
+## Persistência em SQLite
+
+Cada sessão armazena seu histórico persistente neste local.
+
+```text
+~/.compozy/sessions/<session-id>/events.db
+```
+
+O banco individual de cada sessão contém estas tabelas.
+
+| Tabela        | Finalidade                                                  |
+| ------------- | ----------------------------------------------------------- |
+| `events`      | Todas as linhas de eventos persistentes da sessão           |
+| `token_usage` | Um registro consolidado de uso por turno                    |
+| `hook_runs`   | Histórico das execuções de hooks de ciclo de vida da sessão |
+
+A tabela `events` armazena os campos a seguir.
+
+- `id`
+- `sequence`
+- `turn_id`
+- `type`
+- `agent_name`
+- `content`
+- `timestamp`
+- `archived`
+
+`archived` é uma flag da projeção de reprodução e não implica exclusão. Voltar a um ponto da conversa marca o trecho posterior removido como arquivado. O CompozyOS não arquiva eventos por nenhum outro motivo. As leituras de eventos e histórico do operador usam as linhas ativas por padrão. Passe `archive=archived` para inspecionar só o trecho descartado ou `archive=all` para incluir linhas arquivadas e ativas. Uma reprodução limitada em uma nova sessão de agente lê apenas linhas ativas.
+
+Cada [reversão a um checkpoint](/docs/sessions/checkpoints) registra um evento `session.conversation_rewound`. Consulte `discarded_turns`, `discarded_messages` e `stopped_active_turn` para entender o impacto na conversa. Consulte `files_restored`, `restored_file_count` e `restore_plan_digest` para saber o que mudou nos arquivos. Repetir exatamente uma reversão já concluída retorna o resultado armazenado sem gerar outro evento de auditoria.
+
+As consultas retornam os resultados em ordem crescente de sequência. Se você solicitar `limit`, o CompozyOS primeiro seleciona as linhas correspondentes mais recentes e depois as ordena de forma crescente para a resposta.
+
+## Relação com a reprodução
+
+O fluxo de [conexão para retomada e reprodução](/docs/sessions/resume) depende desse registro persistente de eventos.
+
+- `compozy session history` agrupa as linhas armazenadas por `turn_id`. Como o comando retorna as linhas brutas do registro, cada compactação aparece nas linhas de estado `compaction` e na linha `session.compaction_fired`.
+- `GET /api/workspaces/:workspace_id/sessions/:session_id/transcript` monta entradas canônicas de reprodução a partir dessas linhas e reúne os registros de estado de um ID de compactação em um único item Compactação.
+- `GET /api/workspaces/:workspace_id/sessions/:session_id/stream` emite por padrão quadros de estado da transcrição e suas alterações incrementais.
+- `GET /api/workspaces/:workspace_id/sessions/:session_id/recap` retorna um resumo de retomada limitado e sem dados sensíveis.
+- Linhas `transcript_marker.created` e `transcript_marker.redacted` preservam interrupções, prazos excedidos, problemas de integridade, pedidos de autenticação MCP e verificações pendentes de alteração de arquivo como evidências persistentes em marcadores.
+
+### Ordem de observação da compactação (experimental)
+
+O CompozyOS nunca compacta uma sessão. Quando o agente compacta o próprio contexto e respeita o recurso de compactação ACP, cada ID de compactação é anunciado uma vez.
+
+- A primeira atualização aceita registra um evento `session.compaction_fired` e executa `context.pre_compact`.
+- O primeiro estado terminal (`completed`, `failed` ou `cancelled`) executa `context.post_compact` no máximo uma vez. Se a primeira observação já for terminal, o sistema executa primeiro o hook anterior e depois o posterior.
+- Correções posteriores, como um novo resumo, a remoção de um erro ou outro estado terminal, acrescentam uma linha `compaction` e atualizam o item Compactação da transcrição no mesmo lugar. Elas não disparam novos hooks.
+- Nenhum dos dois hooks pode negar ou alterar a compactação. Ambos servem apenas para observação.
+
+Nenhuma linha de evento é arquivada. Uma compactação com falha ou cancelada deixa o histórico armazenado intacto. Só a reversão da conversa arquiva eventos. Consulte os dados em [Compactação de contexto](/docs/sessions/compaction#observed-native-compaction-experimental).
+
+## Próximas etapas
+
+- Consulte [Ciclo de vida da sessão](/docs/sessions/lifecycle) para entender como a parada, a conexão e o reparo interagem com a máquina de estados.
+- Consulte [Permissões](/docs/sessions/permissions) para entender os eventos de aprovação que você verá nesse fluxo.
+- Consulte [Compactação de contexto](/docs/sessions/compaction) para conhecer as linhas `compaction` do registro, o item Compactação da transcrição, os dados de `session.compaction_fired` e os marcadores de uso.
+
+O evento canônico `session.queue_cleared` acompanha cada entrada removida. Os dados identificam `workspace_id`, `session_id`, `turn_id`, `queue_entry_id`, `count`, `actor_kind` e `actor_id`. Uma limpeza com fila vazia emite um evento com `count: 0`. O evento `session.queue_clear_failed` contém os mesmos campos de correlação, mais `cause` e o ID da entrada quando a falha o identificar. Registros persistentes de limpeza reparam as projeções canônica e de transcrição ausentes quando a sessão é retomada ou a fila é lida. IDs estáveis de evento impedem registros duplicados.
