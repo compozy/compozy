@@ -96,6 +96,7 @@ type Viewport struct {
 }
 type OpenRequest struct {
 	// Only restoration supplies previous display settings.
+	origin         TabOrigin
 	zoom           float64
 	colorScheme    string
 	URL            string      `json:"url"`
@@ -127,6 +128,16 @@ type TabState string
 type ActionOutcome string
 type CloseReason string
 
+const (
+	CloseByUser         CloseReason = "closed_by_user"
+	CloseByAgent        CloseReason = "closed_by_agent"
+	CloseIdle           CloseReason = "idle"
+	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseProfileCleared CloseReason = "profile_cleared"
+	CloseRuntimeSwitch  CloseReason = "runtime_switch"
+	CloseCrashed        CloseReason = "crashed"
+)
+
 type TabOrigin struct {
 	CreatorKind ActorKind `json:"creator_kind"`
 	Background  bool      `json:"background"`
@@ -141,6 +152,8 @@ type TabLoadError struct {
 	URL  string `json:"url"`
 }
 type TabSnapshot struct {
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`
 	CanGoBack           bool          `json:"can_go_back,omitempty"`
 	CanGoForward        bool          `json:"can_go_forward,omitempty"`
@@ -170,11 +183,12 @@ type TabPage struct {
 	NextCursor string        `json:"next_cursor"`
 }
 type NavigateRequest struct {
-	URL       string `json:"url"`
-	Direction string `json:"direction"`
-	Readiness string `json:"readiness"`
-	Reload    bool   `json:"reload"`
-	TimeoutMS int    `json:"timeout_ms"`
+	NavigationID uint64 `json:"navigation_id,omitempty"`
+	URL          string `json:"url"`
+	Direction    string `json:"direction"`
+	Readiness    string `json:"readiness"`
+	Reload       bool   `json:"reload"`
+	TimeoutMS    int    `json:"timeout_ms"`
 }
 type NavigateResult struct {
 	TabID      string `json:"tab_id"`
@@ -386,15 +400,16 @@ type VaultBrowserPolicy struct {
 	SetVaultPolicyRequest
 }
 type JournalListRequest struct {
-	ActorKind ActorKind `json:"actor_kind,omitempty"`
-	Q         string    `json:"q,omitempty"`
-	TabID     string    `json:"tab_id"`
-	SessionID string    `json:"session_id"`
-	Kind      string    `json:"kind"`
-	Cursor    string    `json:"cursor"`
-	Since     time.Time `json:"since"`
-	Until     time.Time `json:"until"`
-	Limit     int       `json:"limit"`
+	Outcome   ActionOutcome `json:"outcome,omitempty"`
+	ActorKind ActorKind     `json:"actor_kind,omitempty"`
+	Q         string        `json:"q,omitempty"`
+	TabID     string        `json:"tab_id"`
+	SessionID string        `json:"session_id"`
+	Kind      string        `json:"kind"`
+	Cursor    string        `json:"cursor"`
+	Since     time.Time     `json:"since"`
+	Until     time.Time     `json:"until"`
+	Limit     int           `json:"limit"`
 }
 type JournalEntry struct {
 	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
@@ -424,6 +439,7 @@ type JournalFacet struct {
 	Count int    `json:"count"`
 }
 type JournalFacets struct {
+	Outcomes []JournalFacet `json:"outcomes"`
 	Tabs     []JournalFacet `json:"tabs"`
 	Sessions []JournalFacet `json:"sessions"`
 	Kinds    []JournalFacet `json:"kinds"`

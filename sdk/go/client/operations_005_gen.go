@@ -6,8 +6,50 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// BrowserLogs Browser logs
+func (c *Client) BrowserLogs(ctx context.Context, params BrowserLogsParams) (*LogsResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.Level != nil {
+		query.Set("level", *params.Level)
+	}
+	if params.FailedOnly != nil {
+		query.Set("failed_only", strconv.FormatBool(*params.FailedOnly))
+	}
+	if params.AfterSeq != nil {
+		query.Set("after_seq", *params.AfterSeq)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LogsResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserNavigateParams carries the path, query, and header parameters.
+type BrowserNavigateParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
 
 // BrowserNavigate Browser navigate
 func (c *Client) BrowserNavigate(ctx context.Context, params BrowserNavigateParams, body NavigateRequest) (*NavigateResult, error) {
@@ -152,6 +194,7 @@ func (c *Client) BrowserPick(ctx context.Context, params BrowserPickParams, body
 type BrowserProfileClearParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
+	Preview     *bool   `url:"preview"`
 	Profile     *string `url:"profile"`
 }
 
@@ -161,6 +204,9 @@ func (c *Client) BrowserProfileClear(ctx context.Context, params BrowserProfileC
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.Preview != nil {
+		query.Set("preview", strconv.FormatBool(*params.Preview))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -393,56 +439,6 @@ func (c *Client) BrowserSaveScreenshot(ctx context.Context, params BrowserSaveSc
 	}
 	var out SaveScreenshotResult
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserServersParams carries the path, query, and header parameters.
-type BrowserServersParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserServers Browser servers
-func (c *Client) BrowserServers(ctx context.Context, params BrowserServersParams) (*BrowserServersResult, error) {
-	path := "/api/workspaces/{workspace_id}/browser-servers"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserServersResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserSnapshotParams carries the path, query, and header parameters.
-type BrowserSnapshotParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserSnapshot Browser snapshot
-func (c *Client) BrowserSnapshot(ctx context.Context, params BrowserSnapshotParams, body SnapshotRequest) (*SnapshotResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SnapshotResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

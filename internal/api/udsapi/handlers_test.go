@@ -123,6 +123,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/control",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
+			"POST /api/workspaces/:workspace_id/browsers/:tab_id/find",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",

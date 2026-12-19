@@ -9,6 +9,28 @@ import (
 	"strings"
 )
 
+// CloseCmdPaletteViewSession Close one programmable command palette view
+func (c *Client) CloseCmdPaletteViewSession(ctx context.Context, params CloseCmdPaletteViewSessionParams) (*CmdPaletteViewSessionClosed, error) {
+	path := "/api/cmd-palette/view-sessions/{session}"
+	path = strings.ReplaceAll(path, "{session}", url.PathEscape(params.Session))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Client-Token", params.XCompozyClientToken)
+	var out CmdPaletteViewSessionClosed
+	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CloseSessionComponentLiveParams carries the path, query, and header parameters.
+type CloseSessionComponentLiveParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
 // CloseSessionComponentLive Close a live transcript component Experimental: pin the exact SDK version.
 func (c *Client) CloseSessionComponentLive(ctx context.Context, params CloseSessionComponentLiveParams) (*CloseSessionComponentLiveResponse, error) {
 	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}"
@@ -413,38 +435,5 @@ func (c *Client) CreateTerminal(ctx context.Context, params CreateTerminalParams
 // CreateToolApprovalParams carries the path, query, and header parameters.
 type CreateToolApprovalParams struct {
 	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// CreateToolApproval Mint a local single-use approval token for one tool invocation
-func (c *Client) CreateToolApproval(ctx context.Context, params CreateToolApprovalParams, body ToolApprovalRequest) (*ToolApprovalResponse, error) {
-	path := "/api/tools/{id}/approvals"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ToolApprovalResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorkspace Register a workspace
-func (c *Client) CreateWorkspace(ctx context.Context, body CreateWorkspaceRequest) (*WorkspaceResponse, error) {
-	path := "/api/workspaces"
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateWorkspaceFolderParams carries the path, query, and header parameters.
-type CreateWorkspaceFolderParams struct {
 	Profile *string `url:"profile"`
 }

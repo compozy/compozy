@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+// MCPServerStatusPayload is a daemon API value.
+type MCPServerStatusPayload struct {
+	Name          string `json:"name"`
+	Scope         string `json:"scope"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	AuthStatus    string `json:"auth_status,omitempty"`
+	Configured    bool   `json:"configured"`
+	Initialized   bool   `json:"initialized"`
+	State         string `json:"state"`
+	Probe         string `json:"probe,omitempty"`
+	ToolCount     int    `json:"tool_count,omitzero"`
+	Reason        string `json:"reason,omitempty"`
+	Diagnostic    string `json:"diagnostic,omitempty"`
+	Transport     string `json:"transport,omitempty"`
+	RuntimeStatus string `json:"runtime_status"`
+}
+
+// MCPSummary is a daemon API value.
+type MCPSummary struct {
+	Usable        int  `json:"usable"`
+	Attention     int  `json:"attention"`
+	PendingReload bool `json:"pending_reload"`
+}
+
+// ManagedExtensionRemovePayload is a daemon API value.
+type ManagedExtensionRemovePayload struct {
+	Name           string           `json:"name"`
+	Path           string           `json:"path"`
+	DataPath       string           `json:"data_path,omitempty"`
+	QuarantinePath string           `json:"quarantine_path,omitempty"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Permanent      bool             `json:"permanent"`
+	TombstonedAt   string           `json:"tombstoned_at"`
+}
+
+// ManagedExtensionUpdatePayload is a daemon API value.
+type ManagedExtensionUpdatePayload struct {
+	Name           string           `json:"name"`
+	Slug           string           `json:"slug"`
+	Registry       string           `json:"registry"`
+	CurrentVersion string           `json:"current_version,omitempty"`
+	LatestVersion  string           `json:"latest_version,omitempty"`
+	Path           string           `json:"path"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Error          *DiagnosticItem  `json:"error,omitzero"`
+}
+
 // MarketplaceCategoryCount is a daemon API value.
 type MarketplaceCategoryCount struct {
 	ID    string `json:"id"`
@@ -394,47 +443,4 @@ type MoveActivationReceipt struct {
 	SessionID             string `json:"session_id"`
 	Attempt               int64  `json:"attempt"`
 	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// MoveAdmission is a daemon API value.
-type MoveAdmission struct {
-	Protocol                    string               `json:"protocol"`
-	ContinuationPrompt          string               `json:"continuation_prompt"`
-	PromptOrigin                string               `json:"prompt_origin"`
-	RequestID                   string               `json:"request_id,omitempty"`
-	Target                      MoveTarget           `json:"target"`
-	AddProject                  bool                 `json:"add_project,omitempty"`
-	ReleaseRetained             *MoveReleaseRetained `json:"release_retained,omitempty"`
-	ConfirmedWriters            []MoveWriter         `json:"confirmed_writers"`
-	KnownCommits                []string             `json:"known_commits"`
-	TargetBranch                string               `json:"target_branch"`
-	Runtime                     MoveRuntime          `json:"runtime"`
-	PolicyDigest                string               `json:"policy_digest"`
-	SetupAllowanceMS            int64                `json:"setup_allowance_ms"`
-	TargetAddDirTokensSupported bool                 `json:"target_add_dir_tokens_supported,omitempty"`
-}
-
-// MoveComputer is a daemon API value.
-type MoveComputer struct {
-	ComputerID string `json:"computer_id"`
-	Name       string `json:"computer_name,omitempty"`
-}
-
-// MoveDifferingFile is a daemon API value.
-type MoveDifferingFile struct {
-	Path   string
-	Change string
-}
-
-// MoveEstimate is a daemon API value.
-type MoveEstimate struct {
-	Branch          string
-	Head            string
-	Bytes           int64
-	Candidates      []string
-	ShallowRoots    []string            `json:",omitempty"`
-	ShallowParents  map[string][]string `json:",omitempty"`
-	UnpushedCommits int
-	Staged          int
-	Unstaged        int
 }

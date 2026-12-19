@@ -1,9 +1,14 @@
 package browser
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +51,226 @@ func (j *serviceJournal) Record(_ context.Context, _ Actor, _ TabSnapshot, _ *Re
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should send a copy request only to the operator who drives the current document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.control.Take(ctx, a))
+		attach := func(mode string) *wire.FrameWindow {
+			t.Helper()
+			window := wire.NewFrameWindow(nil)
+			ticket, err := m.MintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, tab.id, mode})
+			requireOK(t, err)
+			_, err = tab.hub.Attach(ticket.Token, mode, window)
+			requireOK(t, err)
+			return window
+		}
+		driver, watcher := attach(AttachOperate), attach(AttachRead)
+		tab.pageContext = 12
+		send := func(id int) {
+			body, err := json.Marshal(map[string]any{
+				"name": pageBinding, "executionContextId": id, "payload": `{"type":"clipboard","text":"Selected text"}`,
+			})
+			requireOK(t, err)
+			tab.pageEvent(CDPEvent{Method: pageBindingCalled, Params: body})
+		}
+		send(11)
+		send(12)
+		tab.mu.Lock()
+		tab.info.VaultTainted = true
+		tab.mu.Unlock()
+		send(12)
+		for window, want := range map[*wire.FrameWindow]int{driver: 1, watcher: 0} {
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			if len(messages) != want {
+				t.Fatalf("Copy requests = %d, want %d", len(messages), want)
+			}
+		}
+	})
+	t.Run("Should close a rejected popup before it can run", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		m.cfg.MaxTabs = 1
+		page := tab.driver.(*servicePage)
+		page.methods = nil
+		event := pageEvent{SessionID: "child"}
+		event.TargetInfo.Type = targetPage
+		event.TargetInfo.TargetID = "page"
+		requireOK(t, tab.attachPopup(ctx, event))
+		if page.methods[len(page.methods)-1] != "Target.closeTarget" {
+			t.Fatalf("Rejected popup calls = %v", page.methods)
+		}
+		for _, method := range page.methods {
+			if method == "Runtime.runIfWaitingForDebugger" {
+				t.Fatal("The rejected popup could run.")
+			}
+		}
+		list, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(list.Tabs) != 1 || list.Tabs[0].TabID != tab.id {
+			t.Fatalf("Unexpected popup = %+v", list)
+		}
+	})
+	t.Run("Should stop only the current generation and ignore a stale failure", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		first := tab.beginNavigation()
+		second := tab.beginNavigation()
+		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: first})
+		requireCode(t, err, ErrorCodeControlLost)
+		_, err = tab.navigationResult(ctx, NavigateRequest{URL: "https://old.invalid"},
+			NavigateResult{}, 0, first, &DesktopNavigationError{Code: "net_101"})
+		requireOK(t, err)
+		if state := tab.snapshot(); state.LoadError != nil || !state.Loading || state.NavigationID != second {
+			t.Fatalf("A stale load changed its replacement: %+v", state)
+		}
+		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: second})
+		requireOK(t, err)
+		calls := tab.driver.(*servicePage).methods
+		if calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
+			t.Fatalf("Stop calls = %v", calls)
+		}
+	})
+	t.Run("Should keep a failed initial page and report the requested URL", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return &servicePage{fail: "Page.navigate"}, nil
+		}
+		const url = "http://127.0.0.1:8080/unreachable"
+		view, err := m.Open(ctx, a, OpenRequest{URL: url})
+		requireOK(t, err)
+		got, err := m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+		if got.LoadError == nil || got.LoadError.URL != url || got.LoadError.Code != "load_failed" || got.Loading {
+			t.Fatalf("Failed navigation = %+v", got)
+		}
+	})
+	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
+		t.Parallel()
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent, 1), runtime: RuntimeHeadless}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		page.events <- CDPEvent{Method: frameLoading, Params: json.RawMessage("{")}
+		select {
+		case <-tab.watchDone:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.id)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.closed {
+			t.Fatal("The failed driver is still open.")
+		}
+	})
+	t.Run("Should accept only a bounded PNG from the current main document", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		var buf bytes.Buffer
+		requireOK(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16))))
+		icon := iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
+		tab.media.mainFrameID = "main"
+		tab.pageEvent(CDPEvent{Method: contextCreated, Params: json.RawMessage(
+			`{"context":{"name":"compozy.page","id":9,"auxData":{"frameId":"main"}}}`)})
+		send := func(id int, value string) {
+			body, err := json.Marshal(pageMessage{Type: "icon", Text: value})
+			requireOK(t, err)
+			params, err := json.Marshal(
+				map[string]any{"executionContextId": id, "name": pageBinding, "payload": string(body)},
+			)
+			requireOK(t, err)
+			tab.pageEvent(CDPEvent{Method: pageBindingCalled, Params: params})
+		}
+		send(8, icon)
+		if tab.snapshot().FaviconURL != "" {
+			t.Fatal("A stale document supplied the icon.")
+		}
+		send(9, icon)
+		if tab.snapshot().FaviconURL != icon {
+			t.Fatal("The current document lost its icon.")
+		}
+		for _, value := range []string{"https://example.org/a.png", iconPrefix + "bad", iconPrefix + strings.Repeat("A", 20000)} {
+			send(9, value)
+			if tab.snapshot().FaviconURL != "" {
+				t.Fatal("The tab accepted an unsafe icon.")
+			}
+		}
+	})
+	t.Run("Should preserve the origin and scope each close reason to its workspace and profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		personal, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(
+			t,
+			m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) { return map[string]bool{}, nil }, nil),
+		)
+		_, err = m.Get(ctx, operator, personal.TabID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		restored, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
+			t.Fatalf("Restored origin = %+v", restored.Origin)
+		}
+		requireOK(t, m.Close(ctx, operator, tab.TabID))
+		_, err = m.Get(ctx, agent, tab.TabID)
+		requireCloseReason(t, err, CloseByUser)
+		other := operator
+		other.WorkspaceID = "different"
+		_, err = m.Get(ctx, other, tab.TabID)
+		requireCloseReason(t, err, "")
+		other = operator
+		other.ProfileID = "different"
+		_, err = m.Get(ctx, other, tab.TabID)
+		requireCloseReason(t, err, "")
+	})
+	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, _, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		view, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		if !view.LastActivityAt.Equal(tab.LastActivityAt) || view.LastActivityAt.IsZero() {
+			t.Fatal("GET changed tab activity.")
+		}
+		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Minute)))
+		_, err = m.Get(ctx, agent, tab.TabID)
+		requireCloseReason(t, err, CloseIdle)
+	})
 	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -385,4 +610,12 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Navigation = %+v", got)
 		}
 	})
+}
+
+func requireCloseReason(t *testing.T, err error, want CloseReason) {
+	t.Helper()
+	failure, ok := errors.AsType[*Error](err)
+	if !ok || failure.Code != ErrorCodeTabNotFound || failure.Reason != want {
+		t.Fatalf("Closed tab error = %#v, want reason %q", err, want)
+	}
 }

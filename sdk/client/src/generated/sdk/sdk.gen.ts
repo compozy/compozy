@@ -160,6 +160,9 @@ import type {
   BrowserEvaluateData,
   BrowserEvaluateErrors,
   BrowserEvaluateResponses,
+  BrowserFindData,
+  BrowserFindErrors,
+  BrowserFindResponses,
   BrowserGetData,
   BrowserGetErrors,
   BrowserGetResponses,
@@ -5785,6 +5788,28 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Find text on the current page
+   */
+  public browserFind<ThrowOnError extends boolean = true>(
+    options: Options<BrowserFindData, ThrowOnError>
+  ): RequestResult<BrowserFindResponses, BrowserFindErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      BrowserFindResponses,
+      BrowserFindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/find",
       ...options,
       headers: {
         "Content-Type": "application/json",

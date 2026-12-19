@@ -13,6 +13,8 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`
 	CanGoBack           bool          `json:"can_go_back,omitempty"`
 	CanGoForward        bool          `json:"can_go_forward,omitempty"`
