@@ -1,0 +1,405 @@
+---
+title: "Definições de agente"
+description: "Consulte o formato atual de AGENT.md, a ordem de descoberta, os padrões do runtime e os casos especiais da leitura no CompozyOS."
+---
+
+A definição de um agente informa ao CompozyOS qual agente iniciar e qual prompt inicial fornecer. Ela consiste em um diretório com um arquivo `AGENT.md` e arquivos auxiliares opcionais.
+
+```text
+~/.compozy/agents/code-reviewer/
+  AGENT.md
+  mcp.json
+  capabilities.toml
+```
+
+`mcp.json` declara os servidores MCP em JSON. `capabilities.toml` (ou um diretório `capabilities/`) declara o catálogo unificado de capacidades que o runtime usa na descoberta resumida, na descoberta detalhada e na transferência explícita por `kind:"capability"`. Consulte o formato do catálogo em [Capacidades do agente](/docs/agents/capabilities).
+
+`AGENT.md` é um arquivo Markdown com cabeçalho e corpo obrigatórios. O CompozyOS converte o cabeçalho em configuração do runtime. Depois, usa o corpo em Markdown como a parte do prompt inicial que define a função do agente. Ao iniciar uma sessão, o runtime acrescenta a identificação do CompozyOS e o contexto ao redor desse corpo.
+
+<OperatorNote>
+  A RFC 001 é um rascunho que prevê recursos além dos aceitos pelo leitor atual. Esta página
+  documenta o que o runtime aceita hoje. Os campos propostos pela RFC que ainda são rejeitados
+  aparecem em uma lista separada para ajudar a evitar erros de inicialização.
+</OperatorNote>
+
+## Arquivo mínimo válido
+
+```yaml
+---
+name: code-reviewer
+provider: claude
+model: claude-sonnet-5
+reasoning_effort: max
+permissions: approve-reads
+---
+You are a senior code reviewer.
+
+Review code for correctness, security, and maintainability. Be direct, cite the relevant file or
+symbol, and separate blocking defects from suggestions.
+```
+
+O sistema remove espaços nas extremidades do corpo após o segundo `---` e armazena o texto como prompt do agente. Um corpo vazio gera erro de validação.
+
+Use opções ACP tipadas para adicionar padrões do runtime compatíveis com o provedor.
+
+```yaml
+---
+name: cursor-reviewer
+provider: cursor
+model: grok-4.6
+reasoning_effort: high
+speed: fast
+acp_options:
+  - id: thinking
+    bool_value: true
+permissions: approve-reads
+---
+Review the current changes and report correctness risks.
+```
+
+Cada entrada `acp_options` define exatamente um campo, `value_id` para uma opção de seleção ou `bool_value` para uma opção booleana. Vale o descritor atual do modelo selecionado no catálogo. IDs, valores ou combinações incompatíveis geram erro antes do primeiro prompt.
+
+## Caminhos de descoberta
+
+O CompozyOS identifica os agentes a partir do estado do workspace associado à sessão.
+
+| Escopo            | Diretório que o CompozyOS pesquisa                                            | Quando se aplica                                                              |
+| ----------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Raiz do workspace | `<workspace>/.compozy/agents/<name>/AGENT.md`                                 | A sessão é criada nesse workspace.                                            |
+| Raiz adicional    | `<additional-dir>/.compozy/agents/<name>/AGENT.md`                            | O workspace tem raízes adicionais registradas.                                |
+| Diretório global  | `~/.compozy/agents/<name>/AGENT.md` ou `$COMPOZY_HOME/agents/<name>/AGENT.md` | Um agente definido pelo usuário deve ficar disponível em todos os workspaces. |
+
+A primeira definição encontrada tem prioridade. A busca segue esta ordem.
+
+1. Raiz do workspace
+2. Raízes adicionais na ordem de registro
+3. Diretório global de dados do CompozyOS
+
+Se duas definições usarem o mesmo `name`, o CompozyOS manterá a primeira. Ele não combina as definições nem herda campos da definição de prioridade inferior.
+
+Extensões publicadas e ativas também podem oferecer agentes globais. Vínculos de desenvolvimento ativos oferecem agentes apenas no workspace vinculado. A definição em vigor desses agentes continua no arquivo `AGENT.md` da extensão. Ao atualizar a definição, o sistema concilia o arquivo da extensão com o catálogo usado nas consultas de agentes.
+
+## Origem em vigor e sobreposição de definições
+
+As respostas de listagem e detalhes identificam a definição em vigor com `origin` (`global` ou `workspace`) e `workspace_id` quando ela é local do workspace. Também retornam a política `skills` resolvida, um `definition_digest` canônico e uma representação `effective_runtime` no escopo do workspace. Essa representação informa o provedor, modelo, nível de raciocínio, velocidade, opções de ACP e metadados da origem sem reescrever os campos originais. `policy_excluded_acp_options` lista as opções ACP irrestritas herdadas que uma nova sessão descarta por causa do nível de permissão. Consulte esses dados para identificar a definição e o runtime em vigor sem deduzi-los pelo caminho do arquivo.
+
+Uma definição do workspace oculta a definição global de mesmo nome. Atualizações, duplicações e exclusões afetam a definição em vigor. Assim, excluir a definição do workspace pode revelar imediatamente a definição global. A resposta da exclusão informa essa mudança em `unshadowed_origin`. O CompozyOS mantém as definições independentes antes e depois da exclusão.
+
+### Como personalizar um agente de pacote sem criar uma cópia
+
+Para alterar apenas o nível de permissão, o provedor, o modelo, o raciocínio, a velocidade ou a sequência de rotas alternativas de um agente integrado, de extensão ou global, adicione uma substituição do operador a `config.toml`. Você pode manter o arquivo `AGENT.md` original.
+
+```toml
+[agents.overrides.orchestrator]
+permissions = "approve-all"
+```
+
+O prompt, a aparência e os campos sem substituição continuam a acompanhar a fonte e recebem as atualizações do pacote. Somente o operador pode gravar nessa tabela. Gravações feitas por agentes falham. Consulte [`[agents.overrides.<agent>]`](/docs/configuration/config-toml#agentsoverridesagent) para conhecer os campos, as regras de combinação de camadas e as permissões necessárias.
+
+## Como consultar um conjunto de agentes
+
+Use o catálogo quando um cliente precisar de uma visão limitada do conjunto de agentes sem carregar a lista completa de definições.
+
+```http
+GET /api/agents/catalog?workspace=ws_alpha&q=release&category=Engineering%20%2F%20Release&status=active&limit=50
+```
+
+Para o escopo Global, omita `workspace`. O catálogo resolve as definições compartilhadas do perfil em uso e reúne as sessões visíveis com o mesmo nome de agente em todos os projetos, inclusive sessões sem workspace. A lista global de definições exclui as definições locais de projetos. Selecionar um projeto mantém as definições em vigor nesse projeto e restringe as métricas de sessões a ele.
+
+O daemon aplica o filtro exato `name`, o filtro por trecho de texto `q` e os filtros `category` e `status` antes de separar a página pelo cursor. Cada resultado combina a definição em vigor do agente com métricas exatas de todas as sessões visíveis mantidas para esse escopo e nome de agente. O objeto `sessions` informa `total`, `active` atuais, `failed` encerradas, a soma de `runtime_seconds` e `last_activity_at`. O tempo de execução de uma sessão ativa vai da criação à consulta atual. Para uma sessão parada, vai da criação à última atualização salva. A contagem de falhas inclui sessões paradas com uma falha registrada ou motivo de parada `agent_crashed` ou `error`.
+
+`last_activity_at` segue a data e hora canônicas de atividade do catálogo de sessões. `facets.total` e `facets.categories` descrevem todo o conjunto selecionado. `facets.active` e `facets.idle` são exatos quando `sessions_available` é verdadeiro. Para carregar outra página, use o cursor opaco `page.next_cursor` com o mesmo workspace, perfil e filtros.
+
+Se o serviço responsável pelas sessões estiver indisponível, o endpoint ainda retornará as definições com `sessions_available: false` e sem `sessions` por agente. Os clientes devem indicar a indisponibilidade do estado das sessões. Não deduza contagem zero, inatividade, tempo de execução, número de falhas nem última atividade. O HTTP e o UDS oferecem o mesmo contrato de catálogo.
+
+## Como editar com compare-and-swap
+
+Antes de editar, leia a definição atual e guarde `definition_digest`. Uma atualização da definição completa envia esse valor em `expected_digest`. Se outro processo mudar a definição antes, o CompozyOS retorna `409 Conflict`. Recarregue a definição atual, aplique a edição desejada e tente novamente com o novo resumo. Não reenvie os dados desatualizados sem alterações.
+
+A CLI oferece o mesmo contrato.
+
+```bash
+compozy agent info code-reviewer --workspace ~/dev/project -o json
+compozy agent update code-reviewer \
+  --workspace ~/dev/project \
+  --expected-digest <definition-digest> \
+  --model claude-sonnet-5 \
+  -o json
+```
+
+Quando `--provider` seleciona outro provedor, a CLI limpa `--command`, `--model`, `--reasoning-effort` e as opções ACP omitidas. Assim, as configurações do provedor anterior não passam para o novo. Aliases integrados e variações de maiúsculas e minúsculas que identificam o mesmo provedor preservam essas opções.
+
+Consulte [`compozy agent update`](/docs/cli/agent/update) para ver a referência gerada das opções. O equivalente em HTTP é `PUT /api/agents/:name` com o corpo completo `agent`, `workspace` e `expected_digest`. A mesma alteração afeta uma definição local da extensão quando ela é a definição global em vigor.
+
+## Como duplicar e excluir definições
+
+`compozy agent duplicate <source> <new-name>` copia no daemon todo o diretório do agente, inclusive `AGENT.md`, `SOUL.md`, `HEARTBEAT.md`, `mcp.json` e outros arquivos auxiliares. As substituições de campos se aplicam à cópia de `AGENT.md`. O destino ainda não pode existir. Como o daemon faz a cópia, os clientes não precisam ler nem reenviar segredos dos arquivos auxiliares. Consulte [`compozy agent duplicate`](/docs/cli/agent/duplicate).
+
+`compozy agent delete <name>` remove o diretório da definição em vigor e os arquivos auxiliares. Os registros de sessões existentes e o histórico de eventos permanecem intactos. A CLI pede confirmação se você omitir `--yes`. Em automações, use a saída estruturada e consulte `unshadowed_origin`. Mantenha os diretórios dos agentes sob controle de versão se precisar recuperá-los após uma exclusão. Consulte [`compozy agent delete`](/docs/cli/agent/delete).
+
+Os endpoints HTTP do ciclo de vida são `PUT /api/agents/:name`, `DELETE /api/agents/:name` e `POST /api/agents/:name/duplicate`. O daemon aplica as mesmas regras no HTTP e no UDS.
+
+## Ordem de resolução
+
+Ao criar uma sessão, o sistema resolve primeiro o nome do agente e depois o provedor e os campos do runtime.
+
+| Valor                    | Ordem de resolução                                                                                                                                                                                                                                                                  | Condição de falha                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Nome do agente           | `--agent` explícito ou `agent_name` da API → `defaults.agent`                                                                                                                                                                                                                       | `agent name is required`. Execute `compozy install` ou defina `defaults.agent`                            |
+| Provider                 | provedor da sessão → `agents.overrides.<name>.provider` → `agent.provider` → `defaults.provider`                                                                                                                                                                                    | `agent provider is required`. Execute `compozy install` ou defina `agent.provider` ou `defaults.provider` |
+| Comando                  | `agent.command` → `command` do provedor                                                                                                                                                                                                                                             | `provider "<name>" command is required`                                                                   |
+| Modelo                   | substituição da sessão → `[roles.<role>].model` (sessões de funções) → `agents.overrides.<name>.model` → `agent.model` → `defaults.model` (apenas para o provedor de `defaults.provider`) → `models.default` do provedor                                                            | O valor pode ficar vazio se o provedor não tiver um padrão.                                               |
+| Nível de raciocínio      | substituição da sessão → `agents.overrides.<name>.reasoning_effort` → `agent.reasoning_effort` → `defaults.reasoning_effort` (provedor de `defaults.provider` e modelo não definido pelo agente) → padrão recomendado do modelo → vazio para usar o padrão do provedor ou adaptador | Deve ser canônico e anunciado pelo modelo ativo antes do primeiro prompt.                                 |
+| Velocidade               | substituição do prompt → seleção persistente da sessão → `agents.overrides.<name>.speed` → `agent.speed` → `normal`                                                                                                                                                                 | `fast` deve ser válido para o modelo selecionado e a estratégia do provedor.                              |
+| Opções do ACP            | substituição do prompt → seleção persistente da sessão → `agent.acp_options`                                                                                                                                                                                                        | O provedor deve anunciar cada valor de seleção ou booleano para o modelo selecionado.                     |
+| Ferramentas              | `agent.tools`                                                                                                                                                                                                                                                                       | Use ToolIDs canônicos exatos ou curingas por prefixo de namespace.                                        |
+| Conjuntos de ferramentas | `agent.toolsets`                                                                                                                                                                                                                                                                    | Use ToolsetIDs canônicos.                                                                                 |
+| Ferramentas proibidas    | `agent.deny_tools`                                                                                                                                                                                                                                                                  | Mesma sintaxe de `tools`. As proibições restringem as permissões na avaliação posterior da política.      |
+| Permissões               | `agents.overrides.<name>.permissions` -> `agent.permissions` -> `[permissions].mode`                                                                                                                                                                                                | Use um dos modos de permissão compatíveis.                                                                |
+| Caminho da categoria     | `agent.category_path`                                                                                                                                                                                                                                                               | Hierarquia exibida apenas na CLI, na API e na web. Ela nunca interfere no comportamento do runtime.       |
+
+O agente público gerenciado `general`, criado na inicialização do daemon e por `compozy install`, contém apenas `name: general` e um prompt. O provedor e o modelo vêm de `~/.compozy/config.toml`. Ele é o agente público padrão (`defaults.agent`) que os operadores veem nas listas de agentes e na navegação do workspace, salvo se um `general` local do workspace o substituir.
+
+A descoberta de ferramentas segue a mesma lógica. Os campos `tools` e `toolsets` do cabeçalho começam vazios. Isso significa que o agente não define uma lista de permissões local. Em uma sessão gerenciada sem outras restrições, o MCP hospedado expõe o catálogo completo de ferramentas disponíveis. Preencha `tools` ou `toolsets` apenas para limitar o agente ao conjunto indicado. Quando a definição do agente ou a política de uma sessão delegada exige ferramentas específicas, o CompozyOS precisa disponibilizar o MCP hospedado antes de iniciar o provedor. Se essa interface estiver indisponível ou se o provedor desativar o MCP de sessão, a criação falhará com um diagnóstico de disponibilidade. Isso evita iniciar um agente incapaz de cumprir o contrato de ferramentas. Políticas exclusivas de descoberta ainda podem indicar `compozy__bootstrap` e `compozy__catalog`. O CompozyOS deixou de aplicar esses conjuntos como limite padrão a todas as sessões hospedadas sem outras restrições. Proibições, vínculos entre sessões, fontes desativadas e controles de aprovação e risco ainda podem limitar ou bloquear chamadas. Os agentes resolvem o ID canônico `compozy__tool_search` e consultam o ID canônico `compozy__tool_info`. Para recursos nativos do CompozyOS, use a referência à ferramenta que o ambiente de execução devolver. O carregamento de skills resolve os IDs canônicos `compozy__skill_search` e `compozy__skill_view`. Operações exclusivas do operador continuam restritas à CLI, ao HTTP e ao UDS e ficam fora da família de ferramentas. Elas incluem o ciclo de vida do daemon, a entrada e a saída do OAuth do MCP, a configuração de raízes de confiança, a gravação direta de segredos e a alteração do estado de terminais entre sessões.
+
+## Referência do cabeçalho
+
+O leitor atual de `internal/config` aceita os campos de cabeçalho a seguir.
+
+| Campo              | Tipo                             | Obrigatório | Padrão ou resolução                                                  | Valores válidos e observações                                                                                                                                                                                                                                                                                                                    |
+| ------------------ | -------------------------------- | ----------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`             | string                           | sim         | nenhum                                                               | O leitor remove os espaços nas extremidades. O resultado deve corresponder a `^[a-z][a-z0-9_-]{0,105}$`. Comece com uma letra ASCII minúscula. Depois, use letras ASCII minúsculas, números, hífens ou sublinhados. O limite é de 106 caracteres. `LoadAgentDef(name)` também exige que o nome lido corresponda ao diretório ou nome solicitado. |
+| `provider`         | string                           | não         | `defaults.provider`                                                  | ID do provedor, como `claude`, `codex` ou um provedor personalizado configurado. Obrigatório na resolução, salvo se `defaults.provider` estiver definido.                                                                                                                                                                                        |
+| `command`          | string                           | não         | `command` do provedor                                                | Substitui o comando de inicialização do provedor para este agente. O leitor interpreta aspas no estilo do shell, mas inicia o processo sem um shell.                                                                                                                                                                                             |
+| `model`            | string                           | não         | `defaults.model`, depois `models.default` do provedor                | Preferência exata de modelo. Após criar ou carregar a sessão ACP, o CompozyOS aplica o valor pela opção de modelo anunciada. Ele não cria aliases nem recorre a outro modelo se desconhecer o ID.                                                                                                                                                |
+| `reasoning_effort` | string                           | não         | padrão recomendado do modelo, depois padrão do provedor ou adaptador | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` ou `ultra`. A criação da sessão tem prioridade sobre o valor do agente.                                                                                                                                                                                                               |
+| `speed`            | string                           | não         | `normal`                                                             | `normal` ou `fast`. Uma substituição da sessão ou do prompt tem prioridade. `fast` deve constar nas configurações válidas do modelo selecionado.                                                                                                                                                                                                 |
+| `acp_options`      | array de objetos                 | não         | vazio                                                                | Valores padrão de opções ACP tipadas. Cada entrada exige `id` e exatamente um dos campos `value_id` ou `bool_value`. Os descritores atuais validam a seleção final.                                                                                                                                                                              |
+| `tools`            | array de strings                 | não         | vazio                                                                | Lista opcional de permissões locais do agente com ToolIDs canônicos exatos, como `compozy__skill_view`, ou curingas por prefixo de namespace, como `compozy__skill_*` e `mcp__github__*`. Se vazia, a definição do agente não limita as ferramentas do MCP hospedado.                                                                            |
+| `toolsets`         | array de strings                 | não         | vazio                                                                | Lista opcional de permissões locais do agente com ToolsetIDs canônicos, como `compozy__loops` ou `linear__read`. Se vazia, a definição do agente não limita as ferramentas do MCP hospedado.                                                                                                                                                     |
+| `deny_tools`       | array de strings                 | não         | vazio                                                                | Mesma sintaxe de `tools`. As proibições podem coincidir com permissões e restringem o acesso na avaliação da política do registro.                                                                                                                                                                                                               |
+| `permissions`      | string                           | não         | `[permissions].mode`                                                 | `deny-all`, `approve-reads` ou `approve-all`.                                                                                                                                                                                                                                                                                                    |
+| `skills`           | objeto                           | não         | vazio                                                                | No momento, aceita `disabled`, um array de strings com os nomes lógicos das skills que o sistema desativa para este agente após resolver a ordem de prioridade.                                                                                                                                                                                  |
+| `category_path`    | array de strings                 | não         | vazio                                                                | Caminho ordenado usado apenas para exibição, como `["Marketing", "Sales"]`. O leitor remove espaços nas extremidades de cada segmento. Segmentos não podem ficar vazios, ser `.` ou `..` nem conter `/` ou `\`.                                                                                                                                  |
+| `accepts`          | array de strings                 | não         | primeiro bloco de código delimitado em `## Input`                    | Formatos de entrada aos quais o agente responde, exibidos na lista de agentes sempre ativos, como `["intake: <text>", "sweep:"]`. O sistema mantém até 8 formatos de 160 caracteres. Versões anteriores à introdução desta chave a rejeitam. O bloco `## Input` funciona em todas as versões.                                                    |
+| `mcp_servers`      | array de objetos de servidor MCP | não         | combinado com os servidores da configuração e do provedor            | Cada servidor exige `name` e `command`. `args` e `env` são opcionais.                                                                                                                                                                                                                                                                            |
+| `hooks`            | array de declarações de hooks    | não         | nenhum                                                               | Hooks do agente validados pelas mesmas regras de declaração dos hooks do runtime.                                                                                                                                                                                                                                                                |
+| `fallback_chain`   | array de objetos de rota         | não         | vazio                                                                | Rotas alternativas em ordem de uso, com o mesmo formato de `[[roles.<role>.fallback_chain]]`. `provider` e `model` são obrigatórios. `reasoning_effort`, `speed`, `acp_options` e `command` são opcionais. Consulte [Sequência de rotas alternativas](#fallback-chain).                                                                          |
+
+O leitor tenta interpretar o cabeçalho como YAML. Se a leitura falhar, tenta TOML. Nos dois formatos, campos desconhecidos impedem a validação.
+
+`category_path` aceita um único formato canônico, um array de segmentos de caminho. O CompozyOS rejeita `categories` e strings com barras, como `"Marketing/Sales"`.
+
+Para provedores ACP padrão, o sistema primeiro cria ou carrega a sessão. O CompozyOS aplica o modelo e substitui as opções disponíveis pelas da resposta. Depois, aplica Reasoning e Fast e as demais opções na ordem estável dos IDs. A cada resposta, atualiza e valida as opções novamente. O Cursor converte a mesma seleção lógica em um alias privado de inicialização. Ele substitui o processo quando muda um valor definido na inicialização. Se o nível de raciocínio ficar vazio, o sistema não envia uma chamada RPC. Um valor explícito `none` gera a chamada quando o provedor o anuncia.
+
+### Sequência de rotas alternativas
+
+`fallback_chain` lista as rotas a tentar, em ordem, quando um provedor recusa uma sessão **antes de** o ACP aceitá-la. `command` da rota identifica a conta da mesma forma que `command` no agente. O leitor interpreta aspas no estilo do shell sem executar um shell. Os elementos `NAME=value` no início definem variáveis de ambiente privadas enviadas literalmente. Como o sistema não expande `~` nem `$HOME`, use caminhos absolutos. Se `command` ficar vazio, a rota herdará o comando do agente para o próprio provedor ou o comando do provedor da rota para outro provedor.
+
+```yaml
+---
+name: reviewer
+provider: claude
+model: opus-4-8
+reasoning_effort: high
+fallback_chain:
+  - provider: claude
+    model: opus-4-8
+    command: "CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp" # other seat, same provider
+  - provider: cursor
+    model: grok-4.6
+    reasoning_effort: high # last resort: another provider
+---
+You review pull requests…
+```
+
+O cabeçalho TOML usa tabelas `[[fallback_chain]]` com as mesmas chaves. O sistema valida a sequência ao carregar a definição e em `compozy agent create|update` (`agent "reviewer" fallback_chain[0].command:
+command is missing an executable`, `agent "reviewer" fallback_chain[1].provider: … unknown provider
+"grokk"`). `compozy agent show` e `GET /api/agents/{name}` mostram a sequência com um `command_fingerprint` (`sha256:`) para cada rota que define `command`. Não há limite para a quantidade de rotas nem para o comprimento do comando.
+
+O operador pode substituir a sequência de um agente integrado, de extensão ou global sem copiar `AGENT.md`. Use `[[agents.overrides.<name>.fallback_chain]]` em `config.toml`. A substituição troca a sequência inteira e `fallback_chain = []` a remove. As próximas inicializações de sessão, o primeiro vínculo por prompt de uma sessão sem runtime, `compozy session continue --route`, as ramificações e as retomadas usam a nova sequência. As consultas preservam a sequência original em `fallback_chain` e mostram em `effective_runtime.fallback_chain` a sequência das novas sessões, com `sources.fallback_chain` definido como `agent` ou `config_override`. Consulte [`[agents.overrides.<agent>]`](/docs/configuration/config-toml#agentsoverridesagent).
+
+Cada inicialização usa uma única sequência. Sessões iniciadas por uma função em segundo plano com este agente (por exemplo, um `auto_title` herdado) sempre usam a sequência `fallback_chain` da própria função em `config.toml`. A sequência deste agente não se aplica a elas.
+
+Edite a sequência pela CLI com a opção `--fallback-route`, que pode se repetir e preserva a ordem. As chaves são `provider`, `model`, `reasoning_effort`, `speed` e `command`. `command` deve vir por último e recebe literalmente o restante do valor, inclusive vírgulas e aspas.
+
+```bash
+compozy agent update reviewer --expected-digest <digest> \
+  --fallback-route 'provider=claude,model=opus-4-8,command=CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp' \
+  --fallback-route provider=cursor,model=grok-4.6,reasoning_effort=high
+
+compozy agent update reviewer --expected-digest <digest> --clear-fallback-chain
+```
+
+`--fallback-route` substitui toda a sequência. Omitir as duas opções preserva a sequência atual.
+
+## Servidores MCP
+
+Abra o painel **Ferramentas** do agente e escolha **Adicionar servidor MCP**. Selecione um servidor configurado para vinculá-lo pelo nome ou escolha **Adicionar servidor** para configurar uma conexão exclusiva do agente. Salve o painel para aplicar a alteração. Agentes fornecidos por pacotes e extensões são somente leitura.
+
+O sistema grava novos vínculos no arquivo auxiliar `mcp.json` do agente. As declarações existentes no cabeçalho continuam válidas. Outras atualizações preservam todos os servidores. Uma referência a um servidor configurado acompanha as alterações na origem. Se a origem for removida, o agente mostrará **Referência inválida**.
+
+As requisições HTTP e UDS de criação e atualização de agentes aceitam novas entradas em `mcp_servers`. Arrays vazios ou omitidos preservam as entradas existentes. As adições substituem apenas as entradas de mesmo nome no arquivo auxiliar. `compozy agent update <name> --expected-digest <digest> --mcp-server example` vincula um servidor configurado sem alterar as ferramentas permitidas.
+
+```json
+{ "mcp_servers": [{ "name": "example", "reference": true }] }
+```
+
+Novas credenciais de servidores HTTP vão para o cofre por `secret_header_values`, que aceita apenas gravação. O sistema só salva referências `secret_headers`. Você também pode fornecer diretamente referências `vault:mcp/shared/` compartilhadas de forma explícita. Para reutilizar as credenciais de um servidor configurado, vincule-o pelo nome. Não é possível vincular referências OAuth privadas ou do daemon a um novo endpoint local do agente. As consultas indicam a presença de credenciais sem revelar valores nem referências. Substituir uma conexão ou excluir um agente preserva as credenciais no cofre para gerenciamento explícito, pois outros agentes podem reutilizá-las.
+
+Servidores MCP declarados no cabeçalho são úteis quando uma ferramenta pertence a um único agente.
+
+```yaml
+---
+name: pr-reviewer
+provider: claude
+mcp_servers:
+  - name: github
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_TOKEN: "replace-with-token"
+---
+You review pull requests and use GitHub context when it is available.
+```
+
+Você também pode colocar um arquivo auxiliar `mcp.json` ao lado de `AGENT.md`.
+
+```json
+{
+  "mcp_servers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_TOKEN": "replace-with-token"
+      }
+    }
+  }
+}
+```
+
+O arquivo auxiliar segue estas regras.
+
+- `mcp.json` aceita `mcp_servers` ou `mcpServers`.
+- Os nomes dos servidores são chaves do mapa em `mcp.json`.
+- O sistema envia os valores de `env` como strings literais. O CompozyOS não expande variáveis de shell nas definições de servidores MCP.
+- Se o cabeçalho e o arquivo auxiliar declararem um servidor de mesmo nome, o arquivo auxiliar substituirá todo o objeto do servidor.
+- O runtime combina os servidores MCP na ordem configuração de nível superior, provedor, agente e skills ativas.
+
+## Exemplos completos
+
+### Revisor com Claude Code
+
+```yaml
+---
+name: code-reviewer
+provider: claude
+model: claude-sonnet-5
+reasoning_effort: max
+tools: ["mcp__github__*"]
+toolsets: ["compozy__sessions"]
+deny_tools: ["compozy__session_stop"]
+permissions: approve-reads
+mcp_servers:
+  - name: github
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_TOKEN: "replace-with-token"
+---
+
+You are a senior code reviewer.
+
+Focus on defects that can change runtime behavior: incorrect error handling, security boundaries,
+data loss, races, and missing tests. Put blocking findings first. Use short, direct comments with
+file and symbol references.
+```
+
+### Agente de implementação com Codex
+
+```yaml
+---
+name: implementation
+provider: codex
+model: gpt-5.6-sol
+permissions: approve-all
+---
+You implement scoped software changes end to end.
+
+Read the task, inspect the repository before editing, keep changes limited to the requested
+surface, run the relevant verification commands, and summarize the exact files changed.
+```
+
+## Diferenças em relação à RFC 001
+
+A RFC 001 propõe um formato portátil de agente mais abrangente. O leitor e o runtime atuais diferem do rascunho nos pontos a seguir.
+
+| Campo da RFC           | Tipo proposto    | Comportamento atual                                                                                                                           |
+| ---------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description`          | string           | Aceito como texto opcional de identificação do agente, com até 280 caracteres.                                                                |
+| `skills.inherit`       | booleano         | Rejeitado como campo desconhecido.                                                                                                            |
+| `skills.disabled`      | array de strings | Aceito. Desativa a skill pelo nome lógico para este agente sem recorrer a uma cópia de prioridade inferior.                                   |
+| `skills.extra_sources` | array de strings | Rejeitado como campo desconhecido. O runtime define as raízes de busca em [`skills.sources` e `skills.custom_sources`](/docs/skills/sources). |
+
+O runtime continua responsável pela resolução de skills. Agora, o sistema salva `skills.disabled` em `AGENT.md` como lista de desativações no escopo do agente.
+
+## Erros comuns de validação
+
+| Falha                                                                                                                                              | Causa                                                                                    | Solução                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `config: missing YAML frontmatter`                                                                                                                 | O arquivo começa com Markdown simples onde deveria haver `---`.                          | Adicione um bloco de frontmatter.                                                                 |
+| `config: unterminated YAML frontmatter`                                                                                                            | O delimitador de abertura `---` não tem um delimitador de fechamento.                    | Feche o cabeçalho antes do corpo do prompt.                                                       |
+| `unknown field`                                                                                                                                    | O cabeçalho inclui um campo que o leitor atual não reconhece.                            | Remova os campos do rascunho da RFC ou mova os dados para arquivos de configuração compatíveis.   |
+| `agent name "..." must start with a lowercase letter, use only lowercase letters, numbers, hyphens, or underscores, and be at most 106 characters` | Após remover espaços nas extremidades, o nome é inválido ou excede o comprimento máximo. | Use um nome em minúsculas, como `code-reviewer` ou `code_reviewer`, com no máximo 106 caracteres. |
+| `agent prompt is required`                                                                                                                         | O corpo em Markdown ficou vazio depois da remoção dos espaços nas extremidades.          | Adicione o prompt após o delimitador de fechamento do cabeçalho.                                  |
+| `agent.permissions must be one of ...`                                                                                                             | O valor de permissão é incompatível.                                                     | Use `deny-all`, `approve-reads` ou `approve-all`.                                                 |
+
+## Páginas relacionadas
+
+- [Capacidades do agente](/docs/agents/capabilities) descreve o catálogo opcional de capacidades que fica ao lado de `AGENT.md` e auxilia a seleção de tarefas.
+- [Provedores](/docs/agents/providers) lista todos os provedores integrados e a estrutura da configuração do provedor.
+- [Criação de sessões](/docs/agents/spawning) descreve a inicialização do subprocesso ACP.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica como a sessão persistente gerencia cada agente iniciado.
+
+## Identidade e tipo
+
+Os campos de identidade do agente são opcionais no cabeçalho. Os arquivos existentes continuam válidos e dispensam alterações.
+
+```yaml
+---
+name: triage
+display_name: Triage Lead
+description: Watches issues and proposes the next step
+kind: always_on
+appearance:
+  version: 1
+  avatar: generated
+  seed: triage
+  generation: 1
+  color: "#7c5cff"
+---
+Watch issues and propose the next step.
+```
+
+`kind` usa `on_demand` por padrão e fica fixo na criação. Para escolher outro tipo, duplique o agente. Declarar `always_on` em uma extensão não inicia uma sessão nem cria uma instância. A versão posterior à v0.5.2 rejeita `stays_on` com `agent_kind_invalid` e a mensagem “agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)”. A v0.6.1 rejeita definições salvas com `stays_on` e mantém os arquivos intactos. Execute a v0.6.0 para migrar as definições antigas. Depois, use `always_on` em todas as raízes de descoberta. Após a remoção dos espaços nas extremidades, os nomes de exibição aceitam até 80 caracteres e as descrições, até 280. Quando o nome de exibição está vazio, o sistema converte o slug em um nome legível. A aparência aceita `generated` (semente e geração), `icon` (slug de um ícone Lucide) ou `emoji` (um emoji), com uma cor `#rrggbb`. O ícone ou emoji aparece sobre um fundo colorido, exceto quando `background: none` o exibe sozinho na cor escolhida. Se a aparência estiver ausente, o sistema a determina pelo slug durante a leitura. A exceção é o agente integrado `general`, que mostra um ícone `sparkles` cinza sem fundo. Os agentes sob demanda das extensões integradas do CompozyOS também usam ícones cinza sem fundo. Todos os agentes sempre ativos mantêm o rosto gerado.
+
+```yaml
+appearance:
+  version: 1
+  avatar: icon
+  icon: code-xml
+  color: "#8a8f98"
+  background: none
+```
+
+O arquivo preserva versões e subchaves de aparência desconhecidas. Se a aparência for incompatível, o sistema usará a padrão e emitirá um diagnóstico. Ao duplicar uma definição com aparência incompatível, o sistema omite a aparência da cópia. A cópia mostra o rosto padrão gerado para o novo nome. Uma substituição explícita da aparência na duplicação ainda passa por validação.
+
+```sh
+compozy agent create triage --kind always_on --display-name "Triage Lead" --prompt "Keep issues moving."
+compozy agent duplicate triage triage-lite --kind on_demand
+```
+
+A criação e a atualização aceitam `--display-name`, `--description`, `--appearance-avatar`, `--appearance-seed`, `--appearance-generation`, `--appearance-color`, `--appearance-icon`, `--appearance-emoji` e `--appearance-background`. A atualização exige o valor atual de `--expected-digest`.
+
+As consultas de agentes mostram `label`, `kind`, `appearance` original e `resolved_appearance`. O PUT preserva campos de identidade omitidos e ignora o rótulo e a aparência resolvida, ambos somente leitura. Alterar o tipo retorna HTTP 409 com `agent_kind_immutable`. A busca no catálogo inclui rótulos. `GET /api/agents/catalog?group=agent` agrupa definições com slug e resumo idênticos entre os escopos autorizados. Versões antigas do daemon podem rejeitar essas novas chaves do cabeçalho. Faça um backup antes de voltar a uma versão anterior.
