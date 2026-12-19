@@ -1,4 +1,5 @@
 import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
+import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
 import type { BrowserCloseReason, BrowserScope } from "../types";
 
@@ -8,7 +9,8 @@ export class BrowserApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly remediation?: string,
-    readonly reason?: BrowserCloseReason
+    readonly reason?: BrowserCloseReason,
+    readonly clearResult?: OperationResponse<"browserProfileClear", 200>
   ) {
     super(message);
     this.name = "BrowserApiError";
@@ -58,7 +60,8 @@ async function failure(response: Response) {
     response.status,
     String(error?.code ?? data?.code ?? "browser_failed"),
     error?.remediation_command,
-    error?.reason
+    error?.reason,
+    error?.clear_result ?? undefined
   );
 }
 

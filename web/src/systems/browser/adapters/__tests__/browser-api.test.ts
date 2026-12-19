@@ -83,6 +83,30 @@ describe("browserApi", () => {
       reason: "idle",
     });
   });
+  it.each([
+    { partial: false, closed_tabs: 0, blockers: ["login", "monitor"] },
+    { partial: true, closed_tabs: 1, blockers: [] },
+  ])("preserves profile clear details when $closed_tabs of two tabs closed", async details => {
+    const clearResult = {
+      id: "work",
+      cleared: false,
+      deleted: false,
+      affected_tabs: 2,
+      ...details,
+    };
+    const error = {
+      code: "browser_profile_runtime_conflict",
+      message: "The browser could not clear all profile data.",
+      clear_result: clearResult,
+    };
+    respond(details.partial ? { error } : error, 409);
+    await expect(browserApi.clearProfile(scope, "work")).rejects.toMatchObject({
+      status: 409,
+      code: error.code,
+      message: error.message,
+      clearResult,
+    });
+  });
   it("submits a dialog answer for the original document", async () => {
     const request = respond({ ok: true });
     const dialog = { dialog_id: "prompt", document_gen: 9, accept: false };
