@@ -78,8 +78,9 @@ Use the CI results for the current head. Agents run no local checks.
 3. Review `i18n-copy-inventory` for new literal text. Check dynamic text and non-JSX surfaces separately.
 4. Check catalog generation, consumer type checks and every affected journey. Inspect the screenshots for clipping and incorrect language.
 
-The lint lane compares JSX and notification literals with the first parent of the tested commit.
-It rejects additional occurrences, including new accessible names and placeholders.
+The lint lane compares changed source files with the first parent of the tested commit.
+It rejects new JSX text, accessible names, placeholders, notification text and static navigation labels.
+Routine PRs scan only changed sources. Full CI and main also record every existing candidate.
 For a required literal identifier, place `/* i18n-keep: reason */` immediately before the expression. State the contract that requires it.
 Never exempt translatable copy.
 

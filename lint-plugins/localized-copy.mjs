@@ -9,15 +9,19 @@ const scopes = [
   "packages/ui/src",
   "packages/site/app",
   "packages/site/components",
+  "packages/site/lib",
   "sdk/react/src",
 ];
 const attributes = new Set([
   "alt",
   "aria-label",
+  "aria-placeholder",
   "aria-description",
   "aria-valuetext",
   "label",
   "placeholder",
+  "searchPlaceholder",
+  "inputPlaceholder",
   "title",
   "description",
   "tooltip",
@@ -30,7 +34,24 @@ const nonProduct =
   /\/(?:__tests__|fixtures|test|mocks|drafts|stories|storybook|generated)\/|\.(?:proto|stories|test|spec|gen|d)\.[tj]sx?$/;
 const excludedElements = new Set(["code", "pre", "kbd", "script", "style"]);
 const technical =
-  /^(?:https?:\/\/\S+|[\w.-]+@\S+|\/\S*|#\S+|[\w-]+\.[\w.-]+|[\w]+(?:[_:/-][\w.-]+)+|[A-Z]{2,}|CompozyOS|GitHub|GitLab|OpenAI|macOS|Windows|Linux)$/;
+  /^(?:https?:\/\/\S+|[\w.-]+@\S+|(?:\.{0,2}\/|~\/|[a-zA-Z]:\\)\S*|#\S+|[\w-]+\.[\w.-]+|\w+(?:[_:/][\w.-]+)+|sess-[a-f\d]+|ACP|API|CLI|HTTP|HTTPS|JSON|JSON-RPC|MCP|OAuth|SSH|UDS|URL|CompozyOS|GitHub|GitLab|OpenAI|macOS|Windows|Linux)$/;
+const descriptorKeys = new Set([
+  "id",
+  "key",
+  "value",
+  "path",
+  "href",
+  "to",
+  "route",
+  "icon",
+  "onSelect",
+  "children",
+]);
+
+function propertyName(property) {
+  if (property.type !== "Property" || property.computed) return undefined;
+  return property.key.name ?? property.key.value;
+}
 
 function visibleLiterals(node, visit) {
   if (!node) return;
@@ -40,6 +61,10 @@ function visibleLiterals(node, visit) {
     visibleLiterals(node.expression, visit);
   } else if (node.type === "TemplateLiteral") {
     for (const part of node.quasis) visit(part, part.value.raw);
+    for (const expression of node.expressions) visibleLiterals(expression, visit);
+  } else if (node.type === "BinaryExpression" && node.operator === "+") {
+    visibleLiterals(node.left, visit);
+    visibleLiterals(node.right, visit);
   } else if (node.type === "ConditionalExpression") {
     visibleLiterals(node.consequent, visit);
     visibleLiterals(node.alternate, visit);
@@ -53,6 +78,7 @@ export function copyFindings(path, source) {
   const { program, errors, comments } = parseSync(path, source);
   if (errors.length) throw new Error(`Cannot parse ${path}: ${errors[0].message}`);
   const findings = [];
+  const toastOptions = new Set();
   const exemptions = comments.filter(comment => /\bi18n-keep:\s+\S+/.test(comment.value));
   function inspect(node, kind) {
     visibleLiterals(node, (token, raw) => {
@@ -81,15 +107,33 @@ export function copyFindings(path, source) {
     JSXAttribute(node) {
       if (attributes.has(node.name.name)) inspect(node.value, node.name.name);
     },
+    ObjectExpression(node) {
+      const notification = toastOptions.has(node);
+      if (
+        !notification &&
+        !node.properties.some(property => descriptorKeys.has(propertyName(property)))
+      )
+        return;
+      for (const property of node.properties) {
+        const key = propertyName(property);
+        if (key === "title" || key === "label" || (notification && key === "description")) {
+          inspect(property.value, key);
+        }
+      }
+    },
     CallExpression(node) {
       const callee = node.callee;
-      if (
-        callee.type === "Identifier" &&
-        ["toast", "alert", "confirm", "prompt"].includes(callee.name)
-      ) {
-        inspect(node.arguments[0], callee.name);
-      } else if (callee.type === "MemberExpression" && callee.object.name === "toast") {
+      const toast =
+        (callee.type === "Identifier" && callee.name === "toast") ||
+        (callee.type === "MemberExpression" && callee.object.name === "toast");
+      if (toast) {
         inspect(node.arguments[0], "toast");
+        for (const arg of node.arguments) {
+          if (arg.type === "ObjectExpression") toastOptions.add(arg);
+        }
+      }
+      if (callee.type === "Identifier" && ["alert", "confirm", "prompt"].includes(callee.name)) {
+        inspect(node.arguments[0], callee.name);
       }
     },
   }).visit(program);
@@ -133,14 +177,27 @@ function previousSources(paths) {
 function report() {
   git(["rev-parse", "--verify", "HEAD^1"]);
   const changed = new Set(
-    git(["diff", "--name-only", "-z", "--no-renames", "HEAD^1", "HEAD", "--", ...scopes])
+    git([
+      "diff",
+      "--name-only",
+      "-z",
+      "--no-renames",
+      "--diff-filter=ACMT",
+      "HEAD^1",
+      "HEAD",
+      "--",
+      ...scopes,
+    ])
       .toString()
       .split("\0")
   );
-  const files = git(["ls-files", "-z", "--", ...scopes])
-    .toString()
-    .split("\0")
-    .filter(path => !nonProduct.test(path) && /\.[jt]sx?$/.test(path));
+  const full = process.env.I18N_FULL_INVENTORY === "true";
+  const paths = full
+    ? git(["ls-files", "-z", "--", ...scopes])
+        .toString()
+        .split("\0")
+    : [...changed];
+  const files = paths.filter(path => !nonProduct.test(path) && /\.[jt]sx?$/.test(path));
   const candidates = [];
   const added = [];
   for (let start = 0; start < files.length; start += 32) {
@@ -157,7 +214,7 @@ function report() {
   mkdirSync(".tmp", { recursive: true });
   writeFileSync(
     ".tmp/i18n-copy.json",
-    JSON.stringify({ files: files.length, added, candidates }, null, 2)
+    JSON.stringify({ full, files: files.length, added, candidates }, null, 2)
   );
   const summary = `UI copy across ${files.length} files: ${candidates.length} literal candidates, ${added.length} new.\n`;
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
