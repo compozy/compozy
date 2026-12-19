@@ -22,6 +22,7 @@ type runtimeTestPage struct {
 	cookies   []Cookie
 	exportErr error
 	events    chan CDPEvent
+	stopped   <-chan struct{}
 	reject    bool
 	runtime   RuntimeKind
 }
@@ -30,9 +31,40 @@ func (p *runtimeTestPage) Runtime() RuntimeKind { return p.runtime }
 func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) {
 	return p.cookies, p.exportErr
 }
-func (p *runtimeTestPage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) {
+func (p *runtimeTestPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped == nil {
+		p.stopped = ctx.Done()
+	}
 	return p.events, nil
 }
+
+func (p *runtimeTestPage) endEvents(t *testing.T) {
+	t.Helper()
+	p.mu.Lock()
+	stopped := p.stopped
+	p.mu.Unlock()
+	close(p.events)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("The tab did not observe the driver crash.")
+	}
+}
+
+type switchCheckpointStore struct {
+	CookieCheckpointStore
+	onCommit func()
+}
+
+func (s switchCheckpointStore) SaveCheckpoint(ctx context.Context, expected uint64, row CookieCheckpoint) error {
+	if row.Generation > expected {
+		s.onCommit()
+	}
+	return s.CookieCheckpointStore.SaveCheckpoint(ctx, expected, row)
+}
+
 func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieImportReport, error) {
 	if p.reject {
 		return CookieImportReport{}, errors.New("cannot import cookies")
@@ -401,14 +433,7 @@ func TestServiceRuntime(t *testing.T) {
 		if err := m.Close(ctx, a, tab.TabID); err == nil {
 			t.Fatal("A live driver closed without its final checkpoint.")
 		}
-		source, err := m.lookup(ctx, a, tab.TabID)
-		requireOK(t, err)
-		close(page.events)
-		select {
-		case <-source.watchDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("The tab did not observe the driver crash.")
-		}
+		page.endEvents(t)
 		m.cleanup.Wait()
 		_, err = m.Get(ctx, a, tab.TabID)
 		requireCloseReason(t, err, CloseCrashed)
@@ -486,6 +511,46 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if len(cookies) != 1 || cookies[0].Name != "fixture" {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
+		}
+	})
+	t.Run("Should retire a failed source instead of resuming it on rollback", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		page := &runtimeTestPage{runtime: RuntimeHeadless, events: make(chan CDPEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		desktop.onAttach = func(context.Context, DesktopTab) { page.endEvents(t) }
+		desktop.reject = true
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		if err == nil {
+			t.Fatal("The rejected cookie import succeeded.")
+		}
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.isClosed() || !desktop.pages[0].isClosed() {
+			t.Fatal("Rollback left a failed driver open.")
+		}
+	})
+	t.Run("Should retire a target that loses events during the final checkpoint", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		target := &runtimeTestPage{runtime: RuntimeHeadless, events: make(chan CDPEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return target, nil }
+		syncer := &m.cfg.Runtime.state.cookies
+		syncer.Store = switchCheckpointStore{syncer.Store, func() { target.endEvents(t) }}
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeHeadless})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !target.isClosed() || !desktop.pages[0].isClosed() {
+			t.Fatal("The switch left the old or failed driver open.")
 		}
 	})
 	t.Run("Should release the profile lease before joining a popup worker during a runtime switch", func(t *testing.T) {

@@ -150,6 +150,11 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 		m.mu.Unlock()
 		return missingTab()
 	}
+	return m.closeTabLocked(ctx, t, reason)
+}
+
+// The caller owns the current tab. closeTabLocked releases Manager.mu.
+func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseReason) error {
 	t.ready = false
 	t.closing = true
 	var children []*liveTab
