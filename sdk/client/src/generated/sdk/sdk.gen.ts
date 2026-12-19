@@ -210,6 +210,9 @@ import type {
   BrowserPickResponses,
   BrowserProfileClearData,
   BrowserProfileClearErrors,
+  BrowserProfileClearPreviewData,
+  BrowserProfileClearPreviewErrors,
+  BrowserProfileClearPreviewResponses,
   BrowserProfileClearResponses,
   BrowserProfileCreateData,
   BrowserProfileCreateErrors,
@@ -5344,6 +5347,29 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a browser profile clear
+   */
+  public browserProfileClearPreview<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearPreviewData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearPreviewResponses,
+    BrowserProfileClearPreviewErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserProfileClearPreviewResponses,
+      BrowserProfileClearPreviewErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview",
       ...options,
     });
   }

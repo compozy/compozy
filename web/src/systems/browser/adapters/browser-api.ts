@@ -114,6 +114,13 @@ export const browserApi = {
       signal,
     });
   },
+  find(scope: BrowserScope, tabId: string, body: Body<"browserFind">, signal?: AbortSignal) {
+    return json<Result<"browserFind", 200>>(scope, tab(tabId) + "/find", {
+      method: "POST",
+      body,
+      signal,
+    });
+  },
   evaluate(
     scope: BrowserScope,
     tabId: string,

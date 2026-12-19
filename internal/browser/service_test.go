@@ -217,6 +217,59 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Opener after child closed = %+v", parent)
 		}
 	})
+	t.Run("Should notify a paused viewer when navigation, history or the title changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			switch method {
+			case getHistory:
+				return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{},{},{}]}`), out)
+			case cdpEvaluate:
+				return json.Unmarshal(
+					[]byte(`{"result":{"value":{"title":"Order","url":"https://example.test/order"}}}`),
+					out,
+				)
+			default:
+				return invalidAction()
+			}
+		}}
+		stream := testInputStream(t, AttachRead, page)
+		tab := stream.tab
+		tab.manager = &Manager{}
+		tab.hub.viewers[stream.viewer] = struct{}{}
+		stream.window.Pause(true)
+		notice := func() {
+			t.Helper()
+			messages, err := stream.window.Flush(time.Now())
+			requireOK(t, err)
+			if len(messages) != 1 || string(messages[0].Data) != `{"type":"navigation"}` {
+				t.Fatalf("Navigation notice = %+v", messages)
+			}
+		}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{}))
+		notice()
+		if !tab.snapshot().Loading {
+			t.Fatal("The navigation notice preceded the loading state.")
+		}
+		event := pageEvent{}
+		event.Frame.ID, event.Frame.URL = "root", "https://example.test/order"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, event))
+		notice()
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{}))
+		notice()
+		tab.refreshCommittedPage(ctx)
+		notice()
+		got := tab.snapshot()
+		if got.Loading || got.URL != event.Frame.URL || got.Title != "Order" || !got.CanGoBack || !got.CanGoForward {
+			t.Fatalf("Committed page = %+v", got)
+		}
+		tab.refreshCommittedPage(ctx)
+		messages, err := stream.window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("An unchanged page triggered another refresh.")
+		}
+	})
 	t.Run("Should stop only the current generation and ignore a stale failure", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -261,7 +314,7 @@ func TestBrowserService(t *testing.T) {
 		tab.media.mainFrameID = "root"
 		for _, request := range []struct{ id, frame string }{{"old", "root"}, {"active", "root"}, {"child", "sub"}} {
 			event := pageEvent{RequestID: request.id, Type: resourceDocument, FrameID: request.frame}
-			event.Request.URL = "https://site.test/" + request.id + "?token=secret"
+			event.Request.URL = "https://site.test/" + request.id + "?order=45&token=secret#details"
 			requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, event))
 		}
 		fail := func(id string) {
@@ -278,6 +331,15 @@ func TestBrowserService(t *testing.T) {
 		load := tab.snapshot().LoadError
 		if load == nil || load.Code != "net::ERR_NAME_NOT_RESOLVED" || load.URL != "https://site.test/active" {
 			t.Fatalf("Link failure = %+v", load)
+		}
+		current, err := m.Get(ctx, a, tab.id)
+		requireOK(t, err)
+		if current.LoadError == nil ||
+			current.LoadError.RetryURL != "https://site.test/active?order=45&token=[redacted]#details" {
+			t.Fatalf("Local retry = %+v", current.LoadError)
+		}
+		if load.RetryURL != "" {
+			t.Fatal("The local retry address reached a shared snapshot.")
 		}
 	})
 	t.Run("Should expose only network codes and safe locations for failed navigations", func(t *testing.T) {
@@ -312,17 +374,37 @@ func TestBrowserService(t *testing.T) {
 	t.Run("Should keep a failed initial page and report the requested URL", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		m, _, a, _ := loginService(t)
+		m, agent, a, _ := loginService(t)
+		type remoteKey struct{}
+		m.cfg.Runtime.Remote = func(ctx context.Context) bool { return ctx.Value(remoteKey{}) != nil }
 		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
 			return &servicePage{fail: "Page.navigate"}, nil
 		}
 		const url = "http://127.0.0.1:8080/unreachable"
-		view, err := m.Open(ctx, a, OpenRequest{URL: url})
+		const destination = url + "?order=42#details"
+		view, err := m.Open(ctx, a, OpenRequest{URL: destination})
 		requireOK(t, err)
 		got, err := m.Get(ctx, a, view.TabID)
 		requireOK(t, err)
 		if got.LoadError == nil || got.LoadError.URL != url || got.LoadError.Code != "load_failed" || got.Loading {
 			t.Fatalf("Failed navigation = %+v", got)
+		}
+		if got.LoadError.RetryURL != destination || view.LoadError == nil || view.LoadError.RetryURL != destination {
+			t.Fatal("The local operator lost the failed URL parameters.")
+		}
+		for _, viewer := range []struct {
+			ctx   context.Context
+			actor Actor
+		}{
+			{ctx, agent},
+			{context.WithValue(ctx, remoteKey{}, true), a},
+		} {
+			other, err := m.Get(viewer.ctx, viewer.actor, view.TabID)
+			requireOK(t, err)
+			if other.URL != url || other.LoadError == nil || other.LoadError.URL != url ||
+				other.LoadError.RetryURL != "" {
+				t.Fatalf("The viewer received an unsafe failure = %+v", other.LoadError)
+			}
 		}
 	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
@@ -511,6 +593,36 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, other, tab.TabID)
 		requireCloseReason(t, err, "")
 	})
+	t.Run("Should preview dormant foreground tabs without creating a profile or closing pages", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, _, _ := runtimeService(t)
+		preview, err := m.ProfileClear(ctx, operator, profileDefault, true)
+		requireOK(t, err)
+		rows, err := m.cfg.Runtime.state.store.Profiles(ctx, operator.ProfileID, operator.WorkspaceID)
+		requireOK(t, err)
+		if len(rows) != 0 || preview.AffectedTabs != 0 || preview.Cleared {
+			t.Fatal("The preview changed an empty profile store.")
+		}
+		tab, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		page, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 0 {
+			t.Fatal("A dormant foreground page appeared in the list.")
+		}
+		preview, err = m.ProfileClear(ctx, operator, profileDefault, true)
+		requireOK(t, err)
+		ids, err := m.RestorableTabs(ctx, operator, nil)
+		requireOK(t, err)
+		if preview.AffectedTabs != 1 || preview.Cleared || preview.ClosedTabs != 0 || !ids[tab.TabID] {
+			t.Fatalf("Dormant profile preview = %+v, restorable = %v", preview, ids)
+		}
+	})
 	t.Run("Should list and retire background tabs without starting a browser after restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -551,6 +663,35 @@ func TestBrowserService(t *testing.T) {
 		if len(ids) != 0 {
 			t.Fatalf("Retired rows = %v", ids)
 		}
+	})
+	t.Run("Should keep a visible desktop tab without claiming control or capturing frames", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, _, _ := runtimeService(t)
+		m.cfg.IdleTimeout = time.Minute
+		tab, err := m.Open(ctx, operator, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachRead}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		window.Pause(true)
+		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, window)
+		requireOK(t, err)
+		_, active, err := stream.CaptureDelay(ctx)
+		requireOK(t, err)
+		now := time.Now().Add(time.Hour)
+		requireOK(t, m.Sweep(ctx, now))
+		view, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if active || view.Runtime != RuntimeDesktop || view.Control.Owner != Unclaimed ||
+			view.Viewer == nil || !view.Viewer.CanDrive || view.Viewer.Driving {
+			t.Fatalf("Paused desktop viewer = %+v, capture active = %v", view, active)
+		}
+		requireOK(t, stream.Close(ctx))
+		requireOK(t, m.Sweep(ctx, now))
+		_, err = m.Get(ctx, operator, tab.TabID)
+		requireCloseReason(t, err, CloseIdle)
 	})
 	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
 		t.Parallel()
@@ -1037,6 +1178,11 @@ func TestBrowserService(t *testing.T) {
 		events, release, err := m.SubscribeBrowser(ctx, spec)
 		requireOK(t, err)
 		defer release()
+		list, err := m.List(ctx, actor, ListRequest{})
+		requireOK(t, err)
+		if len(list.Tabs) != 1 || !list.Tabs[0].MonitorPinned {
+			t.Fatal("The tab list did not show the active monitor.")
+		}
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		if page.isClosed() {
 			t.Fatal("The monitor lost its idle pin")
@@ -1064,6 +1210,11 @@ func TestBrowserService(t *testing.T) {
 		}
 		release()
 		release()
+		view, err := m.Get(ctx, actor, tab.TabID)
+		requireOK(t, err)
+		if view.MonitorPinned {
+			t.Fatal("The tab retained the released monitor.")
+		}
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		if !page.isClosed() {
 			t.Fatal("The idle tab retained the monitor pin")

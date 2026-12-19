@@ -477,6 +477,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "browserProfileClearPreview": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserProfileClearPreview({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserProfileClearPreview(ctx, client.BrowserProfileClearPreviewParams{WorkspaceID: \"workspace_id\", ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserProfileCreate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserProfileCreate({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserProfileCreate(ctx, client.BrowserProfileCreateParams{WorkspaceID: \"workspace_id\"}, client.CreateProfileRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

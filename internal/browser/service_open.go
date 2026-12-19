@@ -88,7 +88,7 @@ func (m *Manager) open(
 	}
 	if existing != nil {
 		m.mu.Lock()
-		view := existing.viewLocked(a)
+		view := existing.viewLocked(ctx, a)
 		m.mu.Unlock()
 		return view, nil
 	}
@@ -125,7 +125,7 @@ func (m *Manager) open(
 	t.attaching = nil
 	t.ready = true
 	t.opening = false
-	view := t.viewLocked(a)
+	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
 	return view, nil
 }

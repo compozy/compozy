@@ -244,6 +244,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
+				t.nav.retryURL = ""
 				t.info.Title = ""
 			}
 			t.queueMetadata()
@@ -256,6 +257,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
 			t.info.URL = t.values.Scrub(p.URL)
 			t.info.LoadError = nil
+			t.nav.retryURL = ""
 			t.queueMetadata()
 		}
 	}
@@ -276,9 +278,17 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	key := sid + "/" + p.RequestID
+	t.mu.Lock()
+	switch e.Method {
+	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+		defer t.notifyNavigation()
+	case cdpNetworkLoadingFailed:
+		if key == t.nav.documentRequest {
+			defer t.notifyNavigation()
+		}
+	}
+	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)

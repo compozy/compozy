@@ -30030,6 +30030,44 @@
         ],
         "type": "object"
       },
+      "ProfileClearResult": {
+        "properties": {
+          "affected_tabs": {
+            "type": "integer"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cleared": {
+            "type": "boolean"
+          },
+          "closed_tabs": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "affected_tabs",
+          "blockers",
+          "cleared",
+          "closed_tabs",
+          "deleted",
+          "id",
+          "partial"
+        ],
+        "type": "object"
+      },
       "ProfileCredentialRequirement": {
         "properties": {
           "missing": {
@@ -50000,6 +50038,9 @@
             ],
             "type": "string"
           },
+          "retry_url": {
+            "type": "string"
+          },
           "url": {
             "type": "string"
           }
@@ -50088,6 +50129,9 @@
             ]
           },
           "loading": {
+            "type": "boolean"
+          },
+          "monitor_pinned": {
             "type": "boolean"
           },
           "navigation_id": {
@@ -108011,14 +108055,6 @@
             }
           },
           {
-            "description": "Report the affected tabs without clearing the profile",
-            "in": "query",
-            "name": "preview",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -108130,6 +108166,150 @@
           }
         },
         "summary": "Browser profile clear",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview": {
+      "get": {
+        "operationId": "browserProfileClearPreview",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileClearResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Preview a browser profile clear",
         "tags": [
           "workspaces"
         ],

@@ -31,6 +31,10 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/runtime", handlers.BrowserOperation("runtime"))
 	r.GET("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profiles"))
 	admin.POST("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profile-create"))
+	admin.GET(
+		"/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
+		handlers.BrowserOperation("profile-clear"),
+	)
 	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	admin.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
 	admin.GET("/browser/import-sources", handlers.BrowserOperation("import-sources"))

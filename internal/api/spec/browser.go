@@ -10,21 +10,20 @@ import (
 )
 
 const (
-	browserWorkspacePath  = "/api/workspaces/{workspace_id}"
-	browserTabsPath       = browserWorkspacePath + "/browsers"
-	browserTabPath        = browserTabsPath + "/{tab_id}"
-	browserRelayID        = "browserDesktopRelay"
-	browserStreamID       = "browserStream"
-	browserJournalListID  = "browserJournalList"
-	browserExportID       = "browserJournalExport"
-	browserPDFID          = "browserPdf"
-	browserUploadsID      = "browserUploads"
-	browserFacetsID       = "browserJournalFacets"
-	browserVisitsID       = "browserRecentVisits"
-	browserDownloadsID    = "browserDownloads"
-	browserDismissID      = "browserDownloadDismiss"
-	browserArtifactID     = "browserArtifact"
-	browserProfileClearID = "browserProfileClear"
+	browserWorkspacePath = "/api/workspaces/{workspace_id}"
+	browserTabsPath      = browserWorkspacePath + "/browsers"
+	browserTabPath       = browserTabsPath + "/{tab_id}"
+	browserRelayID       = "browserDesktopRelay"
+	browserStreamID      = "browserStream"
+	browserJournalListID = "browserJournalList"
+	browserExportID      = "browserJournalExport"
+	browserPDFID         = "browserPdf"
+	browserUploadsID     = "browserUploads"
+	browserFacetsID      = "browserJournalFacets"
+	browserVisitsID      = "browserRecentVisits"
+	browserDownloadsID   = "browserDownloads"
+	browserDismissID     = "browserDownloadDismiss"
+	browserArtifactID    = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -179,7 +178,11 @@ func browserRuntimeRoutes() []browserRoute {
 			AppAccessDenied, contract.BrowserCreateProfileRequest{}, contract.BrowserProfileSummary{},
 		},
 		{
-			httpMethodPost, profile + "/clear", browserProfileClearID, "Browser profile clear",
+			httpMethodGet, profile + "/clear-preview", "browserProfileClearPreview", "Preview a browser profile clear",
+			AppAccessDenied, nil, contract.BrowserProfileClearPreview{},
+		},
+		{
+			httpMethodPost, profile + "/clear", "browserProfileClear", "Browser profile clear",
 			AppAccessDenied, nil, contract.BrowserClearedProfile{},
 		},
 		{
@@ -319,8 +322,6 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	}
 	limit := intQueryParam("limit", "Page size")
 	switch operationID {
-	case browserProfileClearID:
-		params = append(params, boolQueryParam("preview", "Report the affected tabs without clearing the profile"))
 	case "browserStatus":
 		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
 	case browserPDFID:

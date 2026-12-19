@@ -186,6 +186,7 @@ func (t *liveTab) navigationResult(
 				result.URL = t.info.URL
 			}
 			t.info.LoadError = &TabLoadError{Code: navigationErrorCode(err), URL: journalLocation(result.URL, t.values)}
+			t.nav.retryURL = result.URL
 		}
 		t.mu.Unlock()
 		return result, nil
@@ -282,9 +283,12 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 	}
 	t.info.Loading = false
 	t.info.LoadError = &TabLoadError{Code: networkCode(entry.ErrorText), URL: journalLocation(entry.URL, t.values)}
+	t.nav.retryURL = t.values.Scrub(entry.URL)
 }
 
 type tabNavigation struct {
+	retryURL        string
+	published       navigationState
 	documentRequest string
 	command         sync.Mutex
 	refresh         chan struct{}
@@ -292,6 +296,7 @@ type tabNavigation struct {
 }
 
 func (t *liveTab) beginNavigation() uint64 {
+	defer t.notifyNavigation()
 	t.nav.command.Lock()
 	defer t.nav.command.Unlock()
 	t.mu.Lock()
@@ -300,6 +305,7 @@ func (t *liveTab) beginNavigation() uint64 {
 	t.nav.documentRequest = ""
 	t.info.Loading = true
 	t.info.LoadError = nil
+	t.nav.retryURL = ""
 	t.nav.awaitingStart = true
 	return t.info.NavigationID
 }
@@ -313,6 +319,7 @@ func (t *liveTab) startFrameLocked() {
 }
 
 func (t *liveTab) finishNavigation(id uint64, complete bool) {
+	defer t.notifyNavigation()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.NavigationID == id && complete {
@@ -359,6 +366,7 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 		t.nav.awaitingStart = false
 	}
 	t.mu.Unlock()
+	t.notifyNavigation()
 	return result, nil
 }
 
@@ -405,6 +413,7 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	if view.LoadError != nil || view.PendingDialog != nil {
 		return
 	}
+	defer t.notifyNavigation()
 	t.refreshHistory(ctx, view.NavigationID)
 	var state struct{ URL, Title string }
 	if err := t.read(ctx, "({url:location.href,title:document.title.slice(0,1024)})", &state); err != nil {
