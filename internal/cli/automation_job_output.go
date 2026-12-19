@@ -28,39 +28,39 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
-		{Label: automationScopeValue, Value: stringOrDash(string(item.Scope))},
+		{Label: automationScopeValue, Value: stringOrDash(humanAutomationValue(string(item.Scope)))},
 		{Label: automationWorkspaceValue, Value: stringOrDash(item.WorkspaceID)},
 		{Label: automationAgentValue, Value: stringOrDash(item.AgentName)},
-		{Label: automationEnabledValue, Value: strconv.FormatBool(item.Enabled)},
-		{Label: automationSourceValue, Value: stringOrDash(string(item.Source))},
-		{Label: automationScheduleValue, Value: stringOrDash(formatAutomationSchedule(item.Schedule))},
-		{Label: "Retry", Value: stringOrDash(formatAutomationRetry(item.Retry))},
-		{Label: "Fire Limit", Value: stringOrDash(formatAutomationFireLimit(item.FireLimit))},
-		{Label: "Next Run", Value: stringOrDash(formatOptionalTime(item.NextRun))},
-		{Label: "Last Scheduled", Value: stringOrDash(formatOptionalTime(automationJobLastScheduledAt(item)))},
+		{Label: automationEnabledValue, Value: humanBool(item.Enabled)},
+		{Label: automationSourceValue, Value: stringOrDash(humanAutomationValue(string(item.Source)))},
+		{Label: automationScheduleValue, Value: stringOrDash(humanAutomationSchedule(item.Schedule))},
+		{Label: "Retry", Value: stringOrDash(humanAutomationRetry(item.Retry))},
+		{Label: "Fire Limit", Value: stringOrDash(humanAutomationFireLimit(item.FireLimit))},
+		{Label: "Next Run", Value: stringOrDash(humanTimePtr(item.NextRun))},
+		{Label: "Last Scheduled", Value: stringOrDash(humanTimePtr(automationJobLastScheduledAt(item)))},
 		{Label: "Last Fire ID", Value: stringOrDash(automationJobLastFireID(item))},
-		{Label: "Catch-up Policy", Value: stringOrDash(automationJobCatchUpPolicy(item))},
-		{Label: "Misfires", Value: strconv.Itoa(automationJobMisfireCount(item))},
-		{Label: automationCreatedValue, Value: stringOrDash(formatTime(item.CreatedAt))},
-		{Label: automationUpdatedValue, Value: stringOrDash(formatTime(item.UpdatedAt))},
+		{Label: "Catch-up Policy", Value: stringOrDash(humanAutomationValue(automationJobCatchUpPolicy(item)))},
+		{Label: "Misfires", Value: OutputHuman.count(automationJobMisfireCount(item))},
+		{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
+		{Label: automationUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 	}
 	if item.Schedule != nil && item.Schedule.Timezone != "" {
 		values = append(values, keyValue{Label: "Time zone", Value: item.Schedule.Timezone})
 	}
 	if item.ExpiresAt != nil {
-		values = append(values, keyValue{Label: "Expires", Value: formatOptionalTime(item.ExpiresAt)})
+		values = append(values, keyValue{Label: "Expires", Value: humanTimePtr(item.ExpiresAt)})
 	}
 	for _, rule := range item.RequiredReads {
 		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})
 	}
 	if item.LastReadStatus != nil {
-		values = append(values, keyValue{Label: "Last read", Value: item.LastReadStatus.ReadStatus})
+		values = append(values, keyValue{Label: "Last read", Value: humanCheckResult(item.LastReadStatus.ReadStatus)})
 	}
 	if item.RespectQuietWindow != nil {
 		values = append(
 			values,
-			keyValue{Label: "Delivery mode", Value: item.DeliveryMode},
-			keyValue{Label: "Respect quiet window", Value: strconv.FormatBool(*item.RespectQuietWindow)},
+			keyValue{Label: "Delivery mode", Value: humanAutomationValue(item.DeliveryMode)},
+			keyValue{Label: "Respect quiet window", Value: humanBool(*item.RespectQuietWindow)},
 		)
 	}
 	return values
@@ -137,13 +137,13 @@ func automationJobListBundle(
 				stringOrDash(item.ID),
 				stringOrDash(item.ProfileName),
 				stringOrDash(item.Name),
-				stringOrDash(string(item.Scope)),
+				stringOrDash(humanAutomationValue(string(item.Scope))),
 				projectName(item.WorkspaceID),
-				stringOrDash(formatAutomationSchedule(item.Schedule)),
+				stringOrDash(humanAutomationSchedule(item.Schedule)),
 				stringOrDash(item.AgentName),
-				strconv.FormatBool(item.Enabled),
-				stringOrDash(string(item.Source)),
-				stringOrDash(formatOptionalTime(item.NextRun)),
+				humanBool(item.Enabled),
+				stringOrDash(humanAutomationValue(string(item.Source))),
+				stringOrDash(humanTimePtr(item.NextRun)),
 				formatAutomationLastRun(item.LastRun, now),
 			}
 		},

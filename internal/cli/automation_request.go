@@ -132,6 +132,41 @@ func buildAutomationTriggerUpdateRequest(
 	return request, nil
 }
 
+func humanAutomationValue(value string) string {
+	return OutputHuman.domainLabel("automation.", value)
+}
+
+func humanAutomationSchedule(spec *automationpkg.ScheduleSpec) string {
+	if spec == nil || !usePortuguese() {
+		return formatAutomationSchedule(spec)
+	}
+	switch spec.Mode {
+	case automationpkg.ScheduleModeEvery:
+		return fmt.Sprintf(humanLabel("every %s"), humanDuration(strings.TrimSpace(spec.Interval)))
+	case automationpkg.ScheduleModeAt:
+		return fmt.Sprintf(humanLabel("at %s"), humanRFC3339(strings.TrimSpace(spec.Time)))
+	default:
+		return formatAutomationSchedule(spec)
+	}
+}
+
+func humanAutomationRetry(cfg automationpkg.RetryConfig) string {
+	if !usePortuguese() {
+		return formatAutomationRetry(cfg)
+	}
+	if cfg.Strategy != automationpkg.RetryStrategyBackoff {
+		return humanAutomationValue(string(automationpkg.RetryStrategyNone))
+	}
+	return fmt.Sprintf(
+		humanLabel("backoff: %s; initial delay: %s"),
+		OutputHuman.count(cfg.MaxRetries), humanDuration(strings.TrimSpace(cfg.BaseDelay)),
+	)
+}
+
+func humanAutomationFireLimit(cfg automationpkg.FireLimitConfig) string {
+	return OutputHuman.count(cfg.Max) + "/" + humanDuration(strings.TrimSpace(cfg.Window))
+}
+
 func formatAutomationSchedule(spec *automationpkg.ScheduleSpec) string {
 	if spec == nil {
 		return ""

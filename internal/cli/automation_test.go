@@ -2021,3 +2021,45 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationScheduleLanguage(t *testing.T) {
+	t.Run("Should show a localized job schedule and leave the prompt and TOON untouched", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		job := sampleAutomationJobRecord()
+		job.Prompt = "every 30m"
+		job.Retry = automationpkg.RetryConfig{
+			Strategy: automationpkg.RetryStrategyBackoff, MaxRetries: 3, BaseDelay: "1.5s",
+		}
+		bundle := automationJobBundle(job)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "a cada 30m") || !strings.Contains(got, "every 30m") ||
+			!strings.Contains(got, "intervalo inicial: 1,5s") || !strings.Contains(got, "03/04/2026 13:00:00") {
+			t.Fatalf("job = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "every:30m,backoff:3:1.5s") {
+			t.Fatalf("job TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should show missed runs in trigger history without translating trigger names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		trigger := sampleAutomationTriggerRecord()
+		trigger.Name = "missed"
+		trigger.LastRun = &contract.AutomationLastRunPayload{
+			Status: automationpkg.RunCancelled, SkipReason: automationpkg.SchedulerSkipReasonGraceExceeded,
+			StartedAt: new(fixedTestNow.Add(-2 * time.Hour)),
+		}
+		bundle := automationTriggerListBundle(
+			AutomationTriggerListRecord{Triggers: []TriggerRecord{trigger}},
+			func() time.Time { return fixedTestNow },
+		)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "perdida há 2h") || !strings.Contains(got, "missed") {
+			t.Fatalf("triggers = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "canceled,2026-04-03T10:00:00Z") {
+			t.Fatalf("triggers TOON = %q, %v", toon, err)
+		}
+	})
+}
