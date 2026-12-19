@@ -413,6 +413,25 @@ describe("AutomationEditorDialog", () => {
     expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
   });
 
+  it("Should insert the workspace template unchanged from a localized event chip", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<EditorHarness draft={readyDraft()} />);
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
+      prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+      fireEvent.click(screen.getByRole("button", { name: "Inserir workspace" }));
+      expect(prompt).toHaveValue("Summarize yesterday's sessions.{{ .WorkspaceID }}");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("UT-100 shows the agent message hint per start and the Loop inputs with event mapping", () => {
     render(<EditorHarness draft={readyDraft()} />);
     expect(screen.getByText("Sent as written.")).toBeInTheDocument();

@@ -19,6 +19,8 @@ import {
   VerifiedMark,
 } from "@/systems/extensions";
 
+const DEFAULT_PROFILE_ID = "default";
+
 interface MarketplaceExtensionManageCardProps {
   extension: ExtensionEntry;
   facts: ReturnType<typeof extensionTrustFacts>;
@@ -82,11 +84,11 @@ function extensionStatusWord(extension: ExtensionEntry, locale = getLocale()): s
 }
 
 function extensionPlacementWord(extension: ExtensionEntry, locale = getLocale()): string {
-  const profile = extension.profile || "default";
+  const profile = extension.profile || DEFAULT_PROFILE_ID;
   const where = extension.workspace_id
     ? m.marketplace_this_project({}, { locale })
     : m.marketplace_all_projects({}, { locale });
-  return profile === "default"
+  return profile === DEFAULT_PROFILE_ID
     ? where
     : m.marketplace_where_profile_profile({ where, profile }, { locale });
 }
@@ -125,7 +127,7 @@ function MarketplaceExtensionAdvancedCard({
           </PropertyRow>
         ) : null}
         <PropertyRow label={m.marketplace_profile({}, { locale })} mono>
-          {extension.profile || "default"}
+          {extension.profile || DEFAULT_PROFILE_ID}
         </PropertyRow>
       </MarketplaceRailGroup>
     </MarketplaceDetailRailCard>
@@ -201,7 +203,9 @@ function MarketplaceExtensionRuntimeRows({
           valueTitle={m.marketplace_restart_backoff({}, { locale })}
         >
           <span data-testid="extension-restart-backoff">
-            {extension.restart_backoff_ms > 0 ? `${extension.restart_backoff_ms} ms` : "none"}
+            {extension.restart_backoff_ms > 0
+              ? `${extension.restart_backoff_ms} ms`
+              : m.marketplace_no_restart_backoff({}, { locale })}
           </span>
         </PropertyRow>
         {extension.failure_code ? (
