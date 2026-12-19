@@ -1396,3 +1396,36 @@ func loopExecutionTestDeps(t *testing.T, transport roundTripperFunc) commandDeps
 		readLoopExecutionResultFn: httpClient.ReadLoopExecutionResult,
 	})
 }
+
+func TestLoopExecutionLanguage(t *testing.T) {
+	t.Run("Should preserve identifiers and the cursor when translating execution fields", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := execution.Record{
+			ID: "running", LoopRunID: "loop", Kind: execution.KindGoalSegment,
+			Status: execution.StatusCompleted, Attempt: 1, TokensUsed: 2345,
+		}
+		got, err := loopExecutionsBundle(execution.List{
+			Executions: []execution.Record{record},
+			Page:       execution.Page{Total: 1234, HasMore: true, NextCursor: "finished"},
+		}).human()
+		if err != nil || !strings.Contains(got, "running") || !strings.Contains(got, "finalizada") ||
+			!strings.Contains(got, "1 de 1.234") || !strings.Contains(got, "--cursor finished") {
+			t.Fatalf("executions = %q, %v", got, err)
+		}
+		got, err = loopExecutionDetailBundle(&execution.Detail{Record: record, RecoveryCount: 3}).human()
+		if err != nil || !strings.Contains(got, "segmento do objetivo") || !strings.Contains(got, "Tokens: 2.345") {
+			t.Fatalf("execution = %q, %v", got, err)
+		}
+	})
+	t.Run("Should retain the original download cause and singular byte count", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := incompleteLoopResultError("active", 1, io.ErrShortWrite)
+		if !errors.Is(err, io.ErrShortWrite) || !strings.Contains(err.Error(), "(1 bytes)") {
+			t.Fatalf("partial result = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "resultado incompleto salvo em \"active\" (1 byte)") {
+			t.Fatalf("partial result guidance = %q", got)
+		}
+	})
+}
