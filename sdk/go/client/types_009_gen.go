@@ -7,6 +7,35 @@ import (
 	"time"
 )
 
+// DuplicateAgentOverrides is a daemon API value.
+type DuplicateAgentOverrides struct {
+	DisplayName       *string                             `json:"display_name,omitempty"`
+	Description       *string                             `json:"description,omitempty"`
+	Kind              string                              `json:"kind,omitempty"`
+	Appearance        map[string]any                      `json:"appearance,omitempty"`
+	SessionEnv        map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
+	AutoCompactWindow *int                                `json:"auto_compact_window,omitempty"`
+	LeanEnvironment   *bool                               `json:"lean_environment,omitempty"`
+	Provider          string                              `json:"provider,omitempty"`
+	Command           string                              `json:"command,omitempty"`
+	Model             string                              `json:"model,omitempty"`
+	ReasoningEffort   Effort                              `json:"reasoning_effort,omitempty"`
+	Speed             Speed                               `json:"speed,omitempty"`
+	ACPOptions        []AgentACPOptionSelection           `json:"acp_options,omitempty"`
+	ClearSpeed        bool                                `json:"clear_speed,omitzero"`
+	ClearACPOptions   bool                                `json:"clear_acp_options,omitzero"`
+	Tools             []string                            `json:"tools,omitempty"`
+	Toolsets          []string                            `json:"toolsets,omitempty"`
+	DenyTools         []string                            `json:"deny_tools,omitempty"`
+	SessionApproval   string                              `json:"session_approval,omitempty"`
+	PermissionRules   []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
+	WorkspaceAccess   string                              `json:"workspace_access,omitempty"`
+	Permissions       SettingsPermissionMode              `json:"permissions,omitempty"`
+	CategoryPath      []string                            `json:"category_path,omitempty"`
+	Skills            *CreateAgentSkillsConfig            `json:"skills,omitzero"`
+	Prompt            string                              `json:"prompt,omitempty"`
+}
+
 // DuplicateAgentRequest is a daemon API value.
 type DuplicateAgentRequest struct {
 	Kind      string                   `json:"kind,omitempty"`
@@ -415,10 +444,4 @@ type ExtensionLogPayload struct {
 	Message        string    `json:"message"`
 	GenerationHash string    `json:"generation_hash,omitempty"`
 	StreamEpoch    string    `json:"stream_epoch"`
-}
-
-// ExtensionLogsResponse is a daemon API value.
-type ExtensionLogsResponse struct {
-	Logs        []ExtensionLogPayload `json:"logs"`
-	StreamEpoch string                `json:"stream_epoch"`
 }

@@ -45,3 +45,51 @@ test.describe("Browser start and Journal", () => {
     await expect(appPage.getByPlaceholder("Search or enter an address")).toBeEditable();
   });
 });
+
+// S5 owns the tab window, keyboard routing and page recovery.
+test.describe("Browser tab window", () => {
+  test("keeps the address editable and routes Find to the focused tab", async ({
+    appPage,
+    runtime,
+  }) => {
+    await ensureProjectWorkspace(appPage, runtime);
+    await appPage.route(/\/browsers\/brw_window(?:\?.*)?$/, route =>
+      route.fulfill({
+        json: {
+          tab_id: "brw_window",
+          title: "Checkout",
+          url: "https://shop.example/checkout",
+          browser_profile: "default",
+          runtime: "headless",
+          control: {
+            owner: "human:operator",
+            epoch: 1,
+            devtools: false,
+            draining: false,
+            annotating: false,
+          },
+          pending_dialog: null,
+          pending_file_choosers: [],
+          vault_tainted: false,
+          viewport: { mode: "fill", width: 900, height: 600 },
+        },
+      })
+    );
+    await appPage.goto(runtime.url("/browser/brw_window"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(appPage);
+    const pane = appWindow(appPage, "browser");
+    const address = pane.getByRole("textbox", { name: "Address" });
+    await expect(address).toBeEditable({ timeout: 20000 });
+    await address.click();
+    await appPage.keyboard.press("Control+l");
+    await expect(address).toBeFocused();
+    await appPage.keyboard.type("example.org");
+    await expect(address).toHaveValue("example.org");
+    await appPage.keyboard.press("Escape");
+    await expect(address).toHaveValue("https://shop.example/checkout");
+    await appPage.keyboard.press("Control+f");
+    await expect(pane.getByLabel("Find on page")).toBeFocused();
+    await appPage.keyboard.press("Escape");
+    await expect(pane.getByLabel("Find on page")).toHaveCount(0);
+  });
+});

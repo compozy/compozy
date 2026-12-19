@@ -69,7 +69,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
-			"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
+			"JournalFacets RecentVisits Downloads DownloadDismiss " +
+				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
 		)
 		seen := map[string]bool{}
 		for _, op := range browserOperations() {
@@ -100,7 +101,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			t.Fatalf("Found %d browser operations", len(seen))
 		}
 		for op := range strings.FieldsSeq(
-			"control evaluate runtime request-login login-resolve vault-put vault-policies " +
+			"journal-facets recent-visits downloads download-dismiss " +
+				"control evaluate runtime request-login login-resolve vault-put vault-policies " +
 				"profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start",
 		) {
 			if browser.AllowsApp(op) {

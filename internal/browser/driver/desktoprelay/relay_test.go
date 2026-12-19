@@ -87,6 +87,64 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reserve event capacity and isolate a stalled subscriber", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		events, err := d.SubscribeEvents(t.Context())
+		must(t, err)
+		event := Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: "Network.dataReceived"}
+		for range 2 * cap(events) {
+			must(t, send(t, r, event))
+		}
+		event.Method = "Page.frameNavigated"
+		must(t, send(t, r, event))
+		if len(events) != cap(events)/2+1 {
+			t.Fatal("document change lost")
+		}
+		for range cap(events) / 2 {
+			must(t, send(t, r, event))
+		}
+		if release := <-s.frames; release.Type != "release" || s.closed {
+			t.Fatal("event overflow closed the relay")
+		}
+		must(t, r.Register(TabBinding{"sibling", "jar", 7, 2}))
+	})
+	t.Run("Should decode a failed desktop navigation even without a result destination", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		done := make(chan error, 1)
+		go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", nil, nil) }()
+		e := <-s.frames
+		e.Type = "cdp_reply"
+		e.Result = json.RawMessage(`{"errorText":"net::ERR_FAILED","loaderId":"main"}`)
+		must(t, send(t, r, e))
+		if nav, ok := errors.AsType[*browser.DesktopNavigationError](
+			<-done,
+		); !ok || nav.LoaderID != "main" ||
+			nav.Code != "net::ERR_FAILED" {
+			t.Fatal("navigation failure was discarded")
+		}
+	})
+	t.Run("Should match a guest load failure to the pending main document", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		done := make(chan error, 1)
+		const url = "https://unavailable.invalid"
+		go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", map[string]string{"url": url}, nil) }()
+		<-s.frames
+		failed := Envelope{Type: "load_failed", TabID: "tab", DriverGen: 1, URL: "https://old.invalid", Code: -101}
+		must(t, send(t, r, failed))
+		failed.URL = url
+		failed.Code = -102
+		must(t, send(t, r, failed))
+		nav, ok := errors.AsType[*browser.DesktopNavigationError](<-done)
+		if !ok || nav.Code != "net_102" {
+			t.Fatalf("wrong navigation failure: %v", nav)
+		}
+	})
 	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {
 		t.Parallel()
 		frame, err := json.Marshal(Envelope{Type: "cdp_call", Binding: &browser.FocusedReceiverBinding{
@@ -256,7 +314,7 @@ func TestRelay(t *testing.T) {
 			t.Fatal(out)
 		}
 	})
-	t.Run("Should fence dispatched input and invalidate the guest after a lost acknowledgment", func(t *testing.T) {
+	t.Run("Should fence dispatched input until a late acknowledgment without replacing the guest", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r, s := connect(t, &Hub{})
@@ -280,10 +338,15 @@ func TestRelay(t *testing.T) {
 				t.Fatal("stale epoch")
 			}
 			start := time.Now()
-			if d.FenceTakeover(t.Context(), 3) == nil || d.DriverGeneration() != 2 ||
+			if d.FenceTakeover(t.Context(), 3) == nil || d.DriverGeneration() != 1 ||
 				time.Since(start) != browser.DrainTimeout {
 				t.Fatal("dirty driver admitted")
 			}
+			if d.Call(t.Context(), "", 3, "Runtime.evaluate", nil, nil) == nil {
+				t.Fatal("late drain admitted a mutation")
+			}
+			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 3}))
+			must(t, d.FenceTakeover(t.Context(), 3))
 		})
 	})
 	t.Run("Should preserve cookie partitions and replace the target jar before import", func(t *testing.T) {

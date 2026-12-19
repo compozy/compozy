@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// OpenSessionSideRequest is a daemon API value.
+type OpenSessionSideRequest struct {
+	Message        string                    `json:"message,omitempty"`
+	AgentName      string                    `json:"agent_name,omitempty"`
+	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments    []string                  `json:"attachments,omitempty"`
+	Name           string                    `json:"name,omitempty"`
+	IdempotencyKey string                    `json:"idempotency_key"`
+}
+
+// OpenURLEffect is a daemon API value.
+type OpenURLEffect struct {
+	URL string `json:"url"`
+}
+
 // OperatorNotificationEventPayload is a daemon API value.
 type OperatorNotificationEventPayload struct {
 	Kind           string    `json:"kind,omitempty"`
@@ -430,20 +445,4 @@ type PanelFileEdits struct {
 type PanelFilter struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-}
-
-// PanelFinding is a daemon API value.
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
 }

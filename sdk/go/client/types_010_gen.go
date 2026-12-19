@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// ExtensionLogsResponse is a daemon API value.
+type ExtensionLogsResponse struct {
+	Logs        []ExtensionLogPayload `json:"logs"`
+	StreamEpoch string                `json:"stream_epoch"`
+}
+
 // ExtensionPayload is a daemon API value.
 type ExtensionPayload struct {
 	TranscriptComponents []ExtensionComponent              `json:"transcript_components,omitempty"`
@@ -219,9 +225,10 @@ type FileChangePayload struct {
 
 // FileChooser is a daemon API value.
 type FileChooser struct {
-	ChooserID string   `json:"chooser_id"`
-	Accept    []string `json:"accept"`
-	Multiple  bool     `json:"multiple"`
+	DocumentGen uint64   `json:"document_gen,omitempty"`
+	ChooserID   string   `json:"chooser_id"`
+	Accept      []string `json:"accept"`
+	Multiple    bool     `json:"multiple"`
 }
 
 // FileContentResponse is a daemon API value.
@@ -435,12 +442,4 @@ type GateCriterion struct {
 	Tool     string         `json:"tool,omitempty"`
 	Inputs   map[string]any `json:"inputs,omitempty"`
 	Metric   *MetricSpec    `json:"metric,omitzero"`
-}
-
-// GatewayRemovalNoticePayload is a daemon API value.
-type GatewayRemovalNoticePayload struct {
-	Devices                     int `json:"devices"`
-	Providers                   int `json:"providers"`
-	ConnectionProfiles          int `json:"connection_profiles"`
-	BindingsNeedingConfirmation int `json:"bindings_needing_confirmation"`
 }

@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// MoveGit is a daemon API value.
+type MoveGit struct {
+	Branch          string   `json:"branch"`
+	TargetBranch    string   `json:"target_branch"`
+	Head            string   `json:"head"`
+	Index           string   `json:"index"`
+	Worktree        string   `json:"worktree"`
+	Prerequisites   []string `json:"prerequisites"`
+	SelfContained   bool     `json:"self_contained"`
+	UnpushedCommits int      `json:"unpushed_commits"`
+	Staged          int      `json:"staged"`
+	Unstaged        int      `json:"unstaged"`
+}
+
 // MoveIdentity is a daemon API value.
 type MoveIdentity struct {
 	ComputerID string `json:"computer_id"`
@@ -427,19 +441,4 @@ type OpenSessionComponentLiveResponse struct {
 	StreamToken string                    `json:"stream_token"`
 	LiveToken   string                    `json:"live_token"`
 	FirstFrame  SessionComponentLiveFrame `json:"first_frame"`
-}
-
-// OpenSessionSideRequest is a daemon API value.
-type OpenSessionSideRequest struct {
-	Message        string                    `json:"message,omitempty"`
-	AgentName      string                    `json:"agent_name,omitempty"`
-	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
-	Attachments    []string                  `json:"attachments,omitempty"`
-	Name           string                    `json:"name,omitempty"`
-	IdempotencyKey string                    `json:"idempotency_key"`
-}
-
-// OpenURLEffect is a daemon API value.
-type OpenURLEffect struct {
-	URL string `json:"url"`
 }

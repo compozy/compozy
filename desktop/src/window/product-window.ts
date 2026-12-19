@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
+import { BrowserWindow, clipboard, dialog, Menu } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
@@ -8,7 +8,7 @@ import { guardWindowNavigation } from "./security";
 import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
-import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy";
+import { WindowPlacement } from "./window-placement";
 import { nextZoomLevel, zoomDirectionForInput, type ZoomDirection } from "./zoom-policy";
 
 import { productContextMenu, type SpellcheckSettings } from "./context-menu";
@@ -56,6 +56,7 @@ export class ProductWindow {
   readonly #onError: (error: Error) => void;
   readonly #crashes = new CrashRecoveryBudget();
   #window: BrowserWindow | null = null;
+  #placement?: WindowPlacement;
   #ready = false;
   /** The last main-frame load failed, so the window shows an error page instead of the product. */
   #loadFailed = false;
@@ -99,17 +100,15 @@ export class ProductWindow {
   async create(initialURL = this.#origin): Promise<BrowserWindow> {
     if (this.#window && !this.#window.isDestroyed()) return this.#window;
     const saved = await readWindowState(this.#windowStatePath);
-    const displays = screen.getAllDisplays().map(display => display.workArea);
-    const bounds = restoreWindowBounds(saved, displays);
+    const placement = new WindowPlacement(saved);
+    this.#placement = placement;
     this.#ready = false;
     this.#zoomLevel = saved?.zoom_level ?? 0;
     this.#spellcheck = saved?.spellcheck;
     const window = new BrowserWindow({
-      ...bounds,
+      ...placement.options,
       ...productWindowChrome(process.platform, this.#theme.dark),
       ...linuxWindowIcon(process.platform, this.#iconPath),
-      minWidth: MINIMUM_WINDOW_SIZE.width,
-      minHeight: MINIMUM_WINDOW_SIZE.height,
       show: false,
       title: "CompozyOS",
       backgroundColor: this.#theme.backgroundColor("chrome"),
@@ -142,8 +141,7 @@ export class ProductWindow {
       session.setSpellCheckerEnabled(this.#spellcheck.enabled);
     }
     this.#theme.track(window, "chrome");
-    if (saved?.maximized) window.maximize();
-    if (!saved) window.center();
+    placement.track(window, () => this.#scheduleSave());
     guardWindowNavigation(window, this.#origin, this.#onError);
     this.#wireLifecycle(window);
     const deadline = setTimeout(() => {
@@ -358,10 +356,7 @@ export class ProductWindow {
       if (!leave) this.#unloadDeclined = true;
       this.#closeAnswer?.(leave);
     });
-    window.on("move", () => this.#scheduleSave());
-    window.on("resize", () => this.#scheduleSave());
-    window.on("maximize", () => this.#scheduleSave());
-    window.on("unmaximize", () => this.#scheduleSave());
+
     window.webContents.on("render-process-gone", (_event, details) => {
       this.#onError(new Error(`Product renderer exited: ${details.reason}.`));
       const decision = this.#crashes.record(Date.now());
@@ -475,10 +470,10 @@ export class ProductWindow {
   async #save(): Promise<void> {
     const window = this.#window;
     if (!window || window.isDestroyed()) return;
-    const bounds = window.getNormalBounds();
+    const bounds = this.#placement?.snapshot(window);
+    if (!bounds) return;
     const state: StoredWindowState = {
       ...bounds,
-      maximized: window.isMaximized(),
       zoom_level: this.#zoomLevel,
       ...(this.#spellcheck ? { spellcheck: this.#spellcheck } : {}),
     };

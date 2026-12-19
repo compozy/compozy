@@ -241,6 +241,14 @@ func TestDriverEvents(t *testing.T) {
 				t.Fatalf("session = %q, want %q", got, session)
 			}
 		}
+		for range 2 * cap(events) {
+			if !d.route(cdp.Event{SessionID: "r", Method: "Network.dataReceived"}) {
+				t.Fatal("telemetry stopped the page")
+			}
+		}
+		if !d.route(cdp.Event{SessionID: "r", Method: "Fetch.requestPaused"}) || len(events) != cap(events)/2+1 {
+			t.Fatal("telemetry displaced a guard decision")
+		}
 		if _, err := d.session("foreign"); err == nil {
 			t.Fatal("foreign session admitted")
 		}

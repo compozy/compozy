@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// AgentContextProvenancePayload is a daemon API value.
+type AgentContextProvenancePayload struct {
+	GeneratedAt time.Time `json:"generated_at"`
+	Source      string    `json:"source"`
+}
+
+// AgentContextResponse is a daemon API value.
+type AgentContextResponse struct {
+	Context AgentContextPayload `json:"context"`
+}
+
 // AgentContextSectionMetaPayload is a daemon API value.
 type AgentContextSectionMetaPayload struct {
 	Limit     int  `json:"limit"`
@@ -431,19 +442,4 @@ type AgentMCPServerJSON struct {
 	SecretEnv       map[string]string                 `json:"secret_env,omitempty"`
 	URL             string                            `json:"url,omitempty"`
 	Auth            *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
-}
-
-// AgentMePayload is a daemon API value.
-type AgentMePayload struct {
-	Self                  AgentIdentityPayload           `json:"self"`
-	Workspace             AgentWorkspacePayload          `json:"workspace"`
-	Session               AgentSessionPayload            `json:"session"`
-	Capabilities          []AgentCapabilityPayload       `json:"capabilities"`
-	ActiveExecutionLeases []ExecutionLeaseSummaryPayload `json:"active_execution_leases"`
-	Limits                AgentLimitsPayload             `json:"limits"`
-}
-
-// AgentMeResponse is a daemon API value.
-type AgentMeResponse struct {
-	Me AgentMePayload `json:"me"`
 }

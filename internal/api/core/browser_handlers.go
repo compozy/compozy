@@ -97,6 +97,13 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
+		switch op {
+		case "journal-facets", "recent-visits", "downloads", "download-dismiss":
+			c.JSON(http.StatusNotImplemented, gin.H{
+				errorCodeKey: "not_implemented", "message": "The daemon does not support this browser operation yet.",
+			})
+			return
+		}
 		ctx := c.Request.Context()
 		id := c.Param("tab_id")
 		if id == "" {

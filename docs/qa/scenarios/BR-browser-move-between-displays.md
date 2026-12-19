@@ -1,0 +1,34 @@
+---
+id: BR-browser-move-between-displays
+area: BR
+title: Move native and streamed pages between displays
+persona: Bruno
+journey: J-integrated-browser
+expected: Both pages retain their state and input alignment. The app window fits a connected display.
+entry_points: Desktop app, Browser window
+qa_status: pending
+bug_ids:
+fix_status:
+retest_status: pending
+fix_commits:
+evidence:
+last_report:
+overlaps: BR-browser-restore-window;BR-browser-switch-runtime;BR-browser-reconnect-remote-viewer
+---
+
+Use a computer with a 2× display and a 1× display. Use a different browser profile for each runtime.
+
+1. Open one native page and one streamed page in a split. Select Fill and 100% zoom.
+2. Enter unsaved text, scroll each page and record its tab ID, runtime, scroll position and `performance.timeOrigin`.
+3. On the 2× display, compare the guest and shell `devicePixelRatio`. Compare guest `innerWidth` with the webview width.
+4. Move the app to the 1× display, then back. Repeat the comparisons after each move.
+5. Verify sharp text, stable layout and correct clicks near all four corners. Check the cursor and annotation positions.
+6. Let the window span both displays. Move its center across the boundary. Check for stretched frames or blank pages.
+7. Place the window on the external display. Disconnect it. Confirm that all window controls fit the remaining work area.
+8. Reconnect the external display without moving the window. Confirm that the previous placement returns.
+9. Close the laptop lid with the external display active. Reopen the lid and check both pages.
+10. Suspend and resume the computer. Check the recorded values and unsaved text. Confirm that both pages accept input.
+11. Quit on the external display. Disconnect it. Restart the app and check the window size and position.
+12. Repeat with the external display left of the primary display. Check maximized and full-screen windows.
+
+Record the display layout, scale factors, window bounds, guest measurements and a screen capture for each move.

@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+type DescribeProfileDefaults struct {
+	Agent    string `json:"agent,omitempty"`
+	Provider string `json:"provider,omitempty"`
+}
+
+type DescribeResourcePath struct {
+	Path    string `json:"path"`
+	Profile string `json:"profile,omitempty"`
+}
+
 type DescribeResources struct {
 	Skills        []DescribeResourcePath `json:"skills,omitempty"`
 	Loops         []DescribeResourcePath `json:"loops,omitempty"`
@@ -52,14 +62,18 @@ type DiagnosticItem struct {
 }
 
 type Dialog struct {
+	DialogID      string `json:"dialog_id,omitempty"`
+	DocumentGen   uint64 `json:"document_gen,omitempty"`
 	Type          string `json:"type"`
 	Message       string `json:"message"`
 	DefaultPrompt string `json:"default_prompt"`
 }
 
 type DialogResponse struct {
-	Accept     bool   `json:"accept"`
-	PromptText string `json:"prompt_text,omitempty"`
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
 }
 
 type Disposition string
@@ -197,17 +211,3 @@ type ExtensionCommandSpec struct {
 	Example string            `json:"example,omitempty"`
 	Flags   map[string]string `json:"flags,omitempty"`
 }
-
-type ExtensionComponentListItem struct {
-	Extension   string                   `json:"extension"`
-	ID          string                   `json:"id"`
-	OpenUIName  string                   `json:"openui_name"`
-	Live        bool                     `json:"live"`
-	Status      ExtensionComponentStatus `json:"status"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Tools       []string                 `json:"tools"`
-	Args        []string                 `json:"args"`
-}
-
-type ExtensionComponentStatus string

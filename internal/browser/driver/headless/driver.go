@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 const targetAttachedEvent = "Target.attachedToTarget"
@@ -201,6 +202,9 @@ func (d *Driver) route(e cdp.Event) bool {
 		d.record(msg.Frame)
 	}
 	for ch := range d.subscribers {
+		if driver.DiscardTelemetry(e.Method, len(ch), cap(ch)) {
+			continue
+		}
 		select {
 		case ch <- e:
 		default:

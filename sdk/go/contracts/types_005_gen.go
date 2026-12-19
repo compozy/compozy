@@ -4,6 +4,16 @@ package contracts
 
 import "time"
 
+type BrowserCloseParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserCloseResult struct {
+	TabID  string `json:"tab_id"`
+	Closed bool   `json:"closed"`
+}
+
 type BrowserGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	TabID       string `json:"tab_id"`
@@ -181,24 +191,4 @@ type BrowserSnapshotResult struct {
 	Tree        string   `json:"tree"`
 	Omitted     []string `json:"omitted"`
 	Image       []uint8  `json:"image,omitempty"`
-}
-
-type BrowserTabPage struct {
-	Tabs       []BrowserTabSnapshot `json:"tabs"`
-	NextCursor string               `json:"next_cursor"`
-}
-
-type BrowserTabSnapshot struct {
-	Zoom                float64       `json:"zoom,omitempty"`
-	ColorScheme         string        `json:"color_scheme,omitempty"`
-	TabID               string        `json:"tab_id"`
-	BrowserProfile      string        `json:"browser_profile"`
-	URL                 string        `json:"url"`
-	Title               string        `json:"title"`
-	Runtime             RuntimeKind   `json:"runtime"`
-	Viewport            Viewport      `json:"viewport"`
-	Control             ControlState  `json:"control"`
-	VaultTainted        bool          `json:"vault_tainted"`
-	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
-	PendingDialog       *Dialog       `json:"pending_dialog"`
 }

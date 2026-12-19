@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// GatewayRemovalNoticePayload is a daemon API value.
+type GatewayRemovalNoticePayload struct {
+	Devices                     int `json:"devices"`
+	Providers                   int `json:"providers"`
+	ConnectionProfiles          int `json:"connection_profiles"`
+	BindingsNeedingConfirmation int `json:"bindings_needing_confirmation"`
+}
+
 // GlobalShortcut is a daemon API value.
 type GlobalShortcut struct {
 	IntendedChord string `json:"intended_chord"`

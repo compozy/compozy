@@ -107,30 +107,43 @@ export class BrowserSession {
   constructor(session: Session, grants: PartitionGrants) {
     this.#session = session;
     this.#grants = grants;
+    session.on("will-download", (event, item, wc) => {
+      const policy = wc && this.#guests.get(wc.id);
+      if (
+        !policy ||
+        this.#purging ||
+        policy.window.isDestroyed() ||
+        !policy.window.isVisible() ||
+        !wc.isFocused() ||
+        !policy.guard.staticAllowed(item.getURL(), true)
+      ) {
+        event.preventDefault();
+        return;
+      }
+      // Chromium owns the file. Require an explicit destination for every save.
+      item.setSaveDialogOptions({ title: "Save download", buttonLabel: "Save" });
+    });
     session.setDevicePermissionHandler(() => false);
     session.setPermissionCheckHandler((wc, permission, origin, details) => {
       if (!wc || this.#purging) return false;
       const guest = this.#guests.get(wc.id);
-      if (!guest) return false;
+      if (!guest || guest.window.isDestroyed() || !guest.window.isVisible()) return false;
       const top = wc.getURL();
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
       const decision = guestPermission(permission, origin, top, details.isMainFrame);
       return (
         decision === "allow" ||
-        (decision === "prompt" &&
-          !guest.window.isDestroyed() &&
-          guest.window.isVisible() &&
-          grants.permits(JSON.stringify([site(top), permission])))
+        (decision === "prompt" && grants.permits(JSON.stringify([site(top), permission])))
       );
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
-      if (!guest || this.#purging) return reply(false);
+      if (!guest || this.#purging || guest.window.isDestroyed() || !guest.window.isVisible())
+        return reply(false);
       const top = wc.getURL();
       const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
       if (decision !== "prompt") return reply(decision === "allow");
-      if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
       const key = JSON.stringify([site(top), permission]);
       void grants
         .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
@@ -181,8 +194,50 @@ export class BrowserSession {
     wc.on("will-navigate", event => {
       if (!policy.guard.staticAllowed(event.url, true)) event.preventDefault();
     });
-    wc.setWindowOpenHandler(({ url }) => {
-      if (policy.guard.staticAllowed(url, true)) policy.popup(url);
+    wc.on("did-create-window", child => {
+      if (
+        this.#purging ||
+        child.webContents.session !== this.#session ||
+        this.#guests.get(id) !== policy
+      ) {
+        child.destroy();
+        return;
+      }
+      this.attach(child.webContents, { ...policy, window: child });
+      child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      child.show();
+    });
+    wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
+      if (
+        !policy.guard.staticAllowed(url, true) ||
+        this.#purging ||
+        policy.window.isDestroyed() ||
+        !policy.window.isVisible()
+      )
+        return { action: "deny" };
+      if (disposition === "new-window" || postBody || url === "about:blank") {
+        if (!wc.isFocused()) return { action: "deny" };
+        return {
+          action: "allow",
+          outlivesOpener: false,
+          overrideBrowserWindowOptions: {
+            parent: policy.window,
+            show: false,
+            autoHideMenuBar: true,
+            fullscreenable: false,
+            webPreferences: {
+              session: this.#session,
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              webSecurity: true,
+              webviewTag: false,
+              disableHtmlFullscreenWindowResize: true,
+            },
+          },
+        };
+      }
+      policy.popup(url);
       return { action: "deny" };
     });
     wc.on("certificate-error", (event, url, error, cert, reply, main) => {

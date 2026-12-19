@@ -7,23 +7,9 @@ export interface Rectangle {
 
 export interface PersistedWindowState extends Rectangle {
   readonly maximized: boolean;
-}
-
-const DEFAULT_BOUNDS: Rectangle = { x: 0, y: 0, width: 1280, height: 800 };
-export const MINIMUM_WINDOW_SIZE = { width: 900, height: 600 } as const;
-const REQUIRED_VISIBLE_EDGE = 48;
-
-function defaultBounds(displays: readonly Rectangle[]): Rectangle {
-  const display = displays[0];
-  if (!display) return DEFAULT_BOUNDS;
-  const width = Math.min(DEFAULT_BOUNDS.width, display.width);
-  const height = Math.min(DEFAULT_BOUNDS.height, display.height);
-  return {
-    x: display.x + Math.floor((display.width - width) / 2),
-    y: display.y + Math.floor((display.height - height) / 2),
-    width,
-    height,
-  };
+  readonly display_id?: number;
+  readonly scale_factor?: number;
+  readonly fullscreen?: boolean;
 }
 
 function finiteInteger(value: unknown): number | null {
@@ -46,38 +32,18 @@ export function parseWindowState(value: unknown): PersistedWindowState | null {
   ) {
     return null;
   }
-  return { x, y, width, height, maximized: record.maximized };
-}
-
-function overlap(left: Rectangle, right: Rectangle): { width: number; height: number } {
+  const id = finiteInteger(record.display_id);
+  const scale = record.scale_factor;
   return {
-    width: Math.max(
-      0,
-      Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x)
-    ),
-    height: Math.max(
-      0,
-      Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y)
-    ),
+    x,
+    y,
+    width,
+    height,
+    maximized: record.maximized,
+    ...(id !== null ? { display_id: id } : {}),
+    ...(typeof scale === "number" && Number.isFinite(scale) && scale > 0
+      ? { scale_factor: scale }
+      : {}),
+    ...(typeof record.fullscreen === "boolean" ? { fullscreen: record.fullscreen } : {}),
   };
-}
-
-export function restoreWindowBounds(
-  state: PersistedWindowState | null,
-  displays: readonly Rectangle[]
-): Rectangle {
-  if (
-    !state ||
-    state.width < MINIMUM_WINDOW_SIZE.width ||
-    state.height < MINIMUM_WINDOW_SIZE.height
-  ) {
-    return defaultBounds(displays);
-  }
-  const visible = displays.some(display => {
-    const intersection = overlap(state, display);
-    return (
-      intersection.width >= REQUIRED_VISIBLE_EDGE && intersection.height >= REQUIRED_VISIBLE_EDGE
-    );
-  });
-  return visible ? { ...state } : defaultBounds(displays);
 }

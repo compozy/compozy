@@ -74,4 +74,11 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.DELETE("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
 	api.GET("/workspaces/:workspace_id/browser-journal", handlers.BrowserOperation("journal-list"))
 	api.GET("/workspaces/:workspace_id/browser-journal/export", handlers.BrowserOperation("journal-export"))
+	api.GET("/workspaces/:workspace_id/browser-journal/facets", handlers.BrowserOperation("journal-facets"))
+	api.GET("/workspaces/:workspace_id/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
+	api.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads", handlers.BrowserOperation("downloads"))
+	api.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
+		handlers.BrowserOperation("download-dismiss"),
+	)
 }

@@ -185,6 +185,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		if s.limits != limits {
 			return nil
 		}
-		return s.window.Offer(data, masked == nil, now)
+		// Only changed, unmasked captures can enter motion mode.
+		return s.window.Offer(data, len(raw) > 0, now)
 	})
 }

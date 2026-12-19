@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"golang.org/x/image/draw"
 )
 
 type Message struct {
@@ -32,29 +34,40 @@ type FrameWindow struct {
 	controls                      []control
 	controlBytes                  int
 	sent                          []transmission
-	probeReady                    chan struct{}
+	writerReady                   chan struct{}
 	probes, motionQuality         int
 	latency                       time.Duration
 	sampled, fast, paused, closed bool
 	contrary                      int
 	lastAck, stillAt              time.Time
-	crisp                         []byte
+	crisp, last                   []byte
 	destroy                       func()
 }
 
 func NewFrameWindow(destroy func()) *FrameWindow {
-	return &FrameWindow{destroy: destroy, probeReady: make(chan struct{}, 1), motionQuality: jpeg.DefaultQuality}
+	return &FrameWindow{destroy: destroy, writerReady: make(chan struct{}, 1), motionQuality: jpeg.DefaultQuality}
 }
 
 // Discard images encoded before a viewer changed its limits.
 func (w *FrameWindow) ResetCapture(quality int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.pending, w.crisp = nil, nil
+	w.clearFrames()
 	w.motionQuality = min(quality, jpeg.DefaultQuality)
 }
 
-func (w *FrameWindow) ProbeReady() <-chan struct{} { return w.probeReady }
+func (w *FrameWindow) clearFrames() {
+	w.pending, w.crisp, w.last = nil, nil, nil
+}
+
+func (w *FrameWindow) wakeWriter() {
+	select {
+	case w.writerReady <- struct{}{}:
+	default:
+	}
+}
+
+func (w *FrameWindow) WriterReady() <-chan struct{} { return w.writerReady }
 
 func (w *FrameWindow) Probe() error {
 	w.mu.Lock()
@@ -64,10 +77,7 @@ func (w *FrameWindow) Probe() error {
 	}
 	if w.probes+len(w.sent) < 2*spec.Limits.Fast {
 		w.probes++
-		select {
-		case w.probeReady <- struct{}{}:
-		default:
-		}
+		w.wakeWriter()
 	}
 	return nil
 }
@@ -85,8 +95,7 @@ func (w *FrameWindow) CheckBuffer(buffered int) error {
 	}
 	w.closed = true
 	w.controls = nil
-	w.pending = nil
-	w.crisp = nil
+	w.clearFrames()
 	w.mu.Unlock()
 	if w.destroy != nil {
 		w.destroy()
@@ -131,14 +140,13 @@ func (w *FrameWindow) Pause(paused bool) {
 	defer w.mu.Unlock()
 	w.paused = paused
 	if paused {
-		w.pending = nil
-		w.crisp = nil
+		w.clearFrames()
 	}
 }
 
 // Offer retains only the newest full-resolution frame. Motion frames are
 // reduced on send, so discarded frames do not consume encoder time.
-func (w *FrameWindow) Offer(data []byte, motion bool, now time.Time) error {
+func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
 		return ErrInvalidFrame
 	}
@@ -147,10 +155,12 @@ func (w *FrameWindow) Offer(data []byte, motion bool, now time.Time) error {
 	if w.closed {
 		return ErrBackpressure
 	}
-	if w.paused {
+	if w.paused || bytes.Equal(data, w.last) {
 		return nil
 	}
-	w.pending = bytes.Clone(data)
+	motion := allowMotion && w.last != nil
+	w.last = bytes.Clone(data)
+	w.pending = w.last
 	w.crisp = nil
 	if motion {
 		w.stillAt = now.Add(time.Duration(spec.Limits.StillMS) * time.Millisecond)
@@ -193,6 +203,9 @@ func (w *FrameWindow) Ack(now time.Time) {
 		w.sampled = true
 		return
 	}
+	if w.pending != nil || w.crisp != nil {
+		w.wakeWriter()
+	}
 	if !w.sampled {
 		return
 	}
@@ -209,11 +222,22 @@ func (w *FrameWindow) Ack(now time.Time) {
 	}
 }
 
+func (w *FrameWindow) inFlight() int {
+	count := 0
+	for _, tx := range w.sent {
+		if !tx.probe {
+			count++
+		}
+	}
+	return count
+}
+
 // StillAt gives the writer its next wake deadline when motion stops.
 func (w *FrameWindow) StillAt() (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.stillAt, w.crisp != nil
+	// An ACK wakes the writer if the deadline expires without credit.
+	return w.stillAt, w.crisp != nil && w.inFlight() < w.limit(time.Now())
 }
 
 // Next returns pending text messages followed by an optional empty binary
@@ -243,13 +267,7 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 		out = w.appendProbe(out, now)
 	}
 	w.probes = 0
-	count := 0
-	for _, tx := range w.sent {
-		if !tx.probe {
-			count++
-		}
-	}
-	if !frames || w.paused || count >= w.limit(now) {
+	if !frames || w.paused || w.inFlight() >= w.limit(now) {
 		return out, nil
 	}
 	if w.crisp != nil && !now.Before(w.stillAt) {
@@ -293,11 +311,7 @@ func motionJPEG(data []byte, quality int) ([]byte, error) {
 	width := max(1, int(float64(cfg.Width)*spec.Limits.Scale))
 	height := max(1, int(float64(cfg.Height)*spec.Limits.Scale))
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	for y := range height {
-		for x := range width {
-			dst.Set(x, y, src.At(x*cfg.Width/width, y*cfg.Height/height))
-		}
-	}
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, err

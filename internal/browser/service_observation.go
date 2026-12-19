@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -216,6 +217,36 @@ func (m *Manager) record(ctx context.Context, t *liveTab, a Actor, op, artifact 
 	return m.cfg.Journal.Record(ctx, a, t.snapshot(), t.values, op, artifact)
 }
 
+// JournalWarning accompanies the original result when only the audit write failed.
+type JournalWarning struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable"`
+}
+
+type UnrecordedResult struct {
+	Result  any
+	Warning JournalWarning
+}
+
+// MarshalJSON preserves the operation's fields, including the exact values of numeric IDs.
+func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(r.Result)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	warning, err := json.Marshal(r.Warning)
+	if err != nil {
+		return nil, err
+	}
+	fields["journal_warning"] = warning
+	return json.Marshal(fields)
+}
+
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	m.mu.Lock()
 	t := m.tabs[id]
@@ -233,6 +264,9 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
 		return out, err
 	}
+	if result, ok := out.(ActResult); ok && (result.Action == actionResize || result.Action == actionSetAppearance) {
+		return out, err
+	}
 	artifact := ""
 	if shot, ok := out.(SaveScreenshotResult); ok {
 		artifact = shot.ArtifactID
@@ -240,5 +274,17 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	if err != nil {
 		op = eventError
 	}
-	return out, errors.Join(err, m.record(ctx, t, a, op, artifact))
+	if recordErr := m.record(ctx, t, a, op, artifact); recordErr != nil {
+		slog.WarnContext(ctx, "Cannot record the browser operation", fieldTabID, t.id, "operation", op)
+		if err == nil {
+			return UnrecordedResult{
+				Result: out,
+				Warning: JournalWarning{
+					Code:    "applied_unrecorded",
+					Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
+				},
+			}, nil
+		}
+	}
+	return out, err
 }

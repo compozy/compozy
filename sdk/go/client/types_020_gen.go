@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ProcessesResponse is a daemon API value.
+type ProcessesResponse struct {
+	Supported bool                         `json:"supported"`
+	ScannedAt time.Time                    `json:"scanned_at"`
+	Groups    []SessionProcessGroupPayload `json:"groups"`
+}
+
 // Profile is a daemon API value.
 type Profile struct {
 	ID                     string                         `json:"id"`
@@ -439,10 +446,4 @@ type ProviderUsageRefreshRequest struct {
 	MaxAgeSeconds int64    `json:"max_age_seconds,omitempty"`
 	WaitMS        *int64   `json:"wait_ms,omitempty"`
 	Intent        string   `json:"intent,omitempty"`
-}
-
-// ProviderUsageSource is a daemon API value.
-type ProviderUsageSource struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
 }

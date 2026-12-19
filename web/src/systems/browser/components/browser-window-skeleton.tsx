@@ -1,5 +1,5 @@
 import { Skeleton, ListingRowSkeleton } from "@compozy/ui";
-export function BrowserWindowSkeleton() {
+export function BrowserWindowSkeleton({ page = false }: { page?: boolean } = {}) {
   return (
     <div
       role="status"
@@ -9,7 +9,11 @@ export function BrowserWindowSkeleton() {
     >
       <span className="sr-only">Loading Browser</span>
       <Skeleton className="h-8 w-full" />
-      <ListingRowSkeleton count={4} trail="pill" />
+      {page ? (
+        <Skeleton className="min-h-0 flex-1" />
+      ) : (
+        <ListingRowSkeleton count={4} trail="pill" />
+      )}
     </div>
   );
 }

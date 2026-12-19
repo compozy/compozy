@@ -23,10 +23,11 @@ func TestFrameWindow(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(func() { t.Error("socket closed") })
 		now := time.Unix(0, 0)
-		data := sampleJPEG(t, 20)
+		width := 20
 		send := func(want int) {
 			t.Helper()
-			if err := w.Offer(data, false, now); err != nil {
+			width++
+			if err := w.Offer(sampleJPEG(t, width), false, now); err != nil {
 				t.Fatal(err)
 			}
 			out, err := w.Next(now)
@@ -95,6 +96,52 @@ func TestFrameWindow(t *testing.T) {
 			!bytes.Equal(out[1].Data, data) {
 			t.Fatal("wrong still", err)
 		}
+	})
+	t.Run("Should ignore duplicate captures and retain one sharp frame until credit returns", func(t *testing.T) {
+		t.Parallel()
+		w := NewFrameWindow(nil)
+		now := time.Unix(10, 0)
+		first, changed := sampleJPEG(t, 20), sampleJPEG(t, 24)
+		offer := func(data []byte, elapsed time.Duration) {
+			t.Helper()
+			if err := w.Offer(data, true, now.Add(elapsed)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(elapsed time.Duration, width int) {
+			t.Helper()
+			out, err := w.Next(now.Add(elapsed))
+			if err != nil || width == 0 && len(out) != 0 || width != 0 && len(out) != 2 {
+				t.Fatalf("at %s: %d messages, %v", elapsed, len(out), err)
+			}
+			if width > 0 {
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[1].Data))
+				if err != nil || cfg.Width != width {
+					t.Fatalf("at %s: width = %d, want %d, %v", elapsed, cfg.Width, width, err)
+				}
+			}
+		}
+		offer(first, 0)
+		expect(0, 20)
+		w.Ack(now)
+		w.Ack(now)
+		offer(first, 50*time.Millisecond)
+		expect(50*time.Millisecond, 0)
+		offer(changed, 100*time.Millisecond)
+		expect(100*time.Millisecond, 12)
+		offer(changed, 250*time.Millisecond)
+		expect(300*time.Millisecond, 0)
+		w.Ack(now.Add(310 * time.Millisecond))
+		w.Ack(now.Add(310 * time.Millisecond))
+		expect(310*time.Millisecond, 24)
+		w.Ack(now.Add(320 * time.Millisecond))
+		w.Ack(now.Add(320 * time.Millisecond))
+		offer(changed, time.Second)
+		expect(time.Second, 0)
+		w.Pause(true)
+		w.Pause(false)
+		offer(changed, 2*time.Second)
+		expect(2*time.Second, 24)
 	})
 	t.Run("Should close a backpressured transport exactly once", func(t *testing.T) {
 		t.Parallel()
