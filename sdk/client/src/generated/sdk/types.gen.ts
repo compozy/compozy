@@ -8238,6 +8238,16 @@ export type Profile = {
   work_items?: number;
 };
 
+export type ProfileClearResult = {
+  affected_tabs: number;
+  blockers: Array<string>;
+  cleared: boolean;
+  closed_tabs: number;
+  deleted: boolean;
+  id: string;
+  partial: boolean;
+};
+
 export type ProfileCredentialRequirement = {
   missing: boolean;
   provider: string;
@@ -13766,6 +13776,7 @@ export type TabLoadError = {
     | "net::ERR_TOO_MANY_REDIRECTS"
     | "net::ERR_ABORTED"
     | "load_failed";
+  retry_url?: string;
   url: string;
 };
 
@@ -13789,6 +13800,7 @@ export type TabSnapshot = {
   last_activity_at?: string;
   load_error?: TabLoadError | null;
   loading?: boolean;
+  monitor_pinned?: boolean;
   navigation_id?: number;
   opener_tab_id?: string;
   origin?: TabOrigin | null;
@@ -40567,10 +40579,6 @@ export type BrowserProfileClearData = {
   };
   query?: {
     /**
-     * Report the affected tabs without clearing the profile
-     */
-    preview?: boolean;
-    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -40628,6 +40636,79 @@ export type BrowserProfileClearResponses = {
 
 export type BrowserProfileClearResponse =
   BrowserProfileClearResponses[keyof BrowserProfileClearResponses];
+
+export type BrowserProfileClearPreviewData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview";
+};
+
+export type BrowserProfileClearPreviewErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfileClearPreviewError =
+  BrowserProfileClearPreviewErrors[keyof BrowserProfileClearPreviewErrors];
+
+export type BrowserProfileClearPreviewResponses = {
+  /**
+   * OK
+   */
+  200: ProfileClearResult;
+};
+
+export type BrowserProfileClearPreviewResponse =
+  BrowserProfileClearPreviewResponses[keyof BrowserProfileClearPreviewResponses];
 
 export type BrowserCookieBatchData = {
   /**

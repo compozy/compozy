@@ -13,6 +13,7 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`

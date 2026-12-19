@@ -112,7 +112,7 @@ func (v *Viewer) handle(
 	ctx context.Context,
 	kind string,
 	now time.Time,
-	release bool,
+	passive bool,
 	dispatch func(context.Context, uint64) error,
 ) error {
 	if ctx.Err() != nil {
@@ -155,8 +155,8 @@ func (v *Viewer) handle(
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
 	case inputMouse, inputWheel, fieldKey, "text":
-		// A late release must never take control back from a new owner.
-		if release {
+		// A hover or late release must not claim the page, even if its owner just left.
+		if passive {
 			break
 		}
 		if err := c.takeInput(ctx, v.actor); err != nil {

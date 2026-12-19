@@ -1484,6 +1484,7 @@ export type TabState = string;
 export interface TabLoadError {
   code: string;
   url: string;
+  retry_url?: string;
 }
 
 export interface TabOrigin {
@@ -1524,6 +1525,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  monitor_pinned?: boolean;
   navigation_id?: number;
   opener_tab_id?: string;
   state?: TabState;

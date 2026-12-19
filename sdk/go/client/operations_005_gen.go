@@ -194,7 +194,6 @@ func (c *Client) BrowserPick(ctx context.Context, params BrowserPickParams, body
 type BrowserProfileClearParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	ID          string  `url:"id"`
-	Preview     *bool   `url:"preview"`
 	Profile     *string `url:"profile"`
 }
 
@@ -204,9 +203,6 @@ func (c *Client) BrowserProfileClear(ctx context.Context, params BrowserProfileC
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
-	if params.Preview != nil {
-		query.Set("preview", strconv.FormatBool(*params.Preview))
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -215,6 +211,32 @@ func (c *Client) BrowserProfileClear(ctx context.Context, params BrowserProfileC
 	}
 	var out BrowserClearedProfile
 	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileClearPreviewParams carries the path, query, and header parameters.
+type BrowserProfileClearPreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserProfileClearPreview Preview a browser profile clear
+func (c *Client) BrowserProfileClearPreview(ctx context.Context, params BrowserProfileClearPreviewParams) (*ProfileClearResult, error) {
+	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProfileClearResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -423,23 +445,4 @@ type BrowserSaveScreenshotParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserSaveScreenshot Browser save screenshot
-func (c *Client) BrowserSaveScreenshot(ctx context.Context, params BrowserSaveScreenshotParams) (*SaveScreenshotResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/screenshot"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SaveScreenshotResult
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

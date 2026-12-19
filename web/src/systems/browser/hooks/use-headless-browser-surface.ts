@@ -127,6 +127,7 @@ export function useHeadlessBrowserSurface({
         else if (typeof event.x === "number" && typeof event.y === "number")
           setCursor({ x: event.x, y: event.y });
         break;
+      case "navigation":
       case "file_chooser":
       case "dialog":
       case "login_request":
@@ -136,6 +137,7 @@ export function useHeadlessBrowserSurface({
       case "select_menu":
         if (interactive) setMenu(event);
         break;
+      case "annotation_ended":
       case "popup":
       case "download":
       case "clipboard":

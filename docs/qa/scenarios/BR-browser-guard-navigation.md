@@ -29,10 +29,10 @@ Integrated Browser · S10 · US-017 · IT-017
 
 9. Open a permitted login popup. Confirm one child tab and one request. Send a message to the opener.
 10. Close the opener. Confirm its child closes. Repeat at the tab limit and verify no hidden child remains.
-11. Follow a link that changes the title asynchronously. Change history in the page and an iframe.
+11. Follow a link with a delayed title. Check the URL, title and history before the periodic refresh.
 12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
 13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
-14. Open an unreachable address. Check the error and retry in the same tab. Confirm a successful load removes the error.
+14. Open an unreachable address with a query and fragment. Retry locally. Confirm both survive and success removes the error.
 15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.
 16. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
 17. Open a popup with an agent click. Confirm `popup_tab_id` identifies the child and `human_action_required` is true.
@@ -46,5 +46,9 @@ Integrated Browser · S10 · US-017 · IT-017
 25. Repeat with a password, a Vault-filled tab and a sign-in request. Confirm the clipboard stays unchanged.
 26. Allow the CDN. Serve an ICO with distinct PNG colors. Confirm the tab shows the largest PNG.
 27. Serve a bitmap-only ICO. Reload and check transparency. Repeat with SVG and confirm no icon appears.
+
+28. Change history in an iframe. Confirm that the main page retains its URL, title and history.
+29. Check Stop during a short load. Confirm it disappears after completion without a resize or refresh.
+30. Inspect the remote and agent snapshots after a failed load. Confirm neither includes the local retry address.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

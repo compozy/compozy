@@ -74,7 +74,7 @@ func TestSessionControl(t *testing.T) {
 		driver.WorkspaceID = stream.viewer.actor.WorkspaceID
 		requireOK(t, control.Take(ctx, driver))
 		before := control.Observe()
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved"}`)))
+		requireCode(t, stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved"}`)), ErrorCodePermissionDenied)
 		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)
 		for _, input := range [][]byte{
 			press, []byte(`{"type":"wheel","deltaY":1}`),

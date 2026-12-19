@@ -244,14 +244,8 @@ func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id st
 		if len(raw) != 0 && (json.Unmarshal(raw, &fields) != nil || len(fields) > 0) {
 			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
 		}
-		preview := false
-		if values, present := c.GetQueryArray("preview"); present {
-			if len(values) != 1 || (values[0] != trueValue && values[0] != "false") {
-				return nil, browserDenied(browser.ErrorCodeInvalidRequest)
-			}
-			preview = values[0] == trueValue
-		}
-		return service.ProfileClear(ctx, a, id, preview)
+		c.Header(cacheControlHeader, cacheControlNoStore)
+		return service.ProfileClear(ctx, a, id, c.Request.Method == http.MethodGet)
 	default:
 		return h.Browser.Execute(ctx, a, op, id, raw)
 	}

@@ -160,6 +160,9 @@ func (t *liveTab) snapshot() TabSnapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	out := t.info
+	if out.LoadError != nil && t.values.Scrub(out.URL) == t.nav.retryURL {
+		out.URL = out.LoadError.URL
+	}
 	out.Control = t.control.Observe()
 	if out.VaultTainted || out.Control.LoginReqID != "" {
 		out.FaviconURL = ""
@@ -212,7 +215,7 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	page := TabPage{Tabs: []TabSnapshot{}}
 	for _, id := range ids[:min(len(ids), r.Limit)] {
 		if t := m.tabs[id]; t != nil {
-			page.Tabs = append(page.Tabs, t.viewLocked(a))
+			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
 		} else {
 			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id))
 		}

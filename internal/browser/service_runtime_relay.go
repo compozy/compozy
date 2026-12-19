@@ -268,8 +268,8 @@ func NewDesktopNavigationError(code int) *DesktopNavigationError {
 	return &DesktopNavigationError{Code: desktopNetworkErrors[code]}
 }
 
-// Ignore a replaced main document. The error snapshot never contains credentials,
-// query parameters or a fragment, even for URLs outside the vault.
+// Ignore a replaced main document. Keep the shared failure location free of
+// credentials, query parameters and fragments.
 func (t *liveTab) desktopLoadFailed(raw string, code int) {
 	if code >= 0 || code == -3 {
 		return
@@ -285,12 +285,23 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 		URL:  t.values.Scrub(u.String()),
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.info.URL != safe || t.info.VaultTainted {
+		t.mu.Unlock()
 		return
 	}
 	t.info.Loading = false
 	t.info.LoadError = failure
+	t.nav.retryURL = safe
+	t.mu.Unlock()
+	// The desktop can report a failure before the manager installs the stream hub.
+	if m := t.manager; m != nil {
+		m.mu.Lock()
+		ready := t.ready
+		m.mu.Unlock()
+		if ready {
+			t.notifyNavigation()
+		}
+	}
 }
 
 func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error {
