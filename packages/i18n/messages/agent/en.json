@@ -525,7 +525,6 @@
     "agent_failed": "Failed",
     "agent_hung": "Hung",
     "agent_unhealthy": "Unhealthy",
-    "agent_authorization": "Authorization",
     "agent_this_agent_changed_somewhere_else_pick_the_model": "This agent changed somewhere else. Pick the model again.",
     "agent_couldnt_load_this_agents_latest_version": "Couldn't load this agent's latest version.",
     "agent_couldnt_update_the_model": "Couldn't update the model",

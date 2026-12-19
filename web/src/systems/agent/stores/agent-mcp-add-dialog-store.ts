@@ -1,4 +1,3 @@
-import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
 import { emptyDraft, type MCPDraft } from "@/systems/settings";
@@ -45,11 +44,8 @@ export const agentMCPAddDialogLogic = createStoreLogic({
       ...context,
       headers: [
         ...context.headers,
-        {
-          id: event.id,
-          key: context.headers.length === 0 ? m.agent_authorization() : "",
-          value: "",
-        },
+        // The default key is the HTTP header name, a wire value that must stay untranslated.
+        { id: event.id, key: context.headers.length === 0 ? "Authorization" : "", value: "" },
       ],
     }),
     headerChanged: (

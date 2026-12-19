@@ -525,7 +525,6 @@
     "agent_failed": "Falha",
     "agent_hung": "Travado",
     "agent_unhealthy": "Com problemas",
-    "agent_authorization": "Autorização",
     "agent_this_agent_changed_somewhere_else_pick_the_model": "Este agente mudou em outro lugar. Escolha o modelo de novo.",
     "agent_couldnt_load_this_agents_latest_version": "Não foi possível carregar a versão mais recente deste agente.",
     "agent_couldnt_update_the_model": "Não foi possível atualizar o modelo",
