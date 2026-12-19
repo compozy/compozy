@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { win32 } from "node:path";
 
@@ -70,14 +69,12 @@ export function parseEditorCommand(template: string): string[] | EditorTemplateE
     for (const [, name = ""] of arg.matchAll(PLACEHOLDER)) {
       if (!ALLOWED_PLACEHOLDERS.has(name)) {
         return new EditorTemplateError(
-          getLocale() === "pt-BR"
-            ? m.desktop_dialog_placeholder({
-                name: "{" + name + "}",
-                path: "{path}",
-                line: "{line}",
-                col: "{col}",
-              })
-            : `unknown placeholder {${name}}; allowed: {path}, {line}, {col}`
+          m.desktop_dialog_placeholder({
+            name: "{" + name + "}",
+            path: "{path}",
+            line: "{line}",
+            col: "{col}",
+          })
         );
       }
       if (name === "path") hasPath = true;

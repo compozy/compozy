@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { EventEmitter } from "node:events";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 
@@ -152,6 +153,22 @@ function harness(
 const REPO = { "/repo": "dir", "/repo/a.ts": "file" } as const;
 
 describe("editor command template", () => {
+  it("Should keep placeholder names literal when the operator switches language", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(parseEditorCommand("code {file}")).toMatchObject({
+        message: "parâmetro desconhecido {file}. Use {path}, {line}, {col}",
+      });
+      expect(parseEditorCommand("code {path}:{line}:{col}")).toEqual([
+        "code",
+        "{path}:{line}:{col}",
+      ]);
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should keep a hostile path as one argument and never run a shell", async () => {
     const path = '/tmp/a b;rm -rf ~/x".ts';
     expect(

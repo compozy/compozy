@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import {
   getLocale,
+  isLocalePreference,
   resolveLocale,
   setLocalePreference,
   type LocalePreference,
 } from "@compozy/i18n";
 
 import { writeFileAtomic } from "../files/atomic-write";
-import { isLocalePreference, type LocaleParams } from "../product/product-contract";
+import type { LocaleParams } from "../product/product-contract";
 
 /** The preference belongs to this desktop home, independent of the current loopback port. */
 export class DesktopLocale {

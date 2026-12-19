@@ -138,5 +138,13 @@
     "desktop_boot_close": "{safe} Feche outros apps e comandos de terminal do CompozyOS e tente novamente.",
     "desktop_boot_send": "{safe} Salve um relatório e envie para a equipe do CompozyOS.",
     "desktop_boot_update_lock": "O CompozyOS ainda está atualizando ou reiniciando. Aguarde a conclusão e tente novamente.",
-    "desktop_boot_no_notes": "Não há notas de versão para esta versão."
+    "desktop_boot_no_notes": "Não há notas de versão para esta versão.",
+    "desktop_boot_recovery_failed": "O CompozyOS parou de responder e não conseguiu se reconectar.",
+    "desktop_boot_window_timeout": "A janela do app não carregou dentro do prazo.",
+    "desktop_boot_window_load_failed": "A janela do app não carregou.",
+    "desktop_boot_startup_failed": "Não foi possível iniciar o CompozyOS.",
+    "desktop_boot_runtime_start_failed": "Não foi possível iniciar o runtime do CompozyOS.",
+    "desktop_boot_streams_unavailable": "Os fluxos de dados do processo de inicialização estão indisponíveis.",
+    "desktop_boot_invalid_event": "A inicialização do runtime retornou um evento inválido.",
+    "desktop_boot_missing_resolution": "A inicialização do runtime não informou como estabeleceu a conexão."
 }
