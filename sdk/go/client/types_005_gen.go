@@ -53,10 +53,11 @@ type BrowserClearedProfile struct {
 
 // BrowserImportResult is a daemon API value.
 type BrowserImportResult struct {
-	ImportedCount   int      `json:"imported_count"`
-	SkippedCount    int      `json:"skipped_count"`
-	SkippedHosts    []string `json:"skipped_hosts"`
-	ImportConsentID string   `json:"import_consent_id,omitempty"`
+	ImportConsentID string     `json:"import_consent_id,omitempty"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+	ImportedCount   *int       `json:"imported_count,omitempty"`
+	SkippedCount    *int       `json:"skipped_count,omitempty"`
+	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
 }
 
 // BrowserImportSources is a daemon API value.
@@ -440,11 +441,4 @@ type CloseResult struct {
 // CloseSessionComponentLiveResponse is a daemon API value.
 type CloseSessionComponentLiveResponse struct {
 	Closed bool `json:"closed"`
-}
-
-// CmdPaletteCatalogChangedEvent is a daemon API value.
-type CmdPaletteCatalogChangedEvent struct {
-	ProfileLens     ProfileLens `json:"profile_lens"`
-	Workspace       WorkspaceID `json:"workspace"`
-	CatalogRevision string      `json:"catalog_revision"`
 }

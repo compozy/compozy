@@ -16,6 +16,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
 import { Route as AppAgentsRouteImport } from './routes/_app/agents'
 import { Route as AppAutomationsRouteImport } from './routes/_app/automations'
+import { Route as AppBrowserRouteImport } from './routes/_app/browser'
 import { Route as AppFilesRouteImport } from './routes/_app/files'
 import { Route as AppJobsRouteImport } from './routes/_app/jobs'
 import { Route as AppLoopRunsRouteImport } from './routes/_app/loop-runs'
@@ -31,6 +32,9 @@ import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as AppVaultRouteImport } from './routes/_app/vault'
 import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents.index'
 import { Route as AppAgentsNameRouteImport } from './routes/_app/agents.$name'
+import { Route as AppBrowserIndexRouteImport } from './routes/_app/browser/index'
+import { Route as AppBrowserTabIdRouteImport } from './routes/_app/browser/$tabId'
+import { Route as AppBrowserJournalRouteImport } from './routes/_app/browser/journal'
 import { Route as AppFilesIndexRouteImport } from './routes/_app/files/index'
 import { Route as AppFilesWorkspaceIdRouteImport } from './routes/_app/files/$workspaceId'
 import { Route as AppJobsJobIdRouteImport } from './routes/_app/jobs.$jobId'
@@ -45,6 +49,7 @@ import { Route as AppSettingsAccountRouteImport } from './routes/_app/settings/a
 import { Route as AppSettingsAppearanceRouteImport } from './routes/_app/settings/appearance'
 import { Route as AppSettingsAttentionRouteImport } from './routes/_app/settings/attention'
 import { Route as AppSettingsAutomationRouteImport } from './routes/_app/settings/automation'
+import { Route as AppSettingsBrowserRouteImport } from './routes/_app/settings/browser'
 import { Route as AppSettingsComputersRouteImport } from './routes/_app/settings/computers'
 import { Route as AppSettingsDefaultsRouteImport } from './routes/_app/settings/defaults'
 import { Route as AppSettingsExtensionsRouteImport } from './routes/_app/settings/extensions'
@@ -112,6 +117,11 @@ const AppAgentsRoute = AppAgentsRouteImport.update({
 const AppAutomationsRoute = AppAutomationsRouteImport.update({
   id: '/automations',
   path: '/automations',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBrowserRoute = AppBrowserRouteImport.update({
+  id: '/browser',
+  path: '/browser',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFilesRoute = AppFilesRouteImport.update({
@@ -189,6 +199,21 @@ const AppAgentsNameRoute = AppAgentsNameRouteImport.update({
   path: '/$name',
   getParentRoute: () => AppAgentsRoute,
 } as any)
+const AppBrowserIndexRoute = AppBrowserIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppBrowserRoute,
+} as any)
+const AppBrowserTabIdRoute = AppBrowserTabIdRouteImport.update({
+  id: '/$tabId',
+  path: '/$tabId',
+  getParentRoute: () => AppBrowserRoute,
+} as any)
+const AppBrowserJournalRoute = AppBrowserJournalRouteImport.update({
+  id: '/journal',
+  path: '/journal',
+  getParentRoute: () => AppBrowserRoute,
+} as any)
 const AppFilesIndexRoute = AppFilesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -257,6 +282,11 @@ const AppSettingsAttentionRoute = AppSettingsAttentionRouteImport.update({
 const AppSettingsAutomationRoute = AppSettingsAutomationRouteImport.update({
   id: '/automation',
   path: '/automation',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsBrowserRoute = AppSettingsBrowserRouteImport.update({
+  id: '/browser',
+  path: '/browser',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsComputersRoute = AppSettingsComputersRouteImport.update({
@@ -441,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/activity': typeof AppActivityRoute
   '/agents': typeof AppAgentsRouteWithChildren
   '/automations': typeof AppAutomationsRouteWithChildren
+  '/browser': typeof AppBrowserRouteWithChildren
   '/files': typeof AppFilesRouteWithChildren
   '/jobs': typeof AppJobsRouteWithChildren
   '/loop-runs': typeof AppLoopRunsRouteWithChildren
@@ -455,6 +486,8 @@ export interface FileRoutesByFullPath {
   '/usage': typeof AppUsageRoute
   '/vault': typeof AppVaultRoute
   '/agents/$name': typeof AppAgentsNameRouteWithChildren
+  '/browser/$tabId': typeof AppBrowserTabIdRoute
+  '/browser/journal': typeof AppBrowserJournalRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -466,6 +499,7 @@ export interface FileRoutesByFullPath {
   '/settings/appearance': typeof AppSettingsAppearanceRoute
   '/settings/attention': typeof AppSettingsAttentionRoute
   '/settings/automation': typeof AppSettingsAutomationRoute
+  '/settings/browser': typeof AppSettingsBrowserRoute
   '/settings/computers': typeof AppSettingsComputersRoute
   '/settings/defaults': typeof AppSettingsDefaultsRoute
   '/settings/extensions': typeof AppSettingsExtensionsRoute
@@ -489,6 +523,7 @@ export interface FileRoutesByFullPath {
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents/': typeof AppAgentsIndexRoute
+  '/browser/': typeof AppBrowserIndexRoute
   '/files/': typeof AppFilesIndexRoute
   '/marketplace/': typeof AppMarketplaceIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -520,6 +555,8 @@ export interface FileRoutesByTo {
   '/usage': typeof AppUsageRoute
   '/vault': typeof AppVaultRoute
   '/': typeof AppIndexRoute
+  '/browser/$tabId': typeof AppBrowserTabIdRoute
+  '/browser/journal': typeof AppBrowserJournalRoute
   '/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
   '/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -531,6 +568,7 @@ export interface FileRoutesByTo {
   '/settings/appearance': typeof AppSettingsAppearanceRoute
   '/settings/attention': typeof AppSettingsAttentionRoute
   '/settings/automation': typeof AppSettingsAutomationRoute
+  '/settings/browser': typeof AppSettingsBrowserRoute
   '/settings/computers': typeof AppSettingsComputersRoute
   '/settings/defaults': typeof AppSettingsDefaultsRoute
   '/settings/extensions': typeof AppSettingsExtensionsRoute
@@ -554,6 +592,7 @@ export interface FileRoutesByTo {
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents': typeof AppAgentsIndexRoute
+  '/browser': typeof AppBrowserIndexRoute
   '/files': typeof AppFilesIndexRoute
   '/marketplace': typeof AppMarketplaceIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -578,6 +617,7 @@ export interface FileRoutesById {
   '/_app/activity': typeof AppActivityRoute
   '/_app/agents': typeof AppAgentsRouteWithChildren
   '/_app/automations': typeof AppAutomationsRouteWithChildren
+  '/_app/browser': typeof AppBrowserRouteWithChildren
   '/_app/files': typeof AppFilesRouteWithChildren
   '/_app/jobs': typeof AppJobsRouteWithChildren
   '/_app/loop-runs': typeof AppLoopRunsRouteWithChildren
@@ -593,6 +633,8 @@ export interface FileRoutesById {
   '/_app/vault': typeof AppVaultRoute
   '/_app/': typeof AppIndexRoute
   '/_app/agents/$name': typeof AppAgentsNameRouteWithChildren
+  '/_app/browser/$tabId': typeof AppBrowserTabIdRoute
+  '/_app/browser/journal': typeof AppBrowserJournalRoute
   '/_app/files/$workspaceId': typeof AppFilesWorkspaceIdRoute
   '/_app/jobs/$jobId': typeof AppJobsJobIdRoute
   '/_app/loop-runs/$runId': typeof AppLoopRunsRunIdRouteWithChildren
@@ -604,6 +646,7 @@ export interface FileRoutesById {
   '/_app/settings/appearance': typeof AppSettingsAppearanceRoute
   '/_app/settings/attention': typeof AppSettingsAttentionRoute
   '/_app/settings/automation': typeof AppSettingsAutomationRoute
+  '/_app/settings/browser': typeof AppSettingsBrowserRoute
   '/_app/settings/computers': typeof AppSettingsComputersRoute
   '/_app/settings/defaults': typeof AppSettingsDefaultsRoute
   '/_app/settings/extensions': typeof AppSettingsExtensionsRoute
@@ -627,6 +670,7 @@ export interface FileRoutesById {
   '/_app/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/_app/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
+  '/_app/browser/': typeof AppBrowserIndexRoute
   '/_app/files/': typeof AppFilesIndexRoute
   '/_app/marketplace/': typeof AppMarketplaceIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -652,6 +696,7 @@ export interface FileRouteTypes {
     | '/activity'
     | '/agents'
     | '/automations'
+    | '/browser'
     | '/files'
     | '/jobs'
     | '/loop-runs'
@@ -666,6 +711,8 @@ export interface FileRouteTypes {
     | '/usage'
     | '/vault'
     | '/agents/$name'
+    | '/browser/$tabId'
+    | '/browser/journal'
     | '/files/$workspaceId'
     | '/jobs/$jobId'
     | '/loop-runs/$runId'
@@ -677,6 +724,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/attention'
     | '/settings/automation'
+    | '/settings/browser'
     | '/settings/computers'
     | '/settings/defaults'
     | '/settings/extensions'
@@ -700,6 +748,7 @@ export interface FileRouteTypes {
     | '/terminal/$terminalId'
     | '/triggers/$triggerId'
     | '/agents/'
+    | '/browser/'
     | '/files/'
     | '/marketplace/'
     | '/settings/'
@@ -731,6 +780,8 @@ export interface FileRouteTypes {
     | '/usage'
     | '/vault'
     | '/'
+    | '/browser/$tabId'
+    | '/browser/journal'
     | '/files/$workspaceId'
     | '/jobs/$jobId'
     | '/loop-runs/$runId'
@@ -742,6 +793,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/attention'
     | '/settings/automation'
+    | '/settings/browser'
     | '/settings/computers'
     | '/settings/defaults'
     | '/settings/extensions'
@@ -765,6 +817,7 @@ export interface FileRouteTypes {
     | '/terminal/$terminalId'
     | '/triggers/$triggerId'
     | '/agents'
+    | '/browser'
     | '/files'
     | '/marketplace'
     | '/settings'
@@ -788,6 +841,7 @@ export interface FileRouteTypes {
     | '/_app/activity'
     | '/_app/agents'
     | '/_app/automations'
+    | '/_app/browser'
     | '/_app/files'
     | '/_app/jobs'
     | '/_app/loop-runs'
@@ -803,6 +857,8 @@ export interface FileRouteTypes {
     | '/_app/vault'
     | '/_app/'
     | '/_app/agents/$name'
+    | '/_app/browser/$tabId'
+    | '/_app/browser/journal'
     | '/_app/files/$workspaceId'
     | '/_app/jobs/$jobId'
     | '/_app/loop-runs/$runId'
@@ -814,6 +870,7 @@ export interface FileRouteTypes {
     | '/_app/settings/appearance'
     | '/_app/settings/attention'
     | '/_app/settings/automation'
+    | '/_app/settings/browser'
     | '/_app/settings/computers'
     | '/_app/settings/defaults'
     | '/_app/settings/extensions'
@@ -837,6 +894,7 @@ export interface FileRouteTypes {
     | '/_app/terminal/$terminalId'
     | '/_app/triggers/$triggerId'
     | '/_app/agents/'
+    | '/_app/browser/'
     | '/_app/files/'
     | '/_app/marketplace/'
     | '/_app/settings/'
@@ -909,6 +967,13 @@ declare module '@tanstack/react-router' {
       path: '/automations'
       fullPath: '/automations'
       preLoaderRoute: typeof AppAutomationsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/browser': {
+      id: '/_app/browser'
+      path: '/browser'
+      fullPath: '/browser'
+      preLoaderRoute: typeof AppBrowserRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/files': {
@@ -1016,6 +1081,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsNameRouteImport
       parentRoute: typeof AppAgentsRoute
     }
+    '/_app/browser/': {
+      id: '/_app/browser/'
+      path: '/'
+      fullPath: '/browser/'
+      preLoaderRoute: typeof AppBrowserIndexRouteImport
+      parentRoute: typeof AppBrowserRoute
+    }
+    '/_app/browser/$tabId': {
+      id: '/_app/browser/$tabId'
+      path: '/$tabId'
+      fullPath: '/browser/$tabId'
+      preLoaderRoute: typeof AppBrowserTabIdRouteImport
+      parentRoute: typeof AppBrowserRoute
+    }
+    '/_app/browser/journal': {
+      id: '/_app/browser/journal'
+      path: '/journal'
+      fullPath: '/browser/journal'
+      preLoaderRoute: typeof AppBrowserJournalRouteImport
+      parentRoute: typeof AppBrowserRoute
+    }
     '/_app/files/': {
       id: '/_app/files/'
       path: '/'
@@ -1112,6 +1198,13 @@ declare module '@tanstack/react-router' {
       path: '/automation'
       fullPath: '/settings/automation'
       preLoaderRoute: typeof AppSettingsAutomationRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/browser': {
+      id: '/_app/settings/browser'
+      path: '/browser'
+      fullPath: '/settings/browser'
+      preLoaderRoute: typeof AppSettingsBrowserRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/computers': {
@@ -1401,6 +1494,22 @@ const AppAutomationsRouteWithChildren = AppAutomationsRoute._addFileChildren(
   AppAutomationsRouteChildren,
 )
 
+interface AppBrowserRouteChildren {
+  AppBrowserTabIdRoute: typeof AppBrowserTabIdRoute
+  AppBrowserJournalRoute: typeof AppBrowserJournalRoute
+  AppBrowserIndexRoute: typeof AppBrowserIndexRoute
+}
+
+const AppBrowserRouteChildren: AppBrowserRouteChildren = {
+  AppBrowserTabIdRoute: AppBrowserTabIdRoute,
+  AppBrowserJournalRoute: AppBrowserJournalRoute,
+  AppBrowserIndexRoute: AppBrowserIndexRoute,
+}
+
+const AppBrowserRouteWithChildren = AppBrowserRoute._addFileChildren(
+  AppBrowserRouteChildren,
+)
+
 interface AppFilesRouteChildren {
   AppFilesWorkspaceIdRoute: typeof AppFilesWorkspaceIdRoute
   AppFilesIndexRoute: typeof AppFilesIndexRoute
@@ -1500,6 +1609,7 @@ interface AppSettingsRouteChildren {
   AppSettingsAppearanceRoute: typeof AppSettingsAppearanceRoute
   AppSettingsAttentionRoute: typeof AppSettingsAttentionRoute
   AppSettingsAutomationRoute: typeof AppSettingsAutomationRoute
+  AppSettingsBrowserRoute: typeof AppSettingsBrowserRoute
   AppSettingsComputersRoute: typeof AppSettingsComputersRoute
   AppSettingsDefaultsRoute: typeof AppSettingsDefaultsRoute
   AppSettingsExtensionsRoute: typeof AppSettingsExtensionsRoute
@@ -1527,6 +1637,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsAppearanceRoute: AppSettingsAppearanceRoute,
   AppSettingsAttentionRoute: AppSettingsAttentionRoute,
   AppSettingsAutomationRoute: AppSettingsAutomationRoute,
+  AppSettingsBrowserRoute: AppSettingsBrowserRoute,
   AppSettingsComputersRoute: AppSettingsComputersRoute,
   AppSettingsDefaultsRoute: AppSettingsDefaultsRoute,
   AppSettingsExtensionsRoute: AppSettingsExtensionsRoute,
@@ -1595,6 +1706,7 @@ interface AppRouteChildren {
   AppActivityRoute: typeof AppActivityRoute
   AppAgentsRoute: typeof AppAgentsRouteWithChildren
   AppAutomationsRoute: typeof AppAutomationsRouteWithChildren
+  AppBrowserRoute: typeof AppBrowserRouteWithChildren
   AppFilesRoute: typeof AppFilesRouteWithChildren
   AppJobsRoute: typeof AppJobsRouteWithChildren
   AppLoopRunsRoute: typeof AppLoopRunsRouteWithChildren
@@ -1616,6 +1728,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppActivityRoute: AppActivityRoute,
   AppAgentsRoute: AppAgentsRouteWithChildren,
   AppAutomationsRoute: AppAutomationsRouteWithChildren,
+  AppBrowserRoute: AppBrowserRouteWithChildren,
   AppFilesRoute: AppFilesRouteWithChildren,
   AppJobsRoute: AppJobsRouteWithChildren,
   AppLoopRunsRoute: AppLoopRunsRouteWithChildren,

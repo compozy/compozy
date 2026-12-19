@@ -4300,6 +4300,8 @@ export type {
   SettingsAutomationConfigPayload,
   SettingsAutomationResponse,
   SettingsAutomationRuntimePayload,
+  SettingsBrowserPayload,
+  SettingsBrowserRemotePayload,
   SettingsBusyInputPayload,
   SettingsCmdPaletteResponse,
   SettingsConfigPathsPayload,

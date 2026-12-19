@@ -1382,6 +1382,10 @@ export interface BrowserPayload {
   tab_id: string;
   session_id?: string;
   url?: string;
+  actor?: string;
+  from_url?: string;
+  to_url?: string;
+  is_redirect?: boolean;
   top_level?: boolean;
   vault_tainted?: boolean;
 }

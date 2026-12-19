@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// CmdPaletteCatalogChangedEvent is a daemon API value.
+type CmdPaletteCatalogChangedEvent struct {
+	ProfileLens     ProfileLens `json:"profile_lens"`
+	Workspace       WorkspaceID `json:"workspace"`
+	CatalogRevision string      `json:"catalog_revision"`
+}
+
 // CmdPaletteClient is a daemon API value.
 type CmdPaletteClient struct {
 	ClientID   ClientID    `json:"client_id"`
@@ -439,11 +446,4 @@ type ComputerMoveRequestPayload struct {
 	Status             string                              `json:"status"`
 	MoveID             string                              `json:"move_id,omitempty"`
 	CreatedAt          time.Time                           `json:"created_at"`
-}
-
-// ComputerMoveRuntime is a daemon API value.
-type ComputerMoveRuntime struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Fallback bool   `json:"fallback"`
 }

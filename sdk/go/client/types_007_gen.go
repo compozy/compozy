@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ComputerMoveRuntime is a daemon API value.
+type ComputerMoveRuntime struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Fallback bool   `json:"fallback"`
+}
+
 // ComputerMoveSetup is a daemon API value.
 type ComputerMoveSetup struct {
 	State string `json:"state"`

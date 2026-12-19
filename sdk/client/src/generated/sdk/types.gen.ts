@@ -1605,10 +1605,11 @@ export type BrowserError = {
 };
 
 export type BrowserImportResult = {
+  expires_at?: string | null;
   import_consent_id?: string;
-  imported_count: number;
-  skipped_count: number;
-  skipped_hosts: Array<string>;
+  imported_count?: number | null;
+  skipped_count?: number | null;
+  skipped_hosts?: Array<string>;
 };
 
 export type BrowserImportSources = {
@@ -11479,6 +11480,27 @@ export type SettingsAutomationRuntimePayload = {
   trigger_total: number;
 };
 
+export type SettingsBrowserPayload = {
+  cookie_import_enabled: boolean;
+  custom_search_url: string;
+  default_appearance: string;
+  default_runtime: string;
+  default_viewport: string;
+  default_zoom: number;
+  journal_retention_days: number;
+  link_target: string;
+  remote: SettingsBrowserRemotePayload;
+  search_engine: string;
+  terminal_open: boolean;
+};
+
+export type SettingsBrowserRemotePayload = {
+  enabled: boolean;
+  max_fps: number;
+  max_quality: number;
+  max_width: number;
+};
+
 export type SettingsBusyInputPayload = {
   default_mode: string;
 };
@@ -11605,6 +11627,7 @@ export type SettingsGeneralActionsPayload = {
 };
 
 export type SettingsGeneralConfigPayload = {
+  browser?: SettingsBrowserPayload | null;
   busy_input?: SettingsBusyInputPayload | null;
   daemon: SettingsDaemonPayload;
   desktop?: SettingsDesktopPayload | null;

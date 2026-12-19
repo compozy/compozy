@@ -5885,13 +5885,20 @@
       },
       "BrowserImportResult": {
         "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "import_consent_id": {
             "type": "string"
           },
           "imported_count": {
+            "nullable": true,
             "type": "integer"
           },
           "skipped_count": {
+            "nullable": true,
             "type": "integer"
           },
           "skipped_hosts": {
@@ -5901,11 +5908,6 @@
             "type": "array"
           }
         },
-        "required": [
-          "imported_count",
-          "skipped_count",
-          "skipped_hosts"
-        ],
         "type": "object"
       },
       "BrowserImportSources": {
@@ -42337,6 +42339,81 @@
         ],
         "type": "object"
       },
+      "SettingsBrowserPayload": {
+        "properties": {
+          "cookie_import_enabled": {
+            "type": "boolean"
+          },
+          "custom_search_url": {
+            "type": "string"
+          },
+          "default_appearance": {
+            "type": "string"
+          },
+          "default_runtime": {
+            "type": "string"
+          },
+          "default_viewport": {
+            "type": "string"
+          },
+          "default_zoom": {
+            "format": "double",
+            "type": "number"
+          },
+          "journal_retention_days": {
+            "type": "integer"
+          },
+          "link_target": {
+            "type": "string"
+          },
+          "remote": {
+            "$ref": "#/components/schemas/SettingsBrowserRemotePayload"
+          },
+          "search_engine": {
+            "type": "string"
+          },
+          "terminal_open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cookie_import_enabled",
+          "custom_search_url",
+          "default_appearance",
+          "default_runtime",
+          "default_viewport",
+          "default_zoom",
+          "journal_retention_days",
+          "link_target",
+          "remote",
+          "search_engine",
+          "terminal_open"
+        ],
+        "type": "object"
+      },
+      "SettingsBrowserRemotePayload": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "max_fps": {
+            "type": "integer"
+          },
+          "max_quality": {
+            "type": "integer"
+          },
+          "max_width": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_fps",
+          "max_quality",
+          "max_width"
+        ],
+        "type": "object"
+      },
       "SettingsBusyInputPayload": {
         "properties": {
           "default_mode": {
@@ -42720,6 +42797,19 @@
       },
       "SettingsGeneralConfigPayload": {
         "properties": {
+          "browser": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsBrowserPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "busy_input": {
             "oneOf": [
               {

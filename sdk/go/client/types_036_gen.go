@@ -7,6 +7,54 @@ import (
 	"time"
 )
 
+// Viewport is a daemon API value.
+type Viewport struct {
+	Mode     string `json:"mode"`
+	PresetID string `json:"preset_id,omitempty"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// Visibility is a daemon API value.
+type Visibility string
+
+// VoiceLocalModelResponse is a daemon API value.
+type VoiceLocalModelResponse struct {
+	State           string `json:"state"`
+	DownloadedBytes int64  `json:"downloaded_bytes"`
+	TotalBytes      int64  `json:"total_bytes"`
+	Error           string `json:"error,omitempty"`
+}
+
+// VoiceStatusResponse is a daemon API value.
+type VoiceStatusResponse struct {
+	Enabled  bool   `json:"enabled"`
+	MaxBytes int64  `json:"max_bytes"`
+	Language string `json:"language,omitempty"`
+}
+
+// VoiceTranscriptionResponse is a daemon API value.
+type VoiceTranscriptionResponse struct {
+	Text string `json:"text"`
+}
+
+// WaitExpiry is a daemon API value.
+type WaitExpiry struct {
+	After    string       `json:"after"`
+	Escalate []EffectSpec `json:"escalate,omitempty"`
+	Route    NodeID       `json:"route,omitempty"`
+}
+
+// WaitRequest is a daemon API value.
+type WaitRequest struct {
+	Selector    string `json:"selector"`
+	Ref         string `json:"ref"`
+	Text        string `json:"text"`
+	URLIncludes string `json:"url_includes"`
+	NetworkIdle bool   `json:"network_idle"`
+	TimeoutMS   int    `json:"timeout_ms"`
+}
+
 // WaitResult is a daemon API value.
 type WaitResult struct {
 	TabID     string `json:"tab_id"`
@@ -399,29 +447,4 @@ type WorkspacePlacementPayload struct {
 	WorkspaceID string `json:"workspace_id"`
 	FolderID    string `json:"folder_id,omitempty"`
 	Position    int    `json:"position"`
-}
-
-// WorkspaceProfileHintPayload is a daemon API value.
-type WorkspaceProfileHintPayload struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
-	Action  string `json:"action"`
-}
-
-// WorkspaceResponse is a daemon API value.
-type WorkspaceResponse struct {
-	Workspace WorkspacePayload `json:"workspace"`
-}
-
-// WorkspaceSkillPayload is a daemon API value.
-type WorkspaceSkillPayload struct {
-	Name   string `json:"name"`
-	Dir    string `json:"dir"`
-	Source string `json:"source"`
-}
-
-// WorkspacesResponse is a daemon API value.
-type WorkspacesResponse struct {
-	Workspaces []WorkspacePayload `json:"workspaces"`
 }

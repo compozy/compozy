@@ -7,6 +7,50 @@ import (
 	"time"
 )
 
+// TranscriptDeltaPayload is a daemon API value.
+type TranscriptDeltaPayload struct {
+	SessionID     string  `json:"session_id"`
+	WorkspaceID   string  `json:"workspace_id,omitempty"`
+	WorkspacePath string  `json:"workspace_path,omitempty"`
+	Epoch         int64   `json:"epoch"`
+	Generation    int64   `json:"generation"`
+	Entries       []Entry `json:"entries"`
+	Cursor        int64   `json:"cursor"`
+	MaxSequence   int64   `json:"max_sequence"`
+	HasMore       bool    `json:"has_more"`
+}
+
+// TranscriptMarkerPayload is a daemon API value.
+type TranscriptMarkerPayload struct {
+	Kind       string          `json:"kind"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	Summary    string          `json:"summary"`
+	Evidence   map[string]any  `json:"evidence,omitempty"`
+	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
+}
+
+// TranscriptSnapshotPayload is a daemon API value.
+type TranscriptSnapshotPayload struct {
+	SessionID          string  `json:"session_id"`
+	WorkspaceID        string  `json:"workspace_id,omitempty"`
+	WorkspacePath      string  `json:"workspace_path,omitempty"`
+	Epoch              int64   `json:"epoch"`
+	Generation         int64   `json:"generation"`
+	Entries            []Entry `json:"entries"`
+	MaxSequence        int64   `json:"max_sequence"`
+	HasOlder           bool    `json:"has_older"`
+	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
+	Reset              bool    `json:"reset"`
+	Reason             string  `json:"reason,omitempty"`
+}
+
+// TriageRemediation is a daemon API value.
+type TriageRemediation struct {
+	Code               string   `json:"code"`
+	CurrentProvider    string   `json:"current_provider"`
+	SuggestedProviders []string `json:"suggested_providers"`
+}
+
 // TriggerPayload is a daemon API value.
 type TriggerPayload struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
@@ -398,52 +442,4 @@ type ViewPayload struct {
 	Detail   *DetailBody `json:"detail,omitempty"`
 	Form     *FormBody   `json:"form,omitempty"`
 	Grid     *GridBody   `json:"grid,omitempty"`
-}
-
-// Viewport is a daemon API value.
-type Viewport struct {
-	Mode     string `json:"mode"`
-	PresetID string `json:"preset_id,omitempty"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-}
-
-// Visibility is a daemon API value.
-type Visibility string
-
-// VoiceLocalModelResponse is a daemon API value.
-type VoiceLocalModelResponse struct {
-	State           string `json:"state"`
-	DownloadedBytes int64  `json:"downloaded_bytes"`
-	TotalBytes      int64  `json:"total_bytes"`
-	Error           string `json:"error,omitempty"`
-}
-
-// VoiceStatusResponse is a daemon API value.
-type VoiceStatusResponse struct {
-	Enabled  bool   `json:"enabled"`
-	MaxBytes int64  `json:"max_bytes"`
-	Language string `json:"language,omitempty"`
-}
-
-// VoiceTranscriptionResponse is a daemon API value.
-type VoiceTranscriptionResponse struct {
-	Text string `json:"text"`
-}
-
-// WaitExpiry is a daemon API value.
-type WaitExpiry struct {
-	After    string       `json:"after"`
-	Escalate []EffectSpec `json:"escalate,omitempty"`
-	Route    NodeID       `json:"route,omitempty"`
-}
-
-// WaitRequest is a daemon API value.
-type WaitRequest struct {
-	Selector    string `json:"selector"`
-	Ref         string `json:"ref"`
-	Text        string `json:"text"`
-	URLIncludes string `json:"url_includes"`
-	NetworkIdle bool   `json:"network_idle"`
-	TimeoutMS   int    `json:"timeout_ms"`
 }

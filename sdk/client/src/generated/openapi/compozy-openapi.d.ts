@@ -11524,10 +11524,12 @@ export interface components {
       remediation_command?: string;
     };
     BrowserImportResult: {
+      /** Format: date-time */
+      expires_at?: string | null;
       import_consent_id?: string;
-      imported_count: number;
-      skipped_count: number;
-      skipped_hosts: string[];
+      imported_count?: number | null;
+      skipped_count?: number | null;
+      skipped_hosts?: string[];
     };
     BrowserImportSources: {
       sources: components["schemas"]["Source"][];
@@ -21554,6 +21556,26 @@ export interface components {
       trigger_enabled: number;
       trigger_total: number;
     };
+    SettingsBrowserPayload: {
+      cookie_import_enabled: boolean;
+      custom_search_url: string;
+      default_appearance: string;
+      default_runtime: string;
+      default_viewport: string;
+      /** Format: double */
+      default_zoom: number;
+      journal_retention_days: number;
+      link_target: string;
+      remote: components["schemas"]["SettingsBrowserRemotePayload"];
+      search_engine: string;
+      terminal_open: boolean;
+    };
+    SettingsBrowserRemotePayload: {
+      enabled: boolean;
+      max_fps: number;
+      max_quality: number;
+      max_width: number;
+    };
     SettingsBusyInputPayload: {
       default_mode: string;
     };
@@ -21668,6 +21690,7 @@ export interface components {
       restart: components["schemas"]["SettingsActionMetadataPayload"];
     };
     SettingsGeneralConfigPayload: {
+      browser?: components["schemas"]["SettingsBrowserPayload"] | null;
       busy_input?: components["schemas"]["SettingsBusyInputPayload"] | null;
       daemon: components["schemas"]["SettingsDaemonPayload"];
       desktop?: components["schemas"]["SettingsDesktopPayload"] | null;

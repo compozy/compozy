@@ -332,6 +332,29 @@ type SettingsAutomationRuntimePayload struct {
 	LastSyncedAt      *time.Time `json:"last_synced_at,omitempty"`
 }
 
+// SettingsBrowserPayload is a daemon API value.
+type SettingsBrowserPayload struct {
+	DefaultRuntime       string                       `json:"default_runtime"`
+	LinkTarget           string                       `json:"link_target"`
+	TerminalOpen         bool                         `json:"terminal_open"`
+	SearchEngine         string                       `json:"search_engine"`
+	CustomSearchURL      string                       `json:"custom_search_url"`
+	DefaultViewport      string                       `json:"default_viewport"`
+	DefaultZoom          float64                      `json:"default_zoom"`
+	DefaultAppearance    string                       `json:"default_appearance"`
+	JournalRetentionDays int                          `json:"journal_retention_days"`
+	CookieImportEnabled  bool                         `json:"cookie_import_enabled"`
+	Remote               SettingsBrowserRemotePayload `json:"remote"`
+}
+
+// SettingsBrowserRemotePayload is a daemon API value.
+type SettingsBrowserRemotePayload struct {
+	Enabled    bool `json:"enabled"`
+	MaxFPS     int  `json:"max_fps"`
+	MaxQuality int  `json:"max_quality"`
+	MaxWidth   int  `json:"max_width"`
+}
+
 // SettingsBusyInputPayload is a daemon API value.
 type SettingsBusyInputPayload struct {
 	DefaultMode string `json:"default_mode"`
@@ -421,30 +444,4 @@ type SettingsExtensionGitHubSourcePayload struct {
 // SettingsExtensionGitSourcePayload is a daemon API value.
 type SettingsExtensionGitSourcePayload struct {
 	Enabled bool `json:"enabled"`
-}
-
-// SettingsExtensionRateLimitPayload is a daemon API value.
-type SettingsExtensionRateLimitPayload struct {
-	Requests int    `json:"requests"`
-	Window   string `json:"window"`
-	Queue    int    `json:"queue"`
-}
-
-// SettingsExtensionResourcesPayload is a daemon API value.
-type SettingsExtensionResourcesPayload struct {
-	AllowedKinds           []string                          `json:"allowed_kinds,omitempty"`
-	MaxScope               ResourceScopeKind                 `json:"max_scope,omitempty"`
-	SnapshotRateLimit      SettingsExtensionRateLimitPayload `json:"snapshot_rate_limit"`
-	OperatorWriteRateLimit SettingsExtensionRateLimitPayload `json:"operator_write_rate_limit"`
-}
-
-// SettingsExtensionSourcesPayload is a daemon API value.
-type SettingsExtensionSourcesPayload struct {
-	GitHub SettingsExtensionGitHubSourcePayload `json:"github"`
-	Git    SettingsExtensionGitSourcePayload    `json:"git"`
-}
-
-// SettingsExtensionTrustPayload is a daemon API value.
-type SettingsExtensionTrustPayload struct {
-	AllowUnverified bool `json:"allow_unverified"`
 }
