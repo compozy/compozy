@@ -1,0 +1,20 @@
+import { computerQueryKey } from "@/lib/computer-scope";
+import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../types";
+
+const root = (scope: BrowserScope) =>
+  computerQueryKey(scope.computerId, "browser", scope.workspaceId, scope.profile ?? "");
+export const browserKeys = {
+  all: root,
+  engine: (s: BrowserScope) => [...root(s), "engine"] as const,
+  tabs: (s: BrowserScope) => [...root(s), "tabs"] as const,
+  tab: (s: BrowserScope, id: string) => [...root(s), "tab", id] as const,
+  profiles: (s: BrowserScope) => [...root(s), "profiles"] as const,
+  importSources: (s: BrowserScope) => [...root(s), "import-sources"] as const,
+  policies: (s: BrowserScope) => [...root(s), "policies"] as const,
+  servers: (s: BrowserScope) => [...root(s), "servers"] as const,
+  login: (s: BrowserScope, tab: string, id: string) => [...root(s), "login", tab, id] as const,
+  journal: (s: BrowserScope, filters: BrowserJournalFilters) =>
+    [...root(s), "journal", filters] as const,
+  logs: (s: BrowserScope, tab: string, filters: BrowserLogFilters) =>
+    [...root(s), "logs", tab, filters] as const,
+};

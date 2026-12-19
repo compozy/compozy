@@ -1,0 +1,353 @@
+import type { OperationRequestBody as Body, OperationResponse as Result } from "@/lib/api-contract";
+import type {
+  BrowserScope,
+  BrowserViewport,
+  BrowserJournalFilters,
+  BrowserLogFilters,
+  BrowserTabFilters,
+  BrowserTab,
+} from "../types";
+import { binary, json, segment } from "./browser-http";
+
+const tab = (id: string) => "/browsers/" + segment(id);
+const profile = (id: string) => "/browser-profiles/" + segment(id);
+const annotation = (tabId: string, id: string) => tab(tabId) + "/annotations/" + segment(id);
+const login = (tabId: string, id: string) => tab(tabId) + "/login-requests/" + segment(id);
+
+export const browserApi = {
+  status(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserStatus", 200>>(scope, "/api/browser/engine", {
+      params: { workspace_id: scope.workspaceId },
+      signal,
+    });
+  },
+  install(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserInstall", 200> | Result<"browserInstall", 202>>(
+      scope,
+      "/api/browser/engine/install",
+      { method: "POST", body: {}, signal }
+    );
+  },
+  importSources(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserImportSources", 200>>(scope, "/api/browser/import-sources", {
+      signal,
+    });
+  },
+  relayTicket(scope: BrowserScope, body: Body<"browserRelayTicket">, signal?: AbortSignal) {
+    return json<Result<"browserRelayTicket", 200>>(scope, "/api/browser/desktop-relay/ticket", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  servers(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserServers", 200>>(scope, "/browser-servers", { signal });
+  },
+  list(scope: BrowserScope, filters: BrowserTabFilters = {}, signal?: AbortSignal) {
+    return json<Result<"browserList", 200>>(scope, "/browsers", { params: filters, signal });
+  },
+  open(scope: BrowserScope, body: Body<"browserOpen">, signal?: AbortSignal) {
+    return json<Result<"browserOpen", 200> | Result<"browserOpen", 202>>(scope, "/browsers", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<Result<"browserGet", 200>>(scope, tab(tabId), { signal });
+  },
+  close(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<Result<"browserClose", 200>>(scope, tab(tabId), { method: "DELETE", signal });
+  },
+  navigate(
+    scope: BrowserScope,
+    tabId: string,
+    body: Body<"browserNavigate">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserNavigate", 200>>(scope, tab(tabId) + "/navigate", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  control(scope: BrowserScope, tabId: string, body: Body<"browserControl">, signal?: AbortSignal) {
+    return json<Result<"browserControl", 200>>(scope, tab(tabId) + "/control", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  runtime(scope: BrowserScope, tabId: string, body: Body<"browserRuntime">, signal?: AbortSignal) {
+    return json<Result<"browserRuntime", 200>>(scope, tab(tabId) + "/runtime", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  act(scope: BrowserScope, tabId: string, body: Body<"browserAct">, signal?: AbortSignal) {
+    return json<Result<"browserAct", 200>>(scope, tab(tabId) + "/act", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  snapshot(
+    scope: BrowserScope,
+    tabId: string,
+    body: Body<"browserSnapshot">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserSnapshot", 200>>(scope, tab(tabId) + "/snapshot", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  wait(scope: BrowserScope, tabId: string, body: Body<"browserWait">, signal?: AbortSignal) {
+    return json<Result<"browserWait", 200>>(scope, tab(tabId) + "/wait", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  evaluate(
+    scope: BrowserScope,
+    tabId: string,
+    body: Body<"browserEvaluate">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserEvaluate", 200>>(scope, tab(tabId) + "/evaluate", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  resize(scope: BrowserScope, tabId: string, viewport: BrowserViewport, signal?: AbortSignal) {
+    return json<Result<"browserAct", 200>>(scope, tab(tabId) + "/act", {
+      method: "POST",
+      body: { action: "resize", viewport },
+      signal,
+    });
+  },
+  attachTicket(scope: BrowserScope, tabId: string, mode: "read" | "operate", signal?: AbortSignal) {
+    return json<Result<"browserAttachTicket", 200>>(scope, tab(tabId) + "/attach-ticket", {
+      method: "POST",
+      body: { mode },
+      signal,
+    });
+  },
+  screenshot(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<Result<"browserSaveScreenshot", 200>>(scope, tab(tabId) + "/screenshot", {
+      method: "POST",
+      body: {},
+      signal,
+    });
+  },
+  logs(scope: BrowserScope, tabId: string, filters: BrowserLogFilters = {}, signal?: AbortSignal) {
+    return json<Result<"browserLogs", 200>>(scope, tab(tabId) + "/logs", {
+      params: filters,
+      signal,
+    });
+  },
+  profiles(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserProfiles", 200>>(scope, "/browser-profiles", { signal });
+  },
+  createProfile(scope: BrowserScope, body: Body<"browserProfileCreate">, signal?: AbortSignal) {
+    return json<Result<"browserProfileCreate", 200>>(scope, "/browser-profiles", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  clearProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
+      method: "POST",
+      body: {},
+      signal,
+    });
+  },
+  deleteProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return json<Result<"browserProfileDelete", 200>>(scope, profile(id), {
+      method: "DELETE",
+      signal,
+    });
+  },
+  importCookies(
+    scope: BrowserScope,
+    id: string,
+    body: Body<"browserProfileImport">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserProfileImport", 200>>(scope, profile(id) + "/import", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  importBatch(
+    scope: BrowserScope,
+    id: string,
+    body: Body<"browserCookieBatch">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserCookieBatch", 200>>(scope, profile(id) + "/cookies/import-batch", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  vaultPolicies(scope: BrowserScope, signal?: AbortSignal) {
+    return json<Result<"browserVaultPolicies", 200>>(scope, "/browser-vault-policies", { signal });
+  },
+  putVaultPolicy(scope: BrowserScope, body: Body<"browserVaultPut">, signal?: AbortSignal) {
+    return json<Result<"browserVaultPut", 200>>(scope, "/browser-vault-policies", {
+      method: "PUT",
+      body: body,
+      signal,
+    });
+  },
+  deleteVaultPolicy(scope: BrowserScope, ref: string, signal?: AbortSignal) {
+    return json<Result<"browserVaultDelete", 200>>(scope, "/browser-vault-policies", {
+      method: "DELETE",
+      params: { ref },
+      signal,
+    });
+  },
+  startAnnotation(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
+    return json<Result<"browserAnnotationStart", 200>>(scope, tab(tabId) + "/annotations/start", {
+      method: "POST",
+      body: {},
+      signal,
+    });
+  },
+  pick(scope: BrowserScope, tabId: string, body: Body<"browserPick">, signal?: AbortSignal) {
+    return json<Result<"browserPick", 200>>(scope, tab(tabId) + "/pick", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  previewStyle(
+    scope: BrowserScope,
+    tabId: string,
+    sid: string,
+    body: Body<"browserStylePreview">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserStylePreview", 200>>(
+      scope,
+      annotation(tabId, sid) + "/style-preview",
+      { method: "POST", body: body, signal }
+    );
+  },
+  commitAnnotation(
+    scope: BrowserScope,
+    tabId: string,
+    sid: string,
+    body: Body<"browserAnnotationCommit">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserAnnotationCommit", 200>>(scope, annotation(tabId, sid) + "/commit", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  cancelAnnotation(scope: BrowserScope, tabId: string, sid: string, signal?: AbortSignal) {
+    return json<Result<"browserAnnotationCancel", 200>>(scope, annotation(tabId, sid), {
+      method: "DELETE",
+      signal,
+    });
+  },
+  requestLogin(
+    scope: BrowserScope,
+    tabId: string,
+    body: Body<"browserRequestLogin">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserRequestLogin", 200>>(scope, tab(tabId) + "/login-requests", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  getLogin(scope: BrowserScope, tabId: string, id: string, signal?: AbortSignal) {
+    return json<Result<"browserLoginGet", 200>>(scope, login(tabId, id), { signal });
+  },
+  resolveLogin(
+    scope: BrowserScope,
+    tabId: string,
+    id: string,
+    body: Body<"browserLoginResolve">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserLoginResolve", 200>>(scope, login(tabId, id) + "/resolve", {
+      method: "POST",
+      body: body,
+      signal,
+    });
+  },
+  ackLogin(scope: BrowserScope, tabId: string, id: string, signal?: AbortSignal) {
+    return json<Result<"browserLoginAck", 200>>(scope, login(tabId, id) + "/ack", {
+      method: "POST",
+      body: {},
+      signal,
+    });
+  },
+  journal(
+    scope: BrowserScope,
+    filters: BrowserJournalFilters & { cursor?: string } = {},
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserJournalList", 200>>(scope, "/browser-journal", {
+      params: filters,
+      signal,
+    });
+  },
+  async getVaultPolicy(scope: BrowserScope, ref: string, signal?: AbortSignal) {
+    const { policies } = await browserApi.vaultPolicies(scope, signal);
+    return policies.find(policy => policy.ref === ref) ?? null;
+  },
+  async listLoginRequests(scope: BrowserScope, tabs: readonly BrowserTab[], signal?: AbortSignal) {
+    const requests = tabs.flatMap(t =>
+      t.control.login_req_id
+        ? [browserApi.getLogin(scope, t.tab_id, t.control.login_req_id, signal)]
+        : []
+    );
+    return Promise.all(requests);
+  },
+  uploads(
+    scope: BrowserScope,
+    tabId: string,
+    chooserId: string,
+    files: readonly File[],
+    signal?: AbortSignal
+  ) {
+    const body = new FormData();
+    body.set("chooser_id", chooserId);
+    for (const file of files) body.append("files", file);
+    return json<Result<"browserUploads", 200>>(scope, tab(tabId) + "/uploads", {
+      method: "POST",
+      body,
+      signal,
+    });
+  },
+  artifact(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return binary(scope, "/browser-artifacts/" + segment(id), { signal });
+  },
+  download(scope: BrowserScope, tabId: string, id: string, signal?: AbortSignal) {
+    return binary(scope, tab(tabId) + "/downloads/" + segment(id), { signal });
+  },
+  pdf(scope: BrowserScope, tabId: string, docId: string, signal?: AbortSignal) {
+    return binary(scope, tab(tabId) + "/pdf", { params: { doc_id: docId }, signal });
+  },
+  exportJournal(
+    scope: BrowserScope,
+    filters: BrowserJournalFilters,
+    format: "markdown-zip" | "json-zip",
+    signal?: AbortSignal
+  ) {
+    return binary(scope, "/browser-journal/export", { params: { ...filters, format }, signal });
+  },
+};

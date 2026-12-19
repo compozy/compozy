@@ -1,0 +1,58 @@
+import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+import type { ComputerId } from "@/lib/computer-scope";
+
+export interface BrowserScope {
+  workspaceId: string;
+  computerId?: ComputerId;
+  profile?: string;
+}
+export type BrowserStatus = OperationResponse<"browserStatus", 200>;
+export type BrowserInstalling = OperationResponse<"browserOpen", 202>;
+export type BrowserTab = OperationResponse<"browserGet", 200>;
+export type BrowserViewport = BrowserTab["viewport"];
+export type BrowserControl = BrowserTab["control"];
+export type BrowserProfile = OperationResponse<"browserProfileCreate", 200>;
+export type BrowserVaultPolicy = OperationResponse<"browserVaultPut", 200>;
+export type BrowserLoginRequest = OperationResponse<"browserLoginGet", 200>;
+export type BrowserJournalEntry = OperationResponse<"browserJournalList", 200>["entries"][number];
+export type BrowserLog = OperationResponse<"browserLogs", 200>["entries"][number];
+export type BrowserJournalFilters = Omit<
+  NonNullable<OperationQuery<"browserJournalList">>,
+  "profile" | "cursor"
+>;
+export type BrowserLogFilters = Omit<NonNullable<OperationQuery<"browserLogs">>, "profile">;
+export type BrowserTabFilters = Omit<NonNullable<OperationQuery<"browserList">>, "profile">;
+export type BrowserOpenRequest = OperationRequestBody<"browserOpen">;
+export type BrowserNavigateRequest = OperationRequestBody<"browserNavigate">;
+export type BrowserImportRequest = OperationRequestBody<"browserProfileImport">;
+export type BrowserAnnotation = OperationResponse<"browserAnnotationCommit", 200>;
+export type BrowserAnnotationSession = OperationResponse<"browserAnnotationStart", 200>;
+export type BrowserSelection = OperationResponse<"browserPick", 200>;
+export type BrowserElement = NonNullable<BrowserSelection["element"]>;
+export interface PendingBrowserAnnotation extends BrowserScope {
+  targetSessionId: string;
+  annotation: BrowserAnnotation;
+}
+export interface BrowserSessionTarget {
+  id: string;
+  title: string;
+}
+export interface BrowserWindowAppProps extends BrowserScope {
+  mode: "start" | "tab" | "journal";
+  tabId?: string;
+  readOnly?: boolean;
+  onOpenTab: (tabId: string) => void;
+  onOpenJournal: () => void;
+  onOpenSettings: () => void;
+  onOpenSession: (sessionId: string) => void;
+  onOpenVault: () => void;
+  sessions?: readonly BrowserSessionTarget[];
+  targetSessionId?: string;
+  onStartSession?: () => Promise<string>;
+  onSendAnnotation?: (item: PendingBrowserAnnotation) => Promise<void> | void;
+  onOpenStart?: () => void;
+  initialUrl?: string;
+  searchUrl?: string;
+  defaultRuntime?: string;
+  defaultViewport?: BrowserViewport;
+}
