@@ -10,6 +10,7 @@ export type VaultListFilter = NonNullable<OperationQuery<"listVaultSecrets">>;
 // Mirrors supportedNamespaces in internal/vault/types.go; update both together.
 export const VAULT_NAMESPACES = [
   "automation",
+  "browser",
   "extensions",
   "hooks",
   "mcp",

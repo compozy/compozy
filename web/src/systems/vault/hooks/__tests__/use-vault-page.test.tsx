@@ -115,6 +115,19 @@ describe("useVaultPage route state", () => {
     mocks.allSecretsState.isSuccess = true;
   });
 
+  it("Should start a browser secret in the filtered namespace", () => {
+    const { result } = renderHook(() => useVaultPage({ namespace: "browser" }));
+    expect(result.current.filter).toEqual({ namespace: "browser" });
+    act(() => result.current.openCreate());
+    expect(result.current.editor).toMatchObject({ draft: { ref: "browser/" } });
+    act(() => result.current.updateDraft(draft => ({ ...draft, secretValue: "synthetic" })));
+    expect(result.current.editorIsValid).toBe(false);
+    act(() => result.current.updateDraft(draft => ({ ...draft, ref: "browser/checkout/extra" })));
+    expect(result.current.editorIsValid).toBe(false);
+    act(() => result.current.updateDraft(draft => ({ ...draft, ref: "browser/checkout" })));
+    expect(result.current.editorIsValid).toBe(true);
+  });
+
   it("Should derive the API filter and write prefix, namespace, and view through route search", () => {
     const { result } = renderHook(() =>
       useVaultPage({ namespace: "providers", q: "vault:providers/", view: "cards" })

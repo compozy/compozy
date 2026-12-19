@@ -7,6 +7,7 @@ import {
   Disclosure,
   Input,
   MonoId,
+  NativeSelect,
   RequiredMark,
   SecretField,
   Switch,
@@ -14,7 +15,10 @@ import {
 
 import type { ReactNode } from "react";
 import type { VaultDraft, VaultEditorState } from "../hooks/vault-page-logic";
-import { normalizeVaultRef } from "../lib/normalize-vault-ref";
+import { BrowserPolicyNote } from "./vault-security-note";
+import { VAULT_NAMESPACES } from "../types";
+import { parseVaultNamespaceFilter } from "../lib/vault-route-search";
+import { browserSecretNameError, normalizeVaultRef } from "../lib/normalize-vault-ref";
 import { ModalSettingsFieldRow } from "@/systems/settings/components/settings-field-row";
 import { SettingsEditorDialog } from "@/systems/settings/components/settings-editor-dialog";
 
@@ -50,6 +54,8 @@ export function VaultEditor({
 
   const draft = editor.draft;
   const savedAs = normalizeVaultRef(draft.ref);
+  const name = savedAs.slice("vault:".length);
+  const namespace = name.includes("/") ? parseVaultNamespaceFilter(name.split("/")[0]) : undefined;
 
   return (
     <SettingsEditorDialog
@@ -72,16 +78,38 @@ export function VaultEditor({
     >
       <div className="flex flex-col gap-4.5">
         <ModalSettingsFieldRow
+          label="Namespace"
+          control={
+            <NativeSelect
+              aria-label="Namespace"
+              value={namespace ?? ""}
+              disabled={isSaving}
+              onChange={event => {
+                const path = namespace ? name.slice(namespace.length + 1) : name;
+                const ref = event.target.value + "/" + path;
+                onChange(current => ({ ...current, ref, overwriteConfirmed: false }));
+              }}
+            >
+              <option value="" disabled>
+                Choose a namespace
+              </option>
+              {VAULT_NAMESPACES.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </NativeSelect>
+          }
+        />
+        <ModalSettingsFieldRow
           label={
             <>
               Name
               <RequiredMark />
             </>
           }
-          help={
-            nameHelp ??
-            "Start with providers/, profiles/, automation/, mcp/, hooks/, extensions/, sessions/, or observability/, followed by a path. For example: automation/editorial/notes-token. Keep the first path part lowercase."
-          }
+          help={nameHelp ?? "Enter the namespace and path, for example browser/checkout-reader."}
+          error={browserSecretNameError(savedAs)}
           helpLabel="About name"
           description={
             savedAs ? (
@@ -101,7 +129,7 @@ export function VaultEditor({
             />
           }
         />
-        {policyNotice}
+        {policyNotice ?? (namespace === "browser" && <BrowserPolicyNote />)}
         {refExists ? (
           <Alert variant="warning" data-testid="settings-vault-editor-overwrite">
             <AlertCircle className="size-4" />

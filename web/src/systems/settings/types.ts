@@ -274,6 +274,7 @@ export interface SettingsSectionDescriptor {
 export type SettingsSectionSlug =
   | "general"
   | "terminal"
+  | "browser"
   | "appearance"
   | "layouts"
   | "account"

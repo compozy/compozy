@@ -1,0 +1,286 @@
+// Suite: Browser settings. The page binds mutations to the selected computer, profile and workspace.
+// Boundary: the real route view and Query adapters use a synthetic daemon transport.
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { UIProvider } from "@compozy/ui";
+import { renderWithTopbar } from "@/test/render-with-topbar";
+import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
+import { BrowserSettingsPage } from "../-browser-settings-page";
+import { browserSettingsApi } from "../-browser-settings-api";
+
+vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/workspace/hooks/use-active-workspace")>()),
+  useActiveWorkspace: () => ({
+    activeWorkspace: { id: "ws-one", name: "Example" },
+    dataScope: { kind: "project" },
+  }),
+}));
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles/hooks/use-profile-read-scope")>()),
+  useProfileReadScope: () => ({ destination: "work" }),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const browser = {
+  default_runtime: "auto",
+  link_target: "app",
+  terminal_open: false,
+  search_engine: "duckduckgo",
+  custom_search_url: "",
+  default_viewport: "fill",
+  default_zoom: 1,
+  default_appearance: "system",
+  journal_retention_days: 30,
+  cookie_import_enabled: true,
+  remote: { enabled: true, max_fps: 15, max_quality: 60, max_width: 1440 },
+};
+const ref = "vault:browser/checkout";
+const profilePath = "/api/workspaces/ws-one/browser-profiles";
+const policiesPath = "/api/workspaces/ws-one/browser-vault-policies";
+const profile = (id: string) => ({ id, name: id, kind: "persistent", cookie_count: 0 });
+
+function renderPage({ limit = false, deny = false, viewer = false, disabled = false } = {}) {
+  let profiles = [
+    profile("default"),
+    ...Array.from({ length: limit ? 24 : 1 }, (_, i) => profile("qa-" + i)),
+  ];
+  let origins: string[] = [];
+  let config = {
+    ...settingsGeneralSectionFixture.config,
+    browser: { ...browser, cookie_import_enabled: !disabled },
+  };
+  const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+    const path = url.pathname;
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    if (method !== "GET") writes.push({ path, method, params: url.searchParams, body });
+    if (path === "/api/settings/general") {
+      if (method === "PATCH") {
+        config = body.config;
+        return Response.json({ applied: true });
+      }
+      return Response.json({ ...settingsGeneralSectionFixture, config, revision: "r1" });
+    }
+    if (path.startsWith("/api/browser/engine"))
+      return Response.json({
+        engine: { state: "installed", version: "123", executable_path: "/test/chromium" },
+      });
+    if (path === profilePath) {
+      if (method === "POST") {
+        profiles = [...profiles, profile(body.id)];
+        return Response.json(profile(body.id));
+      }
+      return Response.json({
+        profiles: [...profiles, { id: "incognito", kind: "ephemeral", name: "Incognito" }],
+      });
+    }
+    if (path === policiesPath) {
+      if (viewer) return Response.json({ code: "remote_scope_denied" }, { status: 403 });
+      if (method === "PUT") origins = body.allowed_origins;
+      if (method === "DELETE") origins = [];
+      return Response.json({ policies: [{ ref, allowed_origins: origins }] });
+    }
+    if (path === "/api/vault/secrets" && url.searchParams.get("namespace") === "browser")
+      return Response.json({ secrets: [{ ref, namespace: "browser" }] });
+    if (path === "/api/browser/import-sources")
+      return Response.json({
+        sources: [
+          {
+            id: "chrome",
+            name: "Chrome",
+            status: "ready",
+            profiles: [{ id: "work-source", name: "Fixture" }],
+          },
+          { id: "edge", name: "Edge", status: "browser_running", profiles: [] },
+        ],
+      });
+    if (path.endsWith("/import")) {
+      if (body.confirm) return Response.json({ import_consent_id: "grant" });
+      if (deny) return Response.json({ code: "browser_import_keychain_denied" }, { status: 403 });
+      return Response.json({
+        imported_count: 4,
+        skipped_count: 1,
+        skipped_hosts: ["skip.example"],
+      });
+    }
+    if (method === "DELETE") profiles = profiles.filter(item => !path.endsWith("/" + item.id));
+    return Response.json({ cleared: true });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const router = createRouter({
+    routeTree: createRootRoute({ component: BrowserSettingsPage }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  renderWithTopbar(
+    <UIProvider skipAnimations reducedMotion="never">
+      <RouterProvider router={router} />
+    </UIProvider>
+  );
+  return { writes, user: userEvent.setup() };
+}
+
+describe("BrowserSettingsPage", () => {
+  it("Should re-verify Chromium and limit the workspace to 24 named profiles", async () => {
+    const { user, writes } = renderPage({ limit: true });
+    await user.click(await screen.findByRole("button", { name: "Re-verify" }));
+    await waitFor(() => expect(writes[0]?.path).toBe("/api/browser/engine/install"));
+    expect(screen.getByText("24 / 24")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Delete default" })).toBeNull();
+    expect(screen.getByText("Incognito")).toBeInTheDocument();
+  });
+
+  it("Should persist a profile and require confirmation before deletion", async () => {
+    const { user, writes } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create profile" }));
+    await user.type(screen.getByRole("textbox", { name: "Profile name" }), "staging");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.click(await screen.findByRole("button", { name: "Delete staging" }));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      path: profilePath,
+      method: "POST",
+      body: { id: "staging", name: "staging" },
+    });
+    expect(writes[0].params.get("profile")).toBe("work");
+    await user.click(await screen.findByRole("button", { name: "Delete profile" }));
+    await waitFor(() =>
+      expect(writes[1]).toMatchObject({ method: "DELETE", path: profilePath + "/staging" })
+    );
+  });
+
+  it("Should require confirmation before clearing site data", async () => {
+    const { user, writes } = renderPage();
+    const controls = await screen.findAllByRole("button", { name: "Clear cookies and cache" });
+    await user.click(controls[0]);
+    expect(writes).toHaveLength(0);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Clear cookies and cache" }));
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({ method: "POST", path: profilePath + "/default/clear" })
+    );
+  });
+
+  it("Should reject paths and wildcards and delete the last exact origin", async () => {
+    const { user, writes } = renderPage();
+    const input = await screen.findByPlaceholderText("https://staging.example.com");
+    expect(screen.getByRole("link", { name: "New browser secret" })).toHaveAttribute(
+      "href",
+      "/vault?namespace=browser"
+    );
+    const approve = screen.getByRole("button", { name: "Approve origin" });
+    for (const value of ["https://*.example.com", "https://example.com/path"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(approve).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: "https://example.com" } });
+    await user.click(approve);
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(writes[0]).toMatchObject({
+      method: "PUT",
+      path: policiesPath,
+      body: { ref, allowed_origins: ["https://example.com"] },
+    });
+    await waitFor(() => expect(writes[1]?.params.get("ref")).toBe(ref));
+    expect(writes[1].method).toBe("DELETE");
+  });
+
+  it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
+    const { user, writes } = renderPage({ disabled: true });
+    const search = await screen.findByRole("combobox", { name: "Search engine" });
+    expect(screen.getByRole("button", { name: /Import cookies from/ })).toBeDisabled();
+    await user.selectOptions(search, "custom");
+    expect(screen.getByTestId("settings-page-browser-save")).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText("https://search.example/?q=%s"), {
+      target: { value: "https://example.com/?q=%s" },
+    });
+    await user.click(screen.getByTestId("settings-page-browser-save"));
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        method: "PATCH",
+        body: {
+          expected_revision: "r1",
+          config: {
+            terminal: settingsGeneralSectionFixture.config.terminal,
+            browser: { search_engine: "custom", cookie_import_enabled: false },
+          },
+        },
+      })
+    );
+  });
+
+  it("Should hide operator actions from viewers", async () => {
+    renderPage({ viewer: true });
+    await screen.findByText("Only operators can change browser settings.");
+    expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Import cookies from/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "New browser secret" })).toBeNull();
+  });
+
+  it.each([false, true])("Should require consent before one import with denied=%s", async deny => {
+    const { user, writes } = renderPage({ deny });
+    await user.click(await screen.findByRole("button", { name: /Import cookies from/ }));
+    const source = await screen.findByRole("combobox", { name: "Browser and profile" });
+    expect(screen.getByRole("option", { name: /Edge/ })).toBeDisabled();
+    await user.selectOptions(source, screen.getByRole("option", { name: "Chrome · Fixture" }));
+    const destination = screen.getByRole("combobox", { name: "Browser profile" });
+    expect(within(destination).queryByRole("option", { name: "Incognito" })).toBeNull();
+    await user.selectOptions(destination, "qa-0");
+    const host = screen.getByPlaceholderText("example.com");
+    fireEvent.change(host, { target: { value: "https://example.com" } });
+    expect(screen.getByRole("button", { name: "Review import" })).toBeDisabled();
+    fireEvent.change(host, { target: { value: "example.com" } });
+    await user.click(screen.getByRole("button", { name: "Review import" }));
+    expect(screen.getByText(/expires after 60 seconds/)).toBeVisible();
+    expect(writes).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Allow and import" }));
+    if (deny) expect(await screen.findByText(/Keychain denied access/)).toBeVisible();
+    else expect(await screen.findByText(/4 cookies imported/)).toBeVisible();
+    const selection = {
+      source: "chrome",
+      source_profile: "work-source",
+      host_filter: "example.com",
+    };
+    expect(writes.map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: profilePath + "/qa-0/import", body: { ...selection, confirm: true } },
+      { path: profilePath + "/qa-0/import", body: { ...selection, import_consent_id: "grant" } },
+    ]);
+  });
+
+  it("Should scope the remote consent and batch to the same computer and destination", async () => {
+    const api = browserSettingsApi({
+      computerId: "studio",
+      workspaceId: "ws-one",
+      profile: "work",
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ import_consent_id: "grant" }))
+      .mockResolvedValueOnce(
+        Response.json({ imported_count: 1, skipped_count: 0, skipped_hosts: [] })
+      );
+    vi.stubGlobal("fetch", fetch);
+    await api.importCookies(
+      "qa-0",
+      { source: "chrome", source_profile: "fixture" },
+      new AbortController().signal
+    );
+    const path = "/c/studio" + profilePath + "/qa-0";
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      path + "/import?profile=work",
+      path + "/cookies/import-batch?profile=work",
+    ]);
+  });
+});

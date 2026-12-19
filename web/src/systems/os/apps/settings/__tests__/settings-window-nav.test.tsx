@@ -165,6 +165,18 @@ async function renderNav(initialPath: string) {
 }
 
 describe("SettingsWindowNav", () => {
+  it("Should find Browser by cookie import and route the window below Terminal", async () => {
+    const user = userEvent.setup();
+    const { onNavigate } = await renderNav("/settings/general");
+    const links = screen.getAllByRole("link");
+    expect(links[links.indexOf(screen.getByRole("link", { name: "Terminal" })) + 1]).toBe(
+      screen.getByRole("link", { name: "Browser" })
+    );
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "cookies");
+    await user.click(screen.getByRole("link", { name: "Browser" }));
+    expect(onNavigate).toHaveBeenCalledWith({ pathname: "/settings/browser", search: {} });
+  });
+
   it("Should hand a plain click to the shell even when the location already reads the section", async () => {
     const user = userEvent.setup();
     const { onNavigate, router } = await renderNav("/settings/profiles");

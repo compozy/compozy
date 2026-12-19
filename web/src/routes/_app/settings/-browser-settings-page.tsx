@@ -1,0 +1,272 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, NativeSelect, Pill, Progress, Spinner } from "@compozy/ui";
+import {
+  AppWindow,
+  CircleCheck,
+  Cpu,
+  Download,
+  FolderOpen,
+  RefreshCw,
+  TriangleAlert,
+} from "@compozy/ui/icons";
+import { isAutoComputerId } from "@/lib/computer-scope";
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { useProfileReadScope } from "@/systems/profiles";
+import {
+  SettingRow,
+  SettingsGroup,
+  SettingsPageFrame,
+  SettingsPageState,
+  SettingsSaveBar,
+  useSettingsTopbar,
+} from "@/systems/settings";
+import { useActiveWorkspace } from "@/systems/workspace";
+import { BrowserSettingLabel } from "./-browser-setting-label";
+import {
+  browserSettingsApi,
+  BrowserSettingsError,
+  type BrowserSettingsApi,
+  type BrowserScope,
+} from "./-browser-settings-api";
+import { BrowserPreferences } from "./-browser-preferences";
+import { useBrowserPreferences } from "./-browser/hooks/use-browser-preferences";
+import { BrowserProfiles } from "./-browser-profiles";
+import { BrowserOriginPolicies } from "./-browser-origin-policies";
+
+export function BrowserSettingsPage() {
+  useSettingsTopbar();
+  const computerId = useCurrentComputerId();
+  const workspace = useActiveWorkspace();
+  const { destination } = useProfileReadScope();
+  const [choice, setChoice] = useState("");
+  if (isAutoComputerId(computerId))
+    return (
+      <SettingsPageFrame slug="browser">
+        <SettingRow label="Select a computer to manage Browser." />
+      </SettingsPageFrame>
+    );
+  if (workspace.isError)
+    return (
+      <SettingsPageState
+        state="error"
+        slug="browser"
+        error={workspace.error}
+        onRetry={() => void workspace.refetch()}
+      />
+    );
+  if (workspace.pending) return <SettingsPageState state="loading" slug="browser" />;
+  const all = workspace.dataScope?.kind === "all";
+  const project = all
+    ? workspace.workspaces.find(item => item.id === choice)
+    : workspace.activeWorkspace;
+  const scope = { computerId, profile: destination, workspaceId: project?.id ?? "@user" };
+  const label = project?.name ?? "User";
+  return (
+    <BrowserSettingsContent
+      key={JSON.stringify(scope)}
+      scope={scope}
+      workspaceName={label}
+      workspacePicker={
+        all && (
+          <SettingRow
+            label="Workspace"
+            control={
+              <NativeSelect
+                value={scope.workspaceId}
+                onChange={event => setChoice(event.target.value)}
+              >
+                <option value="@user">User</option>
+                {workspace.workspaces.map(item => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            }
+          />
+        )
+      }
+    />
+  );
+}
+
+function BrowserSettingsContent({
+  scope,
+  workspaceName,
+  workspacePicker,
+}: {
+  scope: BrowserScope;
+  workspaceName: string;
+  workspacePicker: React.ReactNode;
+}) {
+  const api = browserSettingsApi(scope);
+  const preferences = useBrowserPreferences(scope.computerId);
+  const profiles = useQuery(api.profiles);
+  const policy = useQuery(api.policies);
+  const denied = [profiles.error, policy.error, preferences.query.error].some(
+    error => error instanceof BrowserSettingsError && error.status === 403
+  );
+  if (policy.isPending || (profiles.isPending && preferences.query.isPending))
+    return <SettingsPageState state="loading" slug="browser" />;
+  return (
+    <SettingsPageFrame
+      slug="browser"
+      description={
+        denied
+          ? "Only operators can change browser settings."
+          : "Browser settings for " + scope.profile + " / " + workspaceName + "."
+      }
+      saveBar={!denied && <SettingsSaveBar slug="browser" {...preferences.saveBar} />}
+    >
+      {workspacePicker}
+      <BrowserEngine api={api} viewer={denied} />
+      {profiles.isPending ? (
+        <Spinner aria-label="Loading profiles" />
+      ) : profiles.isError ? (
+        <SettingRow
+          label="Browser profiles"
+          error={profiles.error.message}
+          control={
+            <Button size="sm" onClick={() => void profiles.refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      ) : (
+        <BrowserProfiles
+          api={api}
+          scope={scope}
+          workspaceName={workspaceName}
+          profiles={profiles.data.profiles}
+          viewer={denied}
+          importDisabled={preferences.cookieImportEnabled === false}
+        />
+      )}
+      {!denied && <BrowserOriginPolicies api={api} scope={scope} workspaceName={workspaceName} />}
+      {!denied &&
+        (preferences.fields ? (
+          <BrowserPreferences {...preferences.fields} />
+        ) : (
+          <SettingRow
+            label="Browser preferences"
+            description={
+              preferences.query.isPending
+                ? "Loading preferences…"
+                : "This computer did not provide browser preferences."
+            }
+            error={preferences.query.error?.message}
+            control={
+              <Button
+                size="sm"
+                disabled={preferences.query.isFetching}
+                onClick={() => void preferences.query.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          />
+        ))}
+    </SettingsPageFrame>
+  );
+}
+
+function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boolean }) {
+  const client = useQueryClient();
+  const install = useMutation({
+    mutationFn: () => api.install(),
+    onSuccess: result => {
+      client.setQueryData(api.engine.queryKey, result);
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: api.engine.queryKey }),
+  });
+  const query = useQuery({
+    ...api.engine,
+    refetchInterval: query =>
+      install.isPending || query.state.data?.engine.state === "installing" ? 1500 : false,
+  });
+  const engine = query.data?.engine;
+  const installing = install.isPending || engine?.state === "installing";
+  const ready = engine?.state === "installed";
+  const setup =
+    install.error instanceof BrowserSettingsError &&
+    install.error.code === "browser_host_setup_required";
+  const pending = installing || query.isPending;
+  const progress =
+    engine && engine.bytes_total > 0
+      ? Math.min(100, (100 * engine.bytes_downloaded) / engine.bytes_total)
+      : null;
+  return (
+    <SettingsGroup
+      title={<BrowserSettingLabel icon={Cpu}>Engine</BrowserSettingLabel>}
+      action={
+        <Pill size="xs" tone={pending || ready ? "neutral" : "warning"}>
+          {pending ? (
+            <Spinner className="size-3" />
+          ) : ready ? (
+            <CircleCheck aria-hidden className="size-3" />
+          ) : (
+            <TriangleAlert aria-hidden className="size-3" />
+          )}
+          {installing
+            ? "Installing"
+            : query.isPending
+              ? "Checking"
+              : ready
+                ? "Installed"
+                : "Setup required"}
+        </Pill>
+      }
+    >
+      <SettingRow
+        label={<BrowserSettingLabel icon={AppWindow}>Chromium</BrowserSettingLabel>}
+        description={engine?.version ? "Pinned version " + engine.version : undefined}
+        error={install.error?.message ?? query.error?.message}
+        control={
+          !viewer &&
+          (query.isError || installing ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw />
+              Check status
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={query.isPending}
+              onClick={() => install.mutate()}
+            >
+              {ready ? <RefreshCw /> : <Download />}
+              {ready ? "Re-verify" : "Install"}
+            </Button>
+          ))
+        }
+      />
+      {installing && (
+        <div className="px-4 pb-3">
+          <Progress aria-label="Installing Chromium" value={progress} />
+        </div>
+      )}
+      {(setup || engine?.remediation_command || engine?.state === "failed") && (
+        <p className="px-4 pb-3 text-form-hint text-muted-foreground">
+          On the computer that runs CompozyOS, run{" "}
+          <code>{engine?.remediation_command || "compozy browser setup"}</code>.
+        </p>
+      )}
+      <SettingRow
+        label={<BrowserSettingLabel icon={FolderOpen}>Executable path</BrowserSettingLabel>}
+        description="CompozyOS controls this path for every workspace."
+        control={
+          <code className="text-meta wrap-anywhere">
+            {engine?.executable_path || "Managed by CompozyOS"}
+          </code>
+        }
+      />
+    </SettingsGroup>
+  );
+}
