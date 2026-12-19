@@ -481,6 +481,20 @@ func TestBrowserService(t *testing.T) {
 						}
 						navigated = params[fieldURL]
 					case cdpEvaluate:
+						params, ok := input.(map[string]any)
+						if !ok {
+							return invalidAction()
+						}
+						expression, ok := params[fieldExpression].(string)
+						if !ok {
+							return invalidAction()
+						}
+						if expression == "document.readyState" {
+							return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+						}
+						if !strings.Contains(expression, "location.href") {
+							return invalidAction()
+						}
 						return json.Unmarshal([]byte(`{"result":{"value":{"url":"`+destination+`"}}}`), out)
 					}
 					return nil
