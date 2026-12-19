@@ -32,5 +32,6 @@ Integrated Browser · S11 · US-018 · E2E-010
 12. Expand a group of actions. Verify that arrow keys change the drawer details.
 13. Select **You**. Verify that **Errors** stays active. Clear **Errors** and verify that **You** stays active.
 14. Scroll down and type in the search field. Verify that the list keeps its position until the results change.
+15. Keep the Journal open after an export. Verify that the download succeeds and the mutation releases the archive.
 
 2026-12-19 · Local scope. Both archives opened offline with relative image links. The receipt matched. Session and time filters had no live session fixture.
