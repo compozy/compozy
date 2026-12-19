@@ -1,18 +1,69 @@
+import type { Locale } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AntigravityLogo } from "../antigravity";
 import { ClaudeLogo } from "../claude";
 import { CopilotLogo } from "../copilot";
+import { CursorLogo } from "../cursor";
 import { GeminiLogo } from "../gemini";
 import { GithubLogo } from "../github";
 import { GoogleLogo } from "../google";
 import { LinearLogo } from "../linear";
 import { OpenAILogo } from "../openai";
+import { PiLogo } from "../pi";
+import { SlackLogo } from "../slack";
 
 function getIds(container: HTMLElement, selector: string) {
   return Array.from(container.querySelectorAll<SVGElement>(selector), element => element.id);
 }
+
+describe("localized logo titles", () => {
+  it("renders SVG titles in the route locale for each server render", () => {
+    const logos = (
+      <>
+        <GithubLogo />
+        <GithubLogo variant="wordmark" />
+        <GithubLogo variant="lockup" />
+        <LinearLogo />
+        <LinearLogo variant="icon" />
+        <LinearLogo variant="wordmark" />
+        <CursorLogo />
+        <PiLogo />
+        <SlackLogo />
+      </>
+    );
+    function titles(locale: Locale) {
+      const markup = renderToString(<LocaleProvider locale={locale}>{logos}</LocaleProvider>);
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      return Array.from(page.querySelectorAll("svg > title"), title => title.textContent);
+    }
+
+    expect(titles("pt-BR")).toEqual([
+      "GitHub Invertocat",
+      "Nome do GitHub",
+      "Símbolo e nome do GitHub",
+      "Logotipo do Linear",
+      "Ícone do Linear",
+      "Nome do Linear",
+      "Logotipo do Cursor",
+      "Logotipo do Pi",
+      "Logotipo do Slack",
+    ]);
+    expect(titles("en")).toEqual([
+      "GitHub Invertocat",
+      "GitHub Wordmark",
+      "GitHub Lockup",
+      "Linear Logo",
+      "Linear Icon",
+      "Linear Wordmark",
+      "Cursor Logo",
+      "Pi Logo",
+      "Slack Logo",
+    ]);
+  });
+});
 
 describe("AntigravityLogo", () => {
   it("preserves the official registry geometry with theme-aware ink", () => {
