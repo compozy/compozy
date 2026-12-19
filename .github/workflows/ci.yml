@@ -1222,7 +1222,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes openbox
+          sudo apt-get install --no-install-recommends --yes openbox imagemagick
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
@@ -1252,6 +1252,17 @@ jobs:
         if: always()
         with:
           job: e2e-desktop
+
+      - name: Upload localized desktop screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-desktop-evidence
+          path: .tmp/playwright/desktop-results/**/language-*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Upload desktop E2E artifacts
         if: always()
