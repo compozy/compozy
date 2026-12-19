@@ -18,6 +18,8 @@ const (
 	envelopeRelease      = "release"
 	envelopeCDPEvent     = "cdp_event"
 	envelopeFenceDrained = "fence_drained"
+	envelopeCDPReply     = "cdp_reply"
+	envelopeHumanInput   = "human_input"
 )
 
 var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
@@ -165,7 +167,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, e)
-	case "nav_guard_req", "human_input", "detached", "cdp_reply", envelopeCDPEvent, "devtools",
+	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
 		envelopeFenceDrained, "shown", "load_failed":
 		return r.handleGuest(ctx, e)
 	default:
@@ -175,7 +177,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 
 func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
 	// Compact input and drain messages carry an epoch instead of a generation.
-	if e.TabID == "" || e.DriverGen == 0 && e.Type != "human_input" && e.Type != envelopeFenceDrained {
+	if e.TabID == "" || e.DriverGen == 0 && e.Type != envelopeHumanInput && e.Type != envelopeFenceDrained {
 		return nil, denied()
 	}
 	d := r.drivers[e.TabID]
@@ -200,7 +202,7 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	case "nav_guard_req":
 		r.mu.Unlock()
 		return r.guard(ctx, e)
-	case "human_input":
+	case envelopeHumanInput:
 		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
 			r.mu.Unlock()
 			return denied()
@@ -224,7 +226,7 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	if err != nil {
 		return err
 	}
-	if r.callbacks.Notify != nil && e.Type != "cdp_reply" && e.Type != envelopeCDPEvent {
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent {
 		r.callbacks.Notify(e)
 	}
 	return nil
@@ -248,7 +250,7 @@ func (d *Driver) handleLocked(e Envelope) error {
 	switch e.Type {
 	case "detached":
 		d.invalidateLocked()
-	case "cdp_reply":
+	case envelopeCDPReply:
 		pending := d.requests[e.RequestID]
 		if pending == nil {
 			return denied()
