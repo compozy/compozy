@@ -41,3 +41,46 @@ export {
   type BrowserSessionTarget,
   type BrowserWindowAppProps,
 } from "./types";
+export {
+  BrowserWireClient,
+  type BrowserWireOptions,
+  type BrowserWireInput,
+  type BrowserWireEvent,
+  type BrowserStreamState,
+  type BrowserPoint,
+} from "./lib/browser-wire-client";
+export { useBrowserTabStream } from "./hooks/use-browser-tab-stream";
+export {
+  useBrowserAnnotations,
+  type BrowserAnnotationEditor,
+} from "./hooks/use-browser-annotations";
+export { BrowserChromeBar, type BrowserChromeBarProps } from "./components/browser-chrome-bar";
+export { BrowserFindBar } from "./components/browser-find-bar";
+export {
+  HeadlessBrowserSurface,
+  type BrowserSurfaceProps,
+} from "./components/headless-browser-surface";
+export { AgentBrowserCursor } from "./components/agent-browser-cursor";
+export {
+  ElectronBrowserHost,
+  type ElectronBrowserHostProps,
+} from "./components/electron-browser-host";
+export {
+  BrowserAnnotationChip,
+  type BrowserAnnotationChipProps,
+} from "./components/browser-annotation-chip";
+export { BrowserAnnotationOverlay } from "./components/browser-annotation-overlay";
+export { BrowserAnnotationPanel } from "./components/browser-annotation-panel";
+export {
+  BrowserDeviceToolbar,
+  type BrowserDeviceToolbarProps,
+} from "./components/browser-device-toolbar";
+export {
+  BrowserNeedsYouCard,
+  type BrowserNeedsYouCardProps,
+} from "./components/browser-needs-you-card";
+export { BrowserTabDrawer } from "./components/browser-tab-drawer";
+export {
+  BrowserWorkspaceJournal,
+  type BrowserWorkspaceJournalProps,
+} from "./components/browser-workspace-journal";

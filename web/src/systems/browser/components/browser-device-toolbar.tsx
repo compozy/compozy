@@ -1,0 +1,262 @@
+import { useDimensions } from "../hooks/use-browser-dimensions";
+import { useEffect, useRef, type ReactNode } from "react";
+import {
+  Button,
+  Input,
+  NativeSelect,
+  NativeSelectOptGroup,
+  Pill,
+  useMeasure,
+  cn,
+} from "@compozy/ui";
+import { GripVertical, Lock, RotateCw, X } from "@compozy/ui/icons";
+import type { BrowserViewport } from "../types";
+import { browserDevices, resizeBrowserViewport } from "../lib/browser-devices";
+
+export interface BrowserDeviceToolbarProps {
+  viewport: BrowserViewport;
+  onResize: (viewport: BrowserViewport) => void;
+  onClose: () => void;
+  readOnly?: boolean;
+  open?: boolean;
+  children?: ReactNode;
+  zoom?: number;
+  autoFill?: boolean;
+}
+type Dimensions = ReturnType<typeof useDimensions>;
+
+export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
+  const { readOnly, open = true, children, onClose, viewport, zoom = 100 } = props;
+  const dimensions = useDimensions(props);
+  const { size, apply, preset, locked, setLocked, invalid, change, commit, reset } = dimensions;
+  const [measure, box] = useMeasure<HTMLDivElement>();
+  const { width, height } = invalid ? viewport : size;
+  const { autoFill, onResize } = props;
+  const lastFill = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !autoFill ||
+      readOnly ||
+      open ||
+      viewport.mode !== "fill" ||
+      box.width < 100 ||
+      box.height < 100
+    )
+      return;
+    const nextWidth = Math.min(4096, Math.round(box.width));
+    const nextHeight = Math.min(4096, Math.round(box.height));
+    const sizeId = nextWidth + "x" + nextHeight;
+    if (nextWidth === viewport.width && nextHeight === viewport.height) {
+      lastFill.current = undefined;
+      return;
+    }
+    if (lastFill.current === sizeId) return;
+
+    const timer = setTimeout(() => {
+      lastFill.current = sizeId;
+      onResize({ mode: "fill", width: nextWidth, height: nextHeight });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [
+    autoFill,
+    readOnly,
+    open,
+    viewport.mode,
+    viewport.width,
+    viewport.height,
+    box.width,
+    box.height,
+    onResize,
+  ]);
+  const fit =
+    width && height ? Math.min((box.width || width) / width, (box.height || height) / height) : 1;
+  const scale = (Math.min(1, fit) * zoom) / 100;
+  const fill = viewport.mode === "fill" && !open && zoom === 100;
+  return (
+    <>
+      {open && (
+        <div className="flex h-window-toolbar shrink-0 items-center justify-center gap-2 overflow-x-auto border-b border-line px-3">
+          <NativeSelect
+            size="sm"
+            aria-label="Device"
+            value={size.preset_id || size.mode}
+            disabled={readOnly}
+            onChange={event => preset(event.target.value)}
+          >
+            <option value="fill">Fill</option>
+            <option value="freeform">Responsive</option>
+            {["Phone", "Tablet", "Desktop"].map(group => (
+              <NativeSelectOptGroup key={group} label={group}>
+                {browserDevices.map(
+                  ([name, id, label]) =>
+                    group === name && (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    )
+                )}
+              </NativeSelectOptGroup>
+            ))}
+          </NativeSelect>
+          {(["width", "height"] as const).map(axis => (
+            <label key={axis} className="flex items-center gap-2 text-meta">
+              {axis === "width" ? "W" : "×"}
+              <Input
+                type="number"
+                className="w-20 tabular-nums"
+                aria-label={"Viewport " + axis}
+                min={100}
+                max={4096}
+                disabled={readOnly}
+                value={Number.isNaN(size[axis]) ? "" : size[axis]}
+                onChange={e => change(axis, e.target.valueAsNumber)}
+                onBlur={commit}
+                onKeyDown={e => {
+                  if (e.key === "Enter") commit();
+                  if (e.key === "Escape") reset();
+                }}
+              />
+            </label>
+          ))}
+          <Button
+            size="icon-sm"
+            variant="quiet"
+            disabled={readOnly || invalid}
+            aria-label="Rotate"
+            onClick={() =>
+              apply({
+                ...size,
+                mode: size.mode === "fill" ? "freeform" : size.mode,
+                width: height,
+                height: width,
+              })
+            }
+          >
+            <RotateCw />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="quiet"
+            disabled={readOnly}
+            aria-label="Lock aspect ratio"
+            aria-pressed={locked}
+            onClick={() => setLocked(!locked)}
+          >
+            <Lock />
+          </Button>
+          <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => preset("fill")}>
+            Fill
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="quiet"
+            aria-label="Close device toolbar"
+            onClick={() => {
+              reset();
+              onClose();
+            }}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      {open && invalid && (
+        <p role="alert" className="p-2 text-center text-small-body text-destructive">
+          Enter a width and height from 100 to 4,096 px.
+        </p>
+      )}
+      <div
+        ref={measure}
+        className={cn(
+          "grid min-h-0 min-w-0 flex-1 place-items-center overflow-auto bg-sunken",
+          open && "p-8"
+        )}
+      >
+        <div
+          className={cn("relative bg-canvas", fill && "size-full", open && "shadow-card")}
+          style={fill ? undefined : { width: width * scale, height: height * scale }}
+        >
+          <div
+            className="relative size-full origin-top-left overflow-hidden"
+            style={fill ? undefined : { width, height, transform: "scale(" + scale + ")" }}
+          >
+            {children}
+          </div>
+          {open && (
+            <>
+              <ResizeHandles dimensions={dimensions} scale={scale} readOnly={readOnly} />
+              <Pill className="absolute right-0 bottom-full mb-1 tabular-nums">
+                {width} × {height}
+              </Pill>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ResizeHandles({
+  dimensions,
+  scale,
+  readOnly,
+}: {
+  dimensions: Dimensions;
+  scale: number;
+  readOnly?: boolean;
+}) {
+  const drag = useRef<{ coordinate: number; value: number } | null>(null);
+  const { size, change, commit, reset, apply, locked } = dimensions;
+  return (["width", "height"] as const).map(axis => {
+    const horizontal = axis === "width";
+    return (
+      <Button
+        variant="quiet"
+        key={axis}
+        disabled={readOnly}
+        size="icon-sm"
+        aria-label={"Resize " + axis}
+        className={
+          horizontal
+            ? "absolute top-1/2 left-full -translate-y-1/2 touch-none cursor-ew-resize"
+            : "absolute top-full left-1/2 -translate-x-1/2 rotate-90 touch-none cursor-ns-resize"
+        }
+        onKeyDown={event => {
+          const delta = (
+            { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>
+          )[event.key];
+          if (delta) {
+            event.preventDefault();
+            apply(resizeBrowserViewport(size, axis, size[axis] + delta, locked));
+          }
+        }}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = {
+            coordinate: horizontal ? event.clientX : event.clientY,
+            value: size[axis],
+          };
+        }}
+        onPointerMove={event => {
+          const start = drag.current;
+          if (!start) return;
+          const delta = (horizontal ? event.clientX : event.clientY) - start.coordinate;
+          change(
+            axis,
+            Math.max(100, Math.min(4096, start.value + Math.round((2 * delta) / scale)))
+          );
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          reset();
+        }}
+        onLostPointerCapture={() => {
+          if (drag.current) commit();
+          drag.current = null;
+        }}
+      >
+        <GripVertical />
+      </Button>
+    );
+  });
+}

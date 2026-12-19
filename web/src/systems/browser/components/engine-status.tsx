@@ -19,14 +19,16 @@ export function EngineProgress() {
   );
 }
 
-export function HostSetup() {
-  const command = "compozy browser setup";
+export function HostSetup({
+  cause = "AppArmor blocks user namespaces.",
+  command = "compozy browser setup",
+}: { cause?: string; command?: string } = {}) {
   return (
     <Alert variant="warning">
       <AlertTriangle />
       <AlertTitle>Chromium needs Linux setup</AlertTitle>
       <AlertDescription>
-        AppArmor blocks user namespaces. Run this command on the host computer.
+        {cause} Run this command on the host computer.
         <div className="mt-3 flex items-center gap-2 rounded-md bg-sunken p-2">
           <code className="min-w-0 flex-1 break-words text-fg">{command}</code>
           <Button

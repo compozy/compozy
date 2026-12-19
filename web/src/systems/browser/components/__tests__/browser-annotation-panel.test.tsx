@@ -1,0 +1,189 @@
+import { Button } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { browserApi } from "../../adapters/browser-api";
+import { useBrowserAnnotations } from "../../hooks/use-browser-annotations";
+import { browserMarks } from "../../lib/browser-annotations";
+import { pendingBrowserAnnotationsStore as drafts } from "../../stores/pending-browser-annotations-store";
+import type { BrowserTab, BrowserWindowAppProps } from "../../types";
+import { BrowserAnnotationPanel } from "../browser-annotation-panel";
+
+vi.mock("../../hooks/use-browser-dictation", () => ({
+  useBrowserDictation: () => ({ engine: { kind: "none" }, dictation: { phase: "idle" } }),
+}));
+const scope = { workspaceId: "test", computerId: "runner" };
+const tab: BrowserTab = {
+  browser_profile: "default",
+  control: {
+    annotating: false,
+    devtools: false,
+    draining: false,
+    owner: "human:operator",
+    epoch: 1,
+  },
+  pending_dialog: null,
+  pending_file_choosers: [],
+  runtime: "headless",
+  tab_id: "tab",
+  title: "Shop",
+  url: "https://shop.example",
+  vault_tainted: false,
+  viewport: { mode: "fill", width: 900, height: 600 },
+};
+const annotation = {
+  id: "annotation",
+  kind: "browser-annotation",
+  comment: "Check contrast",
+  page_title: tab.title,
+  page_url: tab.url,
+  tab_id: tab.tab_id,
+  target_summary: "Pay",
+};
+function Editor({ app, current }: { app: BrowserWindowAppProps; current: BrowserTab }) {
+  const editor = useBrowserAnnotations(app, current);
+  if (!editor.session)
+    return (
+      <Button type="button" onClick={editor.start}>
+        Start
+      </Button>
+    );
+  return (
+    <>
+      <Button type="button" onClick={() => editor.select({ point: { x: 5, y: 4 } })}>
+        Pick
+      </Button>
+      <BrowserAnnotationPanel editor={editor} />
+    </>
+  );
+}
+async function panel(incognito = false, failSend = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onOpenSession = vi.fn();
+  const onSendAnnotation = vi.fn().mockImplementation(async () => {
+    if (failSend) throw new Error("Unavailable");
+  });
+  const app: BrowserWindowAppProps = {
+    ...scope,
+    mode: "tab",
+    tabId: "tab",
+    onOpenTab: vi.fn(),
+    onOpenJournal: vi.fn(),
+    onOpenSettings: vi.fn(),
+    onOpenSession,
+    onOpenVault: vi.fn(),
+    onSendAnnotation,
+    sessions: [
+      { id: "first", title: "First" },
+      { id: "second", title: "Second" },
+    ],
+  };
+  vi.spyOn(browserApi, "startAnnotation").mockResolvedValue({
+    annotation_session_id: "edit",
+    document_seq: 42,
+    expires_at: "2026-12-19T00:00:00Z",
+    tab_id: "tab",
+  });
+  vi.spyOn(browserApi, "pick").mockResolvedValue({
+    element: {
+      target_id: "button",
+      selector: "button",
+      name: "Pay",
+      tag_name: "button",
+      summary: "Pay",
+      role: "button",
+      styles: "color: black",
+      html_preview: "",
+    },
+    quads: [[0, 0, 10, 0, 10, 8, 0, 8]],
+  });
+  const cancel = vi.spyOn(browserApi, "cancelAnnotation").mockResolvedValue({ ok: true });
+  const preview = vi.spyOn(browserApi, "previewStyle").mockResolvedValue({ ok: true });
+  const commit = vi.spyOn(browserApi, "commitAnnotation").mockResolvedValue(annotation);
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <Editor app={app} current={incognito ? { ...tab, browser_profile: "incognito" } : tab} />
+    </QueryClientProvider>
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Pick" }));
+  await screen.findByText("Pay");
+  return { onOpenSession, onSendAnnotation, cancel, preview, commit, unmount };
+}
+afterEach(() => {
+  drafts.clear("first", scope);
+  drafts.clear("second", scope);
+  vi.restoreAllMocks();
+});
+describe("BrowserAnnotationPanel", () => {
+  it("commits the daemon target and queues one chip only for the selected session", async () => {
+    const { commit, onOpenSession, onSendAnnotation } = await panel();
+    await userEvent.selectOptions(screen.getByLabelText("Target session"), "second");
+    await userEvent.type(screen.getByLabelText("Comment"), "Check contrast");
+    await userEvent.click(screen.getByRole("button", { name: "Attach to session" }));
+    await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("second"));
+    expect(commit).toHaveBeenCalledWith(
+      expect.objectContaining(scope),
+      "tab",
+      "edit",
+      expect.objectContaining({
+        session_id: "second",
+        target_ids: ["button"],
+        document_seq: 42,
+        comment: "Check contrast",
+      })
+    );
+    expect(drafts.get("first", scope)).toHaveLength(0);
+    expect(drafts.get("second", { ...scope, computerId: "local" })).toHaveLength(0);
+    expect(drafts.get("second", scope)[0]?.annotation).toEqual(annotation);
+    expect(onSendAnnotation).not.toHaveBeenCalled();
+  });
+  it("previews an allowed style on the selected element and rolls it back on close", async () => {
+    const { preview, cancel, unmount } = await panel();
+    await userEvent.click(screen.getByRole("button", { name: "Live styles" }));
+    const color = screen.getByLabelText("Text color");
+    fireEvent.change(color, { target: { value: "#334455" } });
+    fireEvent.blur(color);
+    await waitFor(() =>
+      expect(preview).toHaveBeenCalledWith(expect.objectContaining(scope), "tab", "edit", {
+        target_id: "button",
+        property: "color",
+        value: "#334455",
+        document_seq: 42,
+      })
+    );
+    unmount();
+    expect(cancel).toHaveBeenCalledWith(expect.objectContaining(scope), "tab", "edit");
+  });
+  it("requires explicit persistence confirmation for a private image", async () => {
+    const { commit } = await panel(true);
+    const attach = screen.getByRole("button", { name: "Attach to session" });
+    expect(attach).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(attach);
+    await waitFor(() =>
+      expect(commit).toHaveBeenCalledWith(
+        expect.anything(),
+        "tab",
+        "edit",
+        expect.objectContaining({ confirm_incognito: true })
+      )
+    );
+  });
+  it.each([true, false])("consumes the chip only on delivery, failed send = %s", async failed => {
+    const { onOpenSession, onSendAnnotation } = await panel(false, failed);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("first"));
+    expect(onSendAnnotation).toHaveBeenCalledWith(
+      expect.objectContaining({ annotation, targetSessionId: "first" })
+    );
+    expect(drafts.get("first", scope)).toHaveLength(failed ? 1 : 0);
+  });
+  it("splits long strokes without dropping the shared endpoint", () => {
+    const points = Array.from({ length: 207 }, (_, x) => ({ x, y: 2 }));
+    const marks = browserMarks([{ id: "one", points, region: false }]);
+    expect(marks.Strokes.map(s => s.Segments.length)).toEqual([100, 100, 6]);
+    expect(marks.Strokes[1]?.Start).toEqual(marks.Strokes[0]?.Segments.at(-1)?.End);
+  });
+});

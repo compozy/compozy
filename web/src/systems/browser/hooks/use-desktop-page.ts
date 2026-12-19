@@ -1,0 +1,90 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { toast } from "@compozy/ui";
+import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
+import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
+import type { BrowserPoint } from "../lib/browser-wire-client";
+export function useDesktopPage({
+  bridge,
+  tab,
+  annotationSessionId,
+  onPick,
+  onDevTools,
+  onPopup,
+}: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
+  const host = useRef<HTMLDivElement>(null);
+  const id = tab.tab_id;
+  const [cursor, setCursor] = useState<BrowserPoint>();
+  const [failure, setFailure] = useState("");
+  const [generation, retry] = useState(0);
+  const [turn, setTurn] = useState(false);
+  const popup = useEffectEvent(onPopup);
+  const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
+    if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
+  });
+  const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restart = () => {
+      setFailure("");
+      retry(value => value + 1);
+    };
+    const listen = (
+      name: Parameters<BrowserDesktopBridge["on"]>[0],
+      callback: (data: Record<string, unknown>) => void
+    ) => subscribeToBrowser(bridge, id, name, callback);
+    const unsubscribe = [
+      listen("popup", data => {
+        if (typeof data.url === "string") popup(data.url);
+      }),
+      listen("devtools", data => tools(Boolean(data.open))),
+      listen("turn", data => {
+        setTurn(Boolean(data.active));
+        if (!data.active) setCursor(undefined);
+      }),
+      listen("pick", data =>
+        pick({ x: Number(data.x), y: Number(data.y) }, data.annotation_session_id)
+      ),
+      listen("pointer", data => {
+        const p = data.params as Partial<BrowserPoint> | undefined;
+        if (typeof p?.x === "number" && typeof p.y === "number") setCursor({ x: p.x, y: p.y });
+      }),
+      listen("crash", data => {
+        clearTimeout(timer);
+        setFailure(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
+        if (!data.exhausted) timer = setTimeout(restart, Math.max(0, Number(data.delay)));
+      }),
+    ];
+    void bridge
+      .authorize(id)
+      .then(({ src, partition }) => {
+        if (!active) return;
+        const guest = document.createElement("webview");
+        guest.className = "flex size-full";
+        guest.setAttribute("partition", partition);
+        guest.setAttribute("src", src);
+        el.replaceChildren(guest);
+      })
+      .catch(() => {
+        if (active) setFailure("Could not attach the desktop tab.");
+      });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      for (const off of unsubscribe) off();
+      el.replaceChildren();
+    };
+  }, [bridge, id, generation]);
+  useEffect(() => {
+    if (!annotationSessionId) return;
+    void bridge
+      .pick(id, annotationSessionId)
+      .catch(() => toast.error("Element selection is unavailable."));
+    return () => {
+      void bridge.pick(id, null).catch(() => undefined);
+    };
+  }, [bridge, id, annotationSessionId, generation]);
+  return { host, cursor, turn, failure, setFailure, retry };
+}

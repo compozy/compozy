@@ -55,4 +55,6 @@ export interface BrowserWindowAppProps extends BrowserScope {
   searchUrl?: string;
   defaultRuntime?: string;
   defaultViewport?: BrowserViewport;
+  defaultZoom?: number;
+  defaultAppearance?: string;
 }

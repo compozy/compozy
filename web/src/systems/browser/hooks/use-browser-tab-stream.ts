@@ -1,0 +1,58 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  BrowserWireClient,
+  type BrowserWireOptions,
+  type BrowserWireInput,
+  type BrowserStreamState,
+} from "../lib/browser-wire-client";
+
+export function useBrowserTabStream({
+  scope: { workspaceId, computerId, profile },
+  tabId,
+  readOnly,
+  onFrame,
+  onEvent,
+  paused = false,
+  enabled = true,
+}: Omit<BrowserWireOptions, "onStatus"> & { paused?: boolean; enabled?: boolean }) {
+  const [status, setStatus] = useState<{ state: BrowserStreamState; reason?: string }>({
+    state: "connecting",
+  });
+  const client = useRef<BrowserWireClient | null>(null);
+  const frame = useEffectEvent(onFrame);
+  const event = useEffectEvent(onEvent);
+  const isPaused = useEffectEvent(() => paused);
+  useEffect(() => {
+    if (!enabled) return;
+    const connection = new BrowserWireClient({
+      scope: { workspaceId, computerId, profile },
+      tabId,
+      readOnly,
+      onEvent: message => event(message),
+      onFrame: (jpeg, signal) => frame(jpeg, signal),
+      onStatus: (state, reason) =>
+        setStatus(previous =>
+          previous.state === state && previous.reason === reason ? previous : { state, reason }
+        ),
+    });
+    client.current = connection;
+    const visibility = () => connection.pause(document.hidden || isPaused());
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    connection.start();
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      client.current = null;
+      connection.close();
+    };
+  }, [workspaceId, computerId, profile, tabId, readOnly, enabled]);
+  useEffect(() => {
+    client.current?.pause(document.hidden || paused);
+  }, [paused]);
+  return {
+    ...status,
+    send: (input: BrowserWireInput) => client.current?.send(input) ?? false,
+    retry: () => client.current?.start(),
+    setFrameCap: (fps: number) => client.current?.setFrameCap(fps),
+  };
+}

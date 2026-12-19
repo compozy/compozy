@@ -1,0 +1,281 @@
+import { useState } from "react";
+import { Button, Checkbox, Eyebrow, Input, NativeSelect, Pill, Textarea } from "@compozy/ui";
+import { Eraser, MousePointerClick, Pencil, Square, SlidersHorizontal, X } from "@compozy/ui/icons";
+import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
+import { VoiceModelDialog } from "@/components/assistant-ui/session-voice-model-dialog";
+import { MAX_RECORDING_MS } from "@/systems/session/hooks/use-voice-dictation";
+import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
+import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
+import { useBrowserDictation } from "../hooks/use-browser-dictation";
+
+const tools = [
+  ["select", "Select", MousePointerClick],
+  ["marquee", "Marquee", Square],
+  ["draw", "Draw", Pencil],
+  ["erase", "Erase", Eraser],
+] as const;
+const properties = {
+  "font-family": "Font",
+  "font-size": "Size",
+  "font-weight": "Weight",
+  "line-height": "Line height",
+  color: "Text color",
+  "background-color": "Background",
+  opacity: "Opacity",
+  "border-radius": "Radius",
+  width: "Width",
+  height: "Height",
+  padding: "Padding",
+  margin: "Margin",
+  gap: "Gap",
+  "text-align": "Align",
+};
+interface PanelProps {
+  editor: BrowserAnnotationEditor;
+}
+
+export function BrowserAnnotationPanel({ editor }: PanelProps) {
+  const voice = useBrowserDictation(editor);
+  const panel = useBrowserAnnotationKeys(editor, voice.dictation.phase === "idle");
+  const [expanded, setExpanded] = useState(false);
+  const {
+    targets,
+    marks,
+    tool,
+    setTool,
+    busy,
+    canCommit,
+    comment,
+    setComment,
+    sessions,
+    target,
+    setTarget,
+  } = editor;
+  return (
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-label="Annotation tools"
+      className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
+        {tools.map(([key, label, Icon]) => (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-pressed={tool === key}
+            onClick={() => setTool(key)}
+            key={key}
+          >
+            <Icon />
+            {label}
+          </Button>
+        ))}
+        <Button
+          size="icon-sm"
+          variant="quiet"
+          className="ml-auto"
+          aria-label="Cancel annotation"
+          disabled={busy}
+          onClick={editor.cancel}
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-col rounded-lg border border-line bg-popover shadow-overlay">
+        <div className="min-h-0 space-y-3 overflow-y-auto p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Eyebrow>Browser annotation</Eyebrow>
+            <Pill>
+              {targets.length} {targets.length === 1 ? "element" : "elements"} · {marks.length}{" "}
+              marks
+            </Pill>
+          </div>
+          {targets.map(({ element }) => (
+            <div
+              key={element.target_id}
+              className="flex items-center justify-between gap-2 text-small-body"
+            >
+              <span className="truncate" title={element.selector}>
+                {element.component_name || element.summary || element.selector}
+              </span>
+              <Button
+                size="icon-xs"
+                variant="quiet"
+                disabled={busy}
+                aria-label={"Remove " + element.selector}
+                onClick={() =>
+                  editor.setTargets(items =>
+                    items.filter(t => t.element.target_id !== element.target_id)
+                  )
+                }
+              >
+                <X />
+              </Button>
+            </div>
+          ))}
+          <Textarea
+            aria-label="Comment"
+            placeholder="Describe the change"
+            disabled={busy}
+            maxLength={8000}
+            value={comment}
+            onChange={e => setComment(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect
+              size="sm"
+              aria-label="Target session"
+              value={target}
+              disabled={busy}
+              onChange={event => setTarget(event.target.value)}
+            >
+              <option value="">Choose session</option>
+              {sessions.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+            </NativeSelect>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={expanded}
+              disabled={targets.length !== 1 || busy}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <SlidersHorizontal />
+              Live styles
+            </Button>
+            <AnnotationVoice editor={editor} voice={voice} />
+          </div>
+          {expanded && targets.length === 1 && (
+            <LiveStyles key={targets[0]?.element.target_id} editor={editor} />
+          )}
+          {editor.incognito && (
+            <label className="flex items-start gap-2 text-small-body">
+              <Checkbox
+                checked={editor.confirmed}
+                onCheckedChange={v => editor.setConfirmed(v === true)}
+              />
+              Save this private image in the session
+            </label>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line-soft px-4 py-3">
+          <Button
+            variant="secondary"
+            disabled={!canCommit || voice.dictation.phase !== "idle"}
+            onClick={() => editor.submit(false)}
+          >
+            {target === "__new__" ? "Start session with annotation" : "Attach to session"}
+          </Button>
+          {editor.canSend && (
+            <Button
+              disabled={!canCommit || voice.dictation.phase !== "idle"}
+              onClick={() => editor.submit(true)}
+            >
+              Send
+            </Button>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function LiveStyles({ editor }: PanelProps) {
+  const element = editor.targets[0]?.element;
+  if (!element) return null;
+  const inherited = new Map(
+    (element.styles ?? "").split(";").map(pair => {
+      const at = pair.indexOf(":");
+      return [pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const;
+    })
+  );
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {Object.entries(properties).map(([property, label]) => {
+        const previous = editor.styles[element.target_id + "-" + property];
+        return (
+          <label key={property} className="text-meta text-muted-foreground">
+            {label}
+            {previous !== undefined && " · Modified"}
+            <Input
+              aria-label={label}
+              className="mt-1"
+              maxLength={4000}
+              key={previous ?? "original"}
+              defaultValue={previous}
+              placeholder={inherited.get(property) || "Inherited"}
+              onKeyDown={event => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={event => {
+                const value = event.target.value.trim();
+                if (value !== (previous ?? ""))
+                  editor.preview({ targetId: element.target_id, property, value });
+              }}
+            />
+            {previous !== undefined && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={editor.busy}
+                aria-label={"Reset " + label}
+                onClick={() =>
+                  editor.preview({
+                    targetId: element.target_id,
+                    property,
+                    value: inherited.get(property) ?? "",
+                  })
+                }
+              >
+                Reset
+              </Button>
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+function AnnotationVoice({
+  editor,
+  voice,
+}: PanelProps & { voice: ReturnType<typeof useBrowserDictation> }) {
+  const { engine, dictation, elapsedMs, levels, notice, start } = voice;
+  if (engine.kind === "none") return null;
+  return (
+    <>
+      <SessionVoiceButtonView
+        phase={dictation.phase}
+        elapsedMs={elapsedMs}
+        limitMs={MAX_RECORDING_MS}
+        levels={levels}
+        atLimit={dictation.atLimit}
+        disabled={editor.busy}
+        onStart={start}
+        onStop={dictation.stop}
+        onPause={dictation.pause}
+        onResume={dictation.resume}
+        onCancel={() => dictation.cancel()}
+        failedParts={dictation.failedParts}
+        onRetry={dictation.retry}
+        onKeepTranscribed={dictation.keepTranscribed}
+      />
+      <VoiceModelDialog
+        step={engine.step}
+        model={engine.model}
+        error={engine.error}
+        accept={engine.accept}
+        close={engine.close}
+      />
+      <span aria-live="polite" className="text-meta text-muted-foreground empty:hidden">
+        {notice}
+      </span>
+    </>
+  );
+}
