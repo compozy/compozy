@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -84,6 +86,28 @@ func TestBrowserHandlers(t *testing.T) {
 
 func TestBrowserStream(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use current remote caps for each viewer and fail closed on a settings error", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(nil)
+		h.Config.Browser.Remote = config.DefaultBrowserConfig().Remote
+		settings := &activeProviderSettings{}
+		h.Settings = settings
+		for _, want := range []config.BrowserRemoteConfig{
+			{Enabled: true, MaxWidth: 800, MaxQuality: 50, MaxFPS: 8},
+			{Enabled: false, MaxWidth: 640, MaxQuality: 40, MaxFPS: 4},
+		} {
+			settings.config.Browser.Remote = want
+			got, err := h.browserRemoteLimits(t.Context())
+			if err != nil || got != want {
+				t.Fatalf("remote limits = %+v, %v, want %+v", got, err, want)
+			}
+		}
+		settings.err = errors.New("active settings unavailable")
+		got, err := h.browserRemoteLimits(t.Context())
+		if !errors.Is(err, settings.err) || got.Enabled {
+			t.Fatalf("settings failure returned %+v, %v", got, err)
+		}
+	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
 		conn := openProbeSocket(t)
