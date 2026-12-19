@@ -1,9 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/skills"
@@ -140,7 +137,7 @@ func newSkillViewCommand(deps commandDeps) *cobra.Command {
 func runSkillViewCommand(cmd *cobra.Command, deps commandDeps, name string, filePath string) error {
 	skillName := strings.TrimSpace(name)
 	if skillName == "" {
-		return errors.New("skill name is required")
+		return cliErrorf("skill name is required")
 	}
 	scope, err := resolveSkillCommandScope(cmd.Context(), cmd, deps)
 	if err != nil {
@@ -160,7 +157,7 @@ func runDaemonSkillViewCommand(
 	query SkillQuery,
 ) error {
 	if strings.TrimSpace(filePath) != "" {
-		return fmt.Errorf("skill view --workspace does not support --file")
+		return cliErrorf("skill view --workspace does not support --file")
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {

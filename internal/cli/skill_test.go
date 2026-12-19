@@ -1461,3 +1461,30 @@ func TestSkillMutationLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestSkillResourceLanguage(t *testing.T) {
+	t.Run("Should translate path errors for bundled and filesystem resources", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, clean := range []func(string) (string, error){
+			cleanBundledSkillRelativePath,
+			cleanFilesystemSkillRelativePath,
+		} {
+			_, err := clean("../outside")
+			if err == nil || err.Error() != "skill file path must stay within the skill directory" ||
+				humanCLIErrorText(err) != "o caminho do arquivo deve ficar dentro do diretório da skill" {
+				t.Fatalf("skill path error = %v", err)
+			}
+		}
+	})
+	t.Run("Should keep authored skill instructions verbatim even if they match a catalog entry", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const content = "skill file path is required"
+		bundle := skillViewBundle(skillViewItem{Name: "active", Content: content}, content)
+		for _, render := range []func() (string, error){bundle.human, bundle.toon} {
+			got, err := render()
+			if err != nil || got != content {
+				t.Fatalf("skill body = %q, %v", got, err)
+			}
+		}
+	})
+}

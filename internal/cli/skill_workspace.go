@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 
-	"errors"
-	"fmt"
 	"path/filepath"
 
 	"strings"
@@ -45,7 +43,7 @@ type skillCommandScope struct {
 func loadSkillCommandContext(ctx context.Context, deps commandDeps, agentName string) (skillCommandContext, error) {
 	runtime, err := loadRuntimeContext(deps)
 	if err != nil {
-		return skillCommandContext{}, fmt.Errorf("cli: load skill runtime context: %w", err)
+		return skillCommandContext{}, wrapCLIError("cli: load skill runtime context", err)
 	}
 
 	registry := skills.NewRegistry(skills.RegistryConfig{
@@ -55,7 +53,7 @@ func loadSkillCommandContext(ctx context.Context, deps commandDeps, agentName st
 		DisabledSkills:   append([]string(nil), runtime.Config.Skills.DisabledSkills...),
 	})
 	if err := registry.LoadAll(ctx); err != nil {
-		return skillCommandContext{}, fmt.Errorf("cli: load skill registry: %w", err)
+		return skillCommandContext{}, wrapCLIError("cli: load skill registry", err)
 	}
 
 	var resolved *workspacepkg.ResolvedWorkspace
@@ -67,7 +65,7 @@ func loadSkillCommandContext(ctx context.Context, deps commandDeps, agentName st
 				compozyconfig.WithProfile(profileName),
 			)
 			if loadErr != nil {
-				return skillCommandContext{}, fmt.Errorf("cli: load profile skill config: %w", loadErr)
+				return skillCommandContext{}, wrapCLIError("cli: load profile skill config", loadErr)
 			}
 			resolved = &workspacepkg.ResolvedWorkspace{
 				ProfileID: strings.TrimSpace(selection.Profile.ID), ProfileName: profileName,
@@ -79,12 +77,12 @@ func loadSkillCommandContext(ctx context.Context, deps commandDeps, agentName st
 	if strings.TrimSpace(agentName) != "" {
 		skillList, err = registry.ForAgent(ctx, resolved, agentName)
 		if err != nil {
-			return skillCommandContext{}, fmt.Errorf("cli: load agent skills: %w", err)
+			return skillCommandContext{}, wrapCLIError("cli: load agent skills", err)
 		}
 	} else {
 		skillList, err = registry.ForWorkspace(ctx, resolved)
 		if err != nil {
-			return skillCommandContext{}, fmt.Errorf("cli: load global skills: %w", err)
+			return skillCommandContext{}, wrapCLIError("cli: load global skills", err)
 		}
 	}
 
@@ -190,11 +188,11 @@ func skillProvenanceRecordFromSkill(skill *skills.Skill, shadows skills.SkillSha
 func commandWorkspaceFlag(cmd *cobra.Command) (string, error) {
 	workspace, err := cmd.Flags().GetString(workspaceFlagName)
 	if err != nil {
-		return "", fmt.Errorf("read workspace flag: %w", err)
+		return "", wrapCLIError("read workspace flag", err)
 	}
 	trimmed := strings.TrimSpace(workspace)
 	if cmd.Flags().Changed(workspaceFlagName) && trimmed == "" {
-		return "", fmt.Errorf("workspace flag cannot be empty")
+		return "", cliErrorf("workspace flag cannot be empty")
 	}
 	return trimmed, nil
 }
@@ -202,11 +200,11 @@ func commandWorkspaceFlag(cmd *cobra.Command) (string, error) {
 func commandSkillAgentFlag(cmd *cobra.Command) (string, error) {
 	agentName, err := cmd.Flags().GetString("for-agent")
 	if err != nil {
-		return "", fmt.Errorf("read for-agent flag: %w", err)
+		return "", wrapCLIError("read for-agent flag", err)
 	}
 	trimmed := strings.TrimSpace(agentName)
 	if cmd.Flags().Changed("for-agent") && trimmed == "" {
-		return "", fmt.Errorf("for-agent flag cannot be empty")
+		return "", cliErrorf("for-agent flag cannot be empty")
 	}
 	if trimmed != "" {
 		if err := compozyconfig.ValidateAgentName(trimmed); err != nil {
@@ -231,14 +229,14 @@ func normalizeSkillSourceFilter(sourceFilter string) (string, error) {
 		agentLocalSkillSource:
 		return filter, nil
 	default:
-		return "", fmt.Errorf("cli: invalid skill source %q", sourceFilter)
+		return "", cliErrorf("cli: invalid skill source %q", sourceFilter)
 	}
 }
 
 func findSkillByName(allSkills []*skills.Skill, name string) (*skills.Skill, error) {
 	skillName := strings.TrimSpace(name)
 	if skillName == "" {
-		return nil, errors.New("skill name is required")
+		return nil, cliErrorf("skill name is required")
 	}
 
 	for _, skill := range allSkills {
@@ -250,5 +248,5 @@ func findSkillByName(allSkills []*skills.Skill, name string) (*skills.Skill, err
 		}
 	}
 
-	return nil, fmt.Errorf("skill %q not found", skillName)
+	return nil, cliErrorf("skill %q not found", skillName)
 }
