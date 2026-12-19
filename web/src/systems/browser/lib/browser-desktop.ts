@@ -1,3 +1,19 @@
+import type { BrowserTab } from "../types";
+
+export function acceptsDesktopInput(
+  tab: BrowserTab,
+  interactive: boolean,
+  annotationSessionId?: string
+) {
+  const { control, viewer } = tab;
+  if (control.draining || control.devtools) return false;
+  if (tab.state !== undefined && tab.state !== "ready") return false;
+  if (control.annotating) return Boolean(annotationSessionId && viewer?.driving);
+  if (!viewer) return interactive;
+  if (!viewer.can_drive) return false;
+  return viewer.driving || control.owner === "unclaimed" || control.owner.startsWith("agent:");
+}
+
 export interface BrowserDesktopBridge {
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
