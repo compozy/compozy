@@ -1,9 +1,15 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
-import { render } from "@testing-library/react";
+import { toast } from "@compozy/ui";
+import { QueryClient } from "@tanstack/react-query";
+import type { OsWindow } from "../../../lib/os-types";
+import { browserCloseGuard } from "../browser-window-close";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   BrowserApiError,
+  browserApi,
+  type BrowserTab,
   pendingBrowserAnnotationsStore,
   type BrowserWindowAppProps,
 } from "@/systems/browser";
@@ -83,6 +89,7 @@ afterEach(() => {
   pendingBrowserAnnotationsStore.clear("s2", scope);
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -210,5 +217,115 @@ describe("Browser window", () => {
     expect(harness.close).not.toHaveBeenCalled();
     mount("/browser/brw_1");
     expect(harness.close).not.toHaveBeenCalled();
+  });
+});
+
+function browserView(id: string, tabId = "brw_1"): OsWindow {
+  return {
+    id,
+    app: "browser",
+    instanceKey: tabId,
+    desktopId: "desktop",
+    tabId: "split",
+    route: { pathname: "/browser/" + tabId, search: { computer: "remote-a", workspace: "ws_a" } },
+    pinned: false,
+    shown: true,
+    tabActive: true,
+    inSplit: true,
+    nodeId: null,
+    navStack: [],
+  };
+}
+
+function closeSetup(windows: OsWindow[]) {
+  const page: BrowserTab = {
+    tab_id: "brw_1",
+    title: "Checkout",
+    url: "https://shop.example",
+    browser_profile: "default",
+    pending_dialog: null,
+    pending_file_choosers: [],
+    vault_tainted: false,
+    runtime: "headless",
+    viewport: { mode: "fill", width: 800, height: 600 },
+    control: { owner: "unclaimed", epoch: 1, draining: false, annotating: false, devtools: false },
+    viewer: { can_close: true, can_drive: true, driving: false },
+  };
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
+  const close = vi
+    .spyOn(browserApi, "close")
+    .mockImplementation(async (_scope, id) => ({ closed: true, tab_id: id }));
+  const guard = browserCloseGuard({
+    workspaceId: "global",
+    profile: scope.profile,
+    readOnly: false,
+    client: new QueryClient(),
+    windows: () => windows,
+    active: () => true,
+  });
+  return { page, get, close, guard };
+}
+
+describe("Browser window close guard", () => {
+  it("keeps a second view alive, then closes each distinct page once for a group", async () => {
+    const first = browserView("first");
+    const windows = [first, browserView("second"), browserView("third", "brw_2")];
+    const { get, close, guard } = closeSetup(windows);
+    await expect(guard([first], () => true)).resolves.toBe(true);
+    expect(get).not.toHaveBeenCalled();
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(close.mock.calls.map(([target, id]) => [target, id])).toEqual([
+      [scope, "brw_1"],
+      [scope, "brw_2"],
+    ]);
+  });
+  it.each(["agent", "login", "background"])(
+    "keeps a page open for %s until explicit confirmation",
+    async kind => {
+      const windows = [browserView("first")];
+      const { page, get, close, guard } = closeSetup(windows);
+      get.mockResolvedValue({
+        ...page,
+        origin: { creator_kind: "operator", background: kind === "background" },
+        control: {
+          ...page.control,
+          owner: kind === "agent" ? "agent:s1" : "unclaimed",
+          login_req_id: kind === "login" ? "request" : undefined,
+        },
+      });
+      const notice = vi.spyOn(toast, "info");
+      await expect(guard(windows, () => true)).resolves.toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      windows.length = 0;
+      const action = notice.mock.calls[0]?.[1]?.action;
+      expect(action?.label).toBe("Close anyway");
+      action?.onClick();
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(get).toHaveBeenCalledTimes(2);
+    }
+  );
+  it("retains the window on a failed delete and admits a retry", async () => {
+    const windows = [browserView("first")];
+    const { close, guard } = closeSetup(windows);
+    close.mockRejectedValueOnce(new Error("Offline"));
+    await expect(guard(windows, () => true)).resolves.toBe(false);
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+  it("never deletes a view-only page or a stale window target", async () => {
+    const windows = [browserView("first")];
+    const { page, get, close, guard } = closeSetup(windows);
+    get.mockResolvedValueOnce({
+      ...page,
+      viewer: { can_close: false, can_drive: false, driving: false },
+    });
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    const current = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+    await expect(guard(windows, current)).resolves.toBe(false);
+    expect(close).not.toHaveBeenCalled();
   });
 });

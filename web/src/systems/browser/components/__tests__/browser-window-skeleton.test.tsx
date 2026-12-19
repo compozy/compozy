@@ -208,6 +208,7 @@ it.each([
 
 it("follows new console messages beyond the first page and returns to the previous page", async () => {
   const user = userEvent.setup();
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1024);
   vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
   const entries = Array.from({ length: 101 }, (_, i) => ({
     kind: "console",
