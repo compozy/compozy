@@ -423,6 +423,48 @@ func TestUpdateCommandContract(t *testing.T) {
 	})
 }
 
+func TestUpdateErrorLanguage(t *testing.T) {
+	t.Run("Should explain incompatible update flags before contacting the daemon", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "update", "--check", "--cancel")
+		assertErrorContains(t, err, "--check and --cancel cannot be combined")
+		if got, ok := renderHumanExecutionError(
+			err,
+		); !ok ||
+			!strings.Contains(got, "não combine --check com --cancel") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+	t.Run("Should localize drain counts in the human report and retain the raw error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &stubClient{
+			getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
+				return DrainStatusRecord{AdmissionClosed: true, ActiveSessionExecutions: 1234, ActiveTaskClaims: 5}, nil
+			},
+		}
+		err := requireUpdateDrainSafe(t.Context(), client)
+		assertErrorContains(t, err, "admission closed: true, active session executions: 1234")
+		record := failedUpdateRecord(updateRecord{}, err, compozyupdate.TargetRuntime)
+		out, renderErr := updateBundle(record, err).human()
+		if renderErr != nil || !strings.Contains(out, "admissão fechada: sim") ||
+			!strings.Contains(out, "execuções de sessão ativas: 1.234") || !strings.Contains(out, "update --drain") {
+			t.Fatalf("report = %q, error = %v", out, renderErr)
+		}
+		if record.Runtime.Message != err.Error() {
+			t.Fatalf("raw error = %q, record = %q", err, record.Runtime.Message)
+		}
+	})
+	t.Run("Should keep a runtime error verbatim before the translated restart hint", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := updateRecoveryError("pending", "Runtime update recovery failed.", true)
+		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "pending Execute") ||
+			!strings.Contains(got, "compozy daemon stop && compozy daemon start") {
+			t.Fatalf("restart hint = %q", got)
+		}
+	})
+}
+
 func TestUpdateReportLanguage(t *testing.T) {
 	t.Run("Should translate human update reports and retain versions and raw status values", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)

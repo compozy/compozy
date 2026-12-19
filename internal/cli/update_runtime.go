@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -51,7 +49,7 @@ func (r *cliUpdateRuntime) captureDaemonBeforeAppUpdate(
 func newUpdateHolder(surface compozyupdate.Actor, now time.Time) (compozyupdate.Holder, error) {
 	startedAt, err := procutil.StartedAt(os.Getpid())
 	if err != nil {
-		return compozyupdate.Holder{}, fmt.Errorf("cli: resolve update executor identity: %w", err)
+		return compozyupdate.Holder{}, wrapCLIError("cli: resolve update executor identity", err)
 	}
 	token := procutil.CreationProcessToken(os.Getpid())
 	generation, err := compozyupdate.NewExecutorGeneration()
@@ -67,7 +65,7 @@ func newUpdateHolder(surface compozyupdate.Actor, now time.Time) (compozyupdate.
 func (r *cliUpdateRuntime) AcquireMutationLock(context.Context) (compozyupdate.MutationLock, error) {
 	startedAt, err := procutil.StartedAt(os.Getpid())
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve update mutation identity: %w", err)
+		return nil, wrapCLIError("cli: resolve update mutation identity", err)
 	}
 	lock, err := compozydaemon.AcquireUpdateLock(
 		daemonStartUpdateLockPath(r.homePaths),
@@ -198,14 +196,14 @@ func (r *cliUpdateRuntime) HealthCheck(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if status.PID <= 0 || strings.TrimSpace(status.Status) != daemonRunningStatus {
-		return "", fmt.Errorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
+		return "", cliErrorf("cli: replacement daemon is not healthy (status=%q pid=%d)", status.Status, status.PID)
 	}
 	return status.Version, nil
 }
 
 func (r *cliUpdateRuntime) InstalledApp(ctx context.Context) (compozyupdate.InstalledApp, error) {
 	if r.deps.resolveAppInstallation == nil {
-		return compozyupdate.InstalledApp{}, errors.New("cli: app installation resolver is required")
+		return compozyupdate.InstalledApp{}, cliErrorf("cli: app installation resolver is required")
 	}
 	installation, err := r.deps.resolveAppInstallation(ctx, r.homePaths)
 	if err != nil {
@@ -225,7 +223,7 @@ func (r *cliUpdateRuntime) waitForBundledRuntime(
 ) (compozyupdate.RuntimeTrackState, error) {
 	wanted, err := semver.NewVersion(strings.TrimSpace(releaseVersion))
 	if err != nil {
-		return compozyupdate.RuntimeTrackState{}, fmt.Errorf("cli: parse bundled runtime version: %w", err)
+		return compozyupdate.RuntimeTrackState{}, wrapCLIError("cli: parse bundled runtime version", err)
 	}
 	target, err := resolveLocalClientTarget(r.deps, r.homePaths)
 	if err != nil {
@@ -253,10 +251,7 @@ func (r *cliUpdateRuntime) waitForBundledRuntime(
 			}
 			runningVersion, err := semver.NewVersion(strings.TrimSpace(status.Version))
 			if err != nil {
-				return compozyupdate.RuntimeTrackState{}, true, fmt.Errorf(
-					"cli: parse running runtime version: %w",
-					err,
-				)
+				return compozyupdate.RuntimeTrackState{}, true, wrapCLIError("cli: parse running runtime version", err)
 			}
 			if runningVersion.LessThan(wanted) {
 				return compozyupdate.RuntimeTrackState{}, false, nil
@@ -270,10 +265,7 @@ func (r *cliUpdateRuntime) waitForBundledRuntime(
 			}
 			current, err := semver.NewVersion(strings.TrimSpace(snapshot.Runtime.CurrentVersion))
 			if err != nil {
-				return compozyupdate.RuntimeTrackState{}, true, fmt.Errorf(
-					"cli: parse observed runtime version: %w",
-					err,
-				)
+				return compozyupdate.RuntimeTrackState{}, true, wrapCLIError("cli: parse observed runtime version", err)
 			}
 			if !current.Equal(runningVersion) {
 				return compozyupdate.RuntimeTrackState{}, false, nil
@@ -301,7 +293,7 @@ func waitForAppUpdateCompletion(
 	deadline time.Time,
 ) (*compozyupdate.Operation, error) {
 	if store == nil {
-		return nil, errors.New("cli: update operation store is required")
+		return nil, cliErrorf("cli: update operation store is required")
 	}
 	timeout := time.Until(deadline)
 	if deps.now != nil {
@@ -329,7 +321,7 @@ func waitForAppUpdateCompletion(
 				); done || archiveErr != nil {
 					return archived, done, archiveErr
 				}
-				return nil, true, errors.New("cli: update operation disappeared before archival")
+				return nil, true, cliErrorf("cli: update operation disappeared before archival")
 			}
 			return nil, false, nil
 		},
@@ -353,8 +345,10 @@ func readArchivedAppCompletion(
 
 func archivedAppCompletion(operation *compozyupdate.Operation) (*compozyupdate.Operation, bool, error) {
 	if operation.App != nil && operation.App.Phase == compozyupdate.PhaseFailed {
-		message := cmp.Or(strings.TrimSpace(operation.LastError), "desktop app update failed")
-		return operation, true, errors.New("cli: " + message)
+		if message := strings.TrimSpace(operation.LastError); message != "" {
+			return operation, true, errors.New("cli: " + message)
+		}
+		return operation, true, cliErrorf("cli: desktop app update failed")
 	}
 	return operation, true, nil
 }

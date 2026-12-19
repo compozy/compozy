@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -104,6 +105,7 @@ type cliContextError struct {
 	label  string
 	values []any
 	cause  error
+	render func(OutputFormat) string
 }
 
 func cliErrorf(label string, values ...any) error {
@@ -114,9 +116,13 @@ func wrapCLIError(label string, cause error, values ...any) error {
 	return &cliContextError{label: label, cause: cause, values: values}
 }
 
-func (e *cliContextError) Error() string { return e.text(e.label, error.Error) }
+func (e *cliContextError) Error() string { return e.text(OutputJSON, error.Error) }
 
-func (e *cliContextError) text(label string, renderCause func(error) string) string {
+func (e *cliContextError) text(format OutputFormat, renderCause func(error) string) string {
+	if e.render != nil {
+		return e.render(format)
+	}
+	label := format.label(e.label)
 	if len(e.values) > 0 {
 		label = fmt.Sprintf(label, e.values...)
 	}
@@ -144,13 +150,18 @@ func renderCLIContextError(err error) (string, bool) {
 func humanCLIErrorText(err error) string {
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
+		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {
+			if errors.Is(err, stop) && err.Error() == stop.Error() {
+				return humanLabel(stop.Error())
+			}
+		}
 		if speed, invalid := errors.AsType[*speedpkg.InvalidValueError](err); invalid && speed.Error() == err.Error() {
 			return fmt.Sprintf(humanLabel("speed %q is invalid; expected normal or fast"), speed.Value)
 		}
 		return humanAgentValidationError(err)
 	}
 	if contextErr.Error() == err.Error() {
-		return contextErr.text(humanLabel(contextErr.label), humanCLIErrorText)
+		return contextErr.text(OutputHuman, humanCLIErrorText)
 	}
 	joined, ok := errors.AsType[interface {
 		error

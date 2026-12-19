@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -203,7 +202,7 @@ func resolveUpdateManager(deps commandDeps) (updateManager, compozyconfig.HomePa
 		return nil, compozyconfig.HomePaths{}, err
 	}
 	if deps.newUpdateManager == nil {
-		return nil, compozyconfig.HomePaths{}, errors.New("cli: update manager factory is required")
+		return nil, compozyconfig.HomePaths{}, cliErrorf("cli: update manager factory is required")
 	}
 	manager, err := deps.newUpdateManager(homePaths)
 	return manager, homePaths, err
@@ -448,8 +447,10 @@ func waitForSettingsRestart(
 			case restartStatusReady:
 				return status, true, nil
 			case restartStatusFailed:
-				reason := cmp.Or(strings.TrimSpace(status.FailureReason), "daemon restart failed")
-				return status, true, errors.New("cli: " + reason)
+				if reason := strings.TrimSpace(status.FailureReason); reason != "" {
+					return status, true, errors.New("cli: " + reason)
+				}
+				return status, true, cliErrorf("cli: daemon restart failed")
 			default:
 				if err := progress.observe(status); err != nil {
 					return status, true, err
