@@ -161,17 +161,19 @@ describe("Journal timeline", () => {
     journalLayout();
     const props = journalFixture("idle");
     render(<BrowserJournalPage {...props} />);
-    await userEvent.click(
+    const user = userEvent.setup();
+    await user.click(
       (await screen.findAllByRole("button", { name: "Clicked the Pay button" }))[0]!
     );
     const details = await screen.findByRole("dialog", { name: "Entry details" });
+    await waitFor(() => expect(details.contains(document.activeElement)).toBe(true));
     expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
     fireEvent.keyDown(document.body, { key: "ArrowDown" });
     expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
-    await userEvent.keyboard("{ArrowDown}");
-    expect(within(details).getByText("Visited checkout")).toBeVisible();
-    await userEvent.keyboard("{ArrowUp}");
-    expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
+    await user.keyboard("{ArrowDown}");
+    expect(await within(details).findByText("Visited checkout")).toBeVisible();
+    await user.keyboard("{ArrowUp}");
+    expect(await within(details).findByText("Clicked the Pay button")).toBeVisible();
   });
 
   it("renders one windowed rail for 1,000 entries and offers a jump for live arrivals", async () => {

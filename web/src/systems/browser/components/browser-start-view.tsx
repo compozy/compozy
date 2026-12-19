@@ -1,9 +1,6 @@
+import { lazy, Suspense } from "react";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -11,13 +8,18 @@ import {
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, History, Settings } from "@compozy/ui/icons";
-import { useProfileSwitcher } from "@/systems/profiles";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserWindowAppProps, BrowserTab } from "../types";
 import { BrowserStartPage } from "./browser-start-page";
 import type { StartTab } from "./browser-start-tabs";
+
+const ProfileChoice = lazy(() =>
+  import("./browser-start-profile-choice").then(module => ({
+    default: module.BrowserStartProfileChoice,
+  }))
+);
 
 function startTab(
   tab: BrowserTab,
@@ -163,7 +165,19 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
       opening={tabs.open.isPending}
       closing={closing}
       noProject={!props.workspaceId}
-      profileAction={props.readOnly && <ProfileChoice />}
+      profileAction={
+        props.readOnly && (
+          <Suspense
+            fallback={
+              <Button variant="secondary" size="sm" disabled>
+                Choose profile
+              </Button>
+            }
+          >
+            <ProfileChoice />
+          </Suspense>
+        )
+      }
       queued={queued}
       installing={installing ? status : undefined}
       limit={code === "browser_tab_limit_reached"}
@@ -187,42 +201,5 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
       onSettings={props.onOpenSettings}
       onOpenTab={props.onOpenTab}
     />
-  );
-}
-
-function ProfileChoice() {
-  const model = useProfileSwitcher();
-  if (model.error)
-    return (
-      <Button variant="secondary" size="sm" onClick={model.retry}>
-        Retry profiles
-      </Button>
-    );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="secondary"
-            size="sm"
-            className="justify-self-start"
-            disabled={model.isLoading}
-          >
-            Choose profile
-          </Button>
-        }
-      />
-      <DropdownMenuContent>
-        {model.rows.map(row => (
-          <DropdownMenuItem
-            key={row.name}
-            disabled={Boolean(row.disabledReason)}
-            onClick={() => model.selectProfile(row.name)}
-          >
-            {row.name}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

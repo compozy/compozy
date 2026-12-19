@@ -43,16 +43,26 @@ describe("Browser start", () => {
     await user.click(button);
     await user.keyboard("{Enter}");
     expect(onOpenTab).toHaveBeenCalledTimes(2);
-    const row = button.closest<HTMLElement>('[data-slot="listing-row"]')!;
+    const row = screen.getByRole("group", { name: "Order history" });
     await user.click(within(row).getByRole("button", { name: "Close tab" }));
     expect(onClose).toHaveBeenCalledExactlyOnceWith(["tab-2"]);
     expect(onOpenTab).toHaveBeenCalledTimes(2);
   });
   it("groups 50 tabs, bounds the rendered rows and confirms agent interruption", async () => {
     const user = userEvent.setup();
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(760);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.dataset.slot === "virtual-list" ? 360 : 52;
+    });
     const { container } = render(<BrowserStartPage {...startFixture("scale")} />);
-    expect(screen.getByRole("button", { name: "Idle" })).toHaveAttribute("aria-expanded", "false");
-    expect(container.querySelectorAll('[data-slot="listing-row"]').length).toBeLessThan(30);
+    const idle = screen.getByRole("button", { name: "Idle" });
+    expect(idle).toHaveAttribute("aria-expanded", "false");
+    await user.click(idle);
+    expect(await screen.findByRole("button", { name: "Order 3" })).toBeVisible();
+    expect(container.querySelectorAll('[data-slot="virtual-list"]').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Tab actions" }).length).toBeLessThan(30);
     await user.click(screen.getByRole("button", { name: "Close all…" }));
     expect(await screen.findByText("Close 50 tabs?")).toBeVisible();
     expect(screen.getByText(/interrupt an agent/)).toBeVisible();

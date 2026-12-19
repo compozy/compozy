@@ -218,7 +218,11 @@ function TabRow({
     );
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<ListingRow className="group/tab relative h-[52px] py-1" />}>
+      <ContextMenuTrigger
+        role="group"
+        aria-label={tab.title}
+        render={<ListingRow className="group/tab relative h-[52px] py-1" />}
+      >
         <ListingRow.Icon>
           <BrowserSiteIcon src={tab.icon} />
         </ListingRow.Icon>
