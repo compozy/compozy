@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
@@ -29,6 +29,37 @@ const staleCodes = new Set([
   "browser_no_file_chooser",
 ]);
 
+type PageDialog = NonNullable<BrowserTab["pending_dialog"]>;
+
+function sameDialog(dialog: PageDialog, next: PageDialog | null | undefined) {
+  // Older streams omit IDs. Compare the document and the complete request as well.
+  return Boolean(
+    next &&
+    next.dialog_id === dialog.dialog_id &&
+    next.document_gen === dialog.document_gen &&
+    next.type === dialog.type &&
+    next.message === dialog.message &&
+    next.default_prompt === dialog.default_prompt
+  );
+}
+
+function useDialogTimeout() {
+  const cancel = useRef<() => void>(undefined);
+  // A dialog event refreshes the tab and unmounts the keyed prompt when it changes.
+  useEffect(() => () => cancel.current?.(), []);
+  return () =>
+    new Promise<boolean>(resolve => {
+      const timer = window.setTimeout(() => {
+        cancel.current = undefined;
+        resolve(true);
+      }, 500);
+      cancel.current = () => {
+        window.clearTimeout(timer);
+        resolve(false);
+      };
+    });
+}
+
 export function useBrowserPagePrompt({
   scope,
   tab,
@@ -42,9 +73,11 @@ export function useBrowserPagePrompt({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<PromptFailure>();
   const submitted = useRef(false);
+  const waitForTimeout = useDialogTimeout();
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
   const auth = Boolean(dialog && ["basic", "digest", "http_auth"].includes(dialog.type));
+  const sendDialog = dialog && (auth || !dialog.dialog_id) ? send : undefined;
   const challenge = auth && dialog ? browserLocation(dialog.message).href : "";
   const queryKey = browserKeys.tab(scope, tab.tab_id);
 
@@ -64,10 +97,14 @@ export function useBrowserPagePrompt({
         setFailure(problem);
         return;
       }
-      // A socket write only queues an answer. The tab snapshot confirms acceptance.
-      await client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true });
+      // A socket write only queues an answer. Give the dialog event priority over a fallback GET.
+      if (sendDialog && !(await waitForTimeout())) return;
+      await client.invalidateQueries(
+        { queryKey, exact: true },
+        { throwOnError: true, cancelRefetch: !sendDialog }
+      );
       const next = client.getQueryData<BrowserTab>(queryKey)?.pending_dialog;
-      if (dialog && next && next.dialog_id === dialog.dialog_id) setFailure(refused);
+      if (dialog && sameDialog(dialog, next)) setFailure(refused);
     } catch (cause) {
       if (cause instanceof BrowserApiError && cause.status === 409) {
         onRefresh();
@@ -85,20 +122,11 @@ export function useBrowserPagePrompt({
     if (!dialog) return pageChanged;
     const value = (name: string) => String(form?.get(name) ?? "");
     const fields = { accept: Boolean(form), prompt_text: value("prompt") };
-    if (send && (auth || !dialog.dialog_id)) {
+    if (sendDialog) {
       // The socket has no dialog ID field. Do not send credentials to a replacement challenge.
       const current = client.getQueryData<BrowserTab>(queryKey);
-      const pending = current?.pending_dialog;
-      if (
-        current &&
-        (!pending ||
-          pending.dialog_id !== dialog.dialog_id ||
-          pending.document_gen !== dialog.document_gen ||
-          pending.message !== dialog.message ||
-          pending.type !== dialog.type)
-      )
-        return pageChanged;
-      const sent = send({
+      if (current && !sameDialog(dialog, current.pending_dialog)) return pageChanged;
+      const sent = sendDialog({
         type: "dialog",
         ...fields,
         username: value("username"),

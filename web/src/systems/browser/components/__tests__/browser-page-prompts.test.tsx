@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@compozy/ui";
 import { afterEach, expect, it, vi } from "vitest";
@@ -119,6 +119,47 @@ it("keeps credentials local when a takeover fails or replaces the challenge", as
   await userEvent.click(submit);
   await screen.findByRole("dialog", { name: "Sign in to other.example" });
   expect(send).not.toHaveBeenCalled();
+});
+
+it("lets the stream dismiss a queued answer before the fallback request", async () => {
+  const { client, get, send } = display(auth, false, true);
+  const submit = screen.getByRole("button", { name: "Sign in" });
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      fireEvent.click(submit);
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(send).toHaveBeenCalledOnce();
+    expect(submit).toBeDisabled();
+    expect(get).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => {
+      // The stream invalidates this query when the daemon closes the dialog.
+      await client.invalidateQueries({ queryKey: browserKeys.tab(scope, tab.tab_id) });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(get).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("treats a new default response as a replacement when the stream omits dialog IDs", async () => {
+  const legacy = { ...promptFixtures.dialog, dialog_id: undefined };
+  const { current, get, send } = display(legacy, false, true);
+  get.mockResolvedValueOnce({
+    ...current,
+    pending_dialog: { ...legacy, default_prompt: "Alex" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "OK" }));
+  expect(await screen.findByDisplayValue("Alex")).toBeEnabled();
+  expect(send).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("allows a retry when the daemon keeps the same socket challenge", async () => {
