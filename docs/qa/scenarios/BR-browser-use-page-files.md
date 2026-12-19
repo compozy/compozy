@@ -51,6 +51,8 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Accept a streamed answer. Delay the dialog event by 200 ms. Verify that no refusal appears before the dialog closes.
-33. Repeat without dialog IDs. Change only the next prompt's default response. Verify the new value and no refusal.
+33. Change only the next prompt's default response. Verify the new value and no refusal.
+34. Omit the dialog ID or document generation. Verify that Browser blocks answers until **Refresh** retrieves an identified request.
+35. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
