@@ -145,6 +145,38 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   };
 }
 
+function useBrowserViewer(tab: BrowserTab, readOnly: boolean, refresh: () => void) {
+  const [actor, setActor] = useState("");
+  const owner = tab.control.owner;
+  const human = owner.startsWith("human:");
+  // A stream control event updates the owner, but only a tab snapshot identifies this viewer.
+  const staleViewer =
+    tab.viewer && (human ? !tab.viewer.driving && tab.viewer.can_drive : tab.viewer.driving);
+  const refreshViewer = useEffectEvent(refresh);
+  useEffect(() => {
+    if (staleViewer) refreshViewer();
+  }, [staleViewer, tab.control.epoch]);
+  const driving =
+    !readOnly && human && (tab.viewer?.driving ?? (owner === "human:operator" || owner === actor));
+  return { staleViewer, driving, setActor };
+}
+
+function useBrowserHandoff(
+  owner: string,
+  sessions: BrowserWindowAppProps["sessions"],
+  driving: boolean
+) {
+  const [handoff, setHandoff] = useState({ owner, paused: "" });
+  if (handoff.owner !== owner) {
+    const paused =
+      owner.startsWith("human:") && handoff.owner.startsWith("agent:") ? handoff.owner : "";
+    setHandoff({ owner, paused });
+  }
+  const agentName =
+    sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title || "Agent";
+  return { agentName, pausedAgent: driving && handoff.paused ? agentName : undefined };
+}
+
 function useBrowserControl(
   props: BrowserWindowAppProps,
   tab: BrowserTab,
@@ -155,29 +187,12 @@ function useBrowserControl(
   const scope = { workspaceId, computerId, profile };
   const client = useQueryClient();
   const id = tab.tab_id;
-  const [actor, setActor] = useState("");
   const owner = tab.control.owner;
-  const human = owner.startsWith("human:");
-  const [handoff, setHandoff] = useState({ owner, paused: "" });
-  if (handoff.owner !== owner) {
-    setHandoff({ owner, paused: human && handoff.owner.startsWith("agent:") ? handoff.owner : "" });
-  }
-  // A stream control event updates the owner, but only a tab snapshot identifies this viewer.
-  const staleViewer =
-    tab.viewer && (human ? !tab.viewer.driving && tab.viewer.can_drive : tab.viewer.driving);
-  const refreshViewer = useEffectEvent(refresh);
-  useEffect(() => {
-    if (staleViewer) refreshViewer();
-  }, [staleViewer, tab.control.epoch]);
-  const driving =
-    !readOnly &&
-    human &&
-    (tab.viewer?.driving ?? (owner === "human:operator" || Boolean(actor && owner === actor)));
+  const { staleViewer, driving, setActor } = useBrowserViewer(tab, readOnly, refresh);
+  const { agentName, pausedAgent } = useBrowserHandoff(owner, sessions, driving);
   const free = owner === "unclaimed";
   const agent = owner.startsWith("agent:");
   const takeover = useRef<Promise<boolean> | null>(null);
-  const agentName =
-    sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title || "Agent";
   const controlPending = tab.control.draining || annotating || tab.control.annotating;
   const blocked =
     readOnly || controlPending || tab.control.devtools || tab.viewer?.can_drive === false;
@@ -229,7 +244,7 @@ function useBrowserControl(
     driving,
     agentName,
     locked,
-    pausedAgent: driving && handoff.paused ? agentName : undefined,
+    pausedAgent,
   };
 }
 
