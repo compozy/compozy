@@ -90,7 +90,10 @@ type interactionJournal struct {
 	lastURL                   string
 }
 
-const inputIdleGap = 2 * time.Second
+const (
+	inputIdleGap          = 10 * time.Second
+	navigationInputWindow = 2 * time.Second
+)
 
 func (t *liveTab) journalInputLocked(epoch uint64) {
 	j := &t.media.journal
@@ -125,7 +128,7 @@ func (t *liveTab) journalNavigation(raw string) {
 	now := time.Now()
 	a := Actor{Kind: ActorSystem, ID: daemonID, ProfileID: t.owner.ProfileID, WorkspaceID: t.owner.WorkspaceID}
 	gap := 30 * time.Second
-	if j.recent && now.Sub(j.lastInput) < inputIdleGap {
+	if j.recent && now.Sub(j.lastInput) < navigationInputWindow {
 		t.control.mu.Lock()
 		if j.epoch == t.control.state.Epoch && !t.control.state.Draining && t.control.owner.ID != "" {
 			a = t.control.owner

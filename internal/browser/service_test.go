@@ -631,31 +631,42 @@ func TestBrowserService(t *testing.T) {
 			if entry := <-j.observed; entry.URL != "https://example.com/b" || entry.ActorKind != ActorSystem {
 				t.Fatal(entry)
 			}
-			press := func() {
+			input := func(method, event string) {
 				t.Helper()
 				epoch := tab.control.Observe().Epoch
-				params := map[string]any{fieldType: cdpKeyDown}
-				if tab.pauseStreamInput(epoch, cdpDispatchKeyEvent, params) {
+				params := map[string]any{fieldType: event}
+				if tab.pauseStreamInput(epoch, method, params) {
 					t.Fatal("input paused")
 				}
-				requireOK(t, tab.dispatchInput(ctx, "", epoch, cdpDispatchKeyEvent, params))
+				requireOK(t, tab.dispatchInput(ctx, "", epoch, method, params))
 			}
-			press()
+			input(cdpDispatchKeyEvent, cdpKeyDown)
 			if entry := <-j.observed; entry.Kind != opAct || entry.ActorKind != ActorHuman {
 				t.Fatal(entry)
 			}
+			assertCoalesced := func() {
+				t.Helper()
+				synctest.Wait()
+				select {
+				case entry := <-j.observed:
+					t.Fatalf("Duplicate burst entry = %+v", entry)
+				default:
+				}
+			}
 			for range 12 {
 				time.Sleep(time.Second)
-				press()
+				input(cdpDispatchKeyEvent, cdpKeyDown)
+				assertCoalesced()
 			}
-			synctest.Wait()
-			select {
-			case entry := <-j.observed:
-				t.Fatalf("Duplicate burst entry = %+v", entry)
-			default:
-			}
+			press := func() { input(cdpDispatchMouseEvent, cdpMousePressed) }
 			time.Sleep(3 * time.Second)
 			tab.observe(monitor.UntilURLMatch, "https://example.com/c", 0)
+			press()
+			assertCoalesced()
+			time.Sleep(9 * time.Second)
+			press()
+			assertCoalesced()
+			time.Sleep(10 * time.Second)
 			press()
 			if entry := <-j.observed; entry.Kind != opAct {
 				t.Fatal(entry)
