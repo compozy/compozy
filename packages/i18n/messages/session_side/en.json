@@ -11,7 +11,6 @@
     "session_side_mention_file": "Mention file",
     "session_side_no_commands_here": "No commands here.",
     "session_side_search_files": "Search files…",
-    "session_side_tools": "tools",
     "session_side_confirm_new_subagents": "{added} new {subagents} started. Confirm to delete all {count}.",
     "session_side_delete": "Delete “",
     "session_side_stops_now": "Stops now",

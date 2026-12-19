@@ -270,7 +270,12 @@ export function CompanionMemoryToolsSection({
           {mcpServers.map(server => (
             <Pill key={server.name} size="sm" tone="neutral">
               <span>{server.name}</span>
-              <span className="text-subtle">· {server.accessLabel}</span>
+              <span className="text-subtle">
+                ·{" "}
+                {server.canWrite
+                  ? m.session_background_read_change({}, { locale })
+                  : m.session_background_read_only({}, { locale })}
+              </span>
             </Pill>
           ))}
         </div>
