@@ -1,8 +1,4 @@
-import {
-  acceptSessionBrowserAnnotations,
-  sessionBrowserAnnotations,
-  type SessionBrowserAnnotations,
-} from "../lib/session-browser-annotations";
+import { createSessionBrowserDrafts } from "../lib/session-browser-annotations";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { startTransition, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -155,6 +151,7 @@ function envelopeFromPromptBody(
   }
   return {
     action: "prompt",
+    ...(body.browser_annotations ? { browserAnnotations: body.browser_annotations } : {}),
     attachments: body.attachments ?? [],
     expectedTurnId: null,
     identity: { idempotencyKey: body.idempotency_key, messageId: body.message_id },
@@ -169,7 +166,7 @@ function buildSessionRuntimeConfig(
   promptDispatch: SessionPromptDispatchStore,
   promptRecovery: SessionPromptRecovery,
   promptOutcome: SessionPromptOutcome,
-  annotations: Map<string, SessionBrowserAnnotations>,
+  annotations: ReturnType<typeof createSessionBrowserDrafts>,
   getRuntimeSnapshot?: () => SessionPromptRuntimeSnapshot | null,
   idempotencyKeys?: Map<string, string>,
   preparedUserMessages?: Map<string, UIMessage>,
@@ -323,11 +320,7 @@ function buildSessionRuntimeConfig(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/prompt`
       ),
       fetch: trackedFetch,
-      getBrowserAnnotations: id => {
-        const items = annotations.get(id) ?? sessionBrowserAnnotations(sessionId, recoveryScope);
-        annotations.set(id, items);
-        return items;
-      },
+      getBrowserAnnotations: annotations.prepare,
       ...(getRuntimeSnapshot ? { getRuntimeSnapshot } : {}),
       ...(idempotencyKeys ? { idempotencyKeys } : {}),
       ...(preparedUserMessages ? { preparedUserMessages } : {}),
@@ -350,6 +343,7 @@ function buildSessionRuntimeConfig(
 
 /** Connects session dispatch and recovery to chat streaming and session-scoped completion events. */
 export function useSessionChatRuntime({
+  profile,
   computerId,
   sessionId,
   workspaceId,
@@ -357,6 +351,7 @@ export function useSessionChatRuntime({
   promptRecovery,
   readOnly = false,
 }: SessionPromptRecoveryScope & {
+  profile?: string;
   promptDispatch: SessionPromptDispatchStore;
   promptRecovery: SessionPromptRecovery;
   readOnly?: boolean;
@@ -364,7 +359,9 @@ export function useSessionChatRuntime({
   const queryClient = useQueryClient();
   const promptRuntime = useOptionalSessionPromptRuntimeContext();
   const [idempotencyKeys] = useState(() => new Map<string, string>());
-  const [annotations] = useState(() => new Map<string, SessionBrowserAnnotations>());
+  const [annotations] = useState(() =>
+    createSessionBrowserDrafts(sessionId, { workspaceId, computerId, profile })
+  );
   const [preparedUserMessages] = useState(() => new Map<string, UIMessage>());
   const attachmentAdapter = useSessionAttachmentAdapter(workspaceId, sessionId, computerId);
   const recoveryScope = { computerId, workspaceId, sessionId };
@@ -379,8 +376,7 @@ export function useSessionChatRuntime({
   };
   const promptOutcome: SessionPromptOutcome = {
     accepted: messageId => {
-      if (messageId)
-        acceptSessionBrowserAnnotations(sessionId, recoveryScope, annotations.get(messageId));
+      annotations.accept(messageId);
       dismissSessionPromptNotSent(sessionKey);
       consumeDraft(messageId);
     },

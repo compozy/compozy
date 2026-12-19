@@ -1,3 +1,5 @@
+import { pendingBrowserAnnotationsStore } from "@/systems/browser";
+import { createSessionBrowserDrafts } from "../session-browser-annotations";
 import { describe, expect, it, vi } from "vitest";
 
 import { SESSION_ATTACHMENT_DATA_TYPE } from "../attachment-kinds";
@@ -48,6 +50,80 @@ describe("session prompt chat transport", () => {
     ).rejects.toThrow(
       "An attachment is no longer available. Send again to upload the retained file"
     );
+  });
+
+  it("retries the original annotation payload and consumes only the accepted IDs", async () => {
+    const scope = { workspaceId: "ws-a", computerId: "local", profile: "work" };
+    const targetSessionId = "session-notes";
+    const annotation = {
+      id: "first",
+      kind: "browser-annotation",
+      tab_id: "brw_test",
+      page_title: "Preview",
+      page_url: "http://localhost:5173",
+      comment: "Review the price",
+      target_summary: "Price",
+      screenshot_failed: true,
+      style_changes: [
+        {
+          target_id: "live-target",
+          selector: "#price",
+          property: "color",
+          before: "red",
+          after: "blue",
+        },
+      ],
+    };
+    const store = pendingBrowserAnnotationsStore;
+    const other = { ...scope, profile: "home" };
+    store.add({ ...scope, annotation, targetSessionId });
+    store.add({ ...other, annotation: { ...annotation, id: "foreign" }, targetSessionId });
+    try {
+      const drafts = createSessionBrowserDrafts(targetSessionId, scope);
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
+        .mockResolvedValueOnce(streamResponse());
+      const transport = createSessionPromptChatTransport({
+        api: "/prompt",
+        fetch,
+        getBrowserAnnotations: drafts.prepare,
+      });
+      const request = {
+        abortSignal: undefined,
+        chatId: targetSessionId,
+        messageId: undefined,
+        messages: [userMessage("original")],
+        trigger: "submit-message" as const,
+      };
+      await expect(transport.sendMessages(request)).rejects.toThrow();
+      expect(store.get(targetSessionId, scope)).toHaveLength(1);
+      store.add({ ...scope, annotation: { ...annotation, id: "newer" }, targetSessionId });
+      await transport.sendMessages(request);
+      const original = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<
+        string,
+        unknown
+      >;
+      expect(original.browser_annotations).toEqual([
+        {
+          id: "first",
+          kind: "browser-annotation",
+          tab_id: "brw_test",
+          page_title: "Preview",
+          page_url: "http://localhost:5173",
+          comment: "Review the price",
+          target_summary: "Price",
+          style_changes: [{ selector: "#price", property: "color", before: "red", after: "blue" }],
+        },
+      ]);
+      expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(original);
+      drafts.accept("original");
+      expect(store.get(targetSessionId, scope).map(item => item.annotation.id)).toEqual(["newer"]);
+      expect(store.get(targetSessionId, other)).toHaveLength(1);
+    } finally {
+      store.clear(targetSessionId, scope);
+      store.clear(targetSessionId, other);
+    }
   });
 
   it("sends the optimistic user id as message_id and retains one idempotency key for retries", async () => {

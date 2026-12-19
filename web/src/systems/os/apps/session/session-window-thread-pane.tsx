@@ -1,3 +1,4 @@
+import { SessionBrowserNeedsYouBanner } from "@/systems/session/components/session-browser-needs-you-banner";
 import type { RefObject } from "react";
 
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
@@ -181,12 +182,17 @@ export function SessionWindowThreadPane({
             messageTrail={!alwaysOnMain}
             renderEmptyState={renderEmptyState}
             moveDock={
-              <SessionMoveRequestDock
-                agentName={agentName}
-                computerId={computerId}
-                openInThisWindow={sidebar.onSelectSession}
-                session={session}
-              />
+              <>
+                {page.browser && !page.browser.readOnly && (
+                  <SessionBrowserNeedsYouBanner {...page.browser} agentName={agentName} />
+                )}
+                <SessionMoveRequestDock
+                  agentName={agentName}
+                  computerId={computerId}
+                  openInThisWindow={sidebar.onSelectSession}
+                  session={session}
+                />
+              </>
             }
             contextControl={
               // The daemon rotates an always-on main when its context runs out and files a report.

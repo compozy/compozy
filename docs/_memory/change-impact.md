@@ -21,8 +21,12 @@
   Daemon settings control Chromium, global limits, Vault restrictions, import consent and `[browser.remote]`.
   Operator consent binds one listed source and filter to a persistent destination for 60 seconds.
 - **Web and desktop.** Browser windows support session splits, desktop guests, streamed pages, control transfer and visual annotations.
-  The composer accepts browser feedback. **Needs you** handles login requests.
-  Settings, Vault and the workspace Browser Journal expose policy and evidence.
+  The Session header opens Browser beside the conversation. It lists development servers for that session only.
+  Browser tool results link to the original tab. **Needs you** shows pending login and CAPTCHA requests for the active session.
+  The composer scopes pending annotations by computer, profile, workspace and session.
+  Prompt and steer retries retain the original `browser_annotations`. Acceptance removes only the submitted annotations.
+  Settings exposes Browser preferences and origin policies. Vault filters secrets by the `browser` namespace.
+  The workspace Browser Journal retains evidence for persistent tabs.
 - **Official skill, docs and QA.** `skills/compozy/SKILL.md` routes browser work to `references/browser.md`.
   The glossary defines five browser terms. `packages/site/content/docs/browser/` covers operation, automation and settings.
   [The Integrated Browser journey](../qa/journeys/J-integrated-browser.md) connects the `BR-browser-*` scenarios across S1–S13.

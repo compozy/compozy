@@ -279,6 +279,7 @@ function SessionChatRuntimeBinding({
   const scope = { computerId, sessionId, workspaceId: resolvedWorkspaceId };
   const { runtime, sendDetachedPrompt } = useSessionChatRuntime({
     ...scope,
+    profile: session?.profile_name,
     promptDispatch,
     promptRecovery,
     readOnly,

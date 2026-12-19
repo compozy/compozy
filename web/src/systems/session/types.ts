@@ -126,6 +126,7 @@ export type SessionPromptAttachment = NonNullable<
 >[number];
 
 export interface SessionBusyInputDraft {
+  browserAnnotations?: SessionPromptRequest["browser_annotations"];
   attachments: SessionPromptAttachment[];
   message: string;
 }

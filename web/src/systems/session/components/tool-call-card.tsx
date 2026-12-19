@@ -1,3 +1,4 @@
+import { browserToolTab, SessionBrowserToolAction } from "./session-browser-tool-action";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
@@ -214,7 +215,9 @@ function toolCallPresentation({
     ((!messaging && titleDetail !== toolHeadingName(registryTool)) ||
       (revealOpen && (revealField === "title" || revealField === "tool_name")))
   );
+  const browserTabId = browserToolTab(message);
   const showExpandedBody =
+    browserTabId !== null ||
     showTitleDetail ||
     showArtifactResult ||
     (messaging !== null && message.toolResult?.rawOutput != null) ||
@@ -237,6 +240,7 @@ function toolCallPresentation({
     diffStat,
     matchedField,
     showArtifactResult,
+    browserTabId,
     showExpandedBody,
     showTitleDetail,
     titleDetail,
@@ -370,6 +374,7 @@ export function SessionToolCallRow({
     diffStat,
     matchedField,
     showArtifactResult,
+    browserTabId,
     showExpandedBody,
     showTitleDetail,
     titleDetail,
@@ -412,14 +417,17 @@ export function SessionToolCallRow({
         stat={statLabel ? <ToolCallStat stateWord={stateWord} diffStat={diffStat} /> : undefined}
       >
         {showExpandedBody ? (
-          <ToolCallBody
-            message={message}
-            messaging={messaging}
-            payload={copyPayload}
-            titleDetail={showTitleDetail ? titleDetail : undefined}
-            matchedField={matchedField}
-            showArtifactResult={showArtifactResult}
-          />
+          <>
+            {browserTabId && <SessionBrowserToolAction tabId={browserTabId} />}
+            <ToolCallBody
+              message={message}
+              messaging={messaging}
+              payload={copyPayload}
+              titleDetail={showTitleDetail ? titleDetail : undefined}
+              matchedField={matchedField}
+              showArtifactResult={showArtifactResult}
+            />
+          </>
         ) : null}
       </ToolCallRow>
     </div>

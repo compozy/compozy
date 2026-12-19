@@ -54,3 +54,18 @@ export function acceptSessionBrowserAnnotations(
     pendingBrowserAnnotationsStore.remove(sessionId, annotation.id, scope);
   }
 }
+
+// The chat transport can be recreated between attempts. Retain the first payload by message ID.
+export function createSessionBrowserDrafts(sessionId: string, scope: BrowserScope) {
+  const drafts = new Map<string, SessionBrowserAnnotations>();
+  return {
+    prepare(messageId: string) {
+      const items = drafts.get(messageId) ?? sessionBrowserAnnotations(sessionId, scope);
+      drafts.set(messageId, items);
+      return items;
+    },
+    accept(messageId: string | null) {
+      if (messageId) acceptSessionBrowserAnnotations(sessionId, scope, drafts.get(messageId));
+    },
+  };
+}
