@@ -12,6 +12,7 @@ import (
 const (
 	ViewCapabilityResync     = "resync"
 	ViewCapabilityCollection = "collection"
+	ViewCapabilityPortuguese = "locale:pt-BR"
 	ViewEventVisibility      = "visibility"
 	ViewEventResync          = "resync"
 	ViewSessionHiddenTimeout = 60 * time.Second

@@ -45,7 +45,7 @@ export { showToast } from "./view-effects.js";
 export type { ToastOptions } from "./view-effects.js";
 export { ViewRenderer } from "./view-renderer.js";
 export type { ViewRendererOptions } from "./view-renderer.js";
-export { panel, panelBlocks, tab, tabs } from "@compozy/extension-sdk";
+export { panel, panelBlocks, panelLocale, tab, tabs } from "@compozy/extension-sdk";
 export type {
   Panel,
   PanelAction,
