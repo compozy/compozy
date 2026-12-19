@@ -240,6 +240,10 @@ func authoredDocumentDiagnostic(item contract.AuthoredContextDiagnosticPayload) 
 	case "invalid_field_type", "unsupported_field", "forbidden_field", "reserved_section":
 		return soulFieldDiagnostic(item)
 	}
+	if strings.HasPrefix(item.Code, "heartbeat_") || strings.HasPrefix(item.Code, "source_") ||
+		item.Code == "invalid_active_days" {
+		return heartbeatDiagnosticText(item.Code, item.Message)
+	}
 	return authoredDiagnosticText(item.Code, item.Message)
 }
 

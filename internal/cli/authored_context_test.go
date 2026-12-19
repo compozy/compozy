@@ -299,6 +299,58 @@ func TestAgentSoulCommands(t *testing.T) {
 	})
 }
 
+func TestHeartbeatPolicyLanguage(t *testing.T) {
+	t.Run(
+		"Should translate heartbeat validation and wake outcomes without translating policy content",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			policy := AgentHeartbeatRecord{
+				AgentName: "pending", Summary: "waiting", Digest: "active", Enabled: true, ValidationStatus: "invalid",
+				Diagnostics: []contract.AuthoredContextDiagnosticPayload{
+					{
+						Code:    "heartbeat_invalid_field_type",
+						Field:   "preferences",
+						Message: "HEARTBEAT.md frontmatter field \"preferences.active_hours\"[1].start must be a string",
+					},
+					{Code: "heartbeat_invalid_time_window", Message: "time window start \"25:08\" must use HH:MM"},
+					{
+						Code:    "heartbeat_source_ref_invalid",
+						Message: "heartbeat_source_ref_invalid: source \"pending\": invalid source declaration",
+					},
+					{
+						Code:    "heartbeat_check_ins_invalid",
+						Message: "heartbeat_check_ins_invalid: max_tool_calls 20 exceeds daemon limit 10",
+					},
+				},
+			}
+			got, err := agentHeartbeatBundle(&policy).human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				"pending", "waiting", "active", "inválida", "\"preferences.active_hours\"[1].start deve ser uma string",
+				"heartbeat_source_ref_invalid: fonte \"pending\": declaração de fonte inválida",
+				"o início \"25:08\" do intervalo deve usar o formato HH:MM", "max_tool_calls com valor 20 excede o limite do daemon de 10",
+			} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+			bundle := agentHeartbeatWakeBundle(
+				AgentHeartbeatWakeDecisionRecord{WakeEventID: "pending", Result: "skipped", Reason: "quiet_window"},
+			)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "ignorada") || !strings.Contains(text, "horário de silêncio") {
+				t.Fatalf("human = %q, error = %v", text, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "pending,skipped,quiet_window") {
+				t.Fatalf("TOON = %q, error = %v", toon, err)
+			}
+		},
+	)
+}
+
 func TestAgentHeartbeatCommands(t *testing.T) {
 	t.Run("Should return heartbeat status json with session health", func(t *testing.T) {
 		t.Parallel()
