@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -186,14 +184,14 @@ func schedulerStatusBundle(record SchedulerStatusRecord) outputBundle {
 		jsonValue: record,
 		human: func() (string, error) {
 			return renderHumanSection("Scheduler", []keyValue{
-				{Label: schedulerPausedValue, Value: strconv.FormatBool(record.Paused)},
+				{Label: schedulerPausedValue, Value: humanBool(record.Paused)},
 				{Label: schedulerPausedByValue, Value: stringOrDash(record.PausedBy)},
-				{Label: schedulerPausedAtValue, Value: stringOrDash(formatTimePtr(record.PausedAt))},
+				{Label: schedulerPausedAtValue, Value: stringOrDash(humanTimePtr(record.PausedAt))},
 				{Label: cliReasonValue, Value: stringOrDash(record.PausedReason)},
-				{Label: schedulerActiveClaimValue, Value: strconv.Itoa(record.ActiveClaimCount)},
-				{Label: schedulerQueuedRunValue, Value: strconv.Itoa(record.QueuedRunCount)},
-				{Label: schedulerNeedsAttnValue, Value: strconv.Itoa(record.NeedsAttentionRunCount)},
-				{Label: "As Of", Value: stringOrDash(formatTime(record.AsOf))},
+				{Label: schedulerActiveClaimValue, Value: OutputHuman.count(record.ActiveClaimCount)},
+				{Label: schedulerQueuedRunValue, Value: OutputHuman.count(record.QueuedRunCount)},
+				{Label: schedulerNeedsAttnValue, Value: OutputHuman.count(record.NeedsAttentionRunCount)},
+				{Label: "As Of", Value: stringOrDash(humanTime(record.AsOf))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -207,13 +205,13 @@ func schedulerDrainBundle(record SchedulerDrainRecord) outputBundle {
 		jsonValue: record,
 		human: func() (string, error) {
 			return renderHumanSection("Scheduler Drain", []keyValue{
-				{Label: cliCompletedValue, Value: strconv.FormatBool(record.Completed)},
-				{Label: schedulerTimedOutValue, Value: strconv.FormatBool(record.TimedOut)},
-				{Label: schedulerRemainingValue, Value: strconv.Itoa(record.RemainingClaims)},
-				{Label: "Started", Value: stringOrDash(formatTime(record.StartedAt))},
-				{Label: "Completed At", Value: stringOrDash(formatTime(record.CompletedAt))},
-				{Label: schedulerPausedValue, Value: strconv.FormatBool(record.Scheduler.Paused)},
-				{Label: schedulerActiveClaimValue, Value: strconv.Itoa(record.Scheduler.ActiveClaimCount)},
+				{Label: cliCompletedValue, Value: humanBool(record.Completed)},
+				{Label: schedulerTimedOutValue, Value: humanBool(record.TimedOut)},
+				{Label: schedulerRemainingValue, Value: OutputHuman.count(record.RemainingClaims)},
+				{Label: "Started", Value: stringOrDash(humanTime(record.StartedAt))},
+				{Label: "Completed At", Value: stringOrDash(humanTime(record.CompletedAt))},
+				{Label: schedulerPausedValue, Value: humanBool(record.Scheduler.Paused)},
+				{Label: schedulerActiveClaimValue, Value: OutputHuman.count(record.Scheduler.ActiveClaimCount)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -225,25 +223,27 @@ func schedulerDrainBundle(record SchedulerDrainRecord) outputBundle {
 func parseSchedulerDrainTimeout(raw string) (int64, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return 0, errors.New("cli: --timeout cannot be empty")
+		return 0, cliErrorf("cli: --timeout cannot be empty")
 	}
 	timeout, err := time.ParseDuration(trimmed)
 	if err != nil {
-		return 0, fmt.Errorf("cli: parse --timeout: %w", err)
+		return 0, wrapCLIError("cli: parse --timeout", err)
 	}
 	if timeout < 0 {
-		return 0, fmt.Errorf("cli: --timeout must be non-negative: %s", trimmed)
+		return 0, cliErrorf("cli: --timeout must be non-negative: %s", trimmed)
 	}
 	if timeout%time.Second != 0 {
-		return 0, fmt.Errorf("cli: --timeout must use whole seconds: %s", trimmed)
+		return 0, cliErrorf("cli: --timeout must use whole seconds: %s", trimmed)
 	}
 	seconds := int64(timeout / time.Second)
 	if seconds > contract.SchedulerDrainTimeoutMaxSeconds {
-		return 0, fmt.Errorf(
-			"cli: --timeout exceeds the supported maximum of %d seconds: %s",
-			contract.SchedulerDrainTimeoutMaxSeconds,
-			trimmed,
-		)
+		return 0, &cliContextError{render: func(format OutputFormat) string {
+			return fmt.Sprintf(
+				format.label("cli: --timeout exceeds the supported maximum of %s seconds: %s"),
+				format.number(contract.SchedulerDrainTimeoutMaxSeconds),
+				trimmed,
+			)
+		}}
 	}
 	return seconds, nil
 }

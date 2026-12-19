@@ -510,7 +510,7 @@
     "Registry Tier": "Nível do registro",
     "Release": "Versão",
     "Released refs": "Referências liberadas",
-    "Remaining Claims": "Reivindicações restantes",
+    "Remaining Claims": "Reservas restantes",
     "Remembered Tool Approval Revoked": "Aprovação de ferramenta salva revogada",
     "Remembered Tool Approval Set": "Aprovação de ferramenta salva",
     "Remembered Tool Approvals": "Aprovações de ferramentas salvas",
@@ -5020,5 +5020,10 @@
     "cli: user scope requires an empty ID": "cli: o ID deve ficar vazio no escopo user",
     "cli: workspace_profile requires an ID of the form <workspace_id>@pf:<profile_name>": "cli: o escopo workspace_profile exige um ID no formato <workspace_id>@pf:<profile_name>",
     "cli: scope %q requires an ID": "cli: o escopo %q exige um ID",
-    "cli: invalid %s value %q. Use user, workspace, profile, or workspace_profile": "cli: valor inválido de %s: %q. Use user, workspace, profile ou workspace_profile"
+    "cli: invalid %s value %q. Use user, workspace, profile, or workspace_profile": "cli: valor inválido de %s: %q. Use user, workspace, profile ou workspace_profile",
+    "cli: --timeout cannot be empty": "cli: informe um valor para --timeout",
+    "cli: parse --timeout": "cli: falha ao interpretar --timeout",
+    "cli: --timeout must be non-negative: %s": "cli: --timeout não pode ser negativo: %s",
+    "cli: --timeout must use whole seconds: %s": "cli: use segundos inteiros em --timeout: %s",
+    "cli: --timeout exceeds the supported maximum of %s seconds: %s": "cli: --timeout excede o limite de %s segundos: %s"
 }
