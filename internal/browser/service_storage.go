@@ -37,7 +37,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 	if err != nil {
 		return err
 	}
-	info := t.snapshot()
+	info := t.snapshotForRestore()
 	raw, err := json.Marshal(info.Viewport)
 	if err != nil {
 		return err

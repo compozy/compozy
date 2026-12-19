@@ -169,7 +169,7 @@ func (op *runtimeSwitch) ExportCookies(ctx context.Context) ([]Cookie, error) {
 func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []string) error {
 	m := op.manager
 	for _, old := range op.source {
-		info := old.snapshot()
+		info := old.snapshotForRestore()
 		info.RuntimeReason = runtimeSwitched
 		info.LoadError = nil
 		info.PendingFileChoosers = []FileChooser{}
@@ -219,7 +219,7 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 		return report, failure(ErrorCodeProfileRuntimeConflict, "The browser did not import all cookies.")
 	}
 	for i, t := range op.target {
-		url := op.source[i].snapshot().URL
+		url := op.source[i].snapshotForRestore().URL
 		if url == "" || url == blankURL {
 			continue
 		}

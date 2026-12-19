@@ -190,7 +190,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
-	info := t.snapshot()
+	info := t.snapshotForRestore()
 	req := OpenRequest{
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,

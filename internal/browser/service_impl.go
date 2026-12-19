@@ -157,11 +157,20 @@ func (t *liveTab) same(a Actor) bool {
 }
 
 func (t *liveTab) snapshot() TabSnapshot {
+	return t.snapshotForViewer(false)
+}
+
+// Restore the current page, which can differ from the failed link target.
+func (t *liveTab) snapshotForRestore() TabSnapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.snapshotLocked()
+}
+
+func (t *liveTab) snapshotLocked() TabSnapshot {
 	out := t.info
-	if out.LoadError != nil && t.values.Scrub(out.URL) == t.nav.retryURL {
-		out.URL = out.LoadError.URL
+	if out.LoadError != nil {
+		out.URL = t.values.Scrub(out.URL)
 	}
 	out.Control = t.control.Observe()
 	if out.VaultTainted || out.Control.LoginReqID != "" {

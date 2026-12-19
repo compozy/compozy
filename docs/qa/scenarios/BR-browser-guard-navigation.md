@@ -50,5 +50,8 @@ Integrated Browser · S10 · US-017 · IT-017
 28. Change history in an iframe. Confirm that the main page retains its URL, title and history.
 29. Check Stop during a short load. Confirm it disappears after completion without a resize or refresh.
 30. Inspect the remote and agent snapshots after a failed load. Confirm neither includes the local retry address.
+31. Open an unreachable `/report?id=42#details` locally. Confirm the address bar retains the query and fragment.
+32. Make the page available. Restore the window. Confirm the browser opens the full address.
+33. Repeat the failure before each runtime switch or desktop reconnection. Make the page available and verify the full address.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

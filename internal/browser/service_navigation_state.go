@@ -1,7 +1,5 @@
 package browser
 
-import "context"
-
 type navigationState struct {
 	id                     uint64
 	url, title             string
@@ -28,18 +26,21 @@ func (t *liveTab) notifyNavigation() {
 	}
 }
 
-// Keep the retry address out of shared snapshots and journal entries.
-func (t *liveTab) addLocalRetry(ctx context.Context, view *TabSnapshot) {
-	remote := t.manager.cfg.Runtime.Remote
-	if view.VaultTainted || view.Control.LoginReqID != "" || remote != nil && remote(ctx) {
-		return
-	}
+// Read the page and its failed destination in the same navigation generation.
+func (t *liveTab) snapshotForViewer(localOperator bool) TabSnapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.info.LoadError != view.LoadError || view.LoadError.URL == "" {
-		return
+	view := t.snapshotLocked()
+	if view.LoadError == nil {
+		return view
 	}
-	failure := *view.LoadError
-	failure.RetryURL = t.values.Scrub(t.nav.retryURL)
-	view.LoadError = &failure
+	retry := t.values.Scrub(t.nav.retryURL)
+	if localOperator && !view.VaultTainted && view.Control.LoginReqID == "" && view.LoadError.URL != "" {
+		failure := *view.LoadError
+		failure.RetryURL = retry
+		view.LoadError = &failure
+	} else if view.URL == retry {
+		view.URL = view.LoadError.URL
+	}
+	return view
 }
