@@ -163,7 +163,7 @@ function SourceKeyGroup({
           <span className="text-body font-medium text-fg">{title}</span>
           <Pill size="xs" data-testid={`${testId}-posture`}>
             {posture.inherited
-              ? "inherited"
+              ? m.settings_forms_inherited({}, { locale })
               : m.settings_forms_custom_for_this_project({}, { locale })}
           </Pill>
           {model.readOnly ? null : posture.inherited && !posture.armed ? (

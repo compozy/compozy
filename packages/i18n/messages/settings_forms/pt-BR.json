@@ -349,5 +349,6 @@
     "settings_forms_days": "dias",
     "settings_forms_folder_noun": "pasta",
     "settings_forms_repository_noun": "repositório",
-    "settings_forms_source_off": "desativada"
+    "settings_forms_source_off": "desativada",
+    "settings_forms_inherited": "herdado"
 }

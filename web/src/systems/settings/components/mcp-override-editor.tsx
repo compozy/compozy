@@ -244,7 +244,7 @@ function MCPOverrideFields({
           disabled={isSaving}
           errors={errors.env}
           field="env"
-          keyPlaceholder="KEY"
+          keyPlaceholder={m.settings_mcp_env_key_placeholder({}, { locale })}
           label={m.settings_mcp_settings({}, { locale })}
           pairs={draft.env}
           onChange={env => onChange({ ...draft, env })}
@@ -276,7 +276,11 @@ function MCPTechnicalDetails({ entry }: { entry: SettingsMCPServerEntry }) {
     >
       <MetadataList className="p-4" data-testid="settings-mcp-override-editor-identity">
         <MetadataListRow
-          label={entry.transport === "stdio" ? "Command" : m.settings_mcp_address({}, { locale })}
+          label={
+            entry.transport === "stdio"
+              ? m.settings_mcp_command({}, { locale })
+              : m.settings_mcp_address({}, { locale })
+          }
           valueProps={CODE_VALUE}
         >
           {address || "—"}

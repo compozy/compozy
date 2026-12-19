@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -193,13 +194,15 @@ function MCPTransportPicker({
   );
 }
 
-function sourceLabel(shown: MCPTransport | null): string {
-  if (shown === null) return m.settings_mcp_url_or_command();
-  return shown === "http" ? m.settings_mcp_server_url() : "Command";
+function sourceLabel(shown: MCPTransport | null, locale: Locale): string {
+  if (shown === null) return m.settings_mcp_url_or_command({}, { locale });
+  return shown === "http"
+    ? m.settings_mcp_server_url({}, { locale })
+    : m.settings_mcp_command({}, { locale });
 }
 
-function sourcePlaceholder(shown: MCPTransport | null): string {
-  if (shown === null) return "https://… or npx …";
+function sourcePlaceholder(shown: MCPTransport | null, locale: Locale): string {
+  if (shown === null) return m.settings_mcp_command_or_url_example({}, { locale });
   return shown === "http" ? "https://…" : "npx …";
 }
 
@@ -234,7 +237,7 @@ function MCPEditorSourceField({
   return (
     <Field data-invalid={error ? "true" : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FieldLabel htmlFor="mcp-editor-source">{sourceLabel(shown)}</FieldLabel>
+        <FieldLabel htmlFor="mcp-editor-source">{sourceLabel(shown, locale)}</FieldLabel>
         {isCreate ? (
           <Button
             className="h-auto px-0"
@@ -267,7 +270,7 @@ function MCPEditorSourceField({
             onPasteJSON(pasted);
           }
         }}
-        placeholder={sourcePlaceholder(shown)}
+        placeholder={sourcePlaceholder(shown, locale)}
         value={text}
       />
       {error ? <FieldError>{error}</FieldError> : null}

@@ -149,7 +149,7 @@ function EnvEditor({
                 aria-describedby={errors?.[index] ? `${rowKeys.keys[index]}-error` : undefined}
                 aria-invalid={Boolean(errors?.[index])}
                 value={pair.key}
-                placeholder="KEY"
+                placeholder={m.settings_mcp_env_key_placeholder({}, { locale })}
                 data-testid={`settings-mcp-servers-editor-env-key-${index}`}
                 onChange={event => {
                   const next = [...env];
@@ -166,7 +166,7 @@ function EnvEditor({
                 placeholder={
                   pair.existing && !pair.valueChanged
                     ? m.settings_mcp_configured_value({}, { locale })
-                    : "value"
+                    : m.settings_mcp_pair_value({}, { locale })
                 }
                 data-testid={`settings-mcp-servers-editor-env-value-${index}`}
                 onChange={event => {
