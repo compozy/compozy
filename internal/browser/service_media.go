@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type tabMedia struct {
 	dialogSession, authRequest string
 	inputSession               string
 	inputCancel                context.CancelCauseFunc
+	dialogRelease              *dialogRelease
 	download                   *VolatileDownload
 	downloadID, downloadName   string
 	latest                     mediaNotice
@@ -245,6 +247,45 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 	return err
 }
 
+type dialogRelease struct {
+	epoch  uint64
+	method string
+	params map[string]any
+}
+
+// A compound action stops at the dialog. Keep only its matching release.
+// Stream clients send their own independent key and mouse releases.
+func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string, input any) {
+	params, ok := input.(map[string]any)
+	if !ok {
+		return
+	}
+	var release map[string]any
+	switch params[fieldType] {
+	case cdpKeyDown, cdpRawKeyDown:
+		release = maps.Clone(params)
+		release[fieldType] = cdpKeyUp
+		delete(release, fieldText)
+		delete(release, "commands")
+	case cdpMousePressed, cdpMouseMoved:
+		if params["button"] != mouseButtonLeft {
+			return
+		}
+		release = maps.Clone(params)
+		release[fieldType] = cdpMouseReleased
+		if params[fieldType] == cdpMouseMoved {
+			release["clickCount"] = 1
+		}
+	default:
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.PendingDialog != nil && t.media.dialogSession == session && t.media.authRequest == "" {
+		t.media.dialogRelease = &dialogRelease{epoch: epoch, method: method, params: release}
+	}
+}
+
 func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
 	case cdpFetchRequestPaused:
@@ -298,6 +339,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		)
 	}
 	t.info.PendingDialog = dialog
+	t.media.dialogRelease = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
 	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
@@ -311,6 +353,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) error {
 	t.mu.Lock()
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
+	release := t.media.dialogRelease
 	t.mu.Unlock()
 	if dialog == nil {
 		return invalidAction()
@@ -319,7 +362,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		return err
 	}
 	if auth == "" {
-		return t.driver.Call(
+		err := t.driver.Call(
 			ctx,
 			sid,
 			epoch,
@@ -327,6 +370,15 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 			map[string]any{"accept": answer.Accept, "promptText": answer.PromptText},
 			nil,
 		)
+		if err != nil || release == nil || release.epoch != epoch {
+			return err
+		}
+		// A takeover fences the old epoch and releases its inputs in the driver.
+		err = t.dispatchInput(ctx, sid, epoch, release.method, release.params)
+		if errors.Is(err, errInputOpenedDialog) {
+			return nil
+		}
+		return err
 	}
 	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {

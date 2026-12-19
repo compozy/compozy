@@ -31,31 +31,58 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
-	t.Run("Should let the next action answer a confirmation from a click", func(t *testing.T) {
-		t.Parallel()
-		m, a, _ := chromiumService(t)
-		ctx := t.Context()
-		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><button onclick="window.answer=confirm('Submit?')">Submit</button>`)
-		}))
-		defer site.Close()
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
-		requireOK(t, err)
-		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "button"})
-		requireOK(t, err)
-		current, err := m.Get(ctx, a, tab.TabID)
-		requireOK(t, err)
-		if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
-			t.Fatalf("pending dialog = %+v", current.PendingDialog)
-		}
-		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: true}})
-		requireOK(t, err)
-		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "window.answer"})
-		requireOK(t, err)
-		if string(got.Value) != "true" {
-			t.Fatalf("confirmation result = %s", got.Value)
-		}
-	})
+	for _, tc := range []struct {
+		name, event, release string
+		input                ActRequest
+		accept               bool
+	}{
+		{"a click", "click", "mouseup", ActRequest{Action: "click", Selector: "button"}, true},
+		{"mouse down", "mousedown", "mouseup", ActRequest{Action: "click", Selector: "button"}, false},
+		{"key down", "keydown", "keyup", ActRequest{Action: "press", Selector: "button", Key: "Enter"}, true},
+	} {
+		t.Run(
+			"Should let the next action answer a confirmation from "+tc.name+" and release input once",
+			func(t *testing.T) {
+				t.Parallel()
+				m, a, _ := chromiumService(t)
+				ctx := t.Context()
+				site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprintf(w, `<!doctype html><button>Submit</button><script>
+					window.releases = 0;
+					document.addEventListener("%s", () => window.releases++);
+					document.addEventListener("%s", () => window.answer = confirm("Submit?"));
+				</script>`, tc.release, tc.event)
+				}))
+				defer site.Close()
+				tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+				requireOK(t, err)
+				_, err = m.Act(ctx, a, tab.TabID, tc.input)
+				requireOK(t, err)
+				current, err := m.Get(ctx, a, tab.TabID)
+				requireOK(t, err)
+				if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
+					t.Fatalf("pending dialog = %+v", current.PendingDialog)
+				}
+				_, err = m.Act(
+					ctx,
+					a,
+					tab.TabID,
+					ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: tc.accept}},
+				)
+				requireOK(t, err)
+				got, err := m.Evaluate(
+					ctx,
+					a,
+					tab.TabID,
+					EvaluateRequest{Expression: "[window.answer, window.releases]"},
+				)
+				requireOK(t, err)
+				if want := fmt.Sprintf("[%t,1]", tc.accept); string(got.Value) != want {
+					t.Fatalf("answer and release count = %s, want %s", got.Value, want)
+				}
+			},
+		)
+	}
 
 	t.Run("Should bind picks and style rollback to the current page and persist one marked crop", func(t *testing.T) {
 		t.Parallel()

@@ -290,7 +290,11 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		return err
 	}
 	target := actionTarget{node: n, call: func(method string, p any) error {
-		return t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
+		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
+		if errors.Is(err, errInputOpenedDialog) {
+			t.deferDialogRelease(n.CDPSessionID, epoch, method, p)
+		}
+		return err
 	}}
 	for _, mod := range r.Modifiers {
 		target.modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
@@ -309,11 +313,11 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 }
 
 func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {
-	for _, kind := range []string{"keyDown", cdpKeyUp} {
+	for _, kind := range []string{cdpKeyDown, cdpKeyUp} {
 		params := map[string]any{fieldType: kind, fieldKey: r.Key, fieldModifiers: modifiers}
 		if r.Key == "Enter" {
 			params["windowsVirtualKeyCode"] = 13
-			if kind == "keyDown" {
+			if kind == cdpKeyDown {
 				params[fieldText] = "\r"
 			}
 		}
@@ -396,7 +400,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 		)
 	}
 	if r.Action == actionHover {
-		return mouse("mouseMoved", "none", 0)
+		return mouse(cdpMouseMoved, "none", 0)
 	}
 	count := 1
 	if r.Action == actionDoubleClick {
@@ -414,16 +418,19 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 		}
 	}
 	for j := 1; j <= count; j++ {
-		if err := mouse("mousePressed", mouseButtonLeft, j); err != nil {
+		if err := mouse(cdpMousePressed, mouseButtonLeft, j); err != nil {
 			return err
 		}
 		if r.Action == actionDrag {
 			x, y = dx, dy
-			if err := mouse("mouseMoved", mouseButtonLeft, 0); err != nil {
-				return errors.Join(err, mouse("mouseReleased", mouseButtonLeft, 1))
+			if err := mouse(cdpMouseMoved, mouseButtonLeft, 0); err != nil {
+				if errors.Is(err, errInputOpenedDialog) {
+					return err
+				}
+				return errors.Join(err, mouse(cdpMouseReleased, mouseButtonLeft, 1))
 			}
 		}
-		if err := mouse("mouseReleased", mouseButtonLeft, j); err != nil {
+		if err := mouse(cdpMouseReleased, mouseButtonLeft, j); err != nil {
 			return err
 		}
 	}
