@@ -1,0 +1,116 @@
+---
+title: "App desktop"
+description: "Inicie o CompozyOS pelo desktop, conecte-se ao runtime local e gerencie as atualizações do app e do runtime."
+---
+
+O app desktop e o comando `compozy` usam o mesmo daemon local, a mesma configuração, os mesmos workspaces e o mesmo histórico de sessões.
+
+## Instale no Windows
+
+O app desktop para Windows está disponível desde o CompozyOS v0.8.0. Baixe o instalador assinado em [Downloads](/download). Execute o instalador e escolha o diretório de instalação. Abra o **CompozyOS** pelo menu Iniciar. O app funciona em sistemas x64 com Windows 10 versão 1809 ou posterior. Instale o Git e os providers nativos de agentes que pretende usar. O app já inclui o runtime.
+
+O instalador usa a conta do usuário atual e dispensa privilégios elevados. O app salva os dados em `%USERPROFILE%\.compozy`, exceto quando você define `COMPOZY_HOME`. A CLI incluída fica em `%USERPROFILE%\.compozy\bin\compozy.exe`. Use o caminho completo ou adicione o diretório ao `Path` do usuário. A desinstalação do app preserva esse diretório, as configurações, os bancos de dados e os arquivos dos workspaces.
+
+## Primeira execução
+
+Cada pacote do app inclui o runtime correspondente do CompozyOS. A instalação é local e dispensa o download de binários. Na primeira execução de uma versão oficial, entre uma vez com Google ou GitHub. Esse login exige internet. Após o registro, as sessões locais continuam funcionando offline. Consulte [Por que o CompozyOS pede que você entre na conta](/docs/account/sign-in).
+
+O app segue esta sequência de inicialização.
+
+1. Tenta se conectar a um daemon saudável já em execução no `COMPOZY_HOME` atual.
+2. Tenta iniciar o runtime instalado em `$COMPOZY_HOME/bin/compozy`.
+3. Se o arquivo estiver ausente, verifica o runtime incluído, copia-o para o diretório do CompozyOS e o inicia.
+
+A janela de inicialização mostra a fase atual. Os intervalos entre as tentativas de iniciar o runtime aumentam até um limite. Após uma falha definitiva, você ainda pode selecionar **Tentar operação novamente**, **Abrir logs**, **Carregar diagnóstico** e **Sair**. O app nunca executa um runtime incluído que falhe na verificação interna de integridade.
+
+Se o app não conseguir carregar `config.toml`, informa o problema uma vez e encerra as tentativas. A janela mostra o arquivo e as configurações desconhecidas ou a linha de TOML inválido. Também oferece **Abrir arquivo de configuração**. Consulte [Solução de problemas](/docs/operations/troubleshooting#desktop-app-could-not-start-because-of-a-config-error).
+
+Quando o runtime está ocupado, o app aguarda.
+
+- Se outra atualização, reinicialização ou inicialização ocupar o runtime, a janela informa “Há outra atualização ou reinicialização em andamento”. Ela também identifica o processo, quando possível, e prossegue quando ele termina. A espera não consome uma tentativa de inicialização. Após 10 minutos, a operação termina com o código `update_lock_held`.
+- Se o binário estiver ausente ou sem permissão de execução, o app informa o problema uma vez e encerra as tentativas.
+- Com o app aberto, se o runtime parar de responder, o app aguarda 45 segundos. Depois, aguarda enquanto houver um processo de runtime ativo, até o limite de 10 minutos. Pode ser o processo original, um substituto em inicialização ou o processo de reinicialização ou atualização. O app só volta a localizar o runtime quando todos esses processos terminam.
+
+O app abre assim que o runtime responde, mesmo durante a retomada das sessões interrompidas. O status “Retomando” na barra de menus mostra o progresso, por exemplo, “Retomando 3/5”. Passe o ponteiro sobre ele para ver cada etapa. A mensagem indica que a leitura está disponível e que o envio volta ao fim da recuperação. O status desaparece automaticamente. Com runtimes anteriores a esse recurso, o app abre quando a inicialização termina.
+
+Após uma reinicialização com a mesma versão do runtime, a janela mantém a página e atualiza os dados. As janelas abertas e os rascunhos permanecem intactos. A janela recarrega se a versão do runtime mudar, se a página falhar durante a interrupção ou se o runtime for anterior a esse recurso.
+
+## Desenvolva localmente
+
+Na raiz do repositório, execute o comando a seguir.
+
+```bash
+make desktop-dev
+```
+
+O comando compila o app web, inicia o daemon de desenvolvimento, aguarda a conclusão da inicialização e abre o Electron. A cópia do código-fonte não simula o runtime incluído no pacote.
+
+## Diagnóstico de inicialização
+
+Selecione **Carregar diagnóstico** na janela de inicialização e expanda **Detalhes técnicos**. O relatório inclui o ID e a fase de inicialização, as versões do app e do runtime e quem controla o runtime. Também informa um erro sem dados sensíveis e o registro da falha anterior. Ele omite caminhos completos, conteúdo dos logs e segredos.
+
+Use **Copiar diagnóstico** para obter o relatório sem dados sensíveis ou **Exportar diagnóstico** para criar um arquivo local. A exportação exige sua ação, não envia arquivos e nunca exclui dados do runtime. As mesmas operações estão disponíveis mesmo quando o daemon não funciona.
+
+```bash
+compozy app diagnose -o json
+compozy app diagnose --bundle --yes -o json
+compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz -o json
+```
+
+Sem `--bundle-output`, o arquivo fica em `$COMPOZY_HOME/support-bundles/`. Ele contém `manifest.json` e pode incluir trechos finais limitados de `desktop.log` e `desktop-bootstrap.jsonl`, sem dados sensíveis. Esse arquivo é separado do [pacote de suporte](/docs/operations/support-bundles) gerenciado pelo daemon.
+
+## Controle do runtime
+
+Conectar-se ao daemon mantém o controle com quem o gerencia. Sair do app nunca interrompe o daemon, mesmo quando o próprio app o iniciou. Para interrompê-lo, use a interface de controle do runtime.
+
+Consulte ou abra o app pelo terminal.
+
+```bash
+compozy app status -o json
+compozy app open
+compozy app open /workspaces
+```
+
+Os subcomandos mantidos de `compozy app` são `open`, `status`, `retry` e `diagnose`.
+
+## Atualizações
+
+`compozy update` centraliza as atualizações do computador.
+
+```bash
+compozy update --check -o json
+compozy update -o json
+compozy update --cancel -o json
+```
+
+Clique em **Atualizar** na barra de menus ou nas Configurações para baixar, instalar e reiniciar. Se o app controlar o runtime, um único pacote atualiza os dois. O novo app inicia o runtime incluído. O app permanece aberto enquanto o instalador nativo prepara o pacote verificado. Se estiver fechado, a atualização fica preparada para a próxima abertura. Runtimes independentes mantêm o processo de atualização existente.
+
+Se o daemon ainda executar o binário anterior, o desktop mostrará **É necessário reiniciar o daemon**. Selecione **Reiniciar daemon** para usar a versão instalada. O aviso indica se há sessões ativas. A aba se reconecta quando o daemon volta.
+
+No Windows, o app verifica a assinatura do instalador antes da instalação e reabre automaticamente depois dela. Os pacotes independentes da CLI para Windows continuam com substituição manual.
+
+No Linux, apenas a AppImage permite instalar atualizações automáticas do app. Para atualizar uma instalação `.deb`, baixe o pacote `.deb` atual e instale-o sobre o app existente.
+
+A mesma operação global do computador está disponível por `GET /api/settings/update`, `POST /api/settings/update/apply` e `POST /api/settings/update/cancel` via HTTP e UDS. A aplicação aceita um array `targets` não vazio, como `{"targets":["runtime","app"]}`. O runtime vem primeiro. A lista omite os canais gerenciados ou indisponíveis. O status pode ser `available`, `applying`, `staged`, `blocked`, `failed`, `updated` ou `up-to-date`. O status do app também inclui o ID, a fase e o andamento da operação quando disponíveis.
+
+Uma reinicialização pendente aparece como `daemon.runtime_restart` em `GET /api/status`. Se a versão solicitada do runtime já estiver instalada, a aplicação retorna `restart_operation_id`. Acompanhe o andamento em `GET /api/settings/actions/restart/{operation_id}`. Uma atualização disponível para o app continua disponível após a reinicialização do daemon.
+
+Se um gerenciador de pacotes controlar o runtime, o CompozyOS informa o comando exato e preserva o binário.
+
+## Recuperação
+
+Se a atualização do app falhar, clique em **Tentar atualizar novamente** ou execute `compozy update` outra vez. Uma operação que já terminou com falha dispensa cancelamento nas Configurações. Se o próprio app não iniciar, consulte o estado e repita a inicialização.
+
+```bash
+compozy app diagnose -o json
+compozy app retry
+compozy app status -o json
+```
+
+A nova tentativa afeta apenas metadados descartáveis do desktop e processos de runtime comprovadamente controlados pelo app. Ela nunca interrompe um processo gerenciado pelo operador. Também preserva `config.toml`, bancos de dados, credenciais, sessões e o diretório do CompozyOS.
+
+Consulte os locais dos logs e as opções de recuperação manual em [Operações do app desktop](/docs/operations/desktop-app).
+
+## Próxima etapa
+
+Siga para [Início rápido](/docs/getting-started/quick-start) ou abra o mesmo runtime na [interface web](/docs/getting-started/web-ui).
