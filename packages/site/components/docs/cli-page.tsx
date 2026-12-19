@@ -153,10 +153,6 @@ function SectionTitle({ title, count, locale }: CliSection & { locale: Locale })
   );
 }
 
-function RestH2({ children }: ComponentProps<"h2">) {
-  return <DocsH2 id={headingSlug(textOf(children))}>{children}</DocsH2>;
-}
-
 function RestH3({ children }: ComponentProps<"h3">) {
   return <DocsH3 id={headingSlug(textOf(children))}>{children}</DocsH3>;
 }
@@ -175,7 +171,6 @@ function RestPre({ children }: ComponentProps<"pre">) {
 
 /** The remainder renders through the same prose components as every MDX page. */
 const REST_COMPONENTS: Components = {
-  h2: RestH2,
   h3: RestH3,
   a: DocsLink,
   code: DocsInlineCode,
@@ -218,7 +213,17 @@ export function CliBody({ cli, locale = "en" }: { cli: CliDoc; locale?: Locale }
       ) : null}
       {cli.rest ? (
         <div className={cn("mt-14", DOCS_PROSE)}>
-          <Markdown remarkPlugins={[remarkGfm]} components={REST_COMPONENTS}>
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              ...REST_COMPONENTS,
+              h2: ({ children }) => (
+                <DocsH2 locale={locale} id={headingSlug(textOf(children))}>
+                  {children}
+                </DocsH2>
+              ),
+            }}
+          >
             {cli.rest}
           </Markdown>
         </div>

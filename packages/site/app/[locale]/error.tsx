@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_error";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The root render failure, set like the site's 404: the marketing shell, a label, a headline. */
 import { Button, cn } from "@compozy/ui";
@@ -14,31 +16,29 @@ export default function Error({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  const detail = error.digest ? `Digest ${error.digest}` : "Runtime boundary failure";
+  const locale = useSiteLocale();
+  const detail = error.digest ? `Digest ${error.digest}` : m.site_error_runtime({}, { locale });
 
   return (
     <SiteShell>
       <section
         className={cn(CONTAINER, "flex flex-1 flex-col justify-center pt-40 pb-32 md:pt-48")}
       >
-        <Small className="font-mono text-destructive">Render failure</Small>
+        <Small className="font-mono text-destructive">{m.site_error_render({}, { locale })}</Small>
         <div className="mt-5 max-w-[760px]">
-          <H1>The site hit a recoverable boundary.</H1>
-          <Lead className="max-w-[560px]">
-            The page failed while rendering. Retry the boundary; if it repeats, capture the detail
-            below with the current route.
-          </Lead>
+          <H1>{m.site_error_recoverable({}, { locale })}</H1>
+          <Lead className="max-w-[560px]">{m.site_error_description({}, { locale })}</Lead>
         </div>
         <Small className="mt-6 font-mono">{detail}</Small>
         <div className="mt-10 flex flex-wrap gap-3">
-          <PrimaryCta href="/">Back to home</PrimaryCta>
+          <PrimaryCta href="/">{m.site_error_home({}, { locale })}</PrimaryCta>
           <Button
             variant="outline"
             size="cta-lg"
             onClick={retry}
             className="h-[52px] border-site-light-150 bg-site-light-030 px-7 text-[15.5px]"
           >
-            Retry boundary
+            {m.site_error_retry({}, { locale })}
           </Button>
         </div>
       </section>

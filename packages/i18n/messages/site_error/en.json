@@ -1,0 +1,15 @@
+{
+    "site_error_runtime": "Runtime boundary failure",
+    "site_error_render": "Render failure",
+    "site_error_recoverable": "The site hit a recoverable boundary.",
+    "site_error_description": "The page failed while rendering. Retry the boundary; if it repeats, capture the detail below with the current route.",
+    "site_error_home": "Back to home",
+    "site_error_retry": "Retry boundary",
+    "site_error_missing": "This page is not here.",
+    "site_error_moved": "The link may be old, or the page moved. Start again from the home page or the docs.",
+    "site_error_docs": "Read the docs",
+    "site_error_unknown": "Release not found",
+    "site_error_unlisted": "This version is not in the public changelog.",
+    "site_error_cutoff": "The site lists published GitHub releases from {version} onward.",
+    "site_error_browse": "Browse all releases"
+}

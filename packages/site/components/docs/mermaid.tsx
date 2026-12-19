@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 import { useEffect, useId, useReducer, useRef } from "react";
 import { DocsCode } from "@/components/docs/docs-prose";
@@ -62,6 +64,7 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
   const reactId = useId();
   const diagramId = `compozy-mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const locale = useSiteLocale();
   const [state, dispatch] = useReducer(
     (_state: { svg: string; error: string }, nextState: { svg?: string; error?: string }) => ({
       svg: nextState.svg ?? "",
@@ -121,7 +124,11 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
         <div className="flex justify-center overflow-x-auto rounded-[16px] border border-site-light-080 bg-site-light-025 p-7">
           <div
             ref={containerRef}
-            aria-label={caption ? `Diagram: ${caption}` : "Mermaid diagram"}
+            aria-label={
+              caption
+                ? m.docs_ui_diagram({ caption }, { locale })
+                : m.docs_ui_diagram_name({}, { locale })
+            }
             className="compozy-mermaid flex w-full justify-center [&_svg]:h-auto [&_svg]:max-h-[520px] [&_svg]:max-w-full"
             role="img"
           />
@@ -129,14 +136,18 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
       ) : state.error ? (
         <div>
           <p className="m-0 text-[14px] text-muted-foreground">
-            Mermaid could not render this diagram in the current browser session.
+            {m.docs_ui_diagram_failed({}, { locale })}
           </p>
-          <DocsCode code={chart} language="mermaid" label="Diagram source" />
+          <DocsCode
+            code={chart}
+            language="mermaid"
+            label={m.docs_ui_diagram_source({}, { locale })}
+          />
           <p className="m-0 text-[13px] text-subtle">{state.error}</p>
         </div>
       ) : (
         <div className="flex min-h-40 items-center justify-center rounded-[16px] border border-site-light-080 bg-site-light-025 text-[14px] text-muted-foreground">
-          Rendering diagram…
+          {m.docs_ui_diagram_wait({}, { locale })}
         </div>
       )}
 

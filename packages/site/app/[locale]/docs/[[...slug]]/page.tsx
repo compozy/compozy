@@ -205,7 +205,7 @@ export default async function Page(props: PageProps) {
     return (
       <>
         {seo}
-        <DocsHome shell={shell}>
+        <DocsHome shell={shell} locale={locale}>
           <MDX components={getMDXComponents(openapiPreload, locale)} />
         </DocsHome>
       </>
@@ -224,6 +224,7 @@ export default async function Page(props: PageProps) {
       <DocsPageFrame toc={toc} wide={layout.wide}>
         <div className={layout.chromeClass}>
           <DocsMasthead
+            locale={locale}
             place={place}
             title={mastheadTitle(template, place.title)}
             facts={factsOf(template, url, content, locale)}
@@ -247,7 +248,7 @@ export default async function Page(props: PageProps) {
           </div>
         )}
         <div className={layout.chromeClass}>
-          <DocsPager previous={previous} next={next} />
+          <DocsPager locale={locale} previous={previous} next={next} />
         </div>
       </DocsPageFrame>
     </>

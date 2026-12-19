@@ -1,5 +1,8 @@
+import * as m from "@compozy/i18n/messages/docs_ui";
 import type { Locale } from "@compozy/i18n";
 import type { ComponentProps } from "react";
+import { I18nProvider } from "fumadocs-ui/contexts/i18n";
+import { portugueseApiLabels } from "@/lib/openapi-translations";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import samples from "../../openapi/sdk-samples.json";
 import { withSDKCodeSamples, type SDKSampleManifest } from "@/lib/sdk-samples";
@@ -38,12 +41,15 @@ import {
 type OpenAPIPagePreload = Pick<OpenAPIPageProps_Preloaded, "preloaded">;
 type GeneratedOpenAPIPageProps = Omit<OpenAPIPageProps_Preloaded, "preloaded">;
 
-function createPreloadedOpenAPIPage(openapiPreload: OpenAPIPagePreload | undefined) {
+function createPreloadedOpenAPIPage(
+  openapiPreload: OpenAPIPagePreload | undefined,
+  locale: Locale
+) {
   function OpenAPIPage(props: GeneratedOpenAPIPageProps) {
     if (!openapiPreload) {
       throw new Error("OpenAPIPage rendered without preloaded OpenAPI documents.");
     }
-    return (
+    const page = (
       <OpenAPIPageClient
         {...withSDKCodeSamples(
           { ...props, preloaded: openapiPreload.preloaded },
@@ -51,16 +57,23 @@ function createPreloadedOpenAPIPage(openapiPreload: OpenAPIPagePreload | undefin
         )}
       />
     );
+    return locale === "pt-BR" ? (
+      <I18nProvider locale={locale} translations={portugueseApiLabels}>
+        {page}
+      </I18nProvider>
+    ) : (
+      page
+    );
   }
 
   return OpenAPIPage;
 }
 
 export function getMDXComponents(openapiPreload?: OpenAPIPagePreload, locale: Locale = "en") {
-  const OpenAPIPage = createPreloadedOpenAPIPage(openapiPreload);
+  const OpenAPIPage = createPreloadedOpenAPIPage(openapiPreload, locale);
   return {
     ...defaultMdxComponents,
-    h2: DocsH2,
+    h2: (props: ComponentProps<typeof DocsH2>) => <DocsH2 {...props} locale={locale} />,
     h3: DocsH3,
     a: DocsLink,
     code: DocsInlineCode,
@@ -76,7 +89,9 @@ export function getMDXComponents(openapiPreload?: OpenAPIPagePreload, locale: Lo
     GroupRow: (props: ComponentProps<typeof GroupRow>) => <GroupRow {...props} locale={locale} />,
     GuideCard,
     GuideGrid,
-    OperatorNote,
+    OperatorNote: (props: ComponentProps<typeof OperatorNote>) => (
+      <OperatorNote {...props} label={props.label ?? m.docs_ui_note({}, { locale })} />
+    ),
     PathCard,
     PathGrid,
     PathLink,

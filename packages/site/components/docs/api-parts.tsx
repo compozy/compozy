@@ -98,7 +98,10 @@ export function EndpointIndex({ items }: { items: readonly OperationItem[] }) {
   });
   const shown = all ? entries : entries.slice(0, PREVIEW);
   return (
-    <section aria-label="Endpoints" className="mt-10 max-w-[860px]">
+    <section
+      aria-label={m.docs_reference_endpoints({}, { locale })}
+      className="mt-10 max-w-[860px]"
+    >
       <p className="m-0 mb-3 flex items-baseline gap-3 text-[15px] text-fg">
         {m.docs_reference_endpoints({}, { locale })}
         <span className="font-mono text-[13px] text-subtle tabular-nums">{entries.length}</span>

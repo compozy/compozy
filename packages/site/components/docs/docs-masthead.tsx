@@ -1,4 +1,6 @@
 /** The top of every page: where you are, what the page is, and what you can do with it. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_ui";
 import { Pill, cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight } from "@compozy/ui/icons";
 import { ClaudeLogo, GithubLogo, OpenAILogo } from "@compozy/ui/logos";
@@ -16,9 +18,9 @@ const ACTION = cn(
   FOCUS
 );
 
-function Breadcrumb({ place }: { place: DocsPlace }) {
+function Breadcrumb({ place, locale }: { place: DocsPlace; locale: Locale }) {
   const crumbs: { key: string; label: string; href: string | null }[] = [
-    { key: "docs", label: "Docs", href: "/docs" },
+    { key: "docs", label: m.docs_ui_home({}, { locale }), href: "/docs" },
   ];
   if (place.section) {
     crumbs.push({ key: place.section.id, label: place.section.label, href: place.section.href });
@@ -28,7 +30,7 @@ function Breadcrumb({ place }: { place: DocsPlace }) {
   }
   return (
     <nav
-      aria-label="Breadcrumb"
+      aria-label={m.docs_ui_crumb({}, { locale })}
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]"
     >
       {crumbs.map(crumb => (
@@ -46,13 +48,18 @@ function Breadcrumb({ place }: { place: DocsPlace }) {
         </Fragment>
       ))}
       <span aria-current="page" className="text-fg">
-        {place.node.children ? "Overview" : place.title}
+        {place.node.children ? m.docs_ui_overview({}, { locale }) : place.title}
       </span>
     </nav>
   );
 }
 
-function PageActions({ markdownUrl, pageUrl, githubUrl }: DocPageActionsContext) {
+function PageActions({
+  markdownUrl,
+  pageUrl,
+  githubUrl,
+  locale,
+}: DocPageActionsContext & { locale: Locale }) {
   const prompt = encodeURIComponent(`Read ${pageUrl}, I want to ask questions about it`);
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -63,7 +70,7 @@ function PageActions({ markdownUrl, pageUrl, githubUrl }: DocPageActionsContext)
         rel="noopener noreferrer"
         className={ACTION}
       >
-        <OpenAILogo className="size-3.5" /> Open in ChatGPT
+        <OpenAILogo className="size-3.5" /> {m.docs_ui_chatgpt({}, { locale })}
       </a>
       <a
         href={`https://claude.ai/new?q=${prompt}`}
@@ -71,13 +78,13 @@ function PageActions({ markdownUrl, pageUrl, githubUrl }: DocPageActionsContext)
         rel="noopener noreferrer"
         className={ACTION}
       >
-        <ClaudeLogo className="size-3.5" /> Open in Claude
+        <ClaudeLogo className="size-3.5" /> {m.docs_ui_claude({}, { locale })}
       </a>
       <a
         href={githubUrl}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Open on GitHub"
+        aria-label={m.docs_ui_github({}, { locale })}
         className={cn(ACTION, "px-2.5")}
       >
         <GithubLogo className="size-3.5" />
@@ -87,6 +94,7 @@ function PageActions({ markdownUrl, pageUrl, githubUrl }: DocPageActionsContext)
 }
 
 export function DocsMasthead(props: {
+  locale?: Locale;
   place: DocsPlace;
   /** Replaces the plain page title, as the CLI template's command in mono does. */
   title?: ReactNode;
@@ -97,11 +105,12 @@ export function DocsMasthead(props: {
   /** The collapsed "On this page" shown below `xl`, where the rail is hidden. */
   toc?: ReactNode;
 }) {
-  const { place } = props;
+  const { place, locale = "en" } = props;
   const top = topFolderOf(place);
+  const count = top ? countNavPages(top) : 0;
   return (
     <header className={cn("border-b pb-8", LINE)}>
-      <Breadcrumb place={place} />
+      <Breadcrumb locale={locale} place={place} />
       <h1 className="mt-6 font-display text-[38px]/[1.08] font-normal tracking-[-0.03em] text-balance text-fg md:text-[50px]/[1.05]">
         {props.title ?? place.title}
       </h1>
@@ -114,24 +123,29 @@ export function DocsMasthead(props: {
         <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13.5px] text-subtle">
           {props.maturity ? (
             <Pill tone={props.maturity === "alpha" ? "warning" : "success"} size="sm">
-              {maturityLabel(props.maturity)}
+              {maturityLabel(props.maturity, locale)}
             </Pill>
           ) : null}
           {props.facts ? <span>{props.facts}</span> : null}
           {top ? (
             <span>
-              {countNavPages(top)} pages in {top.name}
+              {count === 1
+                ? m.docs_ui_page_one({ name: top.name }, { locale })
+                : m.docs_ui_page_count(
+                    { count: count.toLocaleString(locale), name: top.name },
+                    { locale }
+                  )}
             </span>
           ) : null}
         </p>
-        <PageActions {...props.actions} />
+        <PageActions locale={locale} {...props.actions} />
       </div>
       {props.toc}
     </header>
   );
 }
 
-function PagerLink({ place, next }: { place: DocsPlace; next: boolean }) {
+function PagerLink({ place, next, locale }: { place: DocsPlace; next: boolean; locale: Locale }) {
   return (
     <Link
       href={place.url}
@@ -148,7 +162,7 @@ function PagerLink({ place, next }: { place: DocsPlace; next: boolean }) {
             aria-hidden
           />
         )}
-        {next ? "Next" : "Previous"}
+        {next ? m.docs_ui_next({}, { locale }) : m.docs_ui_prev({}, { locale })}
         {next ? (
           <ArrowRight
             className="size-3.5 transition-transform group-hover:translate-x-0.5"
@@ -158,26 +172,28 @@ function PagerLink({ place, next }: { place: DocsPlace; next: boolean }) {
       </span>
       <span className="text-[16.5px]/[1.3] text-fg">{place.title}</span>
       <span className="text-[13px] text-muted-foreground">
-        {topFolderOf(place)?.name ?? place.section?.label ?? "Docs"}
+        {topFolderOf(place)?.name ?? place.section?.label ?? m.docs_ui_home({}, { locale })}
       </span>
     </Link>
   );
 }
 
 export function DocsPager({
+  locale = "en",
   previous,
   next,
 }: {
+  locale?: Locale;
   previous: DocsPlace | null;
   next: DocsPlace | null;
 }) {
   return (
     <nav
-      aria-label="Pagination"
+      aria-label={m.docs_ui_pager({}, { locale })}
       className={cn("mt-16 grid gap-4 border-t pt-8 sm:grid-cols-2", LINE)}
     >
-      {previous ? <PagerLink place={previous} next={false} /> : null}
-      {next ? <PagerLink place={next} next /> : null}
+      {previous ? <PagerLink locale={locale} place={previous} next={false} /> : null}
+      {next ? <PagerLink locale={locale} place={next} next /> : null}
     </nav>
   );
 }

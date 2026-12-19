@@ -1,0 +1,15 @@
+{
+    "site_error_runtime": "Falha no runtime",
+    "site_error_render": "Falha de renderização",
+    "site_error_recoverable": "O site encontrou um erro que permite tentar de novo.",
+    "site_error_description": "Ocorreu uma falha ao exibir a página. Tente novamente. Se o erro persistir, registre o detalhe abaixo e a rota atual.",
+    "site_error_home": "Voltar ao início",
+    "site_error_retry": "Tentar novamente",
+    "site_error_missing": "Página não encontrada.",
+    "site_error_moved": "O link pode estar desatualizado ou a página pode ter mudado de endereço. Volte ao início ou consulte a documentação.",
+    "site_error_docs": "Ler a documentação",
+    "site_error_unknown": "Versão não encontrada",
+    "site_error_unlisted": "Esta versão não consta no histórico público de alterações.",
+    "site_error_cutoff": "O site lista as versões publicadas no GitHub a partir de {version}.",
+    "site_error_browse": "Ver todas as versões"
+}
