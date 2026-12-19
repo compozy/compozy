@@ -1,0 +1,67 @@
+---
+title: "Navegação e seleção"
+description: "Selecione uma worktree ou altere o ambiente de uma sessão ociosa sem mudar a conversa."
+---
+
+As worktrees aparecem sob o workspace pai. A seleção restringe as visualizações compatíveis naquela janela. Ela não define uma worktree atual global no daemon nem altera outras janelas.
+
+## Selecione no app web
+
+1. Abra o seletor de workspaces.
+2. Expanda um workspace com Git.
+3. Selecione uma worktree pronta.
+4. Abra os detalhes para consultar a branch, os arquivos modificados, a posição em relação ao upstream, o status do pull request e a atividade dos agentes.
+
+A janela deve manter o mesmo `workspace_id` e salvar o `worktree_id` selecionado na rota. Recarregar a página restaura essa seleção aninhada. Se a worktree selecionada estiver ausente, o app abre a tela de recuperação. O sistema nunca volta silenciosamente à raiz do workspace.
+
+Você pode selecionar checkouts descobertos sem alterações. A seleção pede confirmação para adotá-los antes de vincular trabalho. Descobertas desatualizadas ou indisponíveis permanecem inativas. Registros pendentes, com falha, ausentes, em remoção, removidos ou dispensados não aceitam trabalho novo.
+
+## Inicie uma sessão em uma worktree existente
+
+```bash
+compozy session new --workspace . --worktree feature-auth --agent general -o json
+```
+
+A resposta deve incluir o mesmo workspace e um vínculo de worktree resolvido.
+
+```json
+{
+  "workspace_id": "ws_01...",
+  "workspace_path": "/src/acme",
+  "worktree_id": "wt_01..."
+}
+```
+
+O daemon resolve o caminho canônico da worktree antes do primeiro prompt. O registro público da sessão mantém o caminho do workspace pai e o `worktree_id` resolvido. A sessão preserva os agentes, as skills, a sobreposição de configuração e o modo de permissão do workspace pai.
+
+## Crie e vincule em uma só solicitação
+
+```bash
+compozy session new --workspace . --new-worktree feature-api --agent general -o json
+```
+
+O CompozyOS cria a worktree e aguarda o estado `ready` antes de criar a sessão. Uma falha no comando de preparação mantém a worktree utilizável em `ready` com `setup_state: "failed"` e um `setup_error` de tamanho limitado. A sessão ainda pode se vincular a ela.
+
+`--worktree`, `--new-worktree` e `--cwd` são mutuamente exclusivos. Um seletor de worktree vazio só indica a raiz do workspace quando a API de sessão responsável define essa opção explicitamente.
+
+## Altere o ambiente de uma sessão existente
+
+Abra o controle de ambiente no campo de mensagem da sessão e escolha **Usar worktree…**. Se a sessão já tiver um vínculo, escolha **Alterar worktree…** ou **Usar raiz do workspace**. A sessão precisa estar ociosa e a worktree de destino precisa estar pronta no mesmo workspace e perfil. **Nova worktree…** cria primeiro o checkout. Quando estiver pronto, confirme em **Usar worktree**.
+
+A sessão mantém o ID, a transcrição, a janela e a linha na lista de sessões. A branch, o pull request, o status da worktree e os controles de entrega passam a refletir o ambiente selecionado. Arquivos e alterações sem commit permanecem nos checkouts originais. Antes de aceitar o novo diretório de execução, o daemon confirma o encerramento do processo anterior do provider. O próximo turno retoma a conversa nessa raiz. Ele usa a retomada nativa do provider quando disponível ou reproduz um trecho limitado da transcrição. Um aviso informa uma única vez que o diretório de trabalho mudou.
+
+```bash
+compozy session worktree bind <session> feature-auth
+compozy session worktree bind <session> feature-api --expected-worktree <current-worktree-id>
+compozy session worktree unbind <session>
+```
+
+`--expected-worktree` detecta alterações simultâneas. Um valor vazio explícito indica que a raiz do workspace é o destino esperado. Uma sessão ocupada retorna `session_busy` imediatamente, inclusive se um agente tentar criar o próprio vínculo durante um turno. O sistema não agenda o vínculo para depois. Sessões arquivadas, funções do sistema e sessões no escopo do usuário não podem mudar de ambiente. A restrição também vale para execuções controladas por tarefas, Loops, revisões ou subagentes.
+
+HTTP e UDS retornam a mesma sessão por `PUT /api/workspaces/{ws}/sessions/{id}/worktree` com `{ "worktree": "feature-auth", "expected_worktree_id": "" }` ou por `DELETE` nesse caminho com o parâmetro de consulta opcional `expected_worktree_id`. Tokens de app não podem executar essas operações.
+
+Se a transição persistente de vínculo for interrompida, a reinicialização a recupera. Um checkout ausente nunca causa retorno silencioso à raiz do workspace. Para sair dele, escolha **Usar raiz do workspace** explicitamente.
+
+## Crie uma sessão derivada em outra worktree
+
+**Derivar em uma worktree…**, `/worktree` e `/worktree-fork` mantêm o comportamento anterior. Eles criam outra sessão e preservam a sessão original, sua transcrição e seu ambiente. Use essas opções para iniciar uma conversa separada e manter a execução atual no mesmo lugar.

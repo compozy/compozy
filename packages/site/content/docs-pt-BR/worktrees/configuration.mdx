@@ -1,0 +1,76 @@
+---
+title: "Configuração de worktrees"
+description: "Configure o local gerenciado, os nomes de branch por execução, a cópia inicial, a preparação, a limpeza e a atualização da descoberta."
+---
+
+A configuração da worktree pertence ao workspace pai. Defina os padrões em `$COMPOZY_HOME/config.toml`. Se um repositório exigir outra preparação, substitua os campos individuais em `<workspace>/.compozy/config.toml`.
+
+## Exemplo comentado
+
+```toml
+[worktrees]
+# Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name>.
+root = ""
+# Lowercase, slash-terminated namespace for per-run branches.
+run_branch_namespace = "run/"
+# Relative Git pathspecs for ignored, untracked files copied after checkout.
+copy_list = [".env", ".npmrc"]
+# Runs inside the new checkout after copy. Empty skips setup.
+setup_command = "bun install --frozen-lockfile"
+setup_timeout = "10m"
+teardown_command = ""
+teardown_timeout = "10m"
+# Deadline for `git worktree add`; raise it for very large repositories.
+checkout_timeout = "15m"
+# Git discovery and cached status freshness.
+discovery_cache_ttl = "30s"
+```
+
+## Campos da worktree
+
+| Campo                  | Padrão                    | Validação                                      |
+| ---------------------- | ------------------------- | ---------------------------------------------- |
+| `root`                 | `$COMPOZY_HOME/worktrees` | Vazio ou caminho absoluto.                     |
+| `run_branch_namespace` | `run/`                    | Namespace em minúsculas terminado em `/`.      |
+| `copy_list`            | Vazio                     | Pathspecs Git relativos e não vazios.          |
+| `setup_command`        | Vazio                     | Comando de shell. Vazio desativa a preparação. |
+| `teardown_command`     | Vazio                     | Comando de shell. Vazio desativa a limpeza.    |
+| `setup_timeout`        | `10m`                     | Duração positiva no formato do Go.             |
+| `teardown_timeout`     | `10m`                     | Duração positiva no formato do Go.             |
+| `checkout_timeout`     | `15m`                     | Duração positiva no formato do Go.             |
+| `discovery_cache_ttl`  | `30s`                     | Duração positiva no formato do Go.             |
+
+Alterar `root` afeta apenas novas worktrees gerenciadas. Os checkouts existentes permanecem no mesmo lugar. A lista de cópia e o comando de preparação valem apenas para a criação gerenciada, sem efeito na adoção. Só entram na cópia arquivos ignorados e não rastreados que correspondam a `copy_list`. Restrinja os pathspecs que incluem segredos e nunca copie arquivos que o novo checkout não deva receber.
+
+## Aplique e verifique
+
+As chaves de `[worktrees]` têm ciclo de vida `live`. Recarregue a configuração após alterar o arquivo.
+
+```bash
+compozy config reload -o json
+compozy config apply-history --limit 5 -o json
+```
+
+Os registros de aplicação esperados indicam o seguinte.
+
+```json
+{
+  "lifecycle": "live",
+  "applied": true,
+  "next_action": "none"
+}
+```
+
+As próximas criações, remoções e inclusões na fila usam os valores novos. Os locais das worktrees existentes e os snapshots de execuções já na fila permanecem iguais.
+
+Agentes podem consultar e alterar as chaves de worktrees com `compozy__config_get`, `compozy__config_set` e `compozy__config_unset` ou `compozy config get|set|unset`. Para preparação e limpeza específicas de um repositório, use uma sobreposição de workspace. Consulte a [referência completa de config.toml](/docs/configuration/config-toml) e a [matriz de ciclo de vida](/docs/configuration/lifecycle-matrix).
+
+## Limpeza na remoção
+
+Defina `worktrees.teardown_command` para encerrar recursos iniciados na preparação, por exemplo, `docker compose down`. O comando padrão é vazio e fica desativado. O campo `teardown_timeout` tem o padrão `10m` e exige um valor positivo. As duas chaves se combinam de forma independente nas camadas de usuário, perfil, workspace e perfil do workspace. A remoção resolve essas configurações para o perfil responsável pela worktree. Um comando explicitamente vazio desativa um comando herdado.
+
+A limpeza ocorre no checkout gerenciado após as verificações de segurança e a aprovação de `worktree.pre_remove`, antes de o Git remover o diretório. Se o hook negar a operação, a limpeza não ocorre, mesmo em uma remoção forçada. A limpeza usa o mesmo shell da preparação e as mesmas variáveis de ambiente permitidas, `PATH`, `HOME`, `LANG`, `TMPDIR`, `LC_*`, `SHELL`, `COMPOZY_WORKSPACE_ROOT`, `COMPOZY_WORKTREE_PATH`, `COMPOZY_WORKTREE_ID` e `COMPOZY_WORKTREE_BRANCH`. Carregue explicitamente as variáveis específicas do projeto a partir do checkout.
+
+O sistema captura até 16 KiB de cada fluxo stdout e stderr e oculta dados sensíveis no conjunto, inclusive segredos com várias linhas. Ao fim do comando, o fluxo de eventos da worktree publica a saída capturada como `worktree.teardown_output` com `stream` e `chunk`. Falha ao iniciar, código de saída diferente de zero ou prazo excedido emitem `worktree.teardown_failed` com diagnóstico limitado. A remoção continua. Exceder o prazo encerra o grupo de processos do comando. Após a limpeza, a remoção verifica novamente a identidade do checkout e os riscos de trabalho sem push. Os comandos devem permitir novas tentativas seguras. Esses eventos preservam o resultado da preparação.
+
+Dispensar um registro afeta apenas metadados e nunca executa a limpeza, mesmo se o checkout reaparecer. Caminhos ausentes, registros já removidos e worktrees descobertas sem registro também pulam a limpeza. A remoção de registros adotados usa a limpeza configurada. Sem essa configuração, o comportamento de remoção permanece igual.

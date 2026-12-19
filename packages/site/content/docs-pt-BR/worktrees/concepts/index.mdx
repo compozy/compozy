@@ -1,0 +1,37 @@
+---
+title: "Modelo de worktrees"
+description: "Entenda as regras de propriedade, identidade, estado do Git, vínculo e concorrência das worktrees do CompozyOS."
+---
+
+Uma worktree é um checkout Git vinculado que pertence a um único workspace. Seu registro estável acrescenta dados de execução e histórico aos dados do checkout. O Git continua sendo a referência para o checkout.
+
+## Propriedade e identidade
+
+Cada registro contém `workspace_id`, `worktree_id`, caminho canônico, branch, identidade do repositório, origem, estado do ciclo de vida e identidade de execução opcional. Consultas pela API, UDS, SSE, cache, eventos, sessões e tarefas respeitam o limite do workspace pai. O workspace atual nunca resolve uma worktree de outro workspace por nome ou caminho.
+
+Agentes, skills, permissões e configuração mantêm o escopo do workspace. Uma worktree altera apenas o checkout e o diretório atual. Ela não cria uma raiz adicional nem um workspace aninhado.
+
+## Estado do Git e do catálogo
+
+`git worktree list --porcelain` determina quais checkouts vinculados existem. O CompozyOS gerencia vínculos persistentes, estado da preparação, status em cache, atividade dos agentes, operações de saída e histórico. A reconciliação combina as duas fontes.
+
+- O sistema descobre um checkout Git sem registro e permite adotá-lo.
+- Se o checkout desaparecer, o registro passa a `missing` e preserva o histórico.
+- Um checkout restaurado com a mesma identidade de repositório pode reativar o registro.
+- O sistema recusa um repositório diferente no mesmo caminho.
+
+O status da preparação independe do estado do ciclo de vida. Uma falha no comando de preparação mantém o checkout `ready` e registra `setup_state: "failed"`. O estado `failed` fica reservado para a recuperação na inicialização que não consegue preservar um checkout utilizável.
+
+## O vínculo é definido antes do início do trabalho
+
+Uma sessão define a worktree antes do primeiro prompt. Uma execução de tarefa registra a política resolvida ao entrar na fila. Uma ação de Loop resolve o ambiente antes de iniciar o agente. Esses vínculos permanecem intactos após mudanças na seleção da interface ou na configuração.
+
+Para mudar de ambiente, crie outro trabalho. Derive uma sessão, coloque outra execução de tarefa na fila ou inicie outra execução de Loop. O processo atual nunca troca de checkout no meio de um turno ativo.
+
+## Concorrência e segurança
+
+O sistema serializa alterações no repositório por meio do diretório Git comum. O CompozyOS recusa nomes e caminhos duplicados, branches já usadas por outra worktree ou pela raiz principal e remoções durante um turno de sessão vinculada. Hooks podem negar explicitamente a criação ou a remoção. Falhas comuns na execução de hooks permitem que a operação prossiga e permanecem observáveis.
+
+As ações de saída são operações persistentes identificadas por `op_id`. Para retomar o acompanhamento, reconecte-se ao fluxo da worktree. Para cancelar, informe apenas o ID exato da operação. A remoção usa dados de segurança atualizados e preserva a branch e o histórico Git mesmo após excluir o checkout vinculado.
+
+Siga para [Crie ou adote](/docs/worktrees/create-and-adopt) para percorrer o primeiro fluxo completo.
