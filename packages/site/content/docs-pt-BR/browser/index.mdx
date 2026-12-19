@@ -1,0 +1,60 @@
+---
+title: "Navegador integrado"
+description: "Abra uma página do workspace, acompanhe o agente, assuma o controle e envie comentários visuais para uma sessão."
+---
+
+Abra o **Navegador** pelo dock ou ao lado de uma sessão. Digite uma URL, selecione uma aba ativa ou escolha um servidor de desenvolvimento. Antes de abrir uma porta, confira a sessão e a worktree indicadas ao lado dela. Em um computador remoto, `localhost` se refere àquele computador.
+
+Cada aba do navegador contém uma página no workspace. Uma aba do desktop pode exibir uma janela do Navegador ao lado de outras janelas. Quando você fecha a última janela do Navegador, as abas autônomas em segundo plano continuam na lista até serem fechadas ou expirarem.
+
+## Inspecione um servidor de desenvolvimento
+
+Inicie a aplicação no [terminal integrado](/docs/terminal). Para um servidor na porta 5173, execute estes comandos no mesmo workspace.
+
+```bash
+compozy browser status
+compozy browser servers
+compozy browser open http://localhost:5173 --reveal
+```
+
+Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto. Após uma reinicialização do daemon, as abas persistentes recuperam a última URL, a área de visualização, o zoom e o esquema de cores.
+
+A primeira aba headless pode iniciar o download do Chromium. Acompanhe o progresso com `compozy browser status`. O operador pode instalar o mecanismo com antecedência usando `compozy browser engine install`. No Linux, execute `compozy browser setup` no host se o daemon informar `browser_host_setup_required`.
+
+## Leia um PDF em uma aba transmitida
+
+Quando uma página retornar um PDF para exibição direta, selecione **Abrir** na notificação para ler o documento. Selecione **Salvar** na prévia para guardar uma cópia. Pressione Escape para voltar à página. Para um arquivo anexo, selecione **Salvar** diretamente na notificação.
+
+## Escolha um perfil de navegador
+
+O perfil de navegador armazena cookies e dados da Web em um único perfil do CompozyOS e workspace. Os agentes usam o perfil persistente `default`, salvo quando solicitam outro.
+
+- Acesse **Configurações → Navegador** para criar um perfil com nome para outra conta. Você pode criar até 24 perfis.
+- Use `--browser-profile` para selecionar essa conta. A flag global `--profile` seleciona o perfil do CompozyOS.
+- Use `--ephemeral` para abrir uma aba anônima isolada. Omita o perfil do navegador.
+- Para trocar de perfil, abra outra aba. **Limpar cookies e cache** remove os dados do perfil selecionado.
+
+Abas anônimas não guardam histórico de navegação, diário nem capturas de tela. Os downloads expiram quando você fecha a aba. Ao confirmar o envio de uma anotação, a sessão de destino mantém o anexo.
+
+## Compartilhe o controle com um agente
+
+Abra a aba do agente na lista de abas ativas ou selecione **Abrir no navegador** no cartão de uma captura. O cursor e a faixa indicam quem está no controle. Selecione **Assumir controle** ou clique na página para interromper as ações do agente. Libere o controle ao terminar. O agente precisa obter novas referências da página antes de continuar.
+
+Se um agente pedir que você [assuma o login](/docs/browser/automation#login-handoff-and-vault), abra **Precisa de você**. Conclua a verificação na aba do navegador. Selecione **Concluí o login** ou **Cancelar**.
+
+## Envie comentários visuais
+
+1. Selecione **Anotar**. Escolha um elemento ou arraste um retângulo em torno de até 20 elementos.
+2. Desenhe ou apague marcas, visualize uma alteração de estilo ou dite uma nota.
+3. Escolha a sessão de destino. Confira o recorte da imagem no campo de composição.
+4. Envie o prompt ou oriente o turno em andamento.
+
+A sessão recebe os detalhes dos elementos, o recorte e as alterações de estilo. O CompozyOS desfaz as prévias de estilo ao confirmar ou cancelar. Pressione Escape para cancelar.
+
+## Escolha onde a página será executada
+
+Com `auto`, novas abas entram no runtime que já atende ao perfil do navegador. Caso contrário, as abas locais visíveis no desktop usam Electron. Abas da Web, remotas ou sem supervisão usam o Chromium headless gerenciado pelo daemon.
+
+Uma troca de runtime pode afetar todas as abas do mesmo perfil. Revise essas abas antes de usar `compozy browser runtime "$TAB_ID" headless --scope profile`. Os cookies podem ser transferidos. Os dados de armazenamento local e do IndexedDB ficam no runtime anterior. Feche o DevTools do desktop antes de retomar a automação.
+
+Consulte [Automação do navegador](/docs/browser/automation) para conhecer a CLI, as ferramentas e as permissões de extensão. Consulte [Configurações do navegador](/docs/browser/settings) para ver os valores padrão e o acesso remoto.
