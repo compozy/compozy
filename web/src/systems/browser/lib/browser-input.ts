@@ -305,6 +305,9 @@ export function installBrowserInput(
   );
   return () => {
     controller.abort();
+    // Control can change between the pointer event and the next frame.
+    move = undefined;
+    wheel = undefined;
     release();
   };
 }

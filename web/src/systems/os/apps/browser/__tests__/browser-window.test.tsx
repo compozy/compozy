@@ -32,6 +32,7 @@ const harness = vi.hoisted(() => ({
   choose: vi.fn(),
   jump: vi.fn(),
   create: vi.fn(),
+  catalog: vi.fn(),
   app: vi.fn<(props: BrowserWindowOptions) => null>(() => null),
   tab: { data: undefined as { tab_id: string } | undefined, error: null as Error | null },
 }));
@@ -56,13 +57,18 @@ vi.mock("@/systems/workspace", async importOriginal => ({
 vi.mock("@/systems/session", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session")>()),
   useSessionCreateActions: () => ({ openForAgent: harness.create }),
-  useSessionCatalog: () => ({
-    sessions: [
-      { id: "s1", state: "active", name: "Build", agent_name: "builder" },
-      { id: "s2", state: "stopped", name: "Review", agent_name: "reviewer" },
-      { id: "s3", state: "stopped", name: "Closed", agent_name: "builder" },
-    ],
-  }),
+  useSessionCatalog: (_workspace: unknown, _filters: unknown, enabled: boolean) => {
+    harness.catalog(enabled);
+    return {
+      sessions: enabled
+        ? [
+            { id: "s1", state: "active", name: "Build", agent_name: "builder" },
+            { id: "s2", state: "stopped", name: "Review", agent_name: "reviewer" },
+            { id: "s3", state: "stopped", name: "Closed", agent_name: "builder" },
+          ]
+        : [],
+    };
+  },
 }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
@@ -272,7 +278,11 @@ describe("Browser window", () => {
   });
 
   it("offers scoped session creation and keeps attachment separate from sending", () => {
-    const props = mount("/browser/brw_1");
+    const initial = mount("/browser/brw_1");
+    expect(harness.catalog).toHaveBeenLastCalledWith(false);
+    act(() => initial.onAnnotationPanelChange?.("brw_1"));
+    expect(harness.catalog).toHaveBeenLastCalledWith(true);
+    const props = harness.app.mock.calls.at(-1)![0];
     expect(props.targetSessionId).toBe("s2");
     expect(props.onSendAnnotation).toBeUndefined();
     props.onCreateSession?.();
@@ -284,6 +294,8 @@ describe("Browser window", () => {
       sessionId: "s2",
       agentName: "reviewer",
     });
+    act(() => props.onAnnotationPanelChange?.(undefined));
+    expect(harness.catalog).toHaveBeenLastCalledWith(false);
   });
 
   it("applies the selected computer's Browser settings to its window", () => {

@@ -47,7 +47,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
 25. Open the file chooser on **This computer**. Verify one dialog and one file input.
-26. Let an agent drive the tab. Trigger a page prompt. Select **OK**. Verify that control transfers before the answer.
+26. Trigger a prompt while an agent drives. Select **Take control**. Verify **OK** appears only after the transfer.
 27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
 28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.

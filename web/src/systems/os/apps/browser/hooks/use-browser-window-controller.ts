@@ -1,7 +1,7 @@
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { browserQueries, type BrowserWindowOptions } from "@/systems/browser";
@@ -64,11 +64,12 @@ export function useBrowserWindowController(windowId: string) {
   const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const focused = useDesktop(state => state.focusedId === windowId);
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
+  const [annotationTab, setAnnotationTab] = useState<string>();
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
     workspace,
     profile,
     computerId,
-    view.mode === "tab"
+    view.mode === "tab" && Boolean(annotationTab) && annotationTab === view.tabId
   );
   const staticWindows = useDesktop(state => {
     const ids: Record<string, string> = {};
@@ -110,6 +111,7 @@ export function useBrowserWindowController(windowId: string) {
     readOnly: aggregate,
     sessions,
     targetSessionId,
+    onAnnotationPanelChange: setAnnotationTab,
     onOpenSession,
     onOpenStart: () => openStatic("/browser"),
     onOpenJournal: (tabId, kind) => openStatic("/browser/journal", tabId, kind),

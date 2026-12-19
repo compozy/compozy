@@ -66,16 +66,11 @@ export function useBrowserAnnotations(
     setConfirmed(false);
     refresh();
   };
-  const expire = () => {
+  const expired = () => {
     if (!live.current) return;
     reset(true);
     toast.info("The page changed. Start another annotation to use your comment.");
   };
-  function onSessionError(error: Error) {
-    if (error instanceof BrowserApiError && error.code === "browser_stale_ref") expire();
-    else onError(error);
-  }
-  useAnnotationValidity(session, tab, Boolean(readOnly), expire);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -112,10 +107,23 @@ export function useBrowserAnnotations(
     return live.current;
   }
   const cancel = useMutation({
-    mutationFn: () => browserApi.cancelAnnotation(scope, tabId, current().annotation_session_id),
-    onSuccess: () => reset(),
-    onError: onSessionError,
+    mutationFn: ({ id }: { id: string; stale: boolean }) =>
+      browserApi.cancelAnnotation(scope, tabId, id),
+    onSuccess: (_, { id, stale }) => {
+      if (live.current?.annotation_session_id !== id) return;
+      if (stale) expired();
+      else reset();
+    },
+    onError,
   });
+  function cancelSession(stale = false) {
+    const id = live.current?.annotation_session_id;
+    if (id && !cancel.isPending) cancel.mutate({ id, stale });
+  }
+  function onSessionError(error: Error) {
+    if (error instanceof BrowserApiError && error.code === "browser_stale_ref") cancelSession(true);
+    else onError(error);
+  }
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- A pick belongs to the active annotation session. No query caches its targets.
   const select = useMutation({
     mutationFn: async ({
@@ -195,12 +203,24 @@ export function useBrowserAnnotations(
     },
     onError: onSessionError,
   });
+  function annotationEnded(id: string, documentSeq: number) {
+    const active = live.current;
+    if (!active || active.annotation_session_id !== id || active.document_seq !== documentSeq)
+      return;
+    // The daemon also sends this event before a successful commit or cancel response.
+    if (submit.isPending) reset(true);
+    else if (cancel.isPending && !cancel.variables.stale) reset();
+    else expired();
+  }
+  useAnnotationValidity(session, tab, Boolean(readOnly), () => {
+    if (!submit.isPending) cancelSession(true);
+  });
   useDesktopPickCancellation(
     desktopBridge,
     tabId,
     tool === "select" ? session?.annotation_session_id : undefined,
     () => {
-      if (session === live.current && !cancel.isPending && !submit.isPending) cancel.mutate();
+      if (session === live.current && !submit.isPending) cancelSession();
     }
   );
   const busy =
@@ -212,6 +232,7 @@ export function useBrowserAnnotations(
   return {
     scope,
     session,
+    annotationEnded,
     marks,
     setMarks,
     targets,
@@ -240,7 +261,7 @@ export function useBrowserAnnotations(
       if (!busy && !session && !readOnly) start.mutate();
     },
     cancel: () => {
-      if (session && !busy) cancel.mutate();
+      if (session && !busy) cancelSession();
     },
     select: select.mutate,
     preview: preview.mutate,
@@ -285,10 +306,8 @@ function useAnnotationValidity(
       invalidate();
       return;
     }
+    // Picks and previews renew the daemon lease beyond the original expires_at.
+    // The end event and control snapshots report the actual lifetime.
     if (annotating) current.seen = true;
-    const delay = Date.parse(session.expires_at) - Date.now();
-    if (!Number.isFinite(delay)) return;
-    const timer = window.setTimeout(() => invalidate(), Math.max(0, delay));
-    return () => window.clearTimeout(timer);
   }, [session, url, annotating, readOnly]);
 }

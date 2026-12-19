@@ -117,6 +117,7 @@ async function panel(incognito = false, failSend = false) {
   return { onOpenSession, onSendAnnotation, cancel, preview, commit, unmount };
 }
 afterEach(() => {
+  vi.useRealTimers();
   drafts.clear("first", scope);
   drafts.clear("second", scope);
   vi.restoreAllMocks();
@@ -126,17 +127,22 @@ describe("BrowserAnnotationPanel", () => {
     const { app, client } = setup();
     const resizing = createDeferred<Awaited<ReturnType<typeof browserApi.resize>>>();
     vi.spyOn(browserApi, "resize").mockReturnValue(resizing.promise);
-    const { result } = renderHook(() => useBrowserWindow(app, tab), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    });
+    const onAnnotationPanelChange = vi.fn();
+    const { result } = renderHook(
+      () => useBrowserWindow({ ...app, onAnnotationPanelChange }, tab),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
     act(() => result.current.resize.mutate(tab.viewport));
     await waitFor(() => expect(browserApi.resize).toHaveBeenCalledOnce());
     act(() => result.current.chrome.more("annotate"));
     await waitFor(() => expect(result.current.editor.busy).toBe(true));
     expect(result.current.locked).toBe(true);
     expect(browserApi.startAnnotation).not.toHaveBeenCalled();
+    expect(onAnnotationPanelChange).not.toHaveBeenCalled();
     resizing.resolve({
       tab_id: tab.tab_id,
       action: "resize",
@@ -146,8 +152,10 @@ describe("BrowserAnnotationPanel", () => {
       epoch: 1,
     });
     await waitFor(() => expect(result.current.editor.session?.annotation_session_id).toBe("edit"));
+    expect(onAnnotationPanelChange).toHaveBeenCalledExactlyOnceWith(tab.tab_id);
     act(() => result.current.editor.cancel());
     await waitFor(() => expect(result.current.locked).toBe(false));
+    expect(onAnnotationPanelChange).toHaveBeenLastCalledWith(undefined);
   });
 
   it("toggles only the addressed tab from the command palette and detaches on close", async () => {
@@ -255,8 +263,41 @@ describe("BrowserAnnotationPanel", () => {
   });
 });
 
-it("clears expired selection state and preserves the comment for the next annotation", async () => {
-  const { app, client } = setup();
+it("keeps a renewed session until its own end event and preserves the unsent comment", async () => {
+  vi.useFakeTimers();
+  const { app, client, cancel } = setup();
+  const { result } = renderHook(() => useBrowserWindow(app, tab), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await act(async () => {
+    result.current.editor.start();
+    await vi.advanceTimersByTimeAsync(50000);
+  });
+  await act(async () => {
+    result.current.editor.select({ point: { x: 5, y: 4 } });
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  act(() => result.current.editor.setComment("Review the total"));
+  act(() => {
+    result.current.pageEvents.annotationEnded("old-session", 42);
+    result.current.pageEvents.annotationEnded("edit", 41);
+  });
+  expect(result.current.editor.targets).toHaveLength(1);
+  expect(result.current.locked).toBe(true);
+  act(() => result.current.pageEvents.annotationEnded("edit", 42));
+  expect(result.current.editor.session).toBeUndefined();
+  expect(result.current.editor.comment).toBe("Review the total");
+  expect(result.current.editor.targets).toEqual([]);
+  expect(result.current.locked).toBe(false);
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("cancels the active annotation before discarding a stale selection", async () => {
+  const { app, client, cancel } = setup();
+  const pending = createDeferred<Awaited<ReturnType<typeof browserApi.cancelAnnotation>>>();
+  cancel.mockReturnValueOnce(pending.promise);
   const { result, rerender } = renderHook((current: BrowserTab) => useBrowserWindow(app, current), {
     initialProps: tab,
     wrapper: ({ children }) => (
@@ -268,6 +309,11 @@ it("clears expired selection state and preserves the comment for the next annota
   act(() => result.current.editor.setComment("Review the total"));
   rerender({ ...tab, control: { ...tab.control, annotating: true } });
   rerender({ ...tab, control: { ...tab.control, annotating: false } });
+  await waitFor(() =>
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit")
+  );
+  expect(result.current.editor.session).toBeDefined();
+  pending.resolve({ ok: true });
   await waitFor(() => expect(result.current.editor.session).toBeUndefined());
   expect(result.current.editor.comment).toBe("Review the total");
   expect(result.current.editor.targets).toEqual([]);
