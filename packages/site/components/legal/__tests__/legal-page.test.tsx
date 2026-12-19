@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SiteLocale } from "@/components/site/site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { LegalPage } from "@/components/legal/legal-page";
 
 vi.mock("next/link", () => ({
@@ -25,9 +25,9 @@ afterEach(() => cleanup());
 describe("LegalPage", () => {
   it("keeps the abuse report and terms fragment linked in Portuguese", () => {
     render(
-      <SiteLocale value="pt-BR">
+      <LocaleProvider locale="pt-BR">
         <LegalPage docId="abuse" locale="pt-BR" />
-      </SiteLocale>
+      </LocaleProvider>
     );
     expect(
       screen.getByRole("heading", { level: 1, name: "Denunciar abuso em rota hospedada" })

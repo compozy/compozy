@@ -55,9 +55,16 @@ export function remarkTranslatedHeadings() {
     const path = file.path?.replaceAll("\\", "/");
     const blog = path?.includes("/posts-pt-BR/");
     const sourceFile = path?.split(/\/docs(?:-pt-BR)?\//)[1];
-    if (sourceFile) {
+    if (sourceFile || blog) {
       function resolveLinks(node: Root | Root["children"][number]) {
-        if (node.type === "link" && /^\.\.?\//.test(node.url)) {
+        if (
+          node.type === "link" &&
+          (blog || path.includes("/docs-pt-BR/")) &&
+          node.url.startsWith("https://compozy.com/")
+        ) {
+          node.url = node.url.slice("https://compozy.com".length);
+        }
+        if (sourceFile && node.type === "link" && /^\.\.?\//.test(node.url)) {
           const target = new URL(node.url, "https://compozy.com/docs/" + sourceFile);
           if (target.pathname.startsWith("/docs/")) {
             node.url =

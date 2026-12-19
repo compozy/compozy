@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SiteLocale } from "@/components/site/site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { PricingPageContent } from "@/components/pricing/pricing-page";
 
 vi.mock("next/link", () => ({
@@ -25,9 +25,9 @@ afterEach(() => cleanup());
 describe("PricingPageContent", () => {
   it("localizes the prices and keeps the upgrade interval and download destination", () => {
     render(
-      <SiteLocale value="pt-BR">
+      <LocaleProvider locale="pt-BR">
         <PricingPageContent />
-      </SiteLocale>
+      </LocaleProvider>
     );
     expect(screen.getByText("US$ 6,67")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Mensal" }));

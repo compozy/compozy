@@ -1,6 +1,6 @@
 import "../global.css";
 import * as m from "@compozy/i18n/messages/site";
-import { SiteLocale } from "@/components/site/site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { baseLocale, isLocale } from "@compozy/i18n";
 import { siteLocales, sitePath } from "@/lib/site-locale";
 import { pageAlternates } from "@/lib/site-config";
@@ -124,17 +124,19 @@ export default async function RootLayout({
         >
           {m.site_skip({}, { locale })}
         </a>
-        <UIProvider>
-          <Toaster
-            // D9: the site's toasts keep the lifted canvas-soft surface and soft hairline.
-            style={SITE_TOASTER_STYLE}
-          />
-          {/* Docs search is the docs shell's own palette (components/docs/docs-search.tsx), a
+        <LocaleProvider locale={locale}>
+          <UIProvider>
+            <Toaster
+              // D9: the site's toasts keep the lifted canvas-soft surface and soft hairline.
+              style={SITE_TOASTER_STYLE}
+            />
+            {/* Docs search is the docs shell's own palette (components/docs/docs-search.tsx), a
               client of the same `/api/search` index; Fumadocs' dialog and its ⌘K are off. */}
-          <RootProvider search={{ enabled: false }} theme={{ enabled: false }}>
-            <SiteLocale value={locale}>{children}</SiteLocale>
-          </RootProvider>
-        </UIProvider>
+            <RootProvider search={{ enabled: false }} theme={{ enabled: false }}>
+              {children}
+            </RootProvider>
+          </UIProvider>
+        </LocaleProvider>
         <Analytics />
         <SpeedInsights />
       </body>
