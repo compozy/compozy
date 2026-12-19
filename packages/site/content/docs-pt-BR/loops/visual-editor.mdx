@@ -1,0 +1,54 @@
+---
+title: "Editor visual"
+description: "Faça um fork de um Loop e edite os nós e as arestas no canvas. Use o inspetor, o linter integrado e as visualizações Grafo e DSL da mesma definição."
+---
+
+O editor visual permite **copiar e editar**. Você começa com um fork de um Loop existente, somente leitura ou do workspace. Não há uma tela em branco. Adicione nós, conecte arestas, configure cada nó no inspetor e publique. O editor visual, o arquivo e a API editam a **mesma** [definição](/docs/loops/dsl-reference) canônica.
+
+## As três áreas
+
+- **Paleta de nós** à esquerda, agrupada por classe.
+  - **Ação** — os três tipos reservados `run-agent`, `run-loop`, `transform`, uma seleção de ferramentas comuns e o seletor “Chamar ferramenta…”, com busca em todo o registro de ferramentas.
+  - **Controle** — `fan-out`, `collect`, `branch`, `gate`, `sub-loop`, `wait`, `ask`, `route`.
+  - **Origem** — `watch-source`, `file-import`, `input`.
+- **Canvas** no centro — cartões de nós e arestas sobre uma grade de pontos. O nó selecionado recebe um contorno de destaque. Nós com erro recebem um contorno de alerta e um indicador.
+- **Inspetor** à direita — campos do nó selecionado.
+
+Os dois painéis laterais são retráteis e **começam recolhidos**. Na primeira abertura, o canvas ocupa toda a área do editor. Use a barra de ferramentas ou as teclas `[` e `]` com o foco no canvas para alternar os painéis. O inspetor também abre quando você seleciona um nó, adiciona um pela paleta ou localiza um pelo painel do linter. O sistema salva por usuário o estado dos painéis laterais e do painel inferior entre recargas.
+
+No canvas, pressione `a` ou clique duas vezes em uma área vazia para abrir **Adição rápida**. Escolha um tipo para inseri-lo no centro visível ou busque o ID de um nó para localizá-lo. Arraste uma conexão até uma área vazia para abrir o seletor e criar o nó **já conectado** à origem. Clique com o botão direito em um nó para duplicar, copiar, colar, renomear ou excluir. Essas ações não aparecem em um Loop de origem somente leitura. Arraste uma caixa de seleção ou clique com uma tecla modificadora para mover ou excluir vários nós. Excluir um nó também remove as arestas dele. Uma aresta selecionada mostra um controle de exclusão no meio. Uma aresta que sai de um nó `route` mostra a condição que a seleciona.
+
+## O esquema define o inspetor
+
+Os campos do inspetor vêm dos **tipos canônicos da DSL e dos esquemas do registro de ferramentas**. O editor não mantém um modelo próprio. Um nó `run-agent` mostra `agent`, `prompt`, `output_schema` e o envelope da sessão. Um nó `gate` mostra os campos de critérios aceitos, `verdict_policy` e `max_revisions`. Para uma ação com ID de ferramenta, o esquema de entrada da ferramenta gera o formulário de parâmetros. Os campos de runtime definidos pelo arquivo ou pela API são preservados na leitura e gravação. O daemon os valida mesmo quando o inspetor ainda não oferece controles de edição para eles.
+
+Quatro controles compostos gravam estruturas com restrições da DSL. Cada um grava o valor completo de uma vez para evitar estruturas parciais que o daemon recusaria.
+
+- **`ask`** — prompt, contexto, esquema obrigatório de resposta `expect`, permissão de resposta por agentes e prazo. A página da execução usa o mesmo esquema `expect` para gerar o formulário de resposta.
+- **`route`** — lista ordenada de `routes[]`, cada item com uma condição e um destino seguinte, e o `default` obrigatório. O runtime desempata pela ordem de declaração. O editor preserva essa ordem e só oferece nós à frente como destinos.
+- **`strategy`** em um fan-out — `wait_all`, `fail_fast`, `race` ou `best_effort` com o respectivo limite, além da confirmação `missing: acceptable` e dos nomes de iteração `bind_as` e `index_as`.
+- **`review`** em um nó de ação — lista de decisões permitidas, `when`, prompt, política de respondentes, `on_reject.route` e prazo. Ativar grava o bloco inteiro. Desativar remove o bloco.
+
+## O linter do daemon
+
+O painel inferior do canvas mostra os resultados das verificações estruturais e a lista de problemas atuais. Os indicadores cobrem **ausência de ciclos**, **alcance**, **término**, **limites de fan-out**, **referências**, **roteamento** e **solicitações de resposta humana**. O editor **mostra a validação do runtime**. Um problema como a falta de um valor positivo de `max_fan_out` (código `fan_out_unbounded`) tem um link para o nó afetado. Publicar fica desativado até a correção.
+
+Ao criar nós dos tipos mais recentes, você pode encontrar `route_default_missing`, `route_target_invalid`, `route_mapping_invalid`, `strategy_threshold_invalid`, `strategy_coverage_undeclared`, `iteration_name_conflict`, `ask_expect_required`, `review_shape_invalid`, `review_respond_schema_required` e `responder_policy_invalid`. Se o editor não puder associar um código a um indicador, ele ainda listará o problema e bloqueará a publicação. O painel só atribui resultados às verificações que consegue identificar.
+
+## Valide e publique
+
+- **Validar** analisa e compila o rascunho **sem salvar** (`POST /loops/:name/validate`). A operação retorna códigos determinísticos por nó, como `unknown_reference`, `node_id_invalid`, `verdict_policy_requires_judge` e `fan_out_unbounded`.
+- **Publicar** grava o rascunho com `expected_version` (`PATCH /loops/:name`). A operação usa comparação e troca. Se a versão armazenada mudou desde a abertura do editor, a publicação é recusada com `409` e a versão atual. O editor mostra o conflito. A publicação compila e armazena a forma **resolvida** que o runtime consome. O YAML original do autor não entra nesse registro.
+
+A CLI e a API seguem o mesmo [ciclo de criação](/docs/loops/authoring). O editor reproduz o fluxo de análise, resposta 422 e liberação da publicação.
+
+## Visualizações Grafo e DSL
+
+O controle **Grafo / DSL** alterna entre o canvas e o YAML `compozy.loop/v1` em disco. Como a visualização DSL usa a mesma definição, um problema destacado no nó aparece também na linha correspondente do YAML. No grafo, os vínculos de início aparecem em uma faixa de indicadores somente leitura fixada na origem. Uma nota orienta a editar os vínculos na visualização DSL. Esta versão ainda não permite alterar o início pelo grafo.
+
+As posições dos nós ficam em um armazenamento separado de anotações da interface, com a chave `(workspace_id, loop_name, node_id)` (`GET`/`PUT /loops/:name/annotations`). Assim, a disposição visual permanece fora da definição canônica. Esses endpoints exigem uma definição ativa. Excluir um Loop criado no workspace remove as substituições de configuração e as anotações do editor, mas preserva o histórico de execuções.
+
+<OperatorNote label="Ações de ferramentas">
+  A chamada de uma ferramenta usa o ID dela como tipo da ação. A entrada “Chamar ferramenta…” da
+  paleta insere a ferramenta registrada que você selecionar.
+</OperatorNote>

@@ -1,0 +1,56 @@
+---
+title: "Catálogo e detalhes"
+description: "Explore os Loops instalados em um workspace, leia o contrato e o corpo de um Loop e inicie uma execução."
+---
+
+O **catálogo** é a página inicial de Loops. Ele lista os Loops disponíveis no workspace atual, incluindo recursos somente leitura de extensões e forks do workspace. Você pode iniciar uma execução sem abrir um grafo.
+
+## O catálogo
+
+O daemon mantém uma visão das definições efetivas do workspace selecionado, agrupadas em **Somente leitura** e **Workspace**. O runtime aplica os filtros, ordena, calcula totais e pagina antes de enviar as linhas à interface web, à CLI ou às ferramentas nativas. Cada linha da lista mostra os dados a seguir.
+
+- Nome do Loop, indicador de tipo e origem (`compozy.loop/v1` ou um slug).
+- Meta em uma linha.
+- Dados da estrutura, incluindo o número de nós, o número de entradas e o limite de iterações ou `human gate`.
+- Categoria e resultado da última execução.
+- Taxa de sucesso nos últimos 30 dias.
+- Botão **Executar** na própria linha.
+
+Busque pelo nome ou pela meta do Loop, filtre por tipo, categoria ou status da última execução e avance pelas páginas estáveis com contagens. A resposta inclui contagens exatas por filtro e um objeto `page` com o total, o limite aplicado, o cursor de continuação e o estado de `has_more`.
+
+O catálogo não mostra um indicador de vínculo de início. Uma amostra limitada de jobs e gatilhos poderia indicar que um Loop não tem vínculo quando a definição correspondente está em outra página. Abra os detalhes do Loop para consultar as listas completas de vínculos com paginação independente.
+
+Uma instalação nova não traz Loops de entrega padrão. Os [agentes de `spec-cycle`](/docs/examples/deliver-a-spec) cuidam da entrega de specs e pequenas mudanças. Os Loops entram no catálogo quando você escreve um, faz um fork ou instala uma extensão que fornece um.
+
+O grupo **Workspace** fica vazio até você criar um Loop ou fazer um fork. Se não houver Loops, o catálogo permanece vazio. Ele mostra apenas os Loops existentes e as execuções reais deles.
+
+<OperatorNote label="Métricas derivadas">
+  A taxa de sucesso e as contagens de execuções são calculadas a partir dos registros reais do
+  histórico.
+</OperatorNote>
+
+## Detalhes do Loop
+
+Abra uma linha para consultar o contrato, o corpo e o histórico do Loop.
+
+- **Contrato** — a meta, o critério de conclusão, as linhas de verificação com o método de cada uma (`command`, `agent-judge` ou `human`) e os sete indicadores de resultado final.
+- **Corpo** — um DAG somente leitura dos nós do Loop. Os nós de decisão usam cor no texto do veredito. Um fan-out mostra o grupo de ramificações. Não é possível editar o grafo nesta visualização.
+- **Execuções recentes** — as execuções mais recentes, cada uma com um link para a [página da execução](/docs/loops/running).
+- **Entradas declaradas** — nome, marca de obrigatoriedade, indicador de tipo, descrição e valor padrão.
+- **Vínculos de início** — indicadores somente leitura dos tipos de `start[]` declarados e uma linha por automação vinculada (agendamento, webhook ou gatilho), com estado de ativação e detalhes específicos do tipo. A paginação de automações agendadas e por evento é independente. Avançar em uma lista preserva a posição da outra. A linha **Automações** mostra “Somente manual” ou a quantidade de automações que iniciam esse Loop, com um link para a lista de Automações filtrada por ele. O menu **Automatizar ▾** oferece os inícios permitidos pelo Loop (por agendamento ou quando algo acontece). Ele abre o editor de [automação](/docs/automation) com **Iniciar um Loop** vinculado a esse Loop.
+- **Limites e orçamento** — cada limite de parada no formato `default / ceiling`. Assim, o [limite máximo](/docs/loops/guardrails#limits-budgets-and-ceilings) do daemon fica sempre visível.
+- **Versões** e uma grade de estatísticas dos últimos 30 dias.
+
+Aqui, você pode escolher **Configurar**, **Copiar e editar** ou **Executar**. Recursos somente leitura não aceitam publicação direta. Para adaptar um deles, faça um fork primeiro.
+
+## Gerencie sem a interface gráfica
+
+O catálogo e os detalhes exibem dados do daemon. Agentes e scripts podem fazer as mesmas consultas.
+
+| Ação                 | CLI                    | HTTP                                                   | Ferramenta nativa       |
+| -------------------- | ---------------------- | ------------------------------------------------------ | ----------------------- |
+| Listar Loops         | `compozy loop list`    | `GET /api/workspaces/{workspace_id}/loops`             | `compozy__loop_list`    |
+| Consultar um Loop    | `compozy loop inspect` | `GET /api/workspaces/{workspace_id}/loops/{name}`      | `compozy__loop_inspect` |
+| Iniciar uma execução | `compozy loop run`     | `POST /api/workspaces/{workspace_id}/loops/{name}/run` | `compozy__loop_run`     |
+
+Consulte a referência completa da CLI [`compozy loop`](/docs/cli/loop) e a [API de Loops](/docs/api/loops).

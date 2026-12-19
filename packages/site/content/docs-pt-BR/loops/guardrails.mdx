@@ -1,0 +1,153 @@
+---
+title: "Proteções e resultados"
+description: "Entenda as regras de parada, as verificações de falta de progresso, o trabalho em espera, os orçamentos, os limites e os doze estados de uma execução de Loop."
+---
+
+Um Loop nunca executa para sempre e sempre informa como terminou. Seu contrato define as regras de parada. Elas incluem os critérios de falta de progresso, os orçamentos que limitam o consumo, os tetos que o daemon impõe independentemente da definição e o conjunto fixo de resultados finais. Esta página reúne a referência dessas regras.
+
+## Estados da execução
+
+Cada execução está em exatamente um de **doze** estados. Cinco são ativos e sete são finais. A cor identifica o estado. A _classe_ de um nó nunca tem uma cor própria.
+
+### Estados ativos
+
+| Estado           | Significado                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queued`         | A opção `concurrency: queue` adiou o início de uma execução do mesmo Loop. Quando outra execução desse Loop termina, a próxima sai da fila em ordem de chegada (FIFO). |
+| `running`        | O coordenador controla uma geração ativa. É o estado inicial da execução.                                                                                              |
+| `watching`       | Uma execução inativa aguarda o próximo ciclo de consulta de [watch-source](/docs/loops/extensions#watch-sources) ou um evento correspondente de `watch-events`.        |
+| `needs-approval` | Uma execução inativa aguarda uma etapa de aprovação humana ou uma decisão motivada por `budget.on_exceeded: escalate`. A decisão de aprovação retoma a execução.       |
+| `paused`         | Um operador pausou a execução entre gerações.                                                                                                                          |
+
+Os estados `needs-approval` e `paused` são **pausas com a execução ativa**. A execução continua aberta e pode prosseguir. O operador inicia `paused`. O sistema inicia `needs-approval` em uma etapa de aprovação humana.
+
+### Resultados finais
+
+| Resultado   | Significado                                                                                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `done`      | A verificação confirmou a meta. É o único resultado de sucesso.                                                                                                                                                                                   |
+| `no-op`     | O Loop executou, mas não encontrou trabalho. Um ciclo de monitoramento sem pendências retorna `no-op` e nunca um `done` indevido.                                                                                                                 |
+| `blocked`   | Uma dependência externa impediu o progresso. As causas incluem dependência ou credencial ausente, recurso inacessível, decisão `reject` em uma etapa de aprovação humana ou recusa de um hook `loop.gate.pre`. É um estado distinto de `stalled`. |
+| `failed`    | Erro irrecuperável em um nó ou em uma etapa de decisão, ou recusa de um hook `loop.generation.pre`.                                                                                                                                               |
+| `canceled`  | Cancelamento pelo operador com a causa `operator_cancel`.                                                                                                                                                                                         |
+| `exhausted` | A execução atingiu um limite rígido antes de cumprir a meta. Pode ser o máximo de iterações ou o valor de `max_fan_out` definido pelo autor.                                                                                                      |
+| `stalled`   | A execução parou de avançar. A janela sem progresso expirou, o disjuntor de falhas disparou, a assinatura dos IDs de impedimentos se repetiu ou uma fonte monitorada ficou em silêncio além da janela.                                            |
+
+<OperatorNote label="Resultados sem conversão">
+  O sistema nunca converte `no-op`, `blocked` e `canceled` em `done` ou `failed`. Ele sempre informa
+  o esgotamento e a falta de progresso com os estados correspondentes. O cancelamento impede novos
+  trabalhos imediatamente e depois registra `operator_cancel`.
+</OperatorNote>
+
+Os estados `ready` e `awaiting_child` existem apenas **no nível do nó**. Eles indicam o status de um nó em uma geração da execução. O estado `awaiting_child` identifica um nó `run-loop` no modo `await` que aguarda o fim do Loop filho.
+
+Enquanto o filho está ativo, o pai continua ativo e os nós dependentes permanecem pendentes. Se o daemon reiniciar, ele restaura o mesmo `child_loop_run_id` sem enviar outro filho. Um filho que termina com `done` ou `no-op` deixa o nó em `succeeded`. Qualquer outro resultado final do filho deixa o nó em `failed`. Com `mode: detach`, o nó registra sucesso imediato e o pai não assume a espera pelo filho.
+
+## Verificações de falta de progresso
+
+O sistema mede o progresso pelo trabalho registrado, independentemente do tempo decorrido.
+
+<Workflow>
+  <WorkflowStep title="Progresso entre gerações">
+    A **assinatura de estagnação por IDs de impedimentos** compara o conjunto ordenado de
+    `blocking_issues[].id` que uma etapa de decisão emite ao longo de `contract.no_progress.window`.
+    Se os mesmos impedimentos sem solução se repetem, o Loop está repetindo o trabalho sem avançar.
+    A execução termina em `stalled`.
+  </WorkflowStep>
+  <WorkflowStep title="Atividade comprovada por evidências">
+    Um nó de longa duração permanece saudável enquanto o daemon detectar atividade no stream, uma
+    ferramenta em andamento ou uma conexão de transporte ativa. O silêncio gera um alerta de
+    atenção. A duração por si só nunca encerra, pausa ou cancela o nó. Apenas uma fonte
+    `watch-source` que ultrapassa a janela de silêncio definida pelo autor encerra a execução em
+    `stalled`.
+  </WorkflowStep>
+</Workflow>
+
+Um **disjuntor** separado para falhas encerra a execução em `stalled` quando o número de falhas consecutivas de nós atinge o limite do daemon. Assim, um Loop com falhas contínuas não consome todas as iterações disponíveis.
+
+## A espera suspende os limites de trabalho
+
+Nós pausados, esperas persistentes, esperas por aprovação e nós em quarentena são trabalho em espera. O coordenador usa um único classificador para excluí-los do agendamento, dos conjuntos de reexecução, das buscas por prazos vencidos e dos cálculos de falta de progresso. Enquanto aguardam, os contadores de tempo limite das tentativas e de prazo ficam parados. O orçamento de tempo de trabalho da execução também fica suspenso. O consumo de tokens continua a contar sempre que houver uso.
+
+O trabalho em espera permanece visível e pode prosseguir. Os inventários de espera, quarentena, atenção e novas tentativas continuam disponíveis por `compozy loop nodes --state …`. Um produtor obrigatório em quarentena pede atenção e mantém a execução aberta. Esperas e aprovações não expiram por padrão. O autor pode definir um prazo e uma rota. O operador pode retomar, cancelar ou reenfileirar o trabalho explicitamente.
+
+## Regras de novas tentativas e rejeições
+
+Cada nova geração registra o motivo de sua criação. Falhas de nós usam a estratégia de novas tentativas configurada. A rejeição em uma etapa de decisão segue a rota explícita da etapa. Os dois controles são independentes.
+
+| Causa                                                                      | O que executa em seguida                                                                                                                                                           | Origem                 |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Falha de nó com `failed_only` (padrão)                                     | Os nós com falha ou pendentes e seus dependentes transitivos executam de novo. As saídas válidas sem relação com a falha são reaproveitadas.                                       | `reattempt`            |
+| Falha de nó com `full_body`                                                | Todo o corpo executa de novo.                                                                                                                                                      | `reattempt`            |
+| Falha de nó com `halt`                                                     | A execução termina em `failed`. O sistema não admite uma geração sucessora nem uma nova reserva de nó. O operador ainda pode iniciar uma reexecução explícita.                     | Nenhuma                |
+| Rejeição em uma etapa de decisão do corpo com rota `revise`                | Os produtores de todas as etapas que determinaram a rota, as próprias etapas e seus dependentes executam de novo. As saídas válidas sem relação com a rejeição são reaproveitadas. | `gate_revise`          |
+| Rota `revise` em uma etapa de métrica com uma melhor geração já registrada | A correção abrange os mesmos produtores, mas as saídas reaproveitadas vêm da melhor geração.                                                                                       | `ratchet_restore`      |
+| Rejeição em uma etapa de decisão do corpo com rota `next_generation`       | Começa uma nova geração com o corpo inteiro.                                                                                                                                       | `gate_next_generation` |
+| Rejeição no critério de conclusão com rota `next_generation`               | A execução continua com uma nova geração que percorre o corpo inteiro.                                                                                                             | `dod_retry`            |
+
+A rota `revise` faz uma correção direcionada. A rota `next_generation` inicia uma nova passagem. Ambas levam os vereditos anteriores em `previous.verdicts.*` e as causas em ordem em `previous.route_causes`. Assim, a próxima tentativa pode usar o contexto tipado da falha. O máximo de iterações, os orçamentos, os limites de revisão, a detecção de falta de progresso e o disjuntor de falhas valem para todas as linhas da tabela.
+
+Uma etapa de decisão no corpo pode executar antes de qualquer nó de ação. Uma rejeição ainda segue a rota definida pelo autor. Se os impedimentos do corpo se repetirem até o limite da janela sem progresso, a execução termina em `stalled` antes de admitir um sucessor por `revise` ou `next_generation`. Isso vale mesmo quando ainda há iterações disponíveis.
+
+### Defina uma rota explícita para evidências fracas
+
+Se a qualidade da evidência determina se o trabalho pode continuar, registre essa decisão em uma etapa de verificação. Um prompt como “melhore isto se a evidência parecer fraca” deixa a transição a cargo do texto do modelo. O runtime não consegue auditá-la, limitá-la nem reproduzi-la. Um critério tipado com `on_result` torna a mesma decisão visível e determinística.
+
+```yaml
+- id: evidence
+  class: control
+  kind: gate
+  criteria:
+    - id: source_quality
+      type: agent-judge
+      agent: evidence_reviewer
+      rubric: >
+        Approve only when every material claim cites a primary source and the cited evidence
+        directly supports it. Return stable blocking issue ids for missing or weak support.
+  verdict_policy: revise_until_clean
+  on_result:
+    fail: revise
+  max_revisions: 4
+```
+
+O próximo produtor pode ler `previous.verdicts.evidence.blocking_issues` em um bloco condicional `{{ with .previous }}`. Escolha `revise` para corrigir a ramificação que produz a evidência, `next_generation` para executar todo o corpo de novo ou `halt` para parar a execução quando a evidência for fraca. A etapa de verificação decide e o prompt usa a evidência registrada.
+
+## Limites, orçamentos e tetos
+
+Cada limite de parada tem um **valor padrão por Loop**. Ele vem da definição, inicializada com [`[loops.defaults.*]`](/docs/loops/dsl-reference#config-defaults). Alguns limites também têm um teto rígido no daemon. A janela de distribuição não tem teto fixo no daemon. O valor positivo obrigatório de `max_fan_out` define a amplitude lógica que o autor permite.
+
+| Limite                      | Chave do contrato                      | Padrão de entrega | Padrão de `watch-source` | Teto do daemon |
+| --------------------------- | -------------------------------------- | ----------------- | ------------------------ | -------------- |
+| Máximo de iterações         | `contract.iteration_cap`               | 50                | 0 (sem limite, `∞`)      | Nenhum         |
+| Orçamento de tokens         | `contract.budget.tokens`               | 0 (desativado)    | 0 (desativado)           | Nenhum         |
+| Orçamento de tempo          | `contract.budget.wall_clock_sec`       | 0 (desativado)    | 0 (desativado)           | Nenhum         |
+| Janela sem progresso        | `contract.no_progress.window`          | 3                 | 2                        | 30             |
+| Janela de distribuição      | `max_parallel` / `fan_out_width` do nó | 4                 | 2                        | Nenhum         |
+| Máximo de revisões da etapa | `max_revisions` da etapa de decisão    | 10                | —                        | 64             |
+
+Se a próxima geração ultrapassar o limite efetivo, a execução termina em `exhausted` com o motivo `iteration_cap_exceeded`. Um limite positivo do contrato tem precedência sobre o padrão de reserva configurado. As [substituições por Loop e por execução](/docs/loops/configure#how-it-stores-and-merges) têm precedência sobre o contrato. Uma definição com `watch-source` usa o padrão de reserva de monitoramento. Se a única fonte de monitoramento for `watch-events`, a definição usa o padrão de entrega. Um limite efetivo de `0` aparece como `∞`. Para limitar o consumo, defina um orçamento de tokens ou tempo diferente de zero nos padrões correspondentes, na configuração do Loop ou nas substituições da execução. Os padrões correspondentes têm precedência sobre os orçamentos da definição. O valor positivo obrigatório de `max_fan_out` do nó limita a amplitude lógica da distribuição. Apenas a janela de `max_parallel` é criada de cada vez.
+
+Quando o trabalho ativo excede um orçamento configurado, `budget.on_exceeded` define a resposta.
+
+- `halt` (padrão) — encerra a execução em `exhausted`.
+- `escalate` — coloca a execução em `needs-approval` até uma decisão humana.
+
+<OperatorNote label="O que o coordenador aplica">
+  A cada geração, o coordenador verifica o **máximo de iterações** e o **limite de distribuição**
+  definido pelo autor (`exhausted`). Também verifica a **janela sem progresso**, o **contador de
+  inatividade**, a **assinatura de estagnação por IDs de impedimentos** e o **disjuntor de falhas**
+  (`stalled`). O contrato aceita orçamentos opcionais de tokens e tempo com uma rota definida em
+  `on_exceeded`. Os limites de **execução de um Loop** usam tokens e tempo, nunca dólares. Apenas
+  **instâncias sempre ativas** podem ter um teto independente de custo estimado em dólares. Esse
+  teto não altera o contrato do Loop.
+</OperatorNote>
+
+## O medidor de custo serve para consulta
+
+A [página da execução](/docs/loops/running) mostra o custo ao vivo (tokens × preço). **Nesta execução do Loop**, o valor é apenas informativo. O formulário de execução e o painel de configuração não têm campo em dólares. Um [teto diário de gasto da instância sempre ativa](/docs/agents/heartbeat#optional-daily-spend-ceilings) pode bloquear o próximo turno autônomo com base na estimativa em dólares. Ele não impõe um orçamento em dólares por Loop. O orçamento de tokens e o máximo de iterações limitam o consumo da execução independentemente do custo estimado.
+
+## Onde consultar esses dados
+
+- O [catálogo](/docs/loops/catalog) mostra o último resultado e a taxa de sucesso de cada Loop.
+- A [página da execução](/docs/loops/running) mostra o estado ao vivo, os cinco medidores e o aviso de resultado final.
+- A [referência da DSL](/docs/loops/dsl-reference) define todos os campos do contrato citados aqui.

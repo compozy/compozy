@@ -1,0 +1,124 @@
+---
+title: "Referência do nó de meta"
+description: "Consulte o esquema exato da ação de meta em compozy.loop/v1, o contrato do avaliador, as regras de sessão e novas tentativas, os códigos de lint e as autorizações."
+---
+
+Uma ação `goal` faz avançar um ciclo persistente de convergência. Uma sessão de agente gerenciada trabalha em direção a um objetivo e um ou mais avaliadores examinam o resultado atual. O CompozyOS então conclui o nó, inicia outro turno ou registra um ponto de controle tipado. Use esta página ao criar ou revisar um nó de meta. Para o restante do documento do Loop, consulte a [referência da DSL compozy.loop/v1](/docs/loops/dsl-reference).
+
+## Estrutura completa
+
+```yaml
+- id: converge_fix
+  class: action
+  kind: goal
+  session:
+    mode: continuous
+  retry:
+    max_attempts: 2
+    on_failure: fresh_session
+  params:
+    agent: "{{ .inputs.implementer }}"
+    objective: "Make `make verify` pass without changing unrelated packages."
+    judge:
+      - id: checks_green
+        type: command
+        check: make verify
+        expect: exit_zero
+      - id: scope_is_clean
+        type: agent-judge
+        agent: "{{ .inputs.reviewer }}"
+        rubric: "The change satisfies the objective and stays inside the requested scope."
+    max_turns: 20
+    on_exhausted: escalate
+    output_schema:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [complete, blocked]
+```
+
+O valor padrão de `session` é `{ mode: continuous }`. O de `params.on_exhausted` é `halt`. O compilador grava ambos no snapshot da definição executada. Assim, a reinicialização e a recuperação usam os mesmos valores resolvidos no início da execução.
+
+## Campos
+
+| Caminho                | Obrigatório | Valores                          | Contrato                                                                                                                                                            |
+| ---------------------- | ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | Sim         | ID do nó do Loop                 | Use snake_case em minúsculas. Os rótulos de identificadores contínuos devem ser exclusivos entre os nós de meta.                                                    |
+| `class`                | Sim         | `action`                         | A meta é um tipo de ação nativa reservada.                                                                                                                          |
+| `kind`                 | Sim         | `goal`                           | Seleciona o executor persistente de metas, sem consultar o registro de ações de ferramentas.                                                                        |
+| `params.agent`         | Sim         | Nome ou template de agente       | Resolve o perfil do worker gerenciado.                                                                                                                              |
+| `params.objective`     | Sim         | String não vazia                 | O objetivo de convergência fornecido aos prompts de trabalho e de avaliação.                                                                                        |
+| `params.judge`         | Sim         | Um ou mais critérios compatíveis | Avalia os turnos de trabalho concluídos, exceto quando o turno cede o controle a uma espera externa verificada. Os IDs dos critérios são obrigatórios e exclusivos. |
+| `params.max_turns`     | Sim         | Inteiro positivo                 | Limite inicial de turnos. Uma extensão aprovada soma esse valor fixado ao limite e mantém o contador atual.                                                         |
+| `params.on_exhausted`  | Não         | `halt` ou `escalate`             | A opção `halt` encerra a execução em `exhausted`. A opção `escalate` coloca a execução em espera em `needs-approval`. O padrão é `halt`.                            |
+| `params.output_schema` | Sim         | JSON Schema                      | A propriedade `status` deve incluir `blocked` para que a ação possa representar um bloqueio real.                                                                   |
+| `params.runtime`       | Não         | provedor, modelo, raciocínio     | Substitui o runtime do worker da meta por nó. Os campos omitidos seguem a seleção normal de runtime.                                                                |
+| `session.mode`         | Não         | `continuous`                     | Reutiliza um único vínculo persistente entre turnos. É o padrão quando `session` está ausente.                                                                      |
+| `session.isolated`     | Não         | `true`                           | Seleciona uma sessão isolada. A sessão isolada e o modo contínuo são mutuamente exclusivos.                                                                         |
+| `session.handle`       | Não         | Rótulo de exibição               | O cálculo do hash da identidade do vínculo contínuo inclui as identidades do nó e do item da distribuição. O rótulo é um metadado de exibição.                      |
+| `retry.max_attempts`   | Não         | Inteiro positivo                 | Total de tentativas antes do envio, inclusive a primeira. Este campo difere de `retry.max`.                                                                         |
+| `retry.on_failure`     | Não         | `fresh_session`                  | Válido apenas no modo contínuo e com `max_attempts >= 2`.                                                                                                           |
+
+### Critérios de avaliação
+
+A versão 1 das metas aceita três tipos de critério.
+
+| Tipo          | Campos obrigatórios                      | Comportamento                                                                                        |
+| ------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `command`     | `id`, `type`, `check`                    | Executa exatamente o comando definido pelo autor. O padrão de `expect` é `exit_zero`.                |
+| `agent-judge` | `id`, `type`, `agent`, rubrica ou prompt | Pede ao avaliador selecionado um veredito estruturado e a lista de impedimentos.                     |
+| `extension`   | `id`, `type`, `tool`, entradas opcionais | Chama o avaliador da extensão configurada pelo snapshot da ferramenta fixado na definição executada. |
+
+Um nó de meta não aceita critérios `human`. A meta não pode manter a concessão do worker enquanto aguarda um critério humano. Quando precisar de uma decisão do operador, use `on_exhausted: escalate` ou outro ponto de controle tipado da meta.
+
+O campo `check` é exclusivo dos critérios `command`. Ele contém um comando de shell escrito pelo autor na definição do Loop. O autor pode usar pipes, redirecionamentos e encadeamentos. Um valor de template resolvido em tempo de execução dentro de `check` deve terminar com `| shellQuote`. Antes do início da execução, a validação rejeita substituições sem aspas. Assim, o shell trata os dados do runtime como um único valor e não os interpreta como sintaxe executável. Mantenha a ação do template fora de aspas simples, aspas duplas e escapes com barra invertida. A função `shellQuote` já fornece todas as aspas necessárias. Templates de comandos dinâmicos também rejeitam ações em comentários de shell e construções `<<`, como heredocs e here-strings. Na conversa, o texto enviado por `/goal` na cláusula `verify:` recebe outro tratamento. O CompozyOS adiciona esse texto à rubrica do agente avaliador sintético e nunca o converte em comando. Consulte [Gerencie uma meta em uma sessão](/docs/loops/goals#verification-and-constraints).
+
+## Regras de sessão e novas tentativas
+
+O modo contínuo preserva o mesmo vínculo persistente entre turnos de trabalho. Quando o provedor informa o uso do contexto, o checkpoint registra `known`. Sem telemetria ou após uma compactação concluída que nenhuma medição mais recente confirmou, o estado é `unknown`. Se o turno de compactação terminar sem o agente informar o ciclo de vida da compactação, o estado fica em `pending` até uma nova medição. Esses estados vêm de evidências do runtime e não são valores definidos pelo autor. O turno de compactação de contexto envia o comando `/compact` ou `/compress` anunciado pelo agente em modo de manutenção. Se o agente não anunciar nenhum dos dois, o sistema inicia outra sessão. O status de compactação mais recente determina o resultado do turno. Uma correção antes do fim do turno, de `completed` para `failed` ou vice-versa, muda o resultado. Consulte [Contexto e recuperação](/docs/loops/goals#context-and-recovery) e [Compactação da sessão](/docs/sessions/compaction#goal).
+
+A opção `retry.on_failure: fresh_session` define uma política limitada para novas tentativas antes do envio. Ela só se aplica quando o CompozyOS comprova que o efeito externo do prompt não começou. Isso pode acontecer se falhar o preparo da sessão ou a admissão do prompt. Cada rejeição consome uma tentativa e incrementa `prompt_attempt`. Depois de iniciar a reserva persistente de trabalho, o CompozyOS nunca tenta enviar nem reproduzir esse prompt de novo. A recuperação após esgotar o contexto cria um novo turno de continuação que examina o estado atual.
+
+Nós de meta contínuos não podem executar sob um ancestral `fan-out` com `max_parallel` maior que um. Um limite `collect` encerra essa verificação de ancestrais. Assim, ramificações simultâneas não podem reservar o mesmo vínculo contínuo.
+
+## Esgotamento e autorizações de aprovação
+
+As autorizações de aprovação valem apenas para o checkpoint correspondente e são monotônicas. Cada uma autoriza uma reentrada específica. O orçamento geral permanece em vigor.
+
+| Ponto de controle                                             | Tipo e escopo da autorização    | O que a aprovação autoriza                                                                                                                |
+| ------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Limite de turnos com `on_exhausted: escalate`                 | `turn-extension` / `turn-limit` | Soma o valor fixado de `max_turns` do nó ao limite atual e enfileira um segmento sucessor.                                                |
+| Orçamento excedido após iniciar o trabalho                    | `budget` / `settle-current`     | Conclui apenas esse turno com a compactação, avaliação e persistência necessárias. Não pode iniciar outro prompt de trabalho.             |
+| Orçamento excedido antes do trabalho                          | `budget` / `work-and-settle`    | Permite um turno candidato registrado e as operações de compactação, avaliação e persistência necessárias para concluir esse mesmo turno. |
+| Confirmação de nova sessão para uma meta com origem em sessão | `reseed` / `rotate-binding`     | Cria e ativa um vínculo sucessor. A sessão de origem continua responsável pela meta.                                                      |
+| Pausa segura entre segmentos                                  | `plain-resume` / `reactivate`   | Enfileira um segmento sucessor sem mudar o limite de turnos nem o orçamento.                                                              |
+
+O orçamento base do Loop prevalece. A opção `on_exceeded: halt` leva ao estado final `exhausted` e não admite autorização de orçamento. A opção `on_exceeded: escalate` seleciona `settle-current` ou `work-and-settle` conforme a fase do checkpoint persistente. Consulte [Proteções do Loop](/docs/loops/guardrails).
+
+## Códigos de lint
+
+O linter compartilhado do daemon retorna estes códigos específicos de metas.
+
+| Código                                    | Significado                                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `goal_objective_required`                 | O campo `params.objective` está vazio.                                                                       |
+| `goal_judge_required`                     | Falta a lista de avaliadores, um ID, um tipo compatível ou um campo obrigatório do tipo.                     |
+| `goal_human_judge_unsupported`            | A definição inclui um critério `human`.                                                                      |
+| `goal_max_turns_required`                 | O valor de `params.max_turns` é inferior a 1.                                                                |
+| `goal_output_status_missing_blocked`      | O esquema de saída não consegue representar `status: blocked`.                                               |
+| `goal_on_exhausted_invalid`               | A política de esgotamento não é `halt` nem `escalate`.                                                       |
+| `session_spec_ambiguous`                  | A sessão precisa selecionar exatamente um modo, isolado ou contínuo.                                         |
+| `continuous_forbids_parallel`             | Uma meta contínua está sob uma distribuição paralela sem um limite de coleta.                                |
+| `continuous_handle_reused`                | Dois nós de meta contínuos usam o mesmo rótulo de exibição do identificador.                                 |
+| `retry_max_unsupported`                   | A definição usa o campo removido `retry.max`. Use `retry.max_attempts`.                                      |
+| `retry_fresh_session_requires_continuous` | Uma nova tentativa em outra sessão exige modo contínuo e pelo menos duas tentativas no total antes do envio. |
+
+Valide antes de publicar.
+
+```bash
+compozy loop validate --file .compozy/loops/my-loop.yaml -o json
+```
+
+O editor visual usa a mesma rota de validação e os mesmos códigos do linter. Ele não mantém um esquema separado para metas.

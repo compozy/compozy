@@ -1,0 +1,180 @@
+---
+title: "Gramática de referências"
+description: "Veja como as definições de Loop fazem referência a dados com templates de valores, condições CEL, contexto de efeitos e IDs em snake_case."
+---
+
+Uma definição de Loop conecta nós por meio de _referências_ a valores, como a saída de um nó anterior, uma entrada declarada ou o item distribuído. Há duas formas de referência em **um único** namespace. O campo determina qual delas usar.
+
+## Duas formas de referência e um namespace
+
+| Forma         | Sintaxe                           | Onde usar                                                                                                                                                           |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Valores**   | `text/template` do Go com `{{ }}` | Campos de texto como `params.*`, payloads de efeitos, rubricas de etapas de decisão, `run-loop.inputs` e `config_overrides`, transformações e mapeamentos de início |
+| **Condições** | CEL com resultado `bool`          | `branch.condition`, `fan-out.filter`, `contract.stop_when`, `watch-events` `events[].filter`                                                                        |
+
+O sistema interpola valores e avalia condições. Um nó `branch` nunca usa `{{ }}` e um prompt nunca usa CEL diretamente. O tipo do campo determina a forma.
+
+```yaml
+# value field — {{ }}
+prompt: "Fix the failures in {{ .inputs.slug }}; the reviewer said {{ .nodes.review.output.summary }}."
+
+# condition field — CEL
+condition: "nodes.review.output.decision == 'ship'"
+```
+
+## O namespace
+
+As duas formas resolvem as mesmas raízes. Durante o lint e a publicação, o sistema valida cada caminho com pontos conforme os esquemas declarados de entrada e saída. Uma falha na resolução nunca resulta em uma string vazia sem aviso.
+
+| Raiz                                  | Valor resolvido                                                                               | Disponibilidade                               |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `inputs.<name>`                       | Uma entrada tipada declarada                                                                  | Em qualquer lugar                             |
+| `nodes.<id>.output.<path>`            | A saída tipada coletada de um nó da geração atual                                             | Em qualquer lugar após o nó                   |
+| `nodes.<id>.status`                   | O status final de um nó da geração atual                                                      | Em qualquer lugar                             |
+| `previous.generation`                 | O número da geração imediatamente anterior ou `0` se ainda não houver uma                     | Todas as gerações                             |
+| `previous.nodes.<id>.status`          | O status final de um nó da geração anterior ou uma string vazia                               | Todas as gerações                             |
+| `previous.nodes.<id>.output.<path>`   | A saída tipada de um nó da geração anterior, com valores zero conforme o esquema              | Todas as gerações                             |
+| `previous.verdicts.<gate_id>.<field>` | Um veredito automático anterior com `outcome`, `score`, `blocking_issues` ou `criteria`       | Todas as gerações                             |
+| `previous.route_causes`               | IDs ordenados das etapas de decisão cujos vereditos anteriores deram origem à próxima geração | Todas as gerações                             |
+| `best.generation` / `best.score`      | A referência de métrica aceita ou `0` se ainda não houver uma                                 | Todas as gerações                             |
+| `best.nodes.<id>.output.<path>`       | A saída dessa melhor geração. A projeção exclui status e vereditos                            | Todas as gerações                             |
+| `item`                                | A unidade distribuída, que pode ser um elemento ou uma fatia do array quando `batch_size > 1` | Apenas em uma ramificação de `fan-out`        |
+| `index`                               | O índice distribuído                                                                          | Apenas em uma ramificação de `fan-out`        |
+| `trigger.<path>`                      | O payload de ativação                                                                         | Apenas em inícios por `trigger` e `webhook`   |
+| `event.<path>`                        | O evento interno correspondente, com campos de correlação e `payload`                         | Apenas em `events[].filter` de `watch-events` |
+| `generation`                          | O número da geração atual                                                                     | Em qualquer lugar                             |
+
+O sistema valida `nodes.<id>.output.*` somente com o esquema declarado pelo nó referenciado. Defina `produces` ou, para `run-agent`, `output_schema` no nó de origem para tornar conhecidos os caminhos da saída. Em um `run-loop` com espera, `produces` deve declarar exatamente `loop_run_id: string` e `status: string` para expor o resultado final do filho como objeto. Sem essa declaração, a saída final continua sendo um escalar e a validação rejeita caminhos de campos do resultado do filho. Esses campos só aceitam strings sem restrições. Não há como garantir uma enumeração, um padrão ou outras restrições para todas as execuções filhas.
+
+Em `{{ }}`, as raízes começam com um ponto (`{{ .inputs.slug }}`, `{{ .item.title }}`). Em CEL, omita o ponto (`inputs.slug`, `item.title`). Os IDs de nós são idênticos nas duas formas.
+
+## Uma única etapa de materialização
+
+Os campos de texto do contrato, `goal`, `definition_of_done`, `constraints[]` e `boundaries[]`, aceitam apenas referências a `inputs` declaradas. O CompozyOS resolve esses campos uma única vez, após conhecer as entradas efetivas e antes de enviar o contrato a um agente da meta ou avaliador. Se faltar uma referência, a operação falha antes de a meta iniciar o trabalho.
+
+Os valores de `params` da meta são resolvidos de forma recursiva nesse mesmo ponto da execução. Uma referência direta mantém o tipo JSON original sem conversão para texto. O campo `output_schema` preserva o esquema que o autor definiu e nunca é interpretado como template. As entradas aninhadas das etapas de decisão seguem a mesma regra.
+
+### Referências diretas tipadas
+
+Uma referência exata que ocupa todo o valor preserva o valor original. Isso é obrigatório para `run-loop.params.config_overrides`. Ao receber a configuração da execução, o filho recebe orçamentos numéricos como números, objetos como objetos e listas de regras de runtime como arrays.
+
+```yaml
+params:
+  loop: build-feature
+  config_overrides:
+    budget_tokens: "{{ .nodes.routing.output.remaining_tokens }}"
+    runtime_rules: "{{ .nodes.routing.output.runtime_rules }}"
+```
+
+Texto ao redor de uma referência produz uma string. Use referências exatas em campos de outros tipos. O esquema fechado de configuração do filho rejeita um número ou array convertido em texto antes de iniciar o filho.
+
+O agente e o avaliador não processam o template uma segunda vez. Se a própria entrada contiver `{{ ... }}`, as chaves continuam como dados literais e não criam outra referência. Por isso, os detalhes da execução expõem `executed_definition`, o snapshot original da definição, e `materialized_contract`, o contrato com as entradas resolvidas que regeu a execução.
+
+## Templates de efeitos
+
+Os valores de `with` e `emit.payload` dos efeitos usam um namespace menor de propósito. Ele inclui as `inputs` declaradas e o contexto imutável `effect` capturado na transição do ciclo de vida. Em templates `{{ }}`, use o ponto inicial.
+
+| Raiz                | Conteúdo                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `effect.identity`   | `scope`, `workspace_id`, `loop_name`, `loop_run_id`, `generation`, `node_id` opcional, `item_index`, `trigger`          |
+| `effect.failure`    | Dados classificados de `class`, `code`, `cause`, `hint`, `target`, `retry_after` e `retry_eligible`, quando disponíveis |
+| `effect.quarantine` | O registro de quarentena com dados sensíveis removidos, quando disponível                                               |
+| `effect.attempt`    | `number`, `next_attempt_at` opcional e `disposition` opcional                                                           |
+| `effect.links`      | `run` e links de decisão `resume` e `approval` restritos ao nó                                                          |
+
+```yaml
+on_retry:
+  - emit:
+      kind: release.retry_scheduled
+      payload:
+        run_id: "{{ .effect.identity.loop_run_id }}"
+        node_id: "{{ .effect.identity.node_id }}"
+        attempt: "{{ .effect.attempt.number }}"
+        retry_at: "{{ .effect.attempt.next_attempt_at }}"
+```
+
+O sistema salva o contexto do efeito antes do despacho, oculta segredos e limita o tamanho. Esse contexto não pode ler saídas mutáveis de nós nem alterar a transição que observa. Consulte as regras de entrega em [Tratamento de falhas](/docs/loops/failure-handling#effects-observe-committed-truth).
+
+## Contexto de correção entre gerações
+
+As projeções `previous` e `best` são completas e somente leitura. Cada nó e etapa de decisão da definição tem uma estrutura estável em todas as gerações. A referência `previous` sempre indica a geração `N-1`, mesmo quando o sistema restaurou a geração `N` a partir de uma candidata anterior com pontuação melhor. A referência `best` identifica a métrica de referência aceita. Antes de haver dados para cada projeção, o campo `generation` vale `0`, as saídas dos nós usam os valores zero do esquema declarado e as listas de vereditos ficam vazias. Gerações de correção com poucos nós mantêm a mesma estrutura.
+
+Use `if` com o número da geração para mostrar texto apenas quando houver histórico. Proteções estruturais como `with .previous` são válidas, mas a projeção completa está sempre presente.
+
+```yaml
+prompt: |
+  Improve the current candidate.
+  {{ if .previous.generation }}
+  The prior quality gate returned {{ .previous.verdicts.quality.outcome }}.
+  Blocking issues: {{ .previous.verdicts.quality.blocking_issues }}
+  {{ end }}
+  {{ if .best.generation }}
+  Preserve the useful parts of generation {{ .best.generation }}, scored {{ .best.score }}.
+  {{ end }}
+```
+
+Mesmo se várias etapas rejeitarem o resultado, `previous.verdicts` preserva todos os dados porque usa o ID da etapa como chave. A referência `previous.route_causes` fornece a ordem causal registrada. Não existe a forma singular `previous.verdict`. Prefira referências a campos específicos. Interpolar o objeto de histórico inteiro aumenta o tamanho do prompt sem deixar a correção mais precisa.
+
+Condições usam as mesmas raízes sem o ponto inicial. Por exemplo, um Loop com métrica pode parar após aceitar uma nova melhor pontuação.
+
+```yaml
+stop_when: "best.score >= 0.9"
+```
+
+## Erros de resolução
+
+O linter informa códigos específicos para antecipar erros de execução.
+
+| Código                | Causa                                                         |
+| --------------------- | ------------------------------------------------------------- |
+| `unknown_reference`   | Raiz desconhecida ou `nodes.<id>` inexistente                 |
+| `unresolvable_path`   | Símbolo conhecido com caminho filho ausente                   |
+| `item_outside_fanout` | Uso de `item` ou `index` fora de uma ramificação de `fan-out` |
+| `condition_not_bool`  | Condição CEL que não retorna `bool`                           |
+| `node_id_invalid`     | ID de nó fora do formato snake_case                           |
+
+Os templates de valores usam `missingkey=error` e um conjunto limitado de funções (`json`, `toJson`, `join`, `default`, `shellQuote`). Também aceitam as funções internas sem efeitos colaterais `len`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `not`, `and` e `or`. Não aceitam funções auxiliares arbitrárias. Use comparações para escolher o texto do prompt com base em um valor, por exemplo `{{ if eq .previous.nodes.deep_qa.output.verdict "fail" }}…{{ end }}`. As comparações ordenam os números pelo valor, seja qual for a origem. Assim, `{{ if lt .nodes.scan.output.count 3 }}` funciona para saídas inteiras e decimais. Use literais numéricos sem aspas em comparações numéricas. Comparar um número com uma string entre aspas gera um erro de tipos incompatíveis ao renderizar o template. A comparação de números JSON é exata. Expoentes decimais devem estar entre -4096 e 4096. A validação rejeita funções internas que invocam valores ou formatam e escapam a saída (`call`, `print`, `printf`, `println`, `html`, `js`, `urlquery`). Também rejeita funções internas de consulta dinâmica (`index`, `slice`) porque elas contornam a validação dos caminhos de referência. Na publicação, o sistema compila as condições CEL e limita seu custo.
+
+## IDs de nós em snake_case
+
+Os IDs de nós devem corresponder a `^[a-z][a-z0-9_]*$`. Use snake_case em minúsculas e comece com uma letra. O sistema impõe essa regra (`node_id_invalid`) para que o mesmo ID funcione sem alterações em um template `{{ }}` e em uma condição CEL. Você não precisa pré-processar nem escapar o ID entre as duas formas.
+
+```yaml
+graph:
+  nodes:
+    - { id: load_tasks, class: action, kind: ext__notes__list, params: { pattern: "tasks/*.md" } }
+    - {
+        id: run_task,
+        class: action,
+        kind: run-agent,
+        params: { agent: "{{ .inputs.implementer }}", prompt: "Do {{ .item.title }}" },
+      }
+  edges:
+    - { from: load_tasks, to: run_task }
+```
+
+## Campo `events:` de watch-events
+
+Uma fonte [`watch-events`](/docs/loops/dsl-reference#watch-events-source) declara uma lista tipada `events` com as assinaturas que o Loop aguarda. Cada item tem o formato `{ kind, filter }`. O campo `kind` identifica um evento de hook compatível. O campo `filter` é uma condição CEL com resultado `bool` que usa `event`, `inputs` e `nodes`. Se você omitir `filter`, qualquer evento desse tipo no workspace do Loop será aceito.
+
+```yaml
+- id: on_execution_done
+  class: source
+  kind: watch-events
+  events:
+    - kind: loop.execution.completed
+      filter: "event.execution_id == inputs.execution_id"
+    - kind: loop.terminal # no filter → every loop terminal in this workspace
+```
+
+A raiz `event` expõe os campos de correlação promovidos `event.kind`, `event.seq`, `event.at`, `event.workspace_id`, `event.execution_id`, `event.run_id`, `event.loop_run_id`, `event.loop_name` e `event.session_id`, além de `event.payload`, um mapa por tipo. Campos removidos (`event.task_id`, `event.payload.task_id`, `event.payload.task_run_id`) falham na validação com `watch_field_retired`. O campo `event.seq` é a posição persistente e monotônica de reprodução no stream de monitoramento. Nos eventos de Loop, essa posição é compartilhada entre execuções e independe da sequência SSE de cada execução em `GET /loop-runs/:run_id/events`. Os filtros sobre `event` e `inputs` são exatos. Um filtro com referência a `nodes.*` admite deliberadamente mais eventos no aviso inicial e passa por outra verificação exata na reativação. Para reativar apenas em correspondências exatas, prefira filtros que usem só `inputs`.
+
+## Mapeamentos de vínculos de início
+
+Os vínculos de início mapeiam o payload de ativação para entradas com a mesma gramática. Na v1, cada entrada aceita apenas uma referência simples `{{ .trigger.payload.<field> }}`. Inícios agendados aceitam somente entradas estáticas e rejeitam mapeamentos porque um disparo por horário não tem payload. Consulte em [Automação](/docs/automation/events) como os gatilhos transportam o payload.
+
+A entrada reservada e opcional `run-loop.params.inputs.reviewed_worktree` é uma string JSON que contém `{worktree_id: string, include_paths: string[], fingerprint: string}`. Ela transporta a comprovação original do plano de saída da worktree no escopo definido. O campo `fingerprint` contém um hash SHA-256 em hexadecimal. O conjunto de inclusão contém de 1 a 4.096 caminhos relativos exatos de arquivos. O filho declara `reviewed_worktree: {type: string, required: false}`. Sem a comprovação original, a recuperação repete a revisão em vez de adotar o resultado anterior.
+
+## Referências a visualizações de resultados nativos
+
+Se um nó no modo compacto ler um campo exclusivo da visualização completa, a validação falha antes do início com `result_view_field_requires_full`. O erro indica o nó de origem, a ferramenta e o caminho. Defina `result_view: full` nesse nó de origem. A mesma regra vale para `produces`. Um caminho não declarado em um objeto aberto do esquema completo é aceito com o aviso existente de que não é possível comprová-lo. Um caminho que um esquema completo fechado rejeita ainda falha com `unresolvable_path`. Compare os caminhos abertos com um resultado completo real.

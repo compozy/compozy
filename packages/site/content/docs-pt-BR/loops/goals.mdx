@@ -1,0 +1,196 @@
+---
+title: "Gerencie uma meta em uma sessão"
+description: "Inicie, inspecione, substitua, pause, retome, esboce e audite uma meta persistente com comandos de sessão, ferramentas nativas e o histórico de execuções."
+---
+
+Uma meta de conversa vincula a uma sessão existente uma execução persistente que passa por avaliações até convergir. Inicie a meta pela entrada de prompts da sessão e continue a trabalhar na mesma conversa. Inspecione a execução pela Web, CLI, HTTP/UDS ou pelas ferramentas nativas. O daemon mantém o estado oficial. Fechar o navegador ou interromper a conexão que recebe a resposta ao prompt não cancela uma meta já registrada.
+
+<Callout type="info">
+  O sistema só interpreta `/goal` na entrada de prompts de operadores autenticados pela Web, por
+  HTTP, por UDS e por `compozy session prompt`. Prompts internos, de automação, de extensão e
+  sintéticos tratam o mesmo texto como uma mensagem comum.
+</Callout>
+
+## Inicie e inspecione
+
+Envie um objetivo em texto livre a uma sessão ativa.
+
+```bash
+compozy session prompt sess_123 '/goal Ship the requested change and keep make verify green.' -o json
+```
+
+O comando retorna um resultado estruturado. Se a meta iniciar, o resultado inclui `outcome: started`, o snapshot canônico, `message_id` e `idempotency_key`. HTTP e UDS retornam o mesmo resultado no envelope do prompt, que também informa `replayed`. Se você repetir a solicitação exata com os dois identificadores originais, o sistema retorna o resultado salvo com o status HTTP original. Ele não executa o comando de meta novamente. Se a sessão já tiver uma meta visível, o CompozyOS retorna `goal_replace_required` com o snapshot atual e preserva a meta. Consulte [Eventos da sessão e novas tentativas seguras](/docs/sessions/events#prompt-identity-and-safe-retries).
+
+Consulte a meta atual por qualquer uma destas interfaces públicas.
+
+- Cabeçalho da sessão na Web — status, medidor de turnos, estado do contexto, link para a execução, link para o vínculo ativo e controles disponíveis.
+- `compozy session prompt <id> '/goal status' -o json` — resultado estruturado do comando de sessão.
+- `compozy__goal_get` — leitura nativa restrita à sessão. Inclui o estado final até você limpar a meta.
+- `GET /api/workspaces/{workspace_id}/sessions/{session_id}/goal` — snapshot canônico ou `{ "goal": null }`.
+
+Um agente autenticado pode gerenciar uma meta filha pela interface de controle tipada, sem enviar um comando de barra em texto. Use `compozy__goal_control` com `session_id` e uma operação (`set`, `replace`, `status`, `pause`, `resume`, `stop` ou `clear`). As opções equivalentes são `compozy session goal ...` na CLI e a rota `POST /api/workspaces/{workspace_id}/sessions/{session_id}/goal` em HTTP/UDS. Quem chama a operação pode indicar a própria sessão ou uma descendente no mesmo workspace. O sistema rejeita uma sessão sem relação com o código `goal_caller_unauthorized`. As operações `set` e `replace` aceitam uma configuração tipada de runtime para o worker da meta, com provedor, modelo, raciocínio e velocidade. A meta mantém a identidade imutável de criação. O runtime selecionado para o worker vale apenas para essa execução. Os resultados estruturados incluem códigos de motivo estáveis para substituição desatualizada, runtime inválido e falha na comprovação do vínculo.
+
+O snapshot inclui `run_id`, `node_id`, o objetivo e os IDs das sessões de origem e vinculada. Inclui também os status da meta e da execução, a causa, os totais de turnos, um resumo do contrato, o último veredito, que pode ser nulo, e a telemetria do contexto. Se a meta mais recente estiver em estado final, ela continua visível após uma reinicialização até você limpá-la explicitamente. Limpar restaura a projeção da sessão para `{ "goal": null }`. A ação preserva a execução e não revela uma meta anterior.
+
+## Audite as sessões de verificação
+
+Sessões `system` que o daemon usa apenas para emitir vereditos, inclusive as de agentes avaliadores, ficam fora da lista padrão de sessões, dos indicadores de atenção e das notificações. Expanda o cabeçalho da meta e selecione **Sessões de verificação** para abrir a transcrição de um avaliador. Essa auditoria lista as sessões do sistema atribuídas à sessão vinculada à meta. O histórico da execução mantém os vereditos e as evidências de cada turno.
+
+Para auditar pela CLI ou por HTTP/UDS, selecione explicitamente o tipo de sistema.
+
+```bash
+compozy session list --all --type system --parent <bound-session-id> -o json
+```
+
+O filtro equivalente no catálogo é `type=system&parent=<bound-session-id>`. Para encontrar avaliadores antigos sem registro de sessão pai, use apenas `--type system`. As transcrições e os vereditos existentes permanecem intactos. Não é necessário arquivar, excluir nem migrar dados. Outras sessões do sistema continuam visíveis. Isso inclui workers de automação e de tarefas que podem exigir uma ação do operador. Quando um avaliador termina e fica ocioso, o sistema encerra o processo do provedor e confirma sua saída. Assim, evita um alerta indevido de tempo esgotado no cancelamento.
+
+## Mensagens na fila durante uma meta
+
+No intervalo ocioso entre turnos, o CompozyOS processa um lote finito de entradas elegíveis na fila. O lote inclui prompts do operador, mensagens de agentes e eventos sintéticos de reativação, inclusive respostas de sessões. O lote tem precedência sobre um prompt de meta já preparado, mesmo que o sistema tenha preparado o prompt antes. Ao reservar a primeira entrada pública, o sistema fixa e salva o limite de admissão do lote. Entradas admitidas depois esperam até a conclusão desse prompt de meta e não ampliam o lote. Substituições por interrupção mantêm a precedência. Dentro do lote, continuam a valer as prioridades e a ordem de chegada (FIFO). Orientações pendentes mantêm suas regras de elegibilidade. Consultas e posições na fila mostram as entradas públicas e excluem os prompts internos da meta.
+
+Entradas da fila usam turnos próprios e não aumentam a contagem de turnos de trabalho da meta. O vínculo, as épocas de controle, o limite de turnos e as proteções de orçamento permanecem intactos. O limite salvo do lote sobrevive a reinicializações. O modo de fila nunca interrompe o turno atual. Um turno longo pode adiar a entrega `after_turn` até terminar. Se a orientação precisar chegar durante o turno, use uma orientação restrita ao turno ou uma interrupção.
+
+## Sintaxe dos comandos
+
+| Comando                                       | Resultado                                                                                                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/goal <objective>`                           | Inicia uma meta com origem na sessão. Retorna `goal_replace_required` se já houver uma meta visível.                                                    |
+| `/goal replace <expected-run-id> <objective>` | Substitui exatamente a execução que o operador examinou. Um ID desatualizado retorna `goal_replace_stale` e preserva a meta atual.                      |
+| `/goal status`                                | Retorna o snapshot visível mais recente.                                                                                                                |
+| `/goal pause`                                 | Salva o pedido de pausa, interrompe o turno atual e entra em espera após registrar o resultado final do turno.                                          |
+| `/goal resume`                                | Retoma uma meta pausada ou aprova a etapa de decisão sintética da meta ativa. Uma execução encerrada por bloqueio não aceita retomada.                  |
+| `/goal stop`                                  | Cancela a execução da meta e interrompe o trabalho. Mantém o snapshot final até você limpar a meta.                                                     |
+| `/goal clear`                                 | Revoga o trabalho ativo da meta quando necessário. Depois, oculta a projeção mais recente, ativa ou final, e preserva a auditoria.                      |
+| `/goal draft <rough text>`                    | Executa um turno comum do agente com resposta em streaming para expandir o rascunho. A meta continua inativa. O editor de mensagens recebe o resultado. |
+
+Os verbos reservados aceitam apenas os argumentos indicados. O objetivo admite até 4.000 pontos de código Unicode. Se o texto após `/goal` não corresponder a um verbo conhecido, o sistema usa esse texto como objetivo para iniciar a meta. Não há um registro de comandos adicionais.
+
+### Substitua uma meta com segurança
+
+Use o `run_id` do snapshot atual como ID esperado.
+
+```bash
+compozy session prompt sess_123 \
+  '/goal replace run_current Ship the narrower objective and keep make verify green.' \
+  -o json
+```
+
+A substituição prepara a candidata antes de interromper a execução anterior. Se a configuração da candidata for inválida, a meta anterior continua ativa. Quando várias substituições válidas concorrem, apenas uma vence a operação de comparação e troca. As demais recebem `goal_replace_stale` com o novo snapshot.
+
+### Crie um rascunho antes de ativar
+
+```bash
+compozy session prompt sess_123 '/goal draft fix the flaky checks without broad rewrites'
+```
+
+O rascunho é a única forma de `/goal` que usa o fluxo normal de resposta em streaming. O sistema só o aceita quando a entrada de prompts da sessão está ociosa. Se a sessão já estiver ocupada ou ficar ocupada durante a solicitação, ela retorna `goal_draft_requires_idle` antes dos cabeçalhos do stream. O sistema não enfileira a mensagem, não envia orientação, não interrompe o trabalho nem conta um turno da meta. Revise o objetivo gerado e as cláusulas opcionais. Depois, envie você mesmo o comando `/goal` preenchido.
+
+## Verificação e restrições
+
+Os objetivos de início e substituição aceitam cláusulas em letras minúsculas, uma por linha.
+
+```text
+/goal Ship the parser cleanup without changing unrelated packages.
+verify: make verify remains green
+verify: generated OpenAPI has no drift
+constraints: preserve the public CLI shape
+```
+
+O CompozyOS armazena como objetivo as linhas que não são cláusulas. Cada linha `verify:` e `constraints:` deve conter texto. A meta sintética sempre usa um único critério canônico `agent-judge`. O texto de verificação passa a integrar as regras de avaliação do agente. O sistema nunca o executa como comando de shell. Para definir um critério que execute um comando, use um [nó `goal` em uma definição compozy.loop/v1](/docs/loops/goal-node).
+
+## Contexto e recuperação
+
+O medidor de contexto mostra as evidências do checkpoint ativo da meta.
+
+| Estado    | Significado                                                                                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `known`   | O provedor informou o tamanho atual da janela de contexto e a proporção em uso.                                                                                                  |
+| `unknown` | Não há medição confiável ou o sistema acabou de observar o fim de uma compactação. O CompozyOS não exibe nem deduz um percentual.                                                |
+| `pending` | Um turno de compactação terminou sem que o agente informasse o ciclo de vida da compactação. O CompozyOS ainda precisa de uma medição de uso posterior para avaliar o resultado. |
+
+O sistema fixa `[goals].context_nudge_ratio` no início da execução. Quando o uso conhecido atinge esse limite, o CompozyOS pede que o agente compacte o próprio contexto. Para isso, envia o comando anunciado pelo agente, `/compact` ou, como alternativa, `/compress`. O comando segue pelo fluxo gerenciado da meta como um prompt operacional em modo de manutenção. Ele não representa uma mensagem do usuário nem conta como turno de trabalho da meta. A compactação tem sucesso quando o status mais recente observado pelo CompozyOS é `completed`. Os status `failed` e `cancelled` indicam insucesso. O resultado acompanha o status atual. Assim, uma correção antes do fim do turno, de `completed` para `failed` ou de `failed` para `completed`, muda o resultado. Após observar uma atualização `completed`, o medidor mostra `unknown` até uma medição posterior incluir `used` e um valor positivo para o tamanho da janela `size`. Um relatório só com o uso ou só com contadores não altera o estado para `known`. Se o agente não informar o ciclo de vida da compactação, o fim normal do turno conta como sucesso e o medidor fica em `pending`. A próxima medição, obrigatoriamente mais recente, deve indicar `used` menor que o valor medido antes da compactação. Caso contrário, a meta recomeça com uma nova sessão. Se o agente não anunciar nenhum dos dois comandos, o sistema segue diretamente para a criação de uma nova sessão descrita a seguir. Esse turno é **experimental** porque depende de um contrato instável do agente externo. Consulte [Compactação da sessão](/docs/sessions/compaction#goal).
+
+O CompozyOS não repete um prompt ACP após registrar seu início de forma persistente. Se houver evidência exata do resultado final, o sistema reconcilia esse resultado ao reiniciar. Sem essa comprovação, o turno passa a `ambiguous` e exige uma aprovação tipada. A recuperação de `max_tokens` inicia um novo turno de continuação que examina o estado atual sem repetir o prompt anterior.
+
+Metas que pertencem à execução podem iniciar outra sessão automaticamente quando a compactação não recupera o vínculo. Uma meta com origem em uma sessão exige aprovação explícita antes de sair da conversa do usuário. Após a aprovação, `origin_session_id` mantém a titularidade e `bound_session_id` aponta para a sessão sucessora ativa. Use o link da sessão ativa para mensagens comuns. Os controles `/goal` permanecem na sessão de origem.
+
+Ao retornar de uma pausa ou aprovação, o sistema enfileira um único segmento sucessor sob uma nova época de controle. Chamadas repetidas para retomar ou aprovar não criam vários sucessores. Uma execução encerrada em `blocked` permanece nesse estado. Para mudar o objetivo, substitua a meta com o ID esperado da execução ou limpe a projeção.
+
+## Interrompa, remova ou recupere uma meta
+
+As máquinas de estado da meta e da sessão interagem da seguinte forma.
+
+| Ação           | Trabalho em andamento                                                              | Meta após a conclusão da operação                               | Sessão após a conclusão da operação     |
+| -------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------- |
+| Pausar meta    | Interrompe o turno gerenciado específico e mantém o resultado final dele           | Pausada, com retomada disponível                                | Ativa e disponível para entradas comuns |
+| Retomar meta   | Admite um sucessor após uma ação de controle explícita                             | Ativa                                                           | Precisa estar ativa                     |
+| Parar meta     | Cancela a execução e interrompe as concessões específicas do prompt e do avaliador | Cancelada em estado final, visível até você limpar a meta       | Preservada                              |
+| Parar sessão   | Salva a pausa da meta antes de encerrar a sessão                                   | Pausada, exige retomada explícita da meta                       | Parada                                  |
+| Retomar sessão | Restaura apenas o runtime da sessão                                                | Continua pausada                                                | Ativa                                   |
+| Limpar meta    | Cancela o trabalho ativo e depois oculta a projeção da meta                        | Auditoria preservada                                            | Preservada                              |
+| Remover sessão | Cancela a meta antes de excluir o histórico                                        | Cancelada em estado final, com auditoria da execução preservada | Removida                                |
+
+O valor `pause_requested: true` indica que o sistema registrou a pausa, mas o trabalho ainda está terminando. A barra da Web mostra **Pausando…** até receber o estado efetivo e mantém a ação Parar disponível. Solicitações repetidas para pausar, retomar ou parar a mesma meta são idempotentes. Uma meta em estado final não aceita retomada. A ação Retomar fica disponível após o status **Pausada**. Durante **Pausando…**, uma solicitação de retomada pela API ou por comando retorna `goal_control_stale` (HTTP 409) e preserva a pausa. Atualize o status e tente de novo quando a pausa entrar em vigor. Se a ação Limpar prevalecer enquanto Pausar, Retomar ou Parar estiver terminando, o controle retorna `cleared` sem um snapshot desatualizado. A etapa de cancelamento de Parar tem prazo limitado e continua mesmo se o cliente se desconectar. Se você perder a resposta, consulte o status da meta para confirmar o resultado.
+
+Antes de interromper o trabalho, os controles do usuário impedem novas reservas de prompts. Mesmo após a revogação, um evento final tardio do provedor pode anexar seu intervalo exato de eventos ao recibo original autenticado por token. Ele não pode avançar o checkpoint, reativar a execução nem criar outro resultado final para o turno. O resultado da ação de controle prevalece. Telemetria posterior de uso ou comandos não invalida um turno concluído. Um segundo evento final ou uma saída com resultado após o evento final ainda causa falha de validação.
+
+Os dados de uso do contexto são complementares. Se a leitura de eventos falhar, o sistema retorna `context.state: unknown` e `context.diagnostic: goal_context_unavailable`. O estado persistente e os controles continuam disponíveis. Quando uma atualização falha, a Web preserva o último snapshot, mostra o erro e oferece a ação Tentar novamente.
+
+Ao parar a sessão de origem ou a sessão vinculada atual, o sistema pausa a meta da sessão antes de parar o runtime. A meta pode ser retomada. Retomar apenas a sessão não retoma a meta. Retome a sessão e depois retome explicitamente a meta. Ao remover a sessão, o sistema cancela a meta antes de excluir o histórico. Se a conclusão da operação de ciclo de vida falhar, o recibo persistente de parada fica pendente. Repetir a ação Parar ou reiniciar o daemon faz o sistema tentar concluir a operação de novo. A exclusão precisa aguardar essa conclusão. A execução, os turnos e a auditoria de tarefas continuam disponíveis para inspeção. Fechar uma janela, desconectar um stream ou reiniciar o daemon não cancela uma meta já registrada. Origens meramente informativas de Loops do catálogo mantêm seu ciclo de vida independente.
+
+Uma meta cancelada mostra o estado final `run_status: canceled`, `live: false` e o status de meta `paused`, mesmo que tenha parado antes do primeiro turno de trabalho. A ação Retomar fica indisponível. Uma meta em quarentena mostra `blocked` com `node_quarantined`. Inspecione a execução e reenfileire o nó após corrigir a causa ou cancele a meta. As tentativas anteriores com falha permanecem na auditoria.
+
+Se uma meta antiga ainda existir após a remoção da sessão, use os controles da execução.
+
+```bash
+compozy loop runs --origin session --origin-session sess_123 -o json
+compozy loop cancel --run-id run_123 -o json
+compozy loop status --run-id run_123 -o json
+```
+
+O cancelamento é idempotente e dispensa a sessão ausente. Um erro de sessão inexistente nos controles da sessão é diferente de uma conexão recusada por um daemon indisponível. Reconecte-se ao daemon responsável antes de alterar a execução.
+
+Concessões ativas de tarefas indicam que o trabalho da meta continua em andamento, mesmo antes de o coordenador concluir a primeira passagem. Consultar o status não prolonga as concessões nem os prazos de espera. Trabalho de fato expirado, quarentena, aprovação e intervenção ainda geram o indicador Precisa de atenção, mesmo quando o agente avança em outras atividades.
+
+## Audite os turnos
+
+Cada prompt de trabalho com início registrado de forma persistente consome um turno da meta. A contagem nunca diminui. A compactação não consome turnos. Consulte a ordem completa dos turnos de toda a execução com o comando a seguir.
+
+```bash
+compozy loop turns --run run_123 --after-seq 42 --limit 50 -o json
+```
+
+Os filtros opcionais `--node` e `--item` restringem a consulta a uma instância da meta. Campos como `result_status`, motivo, motivo da parada, veredito, evidências, uso de tokens e `ended_at` podem ser nulos até existirem as evidências correspondentes. Turnos concluídos também mantêm `criteria[]` com tamanho limitado e `warnings[]` agregados. Cada critério registra o resultado e, quando aplicável, código de saída, saída padrão, erro padrão, impedimentos e avisos. A página da execução na Web mostra os mesmos diagnósticos. Assim, uma continuação pode tratar a verificação que falhou sem repetir o trabalho concluído. A resposta inclui `next_after_seq` para a próxima página. Consulte a [referência gerada de `compozy loop turns`](/docs/cli/loop/turns).
+
+Liste apenas execuções de metas de conversa ou filtre por uma sessão de origem.
+
+```bash
+compozy loop runs --origin session --origin-session sess_123 -o json
+```
+
+A página da execução na Web combina as páginas persistidas com os três eventos de execução da meta sem duplicar turnos. A descoberta de sessões continua separada. No stream contínuo da transcrição, os quadros persistidos `goal_snapshot_changed` anunciam mudanças de `start`, `replace`, `status`, `clear` e `reseed`. Isso inclui as alterações feitas por outras interfaces públicas.
+
+## Metadados de prompts e relatórios nativos
+
+Eventos persistidos da transcrição identificam os prompts do mecanismo como `goal-work`, `goal-continuation` ou `goal-compaction`. Eles incluem execução, nó, geração, item, tentativa de prompt, ID do prompt e turno, que pode ser nulo. As marcações sobrevivem ao recarregamento. Os clientes não as deduzem do texto do prompt.
+
+Agentes que atuam no vínculo ativo têm três ferramentas específicas de metas e uma ferramenta para consultar os turnos da execução.
+
+- `compozy__goal_get` lê o snapshot visível para a sessão que fez a chamada e segue o alias ativo de um vínculo transferido.
+- `compozy__goal_control` aplica operações tipadas de ciclo de vida à sessão que fez a chamada ou a uma sessão descendente autorizada.
+- `compozy__goal_report` registra a intenção `complete` ou `blocked` com evidências para o vínculo do prompt atual.
+- `compozy__loop_turns` lê a auditoria da execução autorizada no workspace, com cursor e filtros por nó e item, mesmo após o fim do vínculo.
+
+A ferramenta `compozy__goal_report` registra uma intenção persistente para o limite do turno. Ela não conclui a meta imediatamente nem comprova que um efeito no provedor ocorreu uma única vez. O prompt de meta vinculado atual pode usá-la em execuções iniciadas por sessão, catálogo, HTTP ou ferramenta nativa. Ao reservar esse prompt, o sistema adiciona `compozy__goal_report` à lista de ferramentas disponíveis na sessão. Ao concluir ou cancelar o prompt, remove a ferramenta de relatório. A ferramenta `compozy__goal_get` permanece disponível enquanto a meta estiver visível, inclusive no estado final até a limpeza. A cada chamada, o daemon revalida as épocas do workspace, da execução, do prompt, do controle e do vínculo. As evidências têm limite de 16 KiB e são obrigatórias para `blocked`. O sistema elimina duplicatas de tentativas com o mesmo payload. Relatórios conflitantes ou revogados falham com códigos de motivo estáveis. Consulte o descritor ativo de cada ferramenta com `compozy__tool_info` antes de chamá-la.
+
+## Configure os padrões
+
+Novas metas de conversa e metas definidas em Loops usam os padrões resolvidos de `[goals]` quando a interface pública de início os aplica. Execuções ativas mantêm os valores fixados. Consulte a [referência de configuração de `[goals]`](/docs/configuration/config-toml#goals) para saber a precedência, os caminhos alteráveis, os limites e o comportamento após reiniciar.
+
+Enviar uma mensagem comum reabre uma sessão parada. Comandos `/goal` apenas de controle não a reabrem. A meta continua pausada até que você selecione Retomar explicitamente após a reativação da sessão.
+
+### Metas que aguardam trabalho externo
+
+Quando uma sessão vinculada tem um monitor ativo ou um filho delegado, a meta mostra `waiting` e não admite novos prompts de trabalho, compactações nem chamadas ao avaliador. O turno de trabalho que registra a espera ainda conta como um turno iniciado. Se terminar sem uma declaração explícita de `complete` ou `blocked`, ele termina sem veredito do avaliador. A contagem permanece estável até o fim da espera. A declaração do modelo de que está aguardando não basta. O daemon verifica o estado dos próprios monitores e filhos.
+
+Uma reativação entregue passa pela fila normal de entrada da sessão antes do próximo prompt da meta e não consome um turno da meta. Um filho delegado mantém a meta em espera durante a entrega do resultado, inclusive na transferência após o filho parar. A entrega, a confirmação de recebimento ou o descarte encerra essa espera. O cancelamento do monitor ou uma falha de entrega também encerra a espera correspondente. Uma espera registrada por uma entrada anterior da fila adia uma solicitação de meta já preparada antes do envio ao provedor. Esse adiamento não consome um turno iniciado nem uma nova tentativa do provedor. A compactação por limite de tokens permanece registrada e continua após a espera, inclusive depois de reiniciar. Após a reinicialização, a meta consulta novamente o estado persistente da espera e reativa a sessão vinculada interrompida para processar a reativação enfileirada. Aplicam-se as regras existentes de elegibilidade para reinício e as configurações de continuação automática. Pausar e retomar preserva o prazo original de espera contínua. Os controles Pausar e Parar, as entradas comuns e os limites de orçamento continuam em vigor. O orçamento de tempo continua a correr durante a espera. Após 25 horas de espera, a meta pausa para pedir atenção com `goal_wait_timeout`. Se o sistema não conseguir inspecionar a espera, a meta pausa com `goal_wait_unavailable`. Inspecione o monitor ou o filho antes de retomar a meta explicitamente. Uma parada deliberada do daemon pausa a meta e para a sessão. Retome primeiro a sessão e depois a meta. Relatórios de conclusão e de bloqueio com evidências mantêm o tratamento habitual de avaliação e controle, mesmo com outra espera ativa.
