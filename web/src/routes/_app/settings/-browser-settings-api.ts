@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { clientID, computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-client";
+import { computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 import { computerQueryKey, isRemoteComputerId } from "@/lib/computer-scope";
 import { listVaultSecrets, VAULT_QUERY_INTERVALS } from "@/systems/vault";
@@ -39,10 +39,7 @@ export class BrowserSettingsError extends Error {
 async function request<T>(computer: string, path: string, init: RequestInit): Promise<T> {
   const response = await daemonFetch(computerApiPath(computer, path), {
     ...init,
-    headers: {
-      "X-Compozy-Client-ID": clientID,
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-    },
+    headers: init.body ? { "Content-Type": "application/json" } : undefined,
   });
   if (!response.ok) {
     const error: unknown = await response.json().catch(() => null);

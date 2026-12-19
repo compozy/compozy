@@ -38,7 +38,9 @@ export function BrowserCookieImportDialog(props: ImportProps) {
       slug="browser-import"
       eyebrow="Browser profiles"
       description={
-        !review && !busy ? "Choose a source profile and a destination for its cookies." : undefined
+        !review && !busy && !failed
+          ? "Choose a source profile and a destination for its cookies."
+          : undefined
       }
       isSaving={pending}
       canSave={model.canSave}

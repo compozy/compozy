@@ -22,9 +22,21 @@ const failures: Record<string, string> = {
     "Keychain denied access. Unlock your login keychain and allow access when macOS asks.",
   browser_import_source_running: "Close the source browser and try again.",
   browser_import_needs_full_disk_access: "Allow Full Disk Access for Safari and try again.",
-  browser_cookie_import_disabled: "Cookie import is disabled on this computer.",
   remote_scope_denied: "Only an administrator can import cookies on this computer.",
 };
+
+function importBlockReason(error: Error | null) {
+  if (!(error instanceof BrowserSettingsError)) return undefined;
+  switch (error.code) {
+    case "browser_cookie_import_disabled":
+      return "Cookie import is disabled on this computer.";
+    case "browser_import_unavailable":
+    case "browser_host_setup_required":
+      return "Cookie import is unavailable on this computer.";
+    default:
+      return undefined;
+  }
+}
 
 function importError(error: Error) {
   if (error instanceof BrowserSettingsError && error.code)
@@ -86,7 +98,7 @@ function useCookieSources(api: BrowserSettingsApi, review: Selection | null) {
   return {
     choices,
     discovering: !review && sources.isFetching,
-    unavailable: !review && !choices.some(item => !item.disabled),
+    noProfiles: !review && !choices.some(item => !item.disabled),
     error: review ? null : sources.error,
     failed: sources.isError,
     refetch: sources.refetch,
@@ -161,17 +173,29 @@ function useImportConsent(consent: Selection | null) {
   return { expired, setExpired };
 }
 
-function importActionLabel(
-  status: MutationStatus,
-  discovering: boolean,
-  retry: boolean,
-  review: Selection | null
-) {
-  if (status === "success") return "Done";
-  if (discovering) return "Discovering…";
-  if (status === "pending") return "Importing…";
-  if (retry) return "Try again";
-  return review ? "Allow and import" : "Review import";
+function importAction({
+  status,
+  sources,
+  blocked,
+  expired,
+  review,
+  valid,
+}: {
+  status: MutationStatus;
+  sources: ReturnType<typeof useCookieSources>;
+  blocked: string | undefined;
+  expired: boolean;
+  review: Selection | null;
+  valid: boolean;
+}) {
+  if (blocked) return { label: "Import unavailable", retry: false, canSave: false };
+  const retry = status === "error" || !!sources.error || expired || sources.noProfiles;
+  if (sources.discovering) return { label: "Discovering…", retry, canSave: false };
+  if (status === "pending") return { label: "Importing…", retry, canSave: false };
+  if (status === "success") return { label: "Done", retry: false, canSave: true };
+  if (retry) return { label: "Try again", retry, canSave: true };
+  if (review) return { label: "Allow and import", retry, canSave: true };
+  return { label: "Review import", retry, canSave: valid };
 }
 
 function importFeedback(error: Error | null, expired: boolean, consent: Selection | null) {
@@ -190,7 +214,15 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
   const error = transfer.error ?? sources.error;
   const { discovering } = sources;
   const busy = discovering || transfer.isPending;
-  const retry = !!error || expired || sources.unavailable;
+  const blocked = importBlockReason(error);
+  const action = importAction({
+    status: transfer.status,
+    sources,
+    blocked,
+    expired,
+    review,
+    valid,
+  });
   const remote = isRemoteComputerId(scope.computerId);
   function back() {
     transfer.reset();
@@ -198,11 +230,12 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     setExpired(false);
   }
   function advance() {
+    if (!action.canSave) return;
     if (transfer.isSuccess) {
       onClose();
       return;
     }
-    if (retry) {
+    if (action.retry) {
       back();
       void sources.refetch();
       return;
@@ -226,14 +259,12 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     computer: remote ? scope.computerId : "This computer",
     busy,
     discovering,
-    retry,
-    label: importActionLabel(transfer.status, discovering, retry, review),
+    ...action,
     back,
     advance,
     pending: transfer.isPending,
     result: transfer.data,
     failed: sources.failed,
-    canSave: !busy && (retry || !!review || valid),
-    error: importFeedback(error, expired, consent),
+    error: blocked ?? importFeedback(error, expired, consent),
   };
 }
