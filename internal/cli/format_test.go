@@ -252,6 +252,39 @@ func TestResultOutputFormatErrors(t *testing.T) {
 	}
 }
 
+func TestAppTokenOutputLanguage(t *testing.T) {
+	t.Run("Should keep issued values and the one-time disclosure in localized output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		token := contract.AppTokenPayload{ID: "active", Name: "revoked"}
+		bundle := appTokenIssuedOutput(contract.AppTokenIssuedResponse{AppToken: token, Token: "queued"})
+		human, err := bundle.human()
+		if err != nil || !strings.Contains(human, `Token de app "revoked" (active) criado`) ||
+			!strings.Contains(human, "exibido uma única vez") || strings.Count(human, "\nqueued\n") != 1 ||
+			!strings.Contains(human, "quem abrir a página poderá lê-lo") {
+			t.Fatalf("human token = %q, %v", human, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "queued") || strings.Contains(toon, "Origens:") {
+			t.Fatalf("TOON token = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve API error codes and unrecognized details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct{ detail, want string }{
+			{"app token was revoked", "erro: o token de app foi revogado (app_token_revoked)"},
+			{"active", "erro: active (app_token_revoked)"},
+		} {
+			apiErr := &daemonAPIError{payload: contract.ErrorPayload{Code: "app_token_revoked", Error: tc.detail}}
+			if got, ok := renderHumanExecutionError(appTokenRequestError(apiErr)); !ok || got != tc.want {
+				t.Fatalf("human token error = %q", got)
+			}
+			if apiErr.Error() != tc.detail {
+				t.Fatalf("machine error = %q", apiErr.Error())
+			}
+		}
+	})
+}
+
 func TestHumanOutputLanguage(t *testing.T) {
 	t.Run("Should localize terminal notices without rewriting names, command data or JSON", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
