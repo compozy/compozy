@@ -2785,5 +2785,16 @@
     "cli: close support bundle temp file": "cli: falha ao fechar o arquivo temporário do pacote de suporte",
     "cli: remove support bundle temp file": "cli: falha ao remover o arquivo temporário do pacote de suporte",
     "cli: sync support bundle temp file": "cli: falha ao sincronizar o arquivo temporário do pacote de suporte",
-    "cli: move support bundle into place": "cli: falha ao mover o pacote de suporte para o destino"
+    "cli: move support bundle into place": "cli: falha ao mover o pacote de suporte para o destino",
+    "cli: open %s database %q: %s": "cli: falha ao abrir o banco de dados de %s em %q: %s",
+    "provider auth": "autenticação do provedor",
+    "tasks archive": "tarefas arquivadas",
+    "vault key migration": "migração da chave do Vault",
+    "local_database.recovery": "Pare o CompozyOS. Preserve ou mova todo o diretório COMPOZY_HOME ou .compozy do workspace que contém este banco de dados. Inclua todos os arquivos de banco de dados da mesma pasta. Depois, inicie o CompozyOS com um novo COMPOZY_HOME ou workspace separado.",
+    "local_database.legacy": "store: uma versão antiga do sistema de migrações criou este banco de dados. %s contém a tabela antiga %s. %s",
+    "local_database.ahead": "store: o esquema do banco de dados é mais recente que este binário. Em %s, o fluxo %s está na versão %d. O binário aceita até a versão %d. Instale uma versão mais recente do CompozyOS ou siga estas instruções. %s",
+    "database upgrade committed; %s failed at %s: %s": "Atualização do banco de dados concluída. A etapa %s falhou em %s: %s",
+    "%s at %s (%s); your data is unchanged: %s": "%s em %s (%s). Seus dados permanecem intactos: %s",
+    "local_database.database_upgrade_in_progress: try again when it finishes": "database_upgrade_in_progress: tente novamente quando a atualização terminar",
+    "local_database.database_upgrade_pending: restart the daemon to finish the upgrade": "database_upgrade_pending: reinicie o daemon para concluir a atualização"
 }
