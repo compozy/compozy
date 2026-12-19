@@ -3,6 +3,7 @@
  * Pure: `scripts/generate-sdk-reference.ts` does the file IO, tests feed the same inputs.
  */
 import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 import type { SDKSampleManifest } from "@/lib/sdk-samples";
 import {
   countOf,
@@ -369,7 +370,7 @@ export function renderResourceStub(resource: SdkResource, locale: Locale = "en")
 
 export function renderSdkMeta(reference: SdkReference, locale: Locale = "en"): string {
   const meta = {
-    title: locale === "pt-BR" ? "Referência do SDK" : "SDK Reference",
+    title: m.site_meta_sdk_title({}, { locale }),
     icon: "Boxes",
     pages: [
       "index",

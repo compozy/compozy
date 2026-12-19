@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/site_meta";
 import { siteLocale } from "@/lib/site-route";
 import { type SitePageProps } from "@/lib/site-locale";
 import type { Metadata } from "next";
@@ -16,7 +17,7 @@ export async function generateMetadata({ params }: SitePageProps): Promise<Metad
   const locale = siteLocale((await params).locale);
   return createPageMetadata({
     locale,
-    title: "Marketplace",
+    title: m.site_meta_marketplace_title({}, { locale }),
     description: marketplaceDescription(locale),
     path: "/marketplace",
   });

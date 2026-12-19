@@ -1,4 +1,5 @@
 import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 import { sitePath } from "@/lib/site-locale";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
@@ -66,7 +67,7 @@ export async function renderBlogOG({
         <LogoLockup height={48} letteringFill={COLORS.textPrimary} />
         <div style={metaStyle}>
           <span style={{ color: COLORS.brandText, textTransform: "uppercase" }}>
-            {locale === "en" ? "COMPOZYOS BLOG" : "BLOG DO COMPOZYOS"}
+            {m.site_meta_og_blog({}, { locale })}
           </span>
           {formattedDate ? (
             <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
@@ -150,7 +151,7 @@ export async function renderBlogOG({
               textTransform: "uppercase",
             }}
           >
-            {`${locale === "en" ? "BY" : "POR"} ${author}`}
+            {m.site_meta_og_byline({ author }, { locale })}
           </div>
         ) : null}
       </div>

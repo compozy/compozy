@@ -1,4 +1,5 @@
 import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 import { localizedEntry } from "@/lib/marketplace-locales";
 import { siteLocale } from "@/lib/site-route";
 import type { Metadata } from "next";
@@ -53,13 +54,16 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   return found.kind === "extension"
     ? createPageMetadata({
         locale,
-        title: `${found.entry.name} — Marketplace`,
+        title: m.site_meta_marketplace_entry({ name: found.entry.name }, { locale }),
         description: found.entry.description,
         path: marketplaceEntryPath(found.entry),
       })
     : createPageMetadata({
         locale,
-        title: `${pluginDisplayName(found.entry.plugin)} — Marketplace`,
+        title: m.site_meta_marketplace_entry(
+          { name: pluginDisplayName(found.entry.plugin) },
+          { locale }
+        ),
         description: found.entry.plugin.description ?? "",
         path: marketplacePluginPath(found.entry),
       });
