@@ -55,6 +55,8 @@ async function measure(temp: string) {
   assert.equal(cold.compiled.length, cold.domains);
   const warm = await generate(messages, cold.out);
   assert.deepEqual(warm.compiled, []);
+  assert.equal(warm.phases.importMs, 0);
+  assert.equal(warm.compiledBytes, 0);
   assert.equal(readdirSync(out).filter(file => file.endsWith(".js")).length, cold.domains);
 
   // Change one real domain in the scratch copy. The production output stays untouched.
@@ -101,6 +103,12 @@ async function measure(temp: string) {
     rendered,
     pseudoMessages,
     generatedBytes,
+    catalogBytes: cold.catalogBytes,
+    coldCompiledBytes: cold.compiledBytes,
+    coldReadAndValidateMs: cold.phases.readAndValidateMs,
+    coldImportMs: cold.phases.importMs,
+    coldCompileMs: cold.phases.compileMs,
+    coldWriteMs: cold.phases.writeMs,
     coldMs: cold.milliseconds,
     warmMs: warm.milliseconds,
     editMs: edit.milliseconds,
