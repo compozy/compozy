@@ -10,8 +10,8 @@ qa_status: pass
 bug_ids: BUG-20261219-browser-dialog;BUG-20261219-browser-pdf
 fix_status: fixed
 retest_status: pass
-fix_commits: d2261b1a0;65e229c31;65d385164;bd2e0e282;07214a251
-evidence: evidence/2026-12-19-integrated-browser/modalread.json;evidence/2026-12-19-integrated-browser/finalClick.json;evidence/2026-12-19-integrated-browser/finalAnswer.json;evidence/2026-12-19-integrated-browser/modalSequence.json;evidence/2026-12-19-integrated-browser/pdf-840-dark.png;evidence/2026-12-19-integrated-browser/pdf-downloads.txt;evidence/2026-12-19-integrated-browser/paused-action.json
+fix_commits: d2261b1a0;65e229c31;65d385164;bd2e0e282;07214a251;0bf891ec4;fe5e7edb4
+evidence: evidence/2026-12-19-integrated-browser/modalread.json;evidence/2026-12-19-integrated-browser/finalClick.json;evidence/2026-12-19-integrated-browser/finalAnswer.json;evidence/2026-12-19-integrated-browser/modalSequence.json;evidence/2026-12-19-integrated-browser/pdf-840-dark.png;evidence/2026-12-19-integrated-browser/pdf-downloads.txt;evidence/2026-12-19-integrated-browser/paused-action.json;evidence/2026-12-19-integrated-browser/pdf-reveal-light.png;evidence/2026-12-19-integrated-browser/pdf-reveal-dark.png
 last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
@@ -30,5 +30,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 10. Save the PDF from the preview. Check its bytes, close it with Escape and download a separate attachment.
 11. Send key up before the answer. Check for one release after the answer.
 12. Trigger a confirmation on the first click of a double-click. Verify that the second click does not run.
+13. Release Enter, the mouse button and Shift during a dialog. Check the release order after the answer.
+14. Switch to Settings before you select Open on the PDF notification. Confirm the receipt appears in the original tab.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

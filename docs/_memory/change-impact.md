@@ -15,7 +15,10 @@
   A streamed tab uses the existing PDF endpoint and Files viewer. The viewer reads the authorized bytes directly. The tab discards them when the preview closes.
   The annotation panel retains keyboard control after Enter applies a style preview. Pending annotations suspend automatic resizing.
   Electron loads its bundled inspector in the active partition. Page requests still use the navigation guard.
-  No hook, permission, migration or skill routing change is required.
+  The PDF notification activates its original window before the preview opens.
+  Browser hooks keep their event names and payload fields. The daemon supplies the timestamp and lets queued observations finish.
+  Headless popup requests use the navigation guard before transmission. A failed dialog release drains the affected control epoch.
+  Permissions, configuration, storage and official skill routing remain unchanged.
   [Local QA report](../qa/reports/2026-12-19-integrated-browser.md).
 
 - **Compatibility and storage.** The public browser interfaces are additive under SD-013.

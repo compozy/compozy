@@ -21,6 +21,7 @@ Chromium waited for the intercepted response until the operation timed out. The 
 2. Navigate to a receipt with an inline PDF response.
 3. Select Open. Check the order number, save the file and press Escape.
 4. Download a separate text attachment and compare both files with the originals.
+5. Repeat the PDF request. Select Settings before you select Open on the notification.
 
 **Expected:** The tab displays the receipt, preserves its bytes and accepts another navigation.
 
@@ -32,6 +33,8 @@ Chromium waited for the intercepted response until the operation timed out. The 
 - `docs/qa/evidence/2026-12-19-integrated-browser/pdf-840-dark.png`
 - `docs/qa/evidence/2026-12-19-integrated-browser/pdf-1861-light.png`
 - `docs/qa/evidence/2026-12-19-integrated-browser/pdf-downloads.txt`
+- `docs/qa/evidence/2026-12-19-integrated-browser/pdf-reveal-light.png`
+- `docs/qa/evidence/2026-12-19-integrated-browser/pdf-reveal-dark.png`
 
 ## Fix
 
@@ -42,3 +45,6 @@ The Browser offers the existing Files viewer for inline PDFs. Attachments keep t
 ## Verification
 
 Commit `65d385164` and `bd2e0e282`. The Chromium integration test verified an unrelated abort and the next navigation. The viewer displayed order 817 at both widths in both themes. Both downloads matched.
+
+Commit `fe5e7edb4` focuses the original Browser window before it displays the PDF.
+Both the light and dark replays showed receipt 817 after a tab switch. Both saved files matched the source bytes.

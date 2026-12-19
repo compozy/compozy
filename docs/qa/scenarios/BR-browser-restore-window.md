@@ -10,7 +10,7 @@ qa_status: pass
 bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display
 fix_status: fixed
 retest_status: pass
-fix_commits: d2261b1a0;328e9537e;07214a251;bd2e0e282
+fix_commits: d2261b1a0;328e9537e;07214a251;bd2e0e282;fe5e7edb4
 evidence: evidence/2026-12-19-integrated-browser/restored-dark.png;evidence/2026-12-19-integrated-browser/finalRestore.json;evidence/2026-12-19-integrated-browser/finalSibling.json;evidence/2026-12-19-integrated-browser/long-title.png;evidence/2026-12-19-integrated-browser/electron-browser.png;evidence/2026-12-19-integrated-browser/navigation-recovery.json;evidence/2026-12-19-integrated-browser/fixed-collision.png
 last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
@@ -28,6 +28,7 @@ Integrated Browser · S2 · US-001 · E2E-001
 8. Restart with both windows open. Confirm the original project tab still responds.
 9. Hover over a truncated page title. Read its full text in the tooltip.
 10. Check that the address row follows the tab strip. Select Close window after More and verify the correct page closes.
-11. At 566 pixels, click the center of More. The menu must open and the page must remain visible.
+11. At 566 pixels, verify that More and Close fit inside the toolbar before any click or scroll.
+12. Click the center of More. The menu must open and the page must remain visible.
 
 2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. The same tab recovered after a connection refusal and a blocked scheme. No linked session split.

@@ -30,7 +30,7 @@
 | 1 | CH-integrated-browser-dora | BR-browser-bind-import-consent | Dora | Feature Tour | Fixed | [BUG-20261219-browser-user-settings](../bugs/BUG-20261219-browser-user-settings.md) | d2261b1a0 |
 | 2 | CH-integrated-browser-ada | BR-browser-cancel-one-loop | Ada | Feature Tour | Skipped |  |  |
 | 3 | CH-integrated-browser-marina | BR-browser-export-offline-evidence | Marina | Interrupt Tour | Pass |  |  |
-| 4 | CH-integrated-browser-vera | BR-browser-guard-navigation | Vera | Multi-Tab Tour | Skipped |  |  |
+| 4 | CH-integrated-browser-vera | BR-browser-guard-navigation | Vera | Multi-Tab Tour | Fixed | [BUG-20261219-browser-popup](../bugs/BUG-20261219-browser-popup.md), [BUG-20261219-browser-hooks](../bugs/BUG-20261219-browser-hooks.md) | 33ce93bfa |
 | 5 | CH-integrated-browser-ada | BR-browser-inspect-checkout | Ada | Feature Tour | Pass |  |  |
 | 6 | CH-integrated-browser-vera | BR-browser-isolate-accounts | Vera | Multi-Tab Tour | Fixed | [BUG-20261219-browser-repeat-clear](../bugs/BUG-20261219-browser-repeat-clear.md) | d2261b1a0 |
 | 7 | CH-integrated-browser-ana | BR-browser-limit-extension-access | Ana | Feature Tour | Skipped |  |  |
@@ -38,13 +38,13 @@
 | 9 | CH-integrated-browser-dora | BR-browser-prepare-engine | Dora | Feature Tour | Skipped |  |  |
 | 10 | CH-integrated-browser-iris | BR-browser-reconnect-remote-viewer | Iris | Network Tour | Skipped |  |  |
 | 11 | CH-integrated-browser-bruno | BR-browser-resolve-login | Bruno | Multi-Tab Tour | Skipped |  |  |
-| 12 | CH-integrated-browser-bruno | BR-browser-restore-window | Bruno | Multi-Tab Tour | Fixed | [BUG-20261219-browser-global-restart](../bugs/BUG-20261219-browser-global-restart.md), [BUG-20261219-browser-display](../bugs/BUG-20261219-browser-display.md) | d2261b1a0, 328e9537e, 07214a251, bd2e0e282 |
+| 12 | CH-integrated-browser-bruno | BR-browser-restore-window | Bruno | Multi-Tab Tour | Fixed | [BUG-20261219-browser-global-restart](../bugs/BUG-20261219-browser-global-restart.md), [BUG-20261219-browser-display](../bugs/BUG-20261219-browser-display.md) | d2261b1a0, 328e9537e, 07214a251, bd2e0e282, fe5e7edb4 |
 | 13 | CH-integrated-browser-vera | BR-browser-restrict-vault-fill | Vera | Multi-Tab Tour | Pass |  |  |
 | 14 | CH-integrated-browser-marina | BR-browser-review-style-preview | Marina | Interrupt Tour | Fixed | [BUG-20261219-browser-preview-escape](../bugs/BUG-20261219-browser-preview-escape.md), [BUG-20261219-browser-resize-annotation](../bugs/BUG-20261219-browser-resize-annotation.md) | 059d8cd6f, 77d563e7a |
 | 15 | CH-integrated-browser-marina | BR-browser-send-annotation | Marina | Interrupt Tour | Skipped |  |  |
 | 16 | CH-integrated-browser-bruno | BR-browser-switch-runtime | Bruno | Multi-Tab Tour | Fixed | [BUG-20261219-browser-desktop-attach](../bugs/BUG-20261219-browser-desktop-attach.md), [BUG-20261219-browser-inspector](../bugs/BUG-20261219-browser-inspector.md) | f47e46421, 04030535a |
 | 17 | CH-integrated-browser-marina | BR-browser-take-control | Marina | Interrupt Tour | Skipped |  |  |
-| 18 | CH-integrated-browser-bruno | BR-browser-use-page-files | Bruno | Multi-Tab Tour | Fixed | [BUG-20261219-browser-dialog](../bugs/BUG-20261219-browser-dialog.md), [BUG-20261219-browser-pdf](../bugs/BUG-20261219-browser-pdf.md) | d2261b1a0, 65e229c31, 65d385164, bd2e0e282, 07214a251 |
+| 18 | CH-integrated-browser-bruno | BR-browser-use-page-files | Bruno | Multi-Tab Tour | Fixed | [BUG-20261219-browser-dialog](../bugs/BUG-20261219-browser-dialog.md), [BUG-20261219-browser-pdf](../bugs/BUG-20261219-browser-pdf.md) | d2261b1a0, 65e229c31, 65d385164, bd2e0e282, 07214a251, 0bf891ec4, fe5e7edb4 |
 | 19 | CH-integrated-browser-ada | BR-browser-wake-on-error | Ada | Feature Tour | Skipped |  |  |
 
 ### Coverage boundaries
@@ -57,7 +57,7 @@ Skipped rows lack a complete live walk. Automated coverage alone does not establ
 | BR-browser-bind-import-consent | User settings loaded once. The bundled host returned 403 while disabled and 503 without an adapter. The lab had no consent adapter. |
 | BR-browser-cancel-one-loop | No concurrent provider runs. The local operator opened independent tabs. This does not establish cancellation behavior between Loops. |
 | BR-browser-export-offline-evidence | Both archives opened offline with relative image links. The receipt matched. Session and time filters had no live session fixture. |
-| BR-browser-guard-navigation | The local daemon and file URLs returned 403. The live hook timeout, popup and redirect matrix requires a separate hook fixture. |
+| BR-browser-guard-navigation | Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay. |
 | BR-browser-inspect-checkout | CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card. |
 | BR-browser-isolate-accounts | A workspace, an OS profile and an incognito tab each retained isolation. Repeated clearing removed the account without a desktop. |
 | BR-browser-limit-extension-access | TestBrowserHostAPI and TestAppTokenBrowserAdmission ran. No installed extension used a live snapshot capability. |
@@ -90,6 +90,7 @@ The recovery test kept an unavailable project's windows and restored the other p
 The first two headless tabs used Chromium 158.0.8127.88.
 The checkout accepted a synthetic address. The receipt showed order 817.
 The streamed PDF showed the same order in both themes at 840 and 1861 pixels. Escape returned to the page.
+Selecting Open from Settings or another Browser tab returned to the original receipt. Both downloads matched the fixture.
 Navigation invalidated the old Email reference with HTTP 409.
 Log pages returned sequences 1 and 2. The artifact API returned a 1280 × 800 PNG.
 The transcript card requires a session.
@@ -100,6 +101,9 @@ The Berry profile retained its synthetic account across a restart.
 The default profile and the Ledger project showed Guest.
 Clearing Berry removed the account. A private tab rejected both screenshot and journal export.
 The closed private tab had no journal entries.
+The local daemon and file URLs returned HTTP 403. The checkout received no request for a denied link, form, redirect or popup.
+The original tab loaded a permitted page after each denial. The navigation hook ran once per request.
+Navigation, console error and control events had timestamps. They excluded query values and console text.
 
 ### CH-integrated-browser-marina — Marina
 
@@ -136,6 +140,8 @@ The lab lacked a second computer. The local viewer cannot prove remote device re
 | [Desktop attachment](../bugs/BUG-20261219-browser-desktop-attach.md) | The renderer needed a tab before its driver was ready. Reconciliation removed the window before persistence. | TestServiceRuntime reproduced the 404 before the change. Two Electron tabs retained their IDs and login after a profile switch. |
 | [DevTools](../bugs/BUG-20261219-browser-inspector.md) | The partition denied the internal inspector document. | The API showed the pause during inspection. A snapshot succeeded after the inspector closed. |
 | [Resize](../bugs/BUG-20261219-browser-resize-annotation.md) | Fill mode sent a resize during annotation startup. | The request returned HTTP 409 before repair. Escape restored resizing in both themes at both widths. |
+| [Popup](../bugs/BUG-20261219-browser-popup.md) | Startup blocked the event loop that checked the first request. | Four Chromium runs and a live checkout replay kept the opener usable. |
+| [Hook delivery](../bugs/BUG-20261219-browser-hooks.md) | The caller canceled queued events. The payload had no event time. | Six live cases verified timestamps and sanitized fields. Required and optional timeouts produced HTTP 403 and 200 respectively. |
 | [Style preview](../bugs/BUG-20261219-browser-preview-escape.md) | Enter removed focus from the annotation panel. | The keyboard test passed. The live stream showed the selected color and its removal on Escape. |
 
 ## Paper Cuts
@@ -171,24 +177,26 @@ Check the guest, the runtime and a snapshot after the window manager saves the l
 
 ## Final Status
 
-**Verdict** PASS for the ten local repairs and the requested toolbar change.
+**Verdict** PASS for the twelve local repairs and the requested toolbar change.
 The lab did not establish full feature parity. The scenario table identifies each remaining gap.
 [PR #2358](https://github.com/compozy/compozy/pull/2358) tracks repository checks and review separately.
 
 - **Electron E2E** — Two packaged tests passed. Two additional walks verified DevTools and profile switching. Zero failures and zero skips on replay.
 - **Local gates** — `make gate` passed code generation, Go race tests, Go lint and both Go SDK checks. A syntax highlighting test timed out.
 - **JavaScript rerun** — All 1,298 UI tests passed. The Web run recorded 11,594 passes and two failures during edits.
+- **API fixture** — A later Go lint check found a missing PDF name in the integration fixture. Both Go lint configurations passed after the correction.
 - **Affected gate rerun** — All six lanes passed, including 11,597 Web tests. The run started at `dc80df6ab`. Later edits invalidated the fingerprint.
 - **Regression rerun** — The annotation test now waits for an enabled preview control and checks panel focus. The stopped transcript test remained unchanged.
-  Both suites passed with two workers. The combined run recorded 155 passes, zero failures and zero skips, including the 108 Web checks below.
+  Both suites passed with two workers. The combined run recorded 156 passes, zero failures and zero skips, including the 109 Web checks below.
 - **Evidence audit** — The strict lab audit recorded zero blockers and zero warnings. All 19 Browser scenarios produced valid tracker rows.
   The repository tracker rejected the existing `depends_on` field in `ET-extension-child-sessions.md`. The Browser rows were checked separately.
-- **Impact** — Blocks-Completion 5, Trust-Damage 2, Friction 3, Data-Loss 0, Cosmetic 0.
-- **Coverage** — One local journey, 19 scenario rows. Six fixed, three passed within the stated scope, ten skipped. Ten verified fixes.
-- **Go** — Browser race and integration tests recorded 214 passes, zero failures and one subprocess-only skip.
+- **Impact** — Blocks-Completion 6, Trust-Damage 3, Friction 3, Data-Loss 0, Cosmetic 0.
+- **Coverage** — One local journey, 19 scenario rows. Seven fixed, three passed within the stated scope, nine skipped. Twelve verified fixes.
+- **Go** — Browser race and integration tests recorded 218 passes, zero failures and one subprocess-only skip.
 - **Integration** — API, storage, CLI, session and window tests recorded 171 passes, zero failures and zero skips.
-- **Web** — Browser, Settings, tabs and split controls recorded 108 passes, zero failures and zero skips.
+- **Web** — Browser, Settings, tabs and split controls recorded 109 passes, zero failures and zero skips.
 - **Desktop** — The full suite recorded 569 passes, zero failures and one skip. Branch coverage reached 83.77%.
+- **Review checks** — The shared UI suite recorded 1,300 passes, zero failures and zero skips. Both PDF stories displayed two pages.
 - **Web E2E** — `make web-build` passed. The daemon-served `integrated-browser.spec.ts` recorded one pass, zero failures and zero skips.
 - **Coverage note** — The isolated desktop Browser tests passed all 120 cases but missed the repository-wide branch threshold. The full suite met it.
 - **Focused rerun** — One Settings lookup timed out under concurrent builds. The focused replay with two workers passed with the original assertions.

@@ -52,3 +52,8 @@ After the fix, the three Chromium cases passed three times. The local CLI replay
 Before `07214a251`, a streamed key release during a dialog never reached the page. Chromium reported `[true,0]`.
 The same sequence now reports `[true,1]`. Five Chromium cases passed four times each.
 The CLI reported `ok: false` and `dialog_pending: true` for an interrupted double-click. The answer succeeded without a second click.
+
+Before `0bf891ec4`, only Enter reached the page after a confirmation with multiple held inputs.
+Chromium now receives Enter, the mouse button and Shift in order. The duplicate Enter release has no effect.
+A bounded cleanup completes the release if the caller disconnects. A driver failure drains the affected control epoch.
+Both failure tests reproduced the original behavior and passed after repair.
