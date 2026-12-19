@@ -13,6 +13,7 @@ import type {
 import { browserAddress } from "../lib/browser-address";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
+import { useWindowActions } from "./use-browser-window-actions";
 import { useBrowserPageInbox } from "./use-browser-page-events";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
@@ -37,10 +38,6 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const client = useQueryClient();
   const id = tab.tab_id;
   const { incognito, profileName } = useProfileLabel(scope, tab, readOnly);
-  const [device, setDevice] = useState(false);
-  const [drawer, setDrawer] = useState(false);
-  const [find, setFind] = useState(false);
-  const [confirm, setConfirm] = useState<"switch" | "clear">();
   const { zoom, appearance, remote, desktop, bridge } = browserDisplay(props, tab);
   // Finish a pending resize before the daemon freezes the viewport for annotation.
   const viewportScope = { id: hashKey(browserKeys.tab(scope, id)) };
@@ -67,12 +64,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       Boolean(tab.state && tab.state !== "ready"),
     refresh
   );
-  const { nav, navigate, reload, stop } = useBrowserNavigation(
-    scope,
-    tab,
-    props.searchUrl,
-    invalidateBrowser
-  );
+  const { nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
+    useBrowserNavigation(scope, tab, props.searchUrl, invalidateBrowser);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
@@ -85,86 +78,19 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     onSettled: invalidateBrowser,
     onError: showError,
   });
-  const profileAction = useMutation({
-    mutationFn: async (action: "switch" | "clear") => {
-      if (action === "clear") {
-        const result = await browserApi.clearProfile(scope, tab.browser_profile);
-        if (!result.cleared) throw new Error("The browser did not clear all profile data.");
-      } else {
-        const result = await browserApi.runtime(scope, id, {
-          scope: "profile",
-          runtime: desktop ? "headless" : "desktop",
-        });
-        for (const warning of result.warnings ?? []) toast.info(warning);
-      }
-    },
-    onSuccess: () => {
-      setConfirm(undefined);
-    },
-    onSettled: invalidateBrowser,
+  const { more, ...panels } = useWindowActions({
+    props,
+    tab,
+    bridge,
+    editor,
+    locked,
+    refresh,
+    invalidateBrowser,
   });
-  const screenshot = useMutation({
-    mutationFn: () => browserApi.screenshot(scope, id),
-    onSuccess: result => {
-      toast.success("Screenshot saved", {
-        description: result.screenshot_path,
-        action: { label: "Journal", onClick: () => props.onOpenJournal(id, "save_screenshot") },
-      });
-      invalidateBrowser();
-    },
-    onError: showError,
-  });
-  const more = (action: string) => {
-    if (action === "settings") props.onOpenSettings();
-    if (action === "journal") setDrawer(prev => !prev);
-    if (action === "annotate" && editor.session) {
-      editor.cancel();
-      return;
-    }
-    if (
-      action === "devtools" &&
-      bridge &&
-      desktop &&
-      !editor.session &&
-      !props.stale &&
-      (!locked || tab.control.devtools)
-    )
-      void bridge.toggleDevTools(id).then(refresh).catch(showError);
-    if (locked) return;
-    if (action === "annotate") {
-      setFind(false);
-      setDevice(false);
-      editor.start();
-    }
-    if (action === "find" && !tab.vault_tainted) setFind(prev => !prev);
-    if (!incognito && (action === "switch" || action === "clear")) {
-      profileAction.reset();
-      setConfirm(action);
-    }
-    if (action === "device") setDevice(prev => !prev);
-    if (action === "screenshot" && !screenshot.isPending) screenshot.mutate();
-  };
-  const toggleAnnotation = useEffectEvent(() => more("annotate"));
-  useEffect(() => {
-    function onAnnotate(event: Event) {
-      if (event instanceof CustomEvent && event.detail?.tabId === id) toggleAnnotation();
-    }
-    window.addEventListener("compozy:browser-annotate", onAnnotate);
-    return () => window.removeEventListener("compozy:browser-annotate", onAnnotate);
-  }, [id]);
   const notices = useBrowserPageInbox(props, tab, !locked);
   return {
-    navigationError:
-      nav.isPending || tab.loading
-        ? undefined
-        : tab.load_error?.code ||
-          (nav.error?.name === "AbortError"
-            ? undefined
-            : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
-    retryNavigation: () => {
-      if (tab.load_error?.url) navigate(tab.load_error.url);
-      else nav.mutate(nav.variables ?? { reload: true });
-    },
+    navigationError,
+    retryNavigation,
     editor,
     interactive,
     onFirstPress,
@@ -178,15 +104,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     desktop,
     remote,
     zoom,
-    find,
-    setFind,
-    device,
-    setDevice,
-    drawer,
-    setDrawer,
-    confirm,
-    setConfirm,
-    profileAction,
+    ...panels,
     ...notices,
     refresh,
     resize,
@@ -199,27 +117,26 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       profile: profileName,
       incognito,
       onClose: props.onClose,
+      onRelease: driving
+        ? () => {
+            if (!control.isPending) control.mutate("release");
+          }
+        : undefined,
       protectedPage: tab.vault_tainted,
       viewer: readOnly,
       locked,
       loading: nav.isPending || Boolean(tab.loading),
       active: true,
-      drawer,
-      device,
+      drawer: panels.drawer,
+      device: panels.device,
       annotating: Boolean(editor.session),
       devtools: tab.control.devtools,
       zoom,
       setZoom: (value: number) => display.mutate({ zoom: value / 100 }),
       appearance,
       setAppearance: (mode: string) => display.mutate({ color_scheme: mode.toLowerCase() }),
-      back:
-        tab.can_go_back === true || (!tab.state && tab.can_go_back === undefined)
-          ? () => nav.mutate({ direction: "back" })
-          : undefined,
-      forward:
-        tab.can_go_forward === true || (!tab.state && tab.can_go_forward === undefined)
-          ? () => nav.mutate({ direction: "forward" })
-          : undefined,
+      back,
+      forward,
       reload,
       stop,
       navigate,
@@ -283,7 +200,10 @@ function useBrowserControl(
       );
       refresh();
     },
-    onError: showError,
+    onError: error => {
+      if (error.name !== "AbortError")
+        toast.error("Could not change control of this tab. Try again.");
+    },
   });
   const interactive = !blocked && (driving || free || agent);
   function onFirstPress() {
@@ -370,7 +290,24 @@ function useBrowserNavigation(
     }
     nav.mutate({ url });
   };
+  const historyAction = (direction: "back" | "forward", allowed?: boolean) =>
+    allowed === true || (!tab.state && allowed === undefined)
+      ? () => nav.mutate({ direction })
+      : undefined;
   return {
+    back: historyAction("back", tab.can_go_back),
+    forward: historyAction("forward", tab.can_go_forward),
+    navigationError:
+      nav.isPending || tab.loading
+        ? undefined
+        : tab.load_error?.code ||
+          (nav.error?.name === "AbortError"
+            ? undefined
+            : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
+    retryNavigation: () => {
+      if (tab.load_error?.url) navigate(tab.load_error.url);
+      else nav.mutate(nav.variables ?? { reload: true });
+    },
     nav,
     navigate,
     reload: () => nav.mutate({ reload: true }),

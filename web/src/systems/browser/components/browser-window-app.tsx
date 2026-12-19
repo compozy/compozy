@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLiveTab, useSavedTab } from "../hooks/use-browser-window-tab";
 import { useTopbarSlot } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { BrowserTab } from "../types";
@@ -10,7 +10,6 @@ import { BrowserControlStrip } from "./browser-control-strip";
 import type { BrowserWindowOptions } from "../hooks/use-browser-window";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import { browserKeys } from "../lib/query-keys";
-import { browserQueries } from "../lib/query-options";
 import { BrowserStartView } from "./browser-start-view";
 import { BrowserWorkspaceJournal } from "./browser-workspace-journal";
 import { BrowserTabWindow } from "./browser-tab-window";
@@ -38,15 +37,7 @@ const closeReasons = {
 type TabProps = { app: BrowserWindowOptions; id: string };
 
 function TabBody({ app, id }: TabProps) {
-  // A detail GET wakes a saved background tab. Read the shared list first on a cold restore.
-  const cached = useQuery({ ...browserQueries.tab(app, id), enabled: false });
-  const inspect = !cached.data && !cached.error && !cached.isFetching;
-  const pages = useBrowserTabs(app, inspect);
-  const listed = pages.tabs.find(page => page.tab_id === id);
-  const snapshot =
-    listed?.state === "dormant" && pages.dataUpdatedAt > cached.dataUpdatedAt
-      ? listed
-      : (cached.data ?? listed);
+  const { cached, inspect, pages, listed, snapshot } = useSavedTab(app, id);
   if (!cached.error && snapshot?.state === "dormant")
     return (
       <DormantTab
@@ -105,21 +96,7 @@ function DormantTab({
 }
 
 function LiveTab({ app, id, resuming }: TabProps & { resuming: boolean }) {
-  const client = useQueryClient();
-  const tab = useQuery({
-    ...browserQueries.tab(app, id),
-    // Start can already have requested this exact tab before its window mounts.
-    refetchOnMount: !resuming,
-    retryOnMount: !resuming,
-  });
-  const resumed = resuming && tab.data?.state === "ready";
-  const { workspaceId, profile, computerId } = app;
-  useEffect(() => {
-    if (resumed)
-      void client.invalidateQueries({
-        queryKey: browserKeys.tabs({ workspaceId, profile, computerId }),
-      });
-  }, [client, resumed, workspaceId, profile, computerId]);
+  const tab = useLiveTab(app, id, resuming);
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
@@ -145,24 +122,27 @@ function LiveTab({ app, id, resuming }: TabProps & { resuming: boolean }) {
         onBrowser={app.onOpenStart}
       />
     );
-  // The daemon temporarily suspends input while the driver annotates or inspects a page.
-  // Keep the driver's host mounted. Remote readers have no viewer permissions.
-  const { viewer, state } = tab.data;
-  const localTransfer =
-    !isRemoteComputerId(app.computerId) && (state === "attaching" || state === "switching");
-  const readOnly = viewer
-    ? !viewer.can_drive && !viewer.driving && !localTransfer
-    : isRemoteComputerId(app.computerId);
   return (
     <BrowserTabWindow
       app={{
         ...app,
         stale: Boolean(error),
-        readOnly: Boolean(app.readOnly || readOnly),
+        readOnly: isViewOnly(app, tab.data),
       }}
       tab={tab.data}
     />
   );
+}
+
+function isViewOnly(app: BrowserWindowOptions, tab: BrowserTab) {
+  if (app.readOnly) return true;
+  const remote = isRemoteComputerId(app.computerId);
+  if (!tab.viewer) return remote;
+  if (tab.viewer.can_drive || tab.viewer.driving) return false;
+  if (remote) return true;
+  if (tab.state === "attaching" || tab.state === "switching") return false;
+  // DevTools temporarily suspends input even if nobody has claimed the native tab.
+  return !(tab.runtime === "desktop" && tab.control.devtools && tab.control.owner === "unclaimed");
 }
 
 function ClosedPopup({ onClose }: { onClose: () => void }) {

@@ -50,7 +50,7 @@ export const noticeFixtures = {
     dismissLabel: "Block",
   },
   pdf: { text: "PDF ready", label: "Open" },
-  clipboard: { text: "Page text available", label: "Copy" },
+  clipboard: { text: "Copy the page's selected text", label: "Copy" },
   streamed: {
     text: "This tab shares the streamed browser with other tabs in this profile.",
     label: "Use this computer",

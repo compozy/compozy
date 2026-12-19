@@ -21,7 +21,7 @@ import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
 import { browserJournalKind } from "./browser-journal-kind";
 import { journalTitle } from "./browser-journal-rows";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserLog, BrowserScope, BrowserTab } from "../types";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -207,41 +207,7 @@ function BrowserLogs({
           Follow
         </label>
       </div>
-      {Boolean(logs.data?.dropped_before_seq) && (
-        <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
-      )}
-      {logs.error ? (
-        <p role="alert">{logs.error.message}</p>
-      ) : logs.isPending ? (
-        <Spinner />
-      ) : (
-        !entries.length && <Empty icon={SearchX} title="No matching logs" />
-      )}
-      <Timeline>
-        {entries.map(item => (
-          <TimelineEvent
-            key={item.seq}
-            tone={
-              item.failed || item.level === "error"
-                ? "destructive"
-                : item.level === "warn"
-                  ? "warning"
-                  : "neutral"
-            }
-            time={new Date(item.timestamp).toLocaleTimeString()}
-            title={
-              <span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>
-            }
-            description={item.url && item.error_text ? item.error_text : undefined}
-            meta={
-              <span className="text-meta">
-                {item.level || item.method} {item.status}{" "}
-                {item.duration_ms !== undefined && " · " + item.duration_ms + " ms"}
-              </span>
-            }
-          />
-        ))}
-      </Timeline>
+      <BrowserLogEntries logs={logs} />
       <div ref={tail} />
       {!follow && filters.after_seq && (
         <Button size="sm" variant="ghost" onClick={() => setFilters({ ...filters, after_seq: "" })}>
@@ -258,5 +224,51 @@ function BrowserLogs({
         </Button>
       )}
     </div>
+  );
+}
+
+function BrowserLogEntries({ logs }: { logs: ReturnType<typeof useBrowserLogs> }) {
+  const entries = logs.data?.entries ?? [];
+  return (
+    <>
+      {Boolean(logs.data?.dropped_before_seq) && (
+        <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
+      )}
+      {logs.error ? (
+        <p role="alert">{logs.error.message}</p>
+      ) : logs.isPending ? (
+        <Spinner />
+      ) : (
+        !entries.length && <Empty icon={SearchX} title="No matching logs" />
+      )}
+      <Timeline>
+        {entries.map(item => (
+          <BrowserLogEvent key={item.seq} item={item} />
+        ))}
+      </Timeline>
+    </>
+  );
+}
+
+function BrowserLogEvent({ item }: { item: BrowserLog }) {
+  return (
+    <TimelineEvent
+      tone={
+        item.failed || item.level === "error"
+          ? "destructive"
+          : item.level === "warn"
+            ? "warning"
+            : "neutral"
+      }
+      time={new Date(item.timestamp).toLocaleTimeString()}
+      title={<span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>}
+      description={item.url && item.error_text ? item.error_text : undefined}
+      meta={
+        <span className="text-meta">
+          {item.level || item.method} {item.status}{" "}
+          {item.duration_ms !== undefined && " · " + item.duration_ms + " ms"}
+        </span>
+      }
+    />
   );
 }

@@ -34,3 +34,6 @@ overlaps: BR-browser-restore-window
 16. Restart the daemon with a saved background tab. Check the **Dormant** label on the tab and in its window.
 17. Close the window. Verify that the page stays dormant. Select **Close anyway** and verify deletion without a page load.
 18. Repeat with another dormant tab. Select **Reopen** and verify that the page retains its original tab ID.
+19. Revoke access or remove a tab. Close its window. Verify that a 403 or 404 response permits the window to close.
+20. Disconnect the remote computer. Select **Close window only**. Reconnect and verify that the page remains available.
+21. Close a split with one slow page. Verify concurrent requests and a progress notice until the last response.

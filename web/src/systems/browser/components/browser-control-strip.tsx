@@ -41,15 +41,6 @@ export function BrowserControlStrip({
     transfer: detail ?? "Transferring control…",
     viewer: "View only",
   }[state];
-  const action = {
-    dormant: "",
-    agent: "Take control",
-    paused: "Hand back",
-    login: "Done signing in",
-    devtools: "Close DevTools",
-    transfer: "",
-    viewer: "",
-  }[state];
   return (
     <div
       className={cn(
@@ -66,6 +57,24 @@ export function BrowserControlStrip({
           <span className="text-muted-foreground"> · {detail}</span>
         )}
       </span>
+      <StripActions state={state} pending={pending} onAction={onAction} onCancel={onCancel} />
+    </div>
+  );
+}
+
+function StripActions({ state, pending, onAction, onCancel }: Omit<BrowserStripProps, "agent">) {
+  if (state === "idle") return null;
+  const action = {
+    dormant: "",
+    agent: "Take control",
+    paused: "Hand back",
+    login: "Done signing in",
+    devtools: "Close DevTools",
+    transfer: "",
+    viewer: "",
+  }[state];
+  return (
+    <>
       {action && onAction && (
         <Button
           size="sm"
@@ -81,7 +90,7 @@ export function BrowserControlStrip({
           Cancel
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -121,8 +130,9 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
   }
   return <DriverBanner view={view} tab={tab} onTake={onTake} />;
 }
-function DriverBanner({ tab, view, onTake }: Omit<ControlProps, "app">) {
-  const pending = view.controlPending || view.control.isPending;
+type DriverProps = Omit<ControlProps, "app">;
+
+function DriverBanner({ tab, view, onTake }: DriverProps) {
   if (tab.state === "switching" || tab.state === "attaching" || view.profileAction.isPending)
     return (
       <BrowserControlStrip
@@ -139,6 +149,11 @@ function DriverBanner({ tab, view, onTake }: Omit<ControlProps, "app">) {
     );
   if (tab.control.draining || view.staleViewer)
     return <BrowserControlStrip state="transfer" agent={view.agentName} />;
+  return <DriverActions tab={tab} view={view} onTake={onTake} />;
+}
+
+function DriverActions({ tab, view, onTake }: DriverProps) {
+  const pending = view.controlPending || view.control.isPending;
   if (tab.control.devtools)
     return (
       <BrowserControlStrip
