@@ -71,6 +71,26 @@ function useRemoteSessionGuard() {
   };
 }
 
+type SessionBrowserBinding = NonNullable<Parameters<typeof useSessionTopbarSlot>[0]["browser"]>;
+
+function buildSessionBrowserBinding(input: {
+  enabled: boolean;
+  guard: ReturnType<typeof useRemoteSessionGuard>;
+  binding: Omit<SessionBrowserBinding, "readOnly">;
+  successorId: string | null | undefined;
+  archivedAt: string | null | undefined;
+}): SessionBrowserBinding | undefined {
+  const { guard } = input;
+  const available =
+    input.enabled &&
+    guard.browserRead &&
+    !guard.remoteOfflineComputerName &&
+    !guard.remoteEntitlementPausedComputerName;
+  if (!available) return undefined;
+  const inactive = Boolean(input.successorId || input.archivedAt);
+  return { ...input.binding, readOnly: !guard.browserOperate || inactive };
+}
+
 function buildWorktreeTopbarProps(
   workspaceId: string,
   worktreeBinding: ReturnType<typeof useSessionWorktreeBinding>,
@@ -249,18 +269,17 @@ export function useSessionWindowController(input: {
       (summary.unread_failures_count ?? 0)
     : undefined;
 
-  const browser =
-    liveDataEnabled &&
-    remoteGuard.browserRead &&
-    !remoteGuard.remoteOfflineComputerName &&
-    !remoteGuard.remoteEntitlementPausedComputerName
-      ? {
-          windowId,
-          scope: { workspaceId, computerId, profile: session.profile_name },
-          sessionId,
-          readOnly: !remoteGuard.browserOperate || Boolean(successorId || session.archived_at),
-        }
-      : undefined;
+  const browser = buildSessionBrowserBinding({
+    enabled: liveDataEnabled,
+    guard: remoteGuard,
+    binding: {
+      windowId,
+      scope: { workspaceId, computerId, profile: session.profile_name },
+      sessionId,
+    },
+    successorId,
+    archivedAt: session.archived_at,
+  });
 
   useSessionTopbarSlot({
     browser,
