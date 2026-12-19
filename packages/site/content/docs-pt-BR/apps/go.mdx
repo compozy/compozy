@@ -1,0 +1,138 @@
+---
+title: Crie um app em Go
+description: Localize o daemon, crie uma sessão e leia os fluxos de resposta a prompts e de eventos com o cliente Go.
+icon: FileCode
+---
+
+> Recurso experimental nesta versão. Os nomes e formatos podem mudar na próxima versão sem período de descontinuação. Fixe a versão exata.
+
+O cliente Go usa apenas a biblioteca padrão e está disponível em `github.com/compozy/compozy/sdk/go/client`. Ele compartilha o módulo e a tag de versão com o SDK de extensões. O cliente permite que apps fora dos subprocessos de extensões usem HTTP ou UDS.
+
+Você precisa do daemon do CompozyOS em execução e de um agente autenticado chamado `claude`. Siga primeiro o guia [Primeiros passos](/docs/getting-started) ou substitua `claude` pelo nome de um agente já configurado.
+
+## Instale a versão correspondente
+
+Execute este comando no módulo Go.
+
+<section id="sdk-install-go">
+
+```bash
+COMPOZY_SDK_VERSION="$(compozy version | awk '{print $2}')"
+go get "github.com/compozy/compozy/sdk/go/client@v${COMPOZY_SDK_VERSION#v}"
+```
+
+</section>
+
+O comando lê a versão instalada do CompozyOS e fixa a versão correspondente do módulo Go. Mantenha o daemon nessa mesma versão. O arquivo `go.mod` deve registrar `github.com/compozy/compozy/sdk/go` nessa versão exata. A tag do repositório tem o formato `sdk/go/v<version>`. Para builds de desenvolvimento, use uma substituição local do módulo em vez de uma tag publicada.
+
+## Crie uma sessão e envie um prompt
+
+Salve este código como `main.go` no workspace que o agente deve inspecionar.
+
+<section id="sdk-run-go">
+
+```go title="main.go"
+package main
+
+import (
+    "context"
+    "errors"
+    "fmt"
+    "io"
+    "log"
+    "os"
+
+    "github.com/compozy/compozy/sdk/go/client"
+)
+
+func main() {
+    ctx := context.Background()
+    c, err := client.New(ctx)
+    if err != nil {
+        log.Fatal(err)
+    }
+    cwd, err := os.Getwd()
+    if err != nil {
+        log.Fatal(err)
+    }
+    ws, err := c.ResolveWorkspace(ctx, client.ResolveWorkspaceRequest{Path: cwd})
+    if err != nil {
+        log.Fatal(err)
+    }
+    created, err := c.CreateSession(ctx, client.CreateSessionParams{}, client.CreateSessionRequest{
+        Workspace: ws.Workspace.ID,
+        AgentName: "claude",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    stream, err := c.Prompt(ctx, client.PromptInput{
+        WorkspaceID: ws.Workspace.ID,
+        SessionID: created.Session.ID,
+        Message: "List the three largest files in this repo.",
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer stream.Close()
+    for {
+        chunk, err := stream.Next()
+        if errors.Is(err, io.EOF) {
+            break
+        }
+        if err != nil {
+            log.Fatal(err)
+        }
+        if chunk.Type == "text-delta" {
+            fmt.Print(chunk.TextDelta())
+        }
+    }
+}
+```
+
+</section>
+
+Execute `go run .`. O programa deve imprimir cada trecho da resposta do agente assim que o receber. Os nomes e tamanhos devem corresponder aos arquivos do workspace. A sessão permanece no CompozyOS depois que o processo termina.
+
+`client.New(ctx)` procura primeiro o socket Unix do daemon em `COMPOZY_HOME` ou `~/.compozy`. Em seguida, procura o registro TCP. Use `client.WithBaseURL("http://127.0.0.1:2123")` para selecionar TCP, `client.WithSocket(path)` para indicar um socket ou `client.WithHome(dir)` para definir o diretório base. Personalize a autenticação e o transporte com `WithToken`, `WithHTTPClient`, `WithLogger` e `WithClientID`. O método `c.DaemonVersion()` retorna a versão do daemon conectado. Se as versões principal ou secundária divergirem, o cliente registra um aviso e mantém a conexão.
+
+Alguns métodos gerados usam rotas exclusivas de HTTP. São eles `CompleteMCPAuthCallback`, `ListOpenAIModels`, `DeliverGlobalWebhook` e `DeliverWorkspaceWebhook`. Antes de chamá-los, crie um cliente com `client.WithBaseURL("http://127.0.0.1:2123")` e use o endereço real do daemon. O daemon não registra essas rotas no UDS. Chamadas pelo socket padrão retornam 404. O campo `x-compozy-transports` da operação no OpenAPI lista os transportes disponíveis. A escolha de HTTP mantém a autenticação da rota e a política de acesso dos apps.
+
+## Processe tarefas na fila e eventos
+
+Ao enviar um prompt a uma sessão ocupada com `Mode: "queue"`, consulte `stream.Accepted()` antes de ler o fluxo. O método retorna o payload aceito e um booleano. Se o daemon aceitar a solicitação, `Next()` retorna `io.EOF` imediatamente. O payload informa o status e a posição na fila.
+
+Os métodos JSON gerados mantêm o ID da operação no formato do Go, como `ListTasks`. Passe os parâmetros em uma struct `ListTasksParams`. Quando a requisição precisar de um corpo, passe-o como último argumento. Cada formato de resposta de sucesso preserva o JSON e expõe `StatusCode`. Em uma chamada de operador a `InvokeTool`, use `AsToolInvokeResponse()` para o código 200. Para o código 202, use `AsToolErrorResponse()` para ler os detalhes da aprovação.
+
+Os métodos SSE gerados retornam fluxos. Em cada fluxo, `Next()` retorna um frame com `Event`, `ID` e os dados decodificados em `Data`.
+
+```go
+stream, err := c.StreamSession(ctx, client.StreamSessionParams{
+    WorkspaceID: workspaceID,
+    SessionID: sessionID,
+})
+if err != nil {
+    return err
+}
+defer stream.Close()
+for {
+    frame, err := stream.Next()
+    if errors.Is(err, io.EOF) {
+        break
+    }
+    if err != nil {
+        return err
+    }
+    fmt.Println(frame.Event, frame.ID, frame.Data)
+}
+```
+
+Use esse bloco em uma função que retorne `error`, com o cliente e os IDs que você já tem. Você deve receber frames com o estado inicial da transcrição e as alterações dessa sessão. O cliente Go gerado não inclui operações diretas de upgrade para WebSocket.
+
+O daemon retorna erros do tipo `*client.APIError` com `Status`, `Code`, `Message` e `Details`. Se o cliente não localizar o daemon, o erro encapsula `client.ErrUnavailable`. Quando você cancela o contexto do fluxo, `Next()` retorna `context.Canceled`. Isso desconecta o leitor e mantém o turno do agente em execução. Recupere a transcrição antes de reenviar o trabalho interrompido. Para cancelar o prompt da sessão, faça o cancelamento explícito.
+
+Defina um prazo no contexto da requisição para esperas longas, uploads ou downloads. As chamadas JSON usam o prazo padrão de 30 segundos apenas quando o código que as chama não define um prazo. O cliente respeita prazos explícitos mais longos. A operação experimental `CaptureDaemonProfile` usa um prazo padrão de 130 segundos. Esse prazo cobre a captura de até 120 segundos no servidor e o processamento final. A operação também respeita prazos explícitos e só está disponível pelo socket Unix local.
+
+Valores JSON personalizados usam aliases de `json.RawMessage` para preservar uniões de escalares e objetos, além de valores nulos explícitos. `client.StrategyThreshold` aceita a string JSON `"66%"` ou o objeto `{"count":2}`. As strings abreviadas de estratégia e condição de parada mantêm o formato de transmissão. O mesmo vale para substituições da lista de fontes, como `{"override":{"sources":null}}`. O status da execução da tarefa e o tipo de execução são strings. O daemon valida esses valores.
+
+A [referência da API](/docs/api) inclui chamadas Go geradas para cada operação. Consulte a documentação completa do pacote em [pkg.go.dev](https://pkg.go.dev/github.com/compozy/compozy/sdk/go/client).
