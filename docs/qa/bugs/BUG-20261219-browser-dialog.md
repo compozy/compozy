@@ -22,7 +22,7 @@ The click returns HTTP 504 while the confirmation dialog waits for an answer.
 3. Read the pending dialog and answer it.
 4. Repeat with a confirmation on mouse down and key down. Count the release events.
 
-**Expected:** The click completes and the next action can answer the dialog. Each press has one matching release.
+**Expected:** The caller can identify an interrupted action and answer the dialog. Each press has one matching release.
 
 **Actual:** The click returns HTTP 504 while the confirmation dialog waits for an answer.
 
@@ -34,6 +34,7 @@ The click returns HTTP 504 while the confirmation dialog waits for an answer.
 - `docs/qa/evidence/2026-12-19-integrated-browser/finalClick.json`
 - `docs/qa/evidence/2026-12-19-integrated-browser/finalAnswer.json`
 - `docs/qa/evidence/2026-12-19-integrated-browser/modalSequence.json`
+- `docs/qa/evidence/2026-12-19-integrated-browser/paused-action.json`
 
 ## Fix
 
@@ -47,3 +48,7 @@ Commit `d2261b1a0`. `TestBrowserMediaChromium` passed. The checkout accepted a c
 
 Greptile identified the missing release during review. Before `65e229c31`, Chromium recorded zero releases for both press events.
 After the fix, the three Chromium cases passed three times. The local CLI replay also recorded one release per press.
+
+Before `07214a251`, a streamed key release during a dialog never reached the page. Chromium reported `[true,0]`.
+The same sequence now reports `[true,1]`. Five Chromium cases passed four times each.
+The CLI reported `ok: false` and `dialog_pending: true` for an interrupted double-click. The answer succeeded without a second click.
