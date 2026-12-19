@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // What the status row under the scroller needs from the thread messages: whether
 // the in-flight reply has content yet, and how the most recent settled turn
 // ended with its durable start/end instants. Pure over the assistant-ui message
@@ -93,8 +94,12 @@ function instantMs(value: unknown): number | null {
 }
 
 const PROVIDER_FAILURE_WORDS: Record<string, string> = {
-  provider_rate_limited: "rate limited",
-  provider_auth_required: "sign-in expired",
+  get provider_rate_limited() {
+    return m.transcript_status_rate_limited();
+  },
+  get provider_auth_required() {
+    return m.transcript_status_sign_in_expired();
+  },
 };
 
 const SUPERVISION_STOPPED_EVENT = "session.supervision_stopped";
@@ -211,7 +216,7 @@ function sessionStopAttribution(
     cause === "owner_released" ||
     reason === "owner_released"
   ) {
-    return { kind: "other", detail: "no longer needed" };
+    return { kind: "other", detail: m.transcript_status_no_longer_needed() };
   }
   if (!stoppedState) return null;
   if (cause === "inactivity") return { kind: "inactivity", noWorkMs };

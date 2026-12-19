@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import {
   type AgentPayload,
@@ -146,12 +147,12 @@ function cursorConfigurationError(
       (configuration.fast === true) === (speed === "fast")
   );
   if (pairs.length === 0) {
-    return "Choose a supported reasoning effort and speed combination before continuing.";
+    return m.session_management_choose_a_supported_reasoning_effort_and_speed_combination();
   }
   const thinking = cursorThinking(model, selections);
   return pairs.some(pair => pair.thinking == null || pair.thinking === thinking)
     ? null
-    : "Choose a thinking setting supported by this reasoning effort and speed before continuing.";
+    : m.session_management_choose_a_thinking_setting_supported_by_this_reasoning();
 }
 
 /** Validate observed runtime combinations; unknown capability data stays daemon-owned. */
@@ -165,8 +166,8 @@ function runtimeCompatibilityError(
   if (!model) return null;
   if (model.efforts.length > 0 && effort !== "" && !modelSupportsReasoningEffort(model, effort)) {
     return model.efforts.some(level => level !== "none")
-      ? "Choose a reasoning effort supported by this model before continuing."
-      : "This model does not support the configured reasoning effort. Choose another model or agent.";
+      ? m.session_management_choose_a_reasoning_effort_supported_by_this_model()
+      : m.session_management_this_model_does_not_support_the_configured_reasoning();
   }
   return provider === "cursor" && model.configurations?.length
     ? cursorConfigurationError(model, effort, speed, selections)
@@ -192,11 +193,15 @@ function advancedOptionsError(
       !sanitizeRuntimeACPSelections([selection], options)
   );
   if (stale) {
-    return `This model no longer offers the "${optionLabel(stale.id, options)}" setting you chose. Reselect the model to continue without it.`;
+    return m.session_management_this_model_no_longer_offers_the_value_setting({
+      value: optionLabel(stale.id, options),
+    });
   }
   const unknown = unknownDefaults[0];
   return unknown
-    ? `This provider doesn't advertise a default for "${optionLabel(unknown.id, options)}". Choose a value before continuing.`
+    ? m.session_management_this_provider_doesnt_advertise_a_default_for_value({
+        value: optionLabel(unknown.id, options),
+      })
     : null;
 }
 

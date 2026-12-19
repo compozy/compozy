@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * Subagent rows in the rail's bulk selection. A roster row is not a catalog session, so it joins
  * the selection under its own key: the parent's row key plus the subagent id. These rules are
@@ -75,10 +76,10 @@ export function isSubagentArchived(subagent: SubagentView): boolean {
 export type SubagentVerb = "stop" | "archive" | "unarchive" | "mark-seen" | "delete";
 
 /** The receipt reason when a provider-native row reaches a verb. */
-export const SUBAGENT_NATIVE_SKIP = "follow their parent turn";
+export const SUBAGENT_NATIVE_SKIP = m.session_list_follow_their_parent_turn();
 
 /** The receipt reason when an archived subagent's parent is archived too. */
-export const SUBAGENT_PARENT_ARCHIVED_SKIP = "under an archived parent";
+export const SUBAGENT_PARENT_ARCHIVED_SKIP = m.session_list_under_an_archived_parent();
 
 /** Why a selected subagent sits a verb out; `null` when the verb applies to it. */
 export function subagentSkipReason(
@@ -91,18 +92,20 @@ export function subagentSkipReason(
   const live = isSubagentLive(subagent.status);
   switch (verb) {
     case "stop":
-      return live && !archived ? null : "not running";
+      return live && !archived ? null : m.session_list_not_running();
     case "archive":
       // The daemon archives a settled subagent whose child runs no turn; it stops an idle child
       // first, never a working one.
-      if (archived) return "already archived";
-      return live || subagent.child_activity === "working" ? "still running" : null;
+      if (archived) return m.session_list_already_archived();
+      return live || subagent.child_activity === "working" ? m.session_list_still_running() : null;
     case "unarchive":
       // The daemon refuses it while the parent stays archived.
-      if (!archived) return "not archived";
+      if (!archived) return m.session_list_not_archived();
       return parentArchived ? SUBAGENT_PARENT_ARCHIVED_SKIP : null;
     case "mark-seen":
-      return subagent.attention_dismissible === true ? null : "nothing to mark as seen";
+      return subagent.attention_dismissible === true
+        ? null
+        : m.session_list_nothing_to_mark_as_seen();
     case "delete":
       return null;
   }
@@ -176,14 +179,14 @@ export function subagentActionErrorMessage(error: unknown, fallback: string): st
       : null;
   switch (code) {
     case "subagent_archive_requires_settled":
-      return "Stop the subagent before you archive it.";
+      return m.session_list_stop_the_subagent_before_you_archive_it();
     case "subagent_unarchive_parent_archived":
-      return "Unarchive the parent session first.";
+      return m.session_list_unarchive_the_parent_session_first_2();
     case "subagent_not_archivable":
     case "subagent_not_renamable":
     case "subagent_not_deletable":
     case "subagent_not_cancelable":
-      return "This subagent follows its parent turn.";
+      return m.session_list_this_subagent_follows_its_parent_turn();
   }
   return error instanceof Error && error.message ? error.message : fallback;
 }

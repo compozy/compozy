@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionCatalogPageResponse, SessionPayload, SessionsQuery } from "../types";
 
@@ -41,14 +42,14 @@ function validateLabelRevision(
   const actual = actualRevision?.trim() ?? "";
   if (!actual) {
     return unsupportedLabelProjection(
-      "This computer did not return the requested session label catalog revision."
+      m.session_status_this_computer_did_not_return_the_requested_session()
     );
   }
   if (actual !== expectedRevision) {
     return {
       status: 409,
       code: "session_label_revision_mismatch",
-      message: "Session label catalog revision changed. Reloading.",
+      message: m.session_status_session_label_catalog_revision_changed_reloading(),
     };
   }
   return null;
@@ -98,7 +99,9 @@ export function validateLabelBucketsContract(
   options?: LabelBucketsValidationOptions
 ): LabelProjectionFailure | null {
   if (!Array.isArray(buckets) || buckets.length === 0) {
-    return unsupportedLabelProjection("This computer did not return session label group counts.");
+    return unsupportedLabelProjection(
+      m.session_status_this_computer_did_not_return_session_label_group()
+    );
   }
 
   const seenIds = new Set<string>();
@@ -106,25 +109,29 @@ export function validateLabelBucketsContract(
 
   for (const entry of buckets) {
     if (!entry || typeof entry !== "object") {
-      return unsupportedLabelProjection("This computer returned a malformed label bucket entry.");
+      return unsupportedLabelProjection(
+        m.session_status_this_computer_returned_a_malformed_label_bucket_entry()
+      );
     }
     const labelId: unknown = Reflect.get(entry, "label_id");
     const total: unknown = Reflect.get(entry, "total");
     const archivedLabel: unknown = Reflect.get(entry, "archived_label");
 
     if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
-      return unsupportedLabelProjection("This computer returned an invalid label bucket count.");
+      return unsupportedLabelProjection(
+        m.session_status_this_computer_returned_an_invalid_label_bucket_count()
+      );
     }
 
     if (labelId === null) {
       if (hasNullBucket) {
         return unsupportedLabelProjection(
-          "This computer returned duplicate missing-label buckets."
+          m.session_status_this_computer_returned_duplicate_missing_label_buckets()
         );
       }
       if (archivedLabel !== undefined) {
         return unsupportedLabelProjection(
-          "This computer returned an invalid missing-label bucket."
+          m.session_status_this_computer_returned_an_invalid_missing_label_bucket()
         );
       }
       hasNullBucket = true;
@@ -132,14 +139,18 @@ export function validateLabelBucketsContract(
     }
 
     if (typeof labelId !== "string" || labelId.trim().length === 0 || labelId !== labelId.trim()) {
-      return unsupportedLabelProjection("This computer returned an invalid label bucket ID.");
+      return unsupportedLabelProjection(
+        m.session_status_this_computer_returned_an_invalid_label_bucket_id()
+      );
     }
     if (seenIds.has(labelId)) {
-      return unsupportedLabelProjection("This computer returned duplicate label bucket IDs.");
+      return unsupportedLabelProjection(
+        m.session_status_this_computer_returned_duplicate_label_bucket_ids()
+      );
     }
     if (archivedLabel !== undefined && !isValidArchivedBucketLabel(archivedLabel, labelId)) {
       return unsupportedLabelProjection(
-        "This computer returned an invalid archived label bucket metadata entry."
+        m.session_status_this_computer_returned_an_invalid_archived_label_bucket()
       );
     }
     seenIds.add(labelId);
@@ -147,7 +158,7 @@ export function validateLabelBucketsContract(
 
   if (!hasNullBucket) {
     return unsupportedLabelProjection(
-      "This computer omitted the missing-label bucket from session label group counts."
+      m.session_status_this_computer_omitted_the_missing_label_bucket_from()
     );
   }
 
@@ -155,7 +166,7 @@ export function validateLabelBucketsContract(
     for (const expectedId of options.expectedActiveLabelIds) {
       if (!seenIds.has(expectedId)) {
         return unsupportedLabelProjection(
-          "This computer returned an incomplete session label bucket list."
+          m.session_status_this_computer_returned_an_incomplete_session_label_bucket()
         );
       }
     }
@@ -217,7 +228,7 @@ export function validateSourceGroupedHeadPage(options: {
     const total = page.page.total;
     if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
       return unsupportedLabelProjection(
-        "This computer did not return a valid session total for this label group."
+        m.session_status_this_computer_did_not_return_a_valid_session()
       );
     }
     return null;
@@ -284,7 +295,7 @@ export function validateSessionCatalogPageLabelContract(
     query?.label_view === "threads" || (query?.sort === "label" && query?.label_view !== "rows");
   if (expectsThreadUnit && page.page.unit !== "thread") {
     return unsupportedLabelProjection(
-      "This computer did not return thread-grouped session label results."
+      m.session_status_this_computer_did_not_return_thread_grouped_session()
     );
   }
   if (query?.label_group_by) {
@@ -302,12 +313,12 @@ export function validateSessionCatalogPageLabelContract(
     const rootId = session.label_root_id?.trim() ?? "";
     if (!rootId) {
       return unsupportedLabelProjection(
-        "This computer returned a session without label root ownership."
+        m.session_status_this_computer_returned_a_session_without_label_root()
       );
     }
     if (requiresSortKey && !isValidLabelSortKey(session.label_sort_key, rootId)) {
       return unsupportedLabelProjection(
-        "This computer returned a label-sorted session without a valid sort key."
+        m.session_status_this_computer_returned_a_label_sorted_session_without()
       );
     }
     ownersById.set(session.id, session);
@@ -317,7 +328,7 @@ export function validateSessionCatalogPageLabelContract(
     const rootId = ancestor.label_root_id?.trim() ?? "";
     if (!rootId) {
       return unsupportedLabelProjection(
-        "This computer returned an ancestor without label root ownership."
+        m.session_status_this_computer_returned_an_ancestor_without_label_root()
       );
     }
     ownersById.set(ancestor.id, ancestor);
@@ -330,12 +341,12 @@ export function validateSessionCatalogPageLabelContract(
       const owner = ownersById.get(rootId);
       if (!owner || owner.label_root_id?.trim() !== owner.id) {
         return unsupportedLabelProjection(
-          "This computer returned a child session without its contextual root owner."
+          m.session_status_this_computer_returned_a_child_session_without_its()
         );
       }
       if (requiresSortKey && !isValidLabelSortKey(owner.label_sort_key, owner.id)) {
         return unsupportedLabelProjection(
-          "This computer returned a contextual root session without a valid sort key."
+          m.session_status_this_computer_returned_a_contextual_root_session_without()
         );
       }
     }

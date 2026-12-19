@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   isRemoteComputerId,
   LOCAL_COMPUTER_ID,
@@ -303,7 +304,7 @@ export function buildBoardStatusLabelLanes(options: {
       bucket: { key: "none", isMissing: true, labelIdBySource },
       foldBucketId: null,
       testIdSuffix: "none",
-      name: `No ${groupTitle}`,
+      name: m.session_list_no_value({ value: groupTitle }),
       color: null,
       archived: false,
       count: missingTotal,
@@ -407,12 +408,14 @@ export function formatBoardStatusLaneAriaLabel(
   partial: boolean
 ): string {
   const parts = [lane.name];
-  if (lane.archived) parts.push("Archived");
+  if (lane.archived) parts.push(m.session_list_archived());
   if (lane.sourceQualification) parts.push(lane.sourceQualification);
   const base = parts.join(" · ");
-  if (lane.offline) return `${base}, cached offline matches`;
-  if (displayCount === undefined) return `${base}, count unavailable`;
-  return partial ? `${base}, ${displayCount} (partial)` : `${base}, ${displayCount}`;
+  if (lane.offline) return m.session_list_base_cached_offline_matches({ base });
+  if (displayCount === undefined) return m.session_list_base_count_unavailable({ base });
+  return partial
+    ? m.session_list_base_display_count_partial({ base, display_count: displayCount })
+    : `${base}, ${displayCount}`;
 }
 
 /**

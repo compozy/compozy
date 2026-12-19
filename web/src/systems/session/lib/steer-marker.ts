@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Steer markers (VC-07): how the operator's message reached the turn, read from
 // the daemon's own transcript markers — never inferred from the bubble.
 
@@ -28,13 +29,27 @@ export interface SteerMarkerView {
 }
 
 const META_TEXT: Record<SteerMarkerKind, string> = {
-  pending_boundary: "Steering — waiting for the active tool to finish",
-  after_turn: "Steering — queued until the turn ends",
-  injected: "Steered — delivered into the live turn",
-  pending_injection: "Steered — the agent sees it when the current tool finishes",
-  interrupt_fallback: "Steered — interrupted and replaced",
-  superseded: "Superseded by your next steer",
-  queued: "From the queue",
+  get pending_boundary() {
+    return m.transcript_status_steering_waiting_for_the_active_tool_to_finish();
+  },
+  get after_turn() {
+    return m.transcript_status_steering_queued_until_the_turn_ends();
+  },
+  get injected() {
+    return m.transcript_status_steered_delivered_into_the_live_turn();
+  },
+  get pending_injection() {
+    return m.transcript_status_steered_the_agent_sees_it_when_the_current();
+  },
+  get interrupt_fallback() {
+    return m.transcript_status_steered_interrupted_and_replaced();
+  },
+  get superseded() {
+    return m.transcript_status_superseded_by_your_next_steer();
+  },
+  get queued() {
+    return m.transcript_status_from_the_queue();
+  },
 };
 
 /** The words of the meta line for a steer kind (VC-07). */
@@ -85,7 +100,7 @@ export function steerMarkerView(marker: TranscriptMarkerPayload): SteerMarkerVie
       // The position is shown only when the daemon recorded one; never invented.
       const position = evidenceString(marker, "queue_position");
       kind = "queued";
-      meta = position === null ? null : `was #${position}`;
+      meta = position === null ? null : m.transcript_status_was_position({ position });
       break;
     }
     default:

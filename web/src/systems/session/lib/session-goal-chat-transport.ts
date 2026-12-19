@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { daemonFetch } from "@/lib/api-client";
 
 import type { SessionGoalCommandResult } from "../types";
@@ -11,67 +12,120 @@ interface GoalAwareFetchOptions {
 type GoalCommandFailureReason = Exclude<SessionGoalCommandResult["reason_code"], null>;
 
 const GOAL_COMMAND_FAILURE_GUIDANCE = {
-  goal_wait_deferred: "The goal is waiting for registered external work to finish.",
-  goal_wait_timeout:
-    "The wait exceeded 25 hours. Check the monitor or child, then resume the goal.",
-  goal_wait_unavailable:
-    "Couldn't verify the goal's wait. Check its monitor or child, then resume the goal.",
-  goal_on_instance_main:
-    "Start this Goal in another session. Always-on main sessions cannot run a new Goal.",
-  goal_not_active: "Start a Goal before using this control, then try again.",
-  goal_replace_required:
-    "A Goal is already active. Replace it explicitly or keep the current Goal.",
-  goal_replace_stale: "The active Goal changed before replacement. Refresh its status, then retry.",
-  goal_judge_unavailable:
-    "Goal judge is not configured. Set loops.defaults.delivery.runtime_defaults.judge.model or use a session created with an explicit model, then retry.",
-  goal_objective_required: "Add an objective after /goal, then try again.",
-  goal_objective_too_large: "Shorten the Goal objective, then try again.",
-  goal_contract_clause_empty: "Complete every Goal contract clause or remove the empty clause.",
-  goal_command_invalid: "Check the Goal command syntax, then try again.",
-  goal_draft_requires_idle: "Wait for the active Goal work to become idle before saving a draft.",
-  goal_evidence_too_large: "Reduce the Goal evidence payload, then try again.",
-  goal_report_conflict: "The Goal report changed concurrently. Refresh the Goal and submit again.",
-  goal_session_busy_queue_full:
-    "The Goal session queue is full. Wait for current work to settle, then retry.",
-  goal_turn_filter_invalid: "Adjust the Goal turn filters, then try again.",
-  goal_judge_broken:
-    "The Goal judge failed repeatedly. Inspect the judge model and rubric before retrying.",
-  goal_judge_outcome_invalid:
-    "The Goal judge returned an invalid verdict. Inspect its output and rubric.",
-  goal_action_control_invalid:
-    "This Goal control is not valid in the current state. Refresh status first.",
-  goal_stop_reason_invalid: "Choose a supported Goal stop reason, then try again.",
-  goal_prompt_request_failed:
-    "The Goal prompt could not be submitted. Check the session and retry.",
-  goal_agent_refused:
-    "The agent refused the Goal request. Review the objective and session policy.",
-  goal_compaction_cancelled:
-    "Goal compaction was cancelled. Retry after the active operation settles.",
-  goal_recovery_ambiguous:
-    "Goal recovery found conflicting state. Inspect Goal status before continuing.",
-  goal_control_revoked_in_flight:
-    "This Goal control was revoked while running. Refresh status before retrying.",
-  goal_reseed_confirmation_required:
-    "Confirm the Goal reseed before continuing with a fresh session binding.",
-  goal_presubmit_retries_exhausted:
-    "Goal submission retries were exhausted. Inspect session health, then retry.",
-  goal_budget_fenced: "The Goal reached its budget fence. Approve more budget or stop the Goal.",
-  goal_origin_invalid: "The Goal origin is invalid. Start it again from the intended session.",
-  goal_origin_workspace_mismatch:
-    "The Goal origin belongs to another workspace. Return to its workspace first.",
-  goal_origin_profile_unavailable:
-    "The Goal creation profile is unavailable. Restore it or start a new Goal.",
-  goal_control_stale: "The Goal changed before this control applied. Refresh status, then retry.",
-  goal_prompt_fenced:
-    "The Goal prompt was fenced by newer control state. Refresh status before continuing.",
-  session_creation_identity_mismatch:
-    "The Goal session identity changed during creation. Retry from the active session.",
-  continuous_binding_mismatch:
-    "The Goal session binding no longer matches. Refresh status and rebind before retrying.",
-  goal_runtime_invalid:
-    "The selected Goal runtime is invalid. Check the provider, model, and speed, then retry.",
-  goal_caller_unauthorized:
-    "This session cannot control the target Goal. Use the owning session or an authorized child.",
+  get goal_wait_deferred() {
+    return m.transcript_status_goal_wait_deferred();
+  },
+  get goal_wait_timeout() {
+    return m.transcript_status_goal_wait_timeout();
+  },
+  get goal_wait_unavailable() {
+    return m.transcript_status_goal_wait_unavailable();
+  },
+  get goal_on_instance_main() {
+    return m.transcript_status_goal_on_instance_main();
+  },
+  get goal_not_active() {
+    return m.transcript_status_goal_not_active();
+  },
+  get goal_replace_required() {
+    return m.transcript_status_goal_replace_required();
+  },
+  get goal_replace_stale() {
+    return m.transcript_status_goal_replace_stale();
+  },
+  get goal_judge_unavailable() {
+    return m.transcript_status_goal_judge_unavailable();
+  },
+  get goal_objective_required() {
+    return m.transcript_status_goal_objective_required();
+  },
+  get goal_objective_too_large() {
+    return m.transcript_status_goal_objective_too_large();
+  },
+  get goal_contract_clause_empty() {
+    return m.transcript_status_goal_contract_clause_empty();
+  },
+  get goal_command_invalid() {
+    return m.transcript_status_goal_command_invalid();
+  },
+  get goal_draft_requires_idle() {
+    return m.transcript_status_goal_draft_requires_idle();
+  },
+  get goal_evidence_too_large() {
+    return m.transcript_status_goal_evidence_too_large();
+  },
+  get goal_report_conflict() {
+    return m.transcript_status_goal_report_conflict();
+  },
+  get goal_session_busy_queue_full() {
+    return m.transcript_status_goal_session_busy_queue_full();
+  },
+  get goal_turn_filter_invalid() {
+    return m.transcript_status_goal_turn_filter_invalid();
+  },
+  get goal_judge_broken() {
+    return m.transcript_status_goal_judge_broken();
+  },
+  get goal_judge_outcome_invalid() {
+    return m.transcript_status_goal_judge_outcome_invalid();
+  },
+  get goal_action_control_invalid() {
+    return m.transcript_status_goal_action_control_invalid();
+  },
+  get goal_stop_reason_invalid() {
+    return m.transcript_status_goal_stop_reason_invalid();
+  },
+  get goal_prompt_request_failed() {
+    return m.transcript_status_goal_prompt_request_failed();
+  },
+  get goal_agent_refused() {
+    return m.transcript_status_goal_agent_refused();
+  },
+  get goal_compaction_cancelled() {
+    return m.transcript_status_goal_compaction_cancelled();
+  },
+  get goal_recovery_ambiguous() {
+    return m.transcript_status_goal_recovery_ambiguous();
+  },
+  get goal_control_revoked_in_flight() {
+    return m.transcript_status_goal_control_revoked_in_flight();
+  },
+  get goal_reseed_confirmation_required() {
+    return m.transcript_status_goal_reseed_confirmation_required();
+  },
+  get goal_presubmit_retries_exhausted() {
+    return m.transcript_status_goal_presubmit_retries_exhausted();
+  },
+  get goal_budget_fenced() {
+    return m.transcript_status_goal_budget_fenced();
+  },
+  get goal_origin_invalid() {
+    return m.transcript_status_goal_origin_invalid();
+  },
+  get goal_origin_workspace_mismatch() {
+    return m.transcript_status_goal_origin_workspace_mismatch();
+  },
+  get goal_origin_profile_unavailable() {
+    return m.transcript_status_goal_origin_profile_unavailable();
+  },
+  get goal_control_stale() {
+    return m.transcript_status_goal_control_stale();
+  },
+  get goal_prompt_fenced() {
+    return m.transcript_status_goal_prompt_fenced();
+  },
+  get session_creation_identity_mismatch() {
+    return m.transcript_status_session_creation_identity_mismatch();
+  },
+  get continuous_binding_mismatch() {
+    return m.transcript_status_continuous_binding_mismatch();
+  },
+  get goal_runtime_invalid() {
+    return m.transcript_status_goal_runtime_invalid();
+  },
+  get goal_caller_unauthorized() {
+    return m.transcript_status_goal_caller_unauthorized();
+  },
 } satisfies Record<GoalCommandFailureReason, string>;
 
 function isGoalCommandFailureReason(value: unknown): value is GoalCommandFailureReason {
@@ -173,7 +227,7 @@ export function isGoalCommandFailureGuidance(message: string): boolean {
 function goalCommandFailureMessage(reasonCode: unknown): string {
   return (
     describeGoalCommandFailure(reasonCode) ??
-    "Goal command failed. Refresh Goal status, then retry."
+    m.transcript_status_goal_command_failed_refresh_goal_status_then_retry()
   );
 }
 

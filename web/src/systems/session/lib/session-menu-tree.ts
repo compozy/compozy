@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * One session's menu as one pure tree. A list row and a Kanban card render it on right-click and
  * behind `…`, so the four entry points cannot drift: a host changes only the facts and handlers it
@@ -167,7 +168,7 @@ function copyNode(input: SessionMenuInput): MenuTreeNode {
   return {
     kind: "sub",
     id: "copy",
-    label: "Copy",
+    label: m.session_list_copy(),
     icon: Clipboard,
     testId: testIdOf(input, "copy"),
     children: [
@@ -179,7 +180,7 @@ function copyNode(input: SessionMenuInput): MenuTreeNode {
             {
               kind: "item",
               id: "copy-branch",
-              label: "Copy branch name",
+              label: m.session_list_copy_branch_name(),
               icon: GitBranch,
               testId: testIdOf(input, "copy-branch"),
               onSelect: () => onCopy(branch, "Branch name"),
@@ -191,7 +192,10 @@ function copyNode(input: SessionMenuInput): MenuTreeNode {
             {
               kind: "item",
               id: "copy-pr",
-              label: urls.length === 1 ? "Copy pull request link" : "Copy pull request links",
+              label:
+                urls.length === 1
+                  ? m.session_list_copy_pull_request_link()
+                  : m.session_list_copy_pull_request_links(),
               icon: Link2,
               ...(urls.length > 1 ? { hint: String(urls.length) } : {}),
               testId: testIdOf(input, "copy-pr"),
@@ -218,7 +222,7 @@ function deriveNode(input: SessionMenuInput): MenuTreeNode {
   return {
     kind: "sub",
     id: "derive",
-    label: "New from this",
+    label: m.session_list_new_from_this(),
     icon: CopyPlus,
     disabled: input.actions.pendingAction !== null,
     testId: testIdOf(input, "derive"),
@@ -247,7 +251,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
   return {
     kind: "sub",
     id: "move",
-    label: "Move",
+    label: m.session_list_move(),
     icon: FolderInput,
     disabled: busy,
     testId: testIdOf(input, "move"),
@@ -344,7 +348,9 @@ function pinNodes(input: SessionMenuInput): MenuTreeNode[] {
  */
 function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTreeNode[] {
   const { session, actions, onFork } = input;
-  const reason = `This session moved to ${moved.targetName}.`;
+  const reason = m.session_list_this_session_moved_to_target_name({
+    target_name: moved.targetName,
+  });
   return tidyMenuTree([
     {
       kind: "item",
@@ -360,7 +366,7 @@ function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTr
           {
             kind: "item",
             id: "moved-open",
-            label: `Open on ${moved.targetName}`,
+            label: m.session_list_open_on_target_name({ target_name: moved.targetName }),
             testId: testIdOf(input, "moved-open"),
             onSelect: moved.onOpen,
           } as const,

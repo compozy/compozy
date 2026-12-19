@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_tools";
 // One line per tool call: a verb in the sans ink and the object it acted on
 // ("Read  session-thread.tsx", "Ran  go test ./...", "Searched  TODO"). The
 // kind comes from the registered tool name first, then — for tools a provider
@@ -57,19 +58,110 @@ export interface ToolDisplayInput {
 type Verbs = Record<ToolDisplayTense, string>;
 
 const VERBS = {
-  run: { active: "Running", past: "Ran" },
-  read: { active: "Reading", past: "Read" },
-  list: { active: "Listing", past: "Listed" },
-  search: { active: "Searching", past: "Searched" },
-  find: { active: "Finding", past: "Found" },
-  webSearch: { active: "Searching the web", past: "Searched the web" },
-  fetch: { active: "Fetching", past: "Fetched" },
-  edit: { active: "Editing", past: "Edited" },
-  write: { active: "Writing", past: "Wrote" },
-  agent: { active: "Running agent", past: "Ran agent" },
-  skill: { active: "Loading skill", past: "Loaded skill" },
-  use: { active: "Running", past: "Used" },
-  useTool: { active: "Running tool", past: "Used tool" },
+  run: {
+    get active() {
+      return m.transcript_tools_running();
+    },
+    get past() {
+      return m.transcript_tools_ran();
+    },
+  },
+  read: {
+    get active() {
+      return m.transcript_tools_reading();
+    },
+    get past() {
+      return m.transcript_tools_read();
+    },
+  },
+  list: {
+    get active() {
+      return m.transcript_tools_listing();
+    },
+    get past() {
+      return m.transcript_tools_listed();
+    },
+  },
+  search: {
+    get active() {
+      return m.transcript_tools_searching();
+    },
+    get past() {
+      return m.transcript_tools_searched();
+    },
+  },
+  find: {
+    get active() {
+      return m.transcript_tools_finding();
+    },
+    get past() {
+      return m.transcript_tools_found();
+    },
+  },
+  webSearch: {
+    get active() {
+      return m.transcript_tools_searching_the_web();
+    },
+    get past() {
+      return m.transcript_tools_searched_the_web();
+    },
+  },
+  fetch: {
+    get active() {
+      return m.transcript_tools_fetching();
+    },
+    get past() {
+      return m.transcript_tools_fetched();
+    },
+  },
+  edit: {
+    get active() {
+      return m.transcript_tools_editing();
+    },
+    get past() {
+      return m.transcript_tools_edited();
+    },
+  },
+  write: {
+    get active() {
+      return m.transcript_tools_writing();
+    },
+    get past() {
+      return m.transcript_tools_wrote();
+    },
+  },
+  agent: {
+    get active() {
+      return m.transcript_tools_running_agent();
+    },
+    get past() {
+      return m.transcript_tools_ran_agent();
+    },
+  },
+  skill: {
+    get active() {
+      return m.transcript_tools_loading_skill();
+    },
+    get past() {
+      return m.transcript_tools_loaded_skill();
+    },
+  },
+  use: {
+    get active() {
+      return m.transcript_tools_running();
+    },
+    get past() {
+      return m.transcript_tools_used();
+    },
+  },
+  useTool: {
+    get active() {
+      return m.transcript_tools_running_tool();
+    },
+    get past() {
+      return m.transcript_tools_used_tool();
+    },
+  },
 } satisfies Record<string, Verbs>;
 
 const TARGET_LIMIT = 120;

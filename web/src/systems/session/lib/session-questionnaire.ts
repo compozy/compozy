@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/composer_states";
 import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
 
 /** `blocking` stops the agent until the operator answers; `nonblocking` lets it keep working. */
@@ -147,16 +148,21 @@ export function questionnaireNavigation(
   const count = values.filter(Boolean).length;
   const complete = count === total;
   if (complete || ((!inPanel || expanded) && count === total - 1 && !values[index])) {
-    return { count, complete, next: null, action: total === 1 ? "Send answer" : "Send answers" };
+    return {
+      count,
+      complete,
+      next: null,
+      action: total === 1 ? m.composer_states_send_answer() : m.composer_states_send_answers(),
+    };
   }
   if (!inPanel && index < total - 1) {
-    return { count, complete, next: index + 1, action: "Next" };
+    return { count, complete, next: index + 1, action: m.composer_states_next() };
   }
   const following = values.findIndex(
     (value, position) => !value && (!expanded || position > index)
   );
   const next = following === -1 ? values.indexOf("") : following;
-  return { count, complete, next, action: "Next unanswered" };
+  return { count, complete, next, action: m.composer_states_next_unanswered() };
 }
 
 function itemAnswer(question: QuestionnaireQuestion, draft: QuestionnaireDraftAnswer | undefined) {

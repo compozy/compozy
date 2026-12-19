@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
@@ -206,7 +207,7 @@ export function resolveTogetherLabelBuckets(options: {
         key: "none",
         labelIdBySource,
         totalBySource: new Map(missingTotalBySource),
-        name: `No ${fallbackGroupName ?? "label"}`,
+        name: m.session_list_no_value({ value: fallbackGroupName ?? "label" }),
         color: null,
         archived: false,
         total: missingTotal,
@@ -394,7 +395,7 @@ export function formatTogetherBucketAriaLabel(
     return `${formatSharedChoiceTitle(choice, multiSource)}, ${displayTotal}`;
   }
   const parts = [bucket.name];
-  if (bucket.archived) parts.push("Archived");
+  if (bucket.archived) parts.push(m.session_list_archived());
   if (bucket.sourceQualification) parts.push(bucket.sourceQualification);
   return `${parts.join(" · ")}, ${displayTotal}`;
 }

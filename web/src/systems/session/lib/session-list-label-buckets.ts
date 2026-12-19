@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { sessionListParentId } from "./session-hierarchy";
 import type { SharedLabelChoice, SharedLabelFacet } from "./session-labels-model";
 import type {
@@ -61,7 +62,7 @@ export function resolveSingleProfileLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: `No ${missingName}`,
+        name: m.session_list_no_value({ value: missingName }),
         color: null,
         archived: false,
         count: missingAxisTotal,
@@ -124,7 +125,7 @@ export function resolveSingleProfileLabelBuckets(options: {
       bucketId: null,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: `No ${missingName}`,
+      name: m.session_list_no_value({ value: missingName }),
       color: null,
       archived: false,
       count: missingCount,
@@ -285,7 +286,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       countBySource: noneCountBySource,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: `No ${missingName}`,
+      name: m.session_list_no_value({ value: missingName }),
       color: null,
       archived: false,
       count: noneCount,
@@ -326,10 +327,12 @@ export function formatLabelBucketAriaLabel(
   displayCount: number | undefined,
   partial = false
 ): string {
-  const base = bucket.archived ? `${bucket.name} · Archived` : bucket.name;
-  if (bucket.offline) return `${base}, cached offline matches`;
-  if (displayCount === undefined) return `${base}, count unavailable`;
-  return partial ? `${base}, ${displayCount} (partial)` : `${base}, ${displayCount}`;
+  const base = bucket.archived ? m.session_list_name_archived({ name: bucket.name }) : bucket.name;
+  if (bucket.offline) return m.session_list_base_cached_offline_matches({ base });
+  if (displayCount === undefined) return m.session_list_base_count_unavailable({ base });
+  return partial
+    ? m.session_list_base_display_count_partial({ base, display_count: displayCount })
+    : `${base}, ${displayCount}`;
 }
 
 export interface OfflineGroupedLabelBucket {
@@ -481,7 +484,7 @@ export function buildOfflineGroupedLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: `No ${missingName}`,
+        name: m.session_list_no_value({ value: missingName }),
         color: null,
         archived: false,
         count: undefined,

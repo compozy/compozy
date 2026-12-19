@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 // Why a session reads "Needs attention" (#760). The daemon raises the badge for
 // a stop it could not verify (`attention`), for a child whose turn ended without
 // delivering (`attention: "ended_early"`, #1065), or for supervision evidence it could
@@ -13,7 +14,7 @@ type AttentionSource = Pick<SessionPayload, "attention" | "state" | "supervision
   Partial<Pick<SessionPayload, "returned_from_later_at">>;
 
 /** A session the daemon brought back from Later on its return date (issue #1076). */
-export const BACK_FROM_LATER_REASON = "Back from Later";
+export const BACK_FROM_LATER_REASON = m.session_status_back_from_later();
 
 export interface SessionAttentionReason {
   /** One short phrase for the row's secondary line. */
@@ -23,26 +24,45 @@ export interface SessionAttentionReason {
 }
 
 const SIGNAL_NOUN: Record<SessionWorkSignalKind, string> = {
-  agent_progress: "agent progress",
-  tool_running: "running tool",
-  active_child: "subagent",
-  loop_run: "Loop run",
-  task_lease: "task lease",
-  scheduled_wait: "scheduled wait",
-  active_monitor: "monitor",
-  awaiting_reply: "awaited reply",
-  held_permission: "pending permission",
-  held_input: "held input",
+  get agent_progress() {
+    return m.session_status_agent_progress();
+  },
+  get tool_running() {
+    return m.session_status_running_tool();
+  },
+  get active_child() {
+    return m.session_status_subagent();
+  },
+  get loop_run() {
+    return m.session_status_loop_run();
+  },
+  get task_lease() {
+    return m.session_status_task_lease();
+  },
+  get scheduled_wait() {
+    return m.session_status_scheduled_wait();
+  },
+  get active_monitor() {
+    return m.session_status_monitor();
+  },
+  get awaiting_reply() {
+    return m.session_status_awaited_reply();
+  },
+  get held_permission() {
+    return m.session_status_pending_permission();
+  },
+  get held_input() {
+    return m.session_status_held_input();
+  },
 };
 
-const STOP_REASON = "Stop not confirmed";
+const STOP_REASON = m.session_status_stop_not_confirmed();
 
 /** The daemon's attention code for a child turn that ended without delivering. */
 export const ENDED_EARLY_ATTENTION = "ended_early";
 
-const ENDED_EARLY_REASON = "Stopped before delivering";
-const ENDED_EARLY_DETAIL =
-  "Stopped before delivering: no pull request, and nothing left running to resume it";
+const ENDED_EARLY_REASON = m.session_status_stopped_before_delivering();
+const ENDED_EARLY_DETAIL = m.session_status_stopped_before_delivering_no_pull_request_and_nothing();
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -56,9 +76,11 @@ type SourceState = NonNullable<SessionPayload["supervision"]>["sources"][number]
 
 function sourceSummary(source: SourceState): string {
   const noun = signalNoun(source.kind);
-  if (source.state === "attention") return source.error?.trim() || `${capitalize(noun)} is blocked`;
-  if (source.state === "stale") return `${capitalize(noun)} went stale`;
-  return `Can't check ${noun}`;
+  if (source.state === "attention")
+    return source.error?.trim() || m.session_status_value_is_blocked({ value: capitalize(noun) });
+  if (source.state === "stale")
+    return m.session_status_value_went_stale({ value: capitalize(noun) });
+  return m.session_status_cant_check_noun({ noun });
 }
 
 function sourceDetail(source: SourceState): string {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { AssistantChatTransport } from "@assistant-ui/react-ai-sdk";
 import type { UIMessage } from "ai";
 
@@ -64,18 +65,21 @@ export function createSessionPromptChatTransport({
       );
       if (rebindTimeout) {
         throw new SessionApiError(
-          reason ?? "The provider session took too long to reload",
+          reason ?? m.transcript_status_the_provider_session_took_too_long_to_reload(),
           response.status,
           undefined,
           { code: SESSION_REBIND_TIMEOUT_CODE }
         );
       }
       // The AI SDK renders other non-2xx response text directly as its error message.
-      return new Response(reason ?? "Couldn't send the message. Your draft was kept.", {
-        status: response.status,
-        statusText: response.statusText,
-        headers: { "content-type": "text/plain" },
-      });
+      return new Response(
+        reason ?? m.transcript_status_couldnt_send_the_message_your_draft_was_kept(),
+        {
+          status: response.status,
+          statusText: response.statusText,
+          headers: { "content-type": "text/plain" },
+        }
+      );
     },
     prepareSendMessagesRequest: ({ messages }) => {
       const raw = latestUserMessage(messages);

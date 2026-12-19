@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { type ComputerId } from "@/lib/computer-scope";
 
 import { fetchSessionLabelCatalog, fetchSessionRootLabels } from "../adapters/session-labels-api";
@@ -406,7 +407,10 @@ export async function reconcileRemoteCreateRetry(input: {
     const detail = err instanceof Error && err.message.trim() ? ` (${err.message.trim()})` : "";
     return {
       ok: false,
-      error: `Couldn't refresh ${input.computerName} labels before retrying${detail}. Refresh and try again.`,
+      error: m.session_list_couldnt_refresh_computer_name_labels_before_retrying_detail({
+        computer_name: input.computerName,
+        detail,
+      }),
     };
   }
 
@@ -420,19 +424,25 @@ export async function reconcileRemoteCreateRetry(input: {
   if (!freshRootRev || !freshCatRev || !rootCatRev) {
     return {
       ok: false,
-      error: `Couldn't verify current revisions on ${input.computerName}. Refresh and try again.`,
+      error: m.session_list_couldnt_verify_current_revisions_on_computer_name_refresh({
+        computer_name: input.computerName,
+      }),
     };
   }
   if (freshRootId !== input.sessionId) {
     return {
       ok: false,
-      error: `This session is no longer the same label root on ${input.computerName}. Refresh and try again.`,
+      error: m.session_list_this_session_is_no_longer_the_same_label({
+        computer_name: input.computerName,
+      }),
     };
   }
   if (rootCatRev !== freshCatRev) {
     return {
       ok: false,
-      error: `Labels changed on ${input.computerName} while refreshing. Refresh and try again.`,
+      error: m.session_list_labels_changed_on_computer_name_while_refreshing_refresh({
+        computer_name: input.computerName,
+      }),
     };
   }
   const freshGroups = Array.isArray(freshCatalog?.groups) ? freshCatalog.groups : null;
@@ -440,27 +450,38 @@ export async function reconcileRemoteCreateRetry(input: {
   if (!freshGroups || !freshLabels) {
     return {
       ok: false,
-      error: `Couldn't verify the ${input.computerName} label catalog. Refresh and try again.`,
+      error: m.session_list_couldnt_verify_the_computer_name_label_catalog_refresh({
+        computer_name: input.computerName,
+      }),
     };
   }
   const originalGroup = freshGroups.find(group => group.id === input.groupId);
   if (!originalGroup || originalGroup.mode !== "single") {
     return {
       ok: false,
-      error: `The original single-select group is no longer available on ${input.computerName}. Refresh and try again.`,
+      error: m.session_list_the_original_single_select_group_is_no_longer({
+        computer_name: input.computerName,
+      }),
     };
   }
   const exactLabel = freshLabels.find(item => item.id === input.createdLabelId);
   if (!exactLabel || exactLabel.archived) {
     return {
       ok: false,
-      error: `${input.proposedName} is no longer active on ${input.computerName}. Refresh and try again.`,
+      error: m.session_list_proposed_name_is_no_longer_active_on_computer({
+        proposed_name: input.proposedName,
+        computer_name: input.computerName,
+      }),
     };
   }
   if (exactLabel.group_id !== input.groupId) {
     return {
       ok: false,
-      error: `${input.proposedName} moved out of ${originalGroup.name} on ${input.computerName}. Refresh and try again.`,
+      error: m.session_list_proposed_name_moved_out_of_name_on_computer({
+        proposed_name: input.proposedName,
+        name: originalGroup.name,
+        computer_name: input.computerName,
+      }),
     };
   }
   return {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
@@ -403,7 +404,7 @@ export function sumTogetherLabelBuckets(options: {
   result.push({
     key: "none",
     labelIdBySource: missingMap,
-    name: `No ${facet.group?.name ?? "label"}`,
+    name: m.session_list_no_value({ value: facet.group?.name ?? "label" }),
     color: null,
     archived: false,
     total: missingTotal,

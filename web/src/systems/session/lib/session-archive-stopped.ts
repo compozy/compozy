@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type {
   ArchiveStoppedScope,
   SessionArchiveStoppedResponse,
@@ -8,13 +9,27 @@ import type { SessionBatchResult } from "./session-batch";
 const LISTED_FAILURES = 3;
 
 const SKIP_REASONS: Record<string, string> = {
-  waiting_on_you: "waiting on you",
-  running: "running",
-  queued_input: "queued input",
-  pinned: "pinned",
-  later: "in Later",
-  instance_main: "always-on main session",
-  caller: "the calling session",
+  get waiting_on_you() {
+    return m.session_list_waiting_on_you();
+  },
+  get running() {
+    return m.session_list_running();
+  },
+  get queued_input() {
+    return m.session_list_queued_input();
+  },
+  get pinned() {
+    return m.session_list_pinned_2();
+  },
+  get later() {
+    return m.session_list_in_later_2();
+  },
+  get instance_main() {
+    return m.session_list_always_on_main_session();
+  },
+  get caller() {
+    return m.session_list_the_calling_session();
+  },
 };
 
 /** One key per scope, so each scope's run is in flight on its own. */
@@ -23,7 +38,7 @@ export function archiveStoppedScopeKey(scope: ArchiveStoppedScope): string {
 }
 
 export function threadCount(count: number): string {
-  return `${count} ${count === 1 ? "thread" : "threads"}`;
+  return `${count} ${count === 1 ? m.session_list_thread() : m.session_list_threads()}`;
 }
 
 /** "3 skipped: 2 waiting on you, 1 running"; `undefined` when nothing was skipped. */
@@ -37,14 +52,14 @@ export function archiveStoppedSkipSummary(
   const total = reasons.reduce((sum, [, count]) => sum + count, 0);
   if (total === 0) return undefined;
   const parts = reasons.map(([reason, count]) => `${count} ${SKIP_REASONS[reason] ?? reason}`);
-  return `${total} skipped: ${parts.join(", ")}`;
+  return m.session_list_total_skipped_detail1({ total, detail1: parts.join(", ") });
 }
 
 /** "Alpha, Beta, Gamma and 2 more"; `total` counts titles the capped list left out. */
 export function listedTitles(titles: readonly string[], total = titles.length): string {
   const shown = titles.slice(0, LISTED_FAILURES).join(", ");
   const rest = Math.max(total, titles.length) - Math.min(titles.length, LISTED_FAILURES);
-  return rest > 0 ? `${shown} and ${rest} more` : shown;
+  return rest > 0 ? m.session_list_shown_and_rest_more({ shown, rest }) : shown;
 }
 
 export type ArchiveStoppedOutcome =
@@ -69,14 +84,18 @@ export function archiveStoppedOutcome(
       kind: "failed",
       title:
         archived > 0
-          ? `Archived ${threadCount(archived)}, ${failed} failed`
-          : `Couldn't archive ${threadCount(failed)}`,
+          ? m.session_list_archived_value_failed_failed({ value: threadCount(archived), failed })
+          : m.session_list_couldnt_archive_value({ value: threadCount(failed) }),
       description: [titles, skipped].filter(Boolean).join(" · "),
       undoable: archived > 0,
     };
   }
   if (archived === 0) return { kind: "empty", description: skipped };
-  return { kind: "archived", title: `Archived ${threadCount(archived)}`, description: skipped };
+  return {
+    kind: "archived",
+    title: m.session_list_archived_value({ value: threadCount(archived) }),
+    description: skipped,
+  };
 }
 
 /**
@@ -110,13 +129,17 @@ export function archiveStoppedUndoOutcome(
     thread.restore_ids.some(id => failedIds.has(id))
   );
   const restored = report.archived.length - failedThreads.length;
-  if (failedThreads.length === 0) return { ok: true, title: `Restored ${threadCount(restored)}` };
+  if (failedThreads.length === 0)
+    return { ok: true, title: m.session_list_restored_value({ value: threadCount(restored) }) };
   return {
     ok: false,
     title:
       restored > 0
-        ? `Restored ${threadCount(restored)}, ${failedThreads.length} failed`
-        : `Couldn't restore ${threadCount(failedThreads.length)}`,
+        ? m.session_list_restored_value_length_failed({
+            value: threadCount(restored),
+            length: failedThreads.length,
+          })
+        : m.session_list_couldnt_restore_value({ value: threadCount(failedThreads.length) }),
     description: listedTitles(failedThreads.map(thread => thread.title || thread.root_id)),
   };
 }

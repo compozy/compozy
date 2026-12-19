@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { z } from "zod";
 
 import type { AgentEventPayload } from "../types";
@@ -45,10 +46,12 @@ export function parseMCPReloadEvent(data: AgentEventPayload): SessionMCPReloadVi
 
 /** The detail after "MCP servers updated ·": what changed, or how the conversation continued. */
 export function mcpReloadDetail(view: SessionMCPReloadView): string {
-  if (view.outcome === "replayed") return "conversation continued from history";
+  if (view.outcome === "replayed") return m.session_status_conversation_continued_from_history();
   const parts = [
-    view.added.length > 0 ? `${view.added.join(", ")} added` : null,
-    view.removed.length > 0 ? `${view.removed.join(", ")} removed` : null,
+    view.added.length > 0 ? m.session_status_value_added({ value: view.added.join(", ") }) : null,
+    view.removed.length > 0
+      ? m.session_status_value_removed({ value: view.removed.join(", ") })
+      : null,
   ].filter(part => part !== null);
-  return parts.length > 0 ? parts.join(" · ") : "servers changed";
+  return parts.length > 0 ? parts.join(" · ") : m.session_status_servers_changed();
 }

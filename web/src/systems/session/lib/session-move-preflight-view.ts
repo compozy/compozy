@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * Maps the controller's preflight (`POST /api/session-moves/preflight`) to the move dialog's view
  * models (`_uiux.md` S2). Pure: the container passes the computer registry lookup in, so rows get
@@ -46,7 +48,7 @@ export function sessionMoveSizeLabel(bytes: number): string {
     if (value < 1_024) break;
   }
   const rounded = Math.round(value * 10) / 10;
-  return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)} ${unit}`;
+  return `${rounded.toLocaleString(getLocale(), { maximumFractionDigits: 1, useGrouping: false })} ${unit}`;
 }
 
 const KNOWN_STATUSES: ReadonlySet<string> = new Set([
@@ -113,9 +115,9 @@ function targetRow(
   const fallback =
     target.runtime?.fallback === true
       ? {
-          model: sessionModel || "This session's model",
+          model: sessionModel || m.session_management_this_sessions_model(),
           // An agent without a pinned model runs its provider's default on the target.
-          fallback: target.runtime.model || "the agent's default model",
+          fallback: target.runtime.model || m.session_management_the_agents_default_model(),
         }
       : null;
   // A missing project the target can clone and a branch held by this session's kept worktree
@@ -127,13 +129,18 @@ function targetRow(
     ...mark(target.computer_id),
     status: statusOf(target.status),
     projectPath: target.project?.path ?? null,
-    refusal: refused ? target.refusal?.message || `${target.computer_name} can't take it.` : null,
+    refusal: refused
+      ? target.refusal?.message ||
+        m.session_management_computer_name_cant_take_it({ computer_name: target.computer_name })
+      : null,
     permissionWarnings: (target.warnings ?? []).map(warning => ({
       code: warning.code,
       path: warning.path,
     })),
     // The refusal names no clone path: the target clones into its projects folder.
-    clone: clone ? { originUrl: clone.originUrl, path: "the projects folder" } : null,
+    clone: clone
+      ? { originUrl: clone.originUrl, path: m.session_management_the_projects_folder() }
+      : null,
     derivedBranch: derived,
     runtimeFallback: fallback,
     releaseHold: release ? sessionMoveReleaseHold(branch?.name ?? "", release) : null,
@@ -206,7 +213,7 @@ export function sessionMovePullRequestLabel(response: SessionMovePreflightRespon
   return response.monitors.some(
     monitor => monitor.kind === "pull_request" && monitor.recreate_on_target
   )
-    ? "The pull request"
+    ? m.session_management_the_pull_request()
     : null;
 }
 
@@ -222,10 +229,21 @@ export function sessionMoveAccessReason(
 }
 
 const ACCESS_ACTION = {
-  upgrade: { error: "Moving sessions needs Compozy Pro.", label: "Upgrade" },
+  upgrade: {
+    get error() {
+      return m.session_management_moving_sessions_needs_compozy_pro();
+    },
+    get label() {
+      return m.session_management_upgrade();
+    },
+  },
   link: {
-    error: "Link this computer to your account to move sessions.",
-    label: "Link this computer",
+    get error() {
+      return m.session_management_link_this_computer_to_your_account_to_move();
+    },
+    get label() {
+      return m.session_management_link_this_computer();
+    },
   },
 } as const;
 
@@ -259,7 +277,7 @@ export function sessionMoveRequestFeedback(
     errorAction: accessReason
       ? { label: ACCESS_ACTION[accessReason].label, onAction: onAccess[accessReason] }
       : retryPreflight
-        ? { label: "Try again", onAction: retryPreflight }
+        ? { label: m.session_management_try_again(), onAction: retryPreflight }
         : null,
   };
 }
@@ -305,7 +323,9 @@ export function withTargetPreflight(
       eligible: false,
       refusal: targeted.refusal ?? {
         code: "move_preflight_refused",
-        message: `Couldn't check ${target.computer_name || target.computer_id} for this profile.`,
+        message: m.session_management_couldnt_check_computer_id_for_this_profile({
+          computer_id: target.computer_name || target.computer_id,
+        }),
       },
     };
   });

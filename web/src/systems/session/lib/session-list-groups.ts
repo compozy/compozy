@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
   ComputerIconKind,
@@ -316,5 +317,8 @@ export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
   shelf: SessionListShelf
 ): string {
-  return `No ${sessionListShelfNoun(shelf)} in ${sessionListGroupName(group)} yet.`;
+  return m.session_list_no_value_in_detail1_yet({
+    value: sessionListShelfNoun(shelf),
+    detail1: sessionListGroupName(group),
+  });
 }

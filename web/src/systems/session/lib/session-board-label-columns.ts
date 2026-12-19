@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import {
@@ -147,23 +148,32 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
   } = input;
 
   if (!isSessionLabelOwner(card)) {
-    return { kind: "refuse", reason: "Only top-level sessions can move between label columns." };
+    return {
+      kind: "refuse",
+      reason: m.session_list_only_top_level_sessions_can_move_between_label(),
+    };
   }
   const normalizedCardComputer = normalizeComputerId(cardComputerId);
   if (
     targetBandComputerId !== undefined &&
     normalizeComputerId(targetBandComputerId) !== normalizedCardComputer
   ) {
-    return { kind: "refuse", reason: "Sessions cannot move across computer bands." };
+    return { kind: "refuse", reason: m.session_list_sessions_cannot_move_across_computer_bands() };
   }
   if (offline || !canOperate) {
-    return { kind: "refuse", reason: "This computer is currently read-only or offline." };
+    return {
+      kind: "refuse",
+      reason: m.session_list_this_computer_is_currently_read_only_or_offline(),
+    };
   }
   if (!sourceCatalog || sourceCatalog.status !== "ok") {
-    return { kind: "refuse", reason: "Label catalog is not ready for this computer." };
+    return {
+      kind: "refuse",
+      reason: m.session_list_label_catalog_is_not_ready_for_this_computer(),
+    };
   }
   if (targetColumn.archived) {
-    return { kind: "refuse", reason: "Archived labels cannot receive sessions." };
+    return { kind: "refuse", reason: m.session_list_archived_labels_cannot_receive_sessions() };
   }
 
   const sk = sourceCatalogKey(normalizedCardComputer, cardProfileId);
@@ -172,7 +182,11 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
   if (!localGroupEntry || localGroupEntry.mode !== (multiple ? "multiple" : "single")) {
     return {
       kind: "refuse",
-      reason: `${sourceCatalog.computerName} does not have a compatible ${multiple ? "Multiple" : "Single"} group for ${destinationGroupFacet.group?.name ?? "this column"}.`,
+      reason: m.session_list_computer_name_does_not_have_a_compatible_detail1({
+        computer_name: sourceCatalog.computerName,
+        detail1: multiple ? m.session_list_multiple() : m.session_list_single(),
+        detail2: destinationGroupFacet.group?.name ?? m.session_list_this_column(),
+      }),
     };
   }
   if (multiple) {
@@ -210,7 +224,7 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
       groupId: localGroupEntry.id,
       groupName: localGroupEntry.name,
       catalogRevision: sourceCatalog.revision,
-      preview: `Clear ${localGroupEntry.name}`,
+      preview: m.session_list_clear_name({ name: localGroupEntry.name }),
     };
   }
 
@@ -231,9 +245,16 @@ function movePreview(
   removeLabelIds: readonly string[] | undefined,
   sourceName: string | undefined
 ): string {
-  if (removeLabelIds === undefined) return `Set ${groupName} to ${labelName}`;
-  if (removeLabelIds.length === 0) return `Add ${labelName}`;
-  return `Move from ${sourceName ?? "this value"} to ${labelName}`;
+  if (removeLabelIds === undefined)
+    return m.session_list_set_group_name_to_label_name({
+      group_name: groupName,
+      label_name: labelName,
+    });
+  if (removeLabelIds.length === 0) return m.session_list_add_label_name({ label_name: labelName });
+  return m.session_list_move_from_value_to_label_name({
+    value: sourceName ?? m.session_list_this_value(),
+    label_name: labelName,
+  });
 }
 
 /**
@@ -270,7 +291,10 @@ function planTargetValue(
     if (!localLabel || localLabel.archived) {
       return {
         kind: "refuse",
-        reason: `${targetColumn.label} is archived on ${sourceCatalog.computerName}.`,
+        reason: m.session_list_label_is_archived_on_computer_name({
+          label: targetColumn.label,
+          computer_name: sourceCatalog.computerName,
+        }),
       };
     }
     return {
@@ -289,13 +313,19 @@ function planTargetValue(
   if (localGroupEntry.mode !== "single") {
     return {
       kind: "refuse",
-      reason: `"${targetColumn.label}" does not exist on ${sourceCatalog.computerName}.`,
+      reason: m.session_list_label_does_not_exist_on_computer_name({
+        label: targetColumn.label,
+        computer_name: sourceCatalog.computerName,
+      }),
     };
   }
   if (!sourceCatalog.canManage) {
     return {
       kind: "refuse",
-      reason: `You don't have permission to create "${targetColumn.label}" on ${sourceCatalog.computerName}.`,
+      reason: m.session_list_you_dont_have_permission_to_create_label_on({
+        label: targetColumn.label,
+        computer_name: sourceCatalog.computerName,
+      }),
     };
   }
 
@@ -306,7 +336,10 @@ function planTargetValue(
   if (activeConflict) {
     return {
       kind: "refuse",
-      reason: `"${targetColumn.label}" already exists in another group on ${sourceCatalog.computerName}.`,
+      reason: m.session_list_label_already_exists_in_another_group_on_computer({
+        label: targetColumn.label,
+        computer_name: sourceCatalog.computerName,
+      }),
     };
   }
   if (!isArchivedCatalogVerifiedForRevision(sourceCatalog)) {
@@ -314,8 +347,14 @@ function planTargetValue(
       kind: "refuse",
       reason:
         sourceCatalog.archivedLabelsStatus === "loading"
-          ? `Checking archived labels on ${sourceCatalog.computerName} before creating "${targetColumn.label}".`
-          : `Couldn't verify archived labels on ${sourceCatalog.computerName} for "${targetColumn.label}". Reload and try again.`,
+          ? m.session_list_checking_archived_labels_on_computer_name_before_creating({
+              computer_name: sourceCatalog.computerName,
+              label: targetColumn.label,
+            })
+          : m.session_list_couldnt_verify_archived_labels_on_computer_name_for({
+              computer_name: sourceCatalog.computerName,
+              label: targetColumn.label,
+            }),
     };
   }
   const archivedConflict = (sourceCatalog.archivedLabels ?? []).some(
@@ -326,7 +365,11 @@ function planTargetValue(
   if (archivedConflict) {
     return {
       kind: "refuse",
-      reason: `"${targetColumn.label}" is archived in ${localGroupEntry.name} on ${sourceCatalog.computerName}.`,
+      reason: m.session_list_label_is_archived_in_name_on_computer_name({
+        label: targetColumn.label,
+        name: localGroupEntry.name,
+        computer_name: sourceCatalog.computerName,
+      }),
     };
   }
 
@@ -340,7 +383,10 @@ function planTargetValue(
     catalogRevision: sourceCatalog.revision,
     proposedName: targetColumn.label,
     proposedColor: targetColumn.color ?? "#3B82F6",
-    preview: `Create ${targetColumn.label} on ${sourceCatalog.computerName} and move`,
+    preview: m.session_list_create_label_on_computer_name_and_move({
+      label: targetColumn.label,
+      computer_name: sourceCatalog.computerName,
+    }),
   };
 }
 
@@ -440,7 +486,7 @@ export function buildBoardLabelColumns(options: {
     groupRef,
     key: "none",
     bucketId: null,
-    label: `No ${facet.group?.name ?? "label"}`,
+    label: m.session_list_no_value({ value: facet.group?.name ?? m.session_list_label() }),
     color: null,
     archived: false,
     count: hasAnyCounts ? missingCount : undefined,

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * One subagent row's menu on the rail, in the session menu's order: Rename, Copy ▸, Mark as seen,
  * Stop, Archive or Unarchive, Delete. A delegated row takes the verbs its state allows; a
@@ -78,35 +79,35 @@ function copyNode(subagent: SubagentView, testId: string, onCopy: SubagentMenuHa
   return {
     kind: "sub",
     id: "copy",
-    label: "Copy",
+    label: m.session_list_copy(),
     icon: Clipboard,
     testId: `${testId}-copy`,
     children: [
-      ...item(testId, "copy-id", "Copy subagent ID", Hash, () =>
+      ...item(testId, "copy-id", m.session_list_copy_subagent_id(), Hash, () =>
         onCopy(subagent.id, "Subagent ID")
       ),
       ...item(
         testId,
         "copy-session-id",
-        "Copy session ID",
+        m.session_list_copy_session_id(),
         MessageSquare,
         childSessionId ? () => onCopy(childSessionId, "Session ID") : undefined
       ),
-      ...item(testId, "copy-title", "Copy title", Copy, () =>
+      ...item(testId, "copy-title", m.session_list_copy_title(), Copy, () =>
         onCopy(subagent.title, "Subagent title")
       ),
       separator("copy-work"),
       ...item(
         testId,
         "copy-branch",
-        "Copy branch name",
+        m.session_list_copy_branch_name(),
         GitBranch,
         branch ? () => onCopy(branch, "Branch name") : undefined
       ),
       ...item(
         testId,
         "copy-pr",
-        "Copy pull request link",
+        m.session_list_copy_pull_request_link(),
         Link2,
         pullRequest ? () => onCopy(pullRequest, "Pull request link") : undefined
       ),
@@ -126,13 +127,13 @@ export function subagentMenuTree(
     allowed ? handler : undefined;
   const archived = isSubagentArchived(subagent);
   return tidyMenuTree([
-    ...item(testId, "rename", "Rename subagent", Pencil, handlers.onRename),
+    ...item(testId, "rename", m.session_list_rename_subagent(), Pencil, handlers.onRename),
     copy,
     separator("organize"),
     ...item(
       testId,
       "mark-seen",
-      "Mark as seen",
+      m.session_list_mark_as_seen(),
       CheckCheck,
       when(subagentVerbAllowed("mark-seen", subagent), handlers.onMarkSeen)
     ),
@@ -140,20 +141,26 @@ export function subagentMenuTree(
     ...item(
       testId,
       "stop",
-      "Stop subagent",
+      m.session_list_side_stop_subagent(),
       Square,
       when(subagentVerbAllowed("stop", subagent), handlers.onStop)
     ),
     ...(archived
-      ? item(testId, "unarchive", "Unarchive subagent", RotateCcw, handlers.onUnarchive)
+      ? item(
+          testId,
+          "unarchive",
+          m.session_list_unarchive_subagent(),
+          RotateCcw,
+          handlers.onUnarchive
+        )
       : item(
           testId,
           "archive",
-          "Archive subagent",
+          m.session_list_archive_subagent(),
           Archive,
           when(subagentVerbAllowed("archive", subagent), handlers.onArchive)
         )),
     separator("danger"),
-    ...item(testId, "delete", "Delete subagent", Trash2, handlers.onDelete, true),
+    ...item(testId, "delete", m.session_list_delete_subagent(), Trash2, handlers.onDelete, true),
   ]);
 }

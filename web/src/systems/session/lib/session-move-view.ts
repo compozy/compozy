@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * View models for "Continue on another computer": the shapes the move dialog, the agent's move
  * card, the moved banner and the release dialog render. Containers build them from the preflight,
@@ -118,27 +119,51 @@ export function sessionMoveNoteTone(note: SessionMoveNote): SessionMoveNoteTone 
 export function sessionMoveNoteText(note: SessionMoveNote, source: string, target: string): string {
   switch (note.kind) {
     case "ignored-not-copied":
-      return "Ignored files such as .env are not copied.";
+      return m.session_management_ignored_files_such_as_env_are_not_copied();
     case "ignored-deleted": {
-      const size = note.partial ? `at least ${note.sizeLabel}` : note.sizeLabel;
-      return `${note.count} ignored items (${size}) in the worktree on ${source} are deleted when the worktree is removed. ${target} sets up its own copies with the project setup.`;
+      const size = note.partial
+        ? m.session_management_at_least_size_label({ size_label: note.sizeLabel })
+        : note.sizeLabel;
+      return m.session_management_count_ignored_items_size_in_the_worktree_on({
+        count: note.count,
+        size,
+        source,
+        target,
+      });
     }
     case "checkout-keeps-changes":
-      return `Your checkout on ${source} keeps its current changes. Later edits there stay on ${source}.`;
+      return m.session_management_your_checkout_on_source_keeps_its_current_changes({
+        source,
+        source1: source,
+      });
     case "derived-branch":
-      return `${note.branch} is checked out in the project root on ${target}. The session continues on ${note.derived} there.`;
+      return m.session_management_branch_is_checked_out_in_the_project_root({
+        branch: note.branch,
+        target,
+        derived: note.derived,
+      });
     case "runtime-fallback":
-      return `${note.model} is not available on ${target}. The session uses ${note.fallback}.`;
+      return m.session_management_model_is_not_available_on_target_the_session({
+        model: note.model,
+        target,
+        fallback: note.fallback,
+      });
     case "clone":
-      return `${target} clones ${note.originUrl} into ${note.path}.`;
+      return m.session_management_target_clones_origin_url_into_path({
+        target,
+        origin_url: note.originUrl,
+        path: note.path,
+      });
     case "pull-request":
-      return `${note.label} is watched again on ${target}.`;
+      return m.session_management_label_is_watched_again_on_target({ label: note.label, target });
     case "monitors-cancelled":
-      return `${note.count} monitors are cancelled. The agent is told.`;
+      return m.session_management_count_monitors_are_cancelled_the_agent_is_told({
+        count: note.count,
+      });
     case "labels-stay":
-      return `Labels stay on ${source}.`;
+      return m.session_management_labels_stay_on_source({ source });
     case "after-turn":
-      return "The agent is working. The session moves after this turn.";
+      return m.session_management_the_agent_is_working_the_session_moves_after();
   }
 }
 
@@ -192,14 +217,14 @@ export function sessionMoveCaptureHelp(
   for (const note of notes) {
     if (note.kind === "checkout-keeps-changes") {
       lines.push(
-        `They stay in your checkout on ${source}.`,
+        m.session_management_they_stay_in_your_checkout_on_source({ source }),
         sessionMoveNoteText(note, source, target)
       );
     } else if (note.kind === "ignored-deleted") {
       lines.push(sessionMoveNoteText(note, source, target));
     }
   }
-  lines.push(`Your copy on ${source} stays readable.`);
+  lines.push(m.session_management_your_copy_on_source_stays_readable({ source }));
   return lines.join(" ");
 }
 
@@ -243,13 +268,13 @@ export function sessionMovedWorktreeText(
 ): string {
   switch (reason) {
     case "changed_after_move":
-      return `Worktree kept on ${source}: files changed after the move.`;
+      return m.session_management_worktree_kept_on_source_files_changed_after_the({ source });
     case "shared":
-      return `Worktree kept on ${source}: another session uses it.`;
+      return m.session_management_worktree_kept_on_source_another_session_uses_it({ source });
     case "cleanup_failed":
-      return `Worktree kept on ${source}: it could not be removed.`;
+      return m.session_management_worktree_kept_on_source_it_could_not_be({ source });
     case "changed_after_release_preview":
-      return `Worktree kept on ${source}: it changed after you reviewed it. It was not removed.`;
+      return m.session_management_worktree_kept_on_source_it_changed_after_you({ source });
   }
 }
 

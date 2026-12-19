@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 
@@ -48,7 +50,9 @@ export interface SessionInheritedView {
 type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
 
 function messages(count: number): string {
-  return count === 1 ? "1 message" : `${count.toLocaleString()} messages`;
+  return count === 1
+    ? m.transcript_status_1_message()
+    : m.transcript_status_value_messages({ value: count.toLocaleString(getLocale()) });
 }
 
 function nonNegative(value: number | null | undefined): number | null {
@@ -61,21 +65,26 @@ function isNativeClone(derivation: SessionDerivation): boolean {
 
 function agentLine(derivation: SessionDerivation): string | null {
   if (isNativeClone(derivation))
-    return "The agent continues from its own copy of this conversation.";
+    return m.transcript_status_the_agent_continues_from_its_own_copy_of();
   const received = nonNegative(derivation.replay_message_count);
   if (received === null) return null;
   const total = received + (nonNegative(derivation.replay_omitted_count) ?? 0);
   if (total === 0) return null;
   if (received < total) {
-    return `The agent gets the last ${received.toLocaleString()} of ${messages(total)}.`;
+    return m.transcript_status_the_agent_gets_the_last_value_of_detail1({
+      value: received.toLocaleString(getLocale()),
+      detail1: messages(total),
+    });
   }
   return received === 1
-    ? "The agent gets this message."
-    : `The agent gets all ${messages(received)}.`;
+    ? m.transcript_status_the_agent_gets_this_message()
+    : m.transcript_status_the_agent_gets_all_value({ value: messages(received) });
 }
 
 function items(count: number): string {
-  return count === 1 ? "1 earlier item was" : `${count.toLocaleString()} earlier items were`;
+  return count === 1
+    ? m.transcript_status_1_earlier_item_was()
+    : m.transcript_status_value_earlier_items_were({ value: count.toLocaleString(getLocale()) });
 }
 
 /**
@@ -98,11 +107,12 @@ function movedInheritedView(
     workspaceId,
     label:
       count === null || count === 0
-        ? "Earlier conversation"
-        : `Earlier conversation · ${messages(count)}`,
+        ? m.transcript_status_earlier_conversation()
+        : m.transcript_status_earlier_conversation_value({ value: messages(count) }),
     agentLine: agentLine(derivation),
     nativeClone: false,
-    notCopiedLine: omitted > 0 ? `${items(omitted)} not copied.` : null,
+    notCopiedLine:
+      omitted > 0 ? m.transcript_status_value_not_copied({ value: items(omitted) }) : null,
     nothingCopied: count === 0,
   };
 }
@@ -127,8 +137,8 @@ export function sessionInheritedView(
     workspaceId,
     label:
       replacement || count === null
-        ? "Earlier conversation"
-        : `Earlier conversation · ${messages(count)}`,
+        ? m.transcript_status_earlier_conversation()
+        : m.transcript_status_earlier_conversation_value({ value: messages(count) }),
     ...(replacement ? { replacement: true } : {}),
     agentLine: agentLine(derivation),
     nativeClone: isNativeClone(derivation),
@@ -167,7 +177,9 @@ export function sessionInheritedTranscriptOptions(
         computerId
       );
       if (!transcriptPageMatchesFence(response, pageParam)) {
-        throw new Error("The source conversation changed while loading earlier messages");
+        throw new Error(
+          m.transcript_status_the_source_conversation_changed_while_loading_earlier_messages()
+        );
       }
       if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return transcriptPageFromResponse(response);

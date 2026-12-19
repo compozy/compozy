@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -49,7 +50,7 @@ export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
   refetchInterval: false,
 } as const;
 
-const DEFAULT_GATED_ERROR = new Error("Labeled session catalog unavailable");
+const DEFAULT_GATED_ERROR = new Error(m.session_list_labeled_session_catalog_unavailable());
 
 /**
  * `#849/#857`: cancels any in-flight fetch on a label-constrained query with `revert: false` so a
@@ -204,7 +205,9 @@ export function resolveInvalidLabeledPageGate(
       : "retryable";
   return {
     err: new Error(
-      isHead ? "Invalid labeled catalog head page" : "Invalid labeled catalog continuation page"
+      isHead
+        ? m.session_list_invalid_labeled_catalog_head_page()
+        : m.session_list_invalid_labeled_catalog_continuation_page()
     ),
     nextEntry: { kind: nextKind, retrying: false, fromHead: isHead },
   };

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, type ComputerPayload } from "@/systems/computers";
 
@@ -35,7 +36,7 @@ export function deriveSettingsOwnerAccess(
   const isRemoteSelected = selectedComputer !== LOCAL_COMPUTER_ID;
   const computerName = isRemoteSelected
     ? (selectedRemote?.name ?? selectedComputer)
-    : "This computer";
+    : m.session_list_this_computer();
   const remoteDenied =
     isRemoteSelected &&
     selectedRemote !== undefined &&
@@ -292,7 +293,7 @@ export function classifySettingsApiError(err: unknown): {
     if (err.labelCode === "session_label_stale") {
       return {
         stale: true,
-        message: "Labels changed in another window. Reload before editing.",
+        message: m.session_list_labels_changed_in_another_window_reload_before_editing(),
       };
     }
     if (err.labelCode === "session_label_conflict" && err.conflictCount > 0) {
@@ -303,7 +304,7 @@ export function classifySettingsApiError(err: unknown): {
     }
     return { message: err.message };
   }
-  return { message: err instanceof Error ? err.message : "Failed to update labels." };
+  return { message: err instanceof Error ? err.message : m.session_list_failed_to_update_labels() };
 }
 
 export function describeMovedGroupOrderError(
@@ -314,17 +315,25 @@ export function describeMovedGroupOrderError(
 ): { stale: boolean; message: string } {
   const targetGroupName =
     targetGroupId === null
-      ? "Ungrouped"
-      : (groups.find(g => g.id === targetGroupId)?.name ?? "the target group");
+      ? m.session_list_ungrouped()
+      : (groups.find(g => g.id === targetGroupId)?.name ?? m.session_list_the_target_group());
   if (orderErr instanceof SessionLabelApiError && orderErr.labelCode === "session_label_stale") {
     return {
       stale: true,
-      message: `Moved “${movingName}” to ${targetGroupName}, but labels changed before saving its new order. Reload before editing.`,
+      message: m.session_list_moved_moving_name_to_target_group_name_but({
+        moving_name: movingName,
+        target_group_name: targetGroupName,
+      }),
     };
   }
-  const reason = orderErr instanceof Error ? orderErr.message : "Failed to save label order.";
+  const reason =
+    orderErr instanceof Error ? orderErr.message : m.session_list_failed_to_save_label_order();
   return {
     stale: false,
-    message: `Moved “${movingName}” to ${targetGroupName}, but couldn’t save its new order: ${reason}`,
+    message: m.session_list_moved_moving_name_to_target_group_name_but_2({
+      moving_name: movingName,
+      target_group_name: targetGroupName,
+      reason,
+    }),
   };
 }

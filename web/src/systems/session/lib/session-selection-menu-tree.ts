@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The selection's menu: the session menu's tree minus the verbs that mean something for one
  * session only (Rename, New from this, linked work, Clear conversation, manual order). The
@@ -41,7 +42,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
     return {
       kind: "group",
       id: "folder",
-      label: "Folder",
+      label: m.session_list_folder(),
       children: [
         // Focusable but inert, unlike a disabled item: keyboard and screen reader users land on
         // the reason instead of an empty submenu, and choosing it keeps the menu open.
@@ -58,7 +59,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
   return {
     kind: "group",
     id: "folder",
-    label: "Folder",
+    label: m.session_list_folder(),
     children: [
       ...menu.folders.map<MenuTreeNode>(folder => {
         const current = folder.id === menu.sharedFolderId;
@@ -78,7 +79,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
             {
               kind: "item",
               id: "unfolder",
-              label: "Remove from folder",
+              label: m.session_list_remove_from_folder(),
               icon: FolderOutput,
               testId: `${move}-root`,
               onSelect: () => menu.onMove(null),
@@ -88,7 +89,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
       {
         kind: "item",
         id: "new-folder",
-        label: "New folder…",
+        label: m.session_list_new_folder(),
         icon: FolderPlus,
         testId: `${move}-new`,
         onSelect: menu.onNewFolder,
@@ -144,7 +145,7 @@ export function selectionMenuTree(
     {
       kind: "sub",
       id: "copy",
-      label: "Copy",
+      label: m.session_list_copy(),
       icon: Clipboard,
       testId: `${testId}-copy`,
       children: [
@@ -156,7 +157,7 @@ export function selectionMenuTree(
               {
                 kind: "item",
                 id: "copy-branch",
-                label: "Copy branch names",
+                label: m.session_list_copy_branch_names(),
                 icon: GitBranch,
                 hint: selectionMembersLabel(verbs.branches, sub?.branches),
                 testId: `${testId}-copy-branches`,
@@ -171,7 +172,7 @@ export function selectionMenuTree(
     {
       kind: "sub",
       id: "move",
-      label: "Move",
+      label: m.session_list_move(),
       icon: FolderInput,
       disabled,
       testId: `${testId}-move`,
@@ -184,7 +185,7 @@ export function selectionMenuTree(
               {
                 kind: "sub",
                 id: "move-under",
-                label: "Move under",
+                label: m.session_list_move_under_2(),
                 icon: CornerDownRight,
                 hint: sessionCountLabel(moveUnder.movable),
                 testId: `${testId}-move-under`,
@@ -208,30 +209,42 @@ export function selectionMenuTree(
       selectionMembersLabel(verbs.markSeenable, sub?.markSeenable)
     ),
     separator("lifecycle"),
-    ...verb("stop", verbs.stoppable, verbs.onStop, `${verbs.stoppable} active`),
+    ...verb(
+      "stop",
+      verbs.stoppable,
+      verbs.onStop,
+      m.session_list_stoppable_active({ stoppable: verbs.stoppable })
+    ),
     ...verb("later", verbs.laterable, verbs.onMoveToLater),
     ...verb(
       "back-from-later",
       verbs.backFromLaterable,
       verbs.onBackFromLater,
-      `${verbs.backFromLaterable} in Later`
+      m.session_list_back_from_laterable_in_later({ back_from_laterable: verbs.backFromLaterable })
     ),
     ...verb(
       "archive",
       verbs.archivable,
       verbs.onArchive,
       verbs.archivableLive === 0
-        ? `${verbs.archivable} stopped`
+        ? m.session_list_value_stopped({ value: verbs.archivable })
         : selectionMembersLabel(verbs.archivable, sub?.archivable)
     ),
-    ...verb("unarchive", verbs.unarchivable, verbs.onUnarchive, `${verbs.unarchivable} archived`),
+    ...verb(
+      "unarchive",
+      verbs.unarchivable,
+      verbs.onUnarchive,
+      m.session_list_unarchivable_archived({ unarchivable: verbs.unarchivable })
+    ),
     separator("danger"),
     ...(verbs.onDelete
       ? [
           {
             kind: "item",
             id: "delete",
-            label: `Delete ${selectionMembersLabel(verbs.count, sub?.count)}`,
+            label: m.session_list_delete_value({
+              value: selectionMembersLabel(verbs.count, sub?.count),
+            }),
             icon: sessionBatchAction("delete").icon,
             // The list's ⌘⌫ cannot reach a portaled context menu: only the bar names it.
             ...(host === "dropdown" ? { hint: "⌘⌫" } : {}),

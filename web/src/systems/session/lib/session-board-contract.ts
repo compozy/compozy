@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The Sessions Kanban wire fields the board reads (`_dx.md` §Session payload,
  * `GET /api/sessions?board_column=…&children=…`, `facets.board`).
@@ -13,11 +14,36 @@ export type SessionBoardColumnId = SessionPayload["board_column"];
 
 /** The board's derived columns in display order, with the names their headers carry. */
 export const SESSION_BOARD_COLUMNS: readonly { id: SessionBoardColumnId; label: string }[] = [
-  { id: "needs_you", label: "Needs you" },
-  { id: "working", label: "Working" },
-  { id: "waiting", label: "Waiting" },
-  { id: "in_review", label: "In review" },
-  { id: "done", label: "Done" },
+  {
+    id: "needs_you",
+    get label() {
+      return m.session_list_needs_you();
+    },
+  },
+  {
+    id: "working",
+    get label() {
+      return m.session_list_working();
+    },
+  },
+  {
+    id: "waiting",
+    get label() {
+      return m.session_list_waiting();
+    },
+  },
+  {
+    id: "in_review",
+    get label() {
+      return m.session_list_in_review();
+    },
+  },
+  {
+    id: "done",
+    get label() {
+      return m.session_list_done();
+    },
+  },
 ];
 
 export type SessionPullRequest = components["schemas"]["SessionPullRequestPayload"];

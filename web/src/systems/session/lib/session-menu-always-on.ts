@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
   ArchiveRestore,
@@ -47,7 +48,7 @@ export function sessionMenuFolderNodes(
     {
       kind: "group",
       id: "folder",
-      label: "Folder",
+      label: m.session_list_folder(),
       children: [
         ...layout.folders.map<MenuTreeNode>(folder => {
           const current = folder.id === layout.folderId;
@@ -67,7 +68,7 @@ export function sessionMenuFolderNodes(
               {
                 kind: "item",
                 id: "unfolder",
-                label: "Remove from folder",
+                label: m.session_list_remove_from_folder(),
                 icon: FolderOutput,
                 testId: `${prefix}-unfolder-${id}`,
                 onSelect: () => layout.onMove(null),
@@ -91,7 +92,7 @@ export function sessionMenuOrderNodes(
     {
       kind: "item",
       id: "move-up",
-      label: "Move up",
+      label: m.session_list_move_up(),
       icon: ArrowUp,
       disabled: onMoveUp === undefined,
       testId: `${prefix}-up-${id}`,
@@ -100,7 +101,7 @@ export function sessionMenuOrderNodes(
     {
       kind: "item",
       id: "move-down",
-      label: "Move down",
+      label: m.session_list_move_down(),
       icon: ArrowDown,
       disabled: onMoveDown === undefined,
       testId: `${prefix}-down-${id}`,
@@ -150,13 +151,26 @@ export function alwaysOnSessionMenuTree(
   if (archived) {
     return tidyMenuTree([
       ...(alwaysOn?.onRestoreAgent
-        ? [item("restore-agent", "Restore agent", ArchiveRestore, alwaysOn.onRestoreAgent)]
+        ? [
+            item(
+              "restore-agent",
+              m.session_list_restore_agent(),
+              ArchiveRestore,
+              alwaysOn.onRestoreAgent
+            ),
+          ]
         : []),
       ...(alwaysOn?.onOpenSettings
         ? [
-            item("open-agent-settings", "Open agent settings", Settings, alwaysOn.onOpenSettings, {
-              disabled: false,
-            }),
+            item(
+              "open-agent-settings",
+              m.session_list_open_agent_settings(),
+              Settings,
+              alwaysOn.onOpenSettings,
+              {
+                disabled: false,
+              }
+            ),
           ]
         : []),
     ]);
@@ -171,11 +185,11 @@ export function alwaysOnSessionMenuTree(
     : [];
   return tidyMenuTree([
     ...(alwaysOn?.onCheckNow
-      ? [item("check-now", "Check now", RefreshCw, alwaysOn.onCheckNow)]
+      ? [item("check-now", m.session_list_check_now(), RefreshCw, alwaysOn.onCheckNow)]
       : []),
     ...(alwaysOn?.onPreviewRead
       ? [
-          item("preview-read", "Preview read", Eye, alwaysOn.onPreviewRead, {
+          item("preview-read", m.session_list_preview_read(), Eye, alwaysOn.onPreviewRead, {
             disabled: false,
           }),
         ]
@@ -184,7 +198,7 @@ export function alwaysOnSessionMenuTree(
       ? [
           item(
             paused ? "resume-agent" : "pause-agent",
-            paused ? "Resume" : "Pause",
+            paused ? m.session_list_resume() : m.session_list_pause(),
             paused ? Play : Pause,
             alwaysOn.onTogglePause,
             { disabled: busy || (paused && alwaysOn.resumeBlocked === true) }
@@ -199,7 +213,7 @@ export function alwaysOnSessionMenuTree(
           {
             kind: "sub" as const,
             id: "move",
-            label: "Move",
+            label: m.session_list_move(),
             icon: FolderInput,
             disabled: busy,
             testId: shared.testIdOf("move"),
@@ -209,20 +223,33 @@ export function alwaysOnSessionMenuTree(
       : []),
     sep("agent"),
     ...(alwaysOn?.onNewSideChat
-      ? [item("new-side-chat", "New side chat", MessageSquarePlus, alwaysOn.onNewSideChat)]
+      ? [
+          item(
+            "new-side-chat",
+            m.session_list_new_side_chat(),
+            MessageSquarePlus,
+            alwaysOn.onNewSideChat
+          ),
+        ]
       : []),
     ...(alwaysOn?.onOpenSettings
       ? [
-          item("open-agent-settings", "Open agent settings", Settings, alwaysOn.onOpenSettings, {
-            disabled: false,
-          }),
+          item(
+            "open-agent-settings",
+            m.session_list_open_agent_settings(),
+            Settings,
+            alwaysOn.onOpenSettings,
+            {
+              disabled: false,
+            }
+          ),
         ]
       : []),
     sep("danger"),
     ...shared.clearNode(),
     ...(alwaysOn?.onArchiveAgent
       ? [
-          item("archive-agent", "Archive agent…", Archive, alwaysOn.onArchiveAgent, {
+          item("archive-agent", m.session_list_archive_agent(), Archive, alwaysOn.onArchiveAgent, {
             destructive: true,
           }),
         ]

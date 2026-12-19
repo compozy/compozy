@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Duration words for a supervision quiet episode: the live "quiet for 12m"
 // segment on the working row and the frozen "no work for 40 minutes" of a
 // legacy inactivity stop. The episode itself is the daemon's
@@ -28,14 +29,14 @@ function pluralize(value: number, unit: string): string {
 export function formatQuietDurationWords(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1_000));
   if (totalSeconds < 60) {
-    return pluralize(totalSeconds, "second");
+    return pluralize(totalSeconds, m.transcript_status_second());
   }
   const hours = Math.floor(totalSeconds / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   if (hours > 0) {
     return minutes > 0
-      ? `${pluralize(hours, "hour")} ${pluralize(minutes, "minute")}`
-      : pluralize(hours, "hour");
+      ? `${pluralize(hours, m.transcript_status_hour())} ${pluralize(minutes, m.transcript_status_minute())}`
+      : pluralize(hours, m.transcript_status_hour());
   }
-  return pluralize(minutes, "minute");
+  return pluralize(minutes, m.transcript_status_minute());
 }

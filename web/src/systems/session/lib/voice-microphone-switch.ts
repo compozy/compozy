@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/composer_states";
 import { type LevelProbe, openLevelProbe } from "./voice-dictation-parts";
 import { FALLBACK_MICROPHONE_NOTICE, microphoneErrorMessage } from "./voice-dictation-support";
 import type { MicrophoneSwitchResult, Part, VoiceDictationPhase } from "./voice-dictation-types";
@@ -74,9 +75,7 @@ export async function switchMicrophone(
   if (!target.cutPart(part, media)) {
     part.release = undefined;
     stopTracks(media);
-    target.onWarning(
-      "Could not record from that microphone. Still recording from the previous one."
-    );
+    target.onWarning(m.composer_states_could_not_record_from_that_microphone_still_recording());
     return null;
   }
   saveMicrophoneId(fellBack ? "" : id);

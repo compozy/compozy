@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type { StateGlyphState } from "@compozy/ui";
 
 import { sessionBadgeSignal } from "./session-badge";
@@ -230,13 +231,14 @@ export function childSessionSummary(
   }
   if (!needsYou && !working && !idle) return null;
   const activity = [
-    needsYou && `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`,
-    working && `${working} working`,
-    idle && `${idle} idle`,
+    needsYou &&
+      `${needsYou} ${needsYou === 1 ? m.session_list_needs_you_2() : m.session_list_need_you()}`,
+    working && m.session_list_working_working({ working }),
+    idle && m.session_list_idle_idle({ idle }),
   ]
     .filter(Boolean)
     .join(" · ");
-  const text = `${children.length} ${children.length === 1 ? "session" : "sessions"} · ${activity}`;
+  const text = `${children.length} ${children.length === 1 ? m.session_list_session() : m.session_list_sessions()} · ${activity}`;
   return { needsYou, working, idle, activity, text };
 }
 

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * How a session's linked work groups and summarizes. The daemon owns every fact here, its order
  * included; the list route returns the full set, so grouping is presentation over one complete
@@ -32,9 +33,15 @@ export interface SessionRunsIn {
 export type LinkGroupId = "needs-you" | "in-progress" | "done";
 
 export const LINK_GROUP_LABEL: Record<LinkGroupId, string> = {
-  "needs-you": "Needs you",
-  "in-progress": "In progress",
-  done: "Done",
+  get "needs-you"() {
+    return m.session_status_needs_you();
+  },
+  get "in-progress"() {
+    return m.session_status_in_progress();
+  },
+  get done() {
+    return m.session_status_done();
+  },
 };
 
 /** Past this many items the list groups by Needs you, In progress and Done. */
@@ -73,7 +80,8 @@ export function linkFacts(item: SessionLinkedWorkItem): SessionPullRequestFacts 
 
 export function linkChip(item: SessionLinkedWorkItem): PullRequestChipModel {
   const chip = pullRequestChipModel(linkFacts(item));
-  if (!chip) throw new Error(`Linked work on "${item.branch}" has no branch`);
+  if (!chip)
+    throw new Error(m.session_status_linked_work_on_branch_has_no_branch({ branch: item.branch }));
   return chip;
 }
 
@@ -117,12 +125,15 @@ export function needsYouCount(items: readonly SessionLinkedWorkItem[]): number {
 }
 
 export function needsYouLabel(count: number): string {
-  return `${count} ${count === 1 ? "needs" : "need"} you`;
+  return m.session_status_count_verb_you({
+    count,
+    verb: count === 1 ? m.session_status_needs() : m.session_status_need(),
+  });
 }
 
 function moreCountLabel(rest: number, allPullRequests: boolean): string | null {
   if (rest <= 0) return null;
-  if (!allPullRequests) return `+${rest} more`;
+  if (!allPullRequests) return m.session_status_rest_more({ rest });
   return `+${rest} ${rest === 1 ? "PR" : "PRs"}`;
 }
 
@@ -153,8 +164,8 @@ export function summaryLinkCount(summary: SessionLinkedWorkSummary): LinkedWorkC
 
 /** `8 linked PRs` when every item is a pull request, `8 linked` when one is not. */
 export function linkedCountLabel({ total, allPullRequests }: LinkedWorkCount): string {
-  if (!allPullRequests) return `${total} linked`;
-  return `${total} linked ${total === 1 ? "PR" : "PRs"}`;
+  if (!allPullRequests) return m.session_status_total_linked({ total });
+  return m.session_status_total_linked_detail1({ total, detail1: total === 1 ? "PR" : "PRs" });
 }
 
 /** `+3 PRs` past the catalog summary's lead, `+3 more` when the rest are not all pull requests. */
@@ -168,14 +179,18 @@ export function summaryMoreLabel(summary: SessionLinkedWorkSummary): string | nu
 export function linkShortName(item: SessionLinkedWorkItem): string {
   const number = linkNumber(item);
   if (number !== null) return `#${number}`;
-  return item.worktree_name ? `worktree ${item.worktree_name}` : `branch ${item.branch}`;
+  return item.worktree_name
+    ? m.session_status_worktree_worktree_name({ worktree_name: item.worktree_name })
+    : m.session_status_branch_branch_2({ branch: item.branch });
 }
 
 /** Says what did not happen, because that is what a person worries about after unlinking. */
 export function linkUnlinkedNote(item: SessionLinkedWorkItem): string {
   return linkNumber(item) !== null
-    ? `It's still on ${repositoryForgeName(item.repository)}. Only the link to this session is gone.`
-    : "Its files are untouched. Only the link to this session is gone.";
+    ? m.session_status_its_still_on_value_only_the_link_to({
+        value: repositoryForgeName(item.repository),
+      })
+    : m.session_status_its_files_are_untouched_only_the_link_to();
 }
 
 /** What a row calls the item: its title, else the worktree, else the branch. */
@@ -204,14 +219,18 @@ export function matchesLink(item: SessionLinkedWorkItem, query: string): boolean
  */
 export function linkSourceLabel(item: SessionLinkedWorkItem, agentLabel: string): string | null {
   if (isRolledUp(item)) return null;
-  if (item.provenance === "user") return "Added by you";
-  return item.provenance === "agent" ? `Added by ${agentLabel}` : null;
+  if (item.provenance === "user") return m.session_status_added_by_you();
+  return item.provenance === "agent"
+    ? m.session_status_added_by_agent_label({ agent_label: agentLabel })
+    : null;
 }
 
 /** The fact a rolled-up row reads on line two. */
 export function linkOriginLabel(item: SessionLinkedWorkItem): string | null {
   if (!isRolledUp(item)) return null;
-  return `From ${item.source_session_title?.trim() || "a child session"}`;
+  return m.session_status_from_value({
+    value: item.source_session_title?.trim() || m.session_status_a_child_session(),
+  });
 }
 
 /** The one status a row shows: the board card's words, else the plainest fact that is left. */
@@ -221,16 +240,27 @@ export function linkStatus(item: SessionLinkedWorkItem): PullRequestPill {
     // A stored number means a pull request exists; only its facts are missing.
     const unknown =
       chip.marker === "unavailable" || chip.marker === "incomplete" || !!item.pr_number;
-    return { label: unknown ? "PR status unknown" : "No pull request yet", tone: "neutral" };
+    return {
+      label: unknown
+        ? m.session_status_pr_status_unknown()
+        : m.session_status_no_pull_request_yet(),
+      tone: "neutral",
+    };
   }
   const { pull_request: pr, pull_request_lookup: lookup } = linkFacts(item);
   const pill = pullRequestPill(pr, lookup);
   if (pill) return chip.stale ? { ...pill, tone: "neutral" } : pill;
   if (pr?.checks.state === "pending") {
-    return { label: `${pr.checks.pending} checks pending`, tone: "neutral" };
+    return {
+      label: m.session_status_pending_checks_pending({ pending: pr.checks.pending }),
+      tone: "neutral",
+    };
   }
   const approved = pr?.review_decision === "approved";
-  return { label: approved ? "Approved" : "Review required", tone: "neutral" };
+  return {
+    label: approved ? m.session_status_approved() : m.session_status_review_required(),
+    tone: "neutral",
+  };
 }
 
 /** Why the status can't be trusted, when it can't. */
@@ -292,13 +322,18 @@ export function linkFailureMessage(failures: readonly SessionLinkFailure[]): str
     cause instanceof Error && cause.message ? [cause.message] : []
   );
   const reason = [...new Set(causes)].join("; ");
-  return `Couldn't link ${names.join(", ")}${reason ? `: ${reason}` : "."}`;
+  return m.session_status_couldnt_link_value_detail1({
+    value: names.join(", "),
+    detail1: reason ? `: ${reason}` : ".",
+  });
 }
 
 /** Refused forks in one sentence, so a selection reads as one refusal. */
 export function linkForkTitle(numbers: readonly number[]): string {
   const names = numbers.map(number => `#${number}`).join(", ");
-  return numbers.length === 1 ? `${names} comes from a fork` : `${names} come from forks`;
+  return numbers.length === 1
+    ? m.session_status_names_comes_from_a_fork({ names })
+    : m.session_status_names_come_from_forks({ names });
 }
 
 /**

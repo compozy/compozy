@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { z } from "zod";
 
 import type { AgentEventPayload } from "@/systems/session/types";
@@ -192,7 +193,7 @@ export function formatClarifyDeadline(deadline: string | null | undefined): stri
   if (Number.isNaN(time.getTime())) {
     return null;
   }
-  return time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return time.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
 }
 
 /**

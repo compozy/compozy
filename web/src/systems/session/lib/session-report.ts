@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type {
   AgentInstanceProposalDisposition,
   AgentInstanceReadStatus,
@@ -189,7 +190,7 @@ function summaryOf(value: unknown): CheckSummary | undefined {
     ? raw.item_keys.flatMap(entry => (text(entry) ? [entry as string] : []))
     : undefined;
   return {
-    title: title ?? "Scheduled briefing",
+    title: title ?? m.session_status_scheduled_briefing(),
     body: body ?? "",
     ...(itemKeys && itemKeys.length > 0 ? { item_keys: itemKeys } : {}),
   };

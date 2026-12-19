@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { QueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { agentInstancesOptions } from "@/systems/agent";
@@ -88,7 +89,7 @@ export function resolveProfilesDiscovery(input: {
     return {
       profiles: [],
       status: "forbidden",
-      error: "Access to profiles is denied",
+      error: m.session_status_access_to_profiles_is_denied(),
       retry: undefined,
     };
   }
@@ -97,7 +98,10 @@ export function resolveProfilesDiscovery(input: {
       return {
         profiles: [],
         status: "forbidden",
-        error: query.error instanceof Error ? query.error.message : "Access to profiles is denied",
+        error:
+          query.error instanceof Error
+            ? query.error.message
+            : m.session_status_access_to_profiles_is_denied(),
         retry: undefined,
       };
     }
@@ -115,14 +119,20 @@ export function resolveProfilesDiscovery(input: {
       return {
         profiles: [],
         status: "forbidden",
-        error: query.error instanceof Error ? query.error.message : "Access to profiles is denied",
+        error:
+          query.error instanceof Error
+            ? query.error.message
+            : m.session_status_access_to_profiles_is_denied(),
         retry: undefined,
       };
     }
     return {
       profiles: [],
       status: "error",
-      error: query.error instanceof Error ? query.error.message : "Failed to load profiles",
+      error:
+        query.error instanceof Error
+          ? query.error.message
+          : m.session_status_failed_to_load_profiles(),
       retry: () => void query.refetch(),
     };
   }

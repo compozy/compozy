@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * Pure view model for one board card (`_uiux.md` S5, US-013/US-014). The card
  * shows at most one status: the needs-you reason first, else the shared PR
@@ -50,7 +51,7 @@ export interface SessionBoardCardLineage {
 
 export interface SessionBoardCardWaiting {
   glyph: StateGlyphState;
-  word: "Waiting" | "Monitoring";
+  word: string;
 }
 
 function needsYouReason(session: SessionBoardPayload): SessionBoardCardStatus | null {
@@ -59,17 +60,17 @@ function needsYouReason(session: SessionBoardPayload): SessionBoardCardStatus | 
   // date leaves behind reads "Back from Later".
   switch (session.badge) {
     case "failed":
-      return { label: "Failed", tone: "destructive" };
+      return { label: m.session_list_failed(), tone: "destructive" };
     case "waiting-for-auth":
-      return { label: "Auth", tone: "attn" };
+      return { label: m.session_list_auth(), tone: "attn" };
     case "waiting-for-input":
       return pendingPermissionCount(session) > 0
-        ? { label: "Approval", tone: "attn" }
-        : { label: "Input", tone: "attn" };
+        ? { label: m.session_list_approval(), tone: "attn" }
+        : { label: m.session_list_input(), tone: "attn" };
     case "needs-attention":
       if (session.returned_from_later_at) return { label: BACK_FROM_LATER_REASON, tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
-        return { label: "Stopped early", tone: "attn" };
+        return { label: m.session_list_stopped_early(), tone: "attn" };
       return { label: sessionBadgeSignal(session.badge).displayLabel, tone: "attn" };
     default:
       return null;
@@ -112,11 +113,11 @@ export function sessionBoardCardRollup(
     total: children.total,
     needsYou: children.needs_you > 0,
     breakdown: [
-      { label: "Needs you", count: children.needs_you },
-      { label: "Working", count: children.working },
-      { label: "Waiting", count: children.waiting },
-      { label: "In review", count: children.in_review },
-      { label: "Done", count: children.done },
+      { label: m.session_list_needs_you(), count: children.needs_you },
+      { label: m.session_list_working(), count: children.working },
+      { label: m.session_list_waiting(), count: children.waiting },
+      { label: m.session_list_in_review(), count: children.in_review },
+      { label: m.session_list_done(), count: children.done },
     ],
   };
 }
@@ -131,7 +132,7 @@ export function sessionBoardCardLineage(
   if (origin !== null) {
     return { kind: origin.kind, verb: origin.verb, title: origin.dividerSubject };
   }
-  return title ? { kind: "child", verb: "Child of", title } : null;
+  return title ? { kind: "child", verb: m.session_list_child_of(), title } : null;
 }
 
 /** A parked card's footer names the wake source it waits on (Waiting column, #1075). */
@@ -140,8 +141,8 @@ export function sessionBoardCardWaiting(
 ): SessionBoardCardWaiting | null {
   if (session.badge !== "waiting") return null;
   return session.waiting_on === "monitor"
-    ? { glyph: "monitoring", word: "Monitoring" }
-    : { glyph: "delegated", word: "Waiting" };
+    ? { glyph: "monitoring", word: m.session_list_monitoring() }
+    : { glyph: "delegated", word: m.session_list_waiting() };
 }
 
 /** `done` is the daemon's finished-unseen class: the card carries the unread dot. */

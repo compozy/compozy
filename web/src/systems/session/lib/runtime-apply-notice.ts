@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
 import { runtimeSelectionMatches, selectionResetRefused } from "./session-runtime-projection";
 import { normalizeRuntimeACPSelections, type RuntimeProviderLiveApply } from "@/systems/runtime";
@@ -79,13 +80,16 @@ export function runtimeApplyNotice(
       status === "ready" &&
       effective?.provider === selected.provider;
     return refused
-      ? { text: "Couldn't apply this now. It retries with the next message.", tone: "destructive" }
-      : { text: "Applies from the next message.", tone: "neutral" };
+      ? {
+          text: m.transcript_status_couldnt_apply_this_now_it_retries_with_the(),
+          tone: "destructive",
+        }
+      : { text: m.transcript_status_applies_from_the_next_message(), tone: "neutral" };
   }
   if (!TURN_ACTIVE_BADGES.has(session.badge)) return null;
   return liveApply === "next_step"
-    ? { text: "Applies at the agent's next step.", tone: "neutral" }
-    : { text: "Applies from the next message.", tone: "neutral" };
+    ? { text: m.transcript_status_applies_at_the_agents_next_step(), tone: "neutral" }
+    : { text: m.transcript_status_applies_from_the_next_message(), tone: "neutral" };
 }
 
 /** The session state this save is judged against; null once a newer selection replaced it. */

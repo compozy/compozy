@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_tools";
 // Tool visual hierarchy (ADR-009): a tool row communicates exactly two axes —
 // status (live / settled / absorbed failure / stopped / turn-ending failure /
 // empty) and kind (command / edit / read / search / web / agent / other).
@@ -41,12 +42,24 @@ export interface SessionToolVisualInput {
 }
 
 const STATUS_LABEL: Record<SessionToolVisualStatus, string> = {
-  live: "Running",
-  settled: "Done",
-  absorbed: "Failed, turn continued",
-  stopped: "Stopped",
-  failed: "Failed",
-  empty: "Empty",
+  get live() {
+    return m.transcript_tools_running();
+  },
+  get settled() {
+    return m.transcript_tools_done();
+  },
+  get absorbed() {
+    return m.transcript_tools_failed_turn_continued();
+  },
+  get stopped() {
+    return m.transcript_tools_stopped();
+  },
+  get failed() {
+    return m.transcript_tools_failed();
+  },
+  get empty() {
+    return m.transcript_tools_empty();
+  },
 };
 
 const COMMAND_TOOLS = new Set(["Bash"]);
@@ -108,5 +121,5 @@ export function liveToolLabel(
 
 /** The parallel row sentence: one honest count, never one row per call. */
 export function parallelToolLabel(count: number): string {
-  return `Running ${count} tools…`;
+  return m.transcript_tools_running_count_tools({ count });
 }

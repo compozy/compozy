@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
 
@@ -54,7 +55,11 @@ export function sessionOriginView(
   return {
     kind,
     parentSessionId,
-    verb: replacement ? "Switched from" : kind === "continue" ? "Continued from" : "Forked from",
+    verb: replacement
+      ? m.transcript_status_switched_from()
+      : kind === "continue"
+        ? m.transcript_status_continued_from()
+        : m.transcript_status_forked_from(),
     pillSubject: kind === "continue" && originAgent !== "" ? originAgent : titleSubject,
     dividerSubject: replacement ? originAgent || titleSubject : titleSubject,
     ...(replacement ? { replacement: true } : {}),
@@ -80,11 +85,15 @@ export function sessionOriginLedgerValue(session: SessionPayload): string | null
   const kind = sessionOriginKind(session);
   if (kind === "continue") {
     const agent = session.lineage?.origin_agent_name?.trim();
-    return agent ? `continue · from ${humanizeAgentSlug(agent)}` : "continue";
+    return agent
+      ? m.transcript_status_continue_from_value({ value: humanizeAgentSlug(agent) })
+      : m.transcript_status_continue();
   }
   if (kind === "fork") {
     const message = session.lineage?.origin_message_id?.trim();
-    return message ? `fork · through ${message}` : "fork";
+    return message
+      ? m.transcript_status_fork_through_message({ message })
+      : m.transcript_status_fork();
   }
   return null;
 }
@@ -103,19 +112,22 @@ export function sessionSeedView(session: SessionPayload): SessionSeedView | null
     // The clone was attempted at fork time and refused: the carried context runs.
     const attemptError = derivation.native_fork_error?.trim() ?? "";
     return attemptError
-      ? { label: "native clone · failed — carried context used", detail: attemptError }
-      : { label: "replay", detail: null };
+      ? {
+          label: m.transcript_status_native_clone_failed_carried_context_used(),
+          detail: attemptError,
+        }
+      : { label: m.transcript_status_replay(), detail: null };
   }
   switch (derivation.native_state) {
     case "loaded":
-      return { label: "native clone · loaded", detail: null };
+      return { label: m.transcript_status_native_clone_loaded(), detail: null };
     case "failed":
       return {
-        label: "native clone · failed — carried context used",
+        label: m.transcript_status_native_clone_failed_carried_context_used(),
         detail: derivation.native_fork_error?.trim() || null,
       };
     default:
-      return { label: "native clone · pending", detail: null };
+      return { label: m.transcript_status_native_clone_pending(), detail: null };
   }
 }
 

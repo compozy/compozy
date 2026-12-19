@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionWorkCandidate } from "./session-linked-work";
 
 /**
@@ -57,7 +58,7 @@ const FORGE_NAMES: Record<string, string> = {
 /** The forge's name for copy; an unrecognized host reads as itself, never as GitHub. */
 export function repositoryForgeName(repository: string | null | undefined): string {
   const host = repository?.split("/")[0]?.toLowerCase() ?? "";
-  return FORGE_NAMES[host] ?? (host || "The forge");
+  return FORGE_NAMES[host] ?? (host || m.session_status_the_forge());
 }
 
 export type SessionLinkSearch =

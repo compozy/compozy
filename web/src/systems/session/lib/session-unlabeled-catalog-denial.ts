@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -8,7 +9,7 @@ import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-
 import { isLabeledCatalogQuery } from "./session-labeled-catalog-gate-keys";
 import { isDeniedLabelReadError } from "./session-list-together-availability";
 
-const DEFAULT_UNLABELED_DENIED_ERROR = new Error("Session catalog access denied");
+const DEFAULT_UNLABELED_DENIED_ERROR = new Error(m.session_status_session_catalog_access_denied());
 
 /**
  * Per-computer cooldown applied when a probe/sibling 200 releases a computer denial only for the

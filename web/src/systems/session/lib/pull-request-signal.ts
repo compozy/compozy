@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * Pure mapping from a session's PR facts to what the chip and the board card draw.
  *
@@ -19,10 +20,18 @@ import type {
 export type PullRequestShape = "open" | "draft" | "merged" | "closed";
 
 export const PULL_REQUEST_SHAPE_WORD: Record<PullRequestShape, string> = {
-  open: "Open",
-  draft: "Draft",
-  merged: "Merged",
-  closed: "Closed",
+  get open() {
+    return m.session_status_open();
+  },
+  get draft() {
+    return m.session_status_draft();
+  },
+  get merged() {
+    return m.session_status_merged();
+  },
+  get closed() {
+    return m.session_status_closed();
+  },
 };
 
 /** Branch label width in the chip, keeping the tail; the full name rides the tooltip. */
@@ -65,30 +74,50 @@ function checksSignal(pr: SessionPullRequest): PullRequestSignalPart {
   const { checks } = pr;
   switch (checks.state) {
     case "failing":
-      return { id: "checks", label: `${checks.failed} failing`, tone: "destructive", mark: "dot" };
+      return {
+        id: "checks",
+        label: m.session_status_failed_failing({ failed: checks.failed }),
+        tone: "destructive",
+        mark: "dot",
+      };
     case "pending":
-      return { id: "checks", label: `${checks.pending} pending`, tone: null, mark: "spinner" };
+      return {
+        id: "checks",
+        label: m.session_status_pending_pending({ pending: checks.pending }),
+        tone: null,
+        mark: "spinner",
+      };
     case "passing":
-      return { id: "checks", label: `${checks.passed} passed`, tone: null, mark: "check" };
+      return {
+        id: "checks",
+        label: m.session_status_passed_passed({ passed: checks.passed }),
+        tone: null,
+        mark: "check",
+      };
     case "none":
-      return { id: "checks", label: "No checks", tone: null, mark: "none" };
+      return { id: "checks", label: m.session_status_no_checks(), tone: null, mark: "none" };
     default:
-      return { id: "checks", label: "Checks unknown", tone: null, mark: "none" };
+      return { id: "checks", label: m.session_status_checks_unknown(), tone: null, mark: "none" };
   }
 }
 
 function reviewSignal(pr: SessionPullRequest): PullRequestSignalPart | null {
   if (pr.review_decision === "changes_requested") {
-    return { id: "review", label: "Changes requested", tone: "destructive", mark: "dot" };
+    return {
+      id: "review",
+      label: m.session_status_changes_requested(),
+      tone: "destructive",
+      mark: "dot",
+    };
   }
   if (pr.mergeable === "conflicting") {
-    return { id: "review", label: "Conflicts", tone: "destructive", mark: "dot" };
+    return { id: "review", label: m.session_status_conflicts(), tone: "destructive", mark: "dot" };
   }
   if (pr.review_decision === "approved") {
-    return { id: "review", label: "Approved", tone: null, mark: "none" };
+    return { id: "review", label: m.session_status_approved(), tone: null, mark: "none" };
   }
   if (pr.review_decision === "review_required") {
-    return { id: "review", label: "Review required", tone: null, mark: "none" };
+    return { id: "review", label: m.session_status_review_required(), tone: null, mark: "none" };
   }
   return null;
 }
@@ -103,7 +132,9 @@ export function pullRequestChipSignals(
 ): PullRequestSignalPart[] {
   if (pr.state !== "open") return [];
   if (pullRequestIsReady(pr, lookup)) {
-    return [{ id: "ready", label: "Ready to merge", tone: "success", mark: "dot" }];
+    return [
+      { id: "ready", label: m.session_status_ready_to_merge(), tone: "success", mark: "dot" },
+    ];
   }
   const signals = [checksSignal(pr), reviewSignal(pr)].filter(
     (part): part is PullRequestSignalPart => part !== null
@@ -112,15 +143,33 @@ export function pullRequestChipSignals(
 }
 
 const LOOKUP_CAUSE_TEXT: Record<string, string> = {
-  credential_missing: "GitHub not connected",
-  unsupported_remote: "This remote isn't on a supported forge",
-  rate_limited: "Rate limited by GitHub",
-  network: "Couldn't reach GitHub",
-  timeout: "GitHub didn't answer in time",
-  provider_disabled: "The forge provider is turned off",
-  selection_incomplete: "Couldn't match a PR for this branch",
-  pr_identity_changed: "This branch now belongs to a different PR",
-  repository_changed: "This project now points at another repository",
+  get credential_missing() {
+    return m.session_status_git_hub_not_connected();
+  },
+  get unsupported_remote() {
+    return m.session_status_this_remote_isnt_on_a_supported_forge();
+  },
+  get rate_limited() {
+    return m.session_status_rate_limited_by_git_hub();
+  },
+  get network() {
+    return m.session_status_couldnt_reach_git_hub();
+  },
+  get timeout() {
+    return m.session_status_git_hub_didnt_answer_in_time();
+  },
+  get provider_disabled() {
+    return m.session_status_the_forge_provider_is_turned_off();
+  },
+  get selection_incomplete() {
+    return m.session_status_couldnt_match_a_pr_for_this_branch();
+  },
+  get pr_identity_changed() {
+    return m.session_status_this_branch_now_belongs_to_a_different_pr();
+  },
+  get repository_changed() {
+    return m.session_status_this_project_now_points_at_another_repository();
+  },
 };
 
 /**
@@ -131,13 +180,14 @@ export function pullRequestCauseText(
   cause: string | null | undefined,
   retryAfter?: string | null
 ): string {
-  const text = (cause && LOOKUP_CAUSE_TEXT[cause]) || "Couldn't look up the pull request";
+  const text =
+    (cause && LOOKUP_CAUSE_TEXT[cause]) || m.session_status_couldnt_look_up_the_pull_request();
   const resumesAt = retryAfter ? Date.parse(retryAfter) : Number.NaN;
   // A reset already past says nothing useful until the next lookup replaces the cached error.
   if (cause !== "rate_limited" || !Number.isFinite(resumesAt) || resumesAt <= Date.now()) {
     return text;
   }
-  return `${text} until ${formatMessageTimestamp(resumesAt)}`;
+  return m.session_status_text_until_detail1({ text, detail1: formatMessageTimestamp(resumesAt) });
 }
 
 /** One line of the details: a plain sentence and a mark, in the signal grammar of the chip. */
@@ -158,18 +208,26 @@ function checksDetail({ checks }: SessionPullRequest): PullRequestDetailLine {
     case "failing":
       return {
         ...line,
-        text: `${checks.failed} of ${total} checks failing`,
+        text: m.session_status_failed_of_total_checks_failing({ failed: checks.failed, total }),
         tone: "destructive",
         mark: "dot",
       };
     case "pending":
-      return { ...line, text: `${checks.pending} of ${total} checks pending`, mark: "spinner" };
+      return {
+        ...line,
+        text: m.session_status_pending_of_total_checks_pending({ pending: checks.pending, total }),
+        mark: "spinner",
+      };
     case "passing":
-      return { ...line, text: `All ${checks.passed} checks passed`, mark: "check" };
+      return {
+        ...line,
+        text: m.session_status_all_passed_checks_passed({ passed: checks.passed }),
+        mark: "check",
+      };
     case "none":
-      return { ...line, text: "No checks", mark: "dot" };
+      return { ...line, text: m.session_status_no_checks(), mark: "dot" };
     default:
-      return { ...line, text: "Checks unknown", mark: "dot" };
+      return { ...line, text: m.session_status_checks_unknown(), mark: "dot" };
   }
 }
 
@@ -177,26 +235,31 @@ function reviewDetail(pr: SessionPullRequest): PullRequestDetailLine {
   const line = { id: "review" as const, tone: null };
   switch (pr.review_decision) {
     case "approved":
-      return { ...line, text: "Approved", mark: "check" };
+      return { ...line, text: m.session_status_approved(), mark: "check" };
     case "changes_requested":
-      return { ...line, text: "Changes requested", tone: "destructive", mark: "dot" };
+      return {
+        ...line,
+        text: m.session_status_changes_requested(),
+        tone: "destructive",
+        mark: "dot",
+      };
     case "review_required":
-      return { ...line, text: "Review required", mark: "dot" };
+      return { ...line, text: m.session_status_review_required(), mark: "dot" };
     case "none":
-      return { ...line, text: "No review needed", mark: "check" };
+      return { ...line, text: m.session_status_no_review_needed(), mark: "check" };
     default:
-      return { ...line, text: "Review unknown", mark: "dot" };
+      return { ...line, text: m.session_status_review_unknown(), mark: "dot" };
   }
 }
 
 function mergeDetail(pr: SessionPullRequest): PullRequestDetailLine {
   const line = { id: "merge" as const, tone: null };
   if (pr.mergeable === "conflicting") {
-    return { ...line, text: "Conflicts", tone: "destructive", mark: "dot" };
+    return { ...line, text: m.session_status_conflicts(), tone: "destructive", mark: "dot" };
   }
   return pr.mergeable === "mergeable"
-    ? { ...line, text: "No conflicts", mark: "check" }
-    : { ...line, text: "Conflicts unknown", mark: "dot" };
+    ? { ...line, text: m.session_status_no_conflicts(), mark: "check" }
+    : { ...line, text: m.session_status_conflicts_unknown(), mark: "dot" };
 }
 
 /** Stale facts keep their words in muted ink, as the chip's own signals do. */
@@ -242,16 +305,22 @@ function branchDetail(lookup: SessionPullRequestLookup | null | undefined): {
 } {
   switch (lookup?.state) {
     case "pending":
-      return { marker: "pending", detail: "Looking up a pull request for this branch" };
+      return {
+        marker: "pending",
+        detail: m.session_status_looking_up_a_pull_request_for_this_branch(),
+      };
     case "error":
       return {
         marker: "unavailable",
         detail: pullRequestCauseText(lookup.cause, lookup.retry_after),
       };
     case "incomplete":
-      return { marker: "incomplete", detail: "Couldn't match a PR for this branch" };
+      return {
+        marker: "incomplete",
+        detail: m.session_status_couldnt_match_a_pr_for_this_branch(),
+      };
     default:
-      return { marker: null, detail: "No pull request for this branch yet" };
+      return { marker: null, detail: m.session_status_no_pull_request_for_this_branch_yet() };
   }
 }
 
@@ -271,7 +340,7 @@ export function pullRequestChipModel(facts: SessionPullRequestFacts): PullReques
         PULL_REQUEST_BRANCH_TAIL_CHARS
       ),
       ...branchDetail(lookup),
-      ariaLabel: `Branch ${branch}`,
+      ariaLabel: m.session_status_branch_branch({ branch }),
     };
   }
   const shape = pullRequestShape(pr);
@@ -292,7 +361,7 @@ export function pullRequestChipModel(facts: SessionPullRequestFacts): PullReques
     causeText:
       lookup.state === "error" ? pullRequestCauseText(lookup.cause, lookup.retry_after) : null,
     observedAt: lookup.observed_at,
-    ariaLabel: `Pull request #${pr.number}, ${word}`,
+    ariaLabel: m.session_status_pull_request_number_word({ number: pr.number, word }),
   };
 }
 
@@ -311,14 +380,17 @@ export function pullRequestPill(
   lookup: SessionPullRequestLookup | null | undefined
 ): PullRequestPill | null {
   if (!pr) return null;
-  if (pr.state === "merged") return { label: "Merged", tone: "info" };
-  if (pr.state === "closed") return { label: "Closed", tone: "neutral" };
-  if (pr.checks.state === "failing") return { label: "Checks failing", tone: "destructive" };
+  if (pr.state === "merged") return { label: m.session_status_merged(), tone: "info" };
+  if (pr.state === "closed") return { label: m.session_status_closed(), tone: "neutral" };
+  if (pr.checks.state === "failing")
+    return { label: m.session_status_checks_failing(), tone: "destructive" };
   if (pr.review_decision === "changes_requested") {
-    return { label: "Changes requested", tone: "destructive" };
+    return { label: m.session_status_changes_requested(), tone: "destructive" };
   }
-  if (pr.mergeable === "conflicting") return { label: "Conflicts", tone: "destructive" };
-  if (pullRequestIsReady(pr, lookup)) return { label: "Ready to merge", tone: "success" };
-  if (pr.draft === true) return { label: "Draft", tone: "neutral" };
+  if (pr.mergeable === "conflicting")
+    return { label: m.session_status_conflicts(), tone: "destructive" };
+  if (pullRequestIsReady(pr, lookup))
+    return { label: m.session_status_ready_to_merge(), tone: "success" };
+  if (pr.draft === true) return { label: m.session_status_draft(), tone: "neutral" };
   return null;
 }

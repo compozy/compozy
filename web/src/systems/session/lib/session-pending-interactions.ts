@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * Reads over the sanitized pending-interaction projection the daemon embeds on
  * every session payload. These are the only source of a needs-you *reason* on
@@ -107,7 +108,9 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
   if (badge !== "waiting-for-auth") return null;
   const questions = pendingClarifyCount(session);
   if (questions === 0) return null;
-  return questions === 1 ? "+1 question" : `+${questions} questions`;
+  return questions === 1
+    ? m.transcript_status_1_question()
+    : m.transcript_status_questions_questions({ questions });
 }
 
 const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionInputPayload, SessionInputsResponse } from "../types";
 import { attachmentExtensionMark, isImageAttachmentMime } from "./attachment-kinds";
@@ -147,11 +148,11 @@ export function queueDeliveryLabel(prompt: QueuedPrompt): string | null {
   switch (prompt.steerDelivery) {
     case "pending_boundary":
     case "pending_injection":
-      return "Waiting for the current tool";
+      return m.transcript_status_waiting_for_the_current_tool();
     case "after_turn":
-      return "After this turn";
+      return m.transcript_status_after_this_turn();
     case "interrupt_fallback":
-      return "Interrupting…";
+      return m.transcript_status_interrupting();
     default:
       return null;
   }
@@ -174,16 +175,16 @@ function inputOwner(
 export function queuedWakeLabel(kind: string | undefined): string {
   switch (kind) {
     case "monitor":
-      return "Monitor";
+      return m.transcript_status_monitor();
     case "session_reply":
-      return "Session reply";
+      return m.transcript_status_session_reply();
     case "subagent_wake":
-      return "Subagent update";
+      return m.transcript_status_subagent_update();
     case "session_child":
     case "session_child_settled":
-      return "Child session";
+      return m.transcript_status_child_session();
     default:
-      return "System";
+      return m.transcript_status_system();
   }
 }
 
@@ -236,7 +237,9 @@ export function operatorQueuedCount(prompts: readonly QueuedPrompt[]): number {
 
 /** The row label for merged wakes, whose text is agent-facing. */
 export function coalescedWakesLabel(wakes: number): string {
-  return wakes === 1 ? "1 monitor fired" : `${wakes} monitors fired`;
+  return wakes === 1
+    ? m.transcript_status_1_monitor_fired()
+    : m.transcript_status_monitors_fired({ wakes });
 }
 
 /**

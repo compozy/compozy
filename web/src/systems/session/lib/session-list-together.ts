@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
@@ -383,7 +384,10 @@ interface TogetherSortKey {
 }
 
 // Orders titles as `localeCompare(other, undefined, { sensitivity: "base" })` does.
-const titleCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const titleCollator = {
+  en: new Intl.Collator("en", { sensitivity: "base" }),
+  "pt-BR": new Intl.Collator("pt-BR", { sensitivity: "base" }),
+};
 
 function togetherSortKey(
   row: Pick<TogetherMergedRow, "session" | "computerId">,
@@ -403,7 +407,7 @@ function compareTogetherKeys(left: TogetherSortKey, right: TogetherSortKey): num
   return (
     left.rank - right.rank ||
     compareBigIntDesc(left.created, right.created) ||
-    (left.title !== right.title && titleCollator.compare(left.title, right.title)) ||
+    (left.title !== right.title && titleCollator[getLocale()].compare(left.title, right.title)) ||
     compareBigIntDesc(left.updated, right.updated) ||
     left.computerId.localeCompare(right.computerId) ||
     left.sessionId.localeCompare(right.sessionId)

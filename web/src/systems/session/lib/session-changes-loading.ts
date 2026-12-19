@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionChangePatch, SessionChangeTarget } from "../adapters/session-changes-api";
 import { flattenTranscriptEntries, type SessionTranscriptData } from "./session-transcript-query";
 
@@ -62,7 +63,10 @@ export function createPatchBatcher(
           for (const entry of entries) {
             const patch = byPath.get(entry.target.path);
             if (patch) entry.resolve(patch);
-            else entry.reject(new Error(`no patch for ${entry.target.path}`));
+            else
+              entry.reject(
+                new Error(m.session_status_no_patch_for_path({ path: entry.target.path }))
+              );
           }
         },
         (error: unknown) => {

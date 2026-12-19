@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 import { processCountLabel } from "./session-processes";
 
 /** The lifecycle verbs that ask what happens to a session's running processes. */
@@ -11,20 +12,31 @@ export interface SessionProcessChoiceCopy {
   note: string;
 }
 
-const KEEP_LABEL = "Keep processes running";
-const KEEP_NOTE =
-  "Kept processes stay listed on the session's composer and under Processes left running.";
+const KEEP_LABEL = m.session_management_keep_processes_running();
+const KEEP_NOTE = m.session_management_kept_processes_stay_listed_on_the_sessions_composer();
 
 function titleFor(action: SessionProcessChoiceAction, sessions: number): string {
-  const verb = action === "stop" ? "Stop" : action === "archive" ? "Archive" : "Delete";
-  return sessions === 1 ? `${verb} this session?` : `${verb} ${sessions} sessions?`;
+  const verb =
+    action === "stop"
+      ? m.session_management_stop()
+      : action === "archive"
+        ? m.session_management_archive()
+        : m.session_management_delete();
+  return sessions === 1
+    ? m.session_management_verb_this_session({ verb })
+    : m.session_management_verb_sessions_sessions({ verb, sessions });
 }
 
 function confirmFor(action: SessionProcessChoiceAction, sessions: number, processes: string) {
   if (action === "stop") {
-    return sessions === 1 ? `Stop session and ${processes}` : `Stop sessions and ${processes}`;
+    return sessions === 1
+      ? m.session_management_stop_session_and_processes({ processes })
+      : m.session_management_stop_sessions_and_processes({ processes });
   }
-  return `${action === "archive" ? "Archive" : "Delete"} and stop ${processes}`;
+  return m.session_management_value_and_stop_processes({
+    value: action === "archive" ? m.session_management_archive() : m.session_management_delete(),
+    processes,
+  });
 }
 
 /**
@@ -38,17 +50,22 @@ export function sessionProcessChoiceCopy(
   processes: number
 ): SessionProcessChoiceCopy {
   const count = processCountLabel(processes);
-  const running = processes === 1 ? "is still running" : "are still running";
+  const running =
+    processes === 1
+      ? m.session_management_is_still_running()
+      : m.session_management_are_still_running();
   return {
     title: titleFor(action, sessions),
     description:
       sessions === 1
-        ? `This session started ${count} that ${running}.`
-        : `These sessions started ${count} that ${running}.`,
+        ? m.session_management_this_session_started_count_that_running({ count, running })
+        : m.session_management_these_sessions_started_count_that_running({ count, running }),
     confirmLabel: confirmFor(action, sessions, count),
     keepLabel: KEEP_LABEL,
     note:
-      action === "delete" ? "Kept processes stay listed under Processes left running." : KEEP_NOTE,
+      action === "delete"
+        ? m.session_management_kept_processes_stay_listed_under_processes_left_running()
+        : KEEP_NOTE,
   };
 }
 
@@ -57,8 +74,8 @@ export function processPortsSentence(ports: readonly number[]): string {
   const unique = [...new Set(ports)];
   if (unique.length === 0) return "";
   const names = unique.map(port => `localhost:${port}`);
-  const last = names.pop();
+  const last = names.pop() ?? "";
   return names.length === 0
-    ? `Listening on ${last}.`
-    : `Listening on ${names.join(", ")} and ${last}.`;
+    ? m.session_management_listening_on_last({ last })
+    : m.session_management_listening_on_value_and_last({ value: names.join(", "), last });
 }

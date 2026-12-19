@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { toast } from "@compozy/ui";
 
 export type SessionCopyKind =
@@ -13,18 +14,54 @@ export type SessionCopyKind =
   | "Subagent title"
   | "IDs";
 
+const COPY_LABEL: Record<SessionCopyKind, () => string> = {
+  "Session ID": m.session_list_copy_id,
+  "Session IDs": m.session_list_copy_ids,
+  Title: m.session_list_copy_title,
+  Titles: m.session_list_copy_titles,
+  "Branch name": m.session_list_copy_branch,
+  "Branch names": m.session_list_copy_branch_names,
+  "Pull request link": m.session_list_copy_pull,
+  "Pull request links": m.session_list_copy_pulls,
+  "Subagent ID": m.session_list_copy_subagent,
+  "Subagent title": m.session_list_copy_subagent_title,
+  IDs: m.session_list_copy_short_ids,
+};
+
 const COPY_NOUN: Record<SessionCopyKind, string> = {
-  "Session ID": "session ID",
-  "Session IDs": "session IDs",
-  Title: "title",
-  Titles: "titles",
-  "Branch name": "branch name",
-  "Branch names": "branch names",
-  "Pull request link": "pull request link",
-  "Pull request links": "pull request links",
-  "Subagent ID": "subagent ID",
-  "Subagent title": "subagent title",
-  IDs: "IDs",
+  get "Session ID"() {
+    return m.session_list_session_id();
+  },
+  get "Session IDs"() {
+    return m.session_list_session_ids();
+  },
+  get Title() {
+    return m.session_list_title();
+  },
+  get Titles() {
+    return m.session_list_titles();
+  },
+  get "Branch name"() {
+    return m.session_list_branch_name();
+  },
+  get "Branch names"() {
+    return m.session_list_branch_names();
+  },
+  get "Pull request link"() {
+    return m.session_list_pull_request_link();
+  },
+  get "Pull request links"() {
+    return m.session_list_pull_request_links();
+  },
+  get "Subagent ID"() {
+    return m.session_list_subagent_id();
+  },
+  get "Subagent title"() {
+    return m.session_list_subagent_title();
+  },
+  get IDs() {
+    return m.session_list_ids();
+  },
 };
 
 /** Clipboard access itself can throw, and some hosts expose no clipboard. */
@@ -41,6 +78,7 @@ export async function tryCopySessionText(value: string): Promise<boolean> {
 
 /** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
-  if (await tryCopySessionText(value)) toast.success(`${kind} copied`);
-  else toast.error(`Couldn't copy the ${COPY_NOUN[kind]}`);
+  if (await tryCopySessionText(value))
+    toast.success(m.session_list_kind_copied({ kind: COPY_LABEL[kind]() }));
+  else toast.error(m.session_list_couldnt_copy_the_value({ value: COPY_NOUN[kind] }));
 }

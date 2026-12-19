@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { UIMessage } from "../types";
 import { SESSION_PROMPT_TOOL_NAME, sessionPromptMessageText } from "./session-message-payload";
 import { asRecord, readNonEmptyString } from "./session-terminal-tools";
@@ -48,15 +49,16 @@ function messagingOutput(result: UIMessage["toolResult"]): Record<string, unknow
 function promptState(prompt: Record<string, unknown>): string | undefined {
   if (prompt.delivery === "held")
     return prompt.held_reason === "instance_archived"
-      ? "Held · agent archived"
-      : "Held until it resumes";
-  if (prompt.disposition === "later") return "In Later";
-  if (prompt.steer_delivery === "injected") return "Steered";
+      ? m.session_status_held_agent_archived()
+      : m.session_status_held_until_it_resumes();
+  if (prompt.disposition === "later") return m.session_status_in_later();
+  if (prompt.steer_delivery === "injected") return m.session_status_steered();
   if (prompt.steer_delivery === "pending_injection" || prompt.steer_delivery === "pending_boundary")
-    return "Waiting for the current tool";
+    return m.session_status_waiting_for_the_current_tool();
   if (prompt.delivery === "after_turn" || prompt.steer_delivery === "after_turn")
-    return "After this turn";
-  if (prompt.disposition === "queued" || prompt.status === "queued") return "Queued";
+    return m.session_status_after_this_turn();
+  if (prompt.disposition === "queued" || prompt.status === "queued")
+    return m.session_status_queued();
   return undefined;
 }
 
@@ -65,27 +67,29 @@ function subagentState(output: Record<string, unknown>): string | undefined {
     output.child_activity === "working" &&
     ["completed", "failed", "canceled", "interrupted"].includes(String(output.status))
   )
-    return "Working";
+    return m.session_status_working();
   switch (output.status) {
     case "queued":
-      return "Queued";
+      return m.session_status_queued();
     case "running":
-      return output.work_state === "waiting_for_children" ? "Waiting on subagents" : "Working";
+      return output.work_state === "waiting_for_children"
+        ? m.session_status_waiting_on_subagents()
+        : m.session_status_working();
     case "waiting":
-      return "Waiting for you";
+      return m.session_status_waiting_for_you();
     case "completed":
       return output.child_activity === "idle" &&
         (output.delivery === "delivered" || output.delivery === "acknowledged")
-        ? "Idle"
-        : "Done";
+        ? m.session_status_idle()
+        : m.session_status_done();
     case "cancel_requested":
-      return "Stopping…";
+      return m.session_status_stopping();
     case "failed":
-      return "Failed";
+      return m.session_status_failed();
     case "canceled":
-      return "Canceled";
+      return m.session_status_canceled();
     case "interrupted":
-      return "Interrupted";
+      return m.session_status_interrupted();
     default:
       return undefined;
   }
@@ -108,9 +112,9 @@ export function messagingToolSummary(message: UIMessage): MessagingToolSummary |
       readNonEmptyString(prompt.target_session_id) ?? readNonEmptyString(args.session_id);
     const subject = detail || target || "";
     const context = [
-      target && detail ? `To ${target}` : null,
-      asRecord(prompt.reply_watch).state === "armed" ? "Reply requested" : null,
-      prompt.replayed === true ? "Replayed" : null,
+      target && detail ? m.session_status_to_target({ target }) : null,
+      asRecord(prompt.reply_watch).state === "armed" ? m.session_status_reply_requested() : null,
+      prompt.replayed === true ? m.session_status_replayed() : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -128,7 +132,7 @@ export function messagingToolSummary(message: UIMessage): MessagingToolSummary |
   const detail = result ?? (title ? task : null);
   const verb =
     name === CANCEL && output.status && output.status !== "canceled"
-      ? "Requested cancellation"
+      ? m.session_status_requested_cancellation()
       : undefined;
   return { subject, state: subagentState(output), detail: detail ?? undefined, failure, verb };
 }

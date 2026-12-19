@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   DESTINATION_COPY,
@@ -101,5 +102,8 @@ export function writeLastSessionProject(value: string): void {
 
 /** "Session started in {project} · {profile}" — names both axes the operator may have aggregated. */
 export function sessionStartedToast(projectLabel: string, profile: string): string {
-  return `Session started in ${projectLabel} · ${profile}`;
+  return m.session_status_session_started_in_project_label_profile({
+    project_label: projectLabel,
+    profile,
+  });
 }
