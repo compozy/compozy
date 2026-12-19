@@ -1,0 +1,203 @@
+---
+title: "Vault"
+description: "Armazene segredos criptografados gerenciados pelo CompozyOS. Consulte metadados com dados sensíveis ocultos pela CLI, pelo HTTP, pelo UDS, pela web e no escopo da sessão."
+---
+
+O cofre do CompozyOS armazena de forma criptografada os segredos gerenciados pelo daemon. Use-o quando quiser que o CompozyOS gerencie o ciclo de vida do valor sem precisar ler o ambiente do processo do daemon.
+
+<OperatorNote>
+  As consultas ao cofre retornam apenas metadados. Pela CLI, pelo HTTP, pelo UDS e pela web, você
+  pode listar, inspecionar, gravar e excluir referências. Essas interfaces nunca devolvem o valor de
+  um segredo em texto aberto.
+</OperatorNote>
+
+## Modelo de referências
+
+O CompozyOS aceita duas famílias de referências a segredos.
+
+| Família de referências     | Responsável          | Comportamento do runtime                                                                                                                                   |
+| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env:NAME`                 | Ambiente do operador | O CompozyOS lê `NAME` do ambiente do processo do daemon quando um componente do runtime precisa do valor.                                                  |
+| `vault:<namespace>/<path>` | Cofre do CompozyOS   | O CompozyOS armazena o segredo criptografado e só resolve o valor internamente ao iniciar ou preparar um recurso. Os diagnósticos ocultam dados sensíveis. |
+
+O cofre aceita os namespaces a seguir.
+
+| Namespace       | Referências comuns                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `providers`     | `vault:providers/openrouter/api-key`                                                       |
+| `profiles`      | `vault:profiles/studio/providers/openrouter/api-key`                                       |
+| `automation`    | `vault:automation/deploy-webhook/signing-secret`                                           |
+| `mcp`           | `vault:mcp/global/github/env/GITHUB_TOKEN`, `vault:mcp/ws/acme/linear/oauth/client-secret` |
+| `hooks`         | `vault:hooks/post-task/GITHUB_TOKEN`                                                       |
+| `extensions`    | `vault:extensions/slack/app-token`                                                         |
+| `sessions`      | `vault:sessions/sess_123/github-token`                                                     |
+| `observability` | `vault:observability/newrelic-license`                                                     |
+
+As entradas do cofre de uma sessão são registros comuns do cofre no namespace `sessions`. O CompozyOS usa o prefixo determinístico `vault:sessions/<session_id>/` para filtrá-las. Não existe uma tabela separada de segredos de sessão.
+
+Os nomes exigem um namespace compatível. Cada segmento do caminho separado por barras começa com uma letra ou dígito e só aceita letras, dígitos, pontos, sublinhados e hífens. O primeiro segmento após o namespace deve usar minúsculas. Referências de perfil também usam `profiles/<profile>/{providers|extensions}/<owner>/<key>` com um nome de perfil válido.
+
+## Interfaces públicas
+
+Os agentes podem gerenciar o cofre pelas mesmas interfaces do daemon que usam para o restante do CompozyOS.
+
+| Interface          | Operações                                            | Observações                                                                                                                                           |
+| ------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI via UDS        | `compozy vault list`, `get`, `put`, `delete`         | `put` só aceita o conteúdo do segredo por `--value-stdin`.                                                                                            |
+| API HTTP           | `/api/vault/secrets` e `/api/vault/secrets/metadata` | A interface web e os clientes externos locais usam essas rotas. As rotas HTTP do cofre usam a proteção de acesso privilegiado via loopback do daemon. |
+| API via UDS        | Mesmos formatos de rota do HTTP                      | A CLI e os agentes locais usam o socket de domínio Unix.                                                                                              |
+| Interface web      | Página do cofre                                      | Lista metadados, filtra por namespace ou prefixo, grava novos valores e exclui referências.                                                           |
+| Inspetor de sessão | Painel do cofre da sessão                            | Lista metadados de referências `vault:sessions/<session_id>/`.                                                                                        |
+
+A resposta sempre oculta os dados sensíveis.
+
+```json
+{
+  "secret": {
+    "ref": "vault:sessions/sess_123/github-token",
+    "namespace": "sessions",
+    "kind": "token",
+    "present": true,
+    "created_at": "2026-05-02T10:00:00Z",
+    "updated_at": "2026-05-02T10:00:00Z"
+  }
+}
+```
+
+Nenhuma operação de listagem, consulta, exclusão ou leitura de configurações retorna campos como `secret_value`, `encrypted_value`, tokens ou chaves de API. A saída da CLI e as telas da web também os omitem.
+
+## Vínculos do MCP e das extensões
+
+As configurações manuais do MCP aceitam valores de segredos apenas para gravação. O sistema os armazena no namespace `mcp` do escopo correspondente. As consultas de gerenciamento mostram as chaves configuradas e indicam se há segredos. O executor MCP resolve as referências salvas ao iniciar ou chamar um servidor. As credenciais permanecem isoladas por escopo e proprietário.
+
+As entradas do manifesto de uma extensão usam o namespace de segredos do escopo da própria extensão. Cada entrada pode vincular um segredo existente da mesma instância da extensão. Uma entrada de extensão não pode importar referências manuais de MCP. As definições manuais existentes e as respectivas credenciais permanecem intactas.
+
+## Uso pela CLI
+
+Liste todos os metadados com dados sensíveis ocultos.
+
+```bash
+compozy vault list
+```
+
+Filtre por namespace.
+
+```bash
+compozy vault list --namespace providers -o json
+```
+
+Filtre uma sessão específica.
+
+```bash
+compozy vault list --prefix vault:sessions/sess_123/
+```
+
+Armazene um segredo sem incluí-lo no histórico do shell.
+
+```bash
+printf "%s" "$TOKEN" |
+  compozy vault put vault:sessions/sess_123/github-token --kind token --value-stdin
+```
+
+Consulte os metadados de uma referência.
+
+```bash
+compozy vault get vault:sessions/sess_123/github-token
+```
+
+Exclua uma referência.
+
+```bash
+compozy vault delete vault:sessions/sess_123/github-token
+```
+
+`compozy vault put` não oferece a opção `--value`. Passar segredos pelos argumentos do processo pode expô-los no histórico do shell ou na inspeção de processos.
+
+Se você omitir `--kind` ao trocar um segredo, o CompozyOS manterá os metadados de tipo da referência.
+
+## Uso pela API
+
+O HTTP e o UDS oferecem o mesmo modelo de rotas.
+
+| Método   | Rota                                    | Finalidade                                                              |
+| -------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| `GET`    | `/api/vault/secrets?prefix=&namespace=` | Lista os metadados com dados sensíveis ocultos.                         |
+| `GET`    | `/api/vault/secrets/metadata?ref=...`   | Consulta os metadados de uma referência com os dados sensíveis ocultos. |
+| `PUT`    | `/api/vault/secrets`                    | Armazena ou substitui um segredo que aceita apenas gravação.            |
+| `DELETE` | `/api/vault/secrets?ref=...`            | Exclui uma referência.                                                  |
+
+Requisição de gravação
+
+```json
+{
+  "ref": "vault:sessions/sess_123/github-token",
+  "kind": "token",
+  "secret_value": "..."
+}
+```
+
+O daemon valida a sintaxe da referência e o namespace e exige um valor não vazio para `secret_value`. Após gravar, retorna o registro de metadados salvo. Antes de armazenar o valor enviado, o daemon o registra no mecanismo dinâmico de ocultação. Quando a mesma referência é excluída ou substituída, o daemon remove o registro desse valor.
+
+As rotas HTTP do cofre atendem à interface web local e às integrações locais. Por isso, o CompozyOS aplica a proteção de acesso privilegiado via loopback às consultas de metadados e às alterações. Agentes e ferramentas locais podem usar as mesmas rotas via UDS sem expor a porta HTTP.
+
+## Interface web
+
+Use a página do cofre para consultar metadados globais e atualizar valores que aceitam apenas gravação.
+
+Em **Novo segredo**, o campo **Nome** aceita um caminho como `automation/editorial/notes-token`. O formulário acrescenta `vault:` se você omitir esse trecho. A ajuda do campo de nome explica os namespaces compatíveis. Para um nome inválido, o formulário indica o formato correto. A caixa de diálogo preserva o nome, o rótulo e o valor informado para que você possa corrigir o nome sem digitar o segredo novamente.
+
+A lista oferece os seguintes recursos.
+
+- Filtro por namespace
+- Filtro por prefixo
+- Limpeza do prefixo ao mudar para um namespace ao qual ele não pertence
+- Criação ou atualização por referência
+- Exclusão por referência
+- Execução em sequência das operações de substituição e exclusão da mesma referência selecionada
+- Estados de carregamento, lista vazia, erro, gravação pendente e exclusão pendente
+
+As páginas de sessão têm uma aba Cofre no inspetor. Ela mostra apenas as entradas abaixo de `vault:sessions/<session_id>/` e abrevia o rótulo para exibir apenas o sufixo local da sessão.
+
+## Observações operacionais
+
+O provedor de chaves padrão é `file`. Ele nunca consulta o chaveiro do sistema operacional, nem durante a inicialização ou o diagnóstico. Instalações existentes mantêm o comportamento atual. `COMPOZY_VAULT_KEY` tem prioridade sobre a chave em arquivo. Caso contrário, o CompozyOS cria `$COMPOZY_HOME/vault.key` no primeiro uso. No Unix, o CompozyOS cria o arquivo com permissões `0600` e rejeita permissões de grupo ou de outros usuários ao reabrir a chave. No Windows, os controles de acesso do sistema de arquivos determinam o acesso ao arquivo.
+
+### Como ativar o chaveiro do sistema operacional
+
+Se o cofre já usa uma chave em arquivo, remova a definição de `COMPOZY_VAULT_KEY`. Execute o comando a seguir na máquina que contém o diretório de dados do CompozyOS.
+
+```bash
+compozy vault key migrate
+```
+
+O comando importa a chave existente, lê a chave importada e confirma que ela descriptografa todos os registros do cofre. Só então altera a configuração no diretório de dados para o valor a seguir.
+
+```toml
+[vault]
+key_provider = "os-keyring"
+```
+
+Essa opção vale para toda a máquina. O sistema rejeita substituições no perfil ou no workspace. Se você alterar a opção sem executar a migração, a operação falhará antes de consultar o chaveiro do sistema operacional. A migração registra em `vault.keyring-ready` uma confirmação local da ativação. O registro não contém chaves de criptografia nem valores de segredos.
+
+A migração mantém `vault.key` e avisa que ainda há uma cópia da chave em texto aberto no disco. Para removê-la após a verificação, passe explicitamente a opção a seguir.
+
+```bash
+compozy vault key migrate --remove-file-key
+```
+
+Você pode repetir a migração com segurança, mesmo após remover o arquivo. Se a verificação falhar, a chave em arquivo e a seleção do provedor permanecerão intactas. Se o chaveiro estiver indisponível ou bloqueado, o sistema não voltará automaticamente ao provedor de arquivos.
+
+No macOS, a integração existente `go-keyring` usa `/usr/bin/security`. Quando o chaveiro de login está desbloqueado, em geral não é preciso confirmar o acesso. A criação de uma entrada ou o acesso a um chaveiro bloqueado pode exigir permissão ou senha. O CompozyOS não garante uma ativação sem solicitações de confirmação. O daemon lê a chave do sistema operacional no primeiro uso e a mantém na memória durante a execução do processo. Ele não consulta o chaveiro para cada segredo. Se a leitura inicial do chaveiro falhar, desbloqueie o armazenamento de credenciais e reinicie o daemon antes de tentar novamente.
+
+### Como voltar ao provedor de arquivos
+
+Se você preservou o arquivo `vault.key` original, volte a definir `vault.key_provider` como `"file"` na configuração do diretório de dados. Não substitua a chave por uma nova. Os registros existentes exigem a chave original. Se tiver removido o arquivo, restaure a chave original de um backup seguro antes de selecionar `file`.
+
+Excluir uma referência do cofre remove o valor armazenado. O CompozyOS preserva as configurações existentes que ainda apontam para ela. Provedores, servidores MCP, hooks, gatilhos de automação ou consumidores do escopo de sessão que dependem da referência podem indicar credenciais ausentes até que você salve outro valor.
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta as referências usadas nas configurações de provedores, MCP, automações, hooks e extensões.
+- [mcp.json](/docs/configuration/mcp-json) documenta `secret_env` do MCP e `client_secret_ref` do OAuth.
+- [Referência da API](/docs/api) lista as rotas do cofre.
+- [Referência da CLI](/docs/cli/vault) contém as páginas geradas para os comandos `compozy vault`.

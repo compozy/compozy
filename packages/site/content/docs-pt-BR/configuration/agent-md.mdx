@@ -1,0 +1,525 @@
+---
+title: "AGENT.md"
+description: "Consulte o esquema completo de AGENT.md aceito pelo runtime, as regras de leitura, exemplos de provedores, arquivos auxiliares do MCP e diferenças em relação à RFC."
+---
+
+`AGENT.md` define um agente do CompozyOS com um cabeçalho estruturado e um prompt obrigatório em Markdown. O CompozyOS armazena os agentes nos diretórios de recursos a seguir.
+
+```text
+$COMPOZY_HOME/agents/<agent-name>/AGENT.md
+<workspace>/.compozy/agents/<agent-name>/AGENT.md
+<additional-root>/.compozy/agents/<agent-name>/AGENT.md
+```
+
+O leitor aplica regras estritas. Campos desconhecidos no cabeçalho impedem o carregamento.
+
+<OperatorNote>
+  A RFC 001 descreve recursos que a implementação atual ainda não oferece. Esta página documenta os
+  campos aceitos pelo runtime atual. A lista no fim da página inclui campos do rascunho ainda
+  incompatíveis, como `description`, `skills.inherit` e `skills.extra_sources`. Os diretórios
+  adicionais de skills fazem parte da configuração do runtime. Consulte [`skills.sources` e
+  `skills.custom_sources`](/docs/skills/sources).
+</OperatorNote>
+
+## Referência rápida
+
+| Campo              | Tipo                             | Padrão                                                                | Valores válidos                                                                               | Descrição                                                                                                         |
+| ------------------ | -------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `name`             | string                           | obrigatório                                                           | Após remover espaços nas extremidades, `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). | Identidade do agente e chave de descoberta.                                                                       |
+| `provider`         | string                           | `[defaults].provider`                                                 | Chave de um provedor integrado ou personalizado.                                              | Provedor que define o comando, o modelo, o modo de autenticação e os metadados do runtime.                        |
+| `command`          | string                           | `command` do provedor                                                 | Exige um valor não vazio para substituir o padrão.                                            | Comando de inicialização do ACP específico do agente.                                                             |
+| `model`            | string                           | `models.default` do provedor                                          | ID exato do modelo aceito pelo adaptador ativo.                                               | Preferência de modelo do agente aplicada antes do primeiro prompt.                                                |
+| `reasoning_effort` | string                           | Modelo padrão recomendado, seguido do padrão do provedor ou adaptador | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`.                          | Padrão do agente usado quando a criação da sessão não define outro valor.                                         |
+| `tools`            | array de strings                 | vazio                                                                 | ToolIDs canônicos exatos ou curingas por prefixo de namespace.                                | Sintaxe da lista adicional de ferramentas permitidas para o agente.                                               |
+| `toolsets`         | array de strings                 | vazio                                                                 | ToolsetIDs canônicos.                                                                         | Conjuntos adicionais de ferramentas permitidos para o agente, identificados pelo nome.                            |
+| `deny_tools`       | array de strings                 | vazio                                                                 | ToolIDs canônicos exatos ou curingas por prefixo de namespace.                                | Restrições de ferramentas que sempre reduzem as permissões do agente.                                             |
+| `permissions`      | string                           | `[permissions].mode`, com valor padrão `approve-all`                  | `deny-all`, `approve-reads`, `approve-all`                                                    | Modo de permissão específico do agente.                                                                           |
+| `workspace_access` | string                           | ausente                                                               | ausente ou `unrestricted`                                                                     | Permissão que apenas o operador pode conceder para acessar todos os projetos, o escopo Usuário e todos os perfis. |
+| `skills`           | objeto                           | vazio                                                                 | No momento, o único valor aceito é `disabled`.                                                | Registro de desativação de skills por nome lógico e política de sobreposição local do agente.                     |
+| `category_path`    | array de strings                 | vazio                                                                 | Segmentos de caminho não vazios, sem `.`, `..`, `/` ou `\`.                                   | Hierarquia usada apenas para exibição na CLI, na API e na interface web.                                          |
+| `mcp_servers`      | array de objetos de servidor MCP | vazio                                                                 | Cada objeto exige `name` e `command`.                                                         | Servidores MCP locais do agente.                                                                                  |
+| `hooks`            | array de declarações de hooks    | vazio                                                                 | Mesma estrutura de declaração dos hooks da configuração.                                      | Declarações de hooks no escopo do agente.                                                                         |
+| Corpo em Markdown  | Texto em Markdown                | obrigatório                                                           | Deve conter texto após a remoção dos espaços nas extremidades.                                | Prompt de função do agente incluído no prompt de inicialização.                                                   |
+
+Quando `tools` e `toolsets` estão vazios, a definição do agente não acrescenta uma lista de permissões. Em uma sessão gerenciada sem outras restrições, o MCP hospedado expõe todo o catálogo de ferramentas disponíveis para chamada. Preencha `tools` ou `toolsets` somente para limitar o agente a um conjunto explícito. Políticas exclusivas de descoberta ainda podem indicar `compozy__bootstrap` ou `compozy__catalog`. O CompozyOS deixou de usar esses conjuntos como limite padrão de toda sessão hospedada sem outras restrições. Para descobrir recursos nativos do runtime do CompozyOS, os agentes devem resolver o ID canônico `compozy__tool_search` e consultar os descritores pelo ID canônico `compozy__tool_info`. Antes de usar comandos `compozy ...` equivalentes no shell, devem chamar a ferramenta específica pela referência devolvida pelo ambiente de execução. Apenas operadores podem iniciar e encerrar sessões OAuth do MCP, gerenciar o ciclo de vida do daemon, gravar segredos diretamente e configurar raízes de confiança. Essas operações continuam disponíveis pela CLI, pelo HTTP e pelo UDS, fora do catálogo de ferramentas.
+
+Se `tools`, `toolsets` ou a política de uma sessão delegada exigir ferramentas específicas, o MCP hospedado passa a fazer parte do contrato de inicialização. Quando não consegue disponibilizá-las, o CompozyOS interrompe a criação da sessão antes de iniciar o provedor. Assim, o agente não recebe um prompt que exija ferramentas indisponíveis.
+
+Ao iniciar a sessão, o daemon também acrescenta ao corpo do agente um contexto do runtime. Esse contexto identifica o CompozyOS como ambiente de execução e inclui dados da sessão e do workspace. Os autores dos agentes não precisam repetir essas informações em cada `AGENT.md`.
+
+## Descoberta e ordem de prioridade
+
+O CompozyOS carrega os agentes visíveis a partir do estado do workspace associado à sessão.
+
+| Ordem | Origem            | Caminho                                                                   |
+| ----- | ----------------- | ------------------------------------------------------------------------- |
+| 1     | Raiz do workspace | `<workspace>/.compozy/agents/<name>/AGENT.md`                             |
+| 2     | Raízes adicionais | `<additional-root>/.compozy/agents/<name>/AGENT.md`, na ordem de registro |
+| 3     | Diretório global  | `$COMPOZY_HOME/agents/<name>/AGENT.md`                                    |
+
+A primeira definição encontrada tem prioridade. Se dois arquivos definirem o mesmo `name`, o CompozyOS mantém o primeiro e ignora as definições de prioridade menor.
+
+## Agentes e funções integrados
+
+A instalação cria `general` como agente público gerenciado padrão. Você pode editá-lo. Para selecionar outros agentes definidos pelo usuário, use `[roles.<role>].agent`, por exemplo, `[roles.auto_title]`. A versão v0.9.0 removeu a antiga função `coordinator`. Ainda é possível ler sessões `coordinator` existentes, mas não retomá-las.
+
+## Regras de leitura
+
+| Regra                    | Comportamento                                                                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delimitador do cabeçalho | O arquivo deve começar com `---` e incluir `---` como delimitador de fechamento.                                                                           |
+| Linguagem do cabeçalho   | O CompozyOS tenta interpretar o cabeçalho como YAML. Se a leitura falhar, tenta TOML.                                                                      |
+| Campos desconhecidos     | Campos desconhecidos em YAML ou TOML geram erros.                                                                                                          |
+| Corpo                    | O leitor remove os espaços nas extremidades do corpo em Markdown após o cabeçalho. Se o corpo ficar vazio, a leitura falha com `agent prompt is required`. |
+| Correspondência do nome  | `LoadAgentDef(name)` exige que o valor de `name` lido corresponda ao diretório ou nome solicitado.                                                         |
+| Caminho da categoria     | `category_path` deve ser um array. O leitor rejeita `categories` e strings com barras, como `Marketing/Sales`.                                             |
+| Arquivo auxiliar         | O arquivo opcional `mcp.json` fica ao lado de `AGENT.md`. Ele substitui por inteiro os objetos dos servidores MCP de mesmo nome declarados no cabeçalho.   |
+
+## Exemplo completo com comentários
+
+```text
+---
+# Required. This must match the directory name when loaded by name.
+name: reviewer
+
+# Optional if [defaults].provider is set in config.toml.
+provider: claude
+
+# Optional. Defaults to the provider models.default.
+model: claude-sonnet-5
+
+# Optional. Empty uses the provider/adapter default; explicit none is a real value.
+reasoning_effort: max
+
+# Optional. Set only when this agent should be limited to these ToolIDs.
+tools:
+  - "mcp__github__*"
+
+# Optional. Set only when this agent should be limited to these toolsets.
+toolsets:
+  - "compozy__sessions"
+
+# Optional. Denies always narrow the allowed set.
+deny_tools:
+  - "compozy__session_stop"
+
+# Optional. Defaults to [permissions].mode.
+permissions: approve-reads
+
+# Optional. Display-only UI/CLI/API organization path.
+category_path:
+  - Engineering
+  - Review
+
+# Optional. Merged after top-level and provider MCP servers.
+mcp_servers:
+  - name: github
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    secret_env:
+      GITHUB_TOKEN: "env:GITHUB_TOKEN"
+
+# Optional. Agent-scoped hooks automatically match this agent name.
+hooks:
+  - name: reviewer-started
+    event: session.post_create
+    mode: async
+    command: printf
+    args: ["reviewer ready\n"]
+---
+
+You are a senior code reviewer.
+
+Review code for correctness, security boundaries, data loss, races, and missing tests.
+Put blocking findings first and cite the relevant file or symbol.
+```
+
+## Detalhes dos campos
+
+### `name`
+
+| Atributo        | Valor                                                                                                                                                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                                                                                                                                                         |
+| Padrão          | nenhum                                                                                                                                                                                                                                         |
+| Obrigatório     | sim                                                                                                                                                                                                                                            |
+| Valores válidos | O leitor remove espaços nas extremidades. O resultado deve corresponder a `^[a-z][a-z0-9_-]{0,105}$`. Comece com uma letra ASCII minúscula e use apenas letras ASCII minúsculas, números, hífens ou sublinhados. O limite é de 106 caracteres. |
+| Descrição       | Identidade do agente usada na descoberta, na seleção pela CLI ou API, no escopo dos hooks e na resolução de duplicatas.                                                                                                                        |
+
+### `provider`
+
+| Atributo        | Valor                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                                             |
+| Padrão          | `[defaults].provider`                                                                                                              |
+| Obrigatório     | Obrigatório durante a resolução, exceto quando `[defaults].provider` estiver definido.                                             |
+| Valores válidos | Chave de um provedor integrado ou chave personalizada de `[providers.<name>]`.                                                     |
+| Descrição       | Seleciona o comando do provedor, o modelo padrão, os servidores MCP do provedor, o modo de autenticação e os metadados do runtime. |
+
+### `command`
+
+| Atributo        | Valor                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                                                                                  |
+| Padrão          | `command` do provedor selecionado                                                                                                                                       |
+| Obrigatório     | não                                                                                                                                                                     |
+| Valores válidos | Quando definido, o comando deve ter conteúdo.                                                                                                                           |
+| Descrição       | Substitui o comando de inicialização do provedor para este agente. O CompozyOS interpreta as aspas como um shell e executa o comando diretamente, sem iniciar um shell. |
+
+### `model`
+
+| Atributo        | Valor                                                                        |
+| --------------- | ---------------------------------------------------------------------------- |
+| Tipo            | string                                                                       |
+| Padrão          | `models.default` do provedor selecionado                                     |
+| Obrigatório     | não                                                                          |
+| Valores válidos | Qualquer string. O valor pode ficar vazio se o provedor não tiver um padrão. |
+| Descrição       | Metadados de modelo específicos do agente.                                   |
+
+Após criar ou carregar a sessão, o CompozyOS aplica o ID exato pela opção de modelo ativa do ACP. Um ID que o provedor não anunciou gera `model_unavailable`. O CompozyOS não cria aliases nem seleciona automaticamente o modelo padrão do provedor.
+
+### `reasoning_effort`
+
+| Atributo        | Valor                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                    |
+| Padrão          | vazio, para manter o padrão do provedor ou adaptador                                                      |
+| Obrigatório     | não                                                                                                       |
+| Valores válidos | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`                                       |
+| Descrição       | Padrão do agente aplicado apenas quando a criação da sessão não informa um nível de raciocínio explícito. |
+
+Ao iniciar a sessão, o CompozyOS aplica primeiro o modelo, atualiza as opções anunciadas pelo ACP e aplica o nível de raciocínio antes do primeiro prompt. O sistema envia `none` explícito se o provedor o anunciar. Um valor vazio dispensa a chamada RPC de nível de raciocínio. Se as opções ativas estiverem ausentes ou forem incompatíveis, o sistema retorna `reasoning_option_missing` ou `reasoning_effort_unsupported`.
+
+### `tools`
+
+| Atributo        | Valor                                                                                                                                                                                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | array de strings                                                                                                                                                                                                                                           |
+| Padrão          | vazio                                                                                                                                                                                                                                                      |
+| Obrigatório     | não                                                                                                                                                                                                                                                        |
+| Valores válidos | Use ToolIDs canônicos exatos, como `compozy__skill_view`, ou curingas por prefixo de namespace, como `compozy__skill_*` e `mcp__github__*`. O leitor rejeita `*`, nomes com pontos, hífens, maiúsculas e curingas de sufixo ou no meio de um segmento.     |
+| Descrição       | Sintaxe da lista opcional de ferramentas que a camada de políticas do registro permite ao agente. A lista não amplia a autoridade além de `[permissions].mode`. Quando vazia, a definição do agente não limita as ferramentas expostas pelo MCP hospedado. |
+
+### `toolsets`
+
+| Atributo        | Valor                                                                                                                                                                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | array de strings                                                                                                                                                                                                                                                                 |
+| Padrão          | vazio                                                                                                                                                                                                                                                                            |
+| Obrigatório     | não                                                                                                                                                                                                                                                                              |
+| Valores válidos | ToolsetIDs canônicos, como `compozy__bootstrap`, `compozy__catalog` ou `linear__read`.                                                                                                                                                                                           |
+| Descrição       | Conjuntos opcionais de ferramentas permitidos para o agente, identificados pelo nome. Os conjuntos são independentes de `tools`. Não inclua IDs de conjuntos em `tools`. Quando o campo fica vazio, a definição do agente não limita as ferramentas expostas pelo MCP hospedado. |
+
+### `deny_tools`
+
+| Atributo        | Valor                                                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | array de strings                                                                                                                               |
+| Padrão          | vazio                                                                                                                                          |
+| Obrigatório     | não                                                                                                                                            |
+| Valores válidos | Mesma sintaxe de `tools`. Use ToolIDs canônicos exatos ou padrões com curingas por prefixo de namespace.                                       |
+| Descrição       | Restrição explícita de permissões. Uma proibição pode coincidir com uma permissão. Ao avaliar a política, o sistema dá prioridade à proibição. |
+
+### `permissions`
+
+| Atributo        | Valor                                                   |
+| --------------- | ------------------------------------------------------- |
+| Tipo            | string                                                  |
+| Padrão          | `[permissions].mode`, cujo valor padrão é `approve-all` |
+| Obrigatório     | não                                                     |
+| Valores válidos | `deny-all`, `approve-reads`, `approve-all`              |
+| Descrição       | Substitui o modo de permissão global para este agente.  |
+
+### `workspace_access`
+
+| Atributo        | Valor                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                                                            |
+| Padrão          | ausente (as sessões permanecem vinculadas ao próprio projeto ou ao escopo Usuário e ao próprio perfil)                                            |
+| Obrigatório     | não                                                                                                                                               |
+| Valores válidos | ausente ou `unrestricted`                                                                                                                         |
+| Descrição       | Permite que as sessões deste agente consultem dados e executem ações em todos os projetos, no escopo Usuário e em todos os perfis, com auditoria. |
+
+```yaml
+---
+name: companion
+workspace_access: unrestricted
+permissions: approve-reads
+---
+```
+
+Somente você, como operador, pode definir esse campo. Use o editor de agentes na interface web, as rotas HTTP de agentes sem credenciais de agente ou edite o arquivo. Se um agente tentar definir ou ampliar a permissão por `compozy__agent_create` ou em uma atualização de agente, receberá `workspace_access_operator_only`. Agentes instalados pelo marketplace ou por uma extensão não podem incluir o campo. O carregador o remove e emite o diagnóstico `workspace_access_untrusted_source`.
+
+A permissão fica fixa ao iniciar a sessão e aparece nela como `effective_workspace_access`. Uma sessão iniciada por outro agente nunca recebe mais acesso que esse agente. A permissão mantém as regras de aprovação de ferramentas. `permissions` continua a determinar quais ferramentas com risco exigem sua aprovação. Cada decisão permitida pela concessão gera um registro `workspace.access_granted` com a origem `agent_grant`. Consulte [Como conceder acesso total a um agente](/docs/user-scope/unrestricted-agents).
+
+Daemons anteriores à v0.4.0 rejeitam um `AGENT.md` com esse campo porque o leitor aplica regras estritas ao cabeçalho. Antes de adicionar o campo, atualize todos os daemons que leem o arquivo.
+
+### `skills`
+
+| Atributo        | Valor                                                                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | objeto                                                                                                                                       |
+| Padrão          | vazio                                                                                                                                        |
+| Obrigatório     | não                                                                                                                                          |
+| Valores válidos | No momento, o único campo aceito é `disabled`, um array de strings com os nomes lógicos das skills.                                          |
+| Descrição       | Registra em `AGENT.md` as skills desativadas no escopo do agente e aplica essas desativações após resolver a ordem de prioridade das skills. |
+
+O runtime atual aceita a configuração a seguir.
+
+```yaml
+skills:
+  disabled:
+    - review
+    - deploy-production
+```
+
+`skills.disabled` não adiciona raízes nem cria um modo de skills exclusivo do agente. O CompozyOS resolve as skills na ordem habitual, das integradas às do marketplace, do usuário, dos diretórios adicionais e do workspace. Depois, sobrepõe o diretório `skills/` da definição de agente selecionada e desativa para esse agente os nomes lógicos listados aqui. Esse mecanismo é independente do campo global `disabled_skills`. Use `AGENT.md` `skills.disabled` para registrar as desativações de um agente e [configurações](/docs/api/settings) para os padrões globais gerenciados pelo daemon.
+
+### `category_path`
+
+| Atributo        | Valor                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | array de strings                                                                                                                                    |
+| Padrão          | vazio                                                                                                                                               |
+| Obrigatório     | não                                                                                                                                                 |
+| Valores válidos | Segmentos de caminho ordenados e não vazios. O leitor remove os espaços nas extremidades. Os segmentos não podem ser `.` ou `..` nem conter barras. |
+| Descrição       | Hierarquia destinada apenas à exibição no JSON da CLI, nas respostas HTTP e UDS e na interface web.                                                 |
+
+Use `category_path` para organizar visualmente um grupo grande de agentes de forma estável.
+
+```yaml
+category_path:
+  - Marketing
+  - Sales
+```
+
+Esse campo não altera a seleção do provedor, as permissões, as ferramentas, o agendamento, a resolução de skills, os hooks ou a inicialização do ACP. Ele representa um único caminho ordenado. Não use uma lista de tags. Agentes na raiz podem omitir o campo ou usar um array vazio. O CompozyOS rejeita `categories: [...]` e `category_path:
+"Marketing/Sales"` porque o runtime exige um único formato de array e não aceita aliases de compatibilidade.
+
+### `mcp_servers`
+
+| Atributo        | Valor                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| Tipo            | array de objetos de servidor MCP                                                                        |
+| Padrão          | vazio                                                                                                   |
+| Obrigatório     | não                                                                                                     |
+| Valores válidos | Cada objeto exige `name` e `command`. Os campos `args` e `env` são opcionais.                           |
+| Descrição       | Servidores MCP locais do agente, combinados após os servidores da configuração principal e do provedor. |
+
+| Campo do servidor | Tipo             | Padrão      | Valores válidos                  | Descrição                                                                |
+| ----------------- | ---------------- | ----------- | -------------------------------- | ------------------------------------------------------------------------ |
+| `name`            | string           | obrigatório | Deve conter um valor.            | Chave usada para combinar servidores.                                    |
+| `command`         | string           | obrigatório | Deve conter um valor.            | Comando do servidor MCP.                                                 |
+| `args`            | array de strings | vazio       | Strings.                         | Argumentos do comando.                                                   |
+| `env`             | mapa de strings  | vazio       | Chaves e valores do tipo string. | Valores literais de ambiente. O sistema não expande expressões de shell. |
+
+### `hooks`
+
+As declarações de hooks do agente usam os mesmos campos de `[[hooks.declarations]]` em `config.toml`. Se o critério de correspondência incluir `agent_name`, o valor deve coincidir com `name` deste agente. O CompozyOS restringe o hook a esse agente.
+
+| Campo           | Tipo             | Padrão                                                                 | Valores válidos                                                                                     | Descrição                                                  |
+| --------------- | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `name`          | string           | obrigatório                                                            | Deve conter um valor.                                                                               | Nome do hook.                                              |
+| `event`         | string           | obrigatório                                                            | Evento de hook atual na notação com pontos.                                                         | Evento que aciona o hook.                                  |
+| `mode`          | string           | `async`                                                                | `sync` ou `async`. Use `sync` somente para eventos que aceitem execução síncrona.                   | Modo de execução.                                          |
+| `required`      | booleano         | `false`                                                                | `true` ou `false`. Hooks obrigatórios exigem `sync`.                                                | Indica se uma falha no hook bloqueia a operação de origem. |
+| `priority`      | inteiro          | Padrão da fonte de definição do agente.                                | Número inteiro.                                                                                     | Prioridade de execução.                                    |
+| `timeout`       | duração          | `0s`. O executor de subprocessos usa 5 segundos quando o valor é zero. | Duração não negativa no formato do Go.                                                              | Tempo limite do hook.                                      |
+| `matcher`       | objeto           | restrito a este agente.                                                | Campos de correspondência do hook.                                                                  | Restringe os casos em que o hook se aplica.                |
+| `command`       | string           | vazio                                                                  | Obrigatório para hooks de subprocesso, exceto quando a declaração usa campos aninhados do executor. | Comando do subprocesso.                                    |
+| `args`          | array de strings | vazio                                                                  | Strings.                                                                                            | Argumentos do comando.                                     |
+| `env`           | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Valores explícitos do ambiente do hook.                    |
+| `executor.kind` | string           | `subprocess` quando há um comando.                                     | `subprocess` ou `wasm` para declarações do usuário.                                                 | Tipo de executor.                                          |
+
+O CompozyOS carrega normalmente um `matcher` de hook que ainda contenha a chave descontinuada `compaction_reason` ou `compaction_strategy`. Ele ignora essas duas chaves, preserva `AGENT.md` e registra um aviso `agent.retired_entries_ignored` com o nome de `agent` e `entries` ignorado (por exemplo, `hooks[0].matcher.compaction_reason`). Qualquer outro campo de correspondência inválido continua a gerar erro. Remova as duas chaves antes da versão v0.7.0, quando o CompozyOS deixará de ignorá-las. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
+
+## Exemplos de provedores
+
+Estes exemplos mostram a definição mínima de agente para os principais provedores integrados. Provedores com chave de API, como OpenRouter, z.ai, Moonshot/Kimi e Vercel AI Gateway, usam os mesmos campos `provider` e `model` no cabeçalho. Antes, configure as credenciais em `config.toml` ou nas configurações.
+
+### Claude
+
+```text
+---
+name: claude-reviewer
+provider: claude
+model: claude-sonnet-5
+reasoning_effort: max
+permissions: approve-reads
+---
+
+Review the requested change for correctness and missing tests.
+```
+
+### Codex
+
+```text
+---
+name: codex-builder
+provider: codex
+model: gpt-5.6-sol
+permissions: approve-all
+---
+
+Implement scoped code changes, run verification, and summarize the diff.
+```
+
+### Gemini
+
+```text
+---
+name: gemini-researcher
+provider: gemini
+model: gemini-3.1-pro-preview
+permissions: approve-reads
+---
+
+Analyze the repository context and return concise implementation guidance.
+```
+
+### OpenCode
+
+```text
+---
+name: opencode-worker
+provider: opencode
+permissions: approve-all
+---
+
+Work through implementation tasks with a small, reviewable diff.
+```
+
+### Copilot
+
+```text
+---
+name: copilot-helper
+provider: copilot
+permissions: approve-reads
+---
+
+Inspect the codebase and answer questions with file-backed references.
+```
+
+### Cursor
+
+```text
+---
+name: cursor-agent
+provider: cursor
+permissions: approve-all
+---
+
+Make focused edits and keep changes aligned with project conventions.
+```
+
+### Pi
+
+```text
+---
+name: pi-assistant
+provider: pi
+permissions: approve-reads
+---
+
+Provide concise assistance grounded in the active workspace.
+```
+
+## Arquivos auxiliares reconhecidos
+
+O diretório de um agente aceita dois tipos de arquivos auxiliares ao lado de `AGENT.md`.
+
+| Arquivo auxiliar                                                                           | Finalidade                                                                                                                                     | Referência                                          |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `mcp.json`                                                                                 | Declarar servidores MCP em JSON.                                                                                                               | [Arquivo auxiliar do MCP](#mcp-sidecar) a seguir.   |
+| `capabilities.toml` / `capabilities.json` ou `capabilities/*.toml` / `capabilities/*.json` | Declarar o catálogo unificado de capacidades usado na descoberta resumida, na descoberta detalhada e na transferência por `kind:"capability"`. | [Capacidades do agente](/docs/agents/capabilities). |
+
+O sistema carrega os arquivos auxiliares de forma independente. Cada agente aceita um único formato para as capacidades, em arquivo único ou diretório. Misturar os dois formatos impede o carregamento.
+
+## Arquivo auxiliar do MCP
+
+Coloque `mcp.json` ao lado de `AGENT.md` se as definições de MCP forem geradas automaticamente ou forem mais fáceis de manter em JSON.
+
+```text
+~/.compozy/agents/reviewer/
+  AGENT.md
+  mcp.json
+```
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "secret_env": {
+        "GITHUB_TOKEN": "env:GITHUB_TOKEN"
+      }
+    }
+  }
+}
+```
+
+O arquivo auxiliar segue as regras abaixo.
+
+| Regra                               | Comportamento                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| Chaves de nível superior aceitas    | `mcpServers` e `mcp_servers`.                                                  |
+| Nomes de servidores                 | As chaves do mapa são os nomes dos servidores.                                 |
+| Campos desconhecidos                | Causam erro de leitura.                                                        |
+| Servidor de mesmo nome no cabeçalho | O arquivo auxiliar substitui todo o objeto do servidor declarado no cabeçalho. |
+| Arquivo inexistente                 | O sistema o considera ausente.                                                 |
+
+## Resolução em tempo de execução
+
+| Valor do runtime         | Ordem de resolução                                                                     | Condição de falha                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Nome do agente           | nome explícito do agente na CLI ou API, depois `[defaults].agent`                      | Falha se ficar vazio.                                                                                 |
+| Provider                 | `AGENT.md` `provider`, depois `[defaults].provider`                                    | Falha se continuar vazio.                                                                             |
+| Comando                  | `AGENT.md` `command`, depois `command` do provedor                                     | Falha se ficar vazio após resolver o provedor.                                                        |
+| Modelo                   | `AGENT.md` `model`, depois `models.default` do provedor                                | Aceita valor vazio.                                                                                   |
+| Raciocínio               | `AGENT.md` `reasoning_effort`, depois `default_reasoning_effort` do modelo recomendado | Se ficar vazio, mantém o padrão do provedor ou adaptador.                                             |
+| Velocidade               | `AGENT.md` `speed`, depois `default_speed` do modelo recomendado                       | Se ficar vazio, mantém a velocidade normal.                                                           |
+| Ferramentas              | `AGENT.md` `tools`                                                                     | Use ToolIDs canônicos exatos ou curingas autorizados por prefixo de namespace.                        |
+| Conjuntos de ferramentas | `AGENT.md` `toolsets`                                                                  | Use ToolsetIDs canônicos.                                                                             |
+| Ferramentas proibidas    | `AGENT.md` `deny_tools`                                                                | Mesma sintaxe de `tools`. As proibições restringem as permissões na avaliação posterior da política.  |
+| Permissões               | `AGENT.md` `permissions`, depois `[permissions].mode`                                  | Use um modo de permissão compatível.                                                                  |
+| Política de skills       | `AGENT.md` `skills.disabled`                                                           | Desativa as skills pelo nome lógico depois de resolver a ordem de prioridade para este agente.        |
+| Caminho da categoria     | `AGENT.md` `category_path`                                                             | Metadados exclusivos para exibição, apresentados em um array simples de strings.                      |
+| Servidores MCP           | Configuração principal, provedor, agente e skills ativas                               | Entradas TOML de mesmo nome combinam os campos. Arquivos auxiliares JSON substituem objetos inteiros. |
+
+As linhas `Tools` e `Toolsets` descrevem a política configurada para o agente. Um campo vazio indica que o agente não define uma lista de permissões local. O MCP hospedado expõe todas as ferramentas disponíveis para chamada, salvo restrições de outras camadas de política. As proibições sempre têm prioridade.
+
+## Diferenças em relação à RFC 001
+
+O runtime atual difere do rascunho mais abrangente da RFC 001 nos pontos a seguir.
+
+| Campo                  | Finalidade na RFC                                 | Comportamento atual                                                                                                                       |
+| ---------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `description`          | Descrição para leitura humana.                    | Rejeitado.                                                                                                                                |
+| `skills.inherit`       | Controlar as skills herdadas.                     | Rejeitado.                                                                                                                                |
+| `skills.disabled`      | Desativar skills por nome lógico para um agente.  | Aceito.                                                                                                                                   |
+| `skills.extra_sources` | Adicionar raízes de skills específicas do agente. | Rejeitado. O runtime configura as raízes de busca de skills. Consulte [`skills.sources` e `skills.custom_sources`](/docs/skills/sources). |
+| `categories`           | Agrupamento ambíguo por várias tags.              | Rejeitado.                                                                                                                                |
+
+Os exemplos da RFC também usam valores de permissão como `plan`. A versão atual do CompozyOS usa `deny-all`, `approve-reads` e `approve-all`.
+
+## Erros comuns
+
+| Erro                                    | Causa                                                                   | Solução                                                                                                     |
+| --------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `config: missing YAML frontmatter`      | O arquivo não começa com um cabeçalho estruturado.                      | Adicione um bloco com `---` na abertura e no fechamento.                                                    |
+| `config: unterminated YAML frontmatter` | Falta o delimitador de fechamento.                                      | Feche o cabeçalho antes do corpo do prompt.                                                                 |
+| `unknown field`                         | O cabeçalho contém um campo do rascunho ou com erro de digitação.       | Remova o campo ou mova a opção para uma configuração compatível.                                            |
+| `agent prompt is required`              | O corpo após o cabeçalho está vazio.                                    | Adicione o prompt do agente.                                                                                |
+| `agent.permissions must be one of ...`  | Valor de permissão incompatível.                                        | Use `deny-all`, `approve-reads` ou `approve-all`.                                                           |
+| `workspace_access_operator_only`        | Um agente tentou definir ou ampliar `workspace_access`.                 | Defina o valor pessoalmente no editor do agente ou no arquivo.                                              |
+| `workspace_access_untrusted_source`     | Um agente do marketplace ou de uma extensão declarou o campo.           | O carregador remove o campo. Para conceder essa permissão, defina o agente na sua própria pasta de agentes. |
+| `agent.category_path[...]`              | Um segmento da categoria está vazio, é `.` ou `..` ou contém uma barra. | Use um array de segmentos de caminho válidos, como `["Marketing", "Sales"]`.                                |
+| `provider "<name>" command is required` | Um provedor personalizado não tem comando.                              | Adicione `[providers.<name>].command` ou defina `command` em `AGENT.md`.                                    |
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta os padrões de provedores e permissões.
+- [mcp.json](/docs/configuration/mcp-json) documenta o esquema do arquivo auxiliar e as regras de substituição.
+- [Provedores de agentes](/docs/agents/providers) explica o comportamento dos provedores integrados.
