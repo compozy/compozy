@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -31,8 +33,6 @@ const DEFAULT_RUNTIME: Partial<AgentSettingsDraft> = {
   acpOptions: [],
 };
 
-const SETUP_NEEDS_FIXING = "This agent's setup needs fixing before it can change.";
-
 /** What the row shows: the latest choice while it saves, else server truth. */
 function runtimeView(agent: AgentPayload | undefined, pending: RuntimeIntended | null) {
   const value: RuntimeSelectorValue = pending?.value ?? resolveAgentRuntimeValue(agent);
@@ -45,13 +45,15 @@ function runtimeView(agent: AgentPayload | undefined, pending: RuntimeIntended |
 }
 
 const speedNotice = (next: RuntimeSpeed) =>
-  next === "fast" ? "Fast turned on" : "Fast turned off";
+  next === "fast" ? m.agent_fast_turned_on() : m.agent_fast_turned_off();
 
 /**
  * Immediate saves for the agent's runtime. The save flow lives in `agentRuntimeSaveLogic`; this
  * hook supplies its I/O (the digest-guarded update and the conflict reread) and the view.
  */
 export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   // The window's scope: saves go to its project, the cache write to the key `useAgent` reads.
@@ -72,7 +74,8 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
           { ...buildSettingsDraftFromAgent(base), ...patch },
           workspaceId
         );
-        if (!params) return Promise.reject(new Error(SETUP_NEEDS_FIXING));
+        if (!params)
+          return Promise.reject(new Error(m.agent_this_agents_setup_needs_fixing_before_it_can()));
         return updateAgent.mutateAsync({ name, params, cacheWorkspace, profile: destination });
       },
       // Refetch the exact view key only. Do not write the rejected choice into cache:
@@ -106,7 +109,7 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
         acpOptions: next.acp_options ?? [],
         ...(normalizedSpeed ? { speed: normalizedSpeed } : {}),
       },
-      "Model updated"
+      m.agent_model_updated({}, { locale })
     );
 
   const onReload = () => {
@@ -121,7 +124,8 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
     onSpeedChange: (next: RuntimeSpeed) =>
       choose({ value, speed: next }, { speed: next }, speedNotice(next)),
     // The server resolves the default's speed, so the current one stays until the reread.
-    onUseDefault: () => choose({ value: null, speed }, DEFAULT_RUNTIME, "Back to your default"),
+    onUseDefault: () =>
+      choose({ value: null, speed }, DEFAULT_RUNTIME, m.agent_back_to_your_default({}, { locale })),
     /** A return to the default or a conflict reread is running or failed; picks wait for it. */
     isPending: runtimeSaveBlocked(entry),
     error: feedback?.error ?? null,

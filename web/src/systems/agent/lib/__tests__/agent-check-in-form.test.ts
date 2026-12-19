@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { weekdayInZone } from "../agent-check-in-preview";
 import { describe, expect, it } from "vitest";
 
 import { AgentInstanceApiError } from "../../adapters/agent-instance-api";
@@ -26,6 +28,30 @@ import type { AutomationJob } from "@/systems/automation";
 const defaults = { defaultStop: 2, timezone: "UTC" };
 
 describe("Heartbeat weekdays", () => {
+  it("translates the preview without changing the weekday in the scheduled zone or the saved settings", () => {
+    const previous = getLocalePreference();
+    const { settings } = parseCheckInsFile(
+      '---\npreferences:\n  active_days: [mon]\n  active_hours:\n    - timezone: UTC\n      start: "08:00"\n      end: "18:00"\n---\nCheck.',
+      defaults
+    );
+    const before = composeCheckInsFile(settings);
+    try {
+      setLocalePreference("pt-BR");
+      const instant = new Date("2026-10-05T02:00:00Z");
+      expect(weekdayInZone(instant, "America/Los_Angeles")).toBe("sun");
+      expect(weekdayInZone(instant, "Asia/Tokyo")).toBe("mon");
+      expect(previewNextCheckIn(settings, 10, false, "sat")).toEqual({
+        day: "seg.",
+        time: "08:00",
+      });
+      expect(composeCheckInsFile(settings)).toBe(before);
+      setLocalePreference("en");
+      expect(previewNextCheckIn(settings, 10, false, "sat")).toEqual({ day: "Mon", time: "08:00" });
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("preserves weekday and overnight window scopes through a save", () => {
     const file = `---
 preferences:
@@ -122,6 +148,38 @@ Review pending work.
 });
 
 describe("Paired daily budget helpers", () => {
+  it("uses local separators and keeps the same USD and token limits when the language changes", () => {
+    const previous = getLocalePreference();
+    const daily_budget = { usd: 5, tokens: 100000 };
+    const instance = {
+      state: "active" as const,
+      pause_reason: "",
+      daily_budget,
+      daily_budget_usage: {
+        day: "2026-10-07",
+        tokens: 82400,
+        known_usd: "4.12",
+        has_unpriced_usage: false,
+      },
+    };
+    try {
+      setLocalePreference("pt-BR");
+      const meter = formatDailyBudgetMeter(instance);
+      expect(meter.primary).toContain(
+        (4.12).toLocaleString("pt-BR", { style: "currency", currency: "USD" })
+      );
+      expect(meter.secondary).toBe("82.400 / 100.000 tokens");
+      expect(buildPairedDailyBudgetPatch(dailyBudgetDraftFromInstance(instance))).toEqual({
+        usd: 5,
+        tokens: 100000,
+      });
+      setLocalePreference("en");
+      expect(formatDailyBudgetMeter(instance).secondary).toBe("82,400 / 100,000 tokens");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("preserves unchanged token or USD caps when building the paired PATCH payload", () => {
     const existing = dailyBudgetDraftFromInstance({
       daily_budget: { usd: 5, tokens: 250000 },

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 /** Check-in sources (`context.sources`): reading them from the file, and saying how each one went. */
 import type {
   AgentHeartbeatSourceCatalog,
@@ -77,27 +79,42 @@ const MINUTE = 60_000;
 
 function checkedAgo(iso: string | undefined, now: number) {
   const at = iso ? Date.parse(iso) : Number.NaN;
-  if (Number.isNaN(at)) return "Checked";
+  if (Number.isNaN(at)) return m.agent_editors_checked();
   const minutes = Math.floor(Math.max(0, now - at) / MINUTE);
-  if (minutes < 1) return "Checked just now";
-  if (minutes < 60) return `Checked ${minutes} min ago`;
+  if (minutes < 1) return m.agent_editors_checked_just_now();
+  if (minutes < 60) return m.agent_editors_checked_minutes_min_ago({ minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Checked ${hours} hr ago`;
+  if (hours < 24) return m.agent_editors_checked_hours_hr_ago({ hours });
   const days = Math.floor(hours / 24);
-  return `Checked ${days} ${days === 1 ? "day" : "days"} ago`;
+  return (
+    days === 1 ? m.agent_editors_checked_days_ago_one : m.agent_editors_checked_days_ago_many
+  )({ count: days.toLocaleString(getLocale()) });
 }
 
 const ERROR_WORDS: Record<string, string> = {
-  source_credential_absent: "it isn't signed in",
-  source_credential_expired: "its sign-in expired",
-  source_rate_limited: "it was asked too often, so it waits",
-  source_timeout: "it took too long",
-  source_script_not_executable: "the file isn't executable",
+  get source_credential_absent() {
+    return m.agent_editors_it_isnt_signed_in();
+  },
+  get source_credential_expired() {
+    return m.agent_editors_its_sign_in_expired();
+  },
+  get source_rate_limited() {
+    return m.agent_editors_it_was_asked_too_often_so_it_waits();
+  },
+  get source_timeout() {
+    return m.agent_editors_it_took_too_long();
+  },
+  get source_script_not_executable() {
+    return m.agent_editors_the_file_isnt_executable();
+  },
 };
 
 function couldNot(error: AgentInstanceSourceStatus["error"]) {
-  const detail = error?.detail?.trim() || ERROR_WORDS[error?.code ?? ""] || "something went wrong";
-  return `Couldn't check: ${detail}`;
+  const detail =
+    error?.detail?.trim() ||
+    ERROR_WORDS[error?.code ?? ""] ||
+    m.agent_editors_something_went_wrong();
+  return m.agent_editors_couldnt_check_detail({ detail });
 }
 
 function extensionOf(kind: string | undefined) {
@@ -122,20 +139,26 @@ function statusView(
     case "failing":
       return { label: couldNot(error), tone: "destructive", code: error?.code };
     case "disabled":
-      return { label: "Scripts are turned off", tone: "warning", code: error?.code };
+      return {
+        label: m.agent_editors_scripts_are_turned_off(),
+        tone: "warning",
+        code: error?.code,
+      };
     case "unapproved":
       // The page's approval notice carries the details; the row only says it waits.
-      return { label: "Needs your approval", tone: "warning", code: error?.code };
+      return { label: m.agent_editors_needs_your_approval(), tone: "warning", code: error?.code };
     case "unavailable": {
       const extension = extensionOf(source.kind);
       return {
-        label: extension ? `Extension ${extension} is off` : "Not available right now",
+        label: extension
+          ? m.agent_editors_extension_extension_is_off({ extension })
+          : m.agent_editors_not_available_right_now(),
         tone: "warning",
         code: error?.code,
       };
     }
     default:
-      return { label: "Not checked yet", tone: "muted" };
+      return { label: m.agent_editors_not_checked_yet(), tone: "muted" };
   }
 }
 
@@ -185,19 +208,24 @@ export function checkInSourceStatus(
   const unread = !state || state.status === "unapproved" || state.status === "pending_first_poll";
   // Approval covers bytes only: a file without its exec bit can't run, approved or not.
   if (unread && script && !script.executable) {
-    return { label: "Can't run: the file isn't executable", tone: "warning" };
+    return { label: m.agent_editors_cant_run_the_file_isnt_executable(), tone: "warning" };
   }
   // A stored `disabled` predates the catalog's scripts_enabled above, so it can't hide the ask.
   if (checkInScriptAwaitsApproval(script)) {
     return statusView("unapproved", source, state?.error, () => "");
   }
-  if (!state) return { label: "Not checked yet", tone: "muted" };
+  if (!state) return { label: m.agent_editors_not_checked_yet(), tone: "muted" };
   if (unread && script?.approved) {
-    return { label: "Approved · runs at the next check-in", tone: "muted" };
+    return { label: m.agent_editors_approved_runs_at_the_next_check_in(), tone: "muted" };
   }
   const ok = () => {
     const checked = checkedAgo(state.last_success_at || state.last_polled_at, now);
-    return state.last_item_count > 0 ? `${checked} · ${state.last_item_count} new` : checked;
+    return state.last_item_count > 0
+      ? m.agent_editors_checked_last_item_count_new({
+          checked,
+          last_item_count: state.last_item_count,
+        })
+      : checked;
   };
   return statusView(state.status, source, state.error, ok);
 }
@@ -208,7 +236,10 @@ export function checkInSourceOutcome(
   outcome: AgentInstanceSourceOutcome
 ): SourceStatusView {
   return statusView(outcome.result, source, outcome.error, () => {
-    if (outcome.items === 0) return "Nothing new";
-    return `${outcome.items}${outcome.more ? "+" : ""} new`;
+    if (outcome.items === 0) return m.agent_editors_nothing_new();
+    return m.agent_editors_items_value_new({
+      items: outcome.items,
+      value: String(outcome.more ? "+" : ""),
+    });
   });
 }

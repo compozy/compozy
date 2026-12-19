@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -17,19 +18,35 @@ export interface ProposalPickVariables {
 
 /** Why a pick failed, in words, with the daemon's code. */
 const PICK_FAILURE: Record<string, string> = {
-  proposal_already_picked: "This was already picked.",
-  proposal_already_dismissed: "This was already dismissed.",
-  proposal_pick_operator_only: "Only you can pick proposals.",
-  report_not_action_proposal: "This item isn't an action proposal.",
-  instance_not_active: "The agent is paused, so it can't take this now.",
-  instance_no_main_session: "The agent has no main chat to take this.",
-  session_input_queue_full: "The agent is busy; pick it when ready.",
-  report_not_found: "This report is no longer kept.",
+  get proposal_already_picked() {
+    return m.agent_editors_this_was_already_picked();
+  },
+  get proposal_already_dismissed() {
+    return m.agent_editors_this_was_already_dismissed();
+  },
+  get proposal_pick_operator_only() {
+    return m.agent_editors_only_you_can_pick_proposals();
+  },
+  get report_not_action_proposal() {
+    return m.agent_editors_this_item_isnt_an_action_proposal();
+  },
+  get instance_not_active() {
+    return m.agent_editors_the_agent_is_paused_so_it_cant_take();
+  },
+  get instance_no_main_session() {
+    return m.agent_editors_the_agent_has_no_main_chat_to_take();
+  },
+  get session_input_queue_full() {
+    return m.agent_editors_the_agent_is_busy_pick_it_when_ready();
+  },
+  get report_not_found() {
+    return m.agent_editors_this_report_is_no_longer_kept();
+  },
 };
 
 export function proposalPickFailure(error: unknown) {
   const code = error instanceof AgentInstanceApiError ? error.code : "";
-  const words = PICK_FAILURE[code] ?? "Couldn't pick this. Try again.";
+  const words = PICK_FAILURE[code] ?? m.agent_editors_couldnt_pick_this_try_again();
   return { code, words };
 }
 

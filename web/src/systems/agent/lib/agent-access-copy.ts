@@ -1,48 +1,95 @@
+import * as m from "@compozy/i18n/messages/agent";
 /**
  * Plain labels for the tool and skill allow/deny lists, shared by the create
  * dialog and agent settings. Raw IDs live in the help tip as examples.
  */
 export const AGENT_ACCESS_COPY = {
-  title: "What this agent is allowed to do",
+  get title() {
+    return m.agent_what_this_agent_is_allowed_to_do();
+  },
   tools: {
-    label: "Allowed tools",
-    description: "Leave empty to allow everything.",
-    help: "Tool names or wildcards, e.g. compozy__skill_view or mcp__github__*.",
-    placeholder: "Add a tool",
+    get label() {
+      return m.agent_allowed_tools();
+    },
+    get description() {
+      return m.agent_leave_empty_to_allow_everything();
+    },
+    get help() {
+      return m.agent_tool_names_or_wildcards_e_g_compozy_skill();
+    },
+    get placeholder() {
+      return m.agent_add_a_tool();
+    },
   },
   toolsets: {
-    label: "Tool groups",
-    description: "Groups of tools turned on for this agent.",
-    help: "Tool group names, e.g. compozy__catalog.",
-    placeholder: "Add a tool group",
+    get label() {
+      return m.agent_tool_groups();
+    },
+    get description() {
+      return m.agent_groups_of_tools_turned_on_for_this_agent();
+    },
+    get help() {
+      return m.agent_tool_group_names_e_g_compozy_catalog();
+    },
+    get placeholder() {
+      return m.agent_add_a_tool_group();
+    },
   },
   denyTools: {
-    label: "Blocked tools",
-    description: "Stay off even when allowed above.",
-    help: "Tool names or wildcards, e.g. compozy__loop_*.",
-    placeholder: "Add a tool",
+    get label() {
+      return m.agent_blocked_tools();
+    },
+    get description() {
+      return m.agent_stay_off_even_when_allowed_above();
+    },
+    get help() {
+      return m.agent_tool_names_or_wildcards_e_g_compozy_loop();
+    },
+    get placeholder() {
+      return m.agent_add_a_tool();
+    },
   },
   disabledSkills: {
-    label: "Turned-off skills",
-    description: "Skills this agent won't use.",
-    help: "Skill names, e.g. code-review or release-notes.",
-    placeholder: "Add a skill",
+    get label() {
+      return m.agent_turned_off_skills();
+    },
+    get description() {
+      return m.agent_skills_this_agent_wont_use();
+    },
+    get help() {
+      return m.agent_skill_names_e_g_code_review_or_release();
+    },
+    get placeholder() {
+      return m.agent_add_a_skill();
+    },
   },
 } as const;
 
 /** USW `_uiux.md` S6: the per-agent workspace grant, in plain words. */
 export const AGENT_WORKSPACE_ACCESS_COPY = {
-  label: "Access",
+  get label() {
+    return m.agent_access();
+  },
   default: {
-    title: "Default",
-    description: "Follows the permission mode for other projects",
+    get title() {
+      return m.agent_default();
+    },
+    get description() {
+      return m.agent_follows_the_permission_mode_for_other_projects();
+    },
   },
   unrestricted: {
-    title: "Unrestricted",
-    description:
-      "Reads and changes every project and profile without asking. Tool approvals still apply.",
+    get title() {
+      return m.agent_unrestricted();
+    },
+    get description() {
+      return m.agent_reads_and_changes_every_project_and_profile_without();
+    },
   },
-  warning:
-    "This agent will read and change every project and profile, including other profiles' work. Only grant it to agents you trust.",
-  readOnlyNote: "Access comes from where this agent was installed and can't be changed here.",
+  get warning() {
+    return m.agent_this_agent_will_read_and_change_every_project();
+  },
+  get readOnlyNote() {
+    return m.agent_access_comes_from_where_this_agent_was_installed();
+  },
 } as const;

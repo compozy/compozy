@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Terminal } from "@compozy/ui/icons";
 
 import { Field, FieldHeader, FieldLabel, FormSection, HelpTip, Input } from "@compozy/ui";
@@ -14,19 +16,20 @@ export function AgentCreateRuntimeDetailsSection({
   draft,
   onDraftChange,
 }: AgentCreateRuntimeDetailsSectionProps) {
+  const locale = useLocale();
+
   return (
     <FormSection
       data-testid="agent-create-runtime-details"
-      help="Applies only to this agent. Leave it empty to use the provider's own command."
+      help={m.agent_applies_only_to_this_agent_leave_it_empty({}, { locale })}
       icon={Terminal}
-      title="Advanced: custom command"
+      title={m.agent_advanced_custom_command({}, { locale })}
     >
       <Field>
         <FieldHeader>
-          <FieldLabel htmlFor="agent-create-command">Command</FieldLabel>
-          <HelpTip label="About command">
-            The program CompozyOS starts for this agent's provider. Leave it empty to use the
-            default.
+          <FieldLabel htmlFor="agent-create-command">{m.agent_command({}, { locale })}</FieldLabel>
+          <HelpTip label={m.agent_about_command({}, { locale })}>
+            {m.agent_the_program_compozyos_starts_for_this_agents_provider({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Input
@@ -34,7 +37,7 @@ export function AgentCreateRuntimeDetailsSection({
           data-testid="agent-create-command"
           id="agent-create-command"
           onChange={event => onDraftChange({ ...draft, command: event.target.value })}
-          placeholder="provider default"
+          placeholder={m.agent_provider_default({}, { locale })}
           value={draft.command}
         />
       </Field>

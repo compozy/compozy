@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S7's right column: what happens next, how today went, and Try it now. */
 import { Check, MessageCircle, Moon, Play, TriangleAlert, X } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -46,18 +49,23 @@ function PlacePicker({
   places: readonly AgentInstancePayload[];
   onChange: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   return (
     <CommandSelect onOpenChange={setOpen} open={open}>
       <CommandSelectTrigger
-        aria-label="Project"
+        aria-label={m.agent_editors_project({}, { locale })}
         className="h-7 w-auto max-w-44 gap-1 border-0 bg-transparent px-2 hover:bg-hover"
         label={agentScopeLabel(place.scope)}
         selected
       />
-      <CommandSelectShell align="end" inputPlaceholder="Find a project">
+      <CommandSelectShell
+        align="end"
+        inputPlaceholder={m.agent_editors_find_a_project({}, { locale })}
+      >
         <CommandList>
-          <CommandEmpty>No project found</CommandEmpty>
+          <CommandEmpty>{m.agent_editors_no_project_found({}, { locale })}</CommandEmpty>
           <CommandSelectGroup>
             {places.map(item => (
               <CommandItem
@@ -79,10 +87,18 @@ function PlacePicker({
 }
 
 function Banner({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2 rounded-md bg-sunken p-3 text-small-body text-fg-2">
       {children}
-      <Button aria-label="Close" onClick={onClose} size="icon-xs" type="button" variant="quiet">
+      <Button
+        aria-label={m.agent_editors_close({}, { locale })}
+        onClick={onClose}
+        size="icon-xs"
+        type="button"
+        variant="quiet"
+      >
         <X aria-hidden="true" />
       </Button>
     </div>
@@ -90,8 +106,10 @@ function Banner({ children, onClose }: { children: React.ReactNode; onClose: () 
 }
 
 function thingsHeading(count: number) {
-  if (count === 0) return "Nothing to look into right now";
-  return `It would look into ${count} ${count === 1 ? "thing" : "things"}`;
+  if (count === 0) return m.agent_editors_nothing_to_look_into_right_now();
+  return (
+    count === 1 ? m.agent_editors_would_check_count_one : m.agent_editors_would_check_count_many
+  )({ count: count.toLocaleString(getLocale()) });
 }
 
 /** S5: what each source's read returned, in the same words as its row. */
@@ -104,9 +122,11 @@ function TrySources({
   sources: readonly CheckInSource[];
   catalog: AgentHeartbeatSourceCatalog | null;
 }) {
+  const locale = useLocale();
+
   if (outcomes.length === 0) return null;
   return (
-    <ul aria-label="Sources" className="flex flex-col gap-1">
+    <ul aria-label={m.agent_editors_sources({}, { locale })} className="flex flex-col gap-1">
       {outcomes.map(outcome => {
         const source = sources.find(item => item.id === outcome.id) ?? { id: outcome.id };
         return (
@@ -135,6 +155,8 @@ function TryResult({
   onRunForReal: () => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   if (state.phase === "running") {
     return (
       <div
@@ -142,14 +164,16 @@ function TryResult({
         role="status"
       >
         <Spinner className="size-3.5" />
-        Looking around…
+        {m.agent_editors_looking_around({}, { locale })}
       </div>
     );
   }
   if (state.phase === "unavailable") {
     return (
       <Banner onClose={onClose}>
-        <span className="min-w-0 flex-1">This can't run here yet.</span>
+        <span className="min-w-0 flex-1">
+          {m.agent_editors_this_cant_run_here_yet({}, { locale })}
+        </span>
       </Banner>
     );
   }
@@ -177,7 +201,13 @@ function TryResult({
         <span className="min-w-0 flex-1 text-small-body font-medium text-fg">
           {thingsHeading(state.digest.length)}
         </span>
-        <Button aria-label="Close" onClick={onClose} size="icon-xs" type="button" variant="quiet">
+        <Button
+          aria-label={m.agent_editors_close({}, { locale })}
+          onClick={onClose}
+          size="icon-xs"
+          type="button"
+          variant="quiet"
+        >
           <X aria-hidden="true" />
         </Button>
       </div>
@@ -189,9 +219,11 @@ function TryResult({
           ))}
         </ul>
       ) : null}
-      <p className="text-eyebrow text-subtle">That was only a try. Nothing was sent.</p>
+      <p className="text-eyebrow text-subtle">
+        {m.agent_editors_that_was_only_a_try_nothing_was_sent({}, { locale })}
+      </p>
       <Button onClick={onRunForReal} size="sm" type="button" variant="secondary">
-        Run it for real
+        {m.agent_editors_run_it_for_real({}, { locale })}
       </Button>
     </div>
   );
@@ -199,20 +231,27 @@ function TryResult({
 
 function stoppedReason({ standing, failedInARow, pauseCopy, instance }: CheckInsEditorModel) {
   if (standing === "failed") {
-    const count = failedInARow > 0 ? `${failedInARow} heartbeats` : "Too many heartbeats";
-    return `${count} in a row failed, so it stopped trying.`;
+    const count =
+      failedInARow > 0
+        ? m.agent_editors_failed_in_a_row_heartbeats({ failed_in_a_row: failedInARow })
+        : m.agent_editors_too_many_heartbeats();
+    return m.agent_editors_count_in_a_row_failed_so_it_stopped({ count });
   }
-  const manual = "You paused it. It waits until you start it again.";
+  const manual = m.agent_editors_you_paused_it_it_waits_until_you_start();
   return instance?.pause_reason === "manual" ? manual : (pauseCopy ?? manual);
 }
 
 function StoppedStatement({ model }: { model: CheckInsEditorModel }) {
+  const locale = useLocale();
+
   const failed = model.standing === "failed";
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <span className="text-display-2xl font-medium text-fg">
-          {failed ? "Stopped" : "Paused"}
+          {failed
+            ? m.agent_editors_stopped({}, { locale })
+            : m.agent_editors_paused({}, { locale })}
         </span>
         <span className="text-small-body text-muted-foreground">{stoppedReason(model)}</span>
       </div>
@@ -223,7 +262,9 @@ function StoppedStatement({ model }: { model: CheckInsEditorModel }) {
         size="sm"
         type="button"
       >
-        {failed ? "Start again" : "Resume"}
+        {failed
+          ? m.agent_editors_start_again({}, { locale })
+          : m.agent_editors_resume({}, { locale })}
       </Button>
     </div>
   );
@@ -236,22 +277,30 @@ function StandingStatement({
   model: CheckInsEditorModel;
   next: NextCheckIn | null;
 }) {
+  const locale = useLocale();
+
   if (model.standing === "paused" || model.standing === "failed") {
     return <StoppedStatement model={model} />;
   }
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-display-2xl font-medium text-fg tabular-nums">
-        {next ? `${next.day} at ${next.time}` : "None planned"}
+        {next
+          ? m.agent_editors_day_at_time({ day: next.day, time: next.time }, { locale })
+          : m.agent_editors_none_planned({}, { locale })}
       </span>
       <span className="text-small-body text-muted-foreground">
-        {next ? (next.distance ?? "When its hours start") : "Heartbeat is off"}
+        {next
+          ? (next.distance ?? m.agent_editors_when_its_hours_start({}, { locale }))
+          : m.agent_editors_heartbeat_is_off({}, { locale })}
       </span>
     </div>
   );
 }
 
 export function NextCard({ model }: { model: CheckInsEditorModel }) {
+  const locale = useLocale();
+
   const { standing, settings, next, activity, nowHour, instance, places, tryCheck } = model;
   const running = standing === "running" || standing === "slowed";
   const past = activity?.past ?? [];
@@ -260,7 +309,11 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
   return (
     <EditorCard className="gap-5">
       <div className="-my-1 flex items-center justify-between gap-2">
-        <Eyebrow>{running ? "Next heartbeat" : "Heartbeat"}</Eyebrow>
+        <Eyebrow>
+          {running
+            ? m.agent_editors_next_heartbeat({}, { locale })
+            : m.agent_editors_heartbeat({}, { locale })}
+        </Eyebrow>
         {instance ? (
           <PlacePicker onChange={model.setPlace} place={instance} places={places} />
         ) : null}
@@ -269,25 +322,41 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
       {model.slowedBy !== null ? (
         <p className="flex gap-2 rounded-md bg-sunken p-3 text-small-body text-fg-2">
           <Moon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-          {`Nothing has changed for a while, so it's checking every ${gapLabel(model.slowedBy)}. It speeds back up when you send it a message.`}
+          {m.agent_editors_nothing_has_changed_for_a_while_so_its(
+            { gap_label: String(gapLabel(model.slowedBy)) },
+            { locale }
+          )}
         </p>
       ) : null}
       <div className="flex flex-col gap-2.5">
         <div className="flex items-baseline justify-between gap-2 text-small-body text-muted-foreground tabular-nums">
           <span>
-            <span className="font-medium text-fg">{done}</span> of {total} today
+            <span className="font-medium text-fg">{done}</span>
+            {m.agent_editors_of({}, { locale })}
+            {total}
+            {m.agent_editors_today({}, { locale })}
           </span>
-          {told > 0 ? <span>{told} worth telling you</span> : null}
+          {told > 0 ? (
+            <span>
+              {told}
+              {m.agent_editors_worth_telling_you({}, { locale })}
+            </span>
+          ) : null}
         </div>
-        <DayStrip cells={cells} label={`${done} of ${total} heartbeats done today`} />
+        <DayStrip
+          cells={cells}
+          label={m.agent_editors_done_of_total_heartbeats_done_today({ done, total }, { locale })}
+        />
         <div className="flex flex-wrap gap-x-3 gap-y-1">
           {standing === "failed" ? (
-            <DayStripKey cell="failed">Failed</DayStripKey>
+            <DayStripKey cell="failed">{m.agent_editors_failed({}, { locale })}</DayStripKey>
           ) : (
             <>
-              <DayStripKey cell="quiet">All quiet</DayStripKey>
-              <DayStripKey cell="told">Told you</DayStripKey>
-              {running ? <DayStripKey cell="next">Next</DayStripKey> : null}
+              <DayStripKey cell="quiet">{m.agent_editors_all_quiet({}, { locale })}</DayStripKey>
+              <DayStripKey cell="told">{m.agent_editors_told_you({}, { locale })}</DayStripKey>
+              {running ? (
+                <DayStripKey cell="next">{m.agent_editors_next_9({}, { locale })}</DayStripKey>
+              ) : null}
             </>
           )}
         </div>
@@ -299,7 +368,7 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
           variant={running ? "default" : "secondary"}
         >
           <Play aria-hidden="true" />
-          Try it now
+          {m.agent_editors_try_it_now({}, { locale })}
         </Button>
       ) : (
         <TryResult
@@ -315,17 +384,23 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
 }
 
 export function RecentCard({ activity }: { activity: CheckInsEditorModel["activity"] }) {
+  const locale = useLocale();
+
   return (
     <EditorCard className="gap-4">
-      <h2 className="text-item-title font-medium text-fg">Today so far</h2>
+      <h2 className="text-item-title font-medium text-fg">
+        {m.agent_editors_today_so_far({}, { locale })}
+      </h2>
       {activity === null ? (
         <p className="text-small-body text-muted-foreground">
-          Heartbeats will show up here once they start.
+          {m.agent_editors_heartbeats_will_show_up_here_once_they_start({}, { locale })}
         </p>
       ) : activity.recent.length === 0 ? (
-        <p className="text-small-body text-muted-foreground">Nothing yet today.</p>
+        <p className="text-small-body text-muted-foreground">
+          {m.agent_editors_nothing_yet_today({}, { locale })}
+        </p>
       ) : (
-        <Timeline ariaLabel="Recent heartbeats">
+        <Timeline ariaLabel={m.agent_editors_recent_heartbeats({}, { locale })}>
           {activity.recent.map(item => (
             <TimelineEvent
               description={item.description}

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { useSelector } from "@xstate/store-react";
 import { useMemo } from "react";
 
@@ -35,7 +36,7 @@ export interface UseEditorDocumentArgs<TForm> {
 }
 
 function problemOf(error: unknown) {
-  return error instanceof Error ? error.message : "Couldn't save. Try again.";
+  return error instanceof Error ? error.message : m.agent_couldnt_save_try_again();
 }
 
 /**
@@ -100,7 +101,7 @@ export function useEditorDocument<TForm>({
         snapshot: await write(source, digest),
         submitted: { form: current.form, raw: current.raw },
       });
-      toast.message(current.conflict ? "Kept your version" : savedCopy);
+      toast.message(current.conflict ? m.agent_kept_your_version() : savedCopy);
     } catch (error) {
       if (!isAgentDigestConflict(error)) {
         store.trigger.saveFailed({ problem: problemOf(error) });

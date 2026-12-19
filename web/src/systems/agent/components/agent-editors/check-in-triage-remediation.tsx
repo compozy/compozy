@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** Canonical warning alert when the agent's provider cannot run read-only triage checks. */
 import { Settings2, ShieldAlert } from "@compozy/ui/icons";
 
@@ -15,7 +17,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 function formatProviderName(provider: string): string {
   const normalized = provider.trim().toLowerCase();
-  if (!normalized) return "This provider";
+  if (!normalized) return m.agent_editors_this_provider();
   return PROVIDER_LABELS[normalized] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
@@ -30,6 +32,8 @@ export function CheckInTriageRemediation({
   readOnly,
   onOpenRuntimeSettings,
 }: CheckInTriageRemediationProps) {
+  const locale = useLocale();
+
   const current = formatProviderName(remediation.current_provider);
   const suggestedNames: string[] = [];
   for (const provider of remediation.suggested_providers) {
@@ -44,18 +48,22 @@ export function CheckInTriageRemediation({
       <ShieldAlert aria-hidden="true" className="size-4" />
       <AlertTitle>
         {isConfigUnavailable
-          ? `${current} check-in model settings were rejected`
-          : `${current} cannot run read-only background check-ins`}
+          ? m.agent_editors_current_check_in_model_settings_were_rejected({ current }, { locale })
+          : m.agent_editors_current_cannot_run_read_only_background_check_ins(
+              { current },
+              { locale }
+            )}
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <p>
           {isConfigUnavailable
-            ? "Choose a valid check-in model or runtime option in agent settings."
-            : "Pick a check-in model that supports read-only mode; your main conversation model stays unchanged."}
+            ? m.agent_editors_choose_a_valid_check_in_model_or_runtime({}, { locale })
+            : m.agent_editors_pick_a_check_in_model_that_supports_read({}, { locale })}
         </p>
         {suggested ? (
           <p className="text-fg-2">
-            Supported providers: <span className="font-medium text-fg">{suggested}</span>
+            {m.agent_editors_supported_providers({}, { locale })}
+            <span className="font-medium text-fg">{suggested}</span>
           </p>
         ) : null}
       </AlertDescription>
@@ -68,7 +76,7 @@ export function CheckInTriageRemediation({
           variant="secondary"
         >
           <Settings2 aria-hidden="true" className="size-3.5" />
-          Open runtime settings
+          {m.agent_editors_open_runtime_settings({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>

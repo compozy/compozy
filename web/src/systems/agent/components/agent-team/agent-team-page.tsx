@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S2: the Agents window's body. A team to meet first, a catalog to search second. */
 import { Users2 } from "@compozy/ui/icons";
 
@@ -34,6 +36,8 @@ export function AgentTeamPage({
   onCreate,
   onClearFilters,
 }: AgentTeamPageProps) {
+  const locale = useLocale();
+
   if (status === "loading") return <AgentFleetSkeleton view={view} />;
   if (status === "first-run-empty") {
     return (
@@ -49,12 +53,12 @@ export function AgentTeamPage({
               size="sm"
               type="button"
             >
-              New agent
+              {m.agent_new_agent({}, { locale })}
             </Button>
           }
-          description="An agent is an assistant with its own instructions and model. Create one to start working with it."
+          description={m.agent_an_agent_is_an_assistant_with_its_own({}, { locale })}
           icon={Users2}
-          title="No agents yet"
+          title={m.agent_no_agents_yet({}, { locale })}
         />
       </div>
     );
@@ -74,12 +78,12 @@ export function AgentTeamPage({
               type="button"
               variant="ghost"
             >
-              Clear filters
+              {m.agent_clear_filters({}, { locale })}
             </Button>
           }
-          description="Try a different search or clear the active filters."
+          description={m.agent_try_a_different_search_or_clear_the_active({}, { locale })}
           icon={Users2}
-          title="No agents match"
+          title={m.agent_no_agents_match({}, { locale })}
         />
       </div>
     );
@@ -91,7 +95,7 @@ export function AgentTeamPage({
       {alwaysOn.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label="Always-on"
+          label={m.agent_always_on({}, { locale })}
           members={alwaysOn}
           pageSize={ALWAYS_ON_PAGE}
           view={view}
@@ -102,7 +106,7 @@ export function AgentTeamPage({
       {onDemand.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label="On-demand"
+          label={m.agent_on_demand({}, { locale })}
           members={onDemand}
           pageSize={ON_DEMAND_PAGE}
           view={view}

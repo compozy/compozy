@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S6: what the agent does, in its own words first; tone and hard limits are optional additions. */
 import type { AgentAvatarState } from "@compozy/ui";
 
@@ -16,22 +18,43 @@ import { NeverCard, SoundCard } from "./what-it-does-cards";
 
 const EXAMPLES = [
   {
-    label: "Keep issues moving",
+    get label() {
+      return m.agent_editors_keep_issues_moving();
+    },
     body: "Look at open issues every morning. Work out what's stuck, name who can unblock it, and suggest the next step.",
   },
   {
-    label: "Review pull requests",
+    get label() {
+      return m.agent_editors_review_pull_requests();
+    },
     body: "Read each new pull request. Point out what could break, and say clearly when it's good to go.",
   },
   {
-    label: "Write a weekly update",
+    get label() {
+      return m.agent_editors_write_a_weekly_update();
+    },
     body: "Every Friday, sum up what shipped this week and what's next, in a few short lines.",
   },
 ];
 
+const toneLabels = {
+  direct: m.agent_editors_tone_direct,
+  formal: m.agent_editors_tone_formal,
+  friendly: m.agent_editors_tone_friendly,
+};
+
 function toneLine(from: SoulForm, to: SoulForm) {
   if (from.tone === to.tone && from.customTone === to.customTone) return [];
-  return [`Sounds ${to.tone === "custom" ? to.customTone : (to.tone ?? "its own way")}`];
+  return [
+    m.agent_editors_sounds_value({
+      value:
+        to.tone === "custom"
+          ? to.customTone
+          : to.tone
+            ? toneLabels[to.tone]()
+            : m.agent_editors_own_tone(),
+    }),
+  ];
 }
 
 function changes(from: SoulForm, to: SoulForm) {
@@ -66,37 +89,47 @@ function WhatItDoesConflict({
   label: string;
   document: EditorDocument<SoulForm>;
 }) {
+  const locale = useLocale();
+
   const { form, raw, baseline, conflict } = document;
   if (!conflict) return null;
   return (
     <ConflictCard
       agentLabel={label}
       mine={
-        <Lines lines={raw === null ? changes(baseline.form, form) : ["Your edits to the file"]} />
+        <Lines
+          lines={
+            raw === null
+              ? changes(baseline.form, form)
+              : [m.agent_editors_your_edits_to_the_file({}, { locale })]
+          }
+        />
       }
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(`Using ${label}'s version`);
+        toast.message(m.agent_editors_using_label_s_version({ label }));
       }}
       theirs={
         <Lines
           lines={
             conflict.block
-              ? ["Changes the file in a way this page can't show"]
+              ? [m.agent_editors_changes_the_file_in_a_way_this_page({}, { locale })]
               : changes(baseline.form, conflict.form)
           }
         />
       }
-      title={`${label} changed this while you were editing`}
+      title={m.agent_editors_label_changed_this_while_you_were_editing({ label }, { locale })}
     />
   );
 }
 
 function ExampleStarters({ onPick }: { onPick: (body: string) => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Eyebrow>Start from an example</Eyebrow>
+      <Eyebrow>{m.agent_editors_start_from_an_example({}, { locale })}</Eyebrow>
       {EXAMPLES.map(example => (
         <Button
           key={example.label}
@@ -118,6 +151,8 @@ function WhatItDoesForm({
   readOnly,
   document,
 }: Pick<AgentWhatItDoesViewProps, "agent" | "readOnly" | "document"> & { label: string }) {
+  const locale = useLocale();
+
   const { form, raw, baseline, problem } = document;
   const patch = (next: Partial<SoulForm>) => document.setForm({ ...form, ...next });
   const locked = readOnly || raw !== null;
@@ -125,14 +160,14 @@ function WhatItDoesForm({
     <div className="grid grid-cols-1 items-start gap-4 @4xl/editor:grid-cols-[minmax(0,1fr)_21rem] @4xl/editor:gap-5">
       <div className="flex min-w-0 flex-col gap-4">
         <MarkdownEditor
-          aria-label="Instructions"
+          aria-label={m.agent_editors_instructions({}, { locale })}
           autoFocus={baseline.missing === true && !readOnly}
           className="bg-card"
           contentClassName="min-h-96 px-4 py-3 text-body leading-relaxed"
           disabled={locked}
           height="tall"
           onValueChange={body => patch({ body })}
-          placeholder={`Tell ${label} what you want it to do, the way you'd tell a teammate.`}
+          placeholder={m.agent_editors_tell_label_what_you_want_it_to_do({ label }, { locale })}
           value={form.body}
         />
         {form.body === "" && !readOnly ? (
@@ -141,7 +176,11 @@ function WhatItDoesForm({
         <RawFile
           defaultOpen={Boolean(problem)}
           error={problem}
-          note={form.kept.tags.length > 0 ? `Tags: ${form.kept.tags.join(", ")}` : undefined}
+          note={
+            form.kept.tags.length > 0
+              ? m.agent_editors_tags_value({ value: String(form.kept.tags.join(", ")) }, { locale })
+              : undefined
+          }
           onChange={document.setRaw}
           readOnly={readOnly}
           value={document.source}
@@ -161,11 +200,18 @@ export function AgentWhatItDoesView({
   readOnly,
   document,
 }: AgentWhatItDoesViewProps) {
+  const locale = useLocale();
+
   const { block, problem } = document;
   const label = agent.label || agent.name;
   return (
     <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
-      <EditorHead agent={agent} state={state} subtitle={agent.description} title="Instructions" />
+      <EditorHead
+        agent={agent}
+        state={state}
+        subtitle={agent.description}
+        title={m.agent_editors_instructions({}, { locale })}
+      />
       {readOnly ? <ReadOnlyNotice agent={agent} /> : null}
       <WhatItDoesConflict document={document} label={label} />
       {block ? (
@@ -184,7 +230,7 @@ export function AgentWhatItDoesView({
       )}
       {readOnly ? null : (
         <UnsavedDock
-          blocked={problem ? "Fix the file first" : undefined}
+          blocked={problem ? m.agent_editors_fix_the_file_first({}, { locale }) : undefined}
           count={document.changes}
           onDiscard={document.discard}
           onSave={() => void document.save()}

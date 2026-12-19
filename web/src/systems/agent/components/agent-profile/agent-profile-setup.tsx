@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** How the agent is set up: one quiet list, every row one click from the thing it describes. */
 import {
   Brain,
@@ -96,12 +98,17 @@ export function AgentProfileSetup({
   onOpenTools: () => void;
   onOpenPermissions: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Section
-      label="Setup"
+      label={m.agent_setup({}, { locale })}
       right={
         readOnly && owner ? (
-          <span className="text-eyebrow text-muted-foreground">From {owner}</span>
+          <span className="text-eyebrow text-muted-foreground">
+            {m.agent_from({}, { locale })}
+            {owner}
+          </span>
         ) : undefined
       }
     >
@@ -113,7 +120,7 @@ export function AgentProfileSetup({
             onOpen={onOpenBehavior}
             summary={summaries.behavior}
             testId="agent-setup-behavior"
-            title="Instructions"
+            title={m.agent_instructions({}, { locale })}
           />
           <AgentSetupModelRow model={model} readOnly={readOnly} />
           {alwaysOn ? (
@@ -123,7 +130,7 @@ export function AgentProfileSetup({
               onOpen={onOpenCheckIns}
               summary={summaries.checkIns}
               testId="agent-setup-check-ins"
-              title="Heartbeat"
+              title={m.agent_heartbeat({}, { locale })}
             />
           ) : null}
           {alwaysOn ? (
@@ -133,7 +140,7 @@ export function AgentProfileSetup({
               onOpen={onOpenMemory}
               summary={summaries.memory}
               testId="agent-setup-memory"
-              title="Memory"
+              title={m.agent_memory({}, { locale })}
             />
           ) : null}
           <SetupRow
@@ -142,7 +149,7 @@ export function AgentProfileSetup({
             onOpen={onOpenTools}
             summary={summaries.tools}
             testId="agent-setup-tools"
-            title="Tools"
+            title={m.agent_tools({}, { locale })}
           />
           <SetupRow
             icon={ShieldCheck}
@@ -150,7 +157,7 @@ export function AgentProfileSetup({
             onOpen={onOpenPermissions}
             summary={summaries.permissions}
             testId="agent-setup-permissions"
-            title="Permissions"
+            title={m.agent_permissions({}, { locale })}
           />
           {addPlace}
         </div>

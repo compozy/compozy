@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -63,17 +64,23 @@ export async function fetchAgentSkillReview(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw failure("Failed to fetch the skill review", response, error);
+    throw failure(m.agent_failed_to_fetch_the_skill_review(), response, error);
   }
-  return requireResponseData(data, response, "Failed to fetch the skill review").review;
+  return requireResponseData(data, response, m.agent_failed_to_fetch_the_skill_review()).review;
 }
 
 export type AgentSkillReviewDecision = "approve" | "reject" | "revert";
 
 const DECISION_FALLBACK: Record<AgentSkillReviewDecision, string> = {
-  approve: "Failed to approve",
-  reject: "Failed to reject",
-  revert: "Failed to revert",
+  get approve() {
+    return m.agent_failed_to_approve();
+  },
+  get reject() {
+    return m.agent_failed_to_reject();
+  },
+  get revert() {
+    return m.agent_failed_to_revert();
+  },
 };
 
 /** Approves, rejects or reverts the exact contents the operator read, named by their digest. */

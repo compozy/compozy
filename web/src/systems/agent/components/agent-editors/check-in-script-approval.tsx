@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The notice above Sources for each declared script that waits for the operator. It reads the
  * catalog, never the poll state: a new or paused source is never checked, so it would never ask.
@@ -22,12 +24,12 @@ type CatalogScript = AgentHeartbeatSourceCatalog["scripts"][number];
 
 function waitingCopy(script: CatalogScript, paused: boolean, agentLabel: string) {
   if (script.approved_sha256) {
-    return "The file changed since you approved it, so Heartbeat stopped running it. Approve the new version to bring it back.";
+    return m.agent_editors_the_file_changed_since_you_approved_it_so();
   }
   if (paused) {
-    return `Heartbeat runs it on this computer at each check-in. Approve it now and it runs as soon as you resume ${agentLabel}.`;
+    return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each({ agent_label: agentLabel });
   }
-  return "Heartbeat runs it on this computer at each check-in. It stays off until you approve this version.";
+  return m.agent_editors_heartbeat_runs_it_on_this_computer_at_each_check_in_it_stays();
 }
 
 function ScriptApprovalNotice({
@@ -39,31 +41,39 @@ function ScriptApprovalNotice({
   model: CheckInsEditorModel;
   agentLabel: string;
 }) {
+  const locale = useLocale();
+
   const { approve, approving, openScript } = model.sources;
   const busy = approving === script.name;
   const path = script.path;
   return (
     <Alert
-      aria-label={`${script.name} needs your approval`}
+      aria-label={m.agent_editors_name_needs_your_approval({ name: script.name }, { locale })}
       data-testid="check-in-script-approval"
       role="region"
     >
       <SquareTerminal aria-hidden="true" />
       <AlertTitle>
         {script.approved_sha256
-          ? `Approve the new version of ${script.name}`
-          : `Approve ${script.name} to let it run`}
+          ? m.agent_editors_approve_the_new_version_of_name({ name: script.name }, { locale })
+          : m.agent_editors_approve_name_to_let_it_run({ name: script.name }, { locale })}
       </AlertTitle>
       <AlertDescription>{waitingCopy(script, model.paused, agentLabel)}</AlertDescription>
       <AlertMeta>
         {script.line_count ? (
           <span>
-            {script.line_count} {script.line_count === 1 ? "line" : "lines"}
+            {(script.line_count === 1
+              ? m.agent_editors_lines_count_one
+              : m.agent_editors_lines_count_many)(
+              { count: script.line_count.toLocaleString(locale) },
+              { locale }
+            )}
           </span>
         ) : null}
         {script.last_modified ? (
           <span>
-            Changed <Time iso={script.last_modified} />
+            {m.agent_editors_changed({}, { locale })}
+            <Time iso={script.last_modified} />
           </span>
         ) : null}
       </AlertMeta>
@@ -71,7 +81,7 @@ function ScriptApprovalNotice({
         {openScript && path ? (
           <Button onClick={() => openScript(path)} size="sm" type="button" variant="ghost">
             <FileCode aria-hidden="true" data-icon="inline-start" />
-            Open script
+            {m.agent_editors_open_script({}, { locale })}
           </Button>
         ) : null}
         <Button
@@ -81,7 +91,7 @@ function ScriptApprovalNotice({
           size="sm"
           type="button"
         >
-          Approve
+          {m.agent_editors_approve({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>

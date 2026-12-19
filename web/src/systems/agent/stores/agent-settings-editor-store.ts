@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -135,8 +136,8 @@ export function createAgentSettingsEditorLogic() {
               requestId,
               kind: conflict ? "conflict" : isAgentPermissionDenied(error) ? "denied" : "failed",
               error: conflict
-                ? "This agent changed elsewhere. Reload the latest definition, then retry your edits."
-                : errorMessage(error, "Couldn't save agent"),
+                ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition()
+                : errorMessage(error, m.agent_couldnt_save_agent()),
             });
           }
         });
@@ -144,7 +145,7 @@ export function createAgentSettingsEditorLogic() {
       },
       saveSucceeded: (context, event, enqueue) => {
         if (context.phase !== "saving" || context.requestId !== event.requestId) return;
-        enqueue.effect(() => notifyUser({ message: "Changes saved", tone: "success" }));
+        enqueue.effect(() => notifyUser({ message: m.agent_changes_saved(), tone: "success" }));
         return seedState(context.resourceKey, event.agent, context.requestId);
       },
       saveFailed: (context, event) => {
@@ -162,7 +163,7 @@ export function createAgentSettingsEditorLogic() {
           } catch (error) {
             trigger.reloadFailed({
               requestId,
-              error: errorMessage(error, "Couldn't reload agent"),
+              error: errorMessage(error, m.agent_couldnt_reload_agent()),
             });
           }
         });

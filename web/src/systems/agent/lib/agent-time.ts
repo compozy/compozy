@@ -1,11 +1,21 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 function span(ms: number) {
-  if (ms < HOUR) return `${Math.max(1, Math.round(ms / MINUTE))}m`;
-  if (ms < DAY) return `${Math.round(ms / HOUR)}h`;
-  return `${Math.round(ms / DAY)}d`;
+  const locale = getLocale();
+  if (ms < HOUR)
+    return m.agent_elapsed_minutes({
+      value: Math.max(1, Math.round(ms / MINUTE)).toLocaleString(locale),
+    });
+  if (ms < DAY)
+    return m.agent_elapsed_hours({ value: Math.round(ms / HOUR).toLocaleString(locale) });
+  const days = Math.round(ms / DAY);
+  return m.agent_elapsed_days({
+    value: locale === "en" ? String(days) : days.toLocaleString(locale),
+  });
 }
 
 /** "12m ago" or "in 18m"; nothing for a time the daemon hasn't scheduled. */
@@ -14,5 +24,7 @@ export function formatRelativeClock(iso: string | null | undefined, now = Date.n
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return null;
   const delta = at - now;
-  return delta >= 0 ? `in ${span(delta)}` : `${span(-delta)} ago`;
+  return delta >= 0
+    ? m.agent_in_span({ span: String(span(delta)) })
+    : m.agent_span_ago({ span: String(span(-delta)) });
 }

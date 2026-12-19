@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription } from "@compozy/ui";
 
 import { useSettingsGeneral } from "@/systems/settings";
@@ -23,12 +25,14 @@ import { AgentPermissionsView } from "./permissions-view";
 
 /** S5, S6, S14: the agent's Permissions page, saved through the same definition update. */
 export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEditorProps) {
+  const locale = useLocale();
+
   const page = useAgentSettingsPage({ name: agent.name, section: "runtime" });
   const provider = usePermissionsProvider(agent);
   const settings = useSettingsGeneral();
   const { sessions } = useAgentSessions(workspace, agent.name);
   const draft = page.draft;
-  if (!draft) return <EditorLoading label="Loading permissions" />;
+  if (!draft) return <EditorLoading label={m.agent_editors_loading_permissions({}, { locale })} />;
 
   const baseline = buildSettingsDraftFromAgent(page.agent ?? agent);
   const invalidRule = invalidPermissionRule(draft.permissionRules);

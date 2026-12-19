@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -20,6 +22,8 @@ import {
 import { useAgentFillWithAi } from "../hooks/use-agent-fill-with-ai";
 
 function Message({ applied, model }: { applied: boolean; model: string }) {
+  const locale = useLocale();
+
   const Icon = applied ? Check : TriangleAlert;
   return (
     <div className="flex items-start gap-2.5" role="status">
@@ -29,11 +33,13 @@ function Message({ applied, model }: { applied: boolean; model: string }) {
       />
       <p className="min-w-0 text-small-body text-muted-foreground">
         <span className="block text-fg">
-          {applied ? "Instructions added" : `${model} couldn't write them`}
+          {applied
+            ? m.agent_instructions_added({}, { locale })
+            : m.agent_model_couldnt_write_them({ model }, { locale })}
         </span>
         {applied
-          ? "Read them over and change anything you like."
-          : "Nothing was changed. Try again or pick another model."}
+          ? m.agent_read_them_over_and_change_anything_you_like({}, { locale })
+          : m.agent_nothing_was_changed_try_again_or_pick_another({}, { locale })}
       </p>
     </div>
   );
@@ -50,22 +56,24 @@ function FillBrief({
   value: string;
   modelName: string;
 }) {
+  const locale = useLocale();
+
   const generating = fill.status === "generating";
   return (
     <>
       {fill.status === "failed" ? <Message applied={false} model={modelName} /> : null}
       <Textarea
-        aria-label="What should this agent do?"
+        aria-label={m.agent_what_should_this_agent_do({}, { locale })}
         autoFocus
         disabled={generating}
         onChange={event => fill.setBrief(event.target.value)}
-        placeholder="What should this agent do?"
+        placeholder={m.agent_what_should_this_agent_do({}, { locale })}
         rows={3}
         value={fill.brief}
       />
       {value.trim() !== "" && !generating ? (
         <p className="text-form-hint text-subtle">
-          This replaces what's written now. You can undo it.
+          {m.agent_this_replaces_whats_written_now_you_can_undo({}, { locale })}
         </p>
       ) : null}
     </>
@@ -81,6 +89,8 @@ function FillBriefActions({
   providers: RuntimeProviderOption[];
   models: RuntimeModelOption[];
 }) {
+  const locale = useLocale();
+
   const { status, brief, model } = fill;
   const generating = status === "generating";
   return (
@@ -95,7 +105,7 @@ function FillBriefActions({
       />
       {generating ? (
         <Button onClick={fill.stop} size="sm" type="button" variant="secondary">
-          Stop
+          {m.agent_stop({}, { locale })}
         </Button>
       ) : (
         <Button
@@ -104,7 +114,9 @@ function FillBriefActions({
           size="sm"
           type="button"
         >
-          {status === "failed" ? "Try again" : "Write it"}
+          {status === "failed"
+            ? m.agent_try_again({}, { locale })
+            : m.agent_write_it({}, { locale })}
         </Button>
       )}
     </div>
@@ -112,15 +124,17 @@ function FillBriefActions({
 }
 
 function FillApplied({ fill, modelName }: { fill: FillModel; modelName: string }) {
+  const locale = useLocale();
+
   return (
     <>
       <Message applied model={modelName} />
       <div className="flex justify-end gap-2">
         <Button onClick={fill.undo} size="sm" type="button" variant="ghost">
-          Undo
+          {m.agent_undo({}, { locale })}
         </Button>
         <Button onClick={fill.finish} size="sm" type="button">
-          Done
+          {m.agent_done({}, { locale })}
         </Button>
       </div>
     </>
@@ -141,10 +155,13 @@ export function AgentFillWithAi({
   providers: RuntimeProviderOption[];
   models: RuntimeModelOption[];
 }) {
+  const locale = useLocale();
+
   const fill = useAgentFillWithAi({ value, onChange, runtime });
   const { status, model } = fill;
   const modelName =
-    models.find(option => option.id === model.model)?.name ?? (model.model || "This model");
+    models.find(option => option.id === model.model)?.name ??
+    (model.model || m.agent_this_model({}, { locale }));
 
   return (
     <Popover onOpenChange={fill.onOpenChange} open={fill.open}>
@@ -154,12 +171,12 @@ export function AgentFillWithAi({
         }
       >
         {status === "generating" ? <Spinner aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
-        Fill with AI
+        {m.agent_fill_with_ai({}, { locale })}
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-84 flex-col gap-3 p-3.5" sideOffset={8}>
         <PopoverTitle className="flex items-center gap-2 text-small-body font-medium text-fg">
           <Sparkles aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          Fill with AI
+          {m.agent_fill_with_ai({}, { locale })}
         </PopoverTitle>
         {status === "applied" ? (
           <FillApplied fill={fill} modelName={modelName} />

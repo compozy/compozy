@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** One group of the team, in cards or rows, and the first-run welcome. */
 import { Infinity as InfinityIcon, MessageSquare, Plus } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -30,6 +32,8 @@ export function AgentTeamSection({
   /** Agents shown before Load more; omit to show them all. */
   pageSize?: number;
 }) {
+  const locale = useLocale();
+
   const [limit, setLimit] = useState(pageSize ?? members.length);
   const visible = members.slice(0, pageSize ? limit : members.length);
   const pulses = useAgentPulses(visible);
@@ -72,7 +76,7 @@ export function AgentTeamSection({
               type="button"
               variant="neutral"
             >
-              Load more agents
+              {m.agent_load_more_agents({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -85,6 +89,8 @@ const SLEEPERS = ["night-owl", "morning-lark", "quiet-one"];
 
 /** No always-on agents yet: shows what it would look like instead of explaining it. */
 export function AgentAlwaysOnWelcome({ onCreate }: { onCreate: () => void }) {
+  const locale = useLocale();
+
   return (
     <section
       className="flex flex-wrap items-center gap-6 rounded-lg bg-card p-6 shadow-card"
@@ -105,15 +111,15 @@ export function AgentAlwaysOnWelcome({ onCreate }: { onCreate: () => void }) {
       </div>
       <div className="flex min-w-56 flex-1 flex-col gap-1">
         <h2 className="text-heading font-medium text-fg-strong">
-          Give someone a job that keeps going
+          {m.agent_give_someone_a_job_that_keeps_going({}, { locale })}
         </h2>
         <p className="text-small-body text-muted-foreground">
-          An always-on agent lives in your project, checks in by itself and tells you what it found.
+          {m.agent_an_always_on_agent_lives_in_your_project({}, { locale })}
         </p>
       </div>
       <Button onClick={onCreate} type="button" variant="secondary">
         <Plus aria-hidden="true" />
-        New always-on agent
+        {m.agent_new_always_on_agent({}, { locale })}
       </Button>
     </section>
   );

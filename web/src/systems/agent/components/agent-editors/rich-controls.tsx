@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** The editors' rich controls, composed on `@compozy/ui` and token utilities. */
 import type { LucideIcon } from "@compozy/ui/icons";
 import { useId, type CSSProperties, type ReactNode } from "react";
@@ -167,6 +169,8 @@ export function DayRangeSlider({
   disabled = false,
   onChange,
 }: DayRangeSliderProps) {
+  const locale = useLocale();
+
   const inside = gap && gap[0] >= value[0] && gap[1] <= value[1];
   return (
     <div className="flex flex-col gap-2">
@@ -175,7 +179,11 @@ export function DayRangeSlider({
           aria-label={label}
           className={BIG_SLIDER}
           disabled={disabled}
-          getAriaLabel={index => (index === 0 ? "Starts at" : "Ends at")}
+          getAriaLabel={index =>
+            index === 0
+              ? m.agent_editors_starts_at({}, { locale })
+              : m.agent_editors_ends_at({}, { locale })
+          }
           max={24}
           min={0}
           minStepsBetweenValues={2}
@@ -259,13 +267,22 @@ export function SettingRow({
   value?: ReactNode;
   children?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
         <FieldHeader>
           <h3 className="text-item-title font-medium text-fg">{title}</h3>
           {help ? (
-            <HelpTip label={helpLabel ?? `About ${title.toLowerCase()}`}>{help}</HelpTip>
+            <HelpTip
+              label={
+                helpLabel ??
+                m.agent_editors_about_value({ value: String(title.toLowerCase()) }, { locale })
+              }
+            >
+              {help}
+            </HelpTip>
           ) : null}
         </FieldHeader>
         {value ? (
@@ -294,6 +311,8 @@ export function ToggleRow({
   disabled?: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const id = useId();
   const labelId = `${id}-label`;
   if (help) {
@@ -312,7 +331,14 @@ export function ToggleRow({
           >
             {label}
           </label>
-          <HelpTip label={helpLabel ?? `About ${label.toLowerCase()}`}>{help}</HelpTip>
+          <HelpTip
+            label={
+              helpLabel ??
+              m.agent_editors_about_value({ value: String(label.toLowerCase()) }, { locale })
+            }
+          >
+            {help}
+          </HelpTip>
         </FieldHeader>
         <Switch
           aria-labelledby={labelId}

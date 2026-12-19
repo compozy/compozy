@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { getLocale } from "@compozy/i18n";
 /**
  * The small YAML subset SOUL.md and HEARTBEAT.md use: mappings, lists, plain or quoted scalars
  * and JSON flow values. There's no YAML library in `web`, and the forms only need this much.
@@ -223,19 +225,35 @@ export function markdownBlock(body: string): FileBlock | null {
 }
 
 const BLOCK_NAME: Record<FileBlock, string> = {
-  table: "a table",
-  heading: "a heading",
-  quote: "a quote",
-  code: "a code block",
-  rule: "a divider",
-  html: "some HTML",
-  settings: "settings",
-  mistake: "a mistake",
+  get table() {
+    return m.agent_editors_block_table();
+  },
+  get heading() {
+    return m.agent_editors_block_heading();
+  },
+  get quote() {
+    return m.agent_editors_block_quote();
+  },
+  get code() {
+    return m.agent_editors_block_code();
+  },
+  get rule() {
+    return m.agent_editors_block_rule();
+  },
+  get html() {
+    return m.agent_editors_block_html();
+  },
+  get settings() {
+    return m.agent_editors_block_settings();
+  },
+  get mistake() {
+    return m.agent_editors_block_mistake();
+  },
 };
 
 export function fileBlockCopy(block: FileBlock) {
-  if (block === "mistake") return "This file has a mistake, so it opens here. Fix it to save.";
-  return `This file has ${BLOCK_NAME[block]} the editor can't show, so it opens here. Nothing gets lost.`;
+  if (block === "mistake") return m.agent_editors_file_mistake();
+  return m.agent_editors_file_block({ block: BLOCK_NAME[block] });
 }
 
 export interface FileDiagnostic {
@@ -249,17 +267,21 @@ export function fileProblem(diagnostics: readonly FileDiagnostic[] | null | unde
   const first = diagnostics?.find(item => item.severity !== "warning" && item.severity !== "info");
   if (!first) return undefined;
   const text = first.message
-    .replace(/(SOUL|HEARTBEAT)\.md( frontmatter)?( field)?/g, "This file")
+    .replace(/(SOUL|HEARTBEAT)\.md( frontmatter)?( field)?/g, m.agent_editors_this_file())
     .replace(/^./, letter => letter.toUpperCase());
-  return first.line ? `Line ${first.line}: ${text}` : text;
+  return first.line
+    ? m.agent_editors_diagnostic_line({ line: first.line.toLocaleString(getLocale()), text })
+    : text;
 }
 
 function lineChanges(from: string, to: string) {
   const before = new Set(from.split("\n").map(line => line.trim()));
   const after = new Set(to.split("\n").map(line => line.trim()));
   const changes: string[] = [];
-  for (const line of after) if (line && !before.has(line)) changes.push(`Adds "${line}"`);
-  for (const line of before) if (line && !after.has(line)) changes.push(`Removes "${line}"`);
+  for (const line of after)
+    if (line && !before.has(line)) changes.push(m.agent_editors_adds_line({ line }));
+  for (const line of before)
+    if (line && !after.has(line)) changes.push(m.agent_editors_removes_line({ line }));
   return changes;
 }
 
@@ -267,5 +289,10 @@ function lineChanges(from: string, to: string) {
 export function describeChanges(from: string, to: string, limit = 2) {
   const lines = lineChanges(from, to);
   const shown = lines.slice(0, limit);
-  return lines.length > limit ? [...shown, `And ${lines.length - limit} more`] : shown;
+  return lines.length > limit
+    ? [
+        ...shown,
+        m.agent_editors_more_lines({ count: (lines.length - limit).toLocaleString(getLocale()) }),
+      ]
+    : shown;
 }

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 // S9: the wire review → what the card and viewer show. "Runs automatically" follows the daemon's
 // own inventory (`internal/agentinstance/skill_automatic.go`): scripts under `scripts/`, servers in
 // `mcp.json`, and hooks or MCP servers declared in SKILL.md metadata.
@@ -147,9 +149,17 @@ type AutomaticCounts = AgentSkillReviewPayload["runs_automatically"];
 /** "1 hook, 0 MCP servers, 2 scripts": the counts an edit compares, proposed against installed. */
 export function skillAutomaticSummary(counts: AutomaticCounts) {
   return [
-    plural(counts.hooks, "hook", "hooks"),
-    plural(counts.mcp_servers, "MCP server", "MCP servers"),
-    plural(counts.scripts, "script", "scripts"),
+    (counts.hooks === 1 ? m.agent_editors_skill_hooks_one : m.agent_editors_skill_hooks_many)({
+      count: counts.hooks.toLocaleString(getLocale()),
+    }),
+    (counts.mcp_servers === 1
+      ? m.agent_editors_skill_mcp_servers_one
+      : m.agent_editors_skill_mcp_servers_many)({
+      count: counts.mcp_servers.toLocaleString(getLocale()),
+    }),
+    (counts.scripts === 1 ? m.agent_editors_skill_scripts_one : m.agent_editors_skill_scripts_many)(
+      { count: counts.scripts.toLocaleString(getLocale()) }
+    ),
   ].join(", ");
 }
 
@@ -158,10 +168,6 @@ export function skillReviewWhy(review: AgentSkillReviewPayload) {
   const definition = review.files?.find(file => file.path === SKILL_DEFINITION_FILE);
   const description = definition ? definitionMetadata(definition.content)?.description : undefined;
   return typeof description === "string" && description.trim() ? description.trim() : undefined;
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** Hooks and MCP servers first, then scripts, each naming the files that declare it. */
@@ -176,14 +182,22 @@ export function skillAutomaticItems(
   if (counts.hooks > 0) {
     items.push({
       kind: "hook",
-      label: `${plural(counts.hooks, "hook runs", "hooks run")} when events happen`,
+      label: (counts.hooks === 1
+        ? m.agent_editors_skill_automatic_hooks_one
+        : m.agent_editors_skill_automatic_hooks_many)({
+        count: counts.hooks.toLocaleString(getLocale()),
+      }),
       detail: where(file => file.path === SKILL_DEFINITION_FILE) || SKILL_DEFINITION_FILE,
     });
   }
   if (counts.mcp_servers > 0) {
     items.push({
       kind: "mcp",
-      label: `Starts ${plural(counts.mcp_servers, "MCP server", "MCP servers")}`,
+      label: (counts.mcp_servers === 1
+        ? m.agent_editors_skill_automatic_mcp_servers_one
+        : m.agent_editors_skill_automatic_mcp_servers_many)({
+        count: counts.mcp_servers.toLocaleString(getLocale()),
+      }),
       detail:
         where(
           file => baseName(file.path) === MCP_JSON_NAME || file.path === SKILL_DEFINITION_FILE
@@ -193,7 +207,11 @@ export function skillAutomaticItems(
   if (counts.scripts > 0) {
     items.push({
       kind: "script",
-      label: `Includes ${plural(counts.scripts, "script", "scripts")} it can run`,
+      label: (counts.scripts === 1
+        ? m.agent_editors_skill_automatic_scripts_one
+        : m.agent_editors_skill_automatic_scripts_many)({
+        count: counts.scripts.toLocaleString(getLocale()),
+      }),
       detail: where(file => file.path.startsWith(SCRIPTS_DIR)),
     });
   }
@@ -207,13 +225,21 @@ export function skillReviewState(review: AgentSkillReviewPayload): AgentSkillRev
 }
 
 const REVERT_REFUSED: Record<string, string> = {
-  superseded: "A newer change to this skill exists. Revert that one first.",
-  changed_on_disk: "This skill changed after it was approved. Edit it directly instead.",
-  legacy: "This skill was approved before reverts were recorded, so it can't be reverted.",
-  target_unavailable: "The previous version of this skill can't be read, so it can't be reverted.",
+  get superseded() {
+    return m.agent_editors_revert_superseded();
+  },
+  get changed_on_disk() {
+    return m.agent_editors_revert_changed_on_disk();
+  },
+  get legacy() {
+    return m.agent_editors_revert_legacy();
+  },
+  get target_unavailable() {
+    return m.agent_editors_revert_target_unavailable();
+  },
 };
 
 /** Product copy for a refused revert, by the daemon's `reason`; never the raw code. */
 export function skillRevertRefusedMessage(reason: string) {
-  return REVERT_REFUSED[reason] ?? "This change can't be reverted now.";
+  return REVERT_REFUSED[reason] ?? m.agent_editors_revert_refused();
 }

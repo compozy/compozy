@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 /** The Add source dialog's draft: fields read from a kind's parameter schema, and the entry it writes. */
 import type { AgentHeartbeatSourceCatalog } from "../types";
 import type { CheckInSource } from "./agent-check-in-sources";
@@ -246,7 +247,9 @@ export function sourceFromDraft(draft: SourceDraft, catalog: Catalog | null): Ch
 function patternError(field: SourceParamField, value: string) {
   if (!field.pattern) return undefined;
   try {
-    return new RegExp(field.pattern, "u").test(value) ? undefined : "This doesn't look right.";
+    return new RegExp(field.pattern, "u").test(value)
+      ? undefined
+      : m.agent_editors_this_doesnt_look_right();
   } catch {
     return undefined;
   }
@@ -258,11 +261,11 @@ function fieldError(field: SourceParamField, value: SourceParamValue | undefined
   const text = typeof value === "string" ? value.trim() : "";
   const empty = value === undefined || (text === "" && !Array.isArray(value));
   if (field.required && (empty || (Array.isArray(value) && value.length === 0))) {
-    return "Fill this in.";
+    return m.agent_editors_fill_this_in();
   }
   if (empty || typeof value !== "string") return undefined;
   if (field.type === "duration" && !DURATION_PATTERN.test(text)) {
-    return "Use a length of time, like 30m or 24h.";
+    return m.agent_editors_use_a_length_of_time_like_30m_or();
   }
   return patternError(field, text);
 }
@@ -278,18 +281,19 @@ export function validateSourceDraft(
 ): SourceDraftErrors {
   const errors: SourceDraftErrors = {};
   const id = draft.id.trim();
-  if (id === "") errors.id = "Give it a name.";
+  if (id === "") errors.id = m.agent_editors_give_it_a_name();
   else if (!SOURCE_ID_PATTERN.test(id)) {
-    errors.id = "Use lowercase letters, numbers and dashes, starting with a letter.";
-  } else if (others.includes(id)) errors.id = "Another source already has this name.";
-  if (draft.ref === "") errors.ref = "Pick what it reads.";
+    errors.id = m.agent_editors_use_lowercase_letters_numbers_and_dashes_starting_with();
+  } else if (others.includes(id))
+    errors.id = m.agent_editors_another_source_already_has_this_name();
+  if (draft.ref === "") errors.ref = m.agent_editors_pick_what_it_reads_9();
   if (draft.ref.startsWith("script:")) {
     const keys = draft.pairs.map(pair => pair.key.trim());
     // A name the file already uses for a value the form can't show would replace it unseen.
     const taken = keys.some(key => Object.hasOwn(draft.kept, key));
-    if (keys.some(key => key === "")) errors.pairs = "Give each value a name.";
+    if (keys.some(key => key === "")) errors.pairs = m.agent_editors_give_each_value_a_name();
     else if (taken || new Set(keys).size !== keys.length) {
-      errors.pairs = "Each name can be used once.";
+      errors.pairs = m.agent_editors_each_name_can_be_used_once();
     }
   }
   const fields = sourceParamFields(kindOf(catalog, draft.ref)?.params_schema);
@@ -298,7 +302,8 @@ export function validateSourceDraft(
     if (error) errors[`param:${field.key}`] = error;
   }
   const size = new TextEncoder().encode(JSON.stringify(draftWith(draft, fields))).length;
-  if (size > MAX_WITH_BYTES) errors.with = "Its settings are too long. Keep them under 4 KB.";
+  if (size > MAX_WITH_BYTES)
+    errors.with = m.agent_editors_its_settings_are_too_long_keep_them_under();
   return errors;
 }
 

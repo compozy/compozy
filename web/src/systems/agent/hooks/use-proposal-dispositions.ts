@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { computerQueryKey, isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -24,22 +25,45 @@ export interface ProposalSnoozeVariables extends ProposalDispositionVariables {
 
 /** Why a proposal disposition failed, in plain words, with the daemon's stable code. */
 const DISPOSITION_FAILURE: Record<string, string> = {
-  proposal_already_picked: "This was already picked.",
-  proposal_already_dismissed: "This was already dismissed.",
-  proposal_untracked: "Older proposals can't be snoozed or dismissed.",
-  report_not_disposition_tracked: "Older proposals can't be snoozed or dismissed.",
-  report_not_action_proposal: "This item isn't an action proposal.",
-  report_not_proposal: "This report doesn't have action proposals.",
-  report_not_found: "This report is no longer kept.",
-  invalid_snooze_until: "Choose a future time within the next 90 days.",
-  invalid_snooze_time: "Choose a future time within the next 90 days.",
-  proposal_disposition_operator_only: "Only you can dismiss or snooze proposals.",
-  proposal_out_of_range: "That proposal wasn't found.",
+  get proposal_already_picked() {
+    return m.agent_editors_this_was_already_picked();
+  },
+  get proposal_already_dismissed() {
+    return m.agent_editors_this_was_already_dismissed();
+  },
+  get proposal_untracked() {
+    return m.agent_editors_older_proposals_cant_be_snoozed_or_dismissed();
+  },
+  get report_not_disposition_tracked() {
+    return m.agent_editors_older_proposals_cant_be_snoozed_or_dismissed();
+  },
+  get report_not_action_proposal() {
+    return m.agent_editors_this_item_isnt_an_action_proposal();
+  },
+  get report_not_proposal() {
+    return m.agent_editors_this_report_doesnt_have_action_proposals();
+  },
+  get report_not_found() {
+    return m.agent_editors_this_report_is_no_longer_kept();
+  },
+  get invalid_snooze_until() {
+    return m.agent_editors_choose_a_future_time_within_the_next_90();
+  },
+  get invalid_snooze_time() {
+    return m.agent_editors_choose_a_future_time_within_the_next_90();
+  },
+  get proposal_disposition_operator_only() {
+    return m.agent_editors_only_you_can_dismiss_or_snooze_proposals();
+  },
+  get proposal_out_of_range() {
+    return m.agent_editors_that_proposal_wasnt_found();
+  },
 };
 
 export function proposalDispositionFailure(error: unknown) {
   const code = error instanceof AgentInstanceApiError ? error.code : "";
-  const words = DISPOSITION_FAILURE[code] ?? "Couldn't update this proposal. Try again.";
+  const words =
+    DISPOSITION_FAILURE[code] ?? m.agent_editors_couldnt_update_this_proposal_try_again();
   return { code, words };
 }
 

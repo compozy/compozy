@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** The one quiet disclosure: the file behind the page, for people who want it. */
 import type { ReactNode } from "react";
 
@@ -18,12 +20,18 @@ export function RawFile({
   note?: ReactNode;
   onChange: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
-    <Disclosure defaultOpen={defaultOpen} label="Advanced" size="md">
+    <Disclosure
+      defaultOpen={defaultOpen}
+      label={m.agent_editors_advanced({}, { locale })}
+      size="md"
+    >
       <Field data-invalid={error ? true : undefined}>
         <Textarea
           aria-invalid={error ? true : undefined}
-          aria-label="The file behind this page"
+          aria-label={m.agent_editors_the_file_behind_this_page({}, { locale })}
           className="min-h-72 font-mono text-code-block"
           onChange={event => onChange(event.target.value)}
           readOnly={readOnly}

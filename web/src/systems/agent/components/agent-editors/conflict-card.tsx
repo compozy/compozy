@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** The agent saved while the person was editing: both versions, side by side, and one choice. */
 import { CircleAlert } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -43,6 +45,8 @@ export function ConflictCard({
   onKeepMine: () => void;
   onUseTheirs: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <EditorCard className="gap-4">
       <div className="flex items-start gap-3">
@@ -50,15 +54,23 @@ export function ConflictCard({
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-item-title font-medium text-fg">{title}</h2>
           <p className="text-small-body text-muted-foreground">
-            Nothing is lost yet. Pick the version you want to keep.
+            {m.agent_editors_nothing_is_lost_yet_pick_the_version_you({}, { locale })}
           </p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Version action="Keep mine" name="Your version" onChoose={onKeepMine}>
+        <Version
+          action={m.agent_editors_keep_mine({}, { locale })}
+          name="Your version"
+          onChoose={onKeepMine}
+        >
           {mine}
         </Version>
-        <Version action="Use theirs" name={`${agentLabel}'s version`} onChoose={onUseTheirs}>
+        <Version
+          action={m.agent_editors_use_theirs({}, { locale })}
+          name={m.agent_editors_agent_label_s_version({ agent_label: agentLabel }, { locale })}
+          onChoose={onUseTheirs}
+        >
           {theirs}
         </Version>
       </div>

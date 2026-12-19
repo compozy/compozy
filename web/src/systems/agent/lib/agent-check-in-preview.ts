@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { formatActiveDaysSummary } from "@compozy/ui";
 
 import type { DayCell, PastCheckIn } from "./agent-check-in-activity";
@@ -12,15 +13,30 @@ import {
 const ALL_DAY: readonly [number, number] = [0, 24];
 
 const WEEKDAY_LABELS: Record<CheckInWeekday, string> = {
-  mon: "Mon",
-  tue: "Tue",
-  wed: "Wed",
-  thu: "Thu",
-  fri: "Fri",
-  sat: "Sat",
-  sun: "Sun",
+  get mon() {
+    return m.agent_editors_mon();
+  },
+  get tue() {
+    return m.agent_editors_tue();
+  },
+  get wed() {
+    return m.agent_editors_wed();
+  },
+  get thu() {
+    return m.agent_editors_thu();
+  },
+  get fri() {
+    return m.agent_editors_fri();
+  },
+  get sat() {
+    return m.agent_editors_sat();
+  },
+  get sun() {
+    return m.agent_editors_sun();
+  },
 };
 
+// Keep the formatter tokens stable when the display language changes.
 const INTL_WEEKDAY: Record<string, CheckInWeekday> = {
   mon: "mon",
   tue: "tue",
@@ -73,7 +89,7 @@ function formatMinutes(hour: number) {
 }
 
 export function everyLabel(stop: number) {
-  return `Every ${HOW_OFTEN[stop]!.label}`;
+  return m.agent_editors_every_label({ label: String(HOW_OFTEN[stop]!.label) });
 }
 
 function matchesDays(days: readonly CheckInWeekday[] | undefined, day: CheckInWeekday): boolean {
@@ -103,14 +119,17 @@ function addWeekdayOffset(day: CheckInWeekday, offset: number): CheckInWeekday {
 }
 
 export function scheduleSummary(settings: CheckInSettings, on: boolean) {
-  if (!on) return "Off";
+  if (!on) return m.agent_editors_off();
   const [start, end] = settings.hours;
   const activeDays = effectiveActiveDays(settings);
   const customDays = activeDays.length > 0 && activeDays.length < 7;
   const hoursPart =
     start === ALL_DAY[0] && end === ALL_DAY[1]
-      ? "all day"
-      : `${formatClock(start)} to ${formatClock(end)}`;
+      ? m.agent_editors_all_day()
+      : m.agent_editors_format_clock_to_format_clock_1({
+          format_clock: String(formatClock(start)),
+          format_clock_1: String(formatClock(end)),
+        });
   if (customDays) {
     return `${everyLabel(settings.stop)} · ${formatActiveDaysSummary(activeDays)}, ${hoursPart}`;
   }
@@ -195,10 +214,12 @@ export interface NextCheckIn {
 }
 
 function distance(minutes: number) {
-  if (minutes < 60) return `in ${minutes} min`;
+  if (minutes < 60) return m.agent_editors_in_minutes_min({ minutes });
   const whole = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest === 0 ? `in ${whole} hr` : `in ${whole} hr ${rest} min`;
+  return rest === 0
+    ? m.agent_editors_in_whole_hr({ whole })
+    : m.agent_editors_in_whole_hr_rest_min({ whole, rest });
 }
 
 /** Weekday token on the file's wall clock. */
@@ -225,7 +246,7 @@ export function previewNextCheckIn(
     const wanted = now + step;
     if (wanted < 24 && isAllowedAt(settings, today, wanted)) {
       return {
-        day: "Today",
+        day: m.agent_editors_today_9(),
         time: formatMinutes(wanted),
         distance: distance(Math.round((wanted - now) * 60)),
       };
@@ -235,7 +256,7 @@ export function previewNextCheckIn(
   const nextToday = upcoming(settings, now, today)[0];
   if (nextToday !== undefined) {
     return {
-      day: "Today",
+      day: m.agent_editors_today_9(),
       time: formatMinutes(nextToday),
       distance: distance(Math.round((nextToday - now) * 60)),
     };
@@ -246,13 +267,13 @@ export function previewNextCheckIn(
     const firstSlot = slotsForDay(settings, candidateDay)[0];
     if (firstSlot !== undefined) {
       return {
-        day: offset === 1 ? "Tomorrow" : WEEKDAY_LABELS[candidateDay],
+        day: offset === 1 ? m.agent_editors_tomorrow() : WEEKDAY_LABELS[candidateDay],
         time: formatMinutes(firstSlot),
       };
     }
   }
 
-  return { day: "Tomorrow", time: formatMinutes(settings.hours[0]) };
+  return { day: m.agent_editors_tomorrow(), time: formatMinutes(settings.hours[0]) };
 }
 
 function dayKey(date: Date) {
@@ -269,13 +290,13 @@ export function scheduledNextCheckIn(at: string, current: Date): NextCheckIn | n
   const today = dayKey(date) === dayKey(current);
   if (today) {
     return {
-      day: "Today",
+      day: m.agent_editors_today_9(),
       time: formatMinutes(hour),
       distance: distance(Math.max(1, Math.round((date.getTime() - current.getTime()) / 60_000))),
     };
   }
   if (dayKey(date) === dayKey(tomorrow)) {
-    return { day: "Tomorrow", time: formatMinutes(hour) };
+    return { day: m.agent_editors_tomorrow(), time: formatMinutes(hour) };
   }
   const diffDays = (date.getTime() - current.getTime()) / 86_400_000;
   if (diffDays > 0 && diffDays <= 7) {

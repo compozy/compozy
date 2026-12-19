@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { Eye, Lock, PencilLine, ShieldCheck, Zap } from "@compozy/ui/icons";
 import type { ComponentType } from "react";
 
@@ -17,33 +18,52 @@ export interface AgentPermissionLevelOption {
 export const AGENT_PERMISSION_LEVELS: readonly AgentPermissionLevelOption[] = [
   {
     value: "deny-all",
-    label: "Ask before every action",
-    description: "Every action waits for your approval.",
+    get label() {
+      return m.agent_editors_ask_before_every_action();
+    },
+    get description() {
+      return m.agent_editors_every_action_waits_for_your_approval();
+    },
     icon: Lock,
   },
   {
     value: "approve-reads",
-    label: "Ask before changes",
-    description: "Reading is automatic. Changes and commands still ask.",
+    get label() {
+      return m.agent_editors_ask_before_changes();
+    },
+    get description() {
+      return m.agent_editors_reading_is_automatic_changes_and_commands_still_ask();
+    },
     icon: Eye,
   },
   {
     value: "approve-edits",
-    label: "Accept edits",
-    description:
-      "Edits files and runs its own coordination. Commands, deletions and settings changes still ask.",
+    get label() {
+      return m.agent_editors_accept_edits();
+    },
+    get description() {
+      return m.agent_editors_edits_files_and_runs_its_own_coordination_commands();
+    },
     icon: PencilLine,
   },
   {
     value: "auto",
-    label: "Auto-review",
-    description: "The provider's AI reviewer approves routine work and stops risky actions.",
+    get label() {
+      return m.agent_editors_auto_review();
+    },
+    get description() {
+      return m.agent_editors_the_providers_ai_reviewer_approves_routine_work_and();
+    },
     icon: ShieldCheck,
   },
   {
     value: "approve-all",
-    label: "Full access",
-    description: "Acts without asking. For agents you trust.",
+    get label() {
+      return m.agent_editors_full_access();
+    },
+    get description() {
+      return m.agent_editors_acts_without_asking_for_agents_you_trust();
+    },
     icon: Zap,
   },
 ];
@@ -52,7 +72,7 @@ export const AGENT_PERMISSION_LEVELS: readonly AgentPermissionLevelOption[] = [
 export const ALWAYS_ON_DEFAULT_PERMISSION: AgentPermissionLevel = "approve-edits";
 
 /** On-demand agents can leave the level to Settings by omitting `permissions`. */
-export const FOLLOW_SETTINGS_LABEL = "Follow Settings";
+export const followSettingsLabel = m.agent_editors_follow_settings;
 
 const LEVEL_VALUES = new Set<string>(AGENT_PERMISSION_LEVELS.map(level => level.value));
 
@@ -80,13 +100,13 @@ export function agentPermissionSummary(agent: Pick<AgentPayload, "kind" | "permi
   if (stored) return permissionLabel(stored);
   return agent.kind === "always_on"
     ? permissionLabel(ALWAYS_ON_DEFAULT_PERMISSION)
-    : FOLLOW_SETTINGS_LABEL;
+    : followSettingsLabel();
 }
 
 /** Why another page can't save until a level is picked on Permissions. */
 export function permissionsBlockedMessage(legacy: string | null | undefined): string {
   const stored = legacy?.trim() ?? "";
   return stored
-    ? `Its permission level (${stored}) isn't one CompozyOS knows. Pick a level on the Permissions page, then save here.`
-    : "This agent has no permission level yet. Pick one on the Permissions page, then save here.";
+    ? m.agent_editors_its_permission_level_stored_isnt_one_compozyos_knows({ stored })
+    : m.agent_editors_this_agent_has_no_permission_level_yet_pick();
 }

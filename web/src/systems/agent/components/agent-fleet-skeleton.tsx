@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import {
   CatalogCardSkeleton,
   ListingRowSkeleton,
@@ -14,11 +16,13 @@ import {
 
 /** The fleet before its first read: loading rows or cards in the containers the loaded fleet fills. */
 export function AgentFleetSkeleton({ view }: { view: ListingViewMode }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="min-h-0 flex-1"
       data-testid="agent-fleet-loading"
-      label="Loading agents"
+      label={m.agent_loading_agents({}, { locale })}
     >
       {view === "cards" ? (
         <div className={FLEET_CARDS_CLASS}>

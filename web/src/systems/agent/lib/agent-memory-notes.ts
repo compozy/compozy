@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { agentDateTimeFormatter } from "./agent-date-time";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentMemoryBudget } from "../types";
 
 /** A rule binds the agent every turn and only the person can change it; anything else is a note. */
@@ -143,12 +146,12 @@ export function memoryNoteExpired(note: Pick<MemoryNote, "until">, today: string
   return note.until !== undefined && note.until < today;
 }
 
-const THIS_YEAR = new Intl.DateTimeFormat("en-US", {
+const THIS_YEAR = agentDateTimeFormatter({
   month: "short",
   day: "numeric",
   timeZone: "UTC",
 });
-const OTHER_YEAR = new Intl.DateTimeFormat("en-US", {
+const OTHER_YEAR = agentDateTimeFormatter({
   month: "short",
   day: "numeric",
   year: "numeric",
@@ -158,7 +161,7 @@ const OTHER_YEAR = new Intl.DateTimeFormat("en-US", {
 /** `2026-11-02` as `Nov 2`, with the year only when it isn't this one. */
 export function formatMemoryDate(value: string, today: string) {
   const format = value.slice(0, 4) === today.slice(0, 4) ? THIS_YEAR : OTHER_YEAR;
-  return format.format(new Date(`${value}T00:00:00Z`));
+  return format().format(new Date(`${value}T00:00:00Z`));
 }
 
 export type MemoryFullness = "fine" | "almost" | "full";
@@ -178,6 +181,14 @@ export function memoryFullness(percent: number, learned: number): MemoryFullness
 }
 
 export function memoryBudgetLine(budget: AgentMemoryBudget) {
-  const kb = (bytes: number) => Math.round((bytes / 1024) * 10) / 10;
-  return `${budget.lines} of ${budget.max_lines} lines, ${kb(budget.bytes)} of ${kb(budget.max_bytes)} KB used`;
+  const locale = getLocale();
+  const format = (value: number) =>
+    locale === "en" ? String(value) : value.toLocaleString(locale);
+  const kb = (bytes: number) => format(Math.round((bytes / 1024) * 10) / 10);
+  return m.agent_editors_lines_of_max_lines_lines_kb_of_kb({
+    lines: format(budget.lines),
+    max_lines: format(budget.max_lines),
+    kb: kb(budget.bytes),
+    kb_1: kb(budget.max_bytes),
+  });
 }

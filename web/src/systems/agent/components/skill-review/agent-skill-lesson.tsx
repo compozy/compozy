@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 /** S2: the lesson a skill proposal carries, with links to the sessions that show it. */
@@ -11,18 +13,26 @@ import type { AgentSkillLessonPayload } from "../../types";
 const NO_UNAVAILABLE_SESSIONS: readonly string[] = [];
 
 const CONFIDENCE_LABEL: Readonly<Record<string, string>> = {
-  low: "Low confidence",
-  medium: "Medium confidence",
-  high: "High confidence",
+  get low() {
+    return m.agent_low_confidence();
+  },
+  get medium() {
+    return m.agent_medium_confidence();
+  },
+  get high() {
+    return m.agent_high_confidence();
+  },
 };
 
 /** A session the daemon no longer knows reads as unavailable; any other session stays a link. */
 function EvidenceSession({ id, unavailable }: { id: string; unavailable: boolean }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   if (unavailable) {
     return (
       <span className="font-mono text-small-body text-muted-foreground">
-        {id} <span className="font-sans">· Unavailable</span>
+        {id} <span className="font-sans">{m.agent_unavailable_9({}, { locale })}</span>
       </span>
     );
   }
@@ -57,28 +67,34 @@ export function AgentSkillLesson({
   /** Evidence sessions the daemon no longer knows; the container resolves them. */
   unavailableSessionIds?: readonly string[];
 }) {
+  const locale = useLocale();
+
   if (!lesson) {
     return (
       <p className="text-small-body text-muted-foreground" data-testid="skill-review-no-lesson">
-        No lesson recorded
+        {m.agent_no_lesson_recorded({}, { locale })}
       </p>
     );
   }
   const unavailable = new Set(unavailableSessionIds);
   return (
-    <section aria-label="Lesson" className="flex flex-col gap-2" data-testid="skill-review-lesson">
+    <section
+      aria-label={m.agent_lesson({}, { locale })}
+      className="flex flex-col gap-2"
+      data-testid="skill-review-lesson"
+    >
       <div className="flex items-center gap-2">
-        <Eyebrow className="text-subtle">Lesson</Eyebrow>
+        <Eyebrow className="text-subtle">{m.agent_lesson({}, { locale })}</Eyebrow>
         <Pill size="sm">
           {CONFIDENCE_LABEL[lesson.confidence ?? "medium"] ?? lesson.confidence}
         </Pill>
       </div>
       <dl className="flex flex-col gap-1.5">
-        <LessonRow label="When">{lesson.cue}</LessonRow>
-        <LessonRow label="Lesson">{lesson.lesson}</LessonRow>
-        <LessonRow label="Evidence">{lesson.evidence}</LessonRow>
+        <LessonRow label={m.agent_when({}, { locale })}>{lesson.cue}</LessonRow>
+        <LessonRow label={m.agent_lesson({}, { locale })}>{lesson.lesson}</LessonRow>
+        <LessonRow label={m.agent_evidence({}, { locale })}>{lesson.evidence}</LessonRow>
         {evidenceSessionIds.length > 0 ? (
-          <LessonRow label="Sessions">
+          <LessonRow label={m.agent_sessions({}, { locale })}>
             <ul className="flex flex-wrap gap-x-3 gap-y-1">
               {evidenceSessionIds.map(id => (
                 <li key={id}>

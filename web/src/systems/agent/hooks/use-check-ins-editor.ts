@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -62,6 +64,8 @@ function useCheckInsDocument(
   payload: AgentHeartbeatPayload,
   confirmSave: CheckInAuthorityModel["confirmSave"]
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const put = usePutAgentHeartbeat();
@@ -90,12 +94,12 @@ function useCheckInsDocument(
     snapshot: checkInsFromPayload(payload),
     compose: composeCheckInsFile,
     countChanges: countCheckInChanges,
-    savedCopy: "Saved",
+    savedCopy: m.agent_editors_saved({}, { locale }),
     validate: async body => {
       const result = await validate.mutateAsync({ ...scope, params: { body, ...selector } });
       return result.valid
         ? undefined
-        : (fileProblem(result.diagnostics) ?? "Fix the file to save.");
+        : (fileProblem(result.diagnostics) ?? m.agent_editors_fix_the_file_to_save({}, { locale }));
     },
     write: async (body, expected_digest) => {
       const approve = await approval(body);
@@ -307,7 +311,7 @@ export function useCheckInsEditor(
     resume: () => {
       if (!instance) return;
       resume(instance);
-      toast.message("Heartbeat is back on");
+      toast.message(m.agent_editors_heartbeat_is_back_on());
     },
   };
 }

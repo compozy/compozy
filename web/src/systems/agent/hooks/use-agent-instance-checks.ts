@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -51,7 +53,7 @@ export function useSetAgentInstanceChecks() {
     onError: error =>
       notifyUser({
         message: isAgentInstanceRouteMissing(error)
-          ? "Heartbeat can't be changed here yet."
+          ? m.agent_heartbeat_cant_be_changed_here_yet()
           : error.message,
         tone: "error",
       }),
@@ -122,6 +124,8 @@ export function useReadPreview(
   ref: AgentInstanceRef | null,
   computerId: ComputerId = LOCAL_COMPUTER_ID
 ) {
+  const locale = useLocale();
+
   const id = ref?.id ?? null;
   const key = `preview:${computerId}:${ref?.profile_name ?? ""}:${id ?? ""}`;
   const { store } = useStoreBinding(key, createReadPreviewStore);
@@ -164,7 +168,10 @@ export function useReadPreview(
           : {
               phase: "error",
               label,
-              message: error instanceof Error ? error.message : "Couldn't run read preview.",
+              message:
+                error instanceof Error
+                  ? error.message
+                  : m.agent_couldnt_run_read_preview({}, { locale }),
             },
       });
     }
@@ -182,7 +189,7 @@ export function useReadPreview(
           message:
             occurrence.error instanceof Error
               ? occurrence.error.message
-              : "Couldn't read preview result.",
+              : m.agent_couldnt_read_preview_result({}, { locale }),
         };
   }
 
@@ -210,15 +217,13 @@ export type TryCheck =
   | { phase: "unavailable" };
 
 const IDLE: TryCheck = { phase: "idle" };
-const DONE_TOLD = "Done. It told you in its main chat.";
-const DONE_QUIET = "Done. Nothing worth telling you.";
-const DONE_FAILED = "It couldn't finish. It told you in its main chat.";
 
 /** What the finished run actually did: only some outcomes reached the main chat. */
 function finishedSentence({ result, reason }: AgentInstanceOccurrence) {
-  if (result === "quiet") return DONE_QUIET;
-  if (result === "reported" || result === "sent") return DONE_TOLD;
-  if (result === "failed") return DONE_FAILED;
+  if (result === "quiet") return m.agent_done_nothing_worth_telling_you();
+  if (result === "reported" || result === "sent")
+    return m.agent_done_it_told_you_in_its_main_chat();
+  if (result === "failed") return m.agent_it_couldnt_finish_it_told_you_in_its();
   return checkInReason(reason);
 }
 
@@ -226,7 +231,7 @@ function failedCheck(error: unknown): TryCheck {
   if (isAgentInstanceRouteMissing(error)) return { phase: "unavailable" };
   return {
     phase: "stopped",
-    sentence: error instanceof Error ? error.message : "It couldn't run this check.",
+    sentence: error instanceof Error ? error.message : m.agent_it_couldnt_run_this_check(),
   };
 }
 

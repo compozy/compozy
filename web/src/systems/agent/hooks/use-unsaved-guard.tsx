@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { ConfirmDialog, OverlayContainerContext } from "@compozy/ui";
 import { type ShouldBlockFn, useBlocker } from "@tanstack/react-router";
 import { createAtom } from "@xstate/store";
@@ -64,6 +66,8 @@ export function useUnsavedGuard({
   resourceKey,
   revision,
 }: UseUnsavedGuardOptions): UseUnsavedGuardResult {
+  const locale = useLocale();
+
   const windowId = use(WindowScopeContext);
   const windows = use(WindowNavigationGuardContext);
   const unsavedEdits = windows?.unsavedEdits ?? null;
@@ -149,14 +153,17 @@ export function useUnsavedGuard({
         else reset();
       }}
       tone="warning"
-      title="Discard unsaved changes?"
+      title={m.agent_discard_unsaved_changes({}, { locale })}
       description={
         closing !== null && closing.windowCount > 1
-          ? `Your edits in ${closing.windowCount} windows will be lost.`
-          : `Your edits to ${entityName} will be lost.`
+          ? m.agent_your_edits_in_window_count_windows_will_be(
+              { window_count: closing.windowCount },
+              { locale }
+            )
+          : m.agent_your_edits_to_entity_name_will_be_lost({ entity_name: entityName }, { locale })
       }
-      confirmLabel="Discard changes"
-      cancelLabel="Keep editing"
+      confirmLabel={m.agent_discard_changes({}, { locale })}
+      cancelLabel={m.agent_keep_editing({}, { locale })}
       onConfirm={() => {
         if (closing) closing.answer(true);
         else proceed();

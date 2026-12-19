@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useActiveWorkspace } from "@/systems/workspace";
 
 import { useAgentMemory } from "../../hooks/use-agent-memory";
@@ -10,10 +12,12 @@ import { EditorLoadError, EditorLoading } from "./editor-states";
 import { AgentMemoryView } from "./memory-view";
 
 function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: AgentMemoryDocument }) {
+  const locale = useLocale();
+
   const model = useMemoryEditor(props.agent, props.workspace, payload);
   const guard = useUnsavedGuard({
     dirty: model.document.changes > 0,
-    entityName: "Memory",
+    entityName: m.agent_editors_memory({}, { locale }),
     onDiscard: model.document.discard,
     resourceKey: model.document.resourceKey,
     revision: model.document.revision,
@@ -36,12 +40,17 @@ function LoadedEditor({ payload, ...props }: AgentEditorProps & { payload: Agent
 
 /** Memory stays editable when an extension owns the definition: the notes are the operator's. */
 export function AgentMemoryEditor(props: AgentEditorProps) {
+  const locale = useLocale();
+
   const memory = useAgentMemory(props.agent.name, props.workspace);
   if (memory.data) return <LoadedEditor {...props} payload={memory.data} />;
   if (memory.isError) {
     return (
-      <EditorLoadError onRetry={() => void memory.refetch()} title="Couldn't load this page" />
+      <EditorLoadError
+        onRetry={() => void memory.refetch()}
+        title={m.agent_editors_couldnt_load_this_page({}, { locale })}
+      />
     );
   }
-  return <EditorLoading label="Loading memory" />;
+  return <EditorLoading label={m.agent_editors_loading_memory({}, { locale })} />;
 }
