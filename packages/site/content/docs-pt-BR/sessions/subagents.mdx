@@ -1,0 +1,304 @@
+---
+title: Delegar a subagentes
+description: Permita que um agente delegue uma tarefa a outro agente, provider ou modelo, continue trabalhando e leia a resposta ao final. Acompanhe, inspecione e cancele subagentes.
+---
+
+Um **subagente** é uma segunda sessão de agente que o agente da sua sessão inicia para uma tarefa. Ele descreve a tarefa, escolhe quem vai executá-la (outro agente, outro provider como o Codex ou outro modelo) e continua trabalhando. Quando o subagente termina, o CompozyOS reativa o agente, que lê e usa a resposta.
+
+Neste guia, você vai pedir a uma sessão do Claude uma segunda opinião do Codex. Vai acompanhar a execução no cartão do subagente na transcrição, ver a sessão mãe receber a resposta automaticamente e consultar o mesmo subagente pelo terminal.
+
+## Antes de começar
+
+- O CompozyOS está em execução (`compozy status`) e a interface Web está aberta em um projeto. Este guia usa o projeto `checkout-api`.
+- Você tem uma sessão com um agente que dispõe das ferramentas do CompozyOS, como o agente padrão `claude`.
+- Você fez login em um segundo provider. Este guia usa o Codex. Se não houver login no Codex, o agente detecta que não pode delegar a ele e avisa você. Qualquer provider indicado como disponível serve.
+
+Os subagentes dispensam configuração. Toda sessão cujo agente tenha as ferramentas de sessão pode delegar.
+
+## Etapa 1. Peça uma segunda opinião
+
+Escreva o que deseja em linguagem natural no editor de mensagens da sessão e envie.
+
+```text
+Ask Sol in Codex to review the plan in docs/diff-panel.md. I want a recommendation and the three
+biggest risks. Keep working on the edge cases while it does that.
+```
+
+Primeiro, o agente verifica a quem pode delegar. Uma linha aparece na transcrição.
+
+```text
+⚒  Checked subagent capabilities
+```
+
+## Etapa 2. Acompanhe o cartão do subagente
+
+Logo depois, aparece um cartão no ponto da transcrição em que o agente delegou a tarefa.
+
+```text
+(codex●) Sol: diff panel default and base diff design            7s ›
+         Running
+```
+
+O cartão mostra o símbolo do provider, o título da tarefa, o agente, o modelo e o esforço de raciocínio informados, o status e o tempo decorrido. O progresso aparece abaixo dos detalhes do runtime, por exemplo “Lendo docs/diff-panel.md”. A atividade do agente principal continua aparecendo na conversa enquanto o subagente trabalha.
+
+Você pode usar o cartão das seguintes maneiras.
+
+- **Passe o cursor sobre o cartão ou dê foco a ele** para ver modelo, esforço de raciocínio, status, tempo decorrido e uma breve prévia da resposta quando disponível.
+- **Clique no cartão** para inspecionar a transcrição ao vivo em um painel lateral direito somente para leitura. A conversa principal e o rascunho não enviado permanecem no lugar. Arraste a borda esquerda do painel para redimensioná-lo. Feche com Escape ou o botão de fechar. Em telas estreitas, o painel se sobrepõe à conversa.
+- **Abrir como sessão** no painel abre a sessão filha como conversa atual. O divisor “Subagente de” oferece a ação **Abrir sessão mãe**. Use ⌘ + clique (Ctrl + clique no Windows e Linux) em um subagente delegado para abrir a sessão em outra janela.
+- Quando o agente inicia vários subagentes de uma vez, eles aparecem no mesmo cartão de grupo, por exemplo “3 subagentes” com “2 trabalhando · 1 concluído”.
+
+A barra de ferramentas do editor também tem um botão de subagentes entre o anel de contexto e o clipe. Sem subagentes em execução, ele mostra apenas um ícone discreto. Durante a execução, mostra um pequeno ponto de atividade e a quantidade em andamento, como `2`. Clique para abrir a mesma lista do inspetor, com os que estão trabalhando primeiro e depois **Subagentes anteriores**. Cada linha mostra o modelo e a atividade do subagente. Clique em uma linha para ver no painel a tarefa solicitada, as ferramentas executadas e, se o provider informar, as contagens de ferramentas e tokens. **Subagentes** volta à lista. **Abrir** exibe o mesmo painel lateral do inspetor.
+
+Se o turno da sessão mãe terminar com subagentes ainda em execução, um aviso acima do editor exibe “Aguardando o subagente Sol: diff panel default and base diff design” ou “Aguardando 2 subagentes”. O botão **Parar** cancela os subagentes.
+
+## Etapa 3. Deixe a sessão mãe receber a resposta
+
+Quando o Codex termina, o cartão muda para **Concluído** e a contagem de tempo para. Em seguida, uma mensagem curta reativa o agente principal. Você vê um novo turno. O agente lê o resultado e responde, como neste exemplo.
+
+```text
+Sol recommends defaulting the panel to "branch" when the session has a worktree. The three biggest
+risks it found are …
+```
+
+Você não precisa enviar outro prompt à sessão mãe. Se o turno dela ainda estiver em andamento e o agente oferecer suporte, a resposta chega no mesmo turno. Caso contrário, começa outro turno assim que o atual termina, antes de qualquer mensagem que você tenha enfileirado.
+
+## Etapa 4. Localize os subagentes mais tarde
+
+A lista de sessões agrupa os subagentes sob a sessão mãe. A linha da mãe mostra um pequeno indicador, como `1/3` quando um de três subagentes está em execução. Clique no indicador para expandir uma ramificação de tamanho limitado abaixo da mãe. Clique na linha de um subagente para inspecioná-lo no painel lateral. A seção **Subagentes** do inspetor de sessão também abre esse painel. As linhas com falha ficam perto do topo e as concluídas ficam agrupadas em **Subagentes anteriores**. Durante a execução, as linhas de subagentes delegados têm o botão **Parar subagente**. Quando todos terminam, o indicador na barra lateral mantém o total para que você possa voltar ao trabalho deles.
+
+A busca na lista de sessões também encontra sessões de subagentes.
+
+## Etapa 5. Consulte o subagente pelo terminal
+
+Liste os subagentes da sessão mãe usando o ID da sua sessão.
+
+```bash
+compozy session subagents sess-7f3a2c11d09e4b58
+```
+
+```text
+ID                     TITLE                                         RUNTIME              STATUS     ELAPSED
+sub-3c9e1f0a7b2d4e61   Sol: diff panel default and base diff design  codex/gpt-6.1-sol    completed  2m 48s
+```
+
+Exiba um subagente com a resposta dele.
+
+```bash
+compozy session subagents show sub-3c9e1f0a7b2d4e61
+```
+
+```text
+Subagent      sub-3c9e1f0a7b2d4e61
+Title         Sol: diff panel default and base diff design
+Parent        sess-7f3a2c11d09e4b58 (turn turn-91aa04c2)
+Child         sess-b41d77e05a3c9f12 (idle)
+Runtime       codex · gpt-6.1-sol · high · normal
+Status        completed (result available) · acknowledged
+Started       2026-10-08 21:14:03 · settled 2026-10-08 21:16:51 (2m 48s)
+
+Result
+Recommendation: default the panel to 'branch' when the session has a worktree ...
+```
+
+Os IDs, os nomes dos modelos e os tempos serão diferentes no seu ambiente. “acknowledged” indica que o agente principal já leu a resposta.
+
+A palavra após o ID da filha indica a atividade da própria sessão filha, que pode ser `working`, `idle` ou `stopped`. Um subagente concluído mantém o status `completed` mesmo se alguém enviar outro prompt à sessão filha. Nesse caso, a filha exibe `working` até ficar ociosa. Subagentes registrados por versões anteriores não mostram atividade.
+
+Cancele um subagente ainda em execução.
+
+```bash
+compozy session subagents cancel sub-3c9e1f0a7b2d4e61 --reason "Direction abandoned."
+```
+
+```text
+Cancel requested for sub-3c9e1f0a7b2d4e61 (Sol: diff panel default and base diff design).
+```
+
+Acrescente `--json` a qualquer um desses comandos para obter uma saída legível por máquina. A lista também aceita os filtros `--origin delegated|provider_native`, `--status running,completed`, `--limit` (50 por padrão, máximo de 200) e `--cursor`. Para listar sessões sem incluir as de subagentes, como na barra lateral, use o comando a seguir.
+
+```bash
+compozy session list --subagents exclude
+```
+
+## Como os subagentes se comportam
+
+- **O subagente recebe instruções autossuficientes.** Inclua os fatos de que ele precisa na tarefa ou em uma passagem de contexto estruturada. A conversa e os anexos da sessão mãe ficam indisponíveis.
+- **As permissões só podem diminuir.** Um subagente pode fazer o mesmo que a sessão mãe ou menos. Nunca recebe mais permissões. Forks e continuações podem delegar as ferramentas autorizadas pela definição do próprio agente. O vínculo com a sessão de origem registra a procedência e preserva esse recurso.
+- **Não há limite de profundidade nem de quantidade.** Um subagente pode iniciar outros subagentes. Nada expira por tempo.
+- **Arquivos compartilhados.** Por padrão, subagentes trabalham no mesmo projeto e worktree da sessão mãe. Edições simultâneas no mesmo arquivo podem entrar em conflito. Atribua arquivos diferentes ou solicite trabalho somente para leitura.
+- **Efeito da parada.** Parar a sessão mãe interrompe todos os subagentes em execução. Interromper apenas um turno mantém os subagentes em execução, mas as respostas deixam de reativar a mãe. Leia-as com `compozy session subagents show`.
+- **As aprovações ficam com o subagente.** Quando um subagente precisa da sua aprovação, o cartão mostra “Aguardando você”. Abra-o e responda ali.
+- **Reinicializações preservam o trabalho.** Resultados e reativações pendentes persistem após uma reinicialização ou falha do CompozyOS. Subagentes interrompidos que atendem aos requisitos recarregam as sessões nativas, continuam uma vez e entregam o resultado à mãe. Aprovações pendentes, alterações de permissões ou de vínculos do runtime e falhas repetidas na reinicialização pausam a continuação automática. Parar explicitamente o CompozyOS ou a sessão mãe cancela o trabalho, sem retomada automática na próxima inicialização. Consulte os controles de recuperação e o limite de tentativas em [Retomada](/docs/sessions/resume).
+- **O arquivamento acompanha a sessão mãe.** Arquivar ou desarquivar a mãe também arquiva ou desarquiva os subagentes. Sessões de subagentes não têm ação própria de arquivamento.
+
+O Claude também pode iniciar subagentes integrados pela ferramenta Agent ou Task. O CompozyOS usa o mesmo tipo de cartão para eles. Clique no cartão ou na linha de um subagente nativo para abrir seu prompt, atividade de ferramentas e resultado no painel lateral, com os mesmos controles de expansão da transcrição. Esses subagentes não têm sessão separada nem a opção **Abrir como sessão**. As etapas internas ficam separadas do trabalho da sessão mãe. Para cancelá-los, pare o turno da mãe. Não é possível cancelá-los individualmente. Quando o Claude executa um subagente em segundo plano, o cartão exibe **Em execução** durante o trabalho. Assim que o subagente termina, mesmo que o Claude e outros subagentes continuem, o cartão muda para **Concluído**, **Falhou** ou **Cancelado** se o Claude o interrompeu. A prévia da resposta é um resumo curto produzido pelo Claude e pode chegar logo após o status. Se o Claude nunca informar o resultado, o cartão mostra **Concluído** sem prévia ao fim do turno. Encerrar o turno antes da hora marca o subagente ainda em execução como interrompido.
+
+## Como limitar o tamanho das respostas
+
+O sistema corta respostas longas antes de entregá-las à sessão mãe para que um único subagente não ocupe todo o contexto. O padrão é de 60.000 caracteres. A resposta completa sempre permanece na sessão do próprio subagente. Altere o limite desta forma.
+
+```bash
+compozy config set subagents.result_max_chars 20000
+```
+
+```toml
+[subagents]
+result_max_chars = 20000 # 1,000–1,000,000; default 60000
+```
+
+Quando há um corte, `compozy session subagents show --json` informa `"result_truncated": true`. O agente principal pode recuperar o texto completo do assistente com `compozy__session_history`. Passe `session_id` com o valor de `child_session_id`, `type: "agent_message"` e `limit: 1`. Isso filtra os dados de ferramentas antes da leitura. Inclua `turn_id` para obter uma resposta específica e mantenha o filtro ao paginar. Se a própria resposta for grande demais, siga a continuação do artefato retornado até o fim. Consulte [`[subagents]`](/docs/configuration/config-toml#subagents) na referência de configuração.
+
+## Como reagir à conclusão de um subagente
+
+Os dados de conclusão incluem campos de identidade e o campo opcional `usage`. Se o registro do subagente informar o uso, `total_tokens` e `tool_uses` vêm desse registro. Caso contrário, o agregado da sessão filha fornece apenas `total_tokens`. Uso ausente significa que não foi informado. Nunca significa zero.
+
+A delegação aceita `labels` opcionais de texto. O sistema as salva no log de auditoria e as inclui em `subagent.settled` e no status do subagente quando há valores. O sistema remove espaços nas pontas de chaves e valores. Os limites são 16 chaves, 32 bytes por chave, 256 bytes por valor e 2 KiB no total. Chaves vazias e as chaves reservadas `subagent_id`, `parent_session_id`, `workspace_id`, `event`, `timestamp` e `status` são rejeitadas. O host não interpreta as etiquetas.
+
+Extensões e hooks de configuração podem observar a conclusão de todos os subagentes pelo hook `subagent.settled`. Os dados identificam o subagente, as sessões mãe e filha, o status final, o provider, o modelo e a duração da execução. Também incluem `isolation` e, para subagentes isolados, um objeto `worktree` com a identidade do checkout e os dados disponíveis do Git e do PR na conclusão.
+
+```json
+{
+  "event": "subagent.settled",
+  "isolation": "shared",
+  "workspace_id": "ws-01",
+  "subagent_id": "sub-3c9e1f0a7b2d4e61",
+  "parent_session_id": "sess-7f3a2c11d09e4b58",
+  "child_session_id": "sess-b41d77e05a3c9f12",
+  "origin": "delegated",
+  "status": "completed",
+  "runtime": { "provider": "codex", "model": "gpt-6.1-sol" },
+  "duration_ms": 167608
+}
+```
+
+O hook existente `spawn.pre_create` também é executado antes de cada delegação com `spawn_role: "subagent"` e um objeto `subagent` que contém `title`, `role` e `task_chars`. Um hook pode negar uma delegação da mesma forma que nega a criação de uma sessão. Consulte o [catálogo de eventos de hooks](/docs/hooks/event-catalog#subagent).
+
+## Ferramentas de subagentes para agentes
+
+Os agentes usam quatro ferramentas nativas do conjunto `sessions`. Todas exigem um turno ativo na sessão que faz a chamada.
+
+| Ferramenta                       | Função                                                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `compozy__subagent_capabilities` | Lista agentes, providers e modelos disponíveis para delegação e informa o motivo de cada indisponibilidade. |
+| `compozy__subagent_delegate`     | Inicia um subagente para uma `task` autossuficiente. O campo `mode` aceita `async` (padrão) ou `wait`.      |
+| `compozy__subagent_status`       | Consulta o status e a resposta do subagente. Ler uma resposta concluída a marca como entregue.              |
+| `compozy__subagent_cancel`       | Cancela um subagente em execução.                                                                           |
+
+A consulta de recursos lista modelos apenas para providers com `can_delegate: true`, até 40 por provider. O modelo atual do solicitante aparece primeiro, seguido do padrão do provider. O campo `models_total` informa o total do catálogo. O campo `models_truncated` indica omissões, inclusive modelos ocultos de providers indisponíveis. A delegação consulta o catálogo completo e aceita qualquer ID de modelo anunciado pelo provider, mesmo que esteja ausente da prévia.
+
+Omita `target` para herdar o runtime ativo do solicitante, inclusive a velocidade e as opções ACP. Defina `target.agent` para usar o provider, o modelo e o esforço de raciocínio configurados nesse agente. Por padrão (`target.runtime_policy: "inherit"`), valores explícitos de `target.provider`, `target.model`, `target.reasoning_effort` e `target.speed` têm prioridade. Se o provider solicitado for diferente do provider do agente, o modelo e o esforço omitidos assumem os padrões do provider escolhido. Outro modelo usa os próprios padrões de raciocínio. Se o agente indicado deixar em branco o provider, o modelo e o esforço, os valores omitidos vêm do solicitante quando o provider é o mesmo.
+
+Defina `target.runtime_policy: "pinned"` para exigir o runtime configurado para o agente indicado (`agents.overrides.<agent>`, definição do agente ou `defaults.provider`), inclusive `speed`, sem herdar valores do solicitante. O modo `pinned` exige `target.agent`, recusa valores explícitos de `provider`, `model`, `reasoning_effort` ou `speed` (`invalid_request`) e aceita `acp_options`. Sem provider configurado, ele falha com `runtime_unpinned` antes de reservar uma linha. O modo `pinned` garante a seleção do runtime. A rota de inicialização ainda pode mudar conforme a `fallback_chain` do agente. A ferramenta `compozy__subagent_capabilities` também informa os valores efetivos de `model`, `reasoning_effort` e `speed` de cada agente.
+
+O fluxo esperado é consultar os recursos, delegar com `mode: "async"`, encerrar o turno, receber a reativação, chamar `compozy__subagent_status` e responder. A mensagem de reativação indica onde buscar a resposta.
+
+```text
+Subagent "Sol: diff panel default and base diff design" (sub-3c9e1f0a7b2d4e61) finished: completed.
+Call compozy__subagent_status to read its result.
+```
+
+Quando vários subagentes terminam no mesmo lote, a mensagem de reativação traz uma linha por subagente e termina com `Call compozy__subagent_status to read each result.`.
+
+`mode: "wait"` bloqueia a execução até a resposta ou o prazo `timeout_ms` (10 minutos por padrão, no máximo 60). Se o prazo expirar, o subagente continua e o agente recebe uma reativação posterior. Use [`compozy__session_spawn`](/docs/sessions/orchestration) quando precisar enviar vários prompts a uma sessão filha de longa duração com TTL próprio.
+
+## Solução de problemas
+
+| O que aparece                                                      | O que fazer                                                                                                                               |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| O agente informa `Provider codex is unavailable: …`                | Entre na conta do provider ou ative-o e tente novamente. A ferramenta `compozy__subagent_capabilities` lista o motivo para cada provider. |
+| O agente informa `Model … is not available on codex. Available: …` | Solicite um dos modelos listados ou omita o modelo para usar o padrão do provider.                                                        |
+| `Subagents require an active turn in the calling session.`         | Só um agente com um turno em andamento pode delegar. Peça ao agente que faça isso em um prompt.                                           |
+| `Subagent cannot widen permissions: …`                             | A tarefa solicitou uma ferramenta ou um modo indisponível para a sessão mãe. Restrinja a solicitação ou altere as permissões da mãe.      |
+| Um cartão mostra **Aguardando você**                               | O subagente precisa de aprovação ou de uma resposta. Clique no cartão e responda na sessão dele.                                          |
+| `subagent_not_cancelable` ao cancelar                              | É um dos subagentes integrados do Claude. Pare o turno da sessão mãe.                                                                     |
+| `Subagent sessions are archived with their parent session.`        | Arquive ou desarquive a sessão mãe.                                                                                                       |
+| A CLI retorna `subagent_not_found: subagent sub-… not found`       | Confira o ID com `compozy session subagents <session-id>` e verifique se você está no perfil da sessão mãe.                               |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/sessions/orchestration"
+    label="Referência"
+    title="Orquestração de sessões"
+    description="Aguarde um estado da sessão, crie sessões filhas com controles e TTL e resolva os pedidos de aprovação delas."
+    meta="Criação e espera"
+  />
+  <GuideCard
+    href="/docs/hooks/event-catalog#subagent"
+    label="Referência"
+    title="Hook subagent.settled"
+    description="Campos dos dados e relação do hook com spawn.pre_create."
+    meta="Hooks"
+  />
+  <GuideCard
+    href="/docs/configuration/config-toml#subagents"
+    label="Referência"
+    title="Configuração de [subagents]"
+    description="Limite o tamanho da resposta que o subagente devolve à sessão mãe."
+    meta="config.toml"
+  />
+</GuideGrid>
+
+## Como dar ao subagente uma branch própria
+
+Para alterações de código independentes, peça ao agente que delegue com `isolation: "worktree"`.
+
+```json
+{
+  "title": "Add billing retries",
+  "task": "Implement billing retries, commit the changes, then run compozy worktree deliver.",
+  "isolation": "worktree",
+  "base_ref": "origin/main"
+}
+```
+
+`base_ref` é opcional e só vale com isolamento por worktree. Uma nova delegação usa por padrão o HEAD atual do checkout do solicitante. Uma [rodada de correção](#corrective-rounds-and-handoff) pode herdar a branch do subagente anterior. Um novo worktree inclui as alterações com commit. O nome da branch combina o namespace de execução configurado, o título da tarefa e um sufixo de ID. Assim, delegações simultâneas com o mesmo título usam branches distintas. Filhas em modo compartilhado herdam o checkout da mãe. Filhas isoladas de um subagente isolado começam no HEAD desse checkout.
+
+O primeiro prompt informa à filha a branch e as instruções de entrega. Uma falha de preparação retorna `isolation_failed`. Uma recusa de um hook de worktree ou de criação retorna `capability_denied`.
+
+Quando a filha termina, a mensagem de reativação informa a branch e o pull request, quando disponíveis. Consulte os mesmos dados com `compozy__subagent_status` ou com o comando a seguir.
+
+```sh
+compozy session subagents show <subagent-id>
+compozy session subagents show <subagent-id> --json
+```
+
+O objeto `worktree` inclui ID, nome, caminho, branch, `base_ref` solicitada, `base_sha` efetivo e dados observados do Git e do PR. O campo `commits_ahead` conta a partir do commit de criação, mesmo que a referência solicitada mude depois. Campos Git ausentes indicam informação indisponível. O status de PR `unknown` indica ausência de provider ou falha na consulta. Já `none` indica que a consulta funcionou e não encontrou PR. Subagentes compartilhados têm `isolation: "shared"` e não incluem o objeto `worktree`.
+
+O worktree isolado permanece após conclusão, cancelamento, parada da mãe ou arquivamento. Use os comandos de worktree existentes para inspecioná-lo, entregar o trabalho ou removê-lo. A recuperação remove apenas checkouts ainda não admitidos, limpos e sem commits após o de criação. Checkouts alterados são preservados.
+
+Campos de conclusão, inclusive `pull_request_status`, ficam ausentes durante a execução da filha. Ao final, o status de PR `unknown` indica consulta indisponível ou falha no serviço de hospedagem. Um PR ainda pode existir.
+
+## Rodadas de correção e passagem de contexto
+
+Se o resultado do subagente não passar na verificação ou precisar de outra rodada, delegue uma nova `task` com `prior_subagent_id` e `handoff`. Use o ID de um subagente anterior da mesma sessão mãe e do mesmo workspace.
+
+```json
+{
+  "title": "Fix billing retries edge case",
+  "task": "Fix the missing exponential backoff clamp and verify with the reproduction script.",
+  "prior_subagent_id": "sub-3c9e1f0a7b2d4e61",
+  "handoff": {
+    "objections": "The backoff loop retries without a jitter cap, saturating the test harness.",
+    "findings": "Retries work for 429 status codes but fail on 503.",
+    "files": ["internal/billing/client.go"]
+  },
+  "isolation": "worktree"
+}
+```
+
+Os campos `handoff.objections` e `handoff.findings` aceitam até 40.000 caracteres cada. O campo `handoff.files` aceita até 64 caminhos de 1.024 caracteres cada. A tarefa e a passagem de contexto formatada compartilham o limite de 120.000 caracteres do prompt.
+
+Com `isolation: "worktree"` e sem `base_ref`, o novo worktree começa na branch do subagente anterior com as alterações já registradas em commits. Um valor explícito de `base_ref` tem prioridade. Se o subagente anterior usou isolamento compartilhado, o HEAD do solicitante continua sendo o padrão. Se ele usou isolamento por worktree e ainda não tiver uma branch associada, a delegação retorna `invalid_request`.
+
+## Mensagens para agentes sempre ativos
+
+Um agente pode endereçar `compozy__session_prompt` por `agent` e `workspace` no lugar do ID da sessão. O CompozyOS identifica a sessão principal atual ao admitir a mensagem. Assim, a rotação não deixa endereços desatualizados. Use `compozy agent instance list --peers` para descobrir nomes e escopos acessíveis. Uma lista inicial sem filtros pode incluir uma nota se as regras de acesso ocultarem todos os candidatos. No resultado estruturado, o campo opcional `peers_note` informa o motivo sem identificar os agentes ocultos.
+
+Na lista de instâncias, `active_count` mede a capacidade ocupada em todos os workspaces dos perfis selecionados, independentemente dos filtros de linha e da paginação. O campo `max_active_instances` limita as instâncias por perfil. Assim, uma página filtrada vazia pode ter contagem positiva. Listas nativas de instâncias usam por padrão o agente e o workspace do solicitante e retornam somente instâncias autorizadas. Listas da CLI só filtram nomes de agentes com `--agent`. Esse cálculo de capacidade vale apenas para listas comuns. Listas de pares (`peers: true`, `--peers` na CLI) deixam os dois campos em zero para indicar que a capacidade é desconhecida.
+
+O comando ensure-main exige uma instância existente. Destinos nativos ausentes retornam `agent_instance_not_found`. A operação não aceita simulação. A ferramenta nativa rejeita `dry_run: true` antes de iniciar uma sessão principal e a CLI não oferece a flag `--dry-run` para ela. Use `agent instance show` (ferramenta nativa `compozy__agent_instance_get`) para inspecionar uma instância.
+
+Mensagens enviadas a uma instância pausada retornam `delivery: held` e a fila de entrada mostra o mesmo estado de retenção. Elas são executadas após a retomada pelo operador e mantêm a identidade após a reinicialização do daemon. Uma filha solicitada por um turno humano pode executar durante a pausa. Uma filha solicitada por um turno autônomo aguarda, e uma delegação com `wait:true` retorna `held` imediatamente. As mensagens mantêm a autoridade do agente remetente e nunca contam como aprovação do operador.
