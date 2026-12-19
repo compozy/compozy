@@ -1136,3 +1136,17 @@ func (c *mcpApprovalCommandClient) SetSettingsMCPApproval(
 		},
 	}, nil
 }
+
+func TestMCPApprovalLanguage(t *testing.T) {
+	t.Run("Should localize consent and revocation without replacing identities", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		allowed := formatMCPApprovalOutput("active", "failed", "running", false)
+		revoked := formatMCPApprovalOutput("active", "failed", "running", true)
+		if !strings.Contains(allowed, "active autorizado em failed para o perfil running") ||
+			!strings.Contains(allowed, "próxima mensagem") ||
+			!strings.Contains(revoked, "active revogada em failed para o perfil running") ||
+			!strings.Contains(revoked, "próxima chamada") {
+			t.Fatalf("allowed = %q, revoked = %q", allowed, revoked)
+		}
+	})
+}

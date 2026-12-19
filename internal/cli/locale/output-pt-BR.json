@@ -3609,5 +3609,21 @@
     "mcp_import.uses environment passthrough, which CompozyOS servers can't keep": "O servidor %s repassa variáveis de ambiente que os servidores do CompozyOS não podem manter",
     "mcp_import.uses tool filters, which CompozyOS servers can't keep": "O servidor %s usa filtros de ferramentas que os servidores do CompozyOS não podem manter",
     "mcp_import.uses a URL query or credentials, which CompozyOS servers can't keep": "O servidor %s usa parâmetros de URL ou credenciais que os servidores do CompozyOS não podem manter",
-    "mcp_import.uses a custom OAuth client, which CompozyOS servers can't keep": "O servidor %s usa um cliente OAuth personalizado que os servidores do CompozyOS não podem manter"
+    "mcp_import.uses a custom OAuth client, which CompozyOS servers can't keep": "O servidor %s usa um cliente OAuth personalizado que os servidores do CompozyOS não podem manter",
+    "cli: --workspace is required": "cli: informe --workspace",
+    "cli: MCP approvals are unavailable": "cli: as aprovações de MCP não estão disponíveis",
+    "cli: multiple MCP declarations named %s; use --digest to select the observed definition": "cli: há várias declarações MCP com o nome %s. Use --digest para selecionar a definição observada",
+    "Allowed %s in %s for profile %s. Sessions can use it from their next message.\n": "Servidor %s autorizado em %s para o perfil %s. As sessões podem usá-lo a partir da próxima mensagem.\n",
+    "Revoked %s in %s for profile %s. Its tools stop working on the next call.\n": "Autorização do servidor %s revogada em %s para o perfil %s. As ferramentas deixam de funcionar na próxima chamada.\n",
+    "mcp_runtime.on": "ativado",
+    "mcp_runtime.config_error": "erro de configuração",
+    "mcp_runtime.auth_expired": "autenticação expirada",
+    "mcp_runtime.auth_invalid": "autenticação inválida",
+    "mcp_runtime.auth_refresh_failed": "falha ao renovar a autenticação",
+    "mcp_runtime.permission_denied": "permissão negada",
+    "mcp_runtime.runtime_unavailable": "runtime indisponível",
+    "mcp_runtime.dead": "sem resposta",
+    "set MCP server %q enabled=%t": "servidor MCP %q: falha ao definir enabled=%t",
+    "settings MCP enablement client unavailable": "o cliente de ativação de servidores MCP não está disponível",
+    "settings MCP check client unavailable": "o cliente de verificação de servidores MCP não está disponível"
 }

@@ -815,3 +815,39 @@ func TestMCPImportLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPServerStateLanguage(t *testing.T) {
+	t.Run("Should localize runtime checks and switches while preserving the payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, "[]"), nil
+				case "/api/settings/mcp-servers/active/check":
+					const body = `{"name":"active","runtime_status":{"state":"auth_expired"}}`
+					return newHTTPResponse(http.StatusOK, body), nil
+				case "/api/settings/mcp-servers/active/enabled":
+					return newHTTPResponse(http.StatusOK, `{"server":{"name":"active"}}`), nil
+				default:
+					return nil, fmt.Errorf("unexpected route %s", req.URL.Path)
+				}
+			})},
+		}
+		for _, tc := range []struct{ verb, format, want string }{
+			{"check", "human", "active: autenticação expirada"},
+			{"check", "json", "auth_expired"},
+			{"enable", "human", "active: ativado"},
+			{"disable", "human", "active: desativado"},
+		} {
+			got, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client),
+				"mcp", tc.verb, "active", "--owner", "extension:docs", "-o", tc.format)
+			if err != nil || !strings.Contains(got, tc.want) {
+				t.Fatalf("mcp %s %s = %q, %v", tc.verb, tc.format, got, err)
+			}
+		}
+	})
+}
