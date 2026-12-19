@@ -399,6 +399,34 @@ function displayTab(current: BrowserTab) {
   );
 }
 
+it("finds text on a free page without evaluating code or taking control", async () => {
+  const find = vi
+    .spyOn(browserApi, "find")
+    .mockResolvedValueOnce({ active_index: 1, count: 3, truncated: false })
+    .mockResolvedValueOnce({ active_index: 3, count: 3, truncated: true })
+    .mockResolvedValue({ active_index: 0, count: 0, truncated: false });
+  const evaluate = vi.spyOn(browserApi, "evaluate");
+  const control = vi.spyOn(browserApi, "control");
+  displayTab({ ...tab, control: { ...tab.control, owner: "unclaimed" } });
+  fireEvent.keyDown(await screen.findByLabelText("Page"), { key: "f", metaKey: true });
+  const search = await screen.findByLabelText("Find on page");
+  fireEvent.change(search, { target: { value: "price" } });
+  await screen.findByText("1/3");
+  fireEvent.keyDown(search, { key: "Enter", shiftKey: true });
+  await screen.findByText("3/3+");
+  fireEvent.keyDown(search, { key: "Enter" });
+  await screen.findByText("No match");
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(find.mock.calls.map(([, id, body]) => [id, body])).toEqual([
+    [tab.tab_id, { query: "price", direction: "forward" }],
+    [tab.tab_id, { query: "price", direction: "backward" }],
+    [tab.tab_id, { query: "price", direction: "forward" }],
+    [tab.tab_id, { direction: "close" }],
+  ]);
+  expect(evaluate).not.toHaveBeenCalled();
+  expect(control).not.toHaveBeenCalled();
+});
+
 it("takes a free page once for two presses before the first response", async () => {
   const pending = createDeferred<Awaited<ReturnType<typeof browserApi.control>>>();
   const take = vi.spyOn(browserApi, "control").mockReturnValue(pending.promise);
