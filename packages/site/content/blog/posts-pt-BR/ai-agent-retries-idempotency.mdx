@@ -1,0 +1,148 @@
+---
+title: "Como evitar ações duplicadas nas novas tentativas de agentes de IA"
+description: "Implemente a idempotência no serviço de destino. Use um laboratório em Python para reproduzir comentários duplicados e testar a recuperação após uma gravação externa."
+date: 2026-09-11
+updated: 2026-09-11
+category: engineering
+featured: true
+tags:
+  - langgraph
+  - python
+  - reliability
+  - agent-orchestration
+cover: ../covers/ai-agent-retries-idempotency.webp
+author: pedronauck
+---
+
+Um agente terminou de revisar um pull request. Você aprovou o comentário. A API de publicação recebeu a solicitação, criou o comentário 417 e enviou uma resposta. Antes que o worker pudesse salvar essa resposta, o processo terminou.
+
+O worker reinicia. De acordo com o banco de dados, o comentário continua sem comprovante de publicação. O worker deve tentar publicar de novo?
+
+Se tentar, o revisor pode receber o mesmo comentário duas vezes. Se pular a publicação, a mesma regra de recuperação perderá um comentário sempre que a primeira solicitação não chegar à API. Para o banco de dados de quem fez a chamada, os dois cenários são idênticos. Há uma operação pendente sem resultado registrado.
+
+Quem implementa novas tentativas para agentes de IA precisa resolver essa ambiguidade. Você pode reproduzir o problema sem um LLM ou um framework de agentes. O [laboratório em Python para download](/blog-examples/retry-lab/retry_lab.py) cria dois bancos SQLite, encerra um worker no ponto crítico e tenta de novo. Depois, repete a falha com um serviço que reconhece solicitações repetidas. A diferença é ter um ou dois comentários no destino.
+
+Construímos esse exemplo para demonstrar o problema em um ambiente controlado. Você pode mudar o ponto da falha e examinar exatamente quais dados sobrevivem. O exemplo não descreve um incidente em produção.
+
+## Provoque a falha de propósito
+
+Baixe o arquivo [retry_lab.py](/blog-examples/retry-lab/retry_lab.py), salve-o em um diretório vazio e execute o comando a seguir.
+
+```bash
+python3 retry_lab.py
+```
+
+O script usa a biblioteca padrão do Python. Ele dispensa credenciais, funciona sem acesso à rede e remove os bancos temporários ao concluir a demonstração. Esses bancos simulam localmente o banco de um agente e um serviço separado de publicação. O script não chama uma API real de pull requests.
+
+Cada cenário começa com um novo processo de worker. Quem faz a chamada já salvou o ID da operação e o corpo do comentário. O serviço de destino confirma a gravação do comentário no próprio banco. Em seguida, o worker termina com `os._exit(23)`, antes de gravar o comprovante no banco de origem. Um segundo processo abre os mesmos arquivos e tenta concluir a operação.
+
+Esta foi a saída completa de uma execução com Python 3.14.7 em 11 de setembro de 2026.
+
+```text
+naive: after crash -> comments=1, local_receipt=None
+naive: after retry -> comments=2, local_receipt=2
+naive: after another run -> comments=2, local_receipt=2
+idempotent: after crash -> comments=1, local_receipt=None
+idempotent: after retry -> comments=1, local_receipt=1
+idempotent: after another run -> comments=1, local_receipt=1
+idempotent: changed payload rejected -> same key, different body
+All assertions passed. Temporary databases removed.
+```
+
+A primeira linha mostra a falha que nos interessa. Há um comentário no destino e nenhum registro dele na origem. A segunda linha mostra a recuperação criando outro comentário e salvando o ID `2`. A terceira explica por que ainda vale a pena procurar um comprovante local. As execuções seguintes param de criar comentários. A proteção começou uma solicitação tarde demais.
+
+O segundo cenário perde a mesma resposta. A nova tentativa recupera o ID `1` do comentário existente e evita criar outro. O script verifica os dois resultados e rejeita o uso do mesmo ID de operação com um conteúdo diferente. Essas contagens descrevem a falha simulada. Elas não medem a confiabilidade de um sistema em produção.
+
+## Cada banco conhece apenas a sua parte da operação
+
+O worker de publicação do laboratório segue a ordem abaixo. O trecho mostra a parte relevante. O arquivo completo inclui a preparação dos bancos, o gerenciamento de processos e as verificações.
+
+```python
+key = operation_id if mode == "idempotent" else None
+receipt = publish(root, key, body)
+if crash:
+    os._exit(CRASH_EXIT)  # Deliberately terminate without caller cleanup.
+with transaction(root / "caller.db") as db:
+    db.execute("UPDATE operations SET receipt = ? WHERE id = ?", (receipt, operation_id))
+```
+
+A função `publish()` confirma a gravação em `receiver.db` antes de retornar. Uma etapa posterior confirma a atualização em `caller.db`. Nenhuma transação abrange os dois bancos. A falta do comprovante indica que a origem não registrou a conclusão. A ação pode ter ocorrido no destino.
+
+Antecipar a gravação local muda a falha. Marque a operação como concluída antes de chamar o serviço e encerre o processo entre as duas etapas. A recuperação encontrará uma operação concluída, embora o comentário nunca tenha existido. Um estado `sending` descreve a situação com mais precisão para os operadores. Mesmo assim, ele não revela o que aconteceu no destino.
+
+Reduzir o intervalo entre os dois commits ainda deixa uma janela de falha. Esperar mais tempo para repetir a solicitação também não recupera a informação. Um lock na origem pode impedir a concorrência entre dois workers. Ele não recupera a resposta que o processo encerrado perdeu. Essas técnicas resolvem outros problemas. A origem continua sem saber se o primeiro comentário existe.
+
+Por isso, o laboratório usa bancos separados. Gravar o comentário e o comprovante em uma única transação SQLite demonstraria um problema mais simples. Um único responsável poderia confirmar as duas gravações de forma atômica. A API remota de publicação fica fora dessa transação.
+
+## Dê ao destino os dados necessários para reconhecer uma nova tentativa
+
+No cenário corrigido, quem faz a chamada envia o ID persistido da operação como chave de idempotência. O serviço de destino guarda a chave com o comentário. Ao receber uma solicitação repetida, recupera o resultado original e verifica se o conteúdo continua igual.
+
+A decisão do serviço cabe no trecho a seguir.
+
+```python
+with transaction(root / "receiver.db") as db:
+    db.execute("BEGIN IMMEDIATE")
+    prior = db.execute("SELECT id, body FROM comments WHERE key = ?", (key,)).fetchone()
+    if prior:
+        if prior[1] != body:
+            raise ValueError("same key, different body")
+        return prior[0]
+    cursor = db.execute("INSERT INTO comments (key, body) VALUES (?, ?)", (key, body))
+    comment_id = cursor.lastrowid
+```
+
+A função auxiliar `transaction()` confirma a transação em caso de sucesso, desfaz as alterações em caso de erro e fecha a conexão. A tabela de comentários tem uma coluna com restrição de unicidade. Na simulação, a transação do destino abrange tanto o reconhecimento de uma operação existente quanto a criação de um novo comentário. O `BEGIN IMMEDIATE` inicia a transação de escrita do SQLite antes dessa decisão. O destino também controla a restrição de unicidade. O laboratório envia as solicitações em sequência. Ele não testa concorrência sob carga.
+
+Depois da falha, a origem envia `review-42/comment-1` de novo. O serviço encontra a chave e retorna o ID do comentário já salvo. Isso funciona mesmo que a origem tenha perdido a primeira resposta.
+
+Preste atenção a três detalhes ao adaptar o padrão. Gere e persista o ID da operação **antes** da primeira solicitação. Reutilize esse ID nas novas tentativas da mesma operação. Crie um novo ID quando o usuário solicitar outra publicação de propósito, mesmo que o texto seja idêntico. O hash do conteúdo, por si só, não diferencia dois pedidos legítimos de envio do mesmo texto.
+
+A API de destino precisa implementar esse contrato. Adicionar um cabeçalho chamado `Idempotency-Key` a uma requisição qualquer é insuficiente. A [API da Stripe](https://docs.stripe.com/api/idempotent_requests), por exemplo, armazena o resultado inicial de cada chave e compara os parâmetros nas chamadas seguintes. A documentação também explica quando o serviço pode excluir os registros. Reutilizar uma chave após a exclusão pode gerar uma nova solicitação. Considere esse prazo de retenção na política de novas tentativas.
+
+## Vincule a aprovação ao conteúdo enviado
+
+A recuperação fica mais difícil quando o agente gera outro comentário ao retomar a execução. Depois de uma nova chamada ao modelo, a operação aprovada como “Adicione um timeout” pode se transformar em outra recomendação. Mesmo um serviço capaz de eliminar duplicatas não sabe se uma pessoa aprovou o novo texto.
+
+Salve uma proposta imutável antes de pedir aprovação. Mostre ao revisor o destino, o tipo de operação e o conteúdo exato. Registre a aprovação com a versão ou o hash da proposta e publique o mesmo objeto salvo. Reabrir um rascunho editável após a aprovação recria a brecha.
+
+O ponto de envio pode fazer a verificação a seguir. Este pseudocódigo descreve o contrato da aplicação e fica separado do laboratório executável.
+
+```python
+proposal = load_immutable_proposal(proposal_id)
+approval = load_approval(proposal_id)
+
+require_authorized_approver(approval.actor, proposal.destination)
+if approval.proposal_digest != digest(proposal.canonical_bytes):
+    raise ValueError("This version needs approval")
+
+publish(proposal.destination, proposal.body, idempotency_key=proposal.operation_id)
+```
+
+O hash identifica os bytes cobertos pela decisão. A permissão de quem tomou a decisão precisa de uma verificação própria. As duas verificações importam. Defina a serialização uma única vez para que a tela de aprovação e o componente de envio calculem o hash da mesma representação. Inclua o destino. Enviar o mesmo comentário para outro repositório é uma ação diferente.
+
+Se houver edições, crie uma nova versão da proposta e peça aprovação. Uma proposta aprovada e inalterada mantém o ID da operação em todas as tentativas. Gerar um novo ID só porque o worker reiniciou indicaria ao serviço que ele deve criar outra publicação.
+
+## Onde o LangGraph entra
+
+O LangGraph já oferece a pausa e a persistência necessárias para esse fluxo. Os [checkpointers](https://docs.langchain.com/oss/python/langgraph/persistence) preservam o estado do grafo no escopo de cada thread. Os stores tratam os dados fora desse estado. Um checkpointer persistente e um ID estável de thread permitem recuperar o grafo. A API externa continua fora da transação.
+
+Uma regra de reexecução merece atenção. Quando o LangGraph retoma uma interrupção, a execução recomeça no início do nó interrompido. O código anterior a `interrupt()` roda de novo. A [documentação de interrupções](https://docs.langchain.com/oss/python/langgraph/interrupts) explica esse comportamento e a necessidade de tolerar repetições nos efeitos externos anteriores à interrupção.
+
+Entregue ao grafo uma proposta já salva para revisão. Deixe o nó de aprovação cuidar apenas da proposta e da decisão. Publique em uma etapa posterior com o contrato de novas tentativas do serviço de destino. Essa separação facilita a inspeção da aprovação. A publicação ainda precisa de proteção contra a falha reproduzida acima.
+
+Se o grafo atende aos outros requisitos da aplicação, essa falha por si só não justifica substituí-lo. Outro orquestrador também precisaria de uma política de recuperação para essa chamada de API. Investigue a responsabilidade de cada camada antes de investir em uma migração.
+
+O [guia de decisões sobre arquitetura de agentes](/blog/agent-framework-architecture/) analisa essa escolha com base em um registro de aprovação e entrega. Depois, explica quando um mecanismo de workflows pode ajudar.
+
+## Quando o serviço de destino não oferece suporte
+
+A correção do laboratório funciona bem porque o serviço simulado grava o comentário e o registro de deduplicação na mesma transação. Se o serviço enviasse um e-mail por meio de outro serviço antes de salvar o registro, a ambiguidade passaria para a etapa seguinte.
+
+Em uma API sem suporte a idempotência, procure um identificador fornecido pelo cliente que o serviço armazene e permita consultar. Após um resultado incerto, a reconciliação pode localizar o objeto antes de uma nova solicitação de criação. Confira as garantias da consulta. Uma busca com consistência eventual pode retornar vazia mesmo que o objeto já exista. A busca por texto também confunde uma nova tentativa com um segundo comentário intencional.
+
+Quando não houver um identificador ou uma consulta confiável, registre o resultado como desconhecido. Mostre essa incerteza a quem fará a reconciliação. A política adequada depende da ação. Manter um rascunho pendente tem consequências diferentes de repetir uma gravação externa irreversível. Repetir a solicitação às cegas não resolve essa escolha.
+
+Antes de ativar novas tentativas automáticas, reproduza o ponto de falha do laboratório em uma instância descartável da sua integração real. Encerre o worker depois que o serviço aceitar a gravação e antes que a aplicação registre a resposta. Reinicie a mesma operação persistida, examine os objetos externos e confira qual comprovante a recuperação salva. Depois, mude o conteúdo, mantenha a chave e verifique se o serviço rejeita a solicitação.
+
+Com esse exercício, você poderá responder com evidências quando um usuário perguntar se o agente publicou duas vezes. Um indicador verde de conclusão, sozinho, não responde a essa pergunta.

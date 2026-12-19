@@ -1,0 +1,95 @@
+---
+title: "CompozyOS 0.8 traz seus agentes para todos os seus computadores"
+description: "Use Claude Code, Codex e Cursor em notebooks, desktops, servidores Linux e no celular com um único aplicativo. Conheça os computadores remotos, o Compozy Pro e o login obrigatório."
+date: 2026-11-24
+category: runtime
+tags:
+  - remote-computers
+  - compozy-pro
+  - release
+  - runtime
+  - ssh
+author: pedronauck
+featured: true
+cover: ../covers/compozy-0-8-remote-computers.webp
+---
+
+A maioria dos desenvolvedores que usam coding agents trabalha em mais de uma máquina. Você tem um notebook à sua frente, um desktop sob a mesa e um servidor Linux ou uma VM na nuvem com memória e CPU para executar builds em paralelo. Até agora, o CompozyOS controlava apenas o daemon local da máquina em que você abria o aplicativo. Para usar outro computador, era preciso instalar o daemon manualmente, configurar o Tailscale, executar comandos no host e parear cada dispositivo com um código.
+
+O CompozyOS 0.8 apresenta os **Computadores remotos**. Uma conta pessoal reúne todas as suas máquinas. Uma única janela configura o SSH. O seletor **Executar em** aparece onde você inicia o trabalho. Também incluímos rotas hospedadas opcionais para acesso pelo celular e pelo navegador e nosso primeiro plano pago, o **Compozy Pro**.
+
+## Seus agentes em todos os seus computadores
+
+Adicione qualquer computador Linux ou macOS acessível via OpenSSH. O CompozyOS instala o daemon para você.
+
+```bash
+compozy account login
+compozy computer add ssh devbox
+compozy session new --computer devbox --workspace '/home/pedro/code/api' --agent general
+```
+
+O CompozyOS lê os aliases, as chaves e os hosts intermediários da configuração SSH. Antes de alterar a máquina de destino, verifica o arquivo da versão e a procedência via Sigstore no computador de controle. Depois, pede que você confirme a impressão digital da chave do host. O CompozyOS instala o runtime como serviço persistente do usuário (`systemd --user` ou `launchd`), vincula o computador à conta e estabelece um túnel com criptografia de ponta a ponta.
+
+Ao conectar o segundo computador, você ganha os seguintes recursos.
+
+- **Escolha onde executar o trabalho.** O menu **Executar em** aparece na criação de sessões, em **Nova sessão** no Kanban e no editor de automações. A sessão continua no computador escolhido mesmo quando você fecha a tampa do notebook ou ele entra em repouso.
+- **Balanceamento automático de carga.** Ative o balanceamento de carga e selecione **Automático** em **Executar em**. O CompozyOS avalia a CPU e a memória livres em tempo real. Cada nova sessão começa na máquina com mais recursos disponíveis.
+- **Uma barra lateral, um quadro e uma busca.** Uma única lista reúne as sessões de todos os computadores conectados. Cada sessão indica o nome da máquina. Terminais, arquivos, alterações, worktrees, tarefas e login nos providers funcionam remotamente dentro das permissões do dispositivo.
+- **Seleção automática de rota.** O CompozyOS procura a rota mais rápida disponível em uma ordem fixa. Primeiro tenta a LAN ou a tailnet diretamente. Depois tenta o encaminhamento por SSH. Por último, usa uma rota hospedada do Pro a partir de qualquer outra rede.
+
+Veja o passo a passo na [documentação de computadores remotos](/docs/computers).
+
+## O que continua gratuito e o que muda com o Compozy Pro
+
+Todos os recursos locais do CompozyOS continuam gratuitos e com código aberto sob a licença MIT. Isso inclui sessões duráveis, agentes sempre ativos, Loops, agendamentos, gatilhos, tarefas, worktrees e extensões. Não há limite de projetos nem de sessões nos seus computadores. **O Free também inclui um computador remoto via LAN ou SSH**, sem prazo de expiração e sem exigir cartão.
+
+O **Compozy Pro** custa **US$ 9,99 por mês** ou **US$ 79,99 por ano**. O plano anual equivale a US$ 6,67 por mês, com 33% de economia. O Stripe Managed Payments calcula os impostos aplicáveis no checkout. O plano inclui os seguintes recursos.
+
+- **Computadores remotos ilimitados** por LAN, SSH ou rotas hospedadas.
+- **Rotas hospedadas** (`compozy.run`) para acessar até 10 computadores simultaneamente de qualquer rede. Você dispensa o encaminhamento de portas no roteador e a configuração de VPN.
+- **Acesso pelo celular e pelo navegador** com um aplicativo web que você pode instalar na tela inicial. Ele inclui as telas Sessões, Aprovações e Terminal.
+- **Webhooks hospedados** encaminhados diretamente aos caminhos dos gatilhos de webhook existentes no computador vinculado.
+
+No Pro, você pode ativar uma rota hospedada em qualquer computador vinculado. Use o controle em **Configurações → Computadores** ou execute o comando a seguir.
+
+```bash
+compozy remote cloud-route enable
+```
+
+Compare os planos na [página de preços](/pricing) e assine o Pro pelo navegador em [cloud.compozy.com/billing/upgrade](https://cloud.compozy.com/billing/upgrade). Consulte a garantia de reembolso integral em até 14 dias na [Política de Reembolso](/legal/refunds).
+
+## Por que o CompozyOS 0.8 pede que você entre na conta
+
+Os builds oficiais do CompozyOS 0.8 pedem um login com Google ou GitHub na primeira execução. Fizemos essa mudança por três motivos.
+
+1. **Contar instalações reais** sem incluir telemetria invasiva no daemon.
+2. **Enviar novidades do produto somente com consentimento.** A opção vem desmarcada no login. Cada mensagem permite cancelar a inscrição com um clique.
+3. **Manter uma conta pessoal** que reúne seus dispositivos, computadores remotos e plano Free ou Pro.
+
+Seus agentes, código-fonte, prompts, transcrições e chaves de API dos modelos permanecem nos seus computadores. O Compozy Cloud não tem acesso ao tráfego das sessões. Ele armazena apenas a identidade da conta, as chaves dos dispositivos, os metadados das rotas dos computadores e o estado da assinatura.
+
+Veja como o login funciona na prática.
+
+- **Uso offline após o primeiro login.** Só o primeiro login exige conexão com a internet. Sessões locais, Loops, tarefas e worktrees continuam funcionando offline. Uma interrupção temporária na nuvem não encerra o login.
+- **CI e runners sem interface gráfica.** Crie um token de conta exclusivo para uso local com `compozy account token create --name ci` e exporte `COMPOZY_ACCOUNT_TOKEN`. Consulte [Tokens de conta](/docs/account/tokens).
+- **Exclusão a qualquer momento.** Ao excluir a conta em **Configurações → Conta** ou com `compozy account delete`, você cancela imediatamente a assinatura Pro ativa. Dentro do prazo de 14 dias, o reembolso é integral. As sessões e os arquivos locais permanecem intactos.
+
+Se você compilar o CompozyOS a partir do código-fonte, o login é opcional. Execute `compozy account login` para usar os recursos do Compozy Cloud.
+
+Leia [Por que o CompozyOS pede que você entre na conta](/docs/account/sign-in) e nossa [Política de Privacidade](/legal/privacy).
+
+## A substituição do Remote Gateway
+
+O CompozyOS 0.8 remove o antigo Remote Gateway, o provider de Tailscale integrado, os códigos de pareamento e os comandos `compozy gateway`, `compozy connect`, `compozy pair` e `compozy device`. O recurso Computadores remotos substitui todos eles. Ele usa conexões autenticadas pela conta e vinculadas às chaves dos dispositivos, além de rotas hospedadas integradas.
+
+Se você atualizou a partir da série 0.7.x e já tinha configurado o gateway, observe estas mudanças.
+
+- **Tokens de aplicativo e gatilhos de webhook continuam válidos.** Os tokens preservam as origens permitidas e os gatilhos mantêm os caminhos. Se a URL pública de um gatilho mudar, o aplicativo exibe um aviso para você confirmar o novo endereço antes de retomar os envios.
+- **Seus dados locais permanecem.** A atualização mantém as sessões, os workspaces, os agentes, os Loops e as automações existentes. Entre uma vez após atualizar para retomar o trabalho.
+- **Três meses grátis de Compozy Pro.** Nas instalações que migraram do Remote Gateway, o aviso único de atualização em Configurações mostra um código promocional. Use o código no Stripe Checkout até 27 de janeiro de 2027 na primeira compra do Pro.
+
+Consulte as [notas de migração da v0.8.0](/docs/migration#remote-computers-0-8-0) para ver a correspondência entre os comandos e a lista de etapas da atualização.
+
+## Primeiros passos
+
+Baixe o aplicativo de desktop ou instale a versão mais recente pela [página de downloads](/download). Entre com Google ou GitHub e adicione seu primeiro computador remoto. O `go install` deixou de ser um método oficial de instalação. Para usar builds oficiais, escolha o aplicativo de desktop, o instalador verificado, Homebrew, npm ou os pacotes Linux.
