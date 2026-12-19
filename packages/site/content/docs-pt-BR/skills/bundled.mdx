@@ -1,0 +1,95 @@
+---
+title: "Skill integrada"
+description: "Conheça a skill do CompozyOS compilada no runtime, seus arquivos de referência e o carregamento por contexto."
+---
+
+A skill `compozy` faz parte do binário do CompozyOS. É a fonte de menor precedência na hierarquia de skills e fica disponível sempre que `skills.enabled` é verdadeiro.
+
+Atualmente, o CompozyOS inclui uma única skill integrada, `compozy`. O arquivo principal fica em `skills/compozy/SKILL.md` e os recursos ficam em `skills/compozy/references/`. A estrutura segue o formato padrão de um diretório de skill. Assim, coding agents podem instalar o mesmo conteúdo fora do CompozyOS para obter instruções de operação sem importar o runtime.
+
+## Catálogo
+
+| Skill     | Descrição                                   | Quando usar                                                                                                                                                     |
+| --------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy` | Guia de operação do CompozyOS para agentes. | Ao trabalhar com sessões, agentes, ferramentas nativas, skills, Loops, Goals, Terminal, desktops, janelas, automações, extensões ou configurações do CompozyOS. |
+
+O runtime atual não inclui aliases para os nomes `compozy-*` das skills integradas das versões alfa anteriores. Para consultar as instruções do CompozyOS, carregue `compozy` e leia o arquivo de referência que ela indicar.
+
+## Arquivos de referência
+
+O corpo da skill `compozy` orienta a escolha do arquivo de referência. Isso reduz o tamanho dos prompts iniciais e direciona os agentes para o assunto relevante.
+
+| Referência                              | Conteúdo                                                                                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `references/runtime-operations.md`      | Estado do daemon, ciclo de vida das sessões, CLI de sessões, funções em segundo plano e solução de problemas do runtime.                             |
+| `references/agent-definitions.md`       | `AGENT.md`, valores padrão dos providers, modos de permissão, arquivos MCP auxiliares de agentes e fluxo de configuração.                            |
+| `references/tools-and-skills.md`        | Operação com prioridade para ferramentas, busca e leitura de skills, instalação pelo marketplace e via MCP e exceções de gerenciamento.              |
+| `references/native-tools.md`            | Conjuntos de ferramentas nativas do daemon, IDs estáveis `compozy__*`, uso de descritores e regras para recorrer à CLI.                              |
+| `references/tasks-and-orchestration.md` | Orquestração de sessões, consulta de execuções de Loop, recuperação de nós em quarentena, criação segura de sessões e alternativas às antigas Tasks. |
+| `references/loops.md`                   | Criação e operação de Loops e Goals, comandos `/goal`, estados de execução, aprovações e monitoramento.                                              |
+| `references/window-management.md`       | Desktops, janelas, pilhas de abas, layouts, revisões, clientes e recuperação.                                                                        |
+| `references/extensions.md`              | Kits de extensão, confiança na instalação, ciclo de criação e desenvolvimento, escopo de instâncias e gerenciamento de hooks.                        |
+| `references/extension-authoring.md`     | Criação com código ou apenas com recursos, declarações do SDK, manifestos estáticos, permissões e interfaces de fornecimento.                        |
+| `references/configuration.md`           | Estado desejado em `config.toml`, ciclo de aplicação das configurações e referência das chaves de configuração.                                      |
+
+## Como funciona o carregamento da skill integrada
+
+A skill integrada segue o mesmo fluxo de registro das outras skills.
+
+1. O binário disponibiliza um sistema de arquivos incorporado a partir do pacote raiz `skills`.
+2. O registro do daemon examina esse sistema de arquivos na inicialização.
+3. O mesmo carregador das skills locais interpreta `skills/compozy/SKILL.md`.
+4. O sistema verifica o corpo em Markdown.
+5. A skill entra no registro global com a origem `bundled`.
+
+O conteúdo integrado permanece imutável durante a execução do processo. Ele só muda com a troca do binário. Pela ordem de precedência, skills do usuário, do marketplace, de extensões, de raízes adicionais, do workspace ou do agente podem substituir a skill integrada de nome `compozy`. A substituição mantém o nome e não cria um alias.
+
+## Comportamento no prompt
+
+O catálogo padrão do prompt lista o nome e a descrição da skill integrada.
+
+```xml
+<available-skills>
+  <skill name="compozy">Agent guide for operating CompozyOS. Use when working with CompozyOS sessions, agents, native tools...</skill>
+</available-skills>
+```
+
+Os agentes resolvem o ID canônico `compozy__skill_view` no ambiente ativo. Em seguida, usam a referência de ferramenta retornada e `{ "name": "compozy" }` para carregar todas as instruções de seleção. Os operadores podem ler o mesmo conteúdo com o comando a seguir.
+
+```bash
+compozy skill view compozy
+```
+
+A cada turno, o sistema consulta o catálogo atual de skills. Se ele corresponder ao catálogo inicial enviado na mesma solicitação ou ao catálogo confirmado em um turno anterior do mesmo processo ACP, a seção dinâmica usa um marcador compacto `unchanged`. Se houver mudanças, o sistema envia o catálogo inteiro. Entregas que falharam ou foram canceladas não estabelecem um catálogo reutilizável. Cada novo processo ACP estabelece seu próprio contexto.
+
+Quando as instruções indicam um arquivo específico, agentes e operadores consultam esse recurso sem precisar ler o manual inteiro.
+
+```json
+{ "name": "compozy", "file": "references/tasks-and-orchestration.md" }
+```
+
+```bash
+compozy skill view compozy --file references/tasks-and-orchestration.md
+```
+
+Com ferramentas e skills ativadas, a inicialização inclui as instruções de seleção de `compozy`. Os manuais completos `references/tools-and-skills.md` e `references/native-tools.md` continuam disponíveis por `compozy__skill_view`. O agente os carrega sob demanda antes da operação correspondente. Para resultados truncados, as instruções explicam como usar `compozy__tool_artifact_read` no mesmo workspace e seguir `next_offset` até `eof` para recuperar o resultado armazenado completo. Dados sensíveis continuam ocultos. Se a leitura for negada, o agente não pode contornar a restrição pela CLI ou pelo sistema de arquivos.
+
+Quando as ferramentas estão ativadas e as skills desativadas, as sessões compatíveis recebem os dois manuais completos no próprio prompt. Assim, as instruções operacionais continuam disponíveis sem ativar o registro de skills nem alterar as autorizações de ferramentas. O daemon omite as instruções de ferramentas na geração automática de títulos, cuja função transforma a entrada fornecida em uma saída. Essa escolha usa a função persistida e evita excluir todas as sessões `system` ou `spawned`. Workers de Loops, sessões interativas e funções desconhecidas mantêm as instruções adequadas quando as ferramentas estão ativadas. O sistema preserva a função ao retomar a sessão e ao usar roteamento personalizado de agentes em segundo plano. Funções que usam apenas a entrada fornecida também omitem os catálogos inicial e dinâmico de skills e o contexto da situação. A identidade do runtime e as instruções recebidas permanecem. Essas escolhas de prompt não alteram permissões nem leituras explícitas de skills.
+
+| Contexto                                  | Instruções incluídas                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------- |
+| Ferramentas e skills ativadas             | Instruções de `compozy` com carregamento das referências relevantes sob demanda |
+| Ferramentas ativadas e skills desativadas | Dois manuais completos de ferramentas no próprio prompt                         |
+
+Essas opções só ajustam as instruções de contexto do prompt. O registro, a descoberta e a autorização de ferramentas, o MCP e o controle do gateway `tools.enabled` mantêm o comportamento anterior. Nenhuma chave de configuração adicional ou migração de estado do usuário é necessária.
+
+## Ferramentas nativas e controle de acesso
+
+A skill integrada `compozy` ensina os agentes a encontrar e usar ferramentas nativas do CompozyOS. Ela não concede acesso a essas ferramentas. O registro, o escopo da sessão, os conjuntos de ferramentas, a política de aprovação e o serviço de runtime responsável controlam a visibilidade e a execução. Os nomes `compozy__*` são ToolIDs canônicos. Os nomes de chamada podem variar conforme o ambiente. Os agentes devem resolver o ID canônico `compozy__tool_search`, consultar as opções com o ID canônico `compozy__tool_info` e chamar a referência de ferramenta específica retornada pelo ambiente ativo quando ela estiver disponível no escopo atual. A skill fornece instruções. O vínculo de runtime e a política do daemon determinam as permissões.
+
+## Páginas relacionadas
+
+- A página [Formato do SKILL.md](/docs/skills/skill-md) descreve o frontmatter, as convenções do corpo, os arquivos auxiliares e os recursos das skills.
+- A página [Visão geral das skills](/docs/skills) descreve toda a hierarquia de fontes e o catálogo do prompt.
+- A página [Ferramentas](/docs/tools) descreve a descoberta e a política de ferramentas nativas.
+- A página [Execuções de Loop e recuperação](/docs/loops/executions) descreve a consulta de execuções de Loop e a recuperação de itens em quarentena.
