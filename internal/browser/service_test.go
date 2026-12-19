@@ -444,6 +444,24 @@ func TestBrowserService(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep popup and dialog attention flags in recorded action results", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			result    ActResult
+			attention bool
+			outcome   ActionOutcome
+		}{
+			{ActResult{OK: true}, false, journalOK},
+			{ActResult{OK: true, HumanActionRequired: true}, true, journalOK},
+			{ActResult{DialogPending: true, HumanActionRequired: true}, true, journalInterrupted},
+		} {
+			entry := journalOperation(opAct, []byte(`{"action":"click"}`))
+			got := journalResult(&entry, tc.result, nil).(ActResult)
+			if got.HumanActionRequired != tc.attention || got.Outcome != tc.outcome {
+				t.Fatalf("action result = %+v", got)
+			}
+		}
+	})
 	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

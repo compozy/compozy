@@ -109,19 +109,31 @@ func (h *BaseHandlers) browserArtifact(c *gin.Context, actor browser.Actor) {
 	}
 	defer func() { recordBrowserCloseError(c, src.Body.Close()) }()
 	artifact := src
+	c.Header(contentTypeOptionsHeader, contentTypeNoSniff)
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	if width, ok := c.GetQuery("w"); ok {
-		artifact, err = BrowserThumbnail(src, width)
+		tag := browserThumbnailTag(c.Param("id"), src.Digest, width)
+		unchanged := tag != "" && thumbnailMatches(c.GetHeader("If-None-Match"), tag)
+		if unchanged {
+			_, err = thumbnailWidth(src, width)
+		} else {
+			artifact, err = BrowserThumbnail(src, width)
+		}
 		if err != nil {
 			browserError(c, err)
 			return
 		}
+		if tag != "" {
+			c.Header(cacheControlHeader, "private, no-cache")
+			c.Header("ETag", tag)
+		}
+		if unchanged {
+			c.Status(http.StatusNotModified)
+			return
+		}
 		defer func() { recordBrowserCloseError(c, artifact.Body.Close()) }()
 	}
-	headers := map[string]string{
-		cacheControlHeader:       cacheControlNoStore,
-		contentTypeOptionsHeader: contentTypeNoSniff,
-	}
-	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, headers)
+	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, nil)
 }
 
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {

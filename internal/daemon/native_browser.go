@@ -93,13 +93,10 @@ func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
 	refusal.HTTPStatus = browser.HTTPStatus(failure.Code)
 	refusal.PublicMessage = failure.Message
 	refusal.Retryable = *failure.Retryable
-	details := struct {
-		Phase                  string `json:"phase"`
-		Retryable              bool   `json:"retryable"`
-		EffectMayHaveCommitted bool   `json:"effect_may_have_committed"`
-	}{
-		Phase: failure.Phase, Retryable: refusal.Retryable,
-		EffectMayHaveCommitted: *failure.EffectMayHaveCommitted,
+	details := map[string]any{
+		logKeyPhase:                 failure.Phase,
+		"retryable":                 refusal.Retryable,
+		"effect_may_have_committed": *failure.EffectMayHaveCommitted,
 	}
 	partial, encodeErr := structuredResult(details, string(failure.Code))
 	if encodeErr != nil {
