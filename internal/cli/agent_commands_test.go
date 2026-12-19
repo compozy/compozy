@@ -2087,6 +2087,51 @@ func TestAgentDraftCommand(t *testing.T) {
 
 // Invariant: CLI decisions bind the shown digest, and explicit digests remain authoritative.
 // Owning layer: CLI transport; canonical suite: TestAgentSkillReviewCommands.
+func TestAgentSkillReviewLanguage(t *testing.T) {
+	t.Run("Should localize the skill review and leave the lesson, evidence and diff intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		review := contract.AgentSkillReviewPayload{
+			ID:         "pending",
+			Name:       "high",
+			Kind:       "edit",
+			State:      "approved",
+			DecidedVia: "auto_approve",
+			DecidedAt:  new(fixedTestNow),
+			Lesson: &contract.AgentSkillLesson{
+				Cue:        "low",
+				Lesson:     "edit",
+				Evidence:   "modified",
+				Confidence: "high",
+			},
+			RunsAutomatically: contract.AgentSkillAutomaticContents{Hooks: 1, MCPServers: 1, Scripts: 2300},
+			Changes: []contract.AgentSkillFileChange{
+				{Path: "SKILL.md", Change: "modified"},
+				{Path: "binary", Change: "removed"},
+			},
+			BaseFiles: []contract.AgentSkillBaseFile{
+				{Path: "SKILL.md", Content: "pending\n", Redacted: true},
+				{Path: "binary", Binary: true, Size: 1},
+			},
+			Files: []contract.AgentSkillDraftFile{{Path: "SKILL.md", Content: "approved\n"}},
+		}
+		got := agentSkillReviewText(review)
+		for _, want := range []string{
+			"high (edição) · aprovada", "Lição (nível de confiança alto)", "Lição:     edit", "Evidência: modified",
+			"1 hook, 1 servidor MCP (base: 0 hooks, 0 servidores MCP)", "Scripts de apoio: 2.300 (base: 0)",
+			"Arquivos: 1 alteração, 0 adições, 1 remoção", "SKILL.md: o diff pode ocultar", "-pending\n+approved\n",
+			"Arquivo binário binary (1 byte) removido",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		table := agentSkillReviewTable([]contract.AgentSkillReviewPayload{review})
+		if !strings.Contains(table, "aprovação automática") || !strings.Contains(table, "03/04/2026 12:00:00 +00:00") {
+			t.Fatalf("review table = %q", table)
+		}
+	})
+}
+
 func TestAgentSkillReviewCommands(t *testing.T) {
 	for _, action := range []string{"list", "show", "approve", "reject", "revert"} {
 		t.Run("Should forward skill review "+action, func(t *testing.T) {

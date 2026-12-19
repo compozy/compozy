@@ -2,13 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -82,7 +80,7 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 		}
 		client, ok := base.(agentSkillReviewsClient)
 		if !ok {
-			return errors.New("cli: skill reviews unavailable")
+			return cliErrorf("cli: skill reviews unavailable")
 		}
 		if action == agentListKey {
 			scope, err := agentQueryFromCommand(cmd, deps, base)
@@ -102,19 +100,20 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var output strings.Builder
-			output.WriteString(agentSkillReviewTable(result.Reviews))
-			if result.NextCursor != "" {
-				fmt.Fprintf(&output, "Next cursor: %s\n", result.NextCursor)
-			}
-			return writeInstanceOutput(cmd, result, output.String())
+			return writeInstanceResult(cmd, result, func() string {
+				output := agentSkillReviewTable(result.Reviews)
+				if result.NextCursor != "" {
+					output += fmt.Sprintf(humanLabel("Next cursor: %s\n"), result.NextCursor)
+				}
+				return output
+			})
 		}
 		result, err := client.GetAgentSkillReview(cmd.Context(), args[0])
 		if err != nil {
 			return err
 		}
 		if action == configShowKey {
-			return writeInstanceOutput(cmd, result, agentSkillReviewText(result.Review))
+			return writeInstanceResult(cmd, result, func() string { return agentSkillReviewText(result.Review) })
 		}
 		if digest == "" {
 			digest = result.Review.Digest
@@ -123,7 +122,7 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, agentSkillDecisionText(action, result.Review))
+		return writeInstanceResult(cmd, result, func() string { return agentSkillDecisionText(action, result.Review) })
 	}
 	return cmd
 }
@@ -133,11 +132,11 @@ const skillReviewRevertAction = "revert"
 func agentSkillDecisionText(action string, review contract.AgentSkillReviewPayload) string {
 	switch {
 	case action != skillReviewRevertAction:
-		return fmt.Sprintf("%s: %s\n", review.Name, review.State)
+		return fmt.Sprintf("%s: %s\n", review.Name, humanLabel(review.State))
 	case review.Kind == skillReviewKindEdit:
-		return fmt.Sprintf("Reverted %s to its previous contents.\n", review.Name)
+		return fmt.Sprintf(humanLabel("Reverted %s to its previous contents.\n"), review.Name)
 	default:
-		return fmt.Sprintf("Reverted %s. The skill was removed.\n", review.Name)
+		return fmt.Sprintf(humanLabel("Reverted %s. The skill was removed.\n"), review.Name)
 	}
 }
 
@@ -146,10 +145,15 @@ func agentSkillReviewTable(reviews []contract.AgentSkillReviewPayload) string {
 	for _, review := range reviews {
 		decidedAt := ""
 		if review.DecidedAt != nil {
-			decidedAt = review.DecidedAt.UTC().Format(time.RFC3339)
+			decidedAt = humanTimestamp(review.DecidedAt.UTC())
 		}
 		rows = append(rows, []string{
-			review.ID, review.Name, review.Kind, review.State, review.DecidedVia, decidedAt,
+			review.ID,
+			review.Name,
+			humanSkillKind(review.Kind),
+			humanLabel(review.State),
+			humanLabel(review.DecidedVia),
+			decidedAt,
 		})
 	}
 	headers := []string{"ID", cliNameHeader, cliKindHeader, cliStateHeader, "DECIDED VIA", "DECIDED AT"}
@@ -162,19 +166,26 @@ func agentSkillReviewText(review contract.AgentSkillReviewPayload) string {
 	if kind == "" {
 		kind = "new"
 	}
-	fmt.Fprintf(&text, "%s (%s) · %s\nDigest: %s", review.Name, kind, review.State, review.Digest)
+	fmt.Fprintf(
+		&text,
+		"%s (%s) · %s\nDigest: %s",
+		review.Name,
+		humanSkillKind(kind),
+		humanLabel(review.State),
+		review.Digest,
+	)
 	if review.BaseDigest != "" {
 		fmt.Fprintf(&text, "   Base: %s", review.BaseDigest)
 	}
 	text.WriteString("\n")
 	if lesson := review.Lesson; lesson != nil {
-		fmt.Fprintf(&text, "Lesson (%s confidence)\n  Cue:      %s\n  Lesson:   %s\n  Evidence: %s\n",
-			lesson.Confidence, lesson.Cue, lesson.Lesson, lesson.Evidence)
+		fmt.Fprintf(&text, humanLabel("Lesson (%s confidence)\n  Cue:      %s\n  Lesson:   %s\n  Evidence: %s\n"),
+			humanLabel(lesson.Confidence), lesson.Cue, lesson.Lesson, lesson.Evidence)
 	} else {
-		text.WriteString("No lesson recorded\n")
+		text.WriteString(humanLabel("No lesson recorded\n"))
 	}
 	if len(review.EvidenceSessionIDs) > 0 {
-		fmt.Fprintf(&text, "  Sessions: %s\n", strings.Join(review.EvidenceSessionIDs, ", "))
+		fmt.Fprintf(&text, humanLabel("  Sessions: %s\n"), strings.Join(review.EvidenceSessionIDs, ", "))
 	}
 	if kind == skillReviewKindEdit {
 		agentSkillEditText(&text, review)
@@ -182,13 +193,21 @@ func agentSkillReviewText(review contract.AgentSkillReviewPayload) string {
 	}
 	fmt.Fprintf(
 		&text,
-		"Runs automatically: %d hooks, %d MCP servers\nSupporting scripts: %d\n",
-		review.RunsAutomatically.Hooks,
-		review.RunsAutomatically.MCPServers,
-		review.RunsAutomatically.Scripts,
+		humanLabel("Runs automatically: %s\nSupporting scripts: %s\n"),
+		automaticSkillRunText(review.RunsAutomatically),
+		OutputHuman.count(review.RunsAutomatically.Scripts),
 	)
 	for _, file := range review.Files {
 		fmt.Fprintf(&text, "--- %s\n%s\n", file.Path, file.Content)
 	}
 	return text.String()
+}
+
+func humanSkillKind(kind string) string {
+	return humanState("skill_kind.", kind)
+}
+
+func automaticSkillRunText(contents contract.AgentSkillAutomaticContents) string {
+	return humanQuantity(int64(contents.Hooks), "1 hook", "%s hooks") + ", " +
+		humanQuantity(int64(contents.MCPServers), "1 MCP server", "%s MCP servers")
 }
