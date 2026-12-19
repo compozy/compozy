@@ -25,9 +25,11 @@ Integrated Browser · S7 · US-013 · E2E-013
 5. Repeat on a scaled stream and an Electron page. Check alignment and style rollback on both.
 6. Resize the window as Annotate opens. Check that the viewport updates after Escape without a conflict.
 7. Repeat at 1× and 2×. In a phone preview, check touch emulation, the size labels and the scale indicator.
-8. Choose a size-only desktop preview. Confirm it clears touch emulation. Select Fill and set page zoom to 125%, then 200%.
-9. Click each corner. Compare the selected element, annotation crop and agent pointer in both orientations.
-10. Move between displays during the preview. Check that the last image stays visible until the next image replaces it.
-11. Select System appearance. Change the app theme and confirm that the page follows it.
+8. Select Nest Hub. Confirm that touch emulation stops. Move the window from a 1× display to a 2× display.
+9. Check that the page density changes to 2×. The viewport must stay at 1024 × 600 CSS pixels.
+10. Select Fill. Set page zoom to 125%, then 200%.
+11. Click each corner. Compare the selected element, annotation crop and agent pointer in both orientations.
+12. Move between displays during the preview. Check that the last image stays visible until the next image replaces it.
+13. Select System appearance. Change the app theme and confirm that the page follows it.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.
