@@ -14,7 +14,11 @@ Os jobs iniciam trabalho sem exigir a presença de um operador. Cada job respond
 Os jobs podem vir da configuração TOML, de definições fornecidas por pacotes ou do armazenamento dinâmico criado pela CLI ou API. O CompozyOS mantém os jobs gerenciados de configurações e pacotes em sincronia com suas origens. Durante a execução, só é possível substituir o estado de ativação. A API de automação permite criar, atualizar e excluir jobs dinâmicos.
 
 <OperatorNote>
-  O cron dá prioridade ao fuso IANA de `schedule.timezone`. Na ausência dele, o CompozyOS usa `automation.timezone`, se definido, e depois o fuso do CompozyOS em `defaults.timezone`. Novas configurações de usuário registram em `defaults.timezone` o fuso IANA detectado no host ou `UTC` se a detecção falhar. Configurações existentes sem essas duas chaves continuam usando `UTC`. O limite global padrão de concorrência das automações é de `5` jobs ativos.
+  O cron dá prioridade ao fuso IANA de `schedule.timezone`. Na ausência dele, o CompozyOS usa
+  `automation.timezone`, se definido, e depois o fuso do CompozyOS em `defaults.timezone`. Novas
+  configurações de usuário registram em `defaults.timezone` o fuso IANA detectado no host ou `UTC`
+  se a detecção falhar. Configurações existentes sem essas duas chaves continuam usando `UTC`. O
+  limite global padrão de concorrência das automações é de `5` jobs ativos.
 </OperatorNote>
 
 Escolha o fuso IANA local em **Configurações → Geral → Fuso horário** ou com `compozy config set defaults.timezone America/Sao_Paulo`. Os agendamentos herdam esse fuso. Para usar outro fuso nos agendamentos, defina-o em **Configurações → Automação → Fuso horário dos agendamentos** ou com `compozy config set automation.timezone <zone>`. Escreva o cron na hora local. Uma diferença fixa em relação a UTC deixa de funcionar quando o horário de verão muda essa diferença. Revise os agendamentos existentes antes de mudar o fuso compartilhado. Depois, reinicie o CompozyOS para aplicar a mudança. Os cursores de cron são recalculados no novo fuso. Agendamentos por intervalo ou horário absoluto mantêm os horários. Um disparo já adiado mantém a identidade original e ocorre uma vez antes da retomada pelo novo cursor de cron. A atualização de versão por si só preserva os cursores e as compensações pendentes.
@@ -49,19 +53,19 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 
 ## Campos de um job
 
-| Campo | Obrigatório | Significado |
-| ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name` | Sim | Nome do job para exibição. |
-| `scope` | Sim | `global` ou `workspace`. |
-| `workspace` / `workspace_id` | Apenas jobs de workspace | O TOML usa `workspace`. Os payloads da API e os jobs armazenados usam `workspace_id`. Jobs globais devem deixar esse campo vazio. |
-| `target_kind` | Não | `agent`, `agent_instance` ou `loop`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`. |
-| `agent` / `agent_name` | Destinos de agente | O TOML usa `agent`. Os payloads da API usam `agent_name`. Para um agente, o nome sem espaços nas extremidades deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt` | Destinos de agente | Obrigatório para `agent` e opcional para `agent_instance`. Omita para Loops. |
-| `loop_target` | Destinos de Loop | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas e um `input_command` opcional executado no disparo. Jobs agendados recusam `input_mapping`. |
-| `schedule` | Sim | Um dos modos `cron`, `every` ou `at`. Agendamentos recorrentes podem definir a política de compensação e a tolerância a atrasos. |
-| `enabled` | Não | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador. |
-| `retry` | Não | O padrão é `{ strategy = "none" }`. |
-| `fire_limit` | Não | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar. |
+| Campo                        | Obrigatório              | Significado                                                                                                                                                                                                                     |
+| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                       | Sim                      | Nome do job para exibição.                                                                                                                                                                                                      |
+| `scope`                      | Sim                      | `global` ou `workspace`.                                                                                                                                                                                                        |
+| `workspace` / `workspace_id` | Apenas jobs de workspace | O TOML usa `workspace`. Os payloads da API e os jobs armazenados usam `workspace_id`. Jobs globais devem deixar esse campo vazio.                                                                                               |
+| `target_kind`                | Não                      | `agent`, `agent_instance` ou `loop`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                                                            |
+| `agent` / `agent_name`       | Destinos de agente       | O TOML usa `agent`. Os payloads da API usam `agent_name`. Para um agente, o nome sem espaços nas extremidades deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
+| `prompt`                     | Destinos de agente       | Obrigatório para `agent` e opcional para `agent_instance`. Omita para Loops.                                                                                                                                                    |
+| `loop_target`                | Destinos de Loop         | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas e um `input_command` opcional executado no disparo. Jobs agendados recusam `input_mapping`.                                                                           |
+| `schedule`                   | Sim                      | Um dos modos `cron`, `every` ou `at`. Agendamentos recorrentes podem definir a política de compensação e a tolerância a atrasos.                                                                                                |
+| `enabled`                    | Não                      | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador.                                                                                                         |
+| `retry`                      | Não                      | O padrão é `{ strategy = "none" }`.                                                                                                                                                                                             |
+| `fire_limit`                 | Não                      | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar.                                                                                                                                              |
 
 ## Agende uma verificação de um agente sempre ativo
 
@@ -190,11 +194,11 @@ A recusa informa uma classe estável, `compozy_daemon`, `process_signal` ou `ser
 
 Cada modo aceita apenas os campos de que precisa. Incluir campos de outro modo gera erro de validação.
 
-| Modo | Campo obrigatório | Formato | Quando usar |
-| ------- | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `cron` | `expr` | Cron padrão de cinco campos, na ordem minuto, hora, dia do mês, mês e dia da semana | Execuções pelo calendário, como revisões em dias úteis ou limpeza noturna |
-| `every` | `interval` | Duração positiva de Go, como `15m`, `1h` ou `2h30m` | Trabalho em intervalos fixos, como consultas periódicas ou verificações de integridade |
-| `at` | `time` | Horário RFC3339, como `2026-04-17T15:00:00Z` | Execução única futura |
+| Modo    | Campo obrigatório | Formato                                                                             | Quando usar                                                                            |
+| ------- | ----------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `cron`  | `expr`            | Cron padrão de cinco campos, na ordem minuto, hora, dia do mês, mês e dia da semana | Execuções pelo calendário, como revisões em dias úteis ou limpeza noturna              |
+| `every` | `interval`        | Duração positiva de Go, como `15m`, `1h` ou `2h30m`                                 | Trabalho em intervalos fixos, como consultas periódicas ou verificações de integridade |
+| `at`    | `time`            | Horário RFC3339, como `2026-04-17T15:00:00Z`                                        | Execução única futura                                                                  |
 
 Expressões cron usam cinco campos. O CompozyOS não aceita um campo de segundos.
 
@@ -211,12 +215,12 @@ O CompozyOS mantém um cursor persistente por job agendado. O cursor registra os
 
 A política de compensação define o que o CompozyOS faz quando o cursor aponta para um ou mais horários que passaram durante a indisponibilidade do daemon.
 
-| Política | Comportamento ao iniciar |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `skip_missed` | Executa o último disparo perdido dentro da tolerância. Fora dela, registra o disparo ignorado como cancelado e avança para o próximo horário futuro. |
-| `coalesce` | Faz um disparo de compensação para o horário perdido mais recente e segue a partir desse ponto. |
-| `replay` | Executa cada disparo perdido em ordem cronológica até atualizar o cursor. |
-| `run_once_on_catchup` | Executa o último disparo perdido uma única vez e avança para o próximo horário futuro. |
+| Política              | Comportamento ao iniciar                                                                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skip_missed`         | Executa o último disparo perdido dentro da tolerância. Fora dela, registra o disparo ignorado como cancelado e avança para o próximo horário futuro. |
+| `coalesce`            | Faz um disparo de compensação para o horário perdido mais recente e segue a partir desse ponto.                                                      |
+| `replay`              | Executa cada disparo perdido em ordem cronológica até atualizar o cursor.                                                                            |
+| `run_once_on_catchup` | Executa o último disparo perdido uma única vez e avança para o próximo horário futuro.                                                               |
 
 Omita `catch_up_policy` para usar o padrão correspondente ao destino. Jobs agendados que não apontam para Loops usam `skip_missed` por padrão. Em jobs com destino de Loop, o padrão depende da definição. Loops com um nó `watch-source` usam `coalesce`. Assim, após uma reinicialização, o sistema faz uma observação nova em vez de repetir todas as consultas perdidas. Os demais jobs com destino de Loop usam `skip_missed` por padrão.
 
@@ -318,11 +322,11 @@ compozy automation jobs create \
 
 O CompozyOS só tenta de novo depois que uma execução persistida chega a `failed`. Erros de validação, recusas por concorrência ou limite de disparos, execuções canceladas e execuções delegadas a Loops não geram novas tentativas.
 
-| Campo | `none` | `backoff` |
-| ------------- | ------------------------ | ----------------------------- |
-| `strategy` | `none` | `backoff` |
-| `max_retries` | Deve ser `0` ou ficar ausente | Inteiro positivo obrigatório |
-| `base_delay` | Deve ficar vazio ou ausente | Duração positiva de Go obrigatória |
+| Campo         | `none`                        | `backoff`                          |
+| ------------- | ----------------------------- | ---------------------------------- |
+| `strategy`    | `none`                        | `backoff`                          |
+| `max_retries` | Deve ser `0` ou ficar ausente | Inteiro positivo obrigatório       |
+| `base_delay`  | Deve ficar vazio ou ausente   | Duração positiva de Go obrigatória |
 
 A estratégia `backoff` aplica uma espera exponencial. Começa com `base_delay`, depois o dobro, o quádruplo e assim por diante até atingir `max_retries`. O utilitário interno usa `max_retries = 3` e `base_delay = "2s"` como padrões da política de espera progressiva. Na configuração, você define os campos explicitamente.
 
@@ -357,9 +361,9 @@ fire_limit = { max = 1, window = "24h" }
 
 Ao definir um limite de disparos, informe os dois campos.
 
-| Campo | Formato |
-| -------- | -------------------------------------------------- |
-| `max` | Inteiro positivo |
+| Campo    | Formato                                           |
+| -------- | ------------------------------------------------- |
+| `max`    | Inteiro positivo                                  |
 | `window` | Duração positiva de Go, como `1h`, `12h` ou `24h` |
 
 O limite padrão é de `12` disparos por `1h`. Você pode alterar esse padrão para todas as definições de automação.
@@ -401,14 +405,14 @@ compozy automation jobs trigger <job-id>
 
 Cada despacho aceito grava uma linha em `automation_runs`. A lista mostra primeiro as execuções mais recentes. Execuções agendadas incluem um `fire_id` estável e o horário `scheduled_at` para o operador relacionar o histórico ao cursor do agendador. As falhas de entrega ficam registradas em `delivery_error` e `delivery_error_at`. Elas não revertem nem reescrevem o estado do cursor.
 
-| Status | Significado |
-| ----------- | --------------------------------------------------------------- |
-| `scheduled` | O CompozyOS aceitou o despacho e criou um registro de execução. |
-| `running` | Uma sessão está processando o prompt. |
-| `delegated` | O job iniciou um Loop em vez de uma sessão direta de agente. |
-| `completed` | A sessão do agente terminou com sucesso. |
-| `failed` | A execução falhou. A política de espera progressiva pode gerar outra tentativa. |
-| `canceled` | Um hook anterior ao disparo cancelou a execução ou o encerramento do daemon cancelou o trabalho. |
+| Status      | Significado                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| `scheduled` | O CompozyOS aceitou o despacho e criou um registro de execução.                                  |
+| `running`   | Uma sessão está processando o prompt.                                                            |
+| `delegated` | O job iniciou um Loop em vez de uma sessão direta de agente.                                     |
+| `completed` | A sessão do agente terminou com sucesso.                                                         |
+| `failed`    | A execução falhou. A política de espera progressiva pode gerar outra tentativa.                  |
+| `canceled`  | Um hook anterior ao disparo cancelou a execução ou o encerramento do daemon cancelou o trabalho. |
 
 Liste as execuções recentes.
 

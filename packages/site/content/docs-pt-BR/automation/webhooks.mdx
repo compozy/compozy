@@ -10,7 +10,8 @@ Webhooks recebem eventos externos para automações. Eles aceitam solicitações
 A CLI não tem um grupo separado para webhooks. Configure-os como gatilhos com `event = "webhook"`.
 
 <OperatorNote>
-  As rotas de entrega de webhooks aceitam apenas HTTP. As rotas de gerenciamento de automações aceitam HTTP e UDS, mas as chamadas externas de webhook precisam usar a API HTTP.
+  As rotas de entrega de webhooks aceitam apenas HTTP. As rotas de gerenciamento de automações
+  aceitam HTTP e UDS, mas as chamadas externas de webhook precisam usar a API HTTP.
 </OperatorNote>
 
 ## Rotas
@@ -23,9 +24,9 @@ Os caminhos dos endpoints de webhook incluem o slug do endpoint e o ID do webhoo
 
 O ID do webhook começa com `wbh_`.
 
-| Escopo | Rota |
+| Escopo    | Rota                                                                         |
 | --------- | ---------------------------------------------------------------------------- |
-| Global | `POST /api/webhooks/global/<endpoint_slug>--<webhook_id>` |
+| Global    | `POST /api/webhooks/global/<endpoint_slug>--<webhook_id>`                    |
 | Workspace | `POST /api/webhooks/workspaces/<workspace_id>/<endpoint_slug>--<webhook_id>` |
 
 O CompozyOS retorna um objeto de resultado com o número de gatilhos correspondentes e as execuções criadas pela entrega.
@@ -106,18 +107,20 @@ Content-Type: application/json
 O daemon determina se o gatilho é global ou pertence a um workspace. Quem faz a chamada não pode escolher nem substituir esse escopo. Se o endereço público mudar, a geração do endpoint mudará e o gatilho informará `reconfirmation_required` até uma nova confirmação. Remova uma confirmação com `DELETE /api/ingress/bindings/webhook_trigger/<trigger-id>`.
 
 <OperatorNote>
-  Use uma rota hospedada ou direcione o túnel HTTPS ao listener de loopback do túnel. Defina `remote.ingress.public_url` com o endereço base público. Configure novas tentativas no remetente, pois o daemon só recebe entregas quando está online.
+  Use uma rota hospedada ou direcione o túnel HTTPS ao listener de loopback do túnel. Defina
+  `remote.ingress.public_url` com o endereço base público. Configure novas tentativas no remetente,
+  pois o daemon só recebe entregas quando está online.
 </OperatorNote>
 
 ## Autenticação
 
 Toda solicitação de webhook deve incluir os cabeçalhos a seguir.
 
-| Cabeçalho | Obrigatório | Significado |
-| ------------------------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `X-Compozy-Webhook-Timestamp` | Sim | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade. |
-| `X-Compozy-Webhook-Signature` | Sim | `sha256=` seguido do digest HMAC-SHA256. |
-| `X-Compozy-Webhook-Delivery-ID` | Sim | Chave de idempotência. O sistema recusa repetições enquanto o ID da entrega estiver no período de validade. |
+| Cabeçalho                       | Obrigatório | Significado                                                                                                 |
+| ------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `X-Compozy-Webhook-Timestamp`   | Sim         | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade.                |
+| `X-Compozy-Webhook-Signature`   | Sim         | `sha256=` seguido do digest HMAC-SHA256.                                                                    |
+| `X-Compozy-Webhook-Delivery-ID` | Sim         | Chave de idempotência. O sistema recusa repetições enquanto o ID da entrega estiver no período de validade. |
 
 O período de validade é de `5m`. O sistema recusa solicitações antigas demais, com horário muito à frente ou assinadas com o segredo incorreto.
 
@@ -137,13 +140,13 @@ Se o corpo for um objeto JSON, o CompozyOS disponibiliza os campos em `.Data` pa
 
 O CompozyOS inclui os metadados do webhook em todas as entregas.
 
-| Chave de dados | Significado |
-| --------------- | ---------------------------------------------------- |
-| `endpoint` | Segmento completo do endpoint. |
-| `endpoint_slug` | Slug legível do endpoint. |
-| `webhook_id` | ID estável do webhook. |
-| `delivery_id` | ID de entrega do remetente, também registrado nos metadados da execução. |
-| `timestamp` | Horário da entrega após a conversão. |
+| Chave de dados  | Significado                                                              |
+| --------------- | ------------------------------------------------------------------------ |
+| `endpoint`      | Segmento completo do endpoint.                                           |
+| `endpoint_slug` | Slug legível do endpoint.                                                |
+| `webhook_id`    | ID estável do webhook.                                                   |
+| `delivery_id`   | ID de entrega do remetente, também registrado nos metadados da execução. |
+| `timestamp`     | Horário da entrega após a conversão.                                     |
 
 Se o corpo estiver vazio ou não for um objeto JSON, o CompozyOS disponibiliza o corpo bruto em `.Data.payload` junto aos campos de metadados.
 
@@ -217,14 +220,14 @@ https://hooks.example.com/api/webhooks/workspaces/ws_123/deploy--wbh_abc123
 
 ## Erros
 
-| Status | Quando o CompozyOS retorna esse erro |
-| ------ | ------------------------------------------------------------------------------------------------------------------ |
-| `400` | Formato de endpoint inválido, cabeçalhos obrigatórios ausentes, corpo acima do limite ou segredo de webhook sem configuração. |
-| `401` | Horário expirado ou futuro ou assinatura de webhook inválida. |
-| `404` | Nenhum gatilho registrado corresponde à rota. |
-| `409` | Gatilho desativado, ID de entrega repetido, limite de disparos, registro duplicado ou conflito com uma definição somente leitura. |
-| `429` | A entrega excedeu o limite de solicitações por endpoint e origem do transporte. Respeite `Retry-After` antes de tentar de novo. |
-| `503` | O gerenciador de automações não está em execução. |
+| Status | Quando o CompozyOS retorna esse erro                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | Formato de endpoint inválido, cabeçalhos obrigatórios ausentes, corpo acima do limite ou segredo de webhook sem configuração.     |
+| `401`  | Horário expirado ou futuro ou assinatura de webhook inválida.                                                                     |
+| `404`  | Nenhum gatilho registrado corresponde à rota.                                                                                     |
+| `409`  | Gatilho desativado, ID de entrega repetido, limite de disparos, registro duplicado ou conflito com uma definição somente leitura. |
+| `429`  | A entrega excedeu o limite de solicitações por endpoint e origem do transporte. Respeite `Retry-After` antes de tentar de novo.   |
+| `503`  | O gerenciador de automações não está em execução.                                                                                 |
 
 ## Monitore as entregas
 

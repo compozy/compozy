@@ -12,7 +12,8 @@ Um gatilho não se vincula a um job pelo ID. Ele tem definição própria de aut
 Os gatilhos podem vir da configuração TOML, de definições fornecidas por pacotes ou do armazenamento dinâmico. Gatilhos de configuração e de pacotes são gerenciados pela origem da definição. Operadores e agentes só podem substituir o estado de ativação. Para gatilhos dinâmicos, a CLI, as ferramentas nativas, HTTP e UDS permitem criar, atualizar e excluir a definição inteira.
 
 <OperatorNote>
-  Use um job quando a entrada for o tempo e um gatilho quando a entrada for um envelope de evento. Use um gatilho de webhook quando um sistema externo precisar criar esse envelope.
+  Use um job quando a entrada for o tempo e um gatilho quando a entrada for um envelope de evento.
+  Use um gatilho de webhook quando um sistema externo precisar criar esse envelope.
 </OperatorNote>
 
 ## Navegue pelo catálogo de gatilhos
@@ -27,22 +28,22 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 
 ## Campos de um gatilho
 
-| Campo | Obrigatório | Significado |
-| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name` | Sim | Nome do gatilho para exibição. |
-| `scope` | Sim | `global` ou `workspace`. |
-| `workspace` / `workspace_id` | Apenas gatilhos do workspace | O TOML usa `workspace`. Os payloads da API e os gatilhos armazenados usam `workspace_id`. |
-| `target_kind` | Não | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`. |
-| `event` | Sim | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`. |
-| `agent` / `agent_name` | Destinos de agente | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt` | Destinos de agente | Template de Go `text/template` processado com o envelope de ativação. Deixe em branco para destinos de Loop. |
-| `loop_target` | Destinos de Loop | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento. |
-| `filter` | Não | Condições de correspondência exata nos campos do envelope. |
-| `enabled` | Não | O padrão é `true` para definições lidas da configuração. |
-| `retry` | Não | Mesma política de novas tentativas dos jobs. O padrão é `none`. |
-| `fire_limit` | Não | Mesmo limite de disparos em janela móvel dos jobs. O padrão é `12/1h`, salvo alteração. |
-| `endpoint_slug` | Gatilhos de webhook | Trecho legível do endpoint do webhook. |
-| `webhook_secret_ref` | Gatilhos de webhook | Referência `env:NAME` ou `vault:automation/...` ao segredo de assinatura do webhook. |
+| Campo                        | Obrigatório                  | Significado                                                                                                                                                                                                         |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                       | Sim                          | Nome do gatilho para exibição.                                                                                                                                                                                      |
+| `scope`                      | Sim                          | `global` ou `workspace`.                                                                                                                                                                                            |
+| `workspace` / `workspace_id` | Apenas gatilhos do workspace | O TOML usa `workspace`. Os payloads da API e os gatilhos armazenados usam `workspace_id`.                                                                                                                           |
+| `target_kind`                | Não                          | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                           |
+| `event`                      | Sim                          | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`.                                                                                                       |
+| `agent` / `agent_name`       | Destinos de agente           | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
+| `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Deixe em branco para destinos de Loop.                                                                                                        |
+| `loop_target`                | Destinos de Loop             | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento.                                                                      |
+| `filter`                     | Não                          | Condições de correspondência exata nos campos do envelope.                                                                                                                                                          |
+| `enabled`                    | Não                          | O padrão é `true` para definições lidas da configuração.                                                                                                                                                            |
+| `retry`                      | Não                          | Mesma política de novas tentativas dos jobs. O padrão é `none`.                                                                                                                                                     |
+| `fire_limit`                 | Não                          | Mesmo limite de disparos em janela móvel dos jobs. O padrão é `12/1h`, salvo alteração.                                                                                                                             |
+| `endpoint_slug`              | Gatilhos de webhook          | Trecho legível do endpoint do webhook.                                                                                                                                                                              |
+| `webhook_secret_ref`         | Gatilhos de webhook          | Referência `env:NAME` ou `vault:automation/...` ao segredo de assinatura do webhook.                                                                                                                                |
 
 ## Envie um evento à verificação de um agente sempre ativo
 
@@ -104,13 +105,13 @@ O comando de atualização muda campos comuns do gatilho e preserva a variante d
 
 O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite os eventos internos a seguir.
 
-| Evento | Origem | Uso comum |
-| ---------------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `session.created` | Observador do ciclo de vida da sessão | Iniciar um agente auxiliar quando uma sessão do workspace começar. |
-| `session.stopped` | Observador do ciclo de vida da sessão | Resumir o trabalho, reunir falhas ou agendar uma revisão posterior. |
-| `hook.<hook_name>.completed` | Runtime de hooks | Continuar o trabalho após o término de um hook específico. |
-| `webhook` | Entrada de webhooks HTTP assinados | Reagir a eventos de CI, deploy, incidentes ou repositórios de sistemas externos. |
-| `ext.*` | API de gatilhos de extensões | Permitir que uma extensão publique sua própria família de eventos de automação. |
+| Evento                       | Origem                                | Uso comum                                                                        |
+| ---------------------------- | ------------------------------------- | -------------------------------------------------------------------------------- |
+| `session.created`            | Observador do ciclo de vida da sessão | Iniciar um agente auxiliar quando uma sessão do workspace começar.               |
+| `session.stopped`            | Observador do ciclo de vida da sessão | Resumir o trabalho, reunir falhas ou agendar uma revisão posterior.              |
+| `hook.<hook_name>.completed` | Runtime de hooks                      | Continuar o trabalho após o término de um hook específico.                       |
+| `webhook`                    | Entrada de webhooks HTTP assinados    | Reagir a eventos de CI, deploy, incidentes ou repositórios de sistemas externos. |
+| `ext.*`                      | API de gatilhos de extensões          | Permitir que uma extensão publique sua própria família de eventos de automação.  |
 
 O nome do evento precisa pertencer a uma dessas famílias. O CompozyOS recusa qualquer outro nome na criação porque nenhum produtor dispararia a ativação. Um gatilho para um evento desconhecido ficaria ativo sem nunca disparar. Após o prefixo `ext.`, os nomes de extensões têm formato livre. Eventos de conclusão de hooks exigem o nome do hook entre `hook.` e `.completed`. O sistema recusa espaços nas extremidades, inclusive junto à parte interna dos delimitadores do hook. O sufixo de extensão aceita texto livre, portanto valores como `ext. release` são válidos.
 
@@ -126,13 +127,13 @@ O gatilho só dispara quando todas estas condições se aplicam.
 
 Os filtros aceitam os caminhos a seguir.
 
-| Caminho do filtro | Valor correspondente |
-| -------------- | ----------------------------------------------------------------------------- |
-| `kind` | Nome do evento de ativação, como `session.stopped`, `webhook` ou `ext.release`. |
-| `scope` | `global` ou `workspace`. |
-| `workspace_id` | ID do workspace no envelope de ativação. |
-| `source` | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`. |
-| `data.<path>` | Valor de texto dentro do objeto `data` da ativação. |
+| Caminho do filtro | Valor correspondente                                                            |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `kind`            | Nome do evento de ativação, como `session.stopped`, `webhook` ou `ext.release`. |
+| `scope`           | `global` ou `workspace`.                                                        |
+| `workspace_id`    | ID do workspace no envelope de ativação.                                        |
+| `source`          | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`.          |
+| `data.<path>`     | Valor de texto dentro do objeto `data` da ativação.                             |
 
 Os valores dos filtros precisam ser strings não vazias.
 
@@ -144,13 +145,13 @@ filter = { "data.stop_reason" = "error", "data.agent_name" = "codex" }
 
 Os prompts dos gatilhos usam `text/template` de Go. O envelope de ativação fornece os dados do template.
 
-| Valor do template | Significado |
-| -------------- | ------------------------------------------------------------------------ |
-| `.Kind` | Nome do evento de ativação. |
-| `.Scope` | `global` ou `workspace`. |
-| `.WorkspaceID` | ID do workspace para ativações no escopo do workspace. |
-| `.Source` | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`. |
-| `.Data` | Mapa de dados específicos do evento. |
+| Valor do template | Significado                                                            |
+| ----------------- | ---------------------------------------------------------------------- |
+| `.Kind`           | Nome do evento de ativação.                                            |
+| `.Scope`          | `global` ou `workspace`.                                               |
+| `.WorkspaceID`    | ID do workspace para ativações no escopo do workspace.                 |
+| `.Source`         | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`. |
+| `.Data`           | Mapa de dados específicos do evento.                                   |
 
 Use `index` para chaves de dados dinâmicas.
 

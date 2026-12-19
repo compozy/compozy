@@ -46,11 +46,11 @@ O sistema aplica o limite na mesma gravação serializada que elimina duplicatas
 
 ## Interfaces públicas
 
-| Operação | Ferramenta nativa | HTTP e UDS |
-| -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| Listar | `compozy__automation_suggestions_list` | `GET /api/workspaces/{workspace_id}/automation/suggestions?status=pending` |
-| Criar o job | `compozy__automation_suggestions_accept` | `POST /api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept` |
-| Dispensar | `compozy__automation_suggestions_dismiss` | `POST /api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/dismiss` |
+| Operação    | Ferramenta nativa                         | HTTP e UDS                                                                           |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| Listar      | `compozy__automation_suggestions_list`    | `GET /api/workspaces/{workspace_id}/automation/suggestions?status=pending`           |
+| Criar o job | `compozy__automation_suggestions_accept`  | `POST /api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/accept`  |
+| Dispensar   | `compozy__automation_suggestions_dismiss` | `POST /api/workspaces/{workspace_id}/automation/suggestions/{suggestion_id}/dismiss` |
 
 Cada operação identifica o workspace pelo caminho ou pelo parâmetro obrigatório e usa esse ID no filtro de armazenamento. Não é possível listar, aceitar nem dispensar sugestões de um workspace por meio de outro.
 

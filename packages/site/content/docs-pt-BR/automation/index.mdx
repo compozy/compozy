@@ -36,20 +36,20 @@ Ao final de cada tutorial, você terá uma automação funcional e saberá como 
 
 ## Como uma automação começa
 
-| Na interface web | O que inicia a automação | Nome canônico na CLI, na API, nas ferramentas e na configuração |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Por agendamento | Um horário recorrente no calendário, um intervalo fixo ou um único momento | **job** — `compozy automation jobs`, `[[automation.jobs]]` |
-| Quando algo acontece | Um evento no CompozyOS. Uma sessão começa ou termina, um hook termina ou uma extensão envia um evento | **trigger** — `compozy automation triggers`, `[[automation.triggers]]` |
-| Quando outro app chama um link | Uma solicitação HTTP assinada enviada pelo CI, por uma ferramenta de deploy ou por outro app | **trigger** com `event = "webhook"` |
+| Na interface web               | O que inicia a automação                                                                              | Nome canônico na CLI, na API, nas ferramentas e na configuração        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Por agendamento                | Um horário recorrente no calendário, um intervalo fixo ou um único momento                            | **job** — `compozy automation jobs`, `[[automation.jobs]]`             |
+| Quando algo acontece           | Um evento no CompozyOS. Uma sessão começa ou termina, um hook termina ou uma extensão envia um evento | **trigger** — `compozy automation triggers`, `[[automation.triggers]]` |
+| Quando outro app chama um link | Uma solicitação HTTP assinada enviada pelo CI, por uma ferramenta de deploy ou por outro app          | **trigger** com `event = "webhook"`                                    |
 
 A interface web reúne os dois tipos na janela **Automações**. A CLI, a API HTTP e UDS, as ferramentas nativas e o `config.toml` mantêm os nomes canônicos **job** e **trigger** porque cada tipo tem campos próprios. Só os jobs têm agendamento e a ação Executar agora. Só os gatilhos têm evento e condições. A opção de início determina o tipo que o CompozyOS cria. Não é possível mudá-lo após a criação.
 
 As ações disponíveis dependem de como a automação começa.
 
-| Ação | Por agendamento | Quando algo acontece | Quando outro app chama um link |
-| ------------ | ------------- | ---------------------------------- | ---------------------------------- |
-| Pedir a um agente | Sim | Sim | Sim |
-| Iniciar um Loop | Sim | Sim, se o Loop permitir esse início | Sim, se o Loop permitir esse início |
+| Ação              | Por agendamento | Quando algo acontece                | Quando outro app chama um link      |
+| ----------------- | --------------- | ----------------------------------- | ----------------------------------- |
+| Pedir a um agente | Sim             | Sim                                 | Sim                                 |
+| Iniciar um Loop   | Sim             | Sim, se o Loop permitir esse início | Sim, se o Loop permitir esse início |
 
 ## Onde encontrar as automações
 
@@ -84,13 +84,13 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 }
 ```
 
-| Campo de `last_run` | Significado |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ |
-| `id` | ID da execução. Corresponde ao primeiro item de `…/{id}/runs?limit=1` |
-| `status` | `scheduled`, `running`, `delegated`, `completed`, `failed` ou `canceled` |
-| `started_at` | Horário de início da execução, se ela começou |
-| `ended_at` | Horário de término. Ausente enquanto a execução está em andamento |
-| `skip_reason` | `self_overlap` ou `misfire_grace_exceeded`, somente quando o disparo foi ignorado. O sistema registra a execução como `canceled` |
+| Campo de `last_run` | Significado                                                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                | ID da execução. Corresponde ao primeiro item de `…/{id}/runs?limit=1`                                                            |
+| `status`            | `scheduled`, `running`, `delegated`, `completed`, `failed` ou `canceled`                                                         |
+| `started_at`        | Horário de início da execução, se ela começou                                                                                    |
+| `ended_at`          | Horário de término. Ausente enquanto a execução está em andamento                                                                |
+| `skip_reason`       | `self_overlap` ou `misfire_grace_exceeded`, somente quando o disparo foi ignorado. O sistema registra a execução como `canceled` |
 
 As tabelas para leitura de `compozy automation jobs` e `compozy automation triggers` incluem a coluna **Last Run**. Ela mostra o status e há quanto tempo a execução começou (“failed 7h ago”) ou `—` se nunca houve execução. Um disparo ignorado aparece como `skipped` por sobreposição ou `missed` se o CompozyOS estava desligado no horário de início. Ele nunca aparece como `canceled`. No JSON, `skip_reason` distingue os dois casos. A opção `-o toon` acrescenta `last_run_status` (status bruto) e `last_run_started_at`.
 
@@ -165,12 +165,12 @@ Uma sessão de job ou gatilho sai da lista de sessões e do quadro quando termin
 
 Os agentes podem gerenciar o ciclo de vida das automações. As ferramentas de `compozy__automation` e as APIs HTTP e UDS aceitam todas as variantes de solicitação para agentes e Loops. A CLI `compozy automation` usa os mesmos validadores e mecanismos de gravação para as flags aceitas. Comandos de criação definem um agente ou Loop como destino. Comandos de atualização alteram campos comuns sem substituir o tipo de destino. Comandos de leitura e de ciclo de vida funcionam com ambos.
 
-| Interface | Ferramentas de leitura | Ferramentas de alteração | Recursos da CLI |
-| ----------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| Sugestões | `compozy__automation_suggestions_list` | `compozy__automation_suggestions_accept`, `compozy__automation_suggestions_dismiss` | Listar, criar o job proposto ou dispensar |
-| Jobs | `compozy__automation_jobs_list`, `compozy__automation_jobs_get`, `compozy__automation_jobs_history` | `compozy__automation_jobs_create`, `compozy__automation_jobs_update`, `compozy__automation_jobs_delete`, `compozy__automation_jobs_trigger`, `compozy__automation_jobs_enable`, `compozy__automation_jobs_disable` | Criação com agente ou Loop, atualizações de campos comuns e todo o ciclo de vida |
-| Gatilhos | `compozy__automation_triggers_list`, `compozy__automation_triggers_get`, `compozy__automation_triggers_history` | `compozy__automation_triggers_create`, `compozy__automation_triggers_update`, `compozy__automation_triggers_delete`, `compozy__automation_triggers_enable`, `compozy__automation_triggers_disable` | Criação com agente ou Loop, atualizações de campos comuns e todo o ciclo de vida |
-| Execuções | `compozy__automation_runs_list`, `compozy__automation_runs_get` | `compozy__automation_runs_cancel` | `compozy automation runs ...` |
+| Interface | Ferramentas de leitura                                                                                          | Ferramentas de alteração                                                                                                                                                                                           | Recursos da CLI                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Sugestões | `compozy__automation_suggestions_list`                                                                          | `compozy__automation_suggestions_accept`, `compozy__automation_suggestions_dismiss`                                                                                                                                | Listar, criar o job proposto ou dispensar                                        |
+| Jobs      | `compozy__automation_jobs_list`, `compozy__automation_jobs_get`, `compozy__automation_jobs_history`             | `compozy__automation_jobs_create`, `compozy__automation_jobs_update`, `compozy__automation_jobs_delete`, `compozy__automation_jobs_trigger`, `compozy__automation_jobs_enable`, `compozy__automation_jobs_disable` | Criação com agente ou Loop, atualizações de campos comuns e todo o ciclo de vida |
+| Gatilhos  | `compozy__automation_triggers_list`, `compozy__automation_triggers_get`, `compozy__automation_triggers_history` | `compozy__automation_triggers_create`, `compozy__automation_triggers_update`, `compozy__automation_triggers_delete`, `compozy__automation_triggers_enable`, `compozy__automation_triggers_disable`                 | Criação com agente ou Loop, atualizações de campos comuns e todo o ciclo de vida |
+| Execuções | `compozy__automation_runs_list`, `compozy__automation_runs_get`                                                 | `compozy__automation_runs_cancel`                                                                                                                                                                                  | `compozy automation runs ...`                                                    |
 
 Os resultados de listagem e consulta incluem `last_run`. As descrições das ferramentas de listagem usam os termos da interface web. A ferramenta `compozy__automation_jobs_list` lista “automações agendadas” e `compozy__automation_triggers_list` lista “automações por evento”. Assim, o agente pode associar o que a pessoa vê à ferramenta canônica.
 
@@ -184,23 +184,23 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 - Na **paleta de comandos**, os itens fixados, os recentes e os dados de uso de “Abrir Jobs” e “Abrir Triggers” passam para “Abrir Automações”.
 - **Links antigos da web** redirecionam para o novo local até a v0.5.0.
 
-| Link antigo | Destino |
+| Link antigo                         | Destino                                               |
 | ----------------------------------- | ----------------------------------------------------- |
-| `/jobs?enabled=true&q=nightly` | `/automations?start=schedule&enabled=true&q=nightly` |
-| `/jobs/<job-id>` | `/automations/jobs/<job-id>` |
-| `/triggers?event=session.stopped` | `/automations?start=event&q=session.stopped` |
-| `/triggers/<trigger-id>` | `/automations/triggers/<trigger-id>` |
-| `/jobs?create=loop&loop=<name>` | `/automations?create=loop&start=schedule&loop=<name>` |
-| `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>` |
+| `/jobs?enabled=true&q=nightly`      | `/automations?start=schedule&enabled=true&q=nightly`  |
+| `/jobs/<job-id>`                    | `/automations/jobs/<job-id>`                          |
+| `/triggers?event=session.stopped`   | `/automations?start=event&q=session.stopped`          |
+| `/triggers/<trigger-id>`            | `/automations/triggers/<trigger-id>`                  |
+| `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
+| `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
 Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Na v0.4.0, os IDs antigos ainda funcionam e geram um aviso. **A v0.5.0 remove esses IDs**. A partir daí, eles falham como qualquer ID desconhecido.
 
-| Entrada antiga | Substituição | Aviso na v0.4.0 |
-| ------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------- |
-| `compozy window open --app jobs` ou `--app triggers` | `--app automations` | Em stderr, `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
-| `app: "jobs"` ou `"triggers"` em comandos de janela e recursos `window_layout` | `app: "automations"` | Registro `windowmanager.app_id_deprecated` no log |
-| IDs da paleta `app.open.jobs` e `app.open.triggers` | `app.open.automations` | Registro `cmdpalette.command_id_deprecated` no log |
-| IDs da paleta `palette.view.jobs` e `palette.view.triggers` | `palette.view.automations` | Registro `cmdpalette.command_id_deprecated` no log |
+| Entrada antiga                                                                 | Substituição               | Aviso na v0.4.0                                                                        |
+| ------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------- |
+| `compozy window open --app jobs` ou `--app triggers`                           | `--app automations`        | Em stderr, `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
+| `app: "jobs"` ou `"triggers"` em comandos de janela e recursos `window_layout` | `app: "automations"`       | Registro `windowmanager.app_id_deprecated` no log                                      |
+| IDs da paleta `app.open.jobs` e `app.open.triggers`                            | `app.open.automations`     | Registro `cmdpalette.command_id_deprecated` no log                                     |
+| IDs da paleta `palette.view.jobs` e `palette.view.triggers`                    | `palette.view.automations` | Registro `cmdpalette.command_id_deprecated` no log                                     |
 
 Na unificação das janelas, os comandos da CLI, as rotas `/api/automation/*` e os IDs de ferramenta `compozy__automation_*` permanecem iguais. Os catálogos incluem `last_run` e um filtro `target` opcional. Quem consulta o histórico de execução também deve adotar a paginação a seguir.
 
