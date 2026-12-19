@@ -4991,5 +4991,22 @@
     "loop_action.approve": "aprovado",
     "loop_action.reject": "rejeitado",
     "loop_action.request_changes": "com alterações solicitadas",
-    "loop_action.deleted": "excluído"
+    "loop_action.deleted": "excluído",
+    "Spec": "Especificação",
+    "resource_reference.profile": "perfil",
+    "resource_reference.workspace_profile": "perfil do workspace",
+    "resource_reference.user": "usuário",
+    "resource_reference.operator": "operador",
+    "resource_reference.extension": "extensão",
+    "resource_reference.dynamic": "dinâmica",
+    "resource_reference.mcp_serve": "servidor MCP",
+    "resource_kind.agent": "agente",
+    "resource_kind.agent.heartbeat": "heartbeat do agente",
+    "resource_kind.agent.soul": "identidade do agente",
+    "resource_kind.mcp_server": "servidor MCP",
+    "resource_kind.window_layout": "layout de janelas",
+    "resource_kind.hook.binding": "vínculo de hook",
+    "resource_kind.tool": "ferramenta",
+    "resource_kind.automation.job": "tarefa de automação",
+    "resource_kind.automation.trigger": "gatilho de automação"
 }
