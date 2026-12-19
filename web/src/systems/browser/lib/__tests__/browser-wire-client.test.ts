@@ -118,7 +118,38 @@ describe("BrowserWireClient", () => {
     client.setDisplay({ ...display, theme: "light" });
     expect(resumed?.messages.at(-2)).toEqual({ ...request, theme: "light" });
   });
-  it("keeps the painted viewport interactive after a display error", async () => {
+  it("restores input on the same socket after a rejected height-only display change", async () => {
+    const { socket, onStatus, onEvent, onFrame } = await connect();
+    const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 };
+    const cap = { type: "frame_cap", max_width: 640 };
+    const input = { type: "text" as const, text: "a" };
+    const frame = new ArrayBuffer(8);
+    socket?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    client.setDisplay(display);
+    expect(socket?.messages.at(-1)).toEqual(cap);
+    socket?.receive(frame);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.send(input)).toBe(true);
+
+    client.setDisplay({ ...display, cssHeight: 200 });
+    expect(socket?.messages.slice(-2)).toEqual([
+      { type: "display", css_width: 320, css_height: 200, dpr: 2 },
+      cap,
+    ]);
+    const error = { type: "error", code: "browser_display_failed", message: "Display failed" };
+    socket?.receive(JSON.stringify(error));
+    expect(onEvent).toHaveBeenCalledWith(error);
+    expect(client.send(input)).toBe(false);
+
+    socket?.receive(frame);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFrame).toHaveBeenCalledTimes(2);
+    expect(onStatus).toHaveBeenLastCalledWith("live");
+    expect(client.send(input)).toBe(true);
+    expect(socket?.messages.slice(-2)).toEqual([{ type: "ack" }, input]);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();
     socket?.receive(new ArrayBuffer(8));
     await vi.advanceTimersByTimeAsync(0);

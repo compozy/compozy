@@ -383,7 +383,7 @@ export class BrowserWireClient {
           this.meta = event;
           return;
         }
-        // A failed display update leaves the painted viewport available for input.
+        // A display error can arrive after the replacement frame. Keep that frame interactive.
         if (event.type === "error" && (event.code !== "browser_display_failed" || !this.painted)) {
           onStatus("degraded", browserStreamError(event.message || event.code));
         }
