@@ -45,6 +45,7 @@ describe("validateWebviewAttach", () => {
     expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toEqual(grant);
     expect(prefs).toMatchObject({
       sandbox: true,
+      disableHtmlFullscreenWindowResize: true,
       preload: "/pick.cjs",
       contextIsolation: true,
       webSecurity: true,
@@ -422,4 +423,22 @@ it("rejects overlapping attach attempts and closes the guest when a new grant su
   f.attach();
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.guest.debugger.attach).not.toHaveBeenCalled();
+});
+
+it("reconnects after relay loss and cancels retries on product destruction", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = gateFixture();
+    f.product.emit("did-finish-load");
+    await vi.advanceTimersByTimeAsync(0);
+    f.connect.mockRejectedValue(new Error("offline"));
+    f.stream.emit("close");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+    f.product.emit("destroyed");
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

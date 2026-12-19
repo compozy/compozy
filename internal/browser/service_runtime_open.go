@@ -22,7 +22,11 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 	if !auto && kind != RuntimeHeadless && kind != RuntimeDesktop {
 		return invalidAction()
 	}
-	desktop := cfg.canOpenDesktop(ctx, t.owner, r.Reveal)
+	m.mu.Lock()
+	_, restored := m.dormant[t.id]
+	m.mu.Unlock()
+	visible := r.Reveal || restored && t.owner.Kind == ActorHuman && t.owner.IsOperator
+	desktop := cfg.canOpenDesktop(ctx, t.owner, visible)
 	if !t.profile.Ephemeral {
 		key := ProcessKey{
 			ProfileID:      t.owner.ProfileID,
@@ -88,33 +92,13 @@ func (m *Manager) openProfilePage(
 		_, _, ids := l.State()
 		first = len(ids) == 1
 	}
-	if err := m.launchProfilePage(ctx, t, p, kind, auto && first); err != nil {
+	if err := m.launchPage(ctx, t, p, kind); err != nil {
 		return err
 	}
 	if first && !t.profile.Ephemeral {
 		return m.restoreProfileCookies(ctx, t, p)
 	}
 	return nil
-}
-
-func (m *Manager) launchProfilePage(
-	ctx context.Context,
-	t *liveTab,
-	p ProfileRecord,
-	kind RuntimeKind,
-	fallback bool,
-) error {
-	err := m.launchPage(ctx, t, p, kind)
-	if err != nil && kind == RuntimeDesktop && fallback && ctx.Err() == nil {
-		if t.lease != nil {
-			t.lease.Release(t.id)
-			if _, e := t.lease.Acquire(t.id, RuntimeHeadless, false); e != nil {
-				return e
-			}
-		}
-		err = m.launchPage(ctx, t, p, RuntimeHeadless)
-	}
-	return err
 }
 
 func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p ProfileRecord) error {

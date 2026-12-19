@@ -15,6 +15,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
     isDestroyed: () => false,
     isDevToolsOpened: vi.fn<() => boolean>().mockReturnValue(false),
     close: vi.fn(),
+    sendInputEvent: vi.fn(),
   });
   const emit = vi.fn();
   const driver = new GuestDriver(contents as unknown as WebContents, emit);
@@ -60,7 +61,7 @@ it("releases held keys before fence acknowledgement and rejects stale commands",
   );
 });
 
-it("invalidates a stalled guest without acknowledging a timed out fence", async () => {
+it("keeps a stalled guest and acknowledges only after the last command settles", async () => {
   vi.useFakeTimers();
   try {
     let release: () => void = () => {};
@@ -73,10 +74,11 @@ it("invalidates a stalled guest without acknowledging a timed out fence", async 
     const call = driver.call(command);
     const drain = driver.drain(2);
     await vi.advanceTimersByTimeAsync(250);
-    expect(contents.close).toHaveBeenCalledOnce();
+    expect(contents.close).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
     release();
     await Promise.all([call, drain]);
-    expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+    expect(emit).toHaveBeenCalledWith("fence_drained", { epoch: 2 });
   } finally {
     vi.useRealTimers();
   }
@@ -97,7 +99,16 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   contents.debugger.isAttached.mockReturnValue(false);
   contents.emit("devtools-closed");
   expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
-  expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
+  await vi.waitFor(() => expect(emit).toHaveBeenLastCalledWith("devtools", { open: false }));
+  expect(sendCommand.mock.calls.map(([method]) => method)).toEqual([
+    "Page.enable",
+    "Network.enable",
+    "Runtime.enable",
+    "Page.setInterceptFileChooserDialog",
+    "Page.getFrameTree",
+    "Page.getLayoutMetrics",
+  ]);
+  sendCommand.mockClear();
   await driver.call(command);
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
 });
@@ -246,16 +257,16 @@ it.each([
   });
 });
 
-it("lets reads pass through a takeover and only consumes the first human input of each agent turn", async () => {
+it("delivers free presses and replays the first agent takeover press exactly once", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
   const event = { preventDefault: vi.fn() };
   contents.emit("before-input-event", event, { type: "keyUp" });
   contents.emit("before-mouse-event", event, { type: "mouseMove" });
   expect(event.preventDefault).not.toHaveBeenCalled();
-  contents.emit("before-input-event", event, { type: "keyDown" });
+  contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
-  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  expect(event.preventDefault).not.toHaveBeenCalled();
   expect(emit).toHaveBeenCalledExactlyOnceWith("human_input", { epoch: 2, desktop_input_seq: 1 });
   await driver.call(command);
   expect(send).not.toHaveBeenCalled();
@@ -263,13 +274,15 @@ it("lets reads pass through a takeover and only consumes the first human input o
   expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
   await driver.drain(1);
   await driver.drain(2);
-  contents.emit("before-input-event", event, { type: "keyDown" });
-  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
+  expect(event.preventDefault).not.toHaveBeenCalled();
   driver.setAgentActive(true);
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
   expect(emit).toHaveBeenLastCalledWith("human_input", { epoch: 3, desktop_input_seq: 2 });
-  await driver.drain(4);
-  expect(contents.close).toHaveBeenCalledOnce();
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  await driver.drain(3);
+  expect(contents.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
+  expect(contents.close).not.toHaveBeenCalled();
 });
 
 it("releases only held buttons and keys and clears the input state after a fence", async () => {
@@ -307,15 +320,18 @@ it("closes once when a held key cannot be released and suppresses later events",
   contents.emit("did-fail-load", {}, -1, "failed", "https://a.invalid", true);
   contents.debugger.emit("message", {}, "Page.loadEventFired", {});
   await driver.call(command);
-  expect(emit).toHaveBeenCalledExactlyOnceWith("detached");
+  expect(emit).toHaveBeenCalledExactlyOnceWith("detached", { reason: "closed" });
   expect(contents.close).toHaveBeenCalledOnce();
 });
 
-it("reports only main-frame failures and closes if DevTools cannot return the debugger", () => {
+it("reports only main-frame failures and keeps automation paused if DevTools cannot return the debugger", () => {
   const { contents, emit } = makeGuest(vi.fn());
   contents.emit("did-fail-load", {}, -1, "failed", "https://child.invalid", false);
   contents.emit("did-fail-load", {}, -1, "failed", "https://main.invalid", true);
-  expect(emit).toHaveBeenCalledExactlyOnceWith("load_failed", { url: "https://main.invalid" });
+  expect(emit).toHaveBeenCalledExactlyOnceWith("load_failed", {
+    url: "https://main.invalid",
+    code: -1,
+  });
   contents.emit("devtools-opened");
   contents.emit("devtools-opened");
   expect(contents.debugger.detach).toHaveBeenCalledOnce();
@@ -324,8 +340,8 @@ it("reports only main-frame failures and closes if DevTools cannot return the de
     throw new Error("target closed");
   });
   contents.emit("devtools-closed");
-  expect(emit).toHaveBeenLastCalledWith("detached");
-  expect(contents.close).toHaveBeenCalledOnce();
+  expect(emit).toHaveBeenLastCalledWith("devtools", { open: true });
+  expect(contents.close).not.toHaveBeenCalled();
 });
 
 it("blocks text insertion when a human takes control during focus verification", async () => {
@@ -333,7 +349,7 @@ it("blocks text insertion when a human takes control during focus verification",
   const { driver, contents, send, emit } = focusedGuest({
     beforeDescribe: () => {
       contents.emit("before-mouse-event", event, { type: "mouseDown" });
-      contents.emit("before-input-event", event, { type: "keyDown" });
+      contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
     },
   });
   await driver.call(fill);
@@ -361,4 +377,31 @@ it("rejects invalid epochs and commands while native DevTools is already open", 
     request_id: "r",
     error: "Browser command failed.",
   });
+});
+
+it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", async dpr => {
+  const send = vi.fn(async (method: string) =>
+    method === "Page.getLayoutMetrics"
+      ? {
+          cssLayoutViewport: { clientWidth: 960, clientHeight: 640 },
+          layoutViewport: { clientWidth: 960 * dpr },
+        }
+      : {}
+  );
+  const { driver, emit } = makeGuest(send);
+  await driver.call({
+    ...command,
+    method: "Emulation.setDeviceMetricsOverride",
+    params: { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
+  });
+  expect(send.mock.calls.map(([method]) => method)).toEqual([
+    "Emulation.clearDeviceMetricsOverride",
+    "Page.getLayoutMetrics",
+  ]);
+  expect(emit).toHaveBeenCalledWith("viewer_size", { width: 960, height: 640 });
+  await driver.setFill(false);
+  expect(send).toHaveBeenLastCalledWith(
+    "Emulation.setDeviceMetricsOverride",
+    expect.objectContaining({ deviceScaleFactor: 0, width: 1280 })
+  );
 });

@@ -1,10 +1,12 @@
 export interface BrowserDesktopBridge {
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
+  setFill: (tab: string, fill: boolean) => Promise<void>;
   toggleDevTools: (tab: string) => Promise<void>;
   pick: (tab: string, session: string | null) => Promise<void>;
   on: (
     event:
       | "open_tab"
+      | "release"
       | "popup"
       | "crash"
       | "turn"

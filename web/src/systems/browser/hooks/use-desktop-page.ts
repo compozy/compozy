@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { leaseDesktopGuest, retryDesktopGuest } from "../lib/desktop-guest-layer";
+import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
@@ -33,42 +34,28 @@ export function useDesktopPage({
   const id = tab.tab_id;
   const [cursor, setCursor] = useState<BrowserPoint>();
   const [failure, setFailure] = useState("");
-  const [generation, retry] = useState(0);
+  const retry = () => retryDesktopGuest(id);
   const [turn, setTurn] = useState(false);
   const popup = useEffectEvent(onPopup);
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
     if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
   });
   const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (element)
+      return leaseDesktopGuest(bridge, id, {
+        element,
+        failure: setFailure,
+        fill: tab.viewport.mode === "fill",
+      });
+  }, [bridge, id, tab.viewport.mode]);
   useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    let active = true;
-    const guest = document.createElement("webview");
-    let crashed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const restart = () => {
-      if (!active) return;
-      active = false;
-      clearTimeout(timer);
-      setFailure("");
-      retry(value => value + 1);
-    };
-    const scheduleRestart = (delay: number) => {
-      clearTimeout(timer);
-      timer = setTimeout(restart, delay);
-    };
-    const guestGone = () => {
-      // Let a crash notification for this guest apply its retry delay or limit.
-      if (!active || crashed || timer !== undefined) return;
-      scheduleRestart(0);
-    };
     const listen = (
       name: Parameters<BrowserDesktopBridge["on"]>[0],
       callback: (data: Record<string, unknown>) => void
     ) => subscribeToBrowser(bridge, id, name, callback);
     const unsubscribe = [
-      listen("open_tab", restart),
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
@@ -84,38 +71,11 @@ export function useDesktopPage({
         const p = data.params as Partial<BrowserPoint> | undefined;
         if (typeof p?.x === "number" && typeof p.y === "number") setCursor({ x: p.x, y: p.y });
       }),
-      listen("crash", data => {
-        if (!active) return;
-        crashed = true;
-        setFailure(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
-        if (data.exhausted) clearTimeout(timer);
-        else scheduleRestart(Math.max(0, Number(data.delay)));
-      }),
     ];
-    guest.addEventListener("destroyed", guestGone);
-    guest.addEventListener("close", guestGone);
-    if (active)
-      void bridge
-        .authorize(id)
-        .then(({ src, partition }) => {
-          if (!active) return;
-          guest.className = "flex size-full";
-          guest.setAttribute("partition", partition);
-          guest.setAttribute("src", src);
-          el.replaceChildren(guest);
-        })
-        .catch(() => {
-          if (active) setFailure("Could not attach the desktop tab.");
-        });
     return () => {
-      active = false;
-      clearTimeout(timer);
       for (const off of unsubscribe) off();
-      guest.removeEventListener("destroyed", guestGone);
-      guest.removeEventListener("close", guestGone);
-      el.replaceChildren();
     };
-  }, [bridge, id, generation]);
+  }, [bridge, id]);
   useEffect(() => {
     if (!annotationSessionId) return;
     void bridge
@@ -124,6 +84,6 @@ export function useDesktopPage({
     return () => {
       void bridge.pick(id, null).catch(() => undefined);
     };
-  }, [bridge, id, annotationSessionId, generation]);
-  return { host, cursor, turn, failure, setFailure, retry };
+  }, [bridge, id, annotationSessionId]);
+  return { host, cursor, turn, failure, retry };
 }

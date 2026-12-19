@@ -16,6 +16,7 @@ interface Envelope extends Command, NavigationPolicy {
   partition: string;
   allow?: boolean;
   active?: boolean;
+  human?: boolean;
   purges?: { purge_id: string; partition: string }[];
 }
 
@@ -144,6 +145,13 @@ export class CdpRelay {
     return guest.contents;
   }
 
+  async setFill(window: BrowserWindow, tab: string, fill: boolean) {
+    const guest = this.#guests.get(tab);
+    if (!guest || guest.window !== window || guest.contents.isDestroyed())
+      throw new Error("Browser guest unavailable.");
+    await guest.driver.setFill(fill);
+  }
+
   permits(grant: AttachGrant): boolean {
     return (
       !this.#closed &&
@@ -205,9 +213,10 @@ export class CdpRelay {
       });
       const driver = new GuestDriver(contents, emit);
       this.#guests.set(tab_id, { driver, grant, contents, window });
-      contents.once("destroyed", () => driver.close());
+      contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
-        driver.close();
+        if (this.#guests.get(tab_id)?.driver !== driver) return;
+        driver.close("crashed");
         const recover = this.#crashes.get(tab_id) ?? webviewCrashRecovery();
         this.#crashes.set(tab_id, recover);
         const decision = recover(Date.now());
@@ -262,7 +271,12 @@ export class CdpRelay {
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
         return;
       case "release":
-        if (this.#opens.get(frame.tab_id) === frame.driver_gen) this.#opens.delete(frame.tab_id);
+        if (this.#opens.get(frame.tab_id) === frame.driver_gen) {
+          this.#opens.delete(frame.tab_id);
+          this.#crashes.delete(frame.tab_id);
+          if (!this.#product.isDestroyed())
+            this.#product.send("browser:release", { tab_id: frame.tab_id });
+        }
         if (this.#grants.get(frame.tab_id)?.driver_gen === frame.driver_gen)
           this.#grants.delete(frame.tab_id);
         break;
@@ -285,7 +299,8 @@ export class CdpRelay {
       case "pointer":
       case "viewer_size":
       case "turn":
-        if (frame.type === "turn") guest.driver.setAgentActive(frame.active === true);
+        if (frame.type === "turn")
+          guest.driver.setAgentActive(frame.active === true, frame.human === true);
         if (!guest.window.isDestroyed())
           guest.window.webContents.send("browser:" + frame.type, {
             tab_id: frame.tab_id,
@@ -337,7 +352,7 @@ export class CdpRelay {
     this.#pending.clear();
     this.#grants.clear();
     this.#opens.clear();
-    for (const guest of this.#guests.values()) guest.driver.close();
+    for (const guest of this.#guests.values()) guest.driver.close("disconnected");
     this.#guests.clear();
     this.#stream.destroy();
   }

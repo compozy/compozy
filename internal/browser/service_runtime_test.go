@@ -361,7 +361,7 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The runtime switch lost the dialog or started the new driver.")
 		}
 	})
-	t.Run("Should release every desktop sibling before a profile falls back to headless", func(t *testing.T) {
+	t.Run("Should recover a failed desktop guest without replacing its sibling or changing runtime", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
 		ctx := t.Context()
@@ -371,12 +371,19 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		source, err := m.lookup(ctx, a, first.TabID)
 		requireOK(t, err)
-		requireOK(t, m.desktopDetached(ctx, source, true))
+		sibling, err := m.lookup(ctx, a, second.TabID)
+		requireOK(t, err)
+		requireOK(t, m.desktopDetached(ctx, source))
+		current, err := m.lookup(ctx, a, second.TabID)
+		requireOK(t, err)
+		if current != sibling {
+			t.Fatal("The sibling was replaced.")
+		}
 		for _, id := range []string{first.TabID, second.TabID} {
 			tab, err := m.lookup(ctx, a, id)
 			requireOK(t, err)
-			if tab.snapshot().Runtime != RuntimeHeadless {
-				t.Fatal("The profile retained a desktop tab.")
+			if tab.snapshot().Runtime != RuntimeDesktop || tab.lease != source.lease || tab == source {
+				t.Fatal("The profile lost its native binding.")
 			}
 		}
 	})

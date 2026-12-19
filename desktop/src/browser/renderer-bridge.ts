@@ -2,6 +2,7 @@ import type { IpcRenderer } from "electron";
 
 const channels = [
   "open_tab",
+  "release",
   "popup",
   "crash",
   "turn",
@@ -61,6 +62,8 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
+    case "release":
+      return true;
     case "pick_cancelled":
       return validBrowserID(value.annotation_session_id);
     case "pick":
@@ -109,6 +112,11 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       const result: unknown = await ipc.invoke("browser:authorize", tab);
       if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
       return { src: result.src, partition: result.partition };
+    },
+    async setFill(tab: string, fill: boolean) {
+      if (!validBrowserID(tab) || typeof fill !== "boolean")
+        throw new TypeError("Invalid browser viewport.");
+      await ipc.invoke("browser:fill", tab, fill);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

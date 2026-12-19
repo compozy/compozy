@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -93,6 +92,7 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		OperatorID: a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
 		Policy: cfg.Policy, Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
 	}, conn)
@@ -100,6 +100,18 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{ProfileID: p.ProfileID, WorkspaceID: t.owner.WorkspaceID, ID: t.id, Partition: p.Partition(),
+		Writer: func() ActorKind {
+			m.mu.Lock()
+			ready := m.tabs[t.id] == t && t.ready
+			m.mu.Unlock()
+			if !ready {
+				return ""
+			}
+			t.control.mu.Lock()
+			defer t.control.mu.Unlock()
+			return t.control.owner.Kind
+		},
+		ViewerSize: t.nativeViewerSize,
 		Guard: func(ctx context.Context, url, resource string, top bool) error {
 			if err := m.runtimeAccess(ctx, t.owner); err != nil {
 				return err
@@ -115,7 +127,18 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				return nil
 			}
 			switch kind {
+			case "fence_drained":
+				c := t.control
+				c.mu.Lock()
+				if !c.invalid || c.state.Epoch != epoch {
+					c.mu.Unlock()
+					return nil
+				}
+				c.invalid = false
+				c.state.Draining = false
+				c.mu.Unlock()
 			case "devtools":
+				t.control.Refs().Invalidate()
 				t.control.mu.Lock()
 				t.control.state.DevTools = open
 				t.control.mu.Unlock()
@@ -137,8 +160,8 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 					return err
 				}
 				t.observe(opControl, "", 0)
-			case "detached", "disconnected":
-				return m.desktopDetached(ctx, t, kind == "disconnected")
+			case "crashed", "disconnected":
+				return m.desktopDetached(ctx, t)
 			default:
 				return nil
 			}
@@ -146,64 +169,70 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 		}}
 }
 
-func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected bool) error {
-	tabs := []*liveTab{t}
-	if disconnected && t.lease != nil {
-		m.mu.Lock()
-		for _, other := range m.tabs {
-			if other != t && other.ready && other.lease == t.lease && other.info.Runtime == RuntimeDesktop {
-				tabs = append(tabs, other)
-			}
-		}
+// The transport has already retired this binding. A temporary slot removal never
+// enters this path. Only the affected tab is eligible for desktop recovery.
+func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
+	info := t.snapshot()
+	if err := m.closeTab(ctx, t, false); err != nil {
+		return err
+	}
+	req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport,
+		zoom: info.Zoom, colorScheme: info.ColorScheme, Runtime: RuntimeDesktop, Reveal: true, Ephemeral: t.profile.Ephemeral}
+	m.mu.Lock()
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != nil {
 		m.mu.Unlock()
+		return nil
 	}
-	// Release every sibling before a headless driver claims the profile.
-	var result error
-	var restore []*liveTab
-	for _, old := range tabs {
-		if err := m.closeTab(ctx, old, false); err != nil {
-			result = errors.Join(result, err)
-			continue
-		}
-		if !old.profile.Ephemeral {
-			restore = append(restore, old)
-		}
+	m.dormant[t.id] = dormantTab{loopRunID: t.owner.LoopRunID, profile: t.owner.ProfileID, workspace: t.owner.WorkspaceID, request: req}
+	m.mu.Unlock()
+	if !m.desktopConnected(t.owner.ProfileID) {
+		return nil
 	}
-	for _, old := range restore {
-		info := old.snapshot()
-		req := OpenRequest{
-			BrowserProfile: info.BrowserProfile,
-			URL:            info.URL,
-			Viewport:       info.Viewport,
-			zoom:           info.Zoom,
-			colorScheme:    info.ColorScheme,
-			Runtime:        RuntimeHeadless,
-		}
-		m.mu.Lock()
-		if m.closed || m.removing[old.owner.WorkspaceID] != "" {
-			m.mu.Unlock()
-			return result
-		}
-		m.dormant[old.id] = dormantTab{
-			loopRunID: old.owner.LoopRunID,
-			profile:   old.owner.ProfileID,
-			workspace: old.owner.WorkspaceID,
-			request:   req,
-		}
-		m.mu.Unlock()
-		_, err := m.open(ctx, old.owner, old.id, req, true)
-		if err == nil {
-			slog.WarnContext(
-				ctx,
-				"The browser changed to the headless runtime.",
-				fieldTabID,
-				old.id,
-				"storage_warning",
-				"The browser cannot transfer localStorage or IndexedDB.",
-			)
-		} else if !errors.Is(err, &Error{Code: ErrorCodeProfileRuntimeConflict}) {
-			result = errors.Join(result, err)
+	_, err := m.open(ctx, t.owner, t.id, req, true)
+	return err
+}
+
+// A new relay must read replies while it restores its own desktop pages.
+func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
+	m.mu.Lock()
+	pending := make(map[string]dormantTab)
+	for id, d := range m.dormant {
+		if d.profile == operator.ProfileID && d.request.Runtime == RuntimeDesktop && !d.closing && m.tabs[id] == nil {
+			pending[id] = d
 		}
 	}
-	return result
+	m.mu.Unlock()
+	for id, d := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		operator.WorkspaceID = d.workspace
+		operator.LoopRunID = d.loopRunID
+		if _, err := m.open(ctx, operator, id, d.request, true); err != nil {
+			slog.WarnContext(ctx, "Cannot restore the desktop browser tab.", fieldTabID, id)
+		}
+	}
+}
+
+func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error {
+	v := Viewport{Mode: viewportFill, Width: width, Height: height}
+	if !validSize(v) {
+		return invalidAction()
+	}
+	current, _ := t.media.viewport.Current()
+	if current.Mode != viewportFill || current == v {
+		return nil
+	}
+	_, err := t.media.viewport.Resize(ctx, v, func(_ context.Context, v Viewport, rev uint64) error {
+		t.mu.Lock()
+		if t.info.Viewport.Mode != viewportFill {
+			t.mu.Unlock()
+			return controlLost()
+		}
+		t.info.Viewport = v
+		t.mu.Unlock()
+		t.broadcastMedia(map[string]any{fieldType: fieldViewport, fieldViewport: v, "revision": rev, fieldWidth: v.Width, fieldHeight: v.Height})
+		return nil
+	})
+	return err
 }

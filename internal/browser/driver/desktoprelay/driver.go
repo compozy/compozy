@@ -6,10 +6,13 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 )
+
+type NavigationError struct{ LoaderID, Code string }
+
+func (*NavigationError) Error() string { return "Chromium could not load the page." }
 
 type reply struct {
 	frame Envelope
@@ -20,9 +23,8 @@ type request struct {
 	done     chan reply
 }
 type drain struct {
-	done  chan struct{}
-	timer *time.Timer
-	err   error
+	done chan struct{}
+	err  error
 }
 
 // All mutable fields belong to relay.mu. The transport runs outside this lock.
@@ -72,7 +74,6 @@ func (d *Driver) finishFenceLocked(err error) {
 	if f == nil {
 		return
 	}
-	f.timer.Stop()
 	f.err = err
 	close(f.done)
 	d.fence = nil
@@ -123,9 +124,8 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 	case <-f.done:
 		return f.err
 	case <-ctx.Done():
-		r.mu.Lock()
-		d.invalidateLocked()
-		r.mu.Unlock()
+		// Keep the mutation barrier until the matching acknowledgement arrives.
+		// A slow command cannot authorize another writer or destroy the page.
 		return lost()
 	}
 }
@@ -193,6 +193,18 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 		}
 		if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
 			return errors.New("desktop CDP call failed")
+		}
+		if e.Method == "Page.navigate" {
+			var nav struct {
+				LoaderID  string `json:"loaderId"`
+				ErrorText string `json:"errorText"`
+			}
+			if err := json.Unmarshal(resp.frame.Result, &nav); err != nil {
+				return err
+			}
+			if nav.ErrorText != "" {
+				return &NavigationError{LoaderID: nav.LoaderID, Code: nav.ErrorText}
+			}
 		}
 		if result == nil {
 			return nil
@@ -317,12 +329,8 @@ func (d *Driver) SetAgentTurnActive(ctx context.Context, active bool) error {
 func (d *Driver) ReloadTaintedGuest(ctx context.Context) error {
 	return d.send(ctx, Envelope{Type: "reload_tainted_guest"})
 }
-func (d *Driver) ViewerSize(ctx context.Context, width, height int) error {
-	raw, err := json.Marshal(map[string]int{"width": width, "height": height})
-	if err != nil {
-		return err
-	}
-	return d.send(ctx, Envelope{Type: "viewer_size", Params: raw})
+func (d *Driver) SetWriter(ctx context.Context, agent, human bool) error {
+	return d.send(ctx, Envelope{Type: "turn", Active: &agent, Human: human})
 }
 func (d *Driver) Close(ctx context.Context) error {
 	d.relay.mu.Lock()

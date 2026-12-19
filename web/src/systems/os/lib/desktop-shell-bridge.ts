@@ -56,6 +56,7 @@ interface DesktopBrowserBridge {
   on(
     event:
       | "open_tab"
+      | "release"
       | "popup"
       | "crash"
       | "turn"

@@ -15,6 +15,8 @@ import (
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
 
 type DesktopConnection struct {
+	OperatorID          string
+	Restore             func(context.Context)
 	Policy              DesktopPolicy
 	ProfileID, ClientID string
 	ProductWCID         int64
@@ -25,6 +27,9 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	Writer                                func() ActorKind
+	ViewerSize                            func(context.Context, int, int) error
+	LoadFailed                            func(string, int)
 	ProfileID, WorkspaceID, ID, Partition string
 	Guard                                 func(context.Context, string, string, bool) error
 	Notify                                func(context.Context, string, bool, uint64, string) error

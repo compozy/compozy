@@ -139,7 +139,7 @@ it("routes only current-generation commands and closes the previous guest on mig
   f.receive(open);
   expect(f.guest.close).not.toHaveBeenCalled();
   f.receive({ ...open, driver_gen: 4 });
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({ ...identity, type: "detached", reason: "closed" });
   expect(f.product.send).toHaveBeenLastCalledWith("browser:open_tab", {
     tab_id: grant.tab_id,
     product_wc_id: 7,
@@ -214,7 +214,11 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
   if (reason === "release") f.receive({ ...identity, type: "release" });
   if (reason === "destroyed") f.guest.close();
   if (reason === "crash") f.guest.emit("render-process-gone");
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "detached",
+    reason: reason === "release" ? "closed" : "crashed",
+  });
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
   if (reason === "crash") {
@@ -222,6 +226,10 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
       tab_id: grant.tab_id,
       exhausted: false,
       delay: 250,
+    });
+  } else if (reason === "release") {
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:release", {
+      tab_id: grant.tab_id,
     });
   } else {
     expect(f.product.send).not.toHaveBeenCalled();
@@ -231,7 +239,7 @@ it.each(["release", "destroyed", "crash"])("retires a guest once on %s", async r
 it("closes live guests before acknowledging a partition purge", async () => {
   const f = await attached();
   f.receive(purge);
-  expect(await f.next()).toEqual({ ...identity, type: "detached" });
+  expect(await f.next()).toEqual({ ...identity, type: "detached", reason: "closed" });
   expect(await f.next()).toEqual({ type: "purge_ack", purge_id: "clear", ok: true });
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.partition.closeAllConnections).toHaveBeenCalledOnce();

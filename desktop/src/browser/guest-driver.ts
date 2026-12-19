@@ -1,3 +1,4 @@
+import { GuestInput } from "./guest-input";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -48,7 +49,15 @@ export class GuestDriver {
   #devTools = false;
   #draining = false;
   #closed = false;
-  #deadline: ReturnType<typeof setTimeout> | undefined;
+  readonly #input: GuestInput;
+  #toolsRevision = 0;
+  #blockInput = false;
+  #size = "";
+  #reporting = false;
+  #resized = false;
+  #humanActive = false;
+  #nativeFill = true;
+  #lastMetrics: Record<string, unknown> | undefined;
 
   constructor(guest: WebContents, emit: Emit) {
     this.#guest = guest;
@@ -56,35 +65,116 @@ export class GuestDriver {
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
+      if (!session && method === "Page.frameResized") {
+        this.#reportSize();
+        return;
+      }
       if (method === "Page.frameNavigated") this.#record(params.frame);
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
     guest.on("devtools-opened", () => {
-      if (this.#closed || this.#devTools) return;
+      if (this.#closed || (this.#devTools && this.#guest.debugger.isAttached())) return;
+      this.#toolsRevision++;
       this.#devTools = true;
       emit("devtools", { open: true });
       if (guest.debugger.isAttached()) guest.debugger.detach();
     });
-    guest.on("devtools-closed", () => {
-      if (this.#closed) return;
-      try {
-        if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
-        this.#devTools = false;
-        emit("devtools", { open: false });
-      } catch {
-        this.close();
+    guest.on("devtools-closed", () => void this.#restoreDebugger(++this.#toolsRevision));
+    this.#input = new GuestInput(guest, press =>
+      this.#draining ? this.#blockInput : press && this.#humanInput()
+    );
+    guest.on("did-fail-load", (_e, code, _text, url, main) => {
+      if (main && code !== -3 && !this.#closed) emit("load_failed", { url, code });
+    });
+  }
+
+  async #restoreDebugger(revision: number) {
+    if (this.#closed) return;
+    const debug = this.#guest.debugger;
+    try {
+      if (!debug.isAttached()) debug.attach("1.3");
+      for (const method of [
+        "Page.enable",
+        "Network.enable",
+        "Runtime.enable",
+        "Page.setInterceptFileChooserDialog",
+      ]) {
+        await debug.sendCommand(
+          method,
+          method === "Page.setInterceptFileChooserDialog" ? { enabled: true } : {}
+        );
+        if (this.#closed || revision !== this.#toolsRevision) return;
       }
-    });
-    guest.on("before-input-event", (event, input) => {
-      if (this.#draining || (input.type === "keyDown" && this.#humanInput()))
-        event.preventDefault();
-    });
-    guest.on("before-mouse-event", (event, mouse) => {
-      if (this.#draining || (mouse.type === "mouseDown" && this.#humanInput()))
-        event.preventDefault();
-    });
-    guest.on("did-fail-load", (_e, _code, _text, url, main) => {
-      if (main && !this.#closed) emit("load_failed", { url });
+      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
+      if (this.#closed || revision !== this.#toolsRevision) return;
+      if (frameTree?.frame) {
+        this.#record(frameTree.frame);
+        this.#emit("cdp_event", {
+          method: "Page.frameNavigated",
+          params: { frame: frameTree.frame },
+        });
+      }
+      this.#devTools = false;
+      this.#emit("devtools", { open: false });
+      this.#reportSize();
+    } catch {
+      if (!this.#closed && revision === this.#toolsRevision) this.#emit("devtools", { open: true });
+    }
+  }
+
+  #reportSize() {
+    if (this.#closed || this.#devTools || !this.#nativeFill) return;
+    if (this.#reporting) {
+      this.#resized = true;
+      return;
+    }
+    this.#reporting = true;
+    void this.#guest.debugger
+      .sendCommand("Page.getLayoutMetrics")
+      .then(({ cssLayoutViewport }) => {
+        if (!cssLayoutViewport || this.#closed || !this.#nativeFill) return;
+        const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
+        if (
+          !Number.isSafeInteger(width) ||
+          !Number.isSafeInteger(height) ||
+          width < 100 ||
+          height < 100
+        )
+          return;
+        const key = width + "x" + height;
+        if (this.#size === key) return;
+        this.#size = key;
+        this.#emit("viewer_size", { width, height });
+      })
+      .catch(() => {
+        this.#size = "";
+      })
+      .finally(() => {
+        this.#reporting = false;
+        if (this.#resized) {
+          this.#resized = false;
+          this.#reportSize();
+        }
+      });
+  }
+
+  async setFill(fill: boolean) {
+    if (this.#nativeFill === fill) return;
+    this.#nativeFill = fill;
+    this.#size = "";
+    if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
+  }
+
+  async #metrics(params: Record<string, unknown>) {
+    this.#lastMetrics = params;
+    if (this.#nativeFill && !params.mobile) {
+      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
+      this.#reportSize();
+      return result;
+    }
+    return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
+      ...params,
+      deviceScaleFactor: 0,
     });
   }
 
@@ -99,26 +189,34 @@ export class GuestDriver {
   #beginDrain(epoch: number) {
     this.#epoch = epoch;
     this.#draining = true;
-    this.#deadline = setTimeout(() => this.close(), 250);
+    this.#blockInput = true;
   }
 
   #humanInput(): boolean {
     if (this.#closed || this.#draining) return true;
-    if (this.#inputSeq && !this.#agentActive) return false;
+    if (this.#humanActive) return false;
+    this.#humanActive = true;
+    const blocked =
+      this.#agentActive || this.#pending.size > 0 || this.#keys.size > 0 || this.#buttons.size > 0;
     this.#agentActive = false;
     this.#beginDrain(this.#epoch + 1);
+    this.#blockInput = blocked;
     this.#emit("human_input", { epoch: this.#epoch, desktop_input_seq: ++this.#inputSeq });
-    return true;
+    return blocked;
   }
 
-  setAgentActive(active: boolean): void {
-    if (active) this.#agentActive = true;
+  setAgentActive(active: boolean, human = false): void {
+    this.#agentActive = active;
+    this.#humanActive = human;
   }
 
   async drain(epoch: number): Promise<void> {
     if (this.#closed || !Number.isSafeInteger(epoch) || epoch < this.#epoch) return;
-    if (!this.#draining) this.#beginDrain(epoch);
-    if (epoch !== this.#epoch) return this.close();
+    if (!this.#draining) {
+      this.#humanActive = false;
+      this.#beginDrain(epoch);
+    }
+    if (epoch !== this.#epoch) return;
     await Promise.allSettled(this.#pending);
     if (this.#closed) return;
     try {
@@ -140,11 +238,12 @@ export class GuestDriver {
       this.#agentActive = false;
       this.#keys.clear();
       this.#buttons.clear();
-      clearTimeout(this.#deadline);
+
       this.#emit("fence_drained", { epoch });
       this.#draining = false;
+      this.#input.replay(this.#guest);
     } catch {
-      this.close();
+      this.#draining = true;
     }
   }
 
@@ -175,7 +274,6 @@ export class GuestDriver {
       this.#guard(command);
       if (command.expected_epoch) {
         this.#epoch = command.expected_epoch;
-        this.#agentActive = true;
       }
       const pending = this.#execute(command);
       if (command.expected_epoch) this.#pending.add(pending);
@@ -252,7 +350,10 @@ export class GuestDriver {
       }
     }
     if (!method) throw new Error("Missing browser command.");
+    if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
+      return this.#metrics(params);
     const result: unknown = await debug.sendCommand(method, params, session);
+    if (method === "Emulation.clearDeviceMetricsOverride") this.#reportSize();
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);
       if (params.type === "keyUp") this.#keys.delete(key);
@@ -266,11 +367,10 @@ export class GuestDriver {
     return result;
   }
 
-  close(): void {
+  close(reason: "closed" | "crashed" | "disconnected" = "closed"): void {
     if (this.#closed) return;
     this.#closed = true;
-    clearTimeout(this.#deadline);
-    this.#emit("detached");
+    this.#emit("detached", { reason });
     if (!this.#guest.isDestroyed()) {
       if (this.#guest.debugger.isAttached()) this.#guest.debugger.detach();
       this.#guest.close();
