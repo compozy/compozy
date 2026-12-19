@@ -1,7 +1,8 @@
 "use client";
 
 import * as messages from "@compozy/i18n/messages/site";
-import { SiteLanguageSwitch, useSiteLocale } from "@/components/site/site-locale";
+import { SiteLanguageSwitch } from "@/components/site/site-locale";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The floating marketing header from the landing draft: it compacts on scroll and draws the reading progress. */
 import { Logo, cn } from "@compozy/ui";

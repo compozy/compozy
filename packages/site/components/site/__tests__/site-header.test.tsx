@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGithubStars } from "@/components/site/github-stars-api";
 import { resetGithubStarCount } from "@/components/site/hooks/use-github-star-count";
 import { SiteLocale } from "@/components/site/site-locale";
+import SiteLink from "@/components/site/site-link";
 import { SiteHeader } from "@/components/site/site-header";
 import { siteConfig } from "@/lib/site-config";
 
@@ -62,6 +63,22 @@ describe("SiteHeader", () => {
     expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
     expect(link.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("button", { name: "Mudar para inglês" })).toBeDefined();
+  });
+
+  it("renders real Next links with the current language, query and fragment", () => {
+    const href = "/docs/sessions/?q=codex#flags";
+    const { rerender } = render(
+      <SiteLocale value="pt-BR">
+        <SiteLink href={href}>Sessões</SiteLink>
+      </SiteLocale>
+    );
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/pt-BR" + href);
+    rerender(
+      <SiteLocale value="en">
+        <SiteLink href={href}>Sessions</SiteLink>
+      </SiteLocale>
+    );
+    expect(screen.getByRole("link").getAttribute("href")).toBe(href);
   });
 
   it("marks only the current section, including on nested routes", () => {
