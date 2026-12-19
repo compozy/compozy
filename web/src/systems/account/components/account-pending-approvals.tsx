@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, Check, Clock, ShieldCheck, X } from "@compozy/ui/icons";
 
 import { Button, Disclosure, ListingRow, Pill, Spinner, StatusDot } from "@compozy/ui";
@@ -22,23 +24,25 @@ const ACTIVE_RANK: Record<Extract<ApprovalState, "pending" | "delivering">, numb
 };
 
 function DecidedStatusPill({ state }: { state: PendingApprovalFixture["state"] }) {
+  const locale = useLocale();
+
   if (state === "approved") {
     return (
       <Pill size="xs" tone="success">
-        Approved
+        {m.account_approved({}, { locale })}
       </Pill>
     );
   }
   if (state === "denied") {
     return (
       <Pill size="xs" tone="destructive">
-        Denied
+        {m.account_denied({}, { locale })}
       </Pill>
     );
   }
   return (
     <Pill size="xs" tone="neutral">
-      Expired
+      {m.account_expired({}, { locale })}
     </Pill>
   );
 }
@@ -54,6 +58,8 @@ export function AccountPendingApprovalsSection({
   onApprove,
   onDeny,
 }: AccountPendingApprovalsSectionProps) {
+  const locale = useLocale();
+
   if (approvals.length === 0) return null;
 
   const active = approvals
@@ -81,18 +87,19 @@ export function AccountPendingApprovalsSection({
       action={
         pendingCount > 0 ? (
           <Pill size="xs" tone="warning">
-            {pendingCount} waiting
+            {pendingCount}
+            {m.account_waiting({}, { locale })}
           </Pill>
         ) : undefined
       }
       data-testid="account-pending-approvals"
       description={
         pendingCount > 0
-          ? "Compare on the requesting device before approving."
-          : "Decisions from the last 24 hours."
+          ? m.account_compare_on_the_requesting_device_before_approving({}, { locale })
+          : m.account_decisions_from_the_last_24_hours({}, { locale })
       }
-      help="When a computer requires approval for new devices, its first sign-in holds for 10 minutes until approved on that computer or from a device it already trusts."
-      title="Pending approvals"
+      help={m.account_when_a_computer_requires_approval_for_new_devices({}, { locale })}
+      title={m.account_pending_approvals({}, { locale })}
     >
       {active.map(approval => {
         const isPending = approval.state === "pending";
@@ -132,7 +139,10 @@ export function AccountPendingApprovalsSection({
                     tone="neutral"
                   >
                     <Spinner aria-hidden="true" className="size-3 shrink-0" />
-                    <span>Delivering to {approval.computerName}…</span>
+                    <span>
+                      {m.account_delivering_to({}, { locale })}
+                      {approval.computerName}…
+                    </span>
                   </Pill>
                 ) : null}
               </ListingRow.Name>
@@ -148,13 +158,17 @@ export function AccountPendingApprovalsSection({
 
               {isPending && !approval.canDecide ? (
                 <p className="text-meta text-muted-foreground">
-                  Approve on {approval.computerName}, or from a device it already trusts.
+                  {m.account_approve_on({}, { locale })}
+                  {approval.computerName}
+                  {m.account_or_from_a_device_it_already_trusts({}, { locale })}
                 </p>
               ) : null}
 
               {approval.state === "delivering" ? (
                 <p className="text-meta text-muted-foreground">
-                  Signed decision sent. Waiting for {approval.computerName} to confirm.
+                  {m.account_signed_decision_sent_waiting_for({}, { locale })}
+                  {approval.computerName}
+                  {m.account_confirmation_end({}, { locale })}
                 </p>
               ) : null}
             </ListingRow.Main>
@@ -167,14 +181,17 @@ export function AccountPendingApprovalsSection({
                   size="sm"
                   title={
                     approval.canDecide
-                      ? `Deny ${approval.deviceName}`
-                      : `Approve on ${approval.computerName}, or from a device it already trusts.`
+                      ? m.account_deny_device_name({ device_name: approval.deviceName }, { locale })
+                      : m.account_approve_on_computer_name_or_from_a_device(
+                          { computer_name: approval.computerName },
+                          { locale }
+                        )
                   }
                   type="button"
                   variant="outline"
                 >
                   <X aria-hidden="true" />
-                  Deny
+                  {m.account_deny({}, { locale })}
                 </Button>
                 <Button
                   disabled={!approval.canDecide}
@@ -182,14 +199,20 @@ export function AccountPendingApprovalsSection({
                   size="sm"
                   title={
                     approval.canDecide
-                      ? `Approve ${approval.deviceName}`
-                      : `Approve on ${approval.computerName}, or from a device it already trusts.`
+                      ? m.account_approve_device_name(
+                          { device_name: approval.deviceName },
+                          { locale }
+                        )
+                      : m.account_approve_on_computer_name_or_from_a_device(
+                          { computer_name: approval.computerName },
+                          { locale }
+                        )
                   }
                   type="button"
                   variant="default"
                 >
                   <Check aria-hidden="true" />
-                  Approve
+                  {m.account_approve({}, { locale })}
                 </Button>
               </ListingRow.Trail>
             ) : null}
@@ -203,7 +226,8 @@ export function AccountPendingApprovalsSection({
             defaultOpen={false}
             label={
               <span className="text-small-body font-medium text-muted-foreground">
-                Recent decisions ({recent.length})
+                {m.account_recent_decisions({}, { locale })}
+                {recent.length})
               </span>
             }
             size="sm"
@@ -243,14 +267,17 @@ export function AccountPendingApprovalsSection({
                             <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
                             <span className="inline-flex items-center gap-1">
                               <ShieldCheck aria-hidden="true" className="size-3 text-success" />
-                              <span>Applied on {item.computerName}</span>
+                              <span>
+                                {m.account_applied_on({}, { locale })}
+                                {item.computerName}
+                              </span>
                             </span>
                           </>
                         ) : null}
                         {item.state === "expired" ? (
                           <>
                             <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-                            <span>No decision within 10 minutes</span>
+                            <span>{m.account_no_decision_within_10_minutes({}, { locale })}</span>
                           </>
                         ) : null}
                       </div>

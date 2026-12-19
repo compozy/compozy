@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -192,7 +193,9 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
             markUpgraded();
             return;
           }
-          setCheckoutError(describeBillingApiError(err, "Couldn't start checkout. Try again."));
+          setCheckoutError(
+            describeBillingApiError(err, m.account_couldnt_start_checkout_try_again())
+          );
         })
         .finally(() => {
           setIsStartingCheckout(false);
@@ -219,11 +222,11 @@ export function useUpgradeSheet(options: UseUpgradeSheetOptions = {}): UpgradeSh
         if (fresh.plan === "pro") {
           markUpgraded();
         } else {
-          toast.message("Still on Free. Finish checkout in your browser, then check again.");
+          toast.message(m.account_still_on_free_finish_checkout_in_your_browser());
         }
       })
       .catch(err => {
-        toast.error(describeBillingApiError(err, "Couldn't check your plan right now."));
+        toast.error(describeBillingApiError(err, m.account_couldnt_check_your_plan_right_now()));
       })
       .finally(() => {
         setIsCheckingStatus(false);

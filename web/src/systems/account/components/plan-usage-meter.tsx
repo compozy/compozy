@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn, Pill, Progress, ProgressLabel, ProgressValue, StackedProgress } from "@compozy/ui";
@@ -46,15 +48,17 @@ export function PlanUsageMeter({
   used,
   limit,
   unitLabel,
-  lockedLabel = "Part of Pro",
-  unlimitedLabel = "Unlimited on Pro",
+  lockedLabel = m.account_part_of_pro(),
+  unlimitedLabel = m.account_unlimited_on_pro(),
   needsProCount = 0,
   action,
   compact = false,
   className,
 }: PlanUsageMeterProps) {
+  const locale = useLocale();
+
   const unitSuffix = unitLabel ? ` ${unitLabel}` : "";
-  const ariaPrefix = typeof label === "string" ? label : "Plan usage";
+  const ariaPrefix = typeof label === "string" ? label : m.account_plan_usage({}, { locale });
 
   if (limit === 0) {
     return (
@@ -117,7 +121,10 @@ export function PlanUsageMeter({
     );
   }
 
-  const readout = `${used} of ${limit}${unitSuffix}`;
+  const readout = m.account_used_of_limit_unit_suffix(
+    { used, limit, unit_suffix: unitSuffix },
+    { locale }
+  );
 
   if (limit <= MAX_DISCRETE_SEGMENTS) {
     return (
@@ -162,8 +169,16 @@ function DowngradedUsageMeter({
   needsProCount,
   used,
 }: UsageMeterViewProps & { needsProCount: number }) {
+  const locale = useLocale();
+
   const total = used + needsProCount;
-  const summary = `${used} active · ${needsProCount} need Pro`;
+  const summary =
+    needsProCount === 1
+      ? m.account_needs_pro_single({ used }, { locale })
+      : m.account_used_active_needs_pro_count_need_pro(
+          { used, needs_pro_count: needsProCount },
+          { locale }
+        );
 
   if (compact) {
     return (
@@ -176,8 +191,8 @@ function DowngradedUsageMeter({
           ariaLabel={`${ariaPrefix}: ${summary}`}
           className="h-1 w-20 shrink-0"
           segments={[
-            { value: used, tone: "brand", label: "Active" },
-            { value: needsProCount, tone: "neutral", label: "Needs Pro" },
+            { value: used, tone: "brand", label: m.account_active({}, { locale }) },
+            { value: needsProCount, tone: "neutral", label: m.account_needs_pro({}, { locale }) },
           ]}
           total={total}
         />
@@ -204,8 +219,8 @@ function DowngradedUsageMeter({
         ariaLabel={`${ariaPrefix}: ${summary}`}
         className="h-1"
         segments={[
-          { value: used, tone: "brand", label: "Active" },
-          { value: needsProCount, tone: "neutral", label: "Needs Pro" },
+          { value: used, tone: "brand", label: m.account_active({}, { locale }) },
+          { value: needsProCount, tone: "neutral", label: m.account_needs_pro({}, { locale }) },
         ]}
         total={total}
       />

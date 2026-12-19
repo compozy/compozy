@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -88,12 +90,14 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
       try {
         await resumeAfterSignIn(queryClient, redirectTarget, email);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not resume the action.");
+        toast.error(
+          error instanceof Error ? error.message : m.account_could_not_resume_the_action()
+        );
       }
     } else if (hasContinuation) {
-      toast.error("Could not confirm your account to link this computer.", {
+      toast.error(m.account_could_not_confirm_your_account_to_link_this(), {
         action: {
-          label: "Open Computers",
+          label: m.account_open_computers(),
           onClick: () => void router.navigate({ to: "/settings/computers" }),
         },
       });
@@ -129,13 +133,13 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
         if (progress.state === "cancelled" || progress.state === "canceled") {
           activeAttemptIdRef.current = null;
           setWaiting(null);
-          setNotice({ kind: "cancelled", message: "Sign-in was cancelled." });
+          setNotice({ kind: "cancelled", message: m.account_sign_in_was_cancelled() });
           return;
         }
         if (progress.state === "expired") {
           activeAttemptIdRef.current = null;
           setWaiting(null);
-          setNotice({ kind: "timed_out", message: "Sign-in timed out. Try again." });
+          setNotice({ kind: "timed_out", message: m.account_sign_in_timed_out_try_again() });
           return;
         }
         if (progress.state === "failed") {
@@ -217,10 +221,10 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success("Unlinked this computer from remote access.");
+      toast.success(m.account_unlinked_this_computer_from_remote_access());
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to unlink this computer.");
+      toast.error(err instanceof Error ? err.message : m.account_failed_to_unlink_this_computer());
     },
   });
 
@@ -236,7 +240,7 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     const attemptId = waiting?.attemptId ?? activeAttemptIdRef.current ?? undefined;
     activeAttemptIdRef.current = null;
     setWaiting(null);
-    setNotice({ kind: "cancelled", message: "Sign-in was cancelled." });
+    setNotice({ kind: "cancelled", message: m.account_sign_in_was_cancelled() });
     void cancelAccountLogin(attemptId).catch(() => undefined);
   }, [waiting?.attemptId]);
 
@@ -260,13 +264,15 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     [isGrace, redirectTarget, router]
   );
 
+  const locale = useLocale();
   const view = useMemo(
     () =>
       resolveSignInView(statusQuery.data, {
+        locale,
         notice,
         rateLimitRemainingSeconds,
       }),
-    [statusQuery.data, notice, rateLimitRemainingSeconds]
+    [statusQuery.data, notice, rateLimitRemainingSeconds, locale]
   );
 
   return {

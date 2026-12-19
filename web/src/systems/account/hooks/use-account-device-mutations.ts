@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/account";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -51,12 +52,16 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
       const target = devices.find(device => device.id === vars.id);
       toast.message(
         vars.admin
-          ? `${target?.name ?? "Device"} is now trusted for admin.`
-          : `Removed admin trust from ${target?.name ?? "device"}.`
+          ? m.account_value_is_now_trusted_for_admin({
+              value: target?.name ?? m.account_device_name(),
+            })
+          : m.account_removed_admin_trust_from_value({
+              value: target?.name ?? m.account_device_lower(),
+            })
       );
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to update device.");
+      toast.error(err instanceof Error ? err.message : m.account_failed_to_update_device());
     },
   });
 
@@ -70,11 +75,11 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
       void queryClient.invalidateQueries({ queryKey: accountKeys.devices() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
-      toast.success(`Renamed device to ${vars.name}.`);
+      toast.success(m.account_renamed_device_to_name({ name: vars.name }));
     },
     onError: (err, vars) => {
       if (vars.scope !== renameScope.current) return;
-      setRenameError(err instanceof Error ? err.message : "Couldn't rename the device.");
+      setRenameError(err instanceof Error ? err.message : m.account_couldnt_rename_the_device());
     },
   });
 
@@ -93,7 +98,7 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
         } catch (err) {
           return {
             approvalFailed:
-              err instanceof Error ? err.message : "Couldn't turn on device approval.",
+              err instanceof Error ? err.message : m.account_couldnt_turn_on_device_approval(),
           };
         }
       }
@@ -112,12 +117,12 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
       setRevokeApprovalFailure(null);
       toast.success(
         vars.enableApproval
-          ? `Revoked ${vars.device.name} and enabled approval for new devices.`
-          : `Revoked ${vars.device.name}.`
+          ? m.account_revoked_name_and_enabled_approval_for_new_devices({ name: vars.device.name })
+          : m.account_revoked_name_9({ name: vars.device.name })
       );
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to revoke device.");
+      toast.error(err instanceof Error ? err.message : m.account_failed_to_revoke_device());
     },
   });
 
@@ -127,11 +132,11 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
       setRevokeTarget(null);
       setRevokeApprovalFailure(null);
-      toast.success("Enabled approval for new devices on this computer.");
+      toast.success(m.account_enabled_approval_for_new_devices_on_this_computer());
     },
     onError: err => {
       setRevokeApprovalFailure(
-        err instanceof Error ? err.message : "Couldn't turn on device approval."
+        err instanceof Error ? err.message : m.account_couldnt_turn_on_device_approval()
       );
     },
   });
@@ -142,10 +147,10 @@ export function useAccountDeviceMutations(devices: readonly AccountDeviceFixture
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: accountKeys.approvals() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
-      toast.success(vars.approve ? "Approval decision sent." : "Request denied.");
+      toast.success(vars.approve ? m.account_approval_decision_sent() : m.account_request_denied());
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to send decision.");
+      toast.error(err instanceof Error ? err.message : m.account_failed_to_send_decision());
     },
   });
 

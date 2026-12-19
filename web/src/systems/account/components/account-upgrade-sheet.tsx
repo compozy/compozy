@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -33,10 +35,8 @@ import {
   StepProgressList,
   type StepProgressItem,
 } from "@/systems/computers/components/step-progress-list";
-import {
-  ACCOUNT_PRO_BENEFITS,
-  ACCOUNT_PRO_PLAN_OPTIONS,
-} from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
+import type { Locale } from "@compozy/i18n";
+import { accountPlanOptions, accountPlanBenefits } from "../lib/plan-options";
 
 import { useUpgradeSheetControls } from "../hooks/use-upgrade-sheet-controls";
 
@@ -73,8 +73,8 @@ const BENEFIT_ICONS = {
   webhooks: Webhook,
 } as const;
 
-const PLAN_OPTIONS: RadioCardGroupOption<UpgradeInterval>[] = ACCOUNT_PRO_PLAN_OPTIONS.map(
-  option => ({
+function planOptions(locale: Locale): RadioCardGroupOption<UpgradeInterval>[] {
+  return accountPlanOptions(locale).map(option => ({
     value: option.interval,
     title: option.title,
     badge: option.badge ? (
@@ -91,8 +91,8 @@ const PLAN_OPTIONS: RadioCardGroupOption<UpgradeInterval>[] = ACCOUNT_PRO_PLAN_O
       </span>
     ),
     className: "p-3.5",
-  })
-);
+  }));
+}
 
 /**
  * Upgrade to Compozy Pro dialog (`_uiux.md` U9, US-002):
@@ -101,6 +101,8 @@ const PLAN_OPTIONS: RadioCardGroupOption<UpgradeInterval>[] = ACCOUNT_PRO_PLAN_O
  * - Live post-checkout states: Waiting for checkout, 15m Check again, Cancelled, You're on Pro
  */
 export function UpgradeSheet(props: UpgradeSheetProps) {
+  const locale = useLocale();
+
   const {
     open,
     checkoutCancelled = false,
@@ -121,9 +123,8 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
   } = useUpgradeSheetControls(props);
   if (!open) return null;
 
-  const selectedPlan =
-    ACCOUNT_PRO_PLAN_OPTIONS.find(option => option.interval === interval) ??
-    ACCOUNT_PRO_PLAN_OPTIONS[0]!;
+  const plans = accountPlanOptions(locale);
+  const selectedPlan = plans.find(option => option.interval === interval) ?? plans[0]!;
   const done = phase === "done";
   const timedOut = phase === "waiting_timeout";
   const waiting = phase === "waiting" || timedOut;
@@ -167,14 +168,14 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
 
         {phase === "select" ? (
           <EntityDialogFooter
-            cancelLabel="Cancel"
-            hint="Checkout opens in your browser."
+            cancelLabel={m.account_cancel({}, { locale })}
+            hint={m.account_checkout_opens_in_your_browser({}, { locale })}
             isSaving={isStartingCheckout}
             onCancel={onClose}
             onPrimary={handleContinue}
             primaryDisabled={isStartingCheckout}
             primaryIcon={ExternalLink}
-            primaryLabel="Continue to checkout"
+            primaryLabel={m.account_continue_to_checkout({}, { locale })}
           />
         ) : null}
 
@@ -191,7 +192,7 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
         {done ? (
           <DialogFooter className="min-h-editor-footer items-center" variant="ruled">
             <Button onClick={handleFinish} type="button">
-              Done
+              {m.account_done({}, { locale })}
             </Button>
           </DialogFooter>
         ) : null}
@@ -201,16 +202,25 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
 }
 
 function UpgradeSheetHeader({ done, onClose }: { done: boolean; onClose: () => void }) {
+  const locale = useLocale();
+
   return (
     <EntityDialogHeader
       description={
         done
-          ? "Your Pro plan is active across your account."
-          : "Everything on this computer stays free. Pro adds remote scale and anywhere access."
+          ? m.account_your_pro_plan_is_active_across_your_account({}, { locale })
+          : m.account_everything_on_this_computer_stays_free_pro_adds_remote_scale_and(
+              {},
+              { locale }
+            )
       }
       icon={done ? CheckCircle2 : Sparkles}
       onClose={onClose}
-      title={done ? "You're on Pro" : "Upgrade to Compozy Pro"}
+      title={
+        done
+          ? m.account_youre_on_pro({}, { locale })
+          : m.account_upgrade_to_compozy_pro({}, { locale })
+      }
       tone={done ? "neutral" : "brand"}
     />
   );
@@ -229,17 +239,21 @@ function UpgradeCheckoutFooter({
   onReopenCheckout?: () => void;
   timedOut: boolean;
 }) {
+  const locale = useLocale();
+
   const checkingStatus = timedOut && isCheckingStatus;
   return (
     <EntityDialogFooter
-      cancelLabel="Cancel"
-      hint="Closing this window will not cancel a completed payment."
+      cancelLabel={m.account_cancel({}, { locale })}
+      hint={m.account_closing_this_window_will_not_cancel_a_completed({}, { locale })}
       isSaving={checkingStatus}
       onCancel={onCancel}
       onPrimary={timedOut ? onCheckAgain : () => onReopenCheckout?.()}
       primaryDisabled={checkingStatus}
       primaryIcon={timedOut ? RefreshCw : ExternalLink}
-      primaryLabel={timedOut ? "Check again" : "Reopen checkout"}
+      primaryLabel={
+        timedOut ? m.account_check_again({}, { locale }) : m.account_reopen_checkout({}, { locale })
+      }
     />
   );
 }
@@ -255,6 +269,8 @@ function UpgradePlanSelection({
   interval: UpgradeInterval;
   onIntervalChange: (next: UpgradeInterval) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {checkoutCancelled ? (
@@ -265,7 +281,9 @@ function UpgradePlanSelection({
           variant="info"
         >
           <Info aria-hidden="true" />
-          <AlertDescription>Checkout was cancelled. Nothing was charged.</AlertDescription>
+          <AlertDescription>
+            {m.account_checkout_was_cancelled_nothing_was_charged({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -283,21 +301,21 @@ function UpgradePlanSelection({
 
       <div className="flex flex-col gap-2">
         <RadioCardGroup
-          aria-label="Choose a billing period"
+          aria-label={m.account_choose_a_billing_period({}, { locale })}
           className="grid-cols-1 gap-2.5 @sm/upgrade:grid-cols-2"
           onValueChange={handleIntervalChange}
-          options={PLAN_OPTIONS}
+          options={planOptions(locale)}
           value={interval}
         />
         <p className="text-meta text-muted-foreground">
-          Prices in USD. Plus applicable taxes, calculated at checkout.
+          {m.account_prices_in_usd_plus_applicable_taxes_calculated_at({}, { locale })}
         </p>
       </div>
 
       <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
-        <p className="eyebrow text-subtle">What Pro adds</p>
+        <p className="eyebrow text-subtle">{m.account_what_pro_adds({}, { locale })}</p>
         <ul className="flex flex-col gap-2.5">
-          {ACCOUNT_PRO_BENEFITS.map(benefit => {
+          {accountPlanBenefits(locale).map(benefit => {
             const Icon = BENEFIT_ICONS[benefit.id as keyof typeof BENEFIT_ICONS] ?? Sparkles;
             return (
               <li className="flex items-start gap-2.5" key={benefit.id}>
@@ -333,26 +351,30 @@ function UpgradeCheckoutWait({
   onCheckAgain: () => void;
   isCheckingStatus: boolean;
 }) {
+  const locale = useLocale();
+
   const waitingSteps: StepProgressItem[] = [
     {
       id: "open-browser",
-      title: "Opened Stripe Checkout in your browser",
+      title: m.account_opened_stripe_checkout_in_your_browser({}, { locale }),
       status: "done",
       detail: planTitle,
       action: (
         <Button onClick={() => onReopenCheckout?.()} size="xs" type="button" variant="ghost">
           <ExternalLink aria-hidden="true" />
-          Reopen
+          {m.account_reopen({}, { locale })}
         </Button>
       ),
     },
     {
       id: "wait-confirmation",
-      title: timedOut ? "Still waiting for checkout" : "Waiting for checkout…",
+      title: timedOut
+        ? m.account_still_waiting_for_checkout({}, { locale })
+        : m.account_waiting_for_checkout({}, { locale }),
       status: timedOut ? "needs_input" : "running",
       caption: timedOut
-        ? "Already finished paying in your browser? Check your plan status now."
-        : "Your plan updates here automatically within seconds after payment, even with remote access turned off.",
+        ? m.account_already_finished_paying_in_your_browser_check_your({}, { locale })
+        : m.account_your_plan_updates_here_automatically_within_seconds_after({}, { locale }),
     },
   ];
 
@@ -368,10 +390,10 @@ function UpgradeCheckoutWait({
           {!timedOut ? (
             <>
               <Spinner aria-hidden="true" className="size-3" />
-              <span>Listening for account update…</span>
+              <span>{m.account_listening_for_account_update({}, { locale })}</span>
             </>
           ) : (
-            <span>Still waiting? Check again</span>
+            <span>{m.account_still_waiting_check_again({}, { locale })}</span>
           )}
         </span>
         <Button
@@ -386,7 +408,7 @@ function UpgradeCheckoutWait({
           ) : (
             <RefreshCw aria-hidden="true" />
           )}
-          Check again
+          {m.account_check_again({}, { locale })}
         </Button>
       </div>
     </div>
@@ -394,25 +416,34 @@ function UpgradeCheckoutWait({
 }
 
 function UpgradeComplete({ planTitle }: { planTitle: string }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-4">
       <ActionResultBanner
-        description="Unlimited computers, hosted routes, phone access, and hosted webhooks are active now. No restart needed."
+        description={m.account_unlimited_computers_hosted_routes_phone_access_and_hosted(
+          {},
+          { locale }
+        )}
         icon={CheckCircle2}
-        title="You're on Pro"
+        title={m.account_youre_on_pro({}, { locale })}
         tone="success"
       />
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Remote computers</span>
-          <span className="font-medium text-fg">Unlimited</span>
+          <span className="text-muted-foreground">
+            {m.account_remote_computers({}, { locale })}
+          </span>
+          <span className="font-medium text-fg">{m.account_unlimited({}, { locale })}</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Hosted routes</span>
-          <span className="font-medium text-fg tabular-nums">Up to 10 computers</span>
+          <span className="text-muted-foreground">{m.account_hosted_routes({}, { locale })}</span>
+          <span className="font-medium text-fg tabular-nums">
+            {m.account_up_to_10_computers({}, { locale })}
+          </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Plan</span>
+          <span className="text-muted-foreground">{m.account_plan({}, { locale })}</span>
           <span className="font-medium text-fg">{planTitle}</span>
         </div>
       </div>

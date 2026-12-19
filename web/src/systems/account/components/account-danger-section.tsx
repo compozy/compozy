@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { ExternalLink, ShieldAlert, Trash2, TriangleAlert, Unplug } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, Button, ConfirmDialog } from "@compozy/ui";
@@ -22,7 +24,9 @@ export interface AccountDeleteProBlockProps {
  * dialog (`_uiux.md` U3, US-028 AC-4/EC-1, Rule 27; reused directly by S15).
  */
 export function AccountDeleteProBlock({ subscription, now }: AccountDeleteProBlockProps) {
-  const impact = describeDeleteAccountProImpact(subscription, now);
+  const locale = useLocale();
+
+  const impact = describeDeleteAccountProImpact(subscription, now, locale);
 
   return (
     <Alert className="gap-y-1.5 py-3" data-testid="account-delete-pro-block" variant="warning">
@@ -40,7 +44,7 @@ export function AccountDeleteProBlock({ subscription, now }: AccountDeleteProBlo
                 rel="noreferrer"
                 target="_blank"
               >
-                Refund policy
+                {m.account_refund_policy({}, { locale })}
                 <ExternalLink aria-hidden="true" className="size-3" />
               </a>
             ) : null}
@@ -69,27 +73,29 @@ export function AccountDeleteSection({
   currentDeviceIsAdmin,
   onRequestDelete,
 }: AccountDeleteSectionProps) {
+  const locale = useLocale();
+
   if (!currentDeviceIsAdmin) {
     return (
-      <SettingsGroup data-testid="account-delete" title="Delete account">
+      <SettingsGroup data-testid="account-delete" title={m.account_delete_account({}, { locale })}>
         <div className="flex items-center gap-2.5 px-4 py-3.5 text-small-body text-muted-foreground">
           <ShieldAlert aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-          <span>Delete your account from a device trusted for admin.</span>
+          <span>{m.account_delete_your_account_from_a_device_trusted_for({}, { locale })}</span>
         </div>
       </SettingsGroup>
     );
   }
 
   return (
-    <SettingsGroup data-testid="account-delete" title="Delete account">
+    <SettingsGroup data-testid="account-delete" title={m.account_delete_account({}, { locale })}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
         <p className="text-small-body text-muted-foreground">
           {account.plan === "pro"
-            ? "Cancels Pro, unlinks your computers, and signs out every installation. Your local sessions and projects stay on this computer."
-            : "Unlinks your computers and signs out every installation. Your local sessions and projects stay on this computer."}
+            ? m.account_cancels_pro_unlinks_your_computers_and_signs_out({}, { locale })
+            : m.account_unlinks_your_computers_and_signs_out_every_installation({}, { locale })}
         </p>
         <Button onClick={onRequestDelete} size="sm" type="button" variant="destructive">
-          Delete account
+          {m.account_delete_account({}, { locale })}
         </Button>
       </div>
     </SettingsGroup>
@@ -117,24 +123,30 @@ export function AccountSignOutDialog({
   onClose,
   onConfirm,
 }: AccountSignOutDialogProps) {
+  const locale = useLocale();
+
   if (!open) return null;
 
   return (
     <ConfirmDialog
-      cancelLabel="Cancel"
-      confirmLabel="Sign out"
-      description="CompozyOS needs you to sign in again before you can use it on this computer. Running agents finish their current work."
+      cancelLabel={m.account_cancel({}, { locale })}
+      confirmLabel={m.account_sign_out({}, { locale })}
+      description={m.account_compozyos_needs_you_to_sign_in_again_before({}, { locale })}
       error={error}
       icon={Unplug}
       isPending={isPending}
-      note={installationLinked ? "This also unlinks this computer from remote access." : undefined}
+      note={
+        installationLinked
+          ? m.account_this_also_unlinks_this_computer_from_remote_access({}, { locale })
+          : undefined
+      }
       noteTone="warning"
       onConfirm={onConfirm}
       onOpenChange={next => {
         if (!next) onClose();
       }}
       open={open}
-      title="Sign out of CompozyOS?"
+      title={m.account_sign_out_of_compozyos({}, { locale })}
       tone="warning"
     />
   );
@@ -169,11 +181,20 @@ export function AccountDeleteDialog({
   onClose,
   onConfirm,
 }: AccountDeleteDialogProps) {
+  const locale = useLocale();
+
   if (!open) return null;
 
   const unlinkLabel =
-    linkedComputersCount === 1 ? "Unlinks 1 computer" : `Unlinks ${linkedComputersCount} computers`;
-  const confirmLabel = subscription ? "Delete account and cancel Pro" : "Delete account";
+    linkedComputersCount === 1
+      ? m.account_unlinks_1_computer({}, { locale })
+      : m.account_unlinks_linked_computers_count_computers(
+          { linked_computers_count: linkedComputersCount },
+          { locale }
+        );
+  const confirmLabel = subscription
+    ? m.account_delete_account_and_cancel_pro({}, { locale })
+    : m.account_delete_account({}, { locale });
 
   return (
     <ConfirmDialog
@@ -187,23 +208,23 @@ export function AccountDeleteDialog({
             </li>
             <li className="flex items-start gap-2">
               <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-faint" />
-              <span>Signs out every installation</span>
+              <span>{m.account_signs_out_every_installation({}, { locale })}</span>
             </li>
             <li className="flex items-start gap-2">
               <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-faint" />
-              <span>Your local sessions and projects stay on this computer</span>
+              <span>{m.account_your_local_sessions_and_projects_stay_on_this({}, { locale })}</span>
             </li>
           </ul>
         </div>
       }
-      cancelLabel="Cancel"
+      cancelLabel={m.account_cancel({}, { locale })}
       confirmInputProps={{
-        "aria-label": "Confirm your email",
+        "aria-label": m.account_confirm_your_email({}, { locale }),
         placeholder: email,
       }}
       confirmLabel={confirmLabel}
       confirmTyping={email}
-      description="This can't be undone."
+      description={m.account_this_cant_be_undone({}, { locale })}
       error={error}
       icon={Trash2}
       isPending={isPending}
@@ -212,7 +233,7 @@ export function AccountDeleteDialog({
         if (!next) onClose();
       }}
       open={open}
-      title="Delete your CompozyOS account?"
+      title={m.account_delete_your_compozyos_account({}, { locale })}
       tone="destructive"
     />
   );

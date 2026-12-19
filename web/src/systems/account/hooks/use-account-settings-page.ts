@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -121,6 +123,8 @@ export interface UseAccountSettingsPageResult {
 }
 
 export function useAccountSettingsPage(): UseAccountSettingsPageResult {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const router = useRouter();
   const sharedUpgradeSheet = useOptionalUpgradeSheetActions();
@@ -196,7 +200,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
           setLoginError(null);
           setLinkMismatchNotice(false);
           evictAccountScopedState(queryClient);
-          toast.success("Signed in to CompozyOS.");
+          toast.success(m.account_signed_in_to_compozyos());
         } else if (progress.state === "failed" || progress.state === "expired") {
           setLoginAttempt(null);
           if (progress.code === "installation_linked_to_other_account") {
@@ -205,10 +209,10 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
           }
           setLoginError(
             progress.code === "account_login_expired"
-              ? "Sign-in timed out. Try again."
+              ? m.account_sign_in_timed_out_try_again()
               : progress.code
-                ? `Sign-in did not complete (${progress.code}).`
-                : "Sign-in did not complete."
+                ? m.account_sign_in_did_not_complete_code({ code: progress.code })
+                : m.account_sign_in_did_not_complete()
           );
         } else if (progress.state === "cancelled" || progress.state === "canceled") {
           setLoginAttempt(null);
@@ -232,12 +236,12 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
 
   const account = useMemo<AccountStateFixture | null>(() => {
     if (!statusQuery.data) return null;
-    return toAccountView(statusQuery.data, { cloudUnreachable });
-  }, [statusQuery.data, cloudUnreachable]);
+    return toAccountView(statusQuery.data, { cloudUnreachable, locale });
+  }, [statusQuery.data, cloudUnreachable, locale]);
 
   const devices = useMemo<AccountDeviceFixture[]>(
-    () => (devicesQuery.data?.devices ?? []).map(device => toAccountDeviceView(device)),
-    [devicesQuery.data?.devices]
+    () => (devicesQuery.data?.devices ?? []).map(device => toAccountDeviceView(device, [], locale)),
+    [devicesQuery.data?.devices, locale]
   );
 
   const deviceMutations = useAccountDeviceMutations(devices);
@@ -254,11 +258,11 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
       admin: summary.admin,
       thisDevice: true,
       lastSeenAt: "",
-      lastSeenLabel: "now",
+      lastSeenLabel: m.account_now({}, { locale }),
       keyFingerprint: "",
       scopesOnLocal: [],
     };
-  }, [devices, statusQuery.data?.device]);
+  }, [locale, devices, statusQuery.data?.device]);
 
   const computerNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -271,14 +275,17 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
   const approvals = useMemo<PendingApprovalFixture[]>(
     () =>
       (approvalsQuery.data?.approvals ?? []).map(approval =>
-        toPendingApprovalView(approval, computerNameById)
+        toPendingApprovalView(approval, computerNameById, locale)
       ),
-    [approvalsQuery.data?.approvals, computerNameById]
+    [approvalsQuery.data?.approvals, computerNameById, locale]
   );
 
   const recentSignIns = useMemo<AccountSignInNoticeView[]>(
-    () => (statusQuery.data?.recent_sign_ins ?? []).map(toAccountSignInNoticeView),
-    [statusQuery.data?.recent_sign_ins]
+    () =>
+      (statusQuery.data?.recent_sign_ins ?? []).map(notice =>
+        toAccountSignInNoticeView(notice, locale)
+      ),
+    [statusQuery.data?.recent_sign_ins, locale]
   );
 
   const downgradedNeedsProCount = useMemo(
@@ -298,7 +305,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
       setSignOutRequiresUnlink(false);
       setSignOutError(null);
       evictAccountScopedState(queryClient, signedOutStatus ? { seedStatus: signedOutStatus } : {});
-      toast.message("Signed out of CompozyOS.");
+      toast.message(m.account_signed_out_of_compozyos());
       if (gate && gate !== "off") {
         void router.navigate({ to: "/sign-in", replace: true });
       }
@@ -306,10 +313,10 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     onError: err => {
       if (err instanceof AccountApiError && err.code === "logout_requires_unlink") {
         setSignOutRequiresUnlink(true);
-        setSignOutError("Signing out also unlinks this computer from remote access.");
+        setSignOutError(m.account_signing_out_also_unlinks_this_computer_from_remote());
         return;
       }
-      setSignOutError(err instanceof Error ? err.message : "Failed to sign out.");
+      setSignOutError(err instanceof Error ? err.message : m.account_failed_to_sign_out_9());
     },
   });
 
@@ -332,7 +339,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
         setLinkMismatchNotice(true);
         return;
       }
-      setLoginError(err instanceof Error ? err.message : "Failed to start sign-in.");
+      setLoginError(err instanceof Error ? err.message : m.account_failed_to_start_sign_in_9());
     },
   });
 
@@ -342,10 +349,10 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
       setLinkMismatchNotice(false);
       void queryClient.invalidateQueries({ queryKey: accountKeys.all });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
-      toast.success("Unlinked this computer from remote access.");
+      toast.success(m.account_unlinked_this_computer_from_remote_access());
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to unlink this computer.");
+      toast.error(err instanceof Error ? err.message : m.account_failed_to_unlink_this_computer());
     },
   });
 
@@ -368,7 +375,9 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
         tab.navigate(result.url);
       } catch (err) {
         tab.close();
-        toast.error(describeBillingApiError(err, "Couldn't open billing portal. Try again."));
+        toast.error(
+          describeBillingApiError(err, m.account_couldnt_open_billing_portal_try_again())
+        );
       }
     });
   };

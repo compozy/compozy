@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import {
   CloudOff,
   ExternalLink,
@@ -20,8 +23,10 @@ import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import type { AccountLoginResponse } from "../adapters/account-api";
 
-function providerLabel(provider: AccountProvider | null): string {
-  return provider === "github" ? "Signed in with GitHub" : "Signed in with Google";
+function providerLabel(provider: AccountProvider | null, locale: Locale): string {
+  return provider === "github"
+    ? m.account_signed_in_with_github({}, { locale })
+    : m.account_signed_in_with_google({}, { locale });
 }
 
 export interface AccountBannersProps {
@@ -45,6 +50,8 @@ export function AccountBanners({
   onRetryCloud,
   onManageBilling,
 }: AccountBannersProps) {
+  const locale = useLocale();
+
   const showDowngradedBanner =
     account.signedIn &&
     (account.hostedRouteGraceDaysLeft !== null ||
@@ -56,15 +63,14 @@ export function AccountBanners({
         <Alert className="gap-y-1 py-2.5" data-testid="account-cloud-unreachable" variant="warning">
           <CloudOff aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>Can&apos;t reach Compozy Cloud.</span>
+            <span>{m.account_cant_reach_compozy_cloud({}, { locale })}</span>
             <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
               <RefreshCw aria-hidden="true" />
-              Try again
+              {m.account_try_again({}, { locale })}
             </Button>
           </AlertTitle>
           <AlertDescription>
-            Local work is unaffected. Cached account details stay visible until Compozy Cloud
-            answers again.
+            {m.account_local_work_is_unaffected_cached_account_details_stay({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -73,7 +79,7 @@ export function AccountBanners({
         <Alert className="gap-y-1 py-2.5" data-testid="account-payment-issue" variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>Payment failed. Update your card.</span>
+            <span>{m.account_payment_failed_update_your_card({}, { locale })}</span>
             {onManageBilling ? (
               <Button
                 disabled={isOpeningBillingPortal}
@@ -83,22 +89,32 @@ export function AccountBanners({
                 variant="secondary"
               >
                 <ExternalLink aria-hidden="true" />
-                Manage billing
+                {m.account_manage_billing({}, { locale })}
               </Button>
             ) : null}
           </AlertTitle>
-          <AlertDescription>Pro stays active while Stripe retries your payment.</AlertDescription>
+          <AlertDescription>
+            {m.account_pro_stays_active_while_stripe_retries_your_payment({}, { locale })}
+          </AlertDescription>
         </Alert>
       ) : null}
 
       {showDowngradedBanner ? (
         <Alert className="gap-y-1 py-2.5" data-testid="account-downgraded-banner" variant="info">
           <Info aria-hidden="true" />
-          <AlertTitle>Pro ended. 1 computer stays active.</AlertTitle>
+          <AlertTitle>{m.account_pro_ended_1_computer_stays_active({}, { locale })}</AlertTitle>
           <AlertDescription>
-            {account.hostedRouteGraceDaysLeft !== null
-              ? `Your most recently used computer stays connected over LAN and SSH. Hosted route addresses stay reserved for ${account.hostedRouteGraceDaysLeft} more days so you can re-subscribe without re-adding computers.`
-              : "Your most recently used computer stays connected over LAN and SSH. Hosted route addresses stay reserved for 7 days after Pro ends so you can re-subscribe without re-adding computers."}
+            {account.hostedRouteGraceDaysLeft === 1
+              ? m.account_grace_single({}, { locale })
+              : account.hostedRouteGraceDaysLeft !== null
+                ? m.account_your_most_recently_used_computer_stays_connected_over(
+                    { hosted_route_grace_days_left: account.hostedRouteGraceDaysLeft },
+                    { locale }
+                  )
+                : m.account_your_most_recently_used_computer_stays_connected_over_lan_and_ssh(
+                    {},
+                    { locale }
+                  )}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -129,8 +145,10 @@ function SignedOutIdentityCard({
   AccountIdentitySectionProps,
   "loginAttempt" | "loginError" | "isStartingLogin" | "onStartSignIn" | "onCancelSignIn"
 >) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="account-identity" title="Profile">
+    <SettingsGroup data-testid="account-identity" title={m.account_profile({}, { locale })}>
       {loginAttempt ? (
         <div
           className="flex flex-col gap-3 px-4 py-4"
@@ -140,11 +158,11 @@ function SignedOutIdentityCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-small-body font-medium text-fg-strong">
               <Spinner aria-hidden="true" className="size-3.5" />
-              <span>Continue in your browser</span>
+              <span>{m.account_continue_in_your_browser({}, { locale })}</span>
             </span>
             {onCancelSignIn ? (
               <Button onClick={onCancelSignIn} size="xs" type="button" variant="outline">
-                Cancel
+                {m.account_cancel({}, { locale })}
               </Button>
             ) : null}
           </div>
@@ -162,12 +180,12 @@ function SignedOutIdentityCard({
               rel="noreferrer"
               target="_blank"
             >
-              Open verification page
+              {m.account_open_verification_page({}, { locale })}
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           </div>
           <p className="text-meta text-muted-foreground">
-            Check that your browser shows the same code.
+            {m.account_check_that_your_browser_shows_the_same_code({}, { locale })}
           </p>
         </div>
       ) : (
@@ -181,7 +199,7 @@ function SignedOutIdentityCard({
                 type="button"
                 variant="secondary"
               >
-                Continue with Google
+                {m.account_continue_with_google({}, { locale })}
               </Button>
               <Button
                 disabled={isStartingLogin || !onStartSignIn}
@@ -190,12 +208,12 @@ function SignedOutIdentityCard({
                 type="button"
                 variant="outline"
               >
-                Continue with GitHub
+                {m.account_continue_with_github({}, { locale })}
               </Button>
             </div>
           }
-          description="Sign in to add remote computers, manage devices, and check your plan."
-          label="Not signed in"
+          description={m.account_sign_in_to_add_remote_computers_manage_devices({}, { locale })}
+          label={m.account_not_signed_in({}, { locale })}
         />
       )}
       {loginError ? (
@@ -223,8 +241,10 @@ function LinkOnlyIdentityCard({
   onStartSignIn?: (provider: AccountProvider) => void;
   onRequestUnlink?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="account-identity" title="Profile">
+    <SettingsGroup data-testid="account-identity" title={m.account_profile({}, { locale })}>
       <SettingRow
         control={
           <Button
@@ -233,11 +253,11 @@ function LinkOnlyIdentityCard({
             size="sm"
             type="button"
           >
-            Sign in
+            {m.account_sign_in({}, { locale })}
           </Button>
         }
-        description="Sign in on this computer to manage your plan, devices, email, and account tokens from here."
-        label={`Linked to ${email} for remote access`}
+        description={m.account_sign_in_on_this_computer_to_manage_your({}, { locale })}
+        label={m.account_linked_to_email_for_remote_access({ email }, { locale })}
       />
       {linkMismatchNotice ? (
         <div
@@ -248,8 +268,9 @@ function LinkOnlyIdentityCard({
           <div className="flex min-w-0 grow basis-48 items-start gap-2.5 wrap-anywhere text-small-body text-fg">
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
-              This computer is linked to {email} for remote access. Unlink it before signing in with
-              another account.
+              {m.account_this_computer_is_linked_to({}, { locale })}
+              {email}
+              {m.account_for_remote_access_unlink_it_before_signing_in({}, { locale })}
             </span>
           </div>
           <Button
@@ -259,7 +280,7 @@ function LinkOnlyIdentityCard({
             type="button"
             variant="outline"
           >
-            Unlink
+            {m.account_unlink({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -268,18 +289,23 @@ function LinkOnlyIdentityCard({
 }
 
 function TokenIdentityCard({ account }: { account: AccountStateFixture }) {
+  const locale = useLocale();
+
   const tokenName = account.tokenName ?? "ci";
   return (
-    <SettingsGroup data-testid="account-identity" title="Profile">
+    <SettingsGroup data-testid="account-identity" title={m.account_profile({}, { locale })}>
       <SettingRow
         control={
           <Pill size="xs" tone="neutral">
             <KeyRound aria-hidden="true" className="size-3" />
-            Local use only
+            {m.account_local_use_only({}, { locale })}
           </Pill>
         }
-        description={`${account.email} · Signed in via COMPOZY_ACCOUNT_TOKEN. Sign in with Google or GitHub for remote computers, devices, and billing.`}
-        label={`Account token "${tokenName}"`}
+        description={m.account_email_signed_in_via_compozy_account_token_sign(
+          { email: account.email },
+          { locale }
+        )}
+        label={m.account_account_token_token_name({ token_name: tokenName }, { locale })}
       />
     </SettingsGroup>
   );
@@ -294,16 +320,18 @@ function SessionIdentityCard({
   isAdmin: boolean;
   onRequestSignOut: () => void;
 }) {
+  const locale = useLocale();
+
   const showTierPill = !account.paymentIssue && !account.cancelAtPeriodEnd;
-  const subtitle = `${account.email} · ${providerLabel(account.provider)}`;
+  const subtitle = `${account.email} · ${providerLabel(account.provider, locale)}`;
 
   return (
-    <SettingsGroup data-testid="account-identity" title="Profile">
+    <SettingsGroup data-testid="account-identity" title={m.account_profile({}, { locale })}>
       <SettingRow
         control={
           <div>
             <Button onClick={onRequestSignOut} size="sm" type="button" variant="outline">
-              Sign out
+              {m.account_sign_out({}, { locale })}
             </Button>
           </div>
         }
@@ -314,10 +342,10 @@ function SessionIdentityCard({
             {isAdmin ? (
               <span className="inline-flex items-center gap-1 text-fg">
                 <ShieldCheck aria-hidden="true" className="size-3.5 text-info" />
-                <span>Trusted for admin</span>
+                <span>{m.account_trusted_for_admin({}, { locale })}</span>
               </span>
             ) : (
-              <span>Standard device</span>
+              <span>{m.account_standard_device({}, { locale })}</span>
             )}
           </span>
         }
@@ -326,7 +354,7 @@ function SessionIdentityCard({
             <span>{account.name}</span>
             {showTierPill ? (
               <Pill size="xs" tone={account.plan === "pro" ? "brand" : "neutral"}>
-                {account.plan === "pro" ? "Pro" : "Free"}
+                {account.plan === "pro" ? "Pro" : m.account_free({}, { locale })}
               </Pill>
             ) : null}
           </span>

@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { ExternalLink, Sparkles } from "@compozy/ui/icons";
 
 import { Button, Pill, buttonVariants } from "@compozy/ui";
@@ -8,11 +11,11 @@ import { SettingsGroup } from "@/systems/settings/components/settings-group";
 import { COMPOZY_SUPPORT_MAILTO } from "../lib/account-view";
 import { PlanUsageMeter } from "./plan-usage-meter";
 
-function formatDateLabel(iso: string | null): string | null {
+function formatDateLabel(iso: string | null, locale: Locale): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -42,8 +45,10 @@ export function AccountPlanSection({
   onUpgrade,
   onManageBilling,
 }: AccountPlanSectionProps) {
-  const renewsLabel = formatDateLabel(account.renewsAt);
-  const endsLabel = formatDateLabel(account.endsAt);
+  const locale = useLocale();
+
+  const renewsLabel = formatDateLabel(account.renewsAt, locale);
+  const endsLabel = formatDateLabel(account.endsAt, locale);
   const isComplimentary = account.plan === "pro" && account.subscriptionSource === "complimentary";
   const hostedAtCap =
     account.plan === "pro" &&
@@ -53,21 +58,26 @@ export function AccountPlanSection({
   const description = (() => {
     if (isComplimentary) {
       return endsLabel
-        ? `Compozy Pro · complimentary until ${endsLabel}`
-        : "Compozy Pro · complimentary";
+        ? m.account_compozy_pro_complimentary_until_ends_label(
+            { ends_label: endsLabel },
+            { locale }
+          )
+        : m.account_compozy_pro_complimentary({}, { locale });
     }
     if (account.plan === "pro" && account.cancelAtPeriodEnd) {
       return endsLabel
-        ? `Compozy Pro · Ends ${endsLabel}. After that, 1 computer stays active on Free.`
-        : "Compozy Pro · Ends at period end.";
+        ? m.account_compozy_pro_ends_ends_label_after_that_1({ ends_label: endsLabel }, { locale })
+        : m.account_compozy_pro_ends_at_period_end({}, { locale });
     }
     if (account.plan === "pro") {
-      return renewsLabel ? `Compozy Pro · Renews ${renewsLabel}` : "Compozy Pro";
+      return renewsLabel
+        ? m.account_compozy_pro_renews_renews_label({ renews_label: renewsLabel }, { locale })
+        : "Compozy Pro";
     }
     if (account.formerSubscriber || downgradedNeedsProCount > 0) {
-      return "Free plan";
+      return m.account_free_plan({}, { locale });
     }
-    return "Everything on this computer stays free. Pro adds unlimited computers, hosted routes, and phone access.";
+    return m.account_everything_on_this_computer_stays_free_pro_adds({}, { locale });
   })();
 
   const headerAction = (() => {
@@ -83,7 +93,7 @@ export function AccountPlanSection({
           {account.cancelAtPeriodEnd && onUpgrade ? (
             <Button onClick={onUpgrade} size="sm" type="button" variant="default">
               <Sparkles aria-hidden="true" />
-              Resubscribe
+              {m.account_resubscribe({}, { locale })}
             </Button>
           ) : null}
           {onManageBilling ? (
@@ -95,7 +105,7 @@ export function AccountPlanSection({
               variant="secondary"
             >
               <ExternalLink aria-hidden="true" />
-              Manage billing
+              {m.account_manage_billing({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -117,13 +127,13 @@ export function AccountPlanSection({
             variant="ghost"
           >
             <ExternalLink aria-hidden="true" />
-            Manage billing
+            {m.account_manage_billing({}, { locale })}
           </Button>
         ) : null}
         {onUpgrade ? (
           <Button onClick={onUpgrade} size="sm" type="button">
             <Sparkles aria-hidden="true" />
-            Upgrade
+            {m.account_upgrade({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -138,23 +148,23 @@ export function AccountPlanSection({
       title={
         account.plan === "pro" && account.cancelAtPeriodEnd ? (
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span>Plan</span>
+            <span>{m.account_plan({}, { locale })}</span>
             <Pill size="xs" tone="warning">
-              Ending
+              {m.account_ending({}, { locale })}
             </Pill>
           </span>
         ) : (
-          "Plan"
+          m.account_plan({}, { locale })
         )
       }
     >
       <div className="flex flex-col divide-y divide-line-soft">
         <div className="px-4 py-3.5">
           <PlanUsageMeter
-            label="Remote computers"
+            label={m.account_remote_computers({}, { locale })}
             limit={account.remoteComputersLimit}
             needsProCount={downgradedNeedsProCount}
-            unitLabel="remote computers"
+            unitLabel={m.account_remote_computers_9({}, { locale })}
             used={account.remoteComputersUsed}
           />
         </div>
@@ -167,19 +177,19 @@ export function AccountPlanSection({
                   className={buttonVariants({ size: "xs", variant: "outline" })}
                   href={COMPOZY_SUPPORT_MAILTO}
                 >
-                  Contact support
+                  {m.account_contact_support({}, { locale })}
                 </a>
               ) : undefined
             }
-            label="Hosted routes"
+            label={m.account_hosted_routes({}, { locale })}
             limit={account.cloudRoutesLimit}
-            lockedLabel="Part of Pro"
-            unitLabel="hosted routes"
+            lockedLabel={m.account_part_of_pro({}, { locale })}
+            unitLabel={m.account_hosted_routes_9({}, { locale })}
             used={account.cloudRoutesUsed}
           />
           {hostedAtCap ? (
             <p className="text-meta text-muted-foreground">
-              Pro includes 10 computers on the hosted route. Contact support to raise it.
+              {m.account_pro_includes_10_computers_on_the_hosted_route({}, { locale })}
             </p>
           ) : null}
         </div>
