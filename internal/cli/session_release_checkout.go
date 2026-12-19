@@ -81,7 +81,7 @@ func newSessionReleaseCheckoutCommand(deps commandDeps) *cobra.Command {
 			}
 			release, ok := client.(releaseCheckoutClient)
 			if !ok {
-				return errors.New("the daemon client does not support checkout release")
+				return cliErrorf("the daemon client does not support checkout release")
 			}
 			return runSessionReleaseCheckout(cmd, release, args[0], previewOnly, yes)
 		},
@@ -105,7 +105,7 @@ func runSessionReleaseCheckout(
 	if previewOnly {
 		return writeCommandOutput(cmd, outputBundle{jsonValue: preview, human: func() (string, error) {
 			var out strings.Builder
-			printReleaseCheckoutPreview(&out, preview)
+			printReleaseCheckoutPreview(&out, preview, usePortuguese())
 			return strings.TrimSuffix(out.String(), "\n"), nil
 		}})
 	}
@@ -113,17 +113,17 @@ func runSessionReleaseCheckout(
 	input := bufio.NewReader(cmd.InOrStdin())
 	out := cmd.ErrOrStderr()
 	for {
-		printReleaseCheckoutPreview(out, preview)
+		printReleaseCheckoutPreview(out, preview, localizedCommand(cmd))
 		if !yes {
-			fmt.Fprint(out, "Remove it? [y/N] ")
-			if err := readMoveConfirmation(input, "release canceled"); err != nil {
+			fmt.Fprint(out, commandLabel(cmd, "Remove it? [y/N] "))
+			if err := readMoveConfirmation(input, commandLabel(cmd, "release canceled")); err != nil {
 				return err
 			}
 		}
 		result, err := client.ReleaseCheckout(ctx, id, preview.PreviewDigest)
 		if err == nil {
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return "Removed. The branch stays.", nil
+				return humanLabel("Removed. The branch stays."), nil
 			}})
 		}
 		stale, ok := errors.AsType[*releaseCheckoutStale](err)
@@ -142,18 +142,69 @@ func runSessionReleaseCheckout(
 	}
 }
 
-func printReleaseCheckoutPreview(out io.Writer, preview contract.ReleaseCheckoutPreview) {
-	fmt.Fprintf(
-		out,
-		"Worktree %s (%d bytes) has %d changed files.\n",
-		preview.Path,
-		preview.Bytes,
-		preview.DifferingCount,
-	)
+func printReleaseCheckoutPreview(out io.Writer, preview contract.ReleaseCheckoutPreview, localized bool) {
+	if localized {
+		files := fmt.Sprintf(humanLabel("%s changed files"), OutputHuman.count(preview.DifferingCount))
+		if preview.DifferingCount == 1 {
+			files = humanLabel("1 changed file")
+		}
+		fmt.Fprintf(out, humanLabel("Worktree %s (%s) has %s.\n"), preview.Path, humanBytes(preview.Bytes), files)
+	} else {
+		fmt.Fprintf(
+			out,
+			"Worktree %s (%d bytes) has %d changed files.\n",
+			preview.Path,
+			preview.Bytes,
+			preview.DifferingCount,
+		)
+	}
 	for _, file := range preview.DifferingFiles {
-		fmt.Fprintf(out, "  %s (%s)\n", file.Path, strings.ReplaceAll(file.Change, "_", " "))
+		change := strings.ReplaceAll(file.Change, "_", " ")
+		if localized {
+			change = humanLabel(change)
+		}
+		fmt.Fprintf(out, "  %s (%s)\n", file.Path, change)
 	}
-	if preview.Ignored.Count > 0 {
-		fmt.Fprintf(out, "%d ignored items will also be removed.\n", preview.Ignored.Count)
+	if count := preview.Ignored.Count; count > 0 {
+		switch {
+		case !localized:
+			fmt.Fprintf(out, "%d ignored items will also be removed.\n", count)
+		case count == 1:
+			fmt.Fprint(out, humanLabel("1 ignored item will also be removed.\n"))
+		default:
+			fmt.Fprintf(out, humanLabel("%s ignored items will also be removed.\n"), OutputHuman.count(count))
+		}
 	}
+}
+
+func printMoveIgnoredWarning(cmd *cobra.Command, capture *contract.ComputerMoveCapture, source string) {
+	size := moveIgnoredSize(capture.IgnoredBytes)
+	localized := localizedCommand(cmd)
+	if localized {
+		size = strings.Replace(size, ".", ",", 1)
+	}
+	if capture.IgnoredBytesPartial {
+		size = commandLabel(cmd, "at least ") + size
+	}
+	if localized {
+		items := fmt.Sprintf(humanLabel("%s ignored items"), OutputHuman.count(capture.IgnoredEntries))
+		if capture.IgnoredEntries == 1 {
+			items = humanLabel("1 ignored item")
+		}
+		fmt.Fprintf(
+			cmd.ErrOrStderr(),
+			humanLabel("Warning   Removing the worktree deletes %s (%s) on %s.\n"),
+			items,
+			size,
+			source,
+		)
+		return
+	}
+	fmt.Fprintf(
+		cmd.ErrOrStderr(),
+		"Warning   %d ignored items (%s) in the worktree on %s are deleted when the worktree is removed.\n",
+		capture.IgnoredEntries,
+		size,
+		source,
+	)
 }

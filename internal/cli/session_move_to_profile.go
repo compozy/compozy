@@ -46,7 +46,9 @@ func sessionProfileMoveBundle(response *MoveSessionToProfileResponse, now func()
 			if err != nil {
 				return "", err
 			}
-			rows := []keyValue{{Label: "Original", Value: stringOrDash(response.Original.ID) + " (archived)"}}
+			rows := []keyValue{
+				{Label: "Original", Value: stringOrDash(response.Original.ID) + humanLabel(" (archived)")},
+			}
 			if response.WorktreeID != "" {
 				rows = append(rows,
 					keyValue{Label: worktreeLabel, Value: response.WorktreeID},
