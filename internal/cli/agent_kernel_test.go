@@ -61,6 +61,21 @@ func TestMeCommandJSONReturnsValidatedIdentity(t *testing.T) {
 	})
 }
 
+func TestNotificationLanguage(t *testing.T) {
+	t.Run("Should translate the delivery result and preserve the retry delay in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := agentNotifyBundle(AgentNotifyRecord{Outcome: "rate-limited", RetryAfterMS: 875})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "limite de notificações atingido") {
+			t.Fatalf("notification output = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "rate-limited") || !strings.Contains(toon, "875") {
+			t.Fatalf("notification TOON = %q, %v", toon, err)
+		}
+	})
+}
+
 func TestNotifyCommandReturnsDaemonProvableOutcome(t *testing.T) {
 	t.Parallel()
 

@@ -1534,5 +1534,9 @@
     "Compaction failed": "Falha na compactação",
     "Compaction cancelled": "Compactação cancelada",
     "Compaction turn_completed": "Turno de compactação concluído",
-    "Compaction turn_failed": "Falha no turno de compactação"
+    "Compaction turn_failed": "Falha no turno de compactação",
+    "OUTCOME   %s": "RESULTADO   %s",
+    "no-client": "nenhum cliente conectado",
+    "muted-workspace": "workspace silenciado",
+    "rate-limited": "limite de notificações atingido"
 }
