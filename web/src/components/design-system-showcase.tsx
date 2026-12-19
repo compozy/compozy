@@ -1,8 +1,11 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/design_showcase";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Button, Empty, PillGroup, SearchInput, Toaster, TooltipProvider } from "@compozy/ui";
 import { SparklesIcon } from "@compozy/ui/icons";
 import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
-import { TOKEN_GROUPS } from "./design-system-showcase-tokens";
+import { tokenGroups } from "./design-system-showcase-tokens";
 import { sectionById } from "./design-system-showcase-sections";
 import { DesignSystemShowcaseLink } from "./design-system-showcase-link";
 
@@ -16,10 +19,22 @@ import { FeedbackSection, OverlaysSection } from "./design-system-showcase-feedb
 import { FoundationsTokenSection, TypographySection } from "./design-system-showcase-foundations";
 
 const FILTERS = [
-  { label: "All", value: "all" },
-  { label: "Primitives", value: "primitives" },
-  { label: "Surfaces", value: "surfaces" },
-  { label: "Motion", value: "motion" },
+  {
+    label: m.design_showcase_all,
+    value: "all",
+  },
+  {
+    label: m.design_showcase_primitives,
+    value: "primitives",
+  },
+  {
+    label: m.design_showcase_surfaces,
+    value: "surfaces",
+  },
+  {
+    label: m.design_showcase_motion,
+    value: "motion",
+  },
 ] as const;
 
 type FilterValue = (typeof FILTERS)[number]["value"];
@@ -28,58 +43,58 @@ const EXAMPLES = [
   {
     id: "typography",
     categories: ["primitives"],
-    keywords: "font heading body figtree geist mono logo wordmark eyebrow",
+    keywords: m.design_showcase_font_heading_body_figtree_geist_mono_logo_wordmark,
     Component: TypographySection,
   },
   {
     id: "buttons",
     categories: ["primitives"],
-    keywords: "action button group pill group shortcut keyboard kbd",
+    keywords: m.design_showcase_action_button_group_pill_group_shortcut_keyboard_kbd,
     Component: ButtonsAndPillsSection,
   },
   {
     id: "inputs",
     categories: ["primitives"],
-    keywords:
-      "form field textarea select native select toggle group switch search input input group",
+    keywords: m.design_showcase_form_field_textarea_select_native_select_toggle_group,
     Component: InputsAndSearchSection,
   },
   {
     id: "status",
     categories: ["primitives", "motion"],
-    keywords: "connection indicator state glyph spinner skeleton separator progress",
+    keywords:
+      m.design_showcase_connection_indicator_state_glyph_spinner_skeleton_separator_progress,
     Component: StatusAndMetricSection,
   },
   {
     id: "feedback",
     categories: ["surfaces"],
-    keywords: "alert empty toaster",
+    keywords: m.design_showcase_alert_empty_toaster,
     Component: FeedbackSection,
   },
   {
     id: "overlays",
     categories: ["surfaces", "motion"],
-    keywords: "overlay dropdown menu tabs collapsible",
+    keywords: m.design_showcase_overlay_dropdown_menu_tabs_collapsible,
     Component: OverlaysSection,
   },
   {
     id: "code-chat",
     categories: ["surfaces"],
-    keywords: "code block tool call row shell",
+    keywords: m.design_showcase_code_block_tool_call_row_shell,
     Component: CodeAndChatSection,
   },
   {
     id: "listing-row",
     categories: ["surfaces"],
-    keywords: "inventory listing row avatar",
+    keywords: m.design_showcase_inventory_listing_row_avatar,
     Component: ListingRowSection,
   },
 ] as const;
 
-function matchingTokenGroups(filter: FilterValue, query: string) {
+function matchingTokenGroups(filter: FilterValue, query: string, locale: Locale) {
   if (filter === "surfaces") return [];
   const section = sectionById("foundations");
-  return TOKEN_GROUPS.flatMap(group => {
+  return tokenGroups(locale).flatMap(group => {
     if (filter === "motion" && group.id !== "motion") return [];
     const heading = `${section.label} ${group.label}`.toLowerCase();
     if (heading.includes(query)) return [group];
@@ -91,14 +106,23 @@ function matchingTokenGroups(filter: FilterValue, query: string) {
 }
 
 export function DesignSystemShowcase() {
+  const locale = useLocale();
+
   const [filter, setFilter] = useState<FilterValue>("all");
   const [searchValue, setSearchValue] = useState("");
   const searchRef = useListingSearchShortcut();
   const query = searchValue.trim().toLowerCase();
-  const groups = matchingTokenGroups(filter, query);
+  const groups = matchingTokenGroups(filter, query, locale);
   const examples = EXAMPLES.filter(({ id, categories, keywords }) => {
     if (filter !== "all" && !categories.some(category => category === filter)) return false;
-    const terms = `${sectionById(id).label} ${keywords}`.toLowerCase();
+    const terms = [
+      id,
+      sectionById(id).label,
+      keywords({}, { locale }),
+      locale === "en" ? "" : keywords({}, { locale: "en" }),
+    ]
+      .join(" ")
+      .toLowerCase();
     return terms.replaceAll(" ", "").includes(query.replaceAll(" ", ""));
   });
   const count = examples.length + (groups.length ? 1 : 0);
@@ -132,7 +156,7 @@ export function DesignSystemShowcase() {
                 <SparklesIcon className="size-3" />
               </span>
               <h1 className="text-balance wrap-anywhere text-detail-h1 font-medium tracking-detail-h1 text-fg">
-                CompozyOS design system
+                {m.design_showcase_compozyos_design_system({}, { locale })}
               </h1>
               <span
                 data-slot="page-header-count"
@@ -152,22 +176,22 @@ export function DesignSystemShowcase() {
 
         <div
           role="toolbar"
-          aria-label="Showcase filters"
+          aria-label={m.design_showcase_showcase_filters({}, { locale })}
           className="flex min-h-11 flex-wrap items-center gap-3 border-b border-line bg-sunken px-4 py-2"
         >
           <PillGroup<FilterValue>
             value={filter}
             onChange={setFilter}
-            items={FILTERS}
-            aria-label="Filter by category"
+            items={FILTERS.map(({ value, label }) => ({ value, label: label({}, { locale }) }))}
+            aria-label={m.design_showcase_filter_by_category({}, { locale })}
             className="max-w-full flex-wrap"
           />
           <SearchInput
             value={searchValue}
             onChange={setSearchValue}
-            placeholder="Search primitives…"
+            placeholder={m.design_showcase_search_primitives({}, { locale })}
             containerClassName="ms-auto w-full min-w-0 @2xl/showcase:w-72"
-            aria-label="Search primitives"
+            aria-label={m.design_showcase_search_primitives_9({}, { locale })}
             ref={searchRef}
             aria-keyshortcuts="/"
             kbd="/"
@@ -175,7 +199,10 @@ export function DesignSystemShowcase() {
         </div>
 
         <span role="status" className="sr-only">
-          {count} {count === 1 ? "section" : "sections"}
+          {(count === 1 ? m.design_showcase_section_one : m.design_showcase_section_many)(
+            { count: count.toLocaleString(locale) },
+            { locale }
+          )}
         </span>
         <div className="flex min-w-0 flex-col gap-6 px-4 py-5 @2xl/showcase:gap-10 @2xl/showcase:px-6 @2xl/showcase:py-8">
           {groups.length > 0 && <FoundationsTokenSection groups={groups} />}
@@ -184,12 +211,12 @@ export function DesignSystemShowcase() {
           ))}
           {count === 0 && (
             <Empty
-              title="No matching sections"
+              title={m.design_showcase_no_matching_sections({}, { locale })}
               titleAs="h2"
               fill={false}
               action={
                 <Button size="sm" variant="outline" onClick={clearFilters}>
-                  Clear filters
+                  {m.design_showcase_clear_filters({}, { locale })}
                 </Button>
               }
             />

@@ -1,11 +1,12 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { UIProvider } from "@compozy/ui";
 
 import { DesignSystemShowcase } from "@/components/design-system-showcase";
 import { SECTIONS } from "@/components/design-system-showcase-sections";
-import { TOKEN_GROUPS } from "@/components/design-system-showcase-tokens";
+import { tokenGroups } from "@/components/design-system-showcase-tokens";
 
 async function renderShowcase() {
   const view = render(
@@ -24,6 +25,31 @@ async function renderShowcase() {
 }
 
 describe("DesignSystemShowcase", () => {
+  it("updates the token roles and filter labels without clearing the active search or input", async () => {
+    const previous = getLocalePreference();
+    const view = await renderShowcase();
+    try {
+      const notes = screen.getByLabelText("Notes");
+      fireEvent.change(notes, { target: { value: "Draft text" } });
+      const search = screen.getByPlaceholderText(/search primitives/i);
+      fireEvent.change(search, { target: { value: "input" } });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByPlaceholderText("Buscar primitivos…")).toHaveValue("input");
+      expect(screen.getByLabelText("Notas")).toHaveValue("Draft text");
+      fireEvent.change(search, { target: { value: "paleta de estados" } });
+      expect(screen.getByTestId("token-group-signal")).toHaveTextContent("Paleta de estados");
+      expect(screen.getByTestId("token---color-success")).toHaveTextContent(
+        "Em andamento ou concluído"
+      );
+      expect(screen.queryByTestId("section-inputs")).not.toBeInTheDocument();
+    } finally {
+      view.unmount();
+      setLocalePreference(previous);
+    }
+  });
+
   it("renders the static showcase sections, links, primitives, and token swatches", async () => {
     await renderShowcase();
 
@@ -94,11 +120,11 @@ describe("DesignSystemShowcase", () => {
     expect(block.querySelector('[data-slot="code-block"]')).toBeInTheDocument();
     expect(block.querySelector('[data-slot="tool-call-row"]')).toBeInTheDocument();
 
-    for (const group of TOKEN_GROUPS) {
+    for (const group of tokenGroups("en")) {
       expect(screen.getByTestId(`token-group-${group.id}`)).toBeInTheDocument();
     }
 
-    for (const group of TOKEN_GROUPS) {
+    for (const group of tokenGroups("en")) {
       const groupElement = screen.getByTestId(`token-group-${group.id}`);
       for (const swatch of group.swatches) {
         const card = within(groupElement).getByTestId(`token-${swatch.token}`);
@@ -109,7 +135,9 @@ describe("DesignSystemShowcase", () => {
       }
     }
 
-    const kinds = new Set(TOKEN_GROUPS.flatMap(group => group.swatches.map(swatch => swatch.kind)));
+    const kinds = new Set(
+      tokenGroups("en").flatMap(group => group.swatches.map(swatch => swatch.kind))
+    );
     expect(kinds.has("color")).toBe(true);
     expect(kinds.has("radius")).toBe(true);
     expect(kinds.has("duration")).toBe(true);
