@@ -1,0 +1,33 @@
+---
+title: Segurança e privacidade da conta
+description: Confira os acessos recentes, altere as preferências de novidades do produto e exclua uma conta do Compozy Cloud.
+---
+
+## Reconheça um novo acesso
+
+A página de ativação mostra o computador, a plataforma, o código e a localização aproximada da solicitação, quando disponível. Só continue se você iniciou o login naquele computador.
+
+Quando um dispositivo entra pela primeira vez, o Compozy Cloud envia um e-mail e lista o dispositivo em **Configurações → Conta** por sete dias. Você pode revogar o acesso do dispositivo pelas configurações. O e-mail também oferece **Revogar este dispositivo** após um novo login no Google com o e-mail verificado da conta. **Dispensar** remove os avisos que aparecem naquele momento na instalação.
+
+## Nomeie os dispositivos
+
+Cada dispositivo conectado à sua conta tem um nome próprio, independente do nome de qualquer computador. Use a CLI para listar os dispositivos e renomear um deles.
+
+```sh
+compozy account devices list
+compozy account devices rename dev_5k1p9z "Work laptop"
+```
+
+Um dispositivo com acesso de membro só pode alterar o próprio nome. Um dispositivo administrador pode renomear qualquer dispositivo da conta. Renomear um dispositivo mantém o nome do computador e as sessões de todos os usuários. Por HTTP local ou UDS, use `GET /api/account/devices` e `PATCH /api/account/devices/{id}` com `name`.
+
+## Escolha se quer receber novidades do produto
+
+O envio de novidades fica desativado por padrão. Você pode ativá-lo ao entrar ou alterar a preferência em **Configurações → Conta → E-mail**. O link para cancelar a inscrição abre uma página de confirmação. Se o seu app de e-mail permitir o cancelamento com um clique, ele pode aplicar a alteração diretamente. Você recebe os avisos de segurança e da conta independentemente dessa preferência.
+
+## Exclua sua conta
+
+Em um dispositivo administrador, abra **Configurações → Conta → Excluir conta** e confirme o endereço de e-mail da conta. A instalação encerra a sessão imediatamente. O Compozy Cloud conclui a exclusão em segundo plano, desvincula os computadores e encerra o acesso nas outras instalações. Os projetos e as sessões locais permanecem nos seus computadores.
+
+A exclusão da conta encerra o Compozy Pro imediatamente. O primeiro pagamento ou a renovação anual recebe reembolso integral se atender aos critérios do [prazo de 14 dias](/legal/refunds).
+
+Se sua conta estiver suspensa, entre em contato pelo e-mail support@compozy.com. Após o fim da suspensão, um computador autenticado pelo vínculo pode recuperar o acesso na próxima verificação. Entre novamente nos demais dispositivos.
