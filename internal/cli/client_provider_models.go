@@ -175,8 +175,8 @@ func (e *providerModelRefreshAPIError) Error() string {
 		if source.FailureReason == "" {
 			source.FailureReason = "refresh_failed"
 		}
-		source = providerModelSourceStatusHumanSource(source)
-		details = append(details, source.ProviderID+" ("+source.FailureReason+"): "+source.LastError)
+		message, _ := providerModelRefreshGuidance(source)
+		details = append(details, source.ProviderID+" ("+source.FailureReason+"): "+message)
 	}
 	return strings.Join(details, " ")
 }

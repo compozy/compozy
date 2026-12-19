@@ -357,17 +357,26 @@ func (format OutputFormat) providerModelSourceRow(source ProviderModelSourceStat
 }
 
 func providerModelRefreshMessage(source ProviderModelSourceStatusRecord) string {
+	message, guidance := providerModelRefreshGuidance(source)
+	if guidance {
+		return humanLabel(message)
+	}
+	return message
+}
+
+// providerModelRefreshGuidance returns the English refresh guidance for a source.
+// It reports false when it keeps the raw daemon error.
+func providerModelRefreshGuidance(source ProviderModelSourceStatusRecord) (string, bool) {
 	switch source.FailureReason {
 	case "auth_required":
-		return humanLabel("Sign in to update the model list.")
+		return "Sign in to update the model list.", true
 	case "timeout":
-		return humanLabel("The model list took too long to update. Try refreshing again.")
-	default:
-		if source.RefreshState == string(modelcatalog.RefreshStateFailed) {
-			return humanLabel("Could not update the model list. Try refreshing again.")
-		}
-		return source.LastError
+		return "The model list took too long to update. Try refreshing again.", true
 	}
+	if source.RefreshState == string(modelcatalog.RefreshStateFailed) {
+		return "Could not update the model list. Try refreshing again.", true
+	}
+	return source.LastError, false
 }
 
 func optionalProviderArg() cobra.PositionalArgs {
