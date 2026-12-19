@@ -176,7 +176,7 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 	b.writerMu.Lock()
 	defer b.writerMu.Unlock()
 	writer := b.currentWriter()
-	if err := p.Driver.FenceWriter(ctx, epoch, writer); err != nil {
+	if err := p.FenceWriter(ctx, epoch, writer); err != nil {
 		return err
 	}
 	p.epoch.Store(epoch)
