@@ -1,0 +1,26 @@
+{
+    "name": "@compozy/i18n",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": "./src/locale.ts",
+        "./react": "./src/react.ts",
+        "./messages/*": "./generated/*.js"
+    },
+    "scripts": {
+        "build": "bun scripts/generate.ts",
+        "typecheck": "tsrs --noEmit"
+    },
+    "devDependencies": {
+        "@inlang/paraglide-js": "3.5.0",
+        "@types/node": "26.6.11",
+        "@types/react": "19.3.3",
+        "react": "19.3.1",
+        "vitest": "5.1.2"
+    },
+    "peerDependencies": {
+        "react": "19.3.1"
+    }
+}

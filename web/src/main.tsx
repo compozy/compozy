@@ -2,6 +2,7 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 
+import { installLocaleRuntime } from "@compozy/i18n";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
@@ -47,6 +48,8 @@ declare module "@tanstack/react-router" {
 
 // Keeps <html> painted with the resolved theme (the boot script set it pre-paint).
 installThemeRuntime();
+const disposeLocale = installLocaleRuntime();
+if (import.meta.hot) import.meta.hot.dispose(disposeLocale);
 
 const rootElement = document.getElementById("app");
 if (rootElement && !rootElement.innerHTML) {

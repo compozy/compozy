@@ -54,8 +54,21 @@
             "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/catalog/icons/**"],
             "outputs": ["storybook-static/**"]
         },
-        "@compozy/ui#build": {
+        "@compozy/i18n#build": {
             "dependsOn": [],
+            "inputs": ["package.json", "messages/**/*.json", "scripts/*.ts", "src/*.ts"],
+            "outputs": ["generated/**"]
+        },
+        "@compozy/i18n#i18n": {
+            "dependsOn": ["build"],
+            "outputs": []
+        },
+        "@compozy/i18n#transit": {
+            "dependsOn": ["build"],
+            "outputs": []
+        },
+        "@compozy/ui#build": {
+            "dependsOn": ["^build"],
             "outputs": []
         },
         "@compozy/brand#build": {
@@ -196,6 +209,7 @@
             "outputs": []
         },
         "dev": {
+            "dependsOn": ["^i18n"],
             "cache": false,
             "persistent": true
         },
