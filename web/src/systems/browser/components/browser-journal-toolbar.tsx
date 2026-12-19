@@ -24,6 +24,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 import { Download } from "@compozy/ui/icons";
+import type { BrowserJournalFacets } from "../types";
 import { browserJournalKind } from "./browser-journal-kind";
 import { JournalTime } from "./browser-journal-time";
 import { rangeLabel, type JournalRange } from "../lib/browser-journal-range";
@@ -38,13 +39,10 @@ export interface JournalFilters extends JournalRange {
   session_id?: string;
 }
 export type ExportFormat = "markdown-zip" | "json-zip";
-export interface Choice {
-  value: string;
-  label: string;
-  count: number;
+type Choice = BrowserJournalFacets["tabs"][number] & {
   icon?: string;
   detail?: string;
-}
+};
 export interface ToolbarProps {
   filters: JournalFilters;
   onChange: (filters: JournalFilters) => void;
@@ -52,7 +50,7 @@ export interface ToolbarProps {
   sessions: Choice[];
   kinds: Choice[];
   actors: Choice[];
-  outcomes?: Choice[];
+  outcomes?: BrowserJournalFacets["outcomes"];
   noFacets?: boolean;
   exporting?: boolean;
   onExport?: (format: ExportFormat) => void;
