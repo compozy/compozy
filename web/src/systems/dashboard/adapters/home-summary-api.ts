@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 import {
   apiClient,
   apiRequestFailed,
@@ -48,11 +49,11 @@ export async function getHomeLoopExecutionsSummary(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch Loop outcomes summary", response, error),
+      defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_outcomes_summary(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch Loop outcomes summary");
+  return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_outcomes_summary());
 }
 
 /** Daily normally-finished user session counts (`GET /api/sessions/finished-summary`). */
@@ -74,11 +75,19 @@ export async function getHomeFinishedSessionsSummary(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch finished sessions summary", response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_finished_sessions_summary(),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch finished sessions summary");
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_finished_sessions_summary()
+  );
 }
 
 /**
@@ -105,11 +114,11 @@ export async function listHomeAttentionLoopNodes(
     });
     if (apiRequestFailed(response, error)) {
       throw new DashboardApiError(
-        defaultApiErrorMessage("Failed to fetch Loop attention nodes", response, error),
+        defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_attention_nodes(), response, error),
         response.status
       );
     }
-    return requireResponseData(data, response, "Failed to fetch Loop attention nodes");
+    return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_attention_nodes());
   }
 
   const { data, error, response } = await apiClient.GET(
@@ -128,9 +137,9 @@ export async function listHomeAttentionLoopNodes(
   );
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch Loop attention nodes", response, error),
+      defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_attention_nodes(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch Loop attention nodes");
+  return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_attention_nodes());
 }

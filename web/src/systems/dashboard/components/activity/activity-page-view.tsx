@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 /** S14: the Dashboard's Activity page, built from the Dashboard's own zones. */
 import {
   CircleHelp,
@@ -49,15 +51,48 @@ import {
 } from "../home-zone-shape";
 
 const RESULT: Record<ActivityResult, { label: string; tone: PillTone }> = {
-  allowed: { label: "Allowed", tone: "neutral" },
-  declined: { label: "Declined", tone: "warning" },
-  expired: { label: "No answer", tone: "warning" },
+  allowed: {
+    get label() {
+      return m.dashboard_allowed();
+    },
+    tone: "neutral",
+  },
+  declined: {
+    get label() {
+      return m.dashboard_declined();
+    },
+    tone: "warning",
+  },
+  expired: {
+    get label() {
+      return m.dashboard_no_answer();
+    },
+    tone: "warning",
+  },
 };
 
 const SERIES = [
-  { key: "allowed", fill: "var(--color-viz-bar)", label: "Allowed" },
-  { key: "declined", fill: "var(--color-warning)", label: "Declined" },
-  { key: "expired", fill: "var(--color-destructive)", label: "No answer" },
+  {
+    key: "allowed",
+    fill: "var(--color-viz-bar)",
+    get label() {
+      return m.dashboard_allowed();
+    },
+  },
+  {
+    key: "declined",
+    fill: "var(--color-warning)",
+    get label() {
+      return m.dashboard_declined();
+    },
+  },
+  {
+    key: "expired",
+    fill: "var(--color-destructive)",
+    get label() {
+      return m.dashboard_no_answer();
+    },
+  },
 ] as const;
 
 const ACTION_ICON: Record<string, LucideIcon> = {
@@ -83,42 +118,54 @@ function Trend({ label, values }: { label: string; values: readonly number[] }) 
 }
 
 function Stats({ filter, model }: { filter: ActivityFilter; model: ActivityModel }) {
+  const locale = useLocale();
+
   const share = model.total > 0 ? Math.round((model.allowed / model.total) * 100) : 0;
   const series = (key: ActivityResult) => model.days.map(day => day[key]);
   return (
     <MetricGrid columns={4}>
       <Metric
-        label={filter === "all" ? "Actions" : "Ran without you"}
+        label={
+          filter === "all"
+            ? m.dashboard_actions({}, { locale })
+            : m.dashboard_ran_without_you({}, { locale })
+        }
         labelCase="eyebrow"
-        subtext="last 14 days"
+        subtext={m.dashboard_last_14_days({}, { locale })}
         trailing={
           <Trend
-            label="Actions per day over the last 14 days"
+            label={m.dashboard_actions_per_day_over_the_last_14_days({}, { locale })}
             values={model.days.map(day => day.allowed + day.declined + day.expired)}
           />
         }
-        value={model.total.toLocaleString("en-US")}
+        value={model.total.toLocaleString(locale)}
       />
       <Metric
-        label="Allowed"
+        label={m.dashboard_allowed({}, { locale })}
         labelCase="eyebrow"
-        subtext={`${share}% went straight through`}
-        trailing={<Trend label="Allowed per day" values={series("allowed")} />}
-        value={model.allowed.toLocaleString("en-US")}
+        subtext={m.dashboard_share_went_straight_through({ share }, { locale })}
+        trailing={
+          <Trend label={m.dashboard_allowed_per_day({}, { locale })} values={series("allowed")} />
+        }
+        value={model.allowed.toLocaleString(locale)}
       />
       <Metric
-        label="Declined"
+        label={m.dashboard_declined({}, { locale })}
         labelCase="eyebrow"
-        subtext="a rule said no"
-        trailing={<Trend label="Declined per day" values={series("declined")} />}
+        subtext={m.dashboard_a_rule_said_no({}, { locale })}
+        trailing={
+          <Trend label={m.dashboard_declined_per_day({}, { locale })} values={series("declined")} />
+        }
         value={model.declined}
       />
       <Metric
-        label="No answer"
+        label={m.dashboard_no_answer({}, { locale })}
         labelCase="eyebrow"
-        subtext="waited, then stopped"
+        subtext={m.dashboard_waited_then_stopped({}, { locale })}
         tone={model.expired > 0 ? "warning" : "default"}
-        trailing={<Trend label="No answer per day" values={series("expired")} />}
+        trailing={
+          <Trend label={m.dashboard_no_answer_per_day({}, { locale })} values={series("expired")} />
+        }
         value={model.expired}
       />
     </MetricGrid>
@@ -126,14 +173,20 @@ function Stats({ filter, model }: { filter: ActivityFilter; model: ActivityModel
 }
 
 function Outcomes({ model }: { model: ActivityModel }) {
+  const locale = useLocale();
+
   return (
     <Section
-      label="What happened"
-      right={<span className="text-eyebrow text-muted-foreground">By day</span>}
+      label={m.dashboard_what_happened({}, { locale })}
+      right={
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_by_day({}, { locale })}
+        </span>
+      }
     >
       <Panel bodyClassName="flex flex-col gap-3">
         <Chart
-          ariaLabel="Actions per day by outcome over the last 14 days"
+          ariaLabel={m.dashboard_actions_per_day_by_outcome_over_the_last({}, { locale })}
           className="min-h-44"
           height="fill"
           kind="stacked"
@@ -163,11 +216,13 @@ function Outcomes({ model }: { model: ActivityModel }) {
 }
 
 function StartedBy({ row }: { row: ActivityRow }) {
+  const locale = useLocale();
+
   if (row.starter === "unknown") {
     return (
       <span className="inline-flex items-center gap-1.5 text-subtle">
         <CircleHelp aria-hidden="true" className="size-3.5" />
-        Unknown
+        {m.dashboard_unknown({}, { locale })}
       </span>
     );
   }
@@ -207,14 +262,16 @@ export function ActivityActionCell({
 }
 
 export function ActivityLogHeader() {
+  const locale = useLocale();
+
   return (
     <TableHeader>
       <TableRow>
-        <TableHead>When</TableHead>
-        <TableHead>What</TableHead>
-        <TableHead>Agent</TableHead>
-        <TableHead>Started by</TableHead>
-        <TableHead className="text-end">Result</TableHead>
+        <TableHead>{m.dashboard_when({}, { locale })}</TableHead>
+        <TableHead>{m.dashboard_what({}, { locale })}</TableHead>
+        <TableHead>{m.dashboard_agent({}, { locale })}</TableHead>
+        <TableHead>{m.dashboard_started_by({}, { locale })}</TableHead>
+        <TableHead className="text-end">{m.dashboard_result({}, { locale })}</TableHead>
       </TableRow>
     </TableHeader>
   );
@@ -297,6 +354,8 @@ export function ActivityPageView({
   workspaceName,
   agentMark,
 }: ActivityPageViewProps) {
+  const locale = useLocale();
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="activity-page">
       <div className={cn(PAGE_CONTENT_GUTTER, HOME_BODY_CLASS)}>
@@ -304,9 +363,12 @@ export function ActivityPageView({
         {model.total === 0 ? (
           <Panel>
             <Empty
-              description="When a heartbeat, automation or extension does something on its own, it shows up here."
+              description={m.dashboard_when_a_heartbeat_automation_or_extension_does_something(
+                {},
+                { locale }
+              )}
               icon={MoonStar}
-              title="Nothing ran on its own yet"
+              title={m.dashboard_nothing_ran_on_its_own_yet({}, { locale })}
             />
           </Panel>
         ) : (
@@ -317,7 +379,7 @@ export function ActivityPageView({
             <div className={HOME_ZONE_PAIR_CLASS}>
               <Outcomes model={model} />
               <div className="flex flex-col gap-5">
-                <Section label="Who started it">
+                <Section label={m.dashboard_who_started_it({}, { locale })}>
                   <Panel>
                     <StatusBreakdown
                       items={model.starters.map(item => ({
@@ -328,7 +390,7 @@ export function ActivityPageView({
                     />
                   </Panel>
                 </Section>
-                <Section label="Which agents">
+                <Section label={m.dashboard_which_agents({}, { locale })}>
                   <Panel>
                     <StatusBreakdown
                       items={model.agents.map(({ name, value }) => {
@@ -342,10 +404,12 @@ export function ActivityPageView({
             </div>
             <Section
               count={rows.length}
-              label="Everything it did"
+              label={m.dashboard_everything_it_did({}, { locale })}
               right={
                 truncated ? (
-                  <span className="text-eyebrow text-muted-foreground">Latest 1,000</span>
+                  <span className="text-eyebrow text-muted-foreground">
+                    {m.dashboard_latest_1_000({}, { locale })}
+                  </span>
                 ) : undefined
               }
             >
@@ -353,7 +417,10 @@ export function ActivityPageView({
                 <Log agentMark={agentMark} rows={rows} />
               ) : (
                 <Panel>
-                  <Empty description="Try a different word." title="Nothing matches that" />
+                  <Empty
+                    description={m.dashboard_try_a_different_word({}, { locale })}
+                    title={m.dashboard_nothing_matches_that({}, { locale })}
+                  />
                 </Panel>
               )}
             </Section>

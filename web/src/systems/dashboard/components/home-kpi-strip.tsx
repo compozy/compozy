@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 
 import { Metric, MetricGrid, SkeletonText, Sparkline, type MetricGridColumns } from "@compozy/ui";
@@ -26,32 +29,49 @@ export interface HomeKpiStripProps {
   finishedToday?: HomeFinishedTodayModel;
 }
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 function finishedDetail(finished: HomeFinishedTodayModel): string {
   const parts: string[] = [];
   if (!finished.sessionsKnown) {
-    parts.push("Sessions unavailable");
+    parts.push(m.dashboard_sessions_unavailable());
   } else if (finished.sessions > 0) {
-    parts.push(plural(finished.sessions, "session"));
+    parts.push(
+      finished.sessions === 1
+        ? m.dashboard_one_sessions()
+        : m.dashboard_many_sessions({ count: finished.sessions })
+    );
   }
   if (!finished.loopsKnown) {
-    parts.push("Loop steps unavailable");
+    parts.push(m.dashboard_loop_steps_unavailable());
   } else if (finished.loopSteps > 0) {
-    parts.push(plural(finished.loopSteps, "Loop step"));
+    parts.push(
+      finished.loopSteps === 1
+        ? m.dashboard_one_steps()
+        : m.dashboard_many_steps({ count: finished.loopSteps })
+    );
   }
   if (finished.loopsKnown && finished.failed > 0) {
-    parts.push(`${finished.failed} failed`);
+    parts.push(m.dashboard_failed_failed({ failed: finished.failed }));
   }
-  return parts.length > 0 ? parts.join(" · ") : "nothing ended yet";
+  return parts.length > 0 ? parts.join(" · ") : m.dashboard_nothing_ended_yet();
 }
 
 function usageCostDetail(overview: HomeOverview): string {
   const cost = overview.usage.estimated_cost;
   if (cost === undefined || cost === null) {
-    return overview.usage.cost_status === "included" ? "cost included in plan" : "cost unavailable";
+    return overview.usage.cost_status === "included"
+      ? m.dashboard_cost_included_in_plan()
+      : m.dashboard_cost_unavailable();
   }
-  return `≈ ${cost.toFixed(2)} ${overview.usage.cost_currency ?? ""} estimated`.trimEnd();
+  return m
+    .dashboard_value_value_1_estimated({
+      value: cost.toLocaleString(getLocale(), {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        useGrouping: false,
+      }),
+      value_1: String(overview.usage.cost_currency ?? ""),
+    })
+    .trimEnd();
 }
 
 function resolveKpiStripModel(
@@ -136,6 +156,8 @@ export function HomeKpiStrip({
   showEmptyNeedsYou = false,
   finishedToday,
 }: HomeKpiStripProps) {
+  const locale = useLocale();
+
   const model = resolveKpiStripModel(overview, finishedToday, showEmptyNeedsYou);
 
   return (
@@ -153,7 +175,7 @@ export function HomeKpiStrip({
           <Metric
             className="h-full"
             label={HOME_KPI_LABELS.needsYou}
-            subtext="nothing waiting"
+            subtext={m.dashboard_nothing_waiting({}, { locale })}
             value={0}
           />
         </div>
@@ -173,7 +195,10 @@ export function HomeKpiStrip({
           detail={
             model.hasUsageSparkline ? (
               <Sparkline
-                ariaLabel={`Tokens per day over the last ${overview.usage.window_days} days`}
+                ariaLabel={m.dashboard_tokens_per_day_over_the_last_window_days(
+                  { window_days: overview.usage.window_days },
+                  { locale }
+                )}
                 className="w-16"
                 height={HOME_KPI_SPARKLINE_HEIGHT}
                 values={model.usageValues}

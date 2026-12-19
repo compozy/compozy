@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { ListFilter } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -21,6 +23,8 @@ export interface VaultListFiltersProps {
  * the prefix search).
  */
 export function VaultListFilters({ namespace, onNamespaceChange }: VaultListFiltersProps) {
+  const locale = useLocale();
+
   const fields = buildVaultFilterFields();
   const chips = vaultFiltersToChips({ namespace });
 
@@ -38,14 +42,14 @@ export function VaultListFilters({ namespace, onNamespaceChange }: VaultListFilt
       size="sm"
       trigger={
         <Button
-          aria-label="Add filter"
+          aria-label={m.vault_add_filter({}, { locale })}
           data-testid="vault-list-filters-add"
           size="sm"
           type="button"
           variant="ghost"
         >
           <ListFilter aria-hidden="true" />
-          Filter
+          {m.vault_filter({}, { locale })}
         </Button>
       }
     />

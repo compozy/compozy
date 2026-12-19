@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Check, ChevronDown } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -42,20 +44,20 @@ function glyphForItem(item: HomeNeedsYouItem): {
 } {
   switch (item.kind) {
     case "session_failed":
-      return { state: "failed", label: "Failed" };
+      return { state: "failed", label: m.dashboard_failed() };
     case "loop_quarantined":
-      return { state: "attention", label: "Needs a decision" };
+      return { state: "attention", label: m.dashboard_needs_a_decision() };
     case "session_permission":
-      return { state: "attention", label: "Waiting for permission" };
+      return { state: "attention", label: m.dashboard_waiting_for_permission() };
     case "session_question":
     case "loop_question":
-      return { state: "attention", label: "Waiting for your answer" };
+      return { state: "attention", label: m.dashboard_waiting_for_your_answer() };
     case "loop_review":
-      return { state: "attention", label: "Waiting for your review" };
+      return { state: "attention", label: m.dashboard_waiting_for_your_review() };
     case "safety_hook":
-      return { state: "attention", label: "Safety hook retired" };
+      return { state: "attention", label: m.dashboard_safety_hook_retired() };
     default:
-      return { state: "attention", label: "Needs attention" };
+      return { state: "attention", label: m.dashboard_needs_attention() };
   }
 }
 
@@ -110,6 +112,8 @@ function HomeAttentionRow({
   onRetryNode,
   isMutating,
 }: HomeAttentionRowProps) {
+  const locale = useLocale();
+
   if (resolved) {
     return (
       <div
@@ -117,12 +121,15 @@ function HomeAttentionRow({
         data-resolved={resolved}
         data-slot="home-attention-row"
       >
-        <StateGlyph label="Resolved" state="done" />
+        <StateGlyph label={m.dashboard_resolved({}, { locale })} state="done" />
         <span className="wrap-anywhere text-small-body text-muted-foreground">
-          Retrying — <span className="font-medium text-fg-strong">{item.title}</span> is queued
-          again
+          {m.dashboard_retrying({}, { locale })}
+          <span className="font-medium text-fg-strong">{item.title}</span>
+          {m.dashboard_is_queued_again({}, { locale })}
         </span>
-        <span className="font-mono text-mono-id tabular-nums text-subtle">now</span>
+        <span className="font-mono text-mono-id tabular-nums text-subtle">
+          {m.dashboard_now({}, { locale })}
+        </span>
       </div>
     );
   }
@@ -147,7 +154,7 @@ function HomeAttentionRow({
         ) : null}
         {item.kind === "loop_quarantined" ? (
           <Pill className="shrink-0" size="xs" tone="attn">
-            Needs a decision
+            {m.dashboard_needs_a_decision({}, { locale })}
           </Pill>
         ) : null}
         <span className="min-w-0 wrap-anywhere text-small-body text-muted-foreground">
@@ -157,7 +164,8 @@ function HomeAttentionRow({
       <span className="flex flex-wrap items-center gap-x-2 text-meta tabular-nums text-subtle @max-2xl/attention:col-start-2">
         {item.expiresAt ? (
           <span className="text-warning">
-            closes <Time iso={item.expiresAt} />
+            {m.dashboard_closes({}, { locale })}
+            <Time iso={item.expiresAt} />
           </span>
         ) : null}
         <Time iso={item.occurredAt} />
@@ -165,7 +173,7 @@ function HomeAttentionRow({
       <span className="flex flex-wrap items-center justify-end gap-1.5 @max-sm/attention:col-start-2 @max-sm/attention:justify-start">
         {item.canMarkRead && item.notificationId ? (
           <Button
-            aria-label={`Mark ${item.title} as read`}
+            aria-label={m.dashboard_mark_title_as_read({ title: item.title }, { locale })}
             disabled={isMutating || acknowledgementDisabled}
             onClick={() => onAcknowledge(item.notificationId)}
             size="icon-sm"
@@ -182,9 +190,9 @@ function HomeAttentionRow({
               size="sm"
               variant="secondary"
             >
-              Retry
+              {m.dashboard_retry({}, { locale })}
             </Button>
-            {renderItemLink(item, openSearch, "ghost", "Open")}
+            {renderItemLink(item, openSearch, "ghost", m.dashboard_open({}, { locale }))}
           </>
         ) : (
           renderItemLink(item, openSearch, "secondary", item.actionLabel)
@@ -195,13 +203,15 @@ function HomeAttentionRow({
 }
 
 function HomeAttentionPartialNote() {
+  const locale = useLocale();
+
   return (
     <div
       className="flex items-center gap-2 border-b border-line-soft px-4 py-2 text-small-body text-warning"
       data-slot="home-attention-partial"
     >
       <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>Some items needing you could not be loaded — this list may be incomplete.</span>
+      <span>{m.dashboard_some_items_needing_you_could_not_be_loaded({}, { locale })}</span>
     </div>
   );
 }
@@ -216,13 +226,15 @@ function resolveAttentionOpenSearch(
 }
 
 function HomeAttentionErrorSection({ errorMessage }: { errorMessage: string | null }) {
+  const locale = useLocale();
+
   return (
-    <Section data-slot="home-attention" label="Needs you">
+    <Section data-slot="home-attention" label={m.dashboard_needs_you({}, { locale })}>
       <Empty
         data-slot="home-attention-error"
-        description={errorMessage ?? "Try again in a moment."}
+        description={errorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })}
         icon={AlertTriangle}
-        title="Couldn't load items needing you"
+        title={m.dashboard_couldnt_load_items_needing_you({}, { locale })}
       />
     </Section>
   );
@@ -239,15 +251,20 @@ function HomeAttentionClearAllButton({
   pending: boolean;
   onClearAll: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Button
-      aria-label={`Clear all notifications in ${scopeLabel}`}
+      aria-label={m.dashboard_clear_all_notifications_in_scope_label(
+        { scope_label: scopeLabel },
+        { locale }
+      )}
       disabled={disabled}
       onClick={onClearAll}
       size="sm"
       variant="quiet"
     >
-      {pending ? "Clearing…" : "Clear all"}
+      {pending ? m.dashboard_clearing({}, { locale }) : m.dashboard_clear_all({}, { locale })}
     </Button>
   );
 }
@@ -261,9 +278,13 @@ function HomeAttentionExpandButton({
   showAll: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Button onClick={onToggle} size="sm" variant="link">
-      {showAll ? "Show less" : `Show all ${countLabel}`}
+      {showAll
+        ? m.dashboard_show_less({}, { locale })
+        : m.dashboard_show_all_count_label({ count_label: countLabel }, { locale })}
       <ChevronDown aria-hidden="true" className={showAll ? "rotate-180" : undefined} />
     </Button>
   );
@@ -301,9 +322,11 @@ export function HomeAttentionZone({
   needsYou,
   actions,
   notificationScope,
-  scopeLabel = "Selected scope",
+  scopeLabel = m.dashboard_selected_scope(),
   bindItemsToOwner = false,
 }: HomeAttentionZoneProps) {
+  const locale = useLocale();
+
   const [showAll, setShowAll] = useState(false);
 
   if (needsYou.items.length === 0) {
@@ -322,7 +345,7 @@ export function HomeAttentionZone({
     <Section
       count={countLabel}
       data-slot="home-attention"
-      label="Needs you"
+      label={m.dashboard_needs_you({}, { locale })}
       right={
         clearable ? (
           <HomeAttentionClearAllButton

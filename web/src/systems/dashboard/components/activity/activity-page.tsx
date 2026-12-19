@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { AgentAvatar, Empty, PillGroup, SearchInput, useTopbarSlot } from "@compozy/ui";
@@ -11,8 +13,18 @@ import { ActivityPageView } from "./activity-page-view";
 import { HomeDashboardSkeleton } from "../home-dashboard-skeleton";
 
 const FILTERS: { value: ActivityFilter; label: string }[] = [
-  { value: "all", label: "Everything" },
-  { value: "unattended", label: "Nobody watching" },
+  {
+    value: "all",
+    get label() {
+      return m.dashboard_everything();
+    },
+  },
+  {
+    value: "unattended",
+    get label() {
+      return m.dashboard_nobody_watching();
+    },
+  },
 ];
 
 function agentMark(name: string, size: number) {
@@ -33,20 +45,22 @@ function agentMark(name: string, size: number) {
 }
 
 export function ActivityPage({ onBack }: { onBack: () => void }) {
+  const locale = useLocale();
+
   const page = useActivityPage();
 
   useTopbarSlot({
-    crumb: "Activity",
-    crumbs: [{ id: "dashboard", label: "Dashboard", onSelect: onBack }],
+    crumb: m.dashboard_activity({}, { locale }),
+    crumbs: [{ id: "dashboard", label: m.dashboard_dashboard({}, { locale }), onSelect: onBack }],
     onBack,
     toolbar: (
       <>
         <PillGroup items={FILTERS} onChange={page.setFilter} size="sm" value={page.filter} />
         <SearchInput
-          aria-label="Search activity"
+          aria-label={m.dashboard_search_activity({}, { locale })}
           containerClassName="ms-auto w-64 max-w-full"
           onChange={page.setQuery}
-          placeholder="Search activity…"
+          placeholder={m.dashboard_search_activity_9({}, { locale })}
           value={page.query}
         />
       </>
@@ -61,7 +75,7 @@ export function ActivityPage({ onBack }: { onBack: () => void }) {
         icon={AlertCircle}
         role="alert"
         size="compact"
-        title="Couldn't load activity"
+        title={m.dashboard_couldnt_load_activity({}, { locale })}
       />
     );
   }

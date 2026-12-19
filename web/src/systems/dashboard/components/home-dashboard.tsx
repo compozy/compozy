@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
@@ -43,7 +45,7 @@ function resolveDashboardMeta(model: HomeDashboardModel): {
       model.overviewStatus === "ready" && model.overview ? "ready" : model.overviewStatus,
     projectName: model.scope.dataScope.kind === "project" ? model.activeWorkspaceName : null,
     workspaceName: model.scope.dataScope.kind === "all" ? null : model.activeWorkspaceName,
-    scopeLabel: model.activeWorkspaceName ?? "Selected project",
+    scopeLabel: model.activeWorkspaceName ?? m.dashboard_selected_project(),
     bindItemsToOwner: model.scope.dataScope.kind === "all",
   };
 }
@@ -148,6 +150,8 @@ export function HomeDashboard({
   onOpenActivity,
   ...props
 }: HomeDashboardProps) {
+  const locale = useLocale();
+
   const model = useHomeDashboard({ liveEnabled });
   const meta = resolveDashboardMeta(model);
   const overview = model.overview;
@@ -160,13 +164,18 @@ export function HomeDashboard({
     >
       <HomePageMeta workspaceName={meta.projectName} />
       <DataSurface state={meta.overviewState}>
-        <DataSurface.Loading className={HOME_ZONE_STACK_CLASS} label="Loading home dashboard">
+        <DataSurface.Loading
+          className={HOME_ZONE_STACK_CLASS}
+          label={m.dashboard_loading_home_dashboard({}, { locale })}
+        >
           <HomeDashboardSkeleton usageWindow={model.usageWindow} />
         </DataSurface.Loading>
         <DataSurface.Error
-          description={model.overviewErrorMessage ?? "Try again in a moment."}
+          description={
+            model.overviewErrorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })
+          }
           icon={AlertTriangle}
-          title="Unable to load the home overview"
+          title={m.dashboard_unable_to_load_the_home_overview({}, { locale })}
         />
         <DataSurface.Content>
           {overview ? (
@@ -198,10 +207,12 @@ export function HomeDashboard({
 
 function workingNowDetail(sessions: number, loops: number): string {
   if (sessions + loops === 0) {
-    return "no live work";
+    return m.dashboard_no_live_work();
   }
-  const sessionLabel = `${sessions} session${sessions === 1 ? "" : "s"}`;
-  const loopLabel = `${loops} Loop${loops === 1 ? "" : "s"}`;
+  const sessionLabel =
+    sessions === 1 ? m.dashboard_one_sessions() : m.dashboard_many_sessions({ count: sessions });
+  const loopLabel =
+    loops === 1 ? m.dashboard_one_loops() : m.dashboard_many_loops({ count: loops });
   if (loops === 0) {
     return sessionLabel;
   }

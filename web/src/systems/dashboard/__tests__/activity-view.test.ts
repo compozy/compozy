@@ -1,4 +1,5 @@
 // Invariant: the Activity page reads honest totals and never guesses who started the work.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,6 +17,24 @@ import {
 const NOW = new Date(ACTIVITY_NOW);
 
 describe("activity view", () => {
+  it("Should translate activity totals without changing the filter or counts", () => {
+    const previous = getLocalePreference();
+    try {
+      const rollup = activityRollupFixture(true);
+      setLocalePreference("pt-BR");
+      const result = deriveActivityModel(
+        "unattended",
+        rollup.rollups,
+        activityEntriesFixture(true),
+        new Date(rollup.until),
+        NOW
+      );
+      expect(result.total).toBe(5);
+      expect(result.sentence).toBe("5 ações executadas sem ninguém na conversa.");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
   it("Should show a row from before the upgrade as unknown [UT-049]", () => {
     const legacy = activityEntriesFixture(false).find(row => row.initiator_kind === "");
     expect(activityStarter("")).toBe("unknown");

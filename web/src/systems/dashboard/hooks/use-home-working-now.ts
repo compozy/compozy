@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 import { useLoopRunsList, type LoopRunRecord } from "@/systems/loops";
 import { sessionBadgeSignal, useSessions, type SessionPayload } from "@/systems/session";
 import { ownerDataScope, windowBindingValue, workspaceBadgeIdentity } from "@/systems/workspace";
@@ -118,8 +119,8 @@ function workingSessionCard(session: SessionPayload, sessionsAtMs: number): Home
       session.badge === "waiting"
         ? sessionBadgeSignal(session.badge, session.waiting_on).displayLabel
         : activity?.current_tool?.trim()
-          ? `Running ${activity.current_tool}`
-          : "Working on the current turn",
+          ? m.dashboard_running_current_tool({ current_tool: activity.current_tool })
+          : m.dashboard_working_on_the_current_turn(),
     elapsedBaseSeconds: elapsedSecondsSince(
       Math.floor(sessionsAtMs / 1000),
       activity?.turn_started_at ?? session.created_at ?? ""
@@ -132,16 +133,16 @@ function workingSessionCard(session: SessionPayload, sessionsAtMs: number): Home
 function loopRunLeadLabel(run: LoopRunRecord): string {
   switch (run.status) {
     case "needs-approval":
-      return "Waiting on you";
+      return m.dashboard_waiting_on_you();
     case "paused":
-      return "Paused";
+      return m.dashboard_paused();
     case "watching":
-      return "Watching";
+      return m.dashboard_watching();
     case "queued":
-      return "Queued";
+      return m.dashboard_queued();
     default: {
       const round = run.progress.round || run.generation || 1;
-      return `Round ${round}`;
+      return m.dashboard_round_round({ round });
     }
   }
 }
@@ -150,7 +151,14 @@ function workingLoopCard(run: LoopRunRecord, fetchedAtMs: number): HomeRunCardMo
   const stepsDone = run.progress.steps_done;
   const stepsTotal = run.progress.steps_total;
   const lead = loopRunLeadLabel(run);
-  const subtitle = stepsTotal > 0 ? `${lead} · ${stepsDone} of ${stepsTotal} steps` : lead;
+  const subtitle =
+    stepsTotal > 0
+      ? m.dashboard_lead_steps_done_of_steps_total_steps({
+          lead,
+          steps_done: stepsDone,
+          steps_total: stepsTotal,
+        })
+      : lead;
   const loopStatus: "running" | "waiting" =
     run.status === "needs-approval" || run.status === "paused" || run.status === "watching"
       ? "waiting"

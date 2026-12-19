@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -36,21 +38,26 @@ export function VaultSecretsList({
   onSelect,
   onDelete,
   namespace,
-  emptyTitle = namespace === "browser" ? "No browser secrets" : "No secrets yet",
+  emptyTitle = namespace === "browser" ? m.vault_no_browser_secrets() : m.vault_no_secrets_yet(),
   emptyDescription = namespace === "browser"
-    ? "This namespace has no saved secrets."
+    ? m.vault_this_namespace_has_no_saved_secrets()
     : namespace
-      ? "Add an API key or token so agents and extensions can use it."
-      : "Secrets you save show up here.",
+      ? m.vault_add_an_api_key_or_token_so_agents()
+      : m.vault_secrets_you_save_show_up_here(),
   emptyAction,
   "data-testid": testId = "vault-secrets-list",
 }: VaultSecretsListProps) {
+  const locale = useLocale();
+
   return (
     <DataSurface
       className="flex min-h-0 flex-1 flex-col"
       state={isLoading ? "loading" : error ? "error" : secrets.length === 0 ? "empty" : "ready"}
     >
-      <DataSurface.Loading data-testid={`${testId}-loading`} label="Loading secrets">
+      <DataSurface.Loading
+        data-testid={`${testId}-loading`}
+        label={m.vault_loading_secrets({}, { locale })}
+      >
         {view === "cards" ? (
           <div className={VAULT_CARDS_CLASS}>
             <VaultSecretsCardSkeleton count={6} />
@@ -64,7 +71,7 @@ export function VaultSecretsList({
       <DataSurface.Error
         description={error?.message}
         icon={KeyRound}
-        title="Couldn't load your secrets"
+        title={m.vault_couldnt_load_your_secrets({}, { locale })}
         data-testid={`${testId}-error`}
       />
       <DataSurface.Empty

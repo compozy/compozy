@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/vault";
 import {
   apiClient,
   apiRequestFailed,
@@ -50,12 +51,12 @@ export async function listVaultSecrets(
 
   if (apiRequestFailed(response, error)) {
     throw new VaultApiError(
-      defaultApiErrorMessage("Failed to list vault secrets", response, error),
+      defaultApiErrorMessage(m.vault_failed_to_list_vault_secrets(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to list vault secrets").secrets;
+  return requireResponseData(data, response, m.vault_failed_to_list_vault_secrets()).secrets;
 }
 
 export async function getVaultSecret(ref: string, signal?: AbortSignal): Promise<VaultSecret> {
@@ -66,16 +67,17 @@ export async function getVaultSecret(ref: string, signal?: AbortSignal): Promise
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new VaultApiError(`Vault secret not found: ${ref}`, 404);
+      throw new VaultApiError(m.vault_vault_secret_not_found_ref({ ref }), 404);
     }
 
     throw new VaultApiError(
-      defaultApiErrorMessage(`Failed to load vault secret "${ref}"`, response, error),
+      defaultApiErrorMessage(m.vault_failed_to_load_vault_secret_ref({ ref }), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to load vault secret "${ref}"`).secret;
+  return requireResponseData(data, response, m.vault_failed_to_load_vault_secret_ref({ ref }))
+    .secret;
 }
 
 export async function putVaultSecret(
@@ -89,12 +91,12 @@ export async function putVaultSecret(
 
   if (apiRequestFailed(response, error)) {
     throw new VaultApiError(
-      defaultApiErrorMessage("Failed to store vault secret", response, error),
+      defaultApiErrorMessage(m.vault_failed_to_store_vault_secret(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to store vault secret").secret;
+  return requireResponseData(data, response, m.vault_failed_to_store_vault_secret()).secret;
 }
 
 export async function deleteVaultSecret(ref: string, signal?: AbortSignal): Promise<void> {
@@ -105,11 +107,11 @@ export async function deleteVaultSecret(ref: string, signal?: AbortSignal): Prom
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new VaultApiError(`Vault secret not found: ${ref}`, 404);
+      throw new VaultApiError(m.vault_vault_secret_not_found_ref({ ref }), 404);
     }
 
     throw new VaultApiError(
-      defaultApiErrorMessage(`Failed to delete vault secret "${ref}"`, response, error),
+      defaultApiErrorMessage(m.vault_failed_to_delete_vault_secret_ref({ ref }), response, error),
       response.status
     );
   }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/vault";
 import { VaultApiError } from "../adapters/vault-api";
 import type { VaultNamespaceFilter } from "../lib/vault-route-search";
 import type { VaultListFilter, VaultSecret } from "../types";
@@ -91,9 +92,9 @@ function vaultSelectionError(
 ): string | null {
   if (routeRef === null || inventory.isFetching) return null;
   if (inventory.isError) {
-    return vaultErrorMessage(inventory.error) ?? "Vault secret unavailable";
+    return vaultErrorMessage(inventory.error) ?? m.vault_vault_secret_unavailable();
   }
-  if (inventory.isSuccess && selectedSecret === null) return "Vault secret not found";
+  if (inventory.isSuccess && selectedSecret === null) return m.vault_vault_secret_not_found();
   return null;
 }
 

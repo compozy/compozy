@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/vault";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
 
@@ -35,8 +36,8 @@ function useVaultLastActionToast(
   useEffect(() => {
     if (!lastAction) return;
     const title = vaultSecretTitle(lastAction.ref);
-    if (lastAction.kind === "saved") toast.success(`Saved ${title}`);
-    else toast.message(`Deleted ${title}`);
+    if (lastAction.kind === "saved") toast.success(m.vault_saved_title({ title }));
+    else toast.message(m.vault_deleted_title({ title }));
     pageStore.trigger.lastActionDismissed();
   }, [lastAction, pageStore]);
 }

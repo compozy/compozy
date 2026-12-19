@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 import type { LoopRequest } from "@/systems/loops";
 import type { AttentionNotification } from "@/systems/notifications";
 import {
@@ -24,9 +25,15 @@ import type {
 const WATCH_AMEND_REASONS = new Set(["retired_watch_event", "retired_watch_field"]);
 
 const ATTENTION_FLAG_SENTENCE: Record<string, string> = {
-  silence: "no activity for a while",
-  dependency_quarantined: "waiting on a step that needs a decision",
-  expired_wait: "waited too long with no fallback",
+  get silence() {
+    return m.dashboard_no_activity_for_a_while();
+  },
+  get dependency_quarantined() {
+    return m.dashboard_waiting_on_a_step_that_needs_a_decision();
+  },
+  get expired_wait() {
+    return m.dashboard_waited_too_long_with_no_fallback();
+  },
 };
 
 function projectOf(
@@ -83,22 +90,26 @@ function parseQuarantineMeta(raw: unknown): ParsedQuarantineMeta {
 function quarantineSentence(nodeLabel: string, meta: ParsedQuarantineMeta): string {
   switch (meta.reason) {
     case "upgrade_unclassified":
-      return `${nodeLabel} needs a decision — couldn't be matched during upgrade`;
+      return m.dashboard_node_label_needs_a_decision_couldnt_be_matched({ node_label: nodeLabel });
     case "retired_task_gate":
-      return `${nodeLabel} needs a decision — retired Task gate`;
+      return m.dashboard_node_label_needs_a_decision_retired_task_gate({ node_label: nodeLabel });
     case "retired_watch_event":
       return meta.needsWatchAmend
-        ? `${nodeLabel} needs a decision — change its retired watch event first`
-        : `${nodeLabel} needs a decision — watch event updated, ready to retry`;
+        ? m.dashboard_node_label_needs_a_decision_change_its_retired({ node_label: nodeLabel })
+        : m.dashboard_node_label_needs_a_decision_watch_event_updated({ node_label: nodeLabel });
     case "retired_watch_field":
       return meta.needsWatchAmend
-        ? `${nodeLabel} needs a decision — change its retired watch filter first`
-        : `${nodeLabel} needs a decision — watch filter updated, ready to retry`;
+        ? m.dashboard_node_label_needs_a_decision_change_its_retired_watch_filter_first({
+            node_label: nodeLabel,
+          })
+        : m.dashboard_node_label_needs_a_decision_watch_filter_updated({ node_label: nodeLabel });
     default:
       if (meta.attemptCount > 0) {
-        return `${nodeLabel} needs a decision after ${meta.attemptCount} failed ${meta.attemptCount === 1 ? "try" : "tries"}`;
+        return meta.attemptCount === 1
+          ? m.dashboard_one_attempt({ node: nodeLabel })
+          : m.dashboard_many_attempts({ node: nodeLabel, count: meta.attemptCount });
       }
-      return `${nodeLabel} needs a decision`;
+      return m.dashboard_node_label_needs_a_decision({ node_label: nodeLabel });
   }
 }
 
@@ -109,15 +120,15 @@ function sessionNeedsKindAndAction(session: SessionPayload): {
   const badge = toSessionBadge(session.badge);
   switch (badge) {
     case "waiting-for-input":
-      return { kind: "session_question", actionLabel: "Answer" };
+      return { kind: "session_question", actionLabel: m.dashboard_answer() };
     case "waiting-for-auth":
-      return { kind: "session_permission", actionLabel: "Review" };
+      return { kind: "session_permission", actionLabel: m.dashboard_review() };
     case "failed":
     case "hung":
     case "unhealthy":
-      return { kind: "session_failed", actionLabel: "Open" };
+      return { kind: "session_failed", actionLabel: m.dashboard_open() };
     default:
-      return { kind: "session_attention", actionLabel: "Open" };
+      return { kind: "session_attention", actionLabel: m.dashboard_open() };
   }
 }
 
@@ -161,12 +172,11 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
         kind: "safety_hook",
         title: notification.title,
         sentence:
-          notification.detail?.trim() ||
-          "This safety hook stopped blocking. Add a new one to keep the check.",
+          notification.detail?.trim() || m.dashboard_this_safety_hook_stopped_blocking_add_a_new(),
         occurredAt: notification.occurred_at,
         workspaceId: notification.workspace_id || undefined,
         project: projectOf(input.allProjects, notification.workspace_id, input.workspaceNames),
-        actionLabel: "Review hook",
+        actionLabel: m.dashboard_review_hook(),
         link: { kind: "hooks" },
         notificationId: notification.id,
         canMarkRead: true,
@@ -218,12 +228,16 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
       id: `loop-request:${key}`,
       kind: isReview ? "loop_review" : "loop_question",
       title: request.loop_name?.trim() || request.loop_run_id,
-      sentence: prompt || (isReview ? "waiting for your review" : "waiting for your answer"),
+      sentence:
+        prompt ||
+        (isReview
+          ? m.dashboard_waiting_for_your_review_9()
+          : m.dashboard_waiting_for_your_answer_9()),
       occurredAt: request.opened_at,
       expiresAt: request.expires_at ?? undefined,
       workspaceId: workspaceId || undefined,
       project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-      actionLabel: isReview ? "Review" : "Answer",
+      actionLabel: isReview ? m.dashboard_review() : m.dashboard_answer(),
       link: {
         kind: "loop_run",
         runId: request.loop_run_id,
@@ -255,7 +269,7 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
         occurredAt: node.control?.quarantined_at ?? node.state_at,
         workspaceId: workspaceId || undefined,
         project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-        actionLabel: canRetry ? "Retry" : "Open",
+        actionLabel: canRetry ? m.dashboard_retry() : m.dashboard_open(),
         link: {
           kind: "loop_run",
           runId: node.loop_run_id,
@@ -280,7 +294,7 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
     const reason =
       ATTENTION_FLAG_SENTENCE[flag] ??
       node.control?.attention_reason?.trim() ??
-      "needs your attention";
+      m.dashboard_needs_your_attention();
     nodeItems.push({
       id: `loop-node:${key}`,
       kind: "loop_attention",
@@ -289,7 +303,7 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
       occurredAt: node.state_at,
       workspaceId: workspaceId || undefined,
       project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-      actionLabel: "Open",
+      actionLabel: m.dashboard_open(),
       link: {
         kind: "loop_run",
         runId: node.loop_run_id,
