@@ -941,7 +941,13 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   expect(dismiss).not.toHaveBeenCalled();
 });
 
-const clearPreview = { id: "default", affected_tabs: 4, cleared: false, deleted: false };
+const clearPreview = {
+  id: "default",
+  affected_tabs: 4,
+  blockers: [],
+  cleared: false,
+  deleted: false,
+};
 
 it("counts dormant tabs from the profile preview before clearing data", async () => {
   const pending = createDeferred<typeof clearPreview>();
@@ -968,21 +974,25 @@ it("counts dormant tabs from the profile preview before clearing data", async ()
 });
 
 it.each([
-  { reason: "unsupported preview", warning: /Update CompozyOS/ },
-  { reason: "active monitor", warning: /Stop the active browser monitor/ },
-])("blocks clearing a profile with an $reason", async ({ reason, warning }) => {
-  const preview = vi.spyOn(browserApi, "previewProfileClear");
-  if (reason === "unsupported preview")
-    preview.mockRejectedValue(new BrowserApiError("Unsupported", 400, "invalid_request"));
-  else preview.mockResolvedValue({ ...clearPreview, blockers: ["monitor"] });
-  const clear = vi.spyOn(browserApi, "clearProfile");
-  displayTab(tab);
-  await userEvent.click(await screen.findByRole("button", { name: "More" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
-  expect(await screen.findByText(warning)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Clear data" })).toBeDisabled();
-  expect(clear).not.toHaveBeenCalled();
-});
+  { status: 404, warning: /Update CompozyOS/ },
+  { status: 405, warning: /Update CompozyOS/ },
+  { status: 200, warning: /Stop the active browser monitor/ },
+])(
+  "blocks clearing on unsupported or blocked previews (HTTP $status)",
+  async ({ status, warning }) => {
+    const preview = vi.spyOn(browserApi, "previewProfileClear");
+    if (status !== 200)
+      preview.mockRejectedValue(new BrowserApiError("Unsupported", status, "not_implemented"));
+    else preview.mockResolvedValue({ ...clearPreview, blockers: ["monitor"] });
+    const clear = vi.spyOn(browserApi, "clearProfile");
+    displayTab(tab);
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
+    expect(await screen.findByText(warning)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear data" })).toBeDisabled();
+    expect(clear).not.toHaveBeenCalled();
+  }
+);
 
 it("shows every profile blocker and the daemon's partial counts after a failed clear", async () => {
   vi.spyOn(browserApi, "previewProfileClear").mockResolvedValue(clearPreview);

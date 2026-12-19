@@ -83,18 +83,20 @@ describe("browserApi", () => {
       reason: "idle",
     });
   });
-  it("requires both preview markers before the separate profile clear request", async () => {
-    const preview = { id: "work", affected_tabs: 3, cleared: false, deleted: false };
+  it("reads the profile preview without sending the clear request", async () => {
+    const preview = { id: "work", affected_tabs: 3, blockers: [] };
     const request = respond(preview);
     const signal = new AbortController().signal;
     await expect(browserApi.previewProfileClear(scope, "work", signal)).resolves.toEqual(preview);
     const path =
       api.computerApiBaseUrl("runner") + "/api/workspaces/store%202/browser-profiles/work/clear";
     expect(request).toHaveBeenCalledExactlyOnceWith(
-      path + "?preview=true&profile=testing",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ preview: true }), signal })
+      path + "-preview?profile=testing",
+      expect.objectContaining({ signal })
     );
-    request.mockResolvedValueOnce(Response.json({ ...preview, cleared: true }));
+    expect(request.mock.calls[0]?.[1]?.method ?? "GET").toBe("GET");
+    expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
+    request.mockResolvedValueOnce(Response.json({ ...preview, cleared: true, deleted: false }));
     await browserApi.clearProfile(scope, "work");
     expect(request).toHaveBeenLastCalledWith(
       path + "?profile=testing",

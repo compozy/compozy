@@ -48,15 +48,7 @@ export function useProfileActionScope(scope: BrowserScope, id: string, clear: bo
     const result = preview.data;
     const count = result?.affected_tabs;
     if (preview.isPending || preview.isFetching) return { count: 0 };
-    if (
-      preview.isError ||
-      result?.id !== id ||
-      result.cleared ||
-      result.deleted ||
-      !count ||
-      count < 1 ||
-      !Number.isSafeInteger(count)
-    )
+    if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
       return {
         count: 0,
         error:
