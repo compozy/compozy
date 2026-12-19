@@ -178,6 +178,63 @@ func (q *Queries) ListBrowserJournalEntries(ctx context.Context, arg ListBrowser
 	return items, nil
 }
 
+const listCommittedBrowserVisits = `-- name: ListCommittedBrowserVisits :many
+WITH navigations AS (
+  SELECT j.url, j.tab_title, j.created_at, j.outcome,
+         row_number() OVER (PARTITION BY j.url ORDER BY j.created_at DESC, j.id DESC) AS recency
+  FROM browser_journal_entries j
+  WHERE j.profile_id = ?1 AND j.kind IN ('open', 'navigate')
+    AND j.outcome = 'ok' AND j.url NOT IN ('', 'about:blank')
+    AND NOT EXISTS (
+      SELECT 1 FROM browser_tabs t
+      WHERE t.profile_id = j.profile_id AND t.id = j.tab_id AND t.browser_profile = 'incognito'
+    )
+)
+SELECT n.url, coalesce(nullif(n.tab_title, ''), r.title, '') AS title, n.created_at AS visited_at
+FROM navigations n
+LEFT JOIN browser_recent_urls r ON r.profile_id = ?1 AND r.url = n.url
+WHERE n.recency = 1
+UNION ALL
+SELECT r.url, r.title, r.visited_at
+FROM browser_recent_urls r
+WHERE r.profile_id = ?1 AND r.url NOT IN ('', 'about:blank')
+  AND NOT EXISTS (
+    SELECT 1 FROM browser_journal_entries j
+    WHERE j.profile_id = r.profile_id AND j.kind IN ('open', 'navigate')
+      AND j.outcome IS NOT NULL AND j.url = r.url
+  )
+ORDER BY visited_at DESC, url LIMIT 32
+`
+
+type ListCommittedBrowserVisitsRow struct {
+	Url       string `json:"url"`
+	Title     string `json:"title"`
+	VisitedAt int64  `json:"visited_at"`
+}
+
+func (q *Queries) ListCommittedBrowserVisits(ctx context.Context, profileID string) ([]ListCommittedBrowserVisitsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCommittedBrowserVisits, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCommittedBrowserVisitsRow{}
+	for rows.Next() {
+		var i ListCommittedBrowserVisitsRow
+		if err := rows.Scan(&i.Url, &i.Title, &i.VisitedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateBrowserJournalEntry = `-- name: UpdateBrowserJournalEntry :execrows
 UPDATE browser_journal_entries SET summary = ?1, detail_json = ?2
 WHERE profile_id = ?3 AND id = ?4

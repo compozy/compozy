@@ -25,3 +25,30 @@ WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
 
 -- name: DeleteBrowserJournalEntry :execrows
 DELETE FROM browser_journal_entries WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
+
+-- name: ListCommittedBrowserVisits :many
+WITH navigations AS (
+  SELECT j.url, j.tab_title, j.created_at, j.outcome,
+         row_number() OVER (PARTITION BY j.url ORDER BY j.created_at DESC, j.id DESC) AS recency
+  FROM browser_journal_entries j
+  WHERE j.profile_id = sqlc.arg(profile_id) AND j.kind IN ('open', 'navigate')
+    AND j.outcome = 'ok' AND j.url NOT IN ('', 'about:blank')
+    AND NOT EXISTS (
+      SELECT 1 FROM browser_tabs t
+      WHERE t.profile_id = j.profile_id AND t.id = j.tab_id AND t.browser_profile = 'incognito'
+    )
+)
+SELECT n.url, coalesce(nullif(n.tab_title, ''), r.title, '') AS title, n.created_at AS visited_at
+FROM navigations n
+LEFT JOIN browser_recent_urls r ON r.profile_id = sqlc.arg(profile_id) AND r.url = n.url
+WHERE n.recency = 1
+UNION ALL
+SELECT r.url, r.title, r.visited_at
+FROM browser_recent_urls r
+WHERE r.profile_id = sqlc.arg(profile_id) AND r.url NOT IN ('', 'about:blank')
+  AND NOT EXISTS (
+    SELECT 1 FROM browser_journal_entries j
+    WHERE j.profile_id = r.profile_id AND j.kind IN ('open', 'navigate')
+      AND j.outcome IS NOT NULL AND j.url = r.url
+  )
+ORDER BY visited_at DESC, url LIMIT 32;

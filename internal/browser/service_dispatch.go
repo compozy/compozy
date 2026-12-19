@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+const (
+	opGet             = "get"
+	opSnapshot        = "snapshot"
+	opLogs            = "logs"
+	opWait            = "wait"
+	opEvaluate        = "evaluate"
+	opDownloads       = "downloads"
+	opDownloadDismiss = "download-dismiss"
+	opJournalFacets   = "journal-facets"
+	opRecentVisits    = "recent-visits"
+)
+
 type ControlRequest struct {
 	Action ControlAction `json:"action"`
 }
@@ -68,7 +80,7 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 
 func journalRead(op string) bool {
 	switch op {
-	case "get", "snapshot", "wait", "logs":
+	case opGet, opSnapshot, opWait, opLogs:
 		return true
 	}
 	return false
@@ -85,7 +97,7 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 		opNavigate,
 		opSaveScreenshot,
 		opAct,
-		"evaluate",
+		opEvaluate,
 		opControl,
 		opRuntime,
 		opRequestLogin,
@@ -111,12 +123,19 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.executeRuntime(ctx, a, op, id, raw)
 	case opStatus, "install":
 		return m.engineResult(ctx, a, op)
+	case opDownloads, opDownloadDismiss:
+		return m.manageDownloads(ctx, a, id, op, raw)
+	case opRecentVisits:
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return m.recentVisits(ctx, a)
 	case "servers":
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
 		}{servers}, err
-	case "journal-list", "journal-facets":
+	case "journal-list", opJournalFacets:
 
 		var r JournalListRequest
 		if err := decodeInput(raw, &r); err != nil {
@@ -125,7 +144,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		if id != "" {
 			r.TabID = id
 		}
-		if op == "journal-facets" {
+		if op == opJournalFacets {
 			if err := m.journalAccess(ctx, a, r.TabID); err != nil {
 				return nil, err
 			}
@@ -192,7 +211,7 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 			return nil, err
 		}
 		return m.List(ctx, a, r)
-	case "get":
+	case opGet:
 		return m.Get(ctx, a, id)
 	case opClose:
 		err := m.Close(ctx, a, id)
@@ -203,7 +222,7 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 			return nil, err
 		}
 		return m.Navigate(ctx, a, id, r)
-	case "snapshot":
+	case opSnapshot:
 		var r SnapshotRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -224,13 +243,13 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 			return nil, err
 		}
 		return m.Act(ctx, a, id, r)
-	case "wait":
+	case opWait:
 		var r WaitRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
 		return m.Wait(ctx, a, id, r)
-	case "logs":
+	case opLogs:
 		var r LogsRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -240,7 +259,7 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 			return nil, err
 		}
 		return t.logs.page(r)
-	case "evaluate":
+	case opEvaluate:
 		var r EvaluateRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -288,21 +307,22 @@ func AllowsApp(op string) bool {
 	case opStatus,
 		opOpen,
 		"list",
-		"get",
+		opGet,
 		opClose,
 		opNavigate,
 		"attach-ticket",
 		"stream",
-		"snapshot",
+		opSnapshot,
 		opSaveScreenshot,
 		"artifact",
 		opAct,
-		"wait",
-		"logs",
+		opWait,
+		opLogs,
 		opProfiles,
 		"servers",
 		"uploads",
 		mediaDownload,
+		opDownloads, opDownloadDismiss, opJournalFacets, opRecentVisits,
 		"pdf",
 		"journal-list",
 		"journal-export":
@@ -334,5 +354,32 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 		}
 	}
 	m.mu.Unlock()
+	return out, err
+}
+
+// Suppress duplicate navigation records while the API owns the navigation.
+// A popup created by an action requires the operator's attention.
+func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
+	var popups uint64
+	if t != nil {
+		t.mu.Lock()
+		popups = t.media.popups
+		if op == opNavigate {
+			t.media.navigations++
+		}
+		t.mu.Unlock()
+	}
+	out, err := m.execute(ctx, a, op, id, raw)
+	if t != nil {
+		t.mu.Lock()
+		if op == opNavigate {
+			t.media.navigations--
+		}
+		if action, ok := out.(ActResult); ok && t.media.popups != popups {
+			action.HumanActionRequired = true
+			out = action
+		}
+		t.mu.Unlock()
+	}
 	return out, err
 }

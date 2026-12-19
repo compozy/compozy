@@ -67,3 +67,20 @@ func PruneClosedBrowserTabs(ctx context.Context, tx *sql.Tx, profile string, cut
 	})
 	return err
 }
+
+type BrowserVisit struct {
+	URL, Title string
+	VisitedAt  int64
+}
+
+func (d *DB) ListCommittedBrowserVisits(ctx context.Context, profile string) ([]BrowserVisit, error) {
+	rows, err := sqlcgen.New(d.db).ListCommittedBrowserVisits(ctx, profile)
+	if err != nil {
+		return nil, err
+	}
+	visits := make([]BrowserVisit, 0, len(rows))
+	for _, row := range rows {
+		visits = append(visits, BrowserVisit{URL: row.Url, Title: row.Title, VisitedAt: row.VisitedAt})
+	}
+	return visits, nil
+}

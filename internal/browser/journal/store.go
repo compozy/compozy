@@ -80,7 +80,8 @@ func (f Filter) Matches(e Entry) bool {
 	if f.ActorKind != "" && f.ActorKind != e.ActorKind || f.Outcome != "" && f.Outcome != e.Outcome {
 		return false
 	}
-	if f.Q != "" && !strings.Contains(strings.ToLower(e.Summary), f.Q) && !strings.Contains(strings.ToLower(e.URL), f.Q) &&
+	if f.Q != "" && !strings.Contains(strings.ToLower(e.Summary), f.Q) &&
+		!strings.Contains(strings.ToLower(e.URL), f.Q) &&
 		!strings.Contains(strings.ToLower(e.TabTitle), f.Q) &&
 		!strings.Contains(strings.ToLower(e.ActorLabel), f.Q) {
 		return false
@@ -130,11 +131,23 @@ func (s Store) scrub(e Entry) (Entry, error) {
 	e.URL = s.Values.Scrub(e.URL)
 	e.Summary = s.Values.Scrub(e.Summary)
 	if len(e.Detail) > 0 {
-		raw, err := browser.ScrubEvaluateResult(e.Detail, s.Values)
-		if err != nil {
-			return Entry{}, err
+		var detail browser.JournalDetail
+		if err := json.Unmarshal(e.Detail, &detail); err != nil {
+			// A legacy detail can contain a value outside the current action schema.
+			e.Detail = nil
+			return e, nil
 		}
-		e.Detail = raw
+		detail.Action = s.Values.Scrub(detail.Action)
+		detail.TargetRole = s.Values.Scrub(detail.TargetRole)
+		detail.TargetName = s.Values.Scrub(detail.TargetName)
+		e.Detail = nil
+		if detail != (browser.JournalDetail{}) {
+			raw, err := json.Marshal(detail)
+			if err != nil {
+				return Entry{}, err
+			}
+			e.Detail = raw
+		}
 	}
 	return e, nil
 }

@@ -242,16 +242,16 @@ var operationSummaries = map[string]string{
 	opClose:            "Closed the tab.",
 	opNavigate:         "Navigated to a page.",
 	opSaveScreenshot:   "Saved a screenshot.",
-	"evaluate":         "Ran JavaScript.",
+	opEvaluate:         "Ran JavaScript.",
 	opControl:          "Changed control of the tab.",
 	opRuntime:          "Changed the browser runtime.",
 	opRequestLogin:     "Requested sign-in.",
 	opAnnotationCommit: "Sent an annotation.",
 	opAct:              "Interacted with the page.",
-	"snapshot":         "Read the page.",
-	"wait":             "Waited for the page.",
-	"logs":             "Read the page logs.",
-	"get":              "Read the tab state.",
+	opSnapshot:         "Read the page.",
+	opWait:             "Waited for the page.",
+	opLogs:             "Read the page logs.",
+	opGet:              "Read the tab state.",
 }
 
 // Only known actions cross the journal boundary. Never copy arbitrary input, selectors or page text.
@@ -286,7 +286,7 @@ func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
 		e.URL = info.URL
 	}
 	e.URL = journalLocation(e.URL, t.values)
-	if !info.VaultTainted && (e.URL == journalLocation(info.URL, t.values)) {
+	if !info.VaultTainted && e.URL == journalLocation(info.URL, t.values) {
 		e.TabTitle = capChars(t.values.Scrub(info.Title), 160)
 	}
 	e.TabID = t.id
@@ -321,7 +321,7 @@ func journalLocation(raw string, values *RedactedValues) string {
 		return raw
 	}
 	loc, err := url.Parse(raw)
-	if err != nil || (loc.Scheme != schemeHTTP && loc.Scheme != schemeHTTPS) {
+	if err != nil || loc.Hostname() == "" || (loc.Scheme != schemeHTTP && loc.Scheme != schemeHTTPS) {
 		return ""
 	}
 	loc.User = nil
@@ -368,6 +368,12 @@ func journalResult(e *JournalEntry, result any, err error) any {
 	switch v := result.(type) {
 	case SaveScreenshotResult:
 		e.ArtifactID = v.ArtifactID
+	case TabSnapshot:
+		if e.Kind == opOpen && v.LoadError != nil {
+			e.Outcome = journalFailed
+			e.ErrorCode = ErrorCode(v.LoadError.Code)
+			e.Summary = "The page failed to load."
+		}
 	case NavigateResult:
 		e.URL = v.URL
 		if v.LoadError != "" || v.HTTPStatus >= 400 {
@@ -428,29 +434,9 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	}
 	m.mu.Unlock()
 	entry := journalOperation(op, raw)
-	var popups uint64
-	if t != nil {
-		t.mu.Lock()
-		popups = t.media.popups
-		if op == opNavigate {
-			t.media.navigations++
-		}
-		t.mu.Unlock()
-	}
 	started := time.Now()
-	out, err := m.execute(ctx, a, op, id, raw)
+	out, err := m.dispatchRecorded(ctx, a, op, id, raw, t)
 	entry.DurationMS = time.Since(started).Milliseconds()
-	if t != nil {
-		t.mu.Lock()
-		if op == opNavigate {
-			t.media.navigations--
-		}
-		if action, ok := out.(ActResult); ok && t.media.popups != popups {
-			action.HumanActionRequired = true
-			out = action
-		}
-		t.mu.Unlock()
-	}
 	if reused, ok := out.(reusedTab); ok {
 		return reused.TabSnapshot, err
 	}
@@ -472,9 +458,7 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 				out = action
 			}
 			return UnrecordedResult{Result: out, Warning: JournalWarning{
-				Code: string(
-					journalUnrecorded,
-				),
+				Code:    string(journalUnrecorded),
 				Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
 			}}, nil
 		}

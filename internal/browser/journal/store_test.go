@@ -201,6 +201,38 @@ func TestJournalStore(t *testing.T) {
 			t.Fatal("cursor crossed searches")
 		}
 	})
+	t.Run("Should list committed visits from this profile and exclude passive rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := workspacedb.Open(
+			ctx,
+			workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: "ws-visits", WorkspaceRoot: t.TempDir()},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, row := range []workspacedb.BrowserJournalEntry{
+			{ID: "first", ProfileID: "p", TabID: "tab", Kind: "open", Outcome: "ok", URL: "https://one.test", CreatedAt: 5},
+			{ID: "second", ProfileID: "p", TabID: "tab", Kind: "navigate", Outcome: "ok", URL: "https://one.test", TabTitle: "One", CreatedAt: 10},
+			{ID: "error", ProfileID: "p", TabID: "tab", Kind: "navigate", Outcome: "failed", URL: "https://two.test", CreatedAt: 12},
+			{ID: "resize", ProfileID: "p", TabID: "tab", Kind: "act", Outcome: "ok", URL: "https://three.test", CreatedAt: 15},
+			{ID: "other", ProfileID: "other", TabID: "tab", Kind: "open", Outcome: "ok", URL: "https://four.test", CreatedAt: 19},
+		} {
+			if err := db.InsertBrowserJournalEntry(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		visits, err := db.ListCommittedBrowserVisits(ctx, "p")
+		if err != nil || len(visits) != 1 || visits[0].URL != "https://one.test" || visits[0].Title != "One" ||
+			visits[0].VisitedAt != 10 {
+			t.Fatal(visits, err)
+		}
+	})
 	t.Run("Should stop an export on cancellation, a missing image or an exhausted byte budget", func(t *testing.T) {
 		t.Parallel()
 		store := Store{
