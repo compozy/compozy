@@ -47,7 +47,7 @@ func readCatalog(files fs.FS) (*catalog, error) {
 		Base  Locale
 		Names map[Locale]string
 	}
-	data, err := fs.ReadFile(files, "src/locales.json")
+	data, err := fs.ReadFile(files, "src/locale-registry.json")
 	if err != nil {
 		return nil, fmt.Errorf("read locale registry: %w", err)
 	}

@@ -39,7 +39,7 @@ classify() {
       echo "desktop"
       return
       ;;
-    packages/i18n/*.go | packages/i18n/src/locales.json | packages/i18n/messages/native_*/*.json)
+    packages/i18n/*.go | packages/i18n/src/locale-registry.json | packages/i18n/messages/native_*/*.json)
       echo "backend web desktop"
       return
       ;;
@@ -175,7 +175,7 @@ web/src/app.tsx|web
 packages/site/app/page.tsx|web
 packages/i18n/messages/runtime_language/en.json|web desktop
 packages/i18n/messages/native_panel/pt-BR.json|backend web desktop
-packages/i18n/src/locales.json|backend web desktop
+packages/i18n/src/locale-registry.json|backend web desktop
 packages/i18n/native.go|backend web desktop
 packages/ui/src/index.ts|web
 packages/ui/src/tokens.css|web desktop

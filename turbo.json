@@ -63,7 +63,7 @@
                 "messages/**/*.json",
                 "scripts/*.ts",
                 "src/*.ts",
-                "src/locales.json"
+                "src/locale-registry.json"
             ],
             "outputs": ["generated/**"]
         },

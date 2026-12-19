@@ -40,7 +40,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   const compiler = digest(
     read(join(root, "package.json")),
     read(join(root, "src/locales.ts")),
-    read(join(root, "src/locales.json")),
+    read(join(root, "src/locale-registry.json")),
     read(join(root, "scripts/catalog.ts")),
     read(join(root, "scripts/generate.ts"))
   );
@@ -179,7 +179,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
     };
     watch(join(root, "messages"), { recursive: true }, refresh);
     watch(join(root, "src"), (_event, name) => {
-      if (name === "locales.json" || name === "locales.ts") refresh();
+      if (name === "locale-registry.json" || name === "locales.ts") refresh();
     });
   }
 }
