@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+const logKeyPhase = "phase"
+
 // readinessSnapshot is the daemon's current lifecycle phase and the step it is running.
 type readinessSnapshot struct {
 	phase contract.DaemonReadinessPhase
@@ -67,7 +69,7 @@ func (d *Daemon) timeLifecycleStep(
 	if logger == nil {
 		logger = slog.Default()
 	}
-	attrs := []any{"phase", string(phase), "step", step, "duration_ms", time.Since(started).Milliseconds()}
+	attrs := []any{logKeyPhase, string(phase), "step", step, "duration_ms", time.Since(started).Milliseconds()}
 	if err != nil {
 		attrs = append(attrs, "error", err)
 	}

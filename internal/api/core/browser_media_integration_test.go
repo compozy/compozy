@@ -15,6 +15,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,20 +23,46 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 )
 
-type browserMediaFixture struct{ core.BrowserService }
+type browserMediaFixture struct {
+	core.BrowserService
+	artifactState *atomic.Int32
+}
 
-func (browserMediaFixture) GetArtifact(
+const (
+	captureCached = iota + 1
+	captureChanged
+	captureDenied
+	captureExpired
+)
+
+func (f browserMediaFixture) GetArtifact(
 	_ context.Context, actor browser.Actor, id string,
 ) (browser.ArtifactHandle, error) {
-	if actor.WorkspaceID != "ws" || id != "bart_capture" {
+	if actor.WorkspaceID != "ws" || (id != "bart_capture" && id != "bart_second") {
 		return browser.ArtifactHandle{}, &browser.Error{Code: browser.ErrorCodePermissionDenied}
+	}
+	digest := "original"
+	if f.artifactState != nil {
+		switch f.artifactState.Load() {
+		case captureCached:
+			// A matching validator must skip the PNG decoder.
+			return browser.ArtifactHandle{
+				MIMEType: "image/png", Digest: digest, Body: io.NopCloser(strings.NewReader("unreadable")),
+			}, nil
+		case captureChanged:
+			digest = "replacement"
+		case captureDenied:
+			return browser.ArtifactHandle{}, &browser.Error{Code: browser.ErrorCodePermissionDenied}
+		case captureExpired:
+			return browser.ArtifactHandle{}, &browser.Error{Code: browser.ErrorCodeTabNotFound}
+		}
 	}
 	var imageData bytes.Buffer
 	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 800, 400))); err != nil {
 		return browser.ArtifactHandle{}, err
 	}
 	return browser.ArtifactHandle{
-		MIMEType: "image/png", Bytes: int64(imageData.Len()), Body: io.NopCloser(&imageData),
+		MIMEType: "image/png", Digest: digest, Bytes: int64(imageData.Len()), Body: io.NopCloser(&imageData),
 	}, nil
 }
 
@@ -118,6 +145,57 @@ func TestBrowserMediaRoutes(t *testing.T) {
 				t.Fatalf("%s returned %d with %dx%d", tc.query, resp.StatusCode, cfg.Width, cfg.Height)
 			}
 		}
+	})
+	t.Run("Should revalidate access before reusing a private thumbnail", func(t *testing.T) {
+		t.Parallel()
+		var state atomic.Int32
+		base := browserHTTP(t, browserMediaFixture{artifactState: &state}) + "/api/workspaces/ws/browser-artifacts/"
+		client := http.Client{Timeout: 5 * time.Second}
+		read := func(path, validator string, status int) string {
+			t.Helper()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+			browserCheck(t, err)
+			if validator != "" {
+				req.Header.Set("If-None-Match", validator)
+			}
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			body, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != status || (status == http.StatusNotModified && len(body) != 0) {
+				t.Fatalf("%s returned %d with %d bytes", path, resp.StatusCode, len(body))
+			}
+			tag := resp.Header.Get("ETag")
+			if status < http.StatusBadRequest && strings.Contains(path, "?w=") {
+				if tag == "" || resp.Header.Get("Cache-Control") != "private, no-cache" {
+					t.Fatalf("thumbnail headers = %v", resp.Header)
+				}
+			} else if tag != "" || status == http.StatusOK && resp.Header.Get("Cache-Control") != "no-store" {
+				t.Fatalf("unexpected cache headers = %v", resp.Header)
+			}
+			return tag
+		}
+		const path = "bart_capture?w=320"
+		tag := read(path, "", http.StatusOK)
+		state.Store(captureCached)
+		if read(path, `"other", `+tag, http.StatusNotModified) != tag {
+			t.Fatal("A cached thumbnail changed its validator.")
+		}
+		read("bart_capture?w=bad", "*", http.StatusBadRequest)
+		state.Store(0)
+		read("bart_capture", tag, http.StatusOK)
+		if read("bart_capture?w=480", tag, http.StatusOK) == tag ||
+			read("bart_second?w=320", tag, http.StatusOK) == tag {
+			t.Fatal("Distinct thumbnails shared a validator.")
+		}
+		state.Store(captureChanged)
+		if read(path, tag, http.StatusOK) == tag {
+			t.Fatal("The replacement retained the old validator.")
+		}
+		state.Store(captureDenied)
+		read(path, tag, http.StatusForbidden)
+		state.Store(captureExpired)
+		read(path, tag, http.StatusNotFound)
 	})
 	t.Run("Should limit thumbnail widths and preserve small PNG dimensions", func(t *testing.T) {
 		t.Parallel()
