@@ -18,13 +18,20 @@ import (
 
 type runtimeTestPage struct {
 	servicePage
-	cookies []Cookie
-	reject  bool
-	runtime RuntimeKind
+	cookies   []Cookie
+	exportErr error
+	events    chan CDPEvent
+	reject    bool
+	runtime   RuntimeKind
 }
 
-func (p *runtimeTestPage) Runtime() RuntimeKind                            { return p.runtime }
-func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) { return p.cookies, nil }
+func (p *runtimeTestPage) Runtime() RuntimeKind { return p.runtime }
+func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) {
+	return p.cookies, p.exportErr
+}
+func (p *runtimeTestPage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) {
+	return p.events, nil
+}
 func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieImportReport, error) {
 	if p.reject {
 		return CookieImportReport{}, errors.New("cannot import cookies")
@@ -174,6 +181,38 @@ func TestServiceRuntime(t *testing.T) {
 		open()
 		if len(page.cookies) != 0 {
 			t.Fatal("The restore reversed a logout.")
+		}
+	})
+	t.Run("Should close a crashed last tab and keep its last committed checkpoint", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		var page *runtimeTestPage
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page = &runtimeTestPage{runtime: RuntimeHeadless, events: make(chan CDPEvent)}
+			return page, nil
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		page.cookies = []Cookie{{Name: "saved", Session: true}}
+		requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+		page.exportErr = errors.New("target crashed")
+		if err := m.Close(ctx, a, tab.TabID); err == nil {
+			t.Fatal("A live driver closed without its final checkpoint.")
+		}
+		source, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		close(page.events)
+		select {
+		case <-source.watchDone:
+		case <-time.After(5 * time.Second):
+			t.Fatal("The tab did not observe the driver crash.")
+		}
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		if len(page.cookies) != 1 || page.cookies[0].Name != "saved" {
+			t.Fatal("The reopened tab lost the last committed checkpoint.")
 		}
 	})
 	t.Run("Should retain both source tabs on a failed import and switch them together on retry", func(t *testing.T) {

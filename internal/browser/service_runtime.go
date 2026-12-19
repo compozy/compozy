@@ -393,6 +393,16 @@ func (s *runtimeState) saveCookies(ctx context.Context, t *liveTab) error {
 	return nil
 }
 
+// driverStopped reports whether the driver event stream ended before the close.
+func (t *liveTab) driverStopped() bool {
+	select {
+	case <-t.watchDone:
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
 	s := m.cfg.Runtime.state
 	l := t.lease
@@ -407,6 +417,10 @@ func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), erro
 	l.mu.Lock()
 	if len(l.tabs) == 1 {
 		err = s.saveCookies(ctx, t)
+		if err != nil && t.driverStopped() {
+			// A crashed driver cannot export cookies. Keep the last committed checkpoint.
+			err = nil
+		}
 	}
 	l.mu.Unlock()
 	if err == nil {
