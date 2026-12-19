@@ -1,12 +1,18 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"strconv"
+
+	"golang.org/x/image/draw"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/gin-gonic/gin"
@@ -30,6 +36,32 @@ type browserMediaService interface {
 }
 
 var _ browserMediaService = (*browser.Manager)(nil)
+
+type documentUploader interface {
+	UploadForDocument(
+		context.Context,
+		browser.Actor,
+		string,
+		string,
+		uint64,
+		func() (browser.UploadFile, error),
+	) (browser.ActResult, error)
+}
+type documentReader interface {
+	PDFForDocument(context.Context, browser.Actor, string, string, uint64) (browser.PDFDocument, error)
+}
+
+func documentGeneration(c *gin.Context) (uint64, error) {
+	value, set := c.GetQuery("document_gen")
+	if !set {
+		return 0, nil
+	}
+	gen, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || gen == 0 {
+		return 0, browserDenied(browser.ErrorCodeInvalidRequest)
+	}
+	return gen, nil
+}
 
 func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -73,7 +105,19 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				},
 			)
 		case "pdf":
-			doc, err := svc.PDF(ctx, a, tab, c.Query("doc_id"))
+			gen, err := documentGeneration(c)
+			if err != nil {
+				browserError(c, err)
+				return
+			}
+			var doc browser.PDFDocument
+			if gen == 0 {
+				doc, err = svc.PDF(ctx, a, tab, c.Query("doc_id"))
+			} else if reader, ok := svc.(documentReader); ok {
+				doc, err = reader.PDFForDocument(ctx, a, tab, c.Query("doc_id"), gen)
+			} else {
+				err = browserDenied(browser.ErrorCodeStaleRef)
+			}
 			if err != nil {
 				browserError(c, err)
 				return
@@ -123,7 +167,12 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 		}
 		chooser = string(data)
 	}
-	result, err := svc.Upload(c.Request.Context(), a, tab, chooser, func() (browser.UploadFile, error) {
+	gen, err := documentGeneration(c)
+	if err != nil {
+		browserError(c, err)
+		return
+	}
+	next := func() (browser.UploadFile, error) {
 		part, err := reader.NextPart()
 		if err == io.EOF {
 			return browser.UploadFile{}, io.EOF
@@ -132,7 +181,15 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 			return browser.UploadFile{}, mediaUploadError(err)
 		}
 		return browser.UploadFile{Name: part.FileName(), Size: -1, Content: part}, nil
-	})
+	}
+	var result browser.ActResult
+	if gen == 0 {
+		result, err = svc.Upload(c.Request.Context(), a, tab, chooser, next)
+	} else if uploader, ok := svc.(documentUploader); ok {
+		result, err = uploader.UploadForDocument(c.Request.Context(), a, tab, chooser, gen, next)
+	} else {
+		err = browserDenied(browser.ErrorCodeStaleRef)
+	}
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = mediaUploadError(err)
@@ -141,4 +198,50 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 		return
 	}
 	c.JSON(http.StatusOK, result)
+}
+
+// BrowserThumbnail reads an authorized PNG. The artifact handler owns the source body.
+func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.ArtifactHandle, error) {
+	if (width != "320" && width != "480") || src.MIMEType != "image/png" {
+		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeInvalidRequest)
+	}
+	const maxPNG = 32 << 20
+	if src.Bytes > maxPNG {
+		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
+	}
+	data, err := io.ReadAll(io.LimitReader(src.Body, maxPNG+1))
+	if err != nil {
+		return browser.ArtifactHandle{}, err
+	}
+	if len(data) > maxPNG {
+		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return browser.ArtifactHandle{}, err
+	}
+	if cfg.Width > maxPNG/cfg.Height {
+		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
+	}
+	w, _ := strconv.Atoi(width)
+	if cfg.Width > w {
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			return browser.ArtifactHandle{}, err
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, w, max(1, (cfg.Height*w+cfg.Width/2)/cfg.Width)))
+		draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+		var buf bytes.Buffer
+		if err = png.Encode(&buf, dst); err != nil {
+			return browser.ArtifactHandle{}, err
+		}
+		data = buf.Bytes()
+	}
+	return browser.ArtifactHandle{
+		MIMEType: src.MIMEType,
+		Filename: src.Filename,
+		Digest:   src.Digest + "-w" + width,
+		Bytes:    int64(len(data)),
+		Body:     io.NopCloser(bytes.NewReader(data)),
+	}, nil
 }

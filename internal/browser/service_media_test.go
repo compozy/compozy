@@ -45,6 +45,42 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := new(servicePage)
+		tab := &liveTab{driver: page, hub: &StreamHub{}}
+		tab.media.document = 1
+		open := func() *Dialog {
+			_, err := tab.mediaEvent(
+				ctx,
+				CDPEvent{
+					Method: "Page.javascriptDialogOpening",
+					Params: []byte(`{"type":"confirm","message":"Continue?"}`),
+				},
+			)
+			requireOK(t, err)
+			return tab.info.PendingDialog
+		}
+		first := open()
+		if first.DialogID == "" || first.DocumentGen == 0 {
+			t.Fatal(first)
+		}
+		actor := Actor{Kind: ActorHuman}
+		answer := DialogAnswer{
+			DialogResponse: DialogResponse{DialogID: first.DialogID, DocumentGen: first.DocumentGen, Accept: true},
+		}
+		requireOK(t, tab.answerDialog(ctx, actor, 1, answer))
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		second := open()
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		answer.DialogID = second.DialogID
+		answer.DocumentGen++
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		if len(page.methods) != 1 || second.DialogID == first.DialogID || tab.info.PendingDialog != second {
+			t.Fatalf("pending = %+v, calls = %v", tab.info.PendingDialog, page.methods)
+		}
+	})
 	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -64,7 +100,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 			released = method == cdpDispatchKeyEvent && epoch == 1 && bounded
 			return work.Err()
 		}}
-		requireOK(t, tab.answerDialog(ctx, Actor{Kind: ActorHuman}, 1, DialogAnswer{Accept: true}))
+		requireOK(
+			t,
+			tab.answerDialog(
+				ctx,
+				Actor{Kind: ActorHuman},
+				1,
+				DialogAnswer{DialogResponse: DialogResponse{Accept: true}},
+			),
+		)
 		if !released {
 			t.Fatal("The page did not receive the pending key release within a bounded cleanup.")
 		}
@@ -264,8 +308,40 @@ func TestBrowserMediaEvents(t *testing.T) {
 		if page.closedStreams != 2 || f.Bytes != 7 || f.Filename != "note.txt" {
 			t.Fatalf("streams = %d, file = %+v", page.closedStreams, f)
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
+		old := live.media.latest.DownloadID
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"second","resourceType":"Document","frameId":"child","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
+		)
+		waitForDownload()
+		_, err = m.Download(ctx, a, tab.TabID, old)
+		requireCode(t, err, ErrorCodeTabNotFound)
 		if _, err := io.ReadAll(f.Body); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("old private reader = %v", err)
+		}
+		list, err := m.Execute(ctx, a, "downloads", tab.TabID, nil)
+		requireOK(t, err)
+		downloads := list.(DownloadList).Downloads
+		if len(downloads) != 1 || downloads[0].DownloadID == old || downloads[0].Size != 7 ||
+			downloads[0].State != "ready" {
+			t.Fatal(downloads)
+		}
+		dismiss, err := json.Marshal(map[string]string{"download_id": downloads[0].DownloadID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, "download-dismiss", tab.TabID, dismiss)
+		requireOK(t, err)
+		window = wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		messages, err = window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("dismissed download replayed")
+		}
+		current, err := m.Download(ctx, a, tab.TabID, downloads[0].DownloadID)
+		requireOK(t, err)
+		defer func() { requireOK(t, current.Body.Close()) }()
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		if _, err := io.ReadAll(current.Body); !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("private download after close = %v", err)
 		}
 	})

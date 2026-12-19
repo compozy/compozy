@@ -68,6 +68,16 @@ func (m *Manager) Upload(
 	id, chooser string,
 	next func() (UploadFile, error),
 ) (ActResult, error) {
+	return m.UploadForDocument(ctx, a, id, chooser, 0, next)
+}
+
+func (m *Manager) UploadForDocument(
+	ctx context.Context,
+	a Actor,
+	id, chooser string,
+	generation uint64,
+	next func() (UploadFile, error),
+) (ActResult, error) {
 	var result ActResult
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
@@ -79,6 +89,9 @@ func (m *Manager) Upload(
 		t.mu.Lock()
 		c := t.media.chooser
 		t.mu.Unlock()
+		if generation != 0 && (c == nil || c.info.DocumentGen != generation || c.info.ChooserID != chooser) {
+			return staleRef()
+		}
 		if c == nil || chooser == "" || c.info.ChooserID != chooser {
 			return noMediaChooser()
 		}
@@ -86,7 +99,15 @@ func (m *Manager) Upload(
 			return err
 		}
 		info := t.snapshot()
-		result = ActResult{TabID: id, Epoch: epoch, Action: actionUpload, OK: true, URL: info.URL, Title: info.Title}
+		result = ActResult{
+			TabID:   id,
+			Epoch:   epoch,
+			Action:  actionUpload,
+			Outcome: journalOK,
+			OK:      true,
+			URL:     info.URL,
+			Title:   info.Title,
+		}
 		return nil
 	})
 	return result, driverError(err)

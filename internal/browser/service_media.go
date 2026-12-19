@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+const (
+	cdpFrameDetached   = "Page.frameDetached"
+	cdpDocumentUpdated = "DOM.documentUpdated"
+	cdpChildRemoved    = "DOM.childNodeRemoved"
+	downloadReady      = "ready"
+)
+
 type MediaConfig struct {
 	Attachments     SessionAttachmentWriter
 	UploadRoots     func(context.Context, Actor) ([]string, error)
@@ -34,6 +41,9 @@ type tabMedia struct {
 	download                   *VolatileDownload
 	downloadID, downloadName   string
 	latest                     mediaNotice
+	dismissed                  map[string]bool
+	document                   uint64
+	answering                  *Dialog
 	transfers                  chan mediaTransfer
 	streamEpoch                uint64
 	lastInput                  time.Time
@@ -51,6 +61,7 @@ type mediaChooser struct {
 func (t *liveTab) initMedia(life context.Context, cfg ServiceConfig) {
 	t.media.cfg = cfg.Media
 	t.media.life = life
+	t.media.document = 1
 	s := &t.media.annotation
 	s.mu.Lock()
 	s.doc++
@@ -96,7 +107,15 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	if p.BackendNodeID <= 0 {
 		return
 	}
-	info := FileChooser{ChooserID: "fc_" + rand.Text(), Accept: []string{}, Multiple: p.Mode == "selectMultiple"}
+	t.mu.Lock()
+	doc := t.media.document
+	t.mu.Unlock()
+	info := FileChooser{
+		DocumentGen: doc,
+		ChooserID:   "fc_" + rand.Text(),
+		Accept:      []string{},
+		Multiple:    p.Mode == "selectMultiple",
+	}
 	var desc struct{ Node struct{ Attributes []string } }
 	if err := t.driver.Call(
 		ctx,
@@ -179,10 +198,10 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		return t.mediaResponse(ctx, e)
 	case cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
-		"Page.frameDetached",
+		cdpFrameDetached,
 		cdpTargetDetachedFromTarget,
-		"DOM.documentUpdated":
-		return t.invalidateMedia(e)
+		"Page.frameAttached", cdpChildRemoved, cdpDocumentUpdated:
+		return t.invalidateMedia(ctx, e)
 	case "Page.fileChooserOpened", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Fetch.authRequired":
 	default:
 		return false, nil
@@ -225,6 +244,11 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 			nil,
 		)
 	}
+	if dialog != nil {
+		dialog.DialogID = "dlg_" + rand.Text()
+		dialog.DocumentGen = t.media.document
+	}
+	t.media.answering = nil
 	t.info.PendingDialog = dialog
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
@@ -237,17 +261,34 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	return true, nil
 }
 
-func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) error {
+func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	t.mu.Lock()
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
 	releases := t.media.dialogReleases
-	t.mu.Unlock()
-	if dialog == nil {
-		return invalidAction()
+	identified := answer.DialogID != "" || answer.DocumentGen != 0
+	if dialog == nil || t.media.answering == dialog ||
+		identified && (answer.DialogID != dialog.DialogID || answer.DocumentGen != dialog.DocumentGen) {
+		t.mu.Unlock()
+		return staleRef()
 	}
 	if err := HandleDialog(a, *dialog, answer); err != nil {
+		t.mu.Unlock()
 		return err
 	}
+	t.media.answering = dialog
+	t.mu.Unlock()
+	defer func() {
+		if err != nil {
+			t.mu.Lock()
+			if t.media.answering == dialog {
+				t.media.answering = nil
+			}
+			t.mu.Unlock()
+		}
+	}()
 	if auth == "" {
 		return t.answerPageDialog(ctx, sid, epoch, answer, releases)
 	}
@@ -273,31 +314,36 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	t.mu.Lock()
 	if t.info.PendingDialog == dialog {
 		t.info.PendingDialog = nil
+		t.media.answering = nil
 		t.media.authRequest = ""
 	}
 	t.mu.Unlock()
 	return nil
 }
 
-func (t *liveTab) invalidateMedia(e CDPEvent) (bool, error) {
-	if err := t.invalidateAnnotation(); err != nil {
-		slog.Warn("Cannot restore browser styles after navigation", fieldTabID, t.id)
-	}
+func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error) {
 	var p pageEvent
 	if err := json.Unmarshal(e.Params, &p); err != nil {
 		return true, err
 	}
-	t.mu.Lock()
 	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
+	if err := t.annotationEvent(ctx, e, p, main); err != nil {
+		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
+	}
+	t.mu.Lock()
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
 	if c := t.media.chooser; c != nil &&
-		(main || c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID ||
+		(main || c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) && (e.Method == cdpPageFrameNavigated || e.Method == cdpFrameDetached) ||
 			c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
 		t.clearChooserLocked()
 	}
 	if main {
+		t.media.document++
+		t.info.PendingDialog = nil
+		t.media.answering = nil
+		t.media.dialogReleases = nil
 		t.media.authRequest = ""
 	}
 	t.mu.Unlock()

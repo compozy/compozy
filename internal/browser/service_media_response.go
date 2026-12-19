@@ -140,13 +140,17 @@ func (t *liveTab) transfer(job mediaTransfer) error {
 		return t.abortTransfer(ctx, job)
 	}
 	event, err := t.consumeResponse(ctx, job)
-	if err != nil {
-		return t.abortTransfer(ctx, job)
+	if err != nil || ctx.Err() != nil || !job.valid(t) {
+		return errors.Join(t.discardTransfer(ctx, event), t.abortTransfer(ctx, job))
 	}
 	// A 204 keeps the current document and prevents Chromium from writing a second copy.
 	t.mu.Lock()
-	if event.DownloadID != "" {
+	if event.DownloadID != "" && t.profile.Ephemeral {
 		t.media.latest = event
+		clear(t.media.dismissed)
+	}
+	if event.DocumentID != "" {
+		event.DocumentGen = t.media.document
 	}
 	if job.session == "" && job.frame != "" && job.frame == t.media.mainFrameID {
 		t.media.capturedLoaderID = job.loader
@@ -160,10 +164,13 @@ func (t *liveTab) transfer(job mediaTransfer) error {
 }
 
 type mediaNotice struct {
-	Type       string `json:"type"`
-	Name       string `json:"filename"`
-	DownloadID string `json:"download_id,omitempty"`
-	DocumentID string `json:"doc_id,omitempty"`
+	Size        int64  `json:"size"`
+	State       string `json:"state"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Type        string `json:"type"`
+	Name        string `json:"filename"`
+	DownloadID  string `json:"download_id,omitempty"`
+	DocumentID  string `json:"doc_id,omitempty"`
 }
 
 func (t *liveTab) consumeResponse(
@@ -187,7 +194,7 @@ func (t *liveTab) consumeResponse(
 	}
 	source := &mediaReader{ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream, tab: t, job: job}
 	defer func() { err = errors.Join(err, source.close()) }()
-	event = mediaNotice{Type: mediaDownload, Name: name}
+	event = mediaNotice{Type: mediaDownload, Name: name, State: downloadReady}
 	switch {
 	case job.pdf:
 		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, name, true, source)
@@ -217,10 +224,12 @@ func (t *liveTab) consumeResponse(
 		)
 		event.DownloadID = out.ArtifactID
 	}
+	event.Size = source.size
 	return event, err
 }
 
 type mediaReader struct {
+	size        int64
 	ctx         context.Context
 	driver      PageDriver
 	sid, handle string
@@ -293,15 +302,29 @@ func (s *mediaReader) Read(p []byte) (int, error) {
 	}
 	n := copy(p, s.buf)
 	s.buf = s.buf[n:]
+	s.size += int64(n)
 	return n, nil
 }
 
 func (m *Manager) PDF(ctx context.Context, a Actor, tab, id string) (PDFDocument, error) {
+	return m.PDFForDocument(ctx, a, tab, id, 0)
+}
+
+func (m *Manager) PDFForDocument(ctx context.Context, a Actor, tab, id string, generation uint64) (PDFDocument, error) {
 	t, err := m.lookup(ctx, a, tab)
 	if err != nil {
 		return PDFDocument{}, err
 	}
-	return t.media.pdf.Get(tab, id)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if generation != 0 && generation != t.media.document {
+		return PDFDocument{}, staleRef()
+	}
+	doc, err := t.media.pdf.Get(tab, id)
+	if err != nil && generation != 0 {
+		return PDFDocument{}, staleRef()
+	}
+	return doc, err
 }
 
 func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (ArtifactHandle, error) {
@@ -344,14 +367,23 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 
 // A viewer can attach after the original navigation completed.
 func (t *liveTab) replayMedia(viewer *Viewer) error {
+	ctx, cancel := context.WithTimeout(t.media.life, 3*time.Second)
+	defer cancel()
+	events, err := t.downloadNotices(ctx)
+	if err != nil {
+		return err
+	}
 	t.mu.Lock()
-	download := t.media.latest
-	t.mu.Unlock()
+	defer t.mu.Unlock()
 	t.media.pdf.mu.Lock()
-	doc, name := t.media.pdf.id, t.media.pdf.name
+	if doc := t.media.pdf.id; doc != "" {
+		events = append(events, mediaNotice{Type: mediaDownload, DocumentID: doc, Name: t.media.pdf.name,
+			State: downloadReady, Size: int64(len(t.media.pdf.data)), DocumentGen: t.media.document})
+	}
 	t.media.pdf.mu.Unlock()
-	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: name}} {
-		if event.DownloadID == "" && event.DocumentID == "" {
+	for _, event := range events {
+		if t.media.dismissed[event.DownloadID] ||
+			t.profile.Ephemeral && event.DownloadID != "" && event.DownloadID != t.media.downloadID {
 			continue
 		}
 		raw, err := json.Marshal(event)
