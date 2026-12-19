@@ -50,7 +50,8 @@ func (m *Manager) loginTab(a Actor, id string) *liveTab {
 
 func (t *liveTab) loginPinned() bool { return t.control.Observe().LoginReqID != "" }
 
-func (c *SessionControl) pinLogin(ctx context.Context, r LoginReceipt) error {
+func (t *liveTab) pinLogin(ctx context.Context, r LoginReceipt) error {
+	c := t.control
 	c.mu.Lock()
 	if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || c.state.Annotating ||
 		(c.state.Owner != Unclaimed && !c.owns(r.Requester) && c.owner.Kind != ActorHuman) {
@@ -58,24 +59,27 @@ func (c *SessionControl) pinLogin(ctx context.Context, r LoginReceipt) error {
 		return denied()
 	}
 	c.state.LoginReqID = r.ID
+	t.loginEpoch = 0
 	if c.owner.Kind == ActorHuman {
 		c.mu.Unlock()
 		return nil
 	}
+	t.loginEpoch = c.state.Epoch + 1
 	return c.transfer(
 		ctx,
 		Actor{Kind: ActorHuman, ID: "operator", ProfileID: r.Requester.ProfileID, WorkspaceID: r.Requester.WorkspaceID},
 	)
 }
 
-func (c *SessionControl) finishLogin(ctx context.Context, id string) error {
+func (t *liveTab) finishLogin(ctx context.Context, id string) error {
+	c := t.control
 	c.mu.Lock()
 	if c.state.LoginReqID != id {
 		c.mu.Unlock()
 		return nil
 	}
 	c.state.LoginReqID = ""
-	if c.owner.Kind != ActorHuman || c.state.Draining {
+	if t.loginEpoch != c.state.Epoch || c.owner.Kind != ActorHuman || c.state.Draining {
 		c.mu.Unlock()
 		return nil
 	}
@@ -87,7 +91,7 @@ func (m *Manager) PinLogin(ctx context.Context, r LoginReceipt) error {
 	if t == nil {
 		return missingTab()
 	}
-	if err := t.control.pinLogin(ctx, r); err != nil {
+	if err := t.pinLogin(ctx, r); err != nil {
 		return err
 	}
 	st := m.cfg.Login.state
@@ -146,7 +150,7 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 			}
 			err = m.CheckpointTab(clean, scope, t.id)
 		}
-		err = errors.Join(err, t.control.finishLogin(clean, r.ID), t.hub.BroadcastControl())
+		err = errors.Join(err, t.finishLogin(clean, r.ID), t.hub.BroadcastControl())
 	}
 	if cfg.ClearAttention != nil {
 		err = errors.Join(err, cfg.ClearAttention(clean, r))
@@ -266,5 +270,9 @@ func (m *Manager) waitLogin(ctx context.Context, a Actor, r LoginRequestRecord) 
 			return r, ctx.Err()
 		}
 	}
-	return st.handoff.Receive(ctx, a, r.TabID, r.ID)
+	result, err = st.handoff.Receive(ctx, a, r.TabID, r.ID)
+	if err != nil {
+		return result, err
+	}
+	return result, st.handoff.Ack(ctx, a, r.TabID, r.ID)
 }

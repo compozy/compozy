@@ -198,6 +198,6 @@ func (p Pruner) Prune(ctx context.Context, scope Scope, now time.Time) error {
 		if err := tx.DeleteEntriesBefore(ctx, cutoff); err != nil {
 			return err
 		}
-		return tx.DeleteUnreferencedBefore(ctx, cutoff)
+		return tx.DeleteUnreferencedBefore(ctx, now.UnixMilli())
 	})
 }

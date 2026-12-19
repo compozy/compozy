@@ -88,6 +88,11 @@ func TestBrowserServiceLogin(t *testing.T) {
 			result.DeliveryState != "delivered" {
 			t.Fatal("The terminal receipt did not release control.")
 		}
+		stored, err := m.cfg.Login.state.handoff.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if stored.DeliveryState != loginAcknowledged {
+			t.Fatal("The agent did not acknowledge the inline result.")
+		}
 		body = []byte(`{"request_id":"` + r.ID + `"}`)
 		foreign := a
 		foreign.ProfileID = "other"
@@ -98,6 +103,49 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, m.recoverLogin(ctx, a))
 		if len(f.messages) != 0 {
 			t.Fatal("An acknowledged login caused a wake.")
+		}
+	})
+	t.Run("Should keep human control when login did not transfer ownership", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		before, err := m.SetControl(ctx, op, tab.TabID, ControlTake)
+		requireOK(t, err)
+		r, err := m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "MFA"})
+		requireOK(t, err)
+		_, err = m.ResolveLogin(ctx, op, tab.TabID, r.ID, LoginResolution{Outcome: "canceled"})
+		requireOK(t, err)
+		current, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if current.Control.Owner != op.OwnerKey() || current.Control.Epoch != before.Epoch || current.Control.LoginReqID != "" {
+			t.Fatal("The login changed the human owner.")
+		}
+	})
+	t.Run("Should reconcile windows despite a wake failure and retire a stopped session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, f := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		r, err := m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "MFA"})
+		requireOK(t, err)
+		f.wakeErr = context.DeadlineExceeded
+		listed := false
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			listed = true
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		if !listed {
+			t.Fatal("Login recovery prevented window reconciliation.")
+		}
+		f.wakeErr = ErrLoginSessionEnded
+		requireOK(t, m.recoverLogin(ctx, a))
+		record, err := m.cfg.Login.state.handoff.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if record.DeliveryState != loginAcknowledged {
+			t.Fatal("The stopped session still requires a wake.")
 		}
 	})
 	t.Run("Should interrupt pending logins and recover unacknowledged sessions", func(t *testing.T) {

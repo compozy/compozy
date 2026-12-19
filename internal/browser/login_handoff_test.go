@@ -9,6 +9,7 @@ import (
 
 type loginFixture struct {
 	r                 LoginReceipt
+	wakeErr           error
 	pinned, attention bool
 	transitions       int
 	messages          map[string]string
@@ -54,6 +55,9 @@ func (f *loginFixture) NotifyLogin(context.Context, Actor, LoginRequestRecord) e
 	return nil
 }
 func (f *loginFixture) WakeSession(_ context.Context, session, id, message string) error {
+	if f.wakeErr != nil {
+		return f.wakeErr
+	}
 	if session != f.r.SessionID {
 		return errors.New("session mismatch")
 	}

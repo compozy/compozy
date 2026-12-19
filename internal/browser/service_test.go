@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 type servicePage struct {
@@ -33,6 +34,87 @@ func (p *servicePage) FenceTakeover(context.Context, uint64) error              
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should return a retryable conflict during a concurrent restore", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := loginService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		started, release := make(chan struct{}), make(chan struct{})
+		m.cfg.OpenPage = func(ctx context.Context, _ headless.Profile) (PageDriver, error) {
+			close(started)
+			select {
+			case <-release:
+				return &servicePage{}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		done := make(chan error, 1)
+		go func() { _, err := m.Get(ctx, a, tab.TabID); done <- err }()
+		select {
+		case <-started:
+		case err := <-done:
+			t.Fatalf("restore ended before launch: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err = m.Get(ctx, a, tab.TabID)
+		close(release)
+		requireOK(t, <-done)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		restored, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if restored.TabID != tab.TabID {
+			t.Fatal("The restore changed the tab ID.")
+		}
+	})
+	t.Run("Should allow manager access during persistent tab writes", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := loginService(t)
+		ctx := t.Context()
+		database := m.cfg.Database
+		m.cfg.Database = func(ctx context.Context, ws string) (*workspacedb.DB, error) {
+			if !m.mu.TryLock() {
+				return nil, errors.New("the manager lock blocks storage")
+			}
+			m.mu.Unlock()
+			return database(ctx, ws)
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		a.LoopRunID = "run"
+		tab, err = m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{tab.TabID: true}, nil
+		}, func(string) (bool, error) { return true, nil }))
+		requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID))
+		db, err := database(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatal("A closed tab remains open.")
+		}
+	})
+	t.Run("Should discard only requests from the detached frame", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{requests: map[string]LogEntry{"a/1": {}, "a/2": {}, "ab/1": {}, "/1": {}}}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpTargetDetachedFromTarget}, pageEvent{SessionID: "a"}))
+		_, root := tab.requests["/1"]
+		_, sibling := tab.requests["ab/1"]
+		if len(tab.requests) != 2 || !root || !sibling {
+			t.Fatalf("remaining requests = %v", tab.requests)
+		}
+	})
 	t.Run("Should install guards before navigation and close partial pages on failure", func(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}

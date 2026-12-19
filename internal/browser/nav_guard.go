@@ -14,9 +14,10 @@ import (
 // NavGuard applies static policy before any hook sees a request. Origins includes
 // each bound listener, the hosted endpoints and the desktop product origin.
 type NavGuard struct {
-	Origins    []string
-	LookupIP   func(context.Context, string, string) ([]netip.Addr, error)
-	Dispatcher HookDispatcher
+	Origins        []string
+	LookupIP       func(context.Context, string, string) ([]netip.Addr, error)
+	interfaceAddrs func() ([]net.Addr, error)
+	Dispatcher     HookDispatcher
 }
 
 func HookChainDeadline(matching []NavigationHook) time.Duration {
@@ -36,7 +37,7 @@ func navigationBlocked() error {
 }
 
 func (g NavGuard) Check(ctx context.Context, req NavigationRequest, matching []NavigationHook) error {
-	if err := g.CheckURL(ctx, req.URL, req.TopLevel); err != nil {
+	if err := g.checkURL(ctx, req.URL, req.TopLevel, true); err != nil {
 		return err
 	}
 	chain, cancel := context.WithTimeout(ctx, HookChainDeadline(matching))
@@ -81,6 +82,10 @@ func (g NavGuard) dispatch(parent context.Context, h NavigationHook, req Navigat
 }
 
 func (g NavGuard) CheckURL(ctx context.Context, raw string, topLevel bool) error {
+	return g.checkURL(ctx, raw, topLevel, false)
+}
+
+func (g NavGuard) checkURL(ctx context.Context, raw string, topLevel, dispatch bool) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -103,15 +108,15 @@ func (g NavGuard) CheckURL(ctx context.Context, raw string, topLevel bool) error
 		if !strings.HasPrefix(u.Opaque, "http:") && !strings.HasPrefix(u.Opaque, "https:") {
 			return navigationBlocked()
 		}
-		return g.CheckURL(ctx, u.Opaque, topLevel)
+		return g.checkURL(ctx, u.Opaque, topLevel, dispatch)
 	case schemeHTTP, schemeHTTPS, "ws", "wss":
 	default:
 		return navigationBlocked()
 	}
-	return g.checkEndpoint(ctx, u)
+	return g.checkEndpoint(ctx, u, dispatch)
 }
 
-func (g NavGuard) checkEndpoint(ctx context.Context, u *url.URL) error {
+func (g NavGuard) checkEndpoint(ctx context.Context, u *url.URL, dispatch bool) error {
 	host, port := endpoint(u)
 	if host == "" || port == "" || strings.ContainsAny(u.Host, "\\%") {
 		return navigationBlocked()
@@ -128,7 +133,18 @@ func (g NavGuard) checkEndpoint(ctx context.Context, u *url.URL) error {
 		if host == protected {
 			return navigationBlocked()
 		}
-		if localHost(protected) && g.localAlias(ctx, host) {
+		bound, err := netip.ParseAddr(protected)
+		if err != nil && !localHost(protected) {
+			continue
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			if g.protectedIP(bound, ip) {
+				return navigationBlocked()
+			}
+			continue
+		}
+		// Fetch cannot pin Chromium to our DNS answer. Only literals can reach a listener port.
+		if dispatch || g.localAlias(ctx, host, bound) {
 			return navigationBlocked()
 		}
 	}
@@ -166,12 +182,52 @@ func localHost(host string) bool {
 	return err == nil && (ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified())
 }
 
-func (g NavGuard) localAlias(ctx context.Context, host string) bool {
-	if localHost(host) {
+func (g NavGuard) protectedIP(bound, ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip == bound || ip.IsLoopback() || ip.IsUnspecified() {
 		return true
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	if !bound.IsUnspecified() {
 		return false
+	}
+	list := g.interfaceAddrs
+	if list == nil {
+		list = net.InterfaceAddrs
+	}
+	addrs, err := list()
+	if err != nil {
+		return true
+	}
+	for _, addr := range addrs {
+		if network, ok := addr.(*net.IPNet); ok {
+			if local, ok := netip.AddrFromSlice(network.IP); ok && local.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (g NavGuard) checkResponse(ctx context.Context, raw, remote string) error {
+	if remote == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return navigationBlocked()
+	}
+	_, port := endpoint(u)
+	ip, err := netip.ParseAddr(strings.Trim(remote, "[]"))
+	if port == "" || err != nil {
+		return navigationBlocked()
+	}
+	u.Host = net.JoinHostPort(ip.Unmap().String(), port)
+	return g.checkEndpoint(ctx, u, false)
+}
+
+func (g NavGuard) localAlias(ctx context.Context, host string, bound netip.Addr) bool {
+	if localHost(host) {
+		return true
 	}
 	// Chromium accepts hexadecimal, octal and abbreviated IPv4 literals.
 	// Never let a DNS lookup treat these as unrelated hostnames.
@@ -190,7 +246,7 @@ func (g NavGuard) localAlias(ctx context.Context, host string) bool {
 		return true
 	}
 	for _, ip := range ips {
-		if ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified() {
+		if g.protectedIP(bound, ip) {
 			return true
 		}
 	}

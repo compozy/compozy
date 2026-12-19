@@ -59,6 +59,26 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should prune only closed tabs before the profile cutoff", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openBrowserTestDB(t)
+		for id, closed := range map[string]any{"old": 1, "recent": 2, "open": nil} {
+			if _, err := db.ExecContext(ctx, `INSERT INTO browser_tabs
+				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,closed_at)
+				VALUES (?, 'a','default','human','operator','{}',1,1,?)`, id, closed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q := sqlcgen.New(db)
+		for _, profile := range []string{"b", "a"} {
+			n, err := q.PruneClosedBrowserTabs(ctx, sqlcgen.PruneClosedBrowserTabsParams{ProfileID: profile, Cutoff: 2})
+			if err != nil || profile == "b" && n != 0 || profile == "a" && n != 1 {
+				t.Fatalf("profile %s pruned %d tabs, error = %v", profile, n, err)
+			}
+		}
+	})
+
 	t.Run("Should preserve profile ownership on every browser table", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

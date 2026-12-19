@@ -164,6 +164,19 @@ func (q *Queries) PromoteStagedDesktopPartitionPurges(ctx context.Context, works
 	return result.RowsAffected()
 }
 
+const pruneAcknowledgedDesktopPartitionPurges = `-- name: PruneAcknowledgedDesktopPartitionPurges :execrows
+DELETE FROM pending_desktop_partition_purges
+WHERE status = 'acknowledged' AND acknowledged_at < CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) PruneAcknowledgedDesktopPartitionPurges(ctx context.Context, cutoff int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAcknowledgedDesktopPartitionPurges, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const stageDesktopPartitionPurge = `-- name: StageDesktopPartitionPurge :exec
 INSERT INTO pending_desktop_partition_purges (
   purge_id, partition, profile_id, workspace_id, profile_gen, requested_at

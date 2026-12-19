@@ -10,14 +10,23 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
-func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
+func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
 		return nil, denied()
 	}
-	if m.tabs[t.id] != nil {
-		return nil, denied()
+	if existing := m.tabs[t.id]; existing != nil {
+		if !restore || !existing.same(t.owner) {
+			return nil, denied()
+		}
+		if existing.ready {
+			return existing, nil
+		}
+		return nil, failure(ErrorCodeProfileRuntimeConflict, "The tab restore is in progress. Try again.")
+	}
+	if restore && !m.canRestoreLocked(t) {
+		return nil, missingTab()
 	}
 	count := 0
 	for _, old := range m.tabs {
@@ -34,6 +43,11 @@ func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
 	}
 	m.tabs[t.id] = t
 	return nil, nil
+}
+
+func (m *Manager) canRestoreLocked(t *liveTab) bool {
+	d, ok := m.dormant[t.id]
+	return ok && !d.closing && d.workspace == t.owner.WorkspaceID && d.profile == t.owner.ProfileID
 }
 
 func (t *liveTab) canReuse(candidate *liveTab) bool {
@@ -87,7 +101,7 @@ func (m *Manager) open(
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
-	existing, err := m.reserve(t, r.ReuseExisting)
+	existing, err := m.reserve(t, r.ReuseExisting, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
@@ -106,17 +120,22 @@ func (m *Manager) open(
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
 		return TabSnapshot{}, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed || m.removing[a.WorkspaceID] != "" {
-		return TabSnapshot{}, denied()
-	}
 	if err := m.persist(ctx, t, !restore); err != nil {
 		return TabSnapshot{}, err
 	}
-
+	m.mu.Lock()
+	if m.closed || m.removing[a.WorkspaceID] != "" || restore && !m.canRestoreLocked(t) {
+		m.mu.Unlock()
+		if !restore && !t.profile.Ephemeral {
+			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			return TabSnapshot{}, errors.Join(denied(), m.markClosed(clean, a, id))
+		}
+		return TabSnapshot{}, missingTab()
+	}
 	delete(m.dormant, id)
 	t.ready = true
+	m.mu.Unlock()
 	return t.snapshot(), nil
 }
 

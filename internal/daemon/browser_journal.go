@@ -18,10 +18,12 @@ import (
 )
 
 type browserJournal struct {
-	pool   *workspacedb.Pool
-	days   int
-	mu     sync.Mutex
-	scopes map[journal.Scope]time.Time
+	pool        *workspacedb.Pool
+	days        int
+	prunePurges func(context.Context, int64) error
+	lastPurge   time.Time
+	mu          sync.Mutex
+	scopes      map[journal.Scope]time.Time
 }
 
 type journalWorkspace struct {
@@ -216,8 +218,17 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 			due = append(due, scope)
 		}
 	}
+	prunePurges := j.prunePurges != nil && now.Sub(j.lastPurge) >= time.Hour
 	j.mu.Unlock()
 	var result error
+	if prunePurges && j.days > 0 {
+		result = j.prunePurges(ctx, now.UTC().AddDate(0, 0, -j.days).UnixMilli())
+		if result == nil {
+			j.mu.Lock()
+			j.lastPurge = now
+			j.mu.Unlock()
+		}
+	}
 	for _, scope := range due {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(result, err)

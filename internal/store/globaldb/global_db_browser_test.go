@@ -150,6 +150,12 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 				t.Fatalf("acknowledged = %d, want %d, error = %v", n, want, err)
 			}
 		}
+		if n, err := q.PruneAcknowledgedDesktopPartitionPurges(ctx, 3); err != nil || n != 0 {
+			t.Fatalf("pruned at cutoff = %d, error = %v", n, err)
+		}
+		if n, err := q.PruneAcknowledgedDesktopPartitionPurges(ctx, 4); err != nil || n != 1 {
+			t.Fatalf("pruned before cutoff = %d, error = %v", n, err)
+		}
 		if pending, err := q.HasPendingDesktopPartitionPurge(ctx, "persist:"+remove); err != nil || pending {
 			t.Fatalf("pending after acknowledgment = %t, error = %v", pending, err)
 		}

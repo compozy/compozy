@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+var ErrLoginSessionEnded = errors.New("browser: the login session ended")
+
 // LoginReceipt retains the authenticated requester even if its session stops.
 type LoginReceipt struct {
 	LoginRequestRecord
@@ -281,15 +283,18 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 // The session store deduplicates this ID across restarts, including a crash
 // after session delivery but before the receipt advances.
 func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
+	state := loginDelivered
 	if err := h.Waker.WakeSession(
 		ctx,
 		r.SessionID,
 		"browser-login-"+r.ID,
 		"Browser login "+r.ID+" "+r.Status,
-	); err != nil {
+	); errors.Is(err, ErrLoginSessionEnded) {
+		state = loginAcknowledged
+	} else if err != nil {
 		return err
 	}
-	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, loginDelivered); err != nil {
+	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, state); err != nil {
 		return err
 	}
 	delete(h.disconnected, r.ID)

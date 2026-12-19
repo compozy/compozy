@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"slices"
 	"testing"
@@ -35,6 +36,38 @@ func (h *hookRecorder) PreNavigate(_ context.Context, hook NavigationHook, _ Nav
 
 func TestNavGuardOriginBlock(t *testing.T) {
 	t.Parallel()
+	t.Run("Should protect wildcard listeners from interface aliases and DNS changes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		g := NavGuard{
+			Origins: []string{"http://0.0.0.0:4190", "http://[::]:4191"},
+			interfaceAddrs: func() ([]net.Addr, error) {
+				return []net.Addr{&net.IPNet{IP: net.ParseIP("192.0.2.3")}, &net.IPNet{IP: net.ParseIP("2001:db8::3")}}, nil
+			},
+			LookupIP: func(context.Context, string, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("192.0.2.9"), netip.MustParseAddr("192.0.2.3")}, nil
+			},
+		}
+		for _, raw := range []string{"http://192.0.2.3:4190", "http://[2001:db8::3]:4191", "http://alias.test:4190"} {
+			requireCode(t, g.CheckURL(ctx, raw, true), ErrorCodeNavigationBlocked)
+		}
+		requireOK(t, g.CheckURL(ctx, "http://192.0.2.9:4190", true))
+		requireOK(t, g.CheckURL(ctx, "http://192.0.2.3:5173", true))
+		g.LookupIP = func(context.Context, string, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("192.0.2.9")}, nil
+		}
+		const raw = "http://alias.test:4190"
+		requireOK(t, g.CheckURL(ctx, raw, true))
+		requireCode(t, g.Check(ctx, NavigationRequest{URL: raw}, nil), ErrorCodeNavigationBlocked)
+		page := &servicePage{}
+		tab := &liveTab{driver: page}
+		var p pageEvent
+		p.Response.URL, p.Response.RemoteIPAddress = raw, "::ffff:192.0.2.3"
+		requireOK(t, tab.handlePageEvent(ctx, ServiceConfig{Guard: g}, CDPEvent{Method: cdpNetworkResponseReceived}, p))
+		if tab.blockedCount() != 1 || !slices.Equal(page.methods, []string{"Page.stopLoading"}) {
+			t.Fatalf("response handling = %v", page.methods)
+		}
+	})
 	t.Run("Should block disallowed schemes and protected origins before hook dispatch", func(t *testing.T) {
 		t.Parallel()
 		hooks := &hookRecorder{}
