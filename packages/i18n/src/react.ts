@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 import {
+  baseLocale,
   getLocale,
   getLocalePreference,
   subscribeLocale,
@@ -11,7 +12,7 @@ import {
 } from "./locale";
 
 export function useLocale(): Locale {
-  return useSyncExternalStore<Locale>(subscribeLocale, getLocale, () => "en");
+  return useSyncExternalStore<Locale>(subscribeLocale, getLocale, () => baseLocale);
 }
 
 export function useLocalePreference(): LocalePreference {

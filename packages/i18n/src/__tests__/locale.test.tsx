@@ -8,6 +8,10 @@ import {
   getLocale,
   getLocalePreference,
   installLocaleRuntime,
+  isLocale,
+  isLocalePreference,
+  locales,
+  localeNames,
   localePreferenceKey,
   resolveLocale,
   setLocalePreference,
@@ -33,6 +37,18 @@ afterEach(() => {
 });
 
 describe("Device language", () => {
+  it("Should accept every registered self-name and reserve system for preferences", () => {
+    for (const language of locales) {
+      expect(isLocale(language)).toBe(true);
+      expect(isLocalePreference(language)).toBe(true);
+      expect(localeNames[language].trim()).not.toBe("");
+    }
+    expect(isLocale("system")).toBe(false);
+    expect(isLocalePreference("system")).toBe(true);
+    expect(isLocalePreference("unknown")).toBe(false);
+    expect(isLocalePreference(null)).toBe(false);
+  });
+
   it("Should match the first supported language and use English for unsupported languages", () => {
     expect(resolveLocale("system", ["es-MX", "pt-PT", "en"])).toBe("pt-BR");
     expect(resolveLocale("system", ["en-GB", "pt-BR"])).toBe("en");
