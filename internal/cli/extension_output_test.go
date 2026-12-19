@@ -20,6 +20,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/transcriptblock"
 	"github.com/spf13/cobra"
 )
 
@@ -1042,6 +1043,36 @@ func TestExtensionManifestLanguage(t *testing.T) {
 		if err != nil || !strings.Contains(got, "plugin.json deve ser um arquivo regular") ||
 			!strings.Contains(got, "third-party:  active") {
 			t.Fatalf("portable report = %q, %v", got, err)
+		}
+	})
+}
+
+func TestTranscriptComponentLanguage(t *testing.T) {
+	t.Run("Should render node counts and sizes without rewriting component data", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		preview := contract.RenderExtensionComponentResponse{Component: "ext.active", Nodes: 1, Bytes: 1536}
+		preview.Block.Root.Type = transcriptblock.NodeText
+		preview.Block.Root.Props = json.RawMessage("{\"text\":\"active\"}")
+		bundle := extensionComponentRenderBundle(preview)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "ext.active  ok  1 nó  1,5 KiB") ||
+			!strings.Contains(got, "text {\"text\":\"active\"}") {
+			t.Fatalf("human preview = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "1536") || !strings.Contains(toon, "ext.active") {
+			t.Fatalf("TOON preview = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the props error code and pointer without printing the input", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := readExtensionComponentProps("private-marker")
+		assertErrorContains(t, err, "component_props_invalid: /: expected valid JSON")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "component_props_invalid") ||
+			!strings.Contains(got, "/: informe um JSON válido") ||
+			strings.Contains(got, "private-marker") {
+			t.Fatal("expected a localized component error without the supplied input")
 		}
 	})
 }

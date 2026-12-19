@@ -3279,5 +3279,22 @@
     "extension_error.value is required": "informe o valor",
     "extension_error.extension: plugin.json is not an Agent Plugins manifest": "extension: plugin.json não é um manifesto de Agent Plugins",
     "extension_error.extension: agent plugin manifest invalid": "extension: manifesto de Agent Plugins inválido",
-    "WARNING": "AVISO"
+    "WARNING": "AVISO",
+    "cli: --props is required": "cli: informe --props",
+    "cli: open component props": "cli: falha ao abrir o arquivo de propriedades do componente",
+    "cli: read component props": "cli: falha ao ler o arquivo de propriedades do componente",
+    "extension_component.extension_inactive": "extensão inativa",
+    "extension_component.name_conflict": "conflito de nomes",
+    "1 node": "1 nó",
+    "%s nodes": "%s nós",
+    "component_error.component_props_invalid": "propriedades do componente inválidas",
+    "component_error.component_unknown": "componente desconhecido",
+    "component_error.component_render_timeout": "tempo limite para renderizar o componente excedido",
+    "component_error.component_extension_inactive": "extensão do componente inativa",
+    "component_error.component_extension_unavailable": "extensão do componente indisponível",
+    "extension_error.exceeds 64 KiB": "excede 64 KiB",
+    "extension_error.expected valid JSON": "informe um JSON válido",
+    "extension_error.expected object": "informe um objeto",
+    "extension_error.props do not match the component schema": "as propriedades não correspondem ao esquema do componente",
+    "expected %s, got %s": "esperado %s, recebido %s"
 }

@@ -67,7 +67,7 @@ func newExtensionComponentRenderCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			if !cmd.Flags().Changed(extensionComponentPropsFlag) {
-				return errors.New("cli: --props is required")
+				return cliErrorf("cli: --props is required")
 			}
 			return nil
 		},
@@ -130,11 +130,11 @@ func readExtensionComponentProps(arg string) (json.RawMessage, error) {
 	if path, fromFile := strings.CutPrefix(arg, "@"); fromFile {
 		file, err := os.Open(path) // #nosec G304 -- the operator supplies the props file path.
 		if err != nil {
-			return nil, fmt.Errorf("cli: open component props: %w", err)
+			return nil, wrapCLIError("cli: open component props", err)
 		}
 		data, err = io.ReadAll(io.LimitReader(file, transcriptblock.MaxPropsSize+1))
 		if err := errors.Join(err, file.Close()); err != nil {
-			return nil, fmt.Errorf("cli: read component props: %w", err)
+			return nil, wrapCLIError("cli: read component props", err)
 		}
 	}
 	if len(data) > transcriptblock.MaxPropsSize {
@@ -146,18 +146,23 @@ func readExtensionComponentProps(arg string) (json.RawMessage, error) {
 	return data, nil
 }
 
-func extensionComponentsBundle(response contract.ExtensionComponentsResponse) outputBundle {
-	row := func(component contract.ExtensionComponentListItem) []string {
-		return []string{
-			component.ID, component.OpenUIName, component.Title, formatBool(component.Live),
-			strings.Join(component.Tools, ", "), string(component.Status),
-		}
+func (format OutputFormat) extensionComponentRow(component contract.ExtensionComponentListItem) []string {
+	status := string(component.Status)
+	if format == OutputHuman && component.Status != contract.ExtensionComponentOK {
+		status = humanState("extension_component.", status)
 	}
+	return []string{
+		component.ID, component.OpenUIName, component.Title, format.label(formatBool(component.Live)),
+		strings.Join(component.Tools, ", "), status,
+	}
+}
+
+func extensionComponentsBundle(response contract.ExtensionComponentsResponse) outputBundle {
 	bundle := listBundle(response, response.Components, "Transcript Components",
 		[]string{"COMPONENT", "OPENUI NAME", cliTitleHeader, "LIVE", "TOOLS", cliStatusHeader},
 		extensionComponentsKey,
 		[]string{"id", "openui_name", cliOutputTitleKey, cliLiveKey, cliToolsKey, automationStatusKey},
-		row, row,
+		OutputHuman.extensionComponentRow, OutputToon.extensionComponentRow,
 	)
 	bundle.json = func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, response) }
 	return bundle
@@ -178,8 +183,18 @@ func extensionComponentRenderBundle(response contract.RenderExtensionComponentRe
 		},
 		human: func() (string, error) {
 			var preview strings.Builder
-			fmt.Fprintf(&preview, "%s  %s  %d nodes  %.1f KiB\n",
-				response.Component, contract.ExtensionComponentOK, response.Nodes, float64(response.Bytes)/1024)
+			size := strconv.FormatFloat(float64(response.Bytes)/1024, 'f', 1, 64)
+			if usePortuguese() {
+				size = portugueseAmount(size)
+			}
+			fmt.Fprintf(
+				&preview,
+				"%s  %s  %s  %s KiB\n",
+				response.Component,
+				contract.ExtensionComponentOK,
+				humanQuantity(int64(response.Nodes), "1 node", "%s nodes"),
+				size,
+			)
 			describePreviewNode(&preview, &response.Block.Root, "")
 			return preview.String(), nil
 		},
@@ -216,4 +231,40 @@ func appendTranscriptComponentSummary(body string, components []contract.Extensi
 		}
 	}
 	return summary.String()
+}
+
+func renderExtensionComponentExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	if _, ok := errors.AsType[extensionComponentRenderError](err); !ok &&
+		!errors.Is(err, extensionpkg.ErrComponentPropsInvalid) {
+		return "", false
+	}
+	code, detail, _ := strings.Cut(err.Error(), ": ")
+	explanation, known := portugueseOutput()["component_error."+code]
+	if !known {
+		return "", false
+	}
+	message := humanLabel(humanErrorPrefix) + code + ": " + explanation
+	if detail == "" {
+		return message, true
+	}
+	if code == extensionpkg.ErrComponentPropsInvalid.Error() {
+		detail = humanComponentPropsDetail(detail)
+	}
+	return message + ": " + detail, true
+}
+
+func humanComponentPropsDetail(detail string) string {
+	path, reason, found := strings.Cut(detail, ": ")
+	if !found || !strings.HasPrefix(path, "/") {
+		return detail
+	}
+	if expected, ok := strings.CutPrefix(reason, "expected "); ok {
+		if want, got, mismatch := strings.Cut(expected, ", got "); mismatch {
+			return path + ": " + fmt.Sprintf(humanLabel("expected %s, got %s"), want, got)
+		}
+	}
+	return path + ": " + OutputHuman.extensionErrorText(reason)
 }
