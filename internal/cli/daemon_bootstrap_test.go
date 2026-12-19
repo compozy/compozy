@@ -2279,3 +2279,45 @@ func TestDaemonBootstrapDesktopHandoff(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapEventLanguage(t *testing.T) {
+	t.Run("Should translate migration progress only for human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		progress := contract.RestartProgress{Stage: "active", Completed: 1, Total: 4}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "Preparação: Atualizando os dados do CompozyOS (25%).\n" {
+			t.Fatalf("human progress = %q", got)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSONL)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		var event bootstrapEvent
+		if err := json.Unmarshal(out.Bytes(), &event); err != nil || event.Phase != bootstrapPhaseProvision ||
+			event.Message != "Upgrading CompozyOS data (25%)." || event.Migration != "active" {
+			t.Fatalf("JSONL = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should preserve details that match a product progress message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		cause := errors.New(bootstrapUpgradeMessage)
+		err := writeBootstrapFailure(cmd, bootstrapPhaseStart, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || out.String() != "Inicialização: "+cause.Error()+"\n" {
+			t.Fatalf("event = %q, err = %v", out.String(), err)
+		}
+	})
+}

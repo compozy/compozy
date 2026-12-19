@@ -61,7 +61,11 @@ func (e *bootstrapExecution) attachBootingOwner(ownerPID int) error {
 		Type: bootstrapEventType, Phase: bootstrapPhaseAttach, Status: bootstrapStatusStarted,
 		Resolution: bootstrapResolutionAttach,
 		Message: fmt.Sprintf(
-			"A CompozyOS runtime is already starting (pid %d); waiting for it to become ready.", ownerPID,
+			commandLabel(
+				e.cmd,
+				"A CompozyOS runtime is already starting (pid %d); waiting for it to become ready.",
+			),
+			ownerPID,
 		),
 	}); err != nil {
 		return err

@@ -235,7 +235,11 @@ func (e *bootstrapExecution) launch(
 		message := "Another CompozyOS update or restart is in progress; waiting for it to finish."
 		if ownerPID > 0 {
 			message = fmt.Sprintf(
-				"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.", ownerPID,
+				commandLabel(
+					e.cmd,
+					"Another CompozyOS update or restart is in progress (pid %d); waiting for it to finish.",
+				),
+				ownerPID,
 			)
 		}
 		if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
