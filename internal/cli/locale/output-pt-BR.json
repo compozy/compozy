@@ -1821,5 +1821,16 @@
     "cli: close session attachment multipart writer": "cli: falha ao concluir a gravação multipart do anexo da sessão",
     "cli: close failed attachment upload response": "cli: falha ao fechar a resposta de erro do envio do anexo",
     "cli: drain failed attachment upload response": "cli: falha ao ler o restante da resposta de erro do envio do anexo",
-    "image": "imagem"
+    "image": "imagem",
+    "cli: session command catalog is unavailable": "cli: o catálogo de comandos da sessão está indisponível",
+    "Ask a side question without interrupting this session.": "Faça uma pergunta à parte sem interromper esta sessão.",
+    "Set, inspect, pause, resume, replace, or clear the session Goal.": "Defina, consulte, pause, retome, substitua ou remova o objetivo da sessão.",
+    "Create a new session in a worktree.": "Crie uma sessão em uma worktree.",
+    "additional": "adicional",
+    "agent_local": "local do agente",
+    "bundled": "incluído",
+    "user": "usuário",
+    "profile": "perfil",
+    "workspace_profile": "perfil da workspace",
+    "extension": "extensão"
 }

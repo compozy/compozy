@@ -2978,6 +2978,38 @@ func TestSessionHistoryUsesCursorFlags(t *testing.T) {
 	})
 }
 
+func TestSessionCommandsLanguage(t *testing.T) {
+	t.Run("Should translate builtins and preserve matching external descriptions and IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const description = "Create a new session in a worktree."
+		bundle := sessionCommandsBundle(SessionCommandsRecord{Commands: []contract.SessionCommandPayload{
+			{
+				CanonicalToken: "/worktree", Description: description, Lane: cliBuiltinKey,
+				Source: contract.SessionCommandSource{Kind: cliBuiltinKey, Scope: "session"},
+			},
+			{
+				CanonicalToken: "/ops:review", Description: description, Lane: "skill",
+				Source: contract.SessionCommandSource{Kind: "extension", ID: "active", Scope: "profile"},
+			},
+		}})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"/worktree", "Crie uma sessão em uma worktree.", "/ops:review", description, "extensão:active", "perfil",
+		} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %s", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || strings.Count(toon, description) != 2 || !strings.Contains(toon, "extension:active") {
+			t.Fatalf("TOON commands = %q, %v", toon, err)
+		}
+	})
+}
+
 func TestSessionCommandsRendersUnifiedCatalog(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render the unified command catalog", func(t *testing.T) {
