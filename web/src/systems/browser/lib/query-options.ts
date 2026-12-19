@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import { browserKeys as keys } from "./query-keys";
 
+const recoveryInterval = 30_000;
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
 export const browserQueries = {
   pdf: (scope: BrowserScope, tab: string, doc: string) =>
@@ -24,12 +25,14 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.facets(scope, filters),
       queryFn: ({ signal }) => api.facets(scope, filters, signal),
+      refetchInterval: recoveryInterval,
       enabled: active(scope),
     }),
   recentVisits: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.recentVisits(scope),
       queryFn: ({ signal }) => api.recentVisits(scope, signal),
+      refetchInterval: recoveryInterval,
       enabled: active(scope),
     }),
   downloads: (scope: BrowserScope, tab: string) =>
@@ -43,7 +46,7 @@ export const browserQueries = {
       queryKey: keys.thumbnail(scope, id, width),
       queryFn: ({ signal }) => api.thumbnail(scope, id, width, signal),
       enabled: active(scope) && Boolean(id),
-      gcTime: 0,
+      gcTime: 5 * 60_000,
       staleTime: Infinity,
       retry: false,
     }),
@@ -70,14 +73,14 @@ export const browserQueries = {
         api.list(scope, { cursor: pageParam, limit: 100 }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
-      refetchInterval: 5000,
+      refetchInterval: recoveryInterval,
       enabled: active(scope),
     }),
   tab: (scope: BrowserScope, id: string) =>
     queryOptions({
       queryKey: keys.tab(scope, id),
       queryFn: ({ signal }) => api.get(scope, id, signal),
-      refetchInterval: 3000,
+      refetchInterval: recoveryInterval,
       enabled: active(scope) && Boolean(id),
       retry: false,
     }),
@@ -112,7 +115,7 @@ export const browserQueries = {
       queryKey: keys.login(scope, tab, id),
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
-      refetchInterval: q => (q.state.data?.status === "pending" ? 2000 : false),
+      refetchInterval: q => (q.state.data?.status === "pending" ? recoveryInterval : false),
     }),
   journal: (scope: BrowserScope, filters: BrowserJournalFilters = {}) =>
     infiniteQueryOptions({
@@ -121,6 +124,7 @@ export const browserQueries = {
         api.journal(scope, { ...filters, cursor: pageParam }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
+      refetchInterval: recoveryInterval,
       enabled: active(scope),
     }),
   logs: (scope: BrowserScope, tab: string, filters: BrowserLogFilters = {}) =>
@@ -128,6 +132,6 @@ export const browserQueries = {
       queryKey: keys.logs(scope, tab, filters),
       queryFn: ({ signal }) => api.logs(scope, tab, filters, signal),
       enabled: active(scope) && Boolean(tab),
-      refetchInterval: 2500,
+      refetchInterval: 10_000,
     }),
 };

@@ -1,11 +1,11 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
 import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserDevServers } from "./use-browser-dev-servers";
 import { useBrowserEngine } from "./use-browser-engine";
-import { useBrowserJournal } from "./use-browser-journal";
+import { browserQueries } from "../lib/query-options";
 import { useBrowserLoginRequests } from "./use-browser-login-requests";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserOpenRequest, BrowserWindowAppProps, BrowserStatus } from "../types";
@@ -24,7 +24,10 @@ export function useStartController(props: BrowserWindowAppProps) {
   const tabs = useBrowserTabs(props);
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
-  const recent = useBrowserJournal(props, { limit: 30 }, !props.readOnly);
+  const recent = useQuery({
+    ...browserQueries.recentVisits(props),
+    enabled: Boolean(props.workspaceId) && !props.readOnly,
+  });
   const logins = useBrowserLoginRequests(props, tabs.tabs);
   const choices = [
     { id: "default", name: "Default" },

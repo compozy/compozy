@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
 import { saveBrowserFile } from "../../lib/browser-download";
 import { journalTitle } from "../browser-journal-rows";
@@ -22,16 +23,32 @@ const row = {
   url: "https://shop.example",
   summary: "Checkout opened",
   created_at: "2026-12-18T20:00:00Z",
+  actor_kind: "agent",
+  actor_label: "Atlas",
+  session_id: "session",
+  tab_title: "Checkout",
+  duration_ms: 1350,
+  outcome: "ok" as const,
   artifact_id: "",
 };
-function journal(readOnly = false) {
+function journal(readOnly = false, artifactId = "") {
   journalLayout();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+  const counts = {
+    tabs: [
+      { value: "closed", label: "Checkout · shop.example", count: 47 },
+      { value: "archived", label: "Archive · store.example", count: 6 },
+    ],
+    sessions: [{ value: "session", label: "Review checkout", count: 53 }],
+    actors: [{ value: "agent", label: "Agents", count: 51 }],
+    kinds: [{ value: "navigate", label: "Navigation", count: 53 }],
+    outcomes: [{ value: "failed", label: "Errors", count: 2 }],
+  };
+  const facets = vi.spyOn(browserApi, "facets").mockResolvedValue(counts);
   const list = vi.spyOn(browserApi, "journal").mockImplementation(async (_, filters) => {
-    if (filters && "q" in filters && filters.q === "unrelated")
-      return { entries: [], next_cursor: "" };
-    if (filters && "q" in filters && filters.q === "invoice")
+    if (filters?.q === "unrelated") return { entries: [], next_cursor: "" };
+    if (filters?.q === "invoice")
       return { entries: [{ ...row, id: "invoice", summary: "Saved invoice" }], next_cursor: "" };
     return filters?.cursor
       ? {
@@ -40,7 +57,7 @@ function journal(readOnly = false) {
           ],
           next_cursor: "",
         }
-      : { entries: [row], next_cursor: "cursor" };
+      : { entries: [{ ...row, artifact_id: artifactId }], next_cursor: "cursor" };
   });
   const archive = new Blob(["zip"]);
   const download = vi.spyOn(browserApi, "exportJournal").mockResolvedValue(archive);
@@ -56,21 +73,77 @@ function journal(readOnly = false) {
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
-  return { list, download, archive };
+  return { list, download, archive, facets, client };
 }
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 describe("BrowserWorkspaceJournal", () => {
+  it("uses cached 2x and 3x thumbnails until the detail drawer needs the original", async () => {
+    class ImageURL extends URL {
+      static createObjectURL = vi.fn((source: Blob | MediaSource) =>
+        source instanceof Blob ? "blob:shot-" + source.size : ""
+      );
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal("URL", ImageURL);
+    const thumbnail = vi
+      .spyOn(browserApi, "thumbnail")
+      .mockImplementation(
+        async (_, __, width) => new Blob([new Uint8Array(width)], { type: "image/png" })
+      );
+    const original = vi
+      .spyOn(browserApi, "artifact")
+      .mockResolvedValue(new Blob(["original"], { type: "image/png" }));
+    const { client } = journal(false, "shot");
+    const image = await screen.findByRole("img", { name: "Screenshot preview" });
+    expect(image).toHaveAttribute("sizes", "160px");
+    expect(image).toHaveAttribute("srcset", "blob:shot-320 320w, blob:shot-480 480w");
+    expect(thumbnail.mock.calls.map(call => call[2]).sort()).toEqual([320, 480]);
+    expect(original).not.toHaveBeenCalled();
+    expect(await screen.findByText("Checkout opened")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Checkout opened" }));
+    const drawer = await screen.findByRole("dialog", { name: "Entry details" });
+    expect(await within(drawer).findByRole("button", { name: "Inspect screenshot" })).toBeVisible();
+    expect(within(drawer).getByText("Atlas")).toBeVisible();
+    expect(within(drawer).getByText("Completed")).toBeVisible();
+    expect(within(drawer).getByText("1s")).toBeVisible();
+    expect(original).toHaveBeenCalledOnce();
+    expect(
+      client.getQueryData(browserKeys.thumbnail({ workspaceId: "one" }, "shot", 320))
+    ).toBeInstanceOf(Blob);
+    expect(thumbnail).toHaveBeenCalledTimes(2);
+  });
+  it("updates Journal and facets when the local stream changes a tab and preserves other workspaces", async () => {
+    const { client, list, facets } = journal();
+    await screen.findByText("Previous page");
+    const other = browserKeys.journal({ workspaceId: "other" }, {});
+    const image = browserKeys.thumbnail({ workspaceId: "one" }, "shot", 320);
+    client.setQueryData(other, { pages: [] });
+    client.setQueryData(image, new Blob(["preview"]));
+    list.mockResolvedValue({
+      entries: [{ ...row, id: "latest", summary: "Opened the billing page" }],
+      next_cursor: "",
+    });
+    client.setQueryData(browserKeys.tab({ workspaceId: "one" }, "closed"), {
+      control: { epoch: 2 },
+    });
+    expect(await screen.findByText("Opened the billing page")).toBeVisible();
+    expect(facets).toHaveBeenCalledTimes(2);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(image)?.isInvalidated).toBe(false);
+  });
   it("exports the selected closed tab and session with the selected format", async () => {
     const { download, archive } = journal();
     await screen.findByText("Checkout opened");
     await userEvent.click(screen.getByLabelText("Tab"));
-    await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed/ }));
+    expect(await screen.findByRole("option", { name: /Archive.*Closed.*6/ })).toBeVisible();
+    await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed.*47/ }));
     await userEvent.click(screen.getByLabelText("Session"));
     await userEvent.click(await screen.findByRole("option", { name: /Review checkout/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Errors" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Errors/ }));
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "JSON (.zip)" }));
     await waitFor(() =>
@@ -83,7 +156,7 @@ describe("BrowserWorkspaceJournal", () => {
     expect(saveBrowserFile).toHaveBeenCalledWith(archive, "browser-journal.zip");
   });
   it("loads by cursor, searches the server and exports the search", async () => {
-    const { list, download } = journal();
+    const { list, download, facets } = journal();
     await screen.findByText("Checkout opened");
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     fireEvent.scroll(document.querySelector('[data-slot="virtual-list"]')!, {
@@ -98,6 +171,11 @@ describe("BrowserWorkspaceJournal", () => {
     const search = screen.getByLabelText("Search the journal");
     await userEvent.type(search, "invoice");
     await screen.findByText("Saved invoice");
+    expect(facets).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ q: "invoice" }),
+      expect.any(AbortSignal)
+    );
     expect(screen.queryByText("Checkout opened")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Markdown (.zip)" }));
@@ -124,7 +202,7 @@ describe("BrowserWorkspaceJournal", () => {
   it("uses the preset and clears all active filters together", async () => {
     const { list } = journal();
     await screen.findByText("Checkout opened");
-    await userEvent.click(screen.getByRole("button", { name: "Agents" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Agents/ }));
     await userEvent.click(screen.getByRole("button", { name: "Time range" }));
     await userEvent.click(await screen.findByRole("button", { name: "Yesterday" }));
     expect(screen.getByRole("button", { name: "Time range" })).toHaveTextContent("Yesterday");

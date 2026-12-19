@@ -11,7 +11,7 @@ import { Globe, History, Settings } from "@compozy/ui/icons";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { BrowserApiError } from "../adapters/browser-http";
-import type { BrowserWindowAppProps, BrowserTab } from "../types";
+import type { BrowserWindowAppProps, BrowserTab, BrowserLoginRequest } from "../types";
 import { BrowserStartPage } from "./browser-start-page";
 import type { StartTab } from "./browser-start-tabs";
 
@@ -25,32 +25,50 @@ function startTab(
   tab: BrowserTab,
   props: BrowserWindowAppProps,
   profile?: string,
-  deadline?: string
+  request?: BrowserLoginRequest
 ): StartTab {
   const owner = tab.control.owner;
-  const session = props.sessions?.find(s => "agent:" + s.id === owner)?.title;
+  const session = props.sessions?.find(s =>
+    request ? s.id === request.session_id : "agent:" + s.id === owner
+  )?.title;
+  const deadline = request?.deadline_at;
   const agent = owner.startsWith("agent:");
-  const driving = owner === "human:operator";
+  const driving = tab.viewer?.driving ?? owner === "human:operator";
+  const changing =
+    tab.state === "closing"
+      ? "Closing"
+      : tab.state === "switching"
+        ? "Switching browser"
+        : tab.state === "attaching"
+          ? "Connecting"
+          : undefined;
+  const idle = owner === "unclaimed" && !changing && !driving;
   const login = Boolean(deadline || tab.control.login_req_id);
   return {
     id: tab.tab_id,
     url: tab.url,
     title: browserPageTitle(tab.title, tab.url),
     session,
+    icon: tab.favicon_url,
     profile,
     deadline,
     private: tab.browser_profile === "incognito",
-    canClose: !props.readOnly,
+    canClose: !props.readOnly && !changing && (tab.viewer?.can_close ?? true),
+    idle,
     group: login ? "Needs you" : agent ? "Agents driving" : driving ? "Yours" : "Idle",
-    status: login
-      ? "Needs sign-in"
-      : agent
-        ? "Agent is driving" + (session ? " · " + session : "")
-        : driving
-          ? "You are driving"
-          : owner === "unclaimed"
-            ? "Idle"
-            : "Another person is driving",
+    status:
+      changing ??
+      (login
+        ? "Needs sign-in"
+        : agent
+          ? "Agent is driving" + (session ? " · " + session : "")
+          : driving
+            ? "You are driving"
+            : idle
+              ? tab.last_activity_at
+                ? "Idle · " + formatRelativeTime(tab.last_activity_at)
+                : "Idle"
+              : "Another person is driving"),
     tone: login ? "attn" : agent ? "info" : driving ? "success" : "faint",
   };
 }
@@ -131,13 +149,13 @@ export function BrowserStartView(
       detail: props.sessions?.find(s => s.id === server.session_id)?.title ?? "",
     };
   });
-  const visits = recent.entries
+  const visits = (recent.data?.visits ?? [])
     .filter(unused)
     .slice(0, 6)
     .map(row => ({
       url: row.url,
-      title: browserPageTitle("", row.url),
-      detail: formatRelativeTime(row.created_at),
+      title: browserPageTitle(row.title, row.url),
+      detail: formatRelativeTime(row.visited_at),
     }));
   const error = tabs.open.error ?? engine.install.error ?? engine.error;
   const code = error instanceof BrowserApiError ? error.code : undefined;
@@ -162,7 +180,7 @@ export function BrowserStartView(
           tab.browser_profile === "default"
             ? undefined
             : choices.find(p => p.id === tab.browser_profile)?.name,
-          logins.requests.find(r => r.tab_id === tab.tab_id && r.status === "pending")?.deadline_at
+          logins.requests.find(r => r.tab_id === tab.tab_id && r.status === "pending")
         )
       )}
       recent={visits}

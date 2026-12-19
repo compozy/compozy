@@ -1,5 +1,16 @@
 import type { TimelineEventProps } from "@compozy/ui";
-import { AlertCircle, FileText, Globe, Hand, History, KeyRound, X } from "@compozy/ui/icons";
+import {
+  AlertCircle,
+  Code,
+  ImageIcon,
+  MessageSquare,
+  Monitor,
+  Globe,
+  Hand,
+  History,
+  KeyRound,
+  X,
+} from "@compozy/ui/icons";
 
 interface JournalKind {
   label: string;
@@ -13,16 +24,16 @@ const kinds = new Map<string, JournalKind>([
   ["close", { label: "Closed the tab", icon: X, tone: "neutral", family: "tab" }],
   ["navigate", { label: "Visited a page", icon: Globe, tone: "neutral", family: "navigation" }],
   ["act", { label: "Used the page", icon: Hand, tone: "neutral", family: "action" }],
-  ["evaluate", { label: "Ran a script", icon: FileText, tone: "neutral", family: "action" }],
+  ["evaluate", { label: "Ran a script", icon: Code, tone: "neutral", family: "action" }],
   ["control", { label: "Changed control", icon: Hand, tone: "info", family: "control" }],
-  ["runtime", { label: "Changed the runtime", icon: Globe, tone: "info", family: "runtime" }],
+  ["runtime", { label: "Changed the runtime", icon: Monitor, tone: "info", family: "runtime" }],
   [
     "save_screenshot",
-    { label: "Saved a screenshot", icon: FileText, tone: "neutral", family: "screenshot" },
+    { label: "Saved a screenshot", icon: ImageIcon, tone: "neutral", family: "screenshot" },
   ],
   [
     "annotation-commit",
-    { label: "Sent an annotation", icon: FileText, tone: "neutral", family: "annotation" },
+    { label: "Sent an annotation", icon: MessageSquare, tone: "neutral", family: "annotation" },
   ],
   [
     "request-login",

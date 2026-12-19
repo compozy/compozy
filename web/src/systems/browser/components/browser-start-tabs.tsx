@@ -38,6 +38,7 @@ export interface StartTab {
   tone: StatusDotTone;
   profile?: string;
   canClose: boolean;
+  idle?: boolean;
   private?: boolean;
   session?: string;
   deadline?: string;
@@ -56,7 +57,7 @@ export function BrowserStartTabs({
 }: Actions & { tabs: StartTab[]; limit?: boolean }) {
   const [selection, setSelection] = useState<StartTab[]>([]);
   const closable = tabs.filter(t => t.canClose);
-  const idle = closable.filter(t => t.group === "Idle");
+  const idle = closable.filter(t => t.group === "Idle" && t.idle !== false);
   const confirm = (items: StartTab[]) => {
     if (items.length === 1 && !["Agents driving", "Needs you"].includes(items[0]!.group))
       void actions.onClose(items.map(t => t.id));

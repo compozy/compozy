@@ -62,21 +62,15 @@ export function BrowserJournalPage(props: JournalProps) {
   );
 }
 
-function JournalEmpty({ lockedTab, filters, onChange, onStart }: JournalProps) {
-  const filtered = Object.entries(filters).some(
-    ([name, value]) => value && !(name === "tab_id" && lockedTab)
-  );
+function JournalEmpty({ filters, onChange, onStart }: JournalProps) {
+  const filtered = Object.values(filters).some(Boolean);
   if (filtered)
     return (
       <Empty
         icon={SearchX}
         title="No matching entries"
         action={
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onChange(lockedTab ? { tab_id: filters.tab_id } : {})}
-          >
+          <Button size="sm" variant="secondary" onClick={() => onChange({})}>
             Clear filters
           </Button>
         }
@@ -99,7 +93,7 @@ function JournalEmpty({ lockedTab, filters, onChange, onStart }: JournalProps) {
 }
 
 function JournalContent(props: JournalProps) {
-  const { items, filters, tabs, lockedTab, onChange } = props;
+  const { items, filters, tabs, onChange } = props;
   const timeline = useJournalRows(items);
   const visible = timeline.rows.flatMap(row => (row.run ? [] : [row.item]));
   const { item, setSelected, width, setWidth, bindDrawer } = useJournalSelection(visible);
@@ -109,7 +103,7 @@ function JournalContent(props: JournalProps) {
   const total = props.total ?? items.length;
   const actions: JournalActions = {
     ...props,
-    onSelectTab: lockedTab ? undefined : tab_id => onChange({ ...filters, tab_id }),
+    onSelectTab: tab_id => onChange({ ...filters, tab_id }),
   };
   return (
     <ResizableDrawer

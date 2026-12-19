@@ -54,7 +54,6 @@ export interface ToolbarProps {
   outcomes?: Choice[];
   exporting?: boolean;
   onExport?: (format: ExportFormat) => void;
-  lockedTab?: boolean;
 }
 function JournalFacet({
   name,
@@ -119,8 +118,7 @@ function journalChips({
   filters: f,
   tabs,
   sessions,
-  lockedTab,
-}: Pick<ToolbarProps, "filters" | "tabs" | "sessions" | "lockedTab">) {
+}: Pick<ToolbarProps, "filters" | "tabs" | "sessions">) {
   const chips: { name: string; label: string; clear: JournalFilters }[] = [];
   if (f.q) chips.push({ name: "Search", label: f.q, clear: { q: undefined } });
   if (f.actor_kind)
@@ -129,7 +127,7 @@ function journalChips({
       label: f.actor_kind === "human" ? "You" : "Agents",
       clear: { actor_kind: undefined },
     });
-  if (f.tab_id && !lockedTab)
+  if (f.tab_id)
     chips.push({
       name: "Tab",
       label: tabs.find(t => t.value === f.tab_id)?.label ?? "Selected tab",
@@ -157,20 +155,10 @@ function journalChips({
   return chips;
 }
 export function JournalToolbar(props: ToolbarProps) {
-  const {
-    filters: f,
-    tabs,
-    sessions,
-    kinds,
-    actors,
-    onChange,
-    onExport,
-    exporting,
-    lockedTab,
-  } = props;
+  const { filters: f, tabs, sessions, kinds, actors, onChange, onExport, exporting } = props;
   const update = (next: JournalFilters) => onChange({ ...f, ...next });
   const chips = journalChips(props);
-  const clear = () => onChange(lockedTab ? { tab_id: f.tab_id } : {});
+  const clear = () => onChange({});
   const error = f.outcome === "failed";
   const count = (kind: string) => actors.find(a => a.value === kind)?.count;
   return (
@@ -205,14 +193,12 @@ export function JournalToolbar(props: ToolbarProps) {
               })
             }
           />
-          {!lockedTab && (
-            <JournalFacet
-              name="Tab"
-              options={tabs}
-              value={f.tab_id}
-              onChange={tab_id => update({ tab_id })}
-            />
-          )}
+          <JournalFacet
+            name="Tab"
+            options={tabs}
+            value={f.tab_id}
+            onChange={tab_id => update({ tab_id })}
+          />
           <JournalFacet
             name="Session"
             options={sessions}

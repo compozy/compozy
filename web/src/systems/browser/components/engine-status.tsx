@@ -6,6 +6,9 @@ import {
   Progress,
   ProgressLabel,
   ProgressValue,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
   toast,
 } from "@compozy/ui";
 import { AlertTriangle, Copy } from "@compozy/ui/icons";
@@ -48,21 +51,28 @@ export function HostSetup({ cause, command }: { cause?: string; command: string 
         {cause} Run this command on the host computer.
         <div className="mt-3 flex items-center gap-2 rounded-md bg-sunken p-2">
           <code className="min-w-0 flex-1 break-words text-fg">{command}</code>
-          <Button
-            variant="quiet"
-            size="icon-sm"
-            aria-label="Copy setup command"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(command);
-                toast.success("Command copied");
-              } catch {
-                toast.error("Could not copy the command. Select the text to copy it.");
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="quiet"
+                  size="icon-sm"
+                  aria-label="Copy setup command"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(command);
+                      toast.success("Command copied");
+                    } catch {
+                      toast.error("Could not copy the command. Select the text to copy it.");
+                    }
+                  }}
+                >
+                  <Copy />
+                </Button>
               }
-            }}
-          >
-            <Copy />
-          </Button>
+            />
+            <TooltipContent>Copy setup command</TooltipContent>
+          </Tooltip>
         </div>
       </AlertDescription>
     </Alert>

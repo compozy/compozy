@@ -3,7 +3,7 @@ import { browserApi } from "../../adapters/browser-api";
 import { browserKeys } from "../../lib/query-keys";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
-import { act, waitFor, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFixture } from "../../mocks/browser-start";
@@ -180,7 +180,16 @@ function start(state = "installed", tabs = [tab]) {
   vi.spyOn(browserApi, "servers").mockResolvedValue({
     servers: [{ url: "http://localhost:5173", label: "Vite", session_id: "one" }],
   });
-  vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
+  vi.spyOn(browserApi, "recentVisits").mockResolvedValue({
+    visits: [
+      { title: "Already open", url: "http://localhost:5173", visited_at: "2026-12-18T20:00:00Z" },
+      {
+        title: "Release notes",
+        url: "https://docs.example/releases",
+        visited_at: "2026-12-18T20:01:00Z",
+      },
+    ],
+  });
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "new" });
   const close = vi
     .spyOn(browserApi, "close")
@@ -223,6 +232,9 @@ describe("Browser start controller", () => {
     const { close, props } = start();
     await screen.findByRole("button", { name: "Storefront" });
     expect(screen.queryByText("Dev servers")).toBeNull();
+    expect(screen.queryByText("Already open")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Release notes" })).toBeVisible();
+    expect(screen.getByText("docs.example/releases")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Close tab" }));
     await waitFor(() =>
       expect(close).toHaveBeenCalledExactlyOnceWith(
@@ -231,6 +243,21 @@ describe("Browser start controller", () => {
       )
     );
     expect(props.onOpenTab).not.toHaveBeenCalled();
+  });
+  it("respects the viewer state and rejects low-resolution tab icons", async () => {
+    const icon = "data:image/png;base64,AA==";
+    start("installed", [
+      { ...tab, favicon_url: icon, viewer: { can_close: false, can_drive: false, driving: false } },
+    ]);
+    const row = await screen.findByRole("group", { name: "Storefront" });
+    expect(within(row).queryByRole("button", { name: "Close tab" })).toBeNull();
+    expect(row).not.toHaveTextContent("You are driving");
+    const image = row.querySelector("img")!;
+    expect(image).toHaveAttribute("width", "16");
+    Object.defineProperty(image, "naturalWidth", { value: 16 });
+    Object.defineProperty(image, "naturalHeight", { value: 16 });
+    fireEvent.load(image);
+    expect(row.querySelector("img")).toBeNull();
   });
   it("refreshes the tab list once after concurrent closes finish", async () => {
     const tabs = Array.from({ length: 6 }, (_, index) => ({ ...tab, tab_id: "open-" + index }));
