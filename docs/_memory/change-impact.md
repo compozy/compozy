@@ -14,6 +14,7 @@
   `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
   `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
   Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
+  A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
   An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
   `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
 - **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
