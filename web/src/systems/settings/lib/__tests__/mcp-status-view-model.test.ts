@@ -153,6 +153,18 @@ describe("probeToolLabel", () => {
 });
 
 describe("formatStatusLabel", () => {
+  it("localizes known status labels and preserves the fallback for a new provider state", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(formatStatusLabel("auth_refresh_failed")).toBe("Falha ao renovar a autenticação");
+      expect(formatStatusLabel("provider_throttled")).toBe("Provider throttled");
+      expect(runtimeTone("auth_refresh_failed")).toBe("destructive");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("converts snake_case daemon values to sentence case", () => {
     expect(formatStatusLabel("auth_refresh_failed")).toBe("Auth refresh failed");
     expect(formatStatusLabel("ready")).toBe("Ready");

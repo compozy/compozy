@@ -21,7 +21,7 @@ import {
 } from "@compozy/ui";
 
 import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
-import { buildHealthyDiagnosisSteps } from "../mocks/remote-computers-fixtures-lane-b";
+import { buildHealthyDiagnosisSteps } from "../lib/computer-setup-steps";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 

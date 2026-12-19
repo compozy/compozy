@@ -16,8 +16,8 @@ import {
 
 import type { AddComputerLiveController } from "../hooks/use-live-add-computer";
 import { buildLiveSshSetupSteps } from "../lib/ssh-setup-view";
+import { buildSshSetupSteps } from "../lib/computer-setup-steps";
 import {
-  buildSshSetupSteps,
   SSH_HOST_KEY_CHANGED_FIXTURE,
   SSH_HOST_TRUST_FIXTURE,
   SSH_LINGER_NOTE_FIXTURE,

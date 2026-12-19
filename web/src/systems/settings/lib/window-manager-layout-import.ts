@@ -1,11 +1,5 @@
 import * as m from "@compozy/i18n/messages/settings_layout";
 
-/**
- * Refusals that are not about the document: the project or profile is gone, or
- * this caller may not act on it. Retrying the same file cannot help, and the
- * file is not to blame.
- */
-
 /** What the editor says when a document it sent for conversion does not come back. */
 export interface LayoutConversionMessages {
   /** The daemon read the document and refused it: a version or shape it does not accept. */
