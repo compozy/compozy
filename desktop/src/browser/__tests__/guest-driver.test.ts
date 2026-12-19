@@ -85,6 +85,18 @@ it("keeps a stalled guest and acknowledges only after the last command settles",
 it("pauses automation during DevTools and reattaches without a navigation", async () => {
   const sendCommand = vi.fn().mockResolvedValue({});
   const { contents, emit, driver } = makeGuest(sendCommand);
+  const binding = { name: "compozyPageEvent", executionContextName: "compozy.page" };
+  const script = { source: "observeTitle()", worldName: "compozy.page", runImmediately: true };
+  const method = "Page.addScriptToEvaluateOnNewDocument";
+  await driver.call({ ...command, method: "Runtime.addBinding", params: binding });
+  await driver.call({ ...command, method, params: script });
+  await driver.call({
+    ...command,
+    method,
+    params: { ...script, source: "otherFrame()" },
+    cdp_session_id: "child",
+  });
+  sendCommand.mockClear();
   contents.emit("devtools-opened");
   expect(contents.debugger.detach).toHaveBeenCalledOnce();
   expect(emit).toHaveBeenCalledWith("devtools", { open: true });
@@ -103,17 +115,44 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
   await resumed.promise;
   expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
-  expect(sendCommand.mock.calls.map(([method]) => method)).toEqual([
-    "Page.enable",
-    "Network.enable",
-    "Runtime.enable",
-    "Page.setInterceptFileChooserDialog",
-    "Page.getFrameTree",
-    "Page.getLayoutMetrics",
+  expect(sendCommand.mock.calls).toEqual([
+    ["Page.enable", {}],
+    ["Network.enable", {}],
+    ["Runtime.enable", {}],
+    ["Runtime.addBinding", binding],
+    [method, script],
+    ["Page.setInterceptFileChooserDialog", { enabled: true }],
+    ["Page.getFrameTree"],
+    ["Page.getLayoutMetrics"],
   ]);
   sendCommand.mockClear();
   await driver.call(command);
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
+
+it("keeps automation paused when the page observer cannot resume after DevTools", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, contents, emit } = makeGuest(send);
+  const method = "Page.addScriptToEvaluateOnNewDocument";
+  const params = { worldName: "compozy.page", source: "observeTitle()", runImmediately: true };
+  await driver.call({ ...command, method, params });
+  contents.emit("devtools-opened");
+  const failed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && data.open) failed.resolve();
+  });
+  send.mockImplementation(async name => {
+    if (name === method) throw new Error("Script unavailable.");
+    return {};
+  });
+  contents.emit("devtools-closed");
+  await failed.promise;
+  expect(send).toHaveBeenLastCalledWith(method, params);
+  await driver.call(command);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "browser_devtools_open",
+  });
 });
 
 // Go desktoprelay.Envelope with a browser.FocusedReceiverBinding.
@@ -260,7 +299,7 @@ it.each([
   });
 });
 
-it("delivers free presses and replays the first agent takeover press exactly once", async () => {
+it("delivers the first free press and discards physical input until explicit takeover from an agent", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
   const event = { preventDefault: vi.fn() };
@@ -280,12 +319,35 @@ it("delivers free presses and replays the first agent takeover press exactly onc
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
   expect(event.preventDefault).not.toHaveBeenCalled();
   driver.setAgentActive(true);
+  emit.mockClear();
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
-  expect(emit).toHaveBeenLastCalledWith("human_input", { epoch: 3, desktop_input_seq: 2 });
-  expect(event.preventDefault).toHaveBeenCalledOnce();
+  contents.emit("before-mouse-event", event, { type: "mouseUp" });
+  contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
+  contents.emit("before-input-event", event, { type: "keyUp", key: "k" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(5);
+  expect(emit).not.toHaveBeenCalled();
   await driver.drain(3);
-  expect(contents.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
+  driver.setAgentActive(false, true);
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(5);
+  expect(emit).toHaveBeenCalledExactlyOnceWith("fence_drained", { epoch: 3 });
   expect(contents.close).not.toHaveBeenCalled();
+});
+
+it("discards a queued press when the agent owns the page before the relay confirms the press", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, contents, emit } = makeGuest(send);
+  await driver.call(command);
+  const event = { preventDefault: vi.fn() };
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  driver.setAgentActive(true);
+  await driver.call({ ...command, params: { type: "keyUp", code: "ShiftLeft" } });
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+  await driver.drain(2);
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
 });
 
 it("releases only held buttons and keys and clears the input state after a fence", async () => {

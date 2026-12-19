@@ -314,6 +314,26 @@ func TestRelay(t *testing.T) {
 			t.Fatal(out)
 		}
 	})
+	t.Run("Should ignore a stale desktop press without fencing the active agent", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		must(t, d.SetWriter(t.Context(), true, false))
+		<-s.frames
+		press := Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}
+		if err := send(t, r, press); !errors.Is(err, ErrStaleGuest) {
+			t.Fatalf("Agent input interruption = %v", err)
+		}
+		must(t, d.FenceTakeover(t.Context(), 1))
+		must(t, d.SetWriter(t.Context(), false, false))
+		if frame := <-s.frames; frame.Type != "turn" || frame.Active == nil || *frame.Active {
+			t.Fatalf("Unexpected frame after the agent released control = %+v", frame)
+		}
+		must(t, send(t, r, press))
+		if frame := <-s.frames; frame.Type != "fence_drain" || frame.Epoch != 2 {
+			t.Fatalf("First press on the free page = %+v", frame)
+		}
+	})
 	t.Run("Should fence dispatched input until a late acknowledgment without replacing the guest", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

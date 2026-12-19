@@ -35,13 +35,17 @@ class DesktopGuest {
   #attempt = 0;
   #retryAt = 0;
   #ready = false;
+  #agentActive = false;
   #fill: boolean | undefined;
   #zoom: number | undefined;
   #failure = "";
   #frame = 0;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #observer = new ResizeObserver(() => this.present());
-  #changes = new MutationObserver(() => this.schedule());
+  #changes = new MutationObserver(changes => {
+    if (changes.some(change => change.attributeName === "inert")) this.present();
+    else this.schedule();
+  });
 
   constructor(bridge: BrowserDesktopBridge, id: string) {
     this.#bridge = bridge;
@@ -52,6 +56,10 @@ class DesktopGuest {
     document.body.append(this.#stage);
     this.#subscriptions = [
       subscribeDesktopDownloads(bridge, id),
+      subscribeToBrowser(bridge, id, "turn", data => {
+        this.#agentActive = data.active === true;
+        this.present();
+      }),
       subscribeToBrowser(bridge, id, "shortcut", data => {
         if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
           return;
@@ -99,6 +107,7 @@ class DesktopGuest {
     const attempt = ++this.#attempt;
     clearTimeout(this.#retry);
     this.#ready = false;
+    this.#agentActive = false;
     this.#fill = undefined;
     this.#stage.replaceChildren();
     this.fail("");
@@ -141,16 +150,25 @@ class DesktopGuest {
           element.clientHeight
       );
     const stage = this.#stage;
+    const locked =
+      !this.#ready ||
+      !active?.ready ||
+      this.#agentActive ||
+      !!this.#failure ||
+      active.element.inert ||
+      !!active.element.closest("[inert]");
+    const focused = document.activeElement;
+    if (locked && focused instanceof HTMLElement && stage.contains(focused)) focused.blur();
+    stage.inert = locked;
+    stage.style.pointerEvents = locked ? "none" : "auto";
     if (!active || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
-      stage.inert = true;
       Object.assign(stage.style, {
         left: "-100000px",
         top: "0px",
         opacity: "0",
-        pointerEvents: "none",
       });
       return;
     }
@@ -180,7 +198,6 @@ class DesktopGuest {
       right = Math.max(right, (rect.right - clip.right) / scaleX);
       bottom = Math.max(bottom, (rect.bottom - clip.bottom) / scaleY);
     }
-    stage.inert = el.inert || !!el.closest("[inert]");
     Object.assign(stage.style, {
       left: rect.left + "px",
       top: rect.top + "px",
@@ -193,7 +210,6 @@ class DesktopGuest {
           : `scale(${scaleX}, ${scaleY})`,
       clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
       opacity: "1",
-      pointerEvents: stage.inert ? "none" : "auto",
     });
   }
 

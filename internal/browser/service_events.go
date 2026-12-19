@@ -332,16 +332,28 @@ func (t *liveTab) failEventWorker(life context.Context) {
 	defer m.mu.Unlock()
 	defer t.cancel()
 	if m.closed || m.tabs[t.id] != t || !t.ready {
+		// Open and runtime switches check driverStopped before publishing the tab.
 		return
 	}
+	m.retireFailedTabLocked(life, t)
+}
+
+// Reserve the failed tab before the worker exits. Cleanup can wait for the profile lease.
+func (m *Manager) retireFailedTabLocked(life context.Context, t *liveTab) {
+	t.ready = false
 	m.cleanup.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), 10*time.Second)
 		defer cancel()
+		m.mu.Lock()
+		if m.tabs[t.id] != t {
+			m.mu.Unlock()
+			return
+		}
 		var err error
 		if t.snapshot().Runtime == RuntimeDesktop {
-			err = m.desktopDetached(ctx, t)
+			err = m.desktopDetachedLocked(ctx, t)
 		} else {
-			err = m.closeTab(ctx, t, CloseCrashed)
+			err = m.closeTabLocked(ctx, t, CloseCrashed)
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "Cannot retire the failed browser tab.", fieldTabID, t.id, "error", err)

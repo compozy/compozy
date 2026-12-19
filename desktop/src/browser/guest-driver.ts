@@ -42,12 +42,15 @@ export class GuestDriver {
   readonly #pending = new Set<Promise<unknown>>();
   readonly #keys = new Map<string, Record<string, unknown>>();
   readonly #buttons = new Map<string, Record<string, unknown>>();
+  #pageBinding: Record<string, unknown> | undefined;
+  #pageScript: Record<string, unknown> | undefined;
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
   #agentActive = false;
   #devTools = false;
   #draining = false;
+  #awaitingFence = false;
   #closed = false;
   readonly #input: GuestInput;
   #toolsRevision = 0;
@@ -84,11 +87,13 @@ export class GuestDriver {
       if (guest.debugger.isAttached()) guest.debugger.detach();
     });
     guest.on("devtools-closed", () => {
+      if (!this.#inspecting) return;
       this.#inspecting = false;
       void this.#restoreDebugger(++this.#toolsRevision);
     });
     this.#input = new GuestInput(
       guest,
+      () => this.#closed || this.#agentActive || (this.#draining && !this.#humanActive),
       press => (this.#draining ? this.#blockInput : press && this.#humanInput()),
       (key, meta) => {
         if (!this.#closed) emit("shortcut", { key, meta });
@@ -124,16 +129,16 @@ export class GuestDriver {
     const debug = this.#guest.debugger;
     try {
       if (!debug.isAttached()) debug.attach("1.3");
-      for (const method of [
-        "Page.enable",
-        "Network.enable",
-        "Runtime.enable",
-        "Page.setInterceptFileChooserDialog",
-      ]) {
-        await debug.sendCommand(
-          method,
-          method === "Page.setInterceptFileChooserDialog" ? { enabled: true } : {}
-        );
+      for (const [method, params] of [
+        ["Page.enable", {}],
+        ["Network.enable", {}],
+        ["Runtime.enable", {}],
+        ["Runtime.addBinding", this.#pageBinding],
+        ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
+        ["Page.setInterceptFileChooserDialog", { enabled: true }],
+      ] as const) {
+        if (!params) continue;
+        await debug.sendCommand(method, params);
         if (this.#closed || revision !== this.#toolsRevision) return;
       }
       const { frameTree } = await debug.sendCommand("Page.getFrameTree");
@@ -229,35 +234,41 @@ export class GuestDriver {
     return generation;
   }
 
-  #beginDrain(epoch: number) {
-    this.#epoch = epoch;
-    this.#draining = true;
-    this.#blockInput = true;
-  }
-
   #humanInput(): boolean {
     if (this.#closed || this.#draining) return true;
     if (this.#humanActive) return false;
     this.#humanActive = true;
-    const blocked =
-      this.#agentActive || this.#pending.size > 0 || this.#keys.size > 0 || this.#buttons.size > 0;
-    this.#agentActive = false;
-    this.#beginDrain(this.#epoch + 1);
-    this.#blockInput = blocked;
-    this.#emit("human_input", { epoch: this.#epoch, desktop_input_seq: ++this.#inputSeq });
-    return blocked;
+    // Only the relay can confirm a new epoch. An agent may already own the page.
+    this.#awaitingFence = true;
+    this.#draining = true;
+    this.#blockInput = this.#pending.size > 0 || this.#keys.size > 0 || this.#buttons.size > 0;
+    this.#emit("human_input", { epoch: this.#epoch + 1, desktop_input_seq: ++this.#inputSeq });
+    return this.#blockInput;
   }
 
   setAgentActive(active: boolean, human = false): void {
     this.#agentActive = active;
     this.#humanActive = human;
+    if (active) {
+      this.#input.discard();
+      if (this.#awaitingFence) {
+        this.#awaitingFence = false;
+        this.#draining = false;
+      }
+    }
   }
 
   async drain(epoch: number): Promise<void> {
     if (this.#closed || !Number.isSafeInteger(epoch) || epoch < this.#epoch) return;
-    if (!this.#draining) {
+    if (this.#awaitingFence) {
+      if (epoch !== this.#epoch + 1) return;
+      this.#awaitingFence = false;
+      this.#epoch = epoch;
+    } else if (!this.#draining) {
       this.#humanActive = false;
-      this.#beginDrain(epoch);
+      this.#epoch = epoch;
+      this.#draining = true;
+      this.#blockInput = true;
     }
     if (epoch !== this.#epoch) return;
     await Promise.allSettled(this.#pending);
@@ -278,7 +289,6 @@ export class GuestDriver {
         });
       }
       if (this.#closed) return;
-      this.#agentActive = false;
       this.#keys.clear();
       this.#buttons.clear();
 
@@ -399,6 +409,19 @@ export class GuestDriver {
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
     const result: unknown = await debug.sendCommand(method, params, session);
+    // Replay only the daemon's isolated page observer after a debugger detach.
+    if (
+      !session &&
+      method === "Runtime.addBinding" &&
+      params?.executionContextName === "compozy.page"
+    )
+      this.#pageBinding = params;
+    if (
+      !session &&
+      method === "Page.addScriptToEvaluateOnNewDocument" &&
+      params?.worldName === "compozy.page"
+    )
+      this.#pageScript = params;
     if (clearMetrics) this.#reportSize();
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);

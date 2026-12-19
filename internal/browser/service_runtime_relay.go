@@ -153,7 +153,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			case "human_input":
 				c := t.control
 				c.mu.Lock()
-				if c.state.Draining || c.state.Epoch+1 != epoch {
+				if c.owner.Kind == ActorAgent || c.state.Draining || c.state.Epoch+1 != epoch {
 					c.mu.Unlock()
 					return controlLost()
 				}
@@ -180,6 +180,16 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 // The transport has already retired this binding. A temporary slot removal never
 // enters this path. Only the affected tab is eligible for desktop recovery.
 func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
+	m.mu.Lock()
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != t || !t.ready {
+		m.mu.Unlock()
+		return nil
+	}
+	return m.desktopDetachedLocked(ctx, t)
+}
+
+// The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
+func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	info := t.snapshot()
 	req := OpenRequest{
 		BrowserProfile: info.BrowserProfile,
@@ -193,11 +203,6 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 	}
 	if info.Origin != nil {
 		req.origin = *info.Origin
-	}
-	m.mu.Lock()
-	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != t || !t.ready {
-		m.mu.Unlock()
-		return nil
 	}
 	// Publish the recovery intent before dropping the lease. A close that already
 	// reserved this binding wins. Recovery must not emit a user-close event.

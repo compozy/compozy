@@ -9,11 +9,16 @@ export class GuestInput {
   #replaying = false;
   constructor(
     guest: WebContents,
+    locked: () => boolean,
     blocked: (press: boolean) => boolean,
     shortcut: (key: string, meta: boolean) => void
   ) {
     guest.on("before-input-event", (event, input) => {
       if (this.#replaying) return;
+      if (locked()) {
+        event.preventDefault();
+        return;
+      }
       if (
         (input.meta || input.control) &&
         !input.alt &&
@@ -41,7 +46,12 @@ export class GuestInput {
       }
     });
     guest.on("before-mouse-event", (event, mouse) => {
-      if (this.#replaying || !blocked(mouse.type === "mouseDown")) return;
+      if (this.#replaying) return;
+      if (locked()) {
+        event.preventDefault();
+        return;
+      }
+      if (!blocked(mouse.type === "mouseDown")) return;
       event.preventDefault();
       if (mouse.type === "mouseDown" || mouse.type === "mouseUp") this.#enqueue({ ...mouse });
     });
@@ -49,6 +59,10 @@ export class GuestInput {
 
   #enqueue(input: Input) {
     if (this.#pending.length < 64) this.#pending.push(input);
+  }
+
+  discard() {
+    this.#pending.length = 0;
   }
 
   replay(guest: WebContents) {
