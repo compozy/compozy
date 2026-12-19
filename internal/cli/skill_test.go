@@ -1428,3 +1428,36 @@ func TestSkillSourcesLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestSkillMutationLanguage(t *testing.T) {
+	t.Run("Should preserve the group and nested validation cause in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := normalizeSkillGroup("team/.private")
+		if err == nil || err.Error() != "skill group segment \".private\": skill name must not be hidden" {
+			t.Fatalf("skill group error = %v", err)
+		}
+		want := "segmento \".private\" do grupo de skills: o nome da skill não pode começar com ponto"
+		if got := humanCLIErrorText(err); got != want {
+			t.Fatalf("group diagnostic = %q", got)
+		}
+	})
+	t.Run("Should translate only the status and action for a skill named disable", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		created := skillCreateBundle(skillCreateItem{Name: "disable", Status: "created", File: "/active/SKILL.md"})
+		got, err := created.human()
+		if err != nil || !strings.Contains(got, "criada") || !strings.Contains(got, "/active/SKILL.md") ||
+			!strings.Contains(got, "disable") {
+			t.Fatalf("created skill = %q, %v", got, err)
+		}
+		action := skillActionBundle("disable", "enable", SkillActionRecord{OK: true})
+		got, err = action.human()
+		if err != nil || !strings.Contains(got, "ativar") || !strings.Contains(got, "disable") ||
+			!strings.Contains(got, "sim") {
+			t.Fatalf("skill action = %q, %v", got, err)
+		}
+		toon, err := action.toon()
+		if err != nil || !strings.Contains(toon, "disable,enable,true") {
+			t.Fatalf("skill action TOON = %q, %v", toon, err)
+		}
+	})
+}

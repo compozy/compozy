@@ -385,10 +385,10 @@ func skillCreateBundle(item skillCreateItem) outputBundle {
 				entries = append(entries, keyValue{Label: "Group", Value: item.Group})
 			}
 			entries = append(entries,
-				keyValue{Label: authoredContextSourceValue, Value: stringOrDash(item.Source)},
+				keyValue{Label: authoredContextSourceValue, Value: stringOrDash(OutputHuman.skillSource(item.Source))},
 				keyValue{Label: skillOutputPathValue, Value: stringOrDash(item.Path)},
 				keyValue{Label: "File", Value: stringOrDash(item.File)},
-				keyValue{Label: skillOutputStatusValue, Value: stringOrDash(item.Status)},
+				keyValue{Label: skillOutputStatusValue, Value: stringOrDash(humanState("skill_status.", item.Status))},
 			)
 			return renderHumanSection("Skill", entries), nil
 		},
@@ -425,8 +425,8 @@ func skillActionBundle(name string, action string, record SkillActionRecord) out
 		human: func() (string, error) {
 			return renderHumanSection("Skill Action", []keyValue{
 				{Label: automationNameValue, Value: stringOrDash(item.Name)},
-				{Label: skillOutputActionValue, Value: stringOrDash(item.Action)},
-				{Label: "OK", Value: strconv.FormatBool(item.OK)},
+				{Label: skillOutputActionValue, Value: stringOrDash(humanState("skill_action.", item.Action))},
+				{Label: "OK", Value: humanBool(item.OK)},
 			}), nil
 		},
 		toon: func() (string, error) {

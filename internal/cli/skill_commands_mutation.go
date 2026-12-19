@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -55,7 +54,7 @@ func newSkillWhereCommand(deps commandDeps) *cobra.Command {
 			}
 			shadows, ok := skills.ShadowsForSkillList(ctx.skills, args[0], cliNow(deps.now))
 			if !ok {
-				return fmt.Errorf("skill %q not found", strings.TrimSpace(args[0]))
+				return cliErrorf("skill %q not found", strings.TrimSpace(args[0]))
 			}
 			skill, err := findSkillByName(ctx.skills, args[0])
 			if err != nil {
@@ -173,7 +172,7 @@ func runSkillCreateCommand(
 func exposeCreatedSkill(cmd *cobra.Command, deps commandDeps, input createdSkillExposure) error {
 	resolution, ok := commandWorkspaceResolution(cmd)
 	if !ok || strings.TrimSpace(resolution.ID) == "" {
-		return errors.New("cli: created skill workspace resolution is unavailable")
+		return cliErrorf("cli: created skill workspace resolution is unavailable")
 	}
 	client, err := skillExposureClientFromDeps(deps)
 	if err != nil {
@@ -184,7 +183,7 @@ func exposeCreatedSkill(cmd *cobra.Command, deps commandDeps, input createdSkill
 	}, SkillQuery{Workspace: resolution.ID})
 	relativeFile, err := filepath.Rel(input.workspace, input.skillFilePath)
 	if err != nil {
-		return fmt.Errorf("cli: render created skill path: %w", err)
+		return wrapCLIError("cli: render created skill path", err)
 	}
 	if exposeErr != nil {
 		mode, err := resolveOutputFormat(cmd)
@@ -192,7 +191,7 @@ func exposeCreatedSkill(cmd *cobra.Command, deps commandDeps, input createdSkill
 			return err
 		}
 		if mode == OutputHuman {
-			if err := writeRawCommandOutput(cmd, "created "+filepath.ToSlash(relativeFile)); err != nil {
+			if err := writeRawCommandOutput(cmd, humanLabel("created ")+filepath.ToSlash(relativeFile)); err != nil {
 				return errors.Join(&skillCreatedExposureError{cause: exposeErr}, err)
 			}
 		}

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,17 +19,17 @@ func createWorkspaceSkill(
 	skillName string,
 ) (skillDir string, skillFile string, err error) {
 	if err := os.MkdirAll(skillsRoot, 0o755); err != nil {
-		return "", "", fmt.Errorf("cli: create skills directory %q: %w", skillsRoot, err)
+		return "", "", wrapCLIError("cli: create skills directory %q", err, skillsRoot)
 	}
 	rootInfo, err := os.Lstat(skillsRoot)
 	if err != nil {
-		return "", "", fmt.Errorf("cli: inspect skills directory %q: %w", skillsRoot, err)
+		return "", "", wrapCLIError("cli: inspect skills directory %q", err, skillsRoot)
 	}
 	if rootInfo.Mode()&fs.ModeSymlink != 0 {
-		return "", "", fmt.Errorf("cli: skills directory %q must not be a symlink", skillsRoot)
+		return "", "", cliErrorf("cli: skills directory %q must not be a symlink", skillsRoot)
 	}
 	if _, err := fileutil.ResolvePathWithinRoot(skillsRoot, skillsRoot); err != nil {
-		return "", "", fmt.Errorf("cli: validate skills directory %q: %w", skillsRoot, err)
+		return "", "", wrapCLIError("cli: validate skills directory %q", err, skillsRoot)
 	}
 
 	groupDir, createdGroups, err := createSkillGroupDirectories(skillsRoot, group)
@@ -51,33 +50,33 @@ func createWorkspaceSkill(
 
 	skillDir = filepath.Join(groupDir, skillName)
 	if _, err := fileutil.ResolvePathWithinRoot(skillsRoot, skillDir); err != nil {
-		return "", "", fmt.Errorf("cli: validate skill directory %q: %w", skillDir, err)
+		return "", "", wrapCLIError("cli: validate skill directory %q", err, skillDir)
 	}
 	if _, err := os.Lstat(skillDir); err == nil {
-		return "", "", fmt.Errorf("skill %q already exists at %s", skillName, skillDir)
+		return "", "", cliErrorf("skill %q already exists at %s", skillName, skillDir)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", "", fmt.Errorf("cli: inspect skill directory %q: %w", skillDir, err)
+		return "", "", wrapCLIError("cli: inspect skill directory %q", err, skillDir)
 	}
 
 	stagingDir, err = os.MkdirTemp(skillsRoot, ".compozy-skill-create-*")
 	if err != nil {
-		return "", "", fmt.Errorf("cli: create skill staging directory: %w", err)
+		return "", "", wrapCLIError("cli: create skill staging directory", err)
 	}
 	stagingFile := filepath.Join(stagingDir, skillMarkdownFileName)
 	if err := os.WriteFile(stagingFile, []byte(defaultSkillTemplate(skillName)), 0o600); err != nil {
-		return "", "", fmt.Errorf("cli: write skill template %q: %w", stagingFile, err)
+		return "", "", wrapCLIError("cli: write skill template %q", err, stagingFile)
 	}
 	if _, err := skills.ParseSkillFile(stagingFile); err != nil {
-		return "", "", fmt.Errorf("cli: validate generated skill %q: %w", stagingFile, err)
+		return "", "", wrapCLIError("cli: validate generated skill %q", err, stagingFile)
 	}
 	if _, err := fileutil.ResolvePathWithinRoot(skillsRoot, skillDir); err != nil {
-		return "", "", fmt.Errorf("cli: validate skill directory %q before commit: %w", skillDir, err)
+		return "", "", wrapCLIError("cli: validate skill directory %q before commit", err, skillDir)
 	}
 	if err := os.Chmod(stagingDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("cli: set skill staging directory mode %q: %w", stagingDir, err)
+		return "", "", wrapCLIError("cli: set skill staging directory mode %q", err, stagingDir)
 	}
 	if err := os.Rename(stagingDir, skillDir); err != nil {
-		return "", "", fmt.Errorf("cli: commit skill directory %q: %w", skillDir, err)
+		return "", "", wrapCLIError("cli: commit skill directory %q", err, skillDir)
 	}
 
 	committed = true
@@ -106,18 +105,18 @@ func createSkillGroupDirectories(skillsRoot string, group string) (groupDir stri
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			if err := os.Mkdir(next, 0o755); err != nil {
-				return "", created, fmt.Errorf("cli: create skill group directory %q: %w", next, err)
+				return "", created, wrapCLIError("cli: create skill group directory %q", err, next)
 			}
 			created = append(created, next)
 		case err != nil:
-			return "", created, fmt.Errorf("cli: inspect skill group directory %q: %w", next, err)
+			return "", created, wrapCLIError("cli: inspect skill group directory %q", err, next)
 		case info.Mode()&fs.ModeSymlink != 0:
-			return "", created, fmt.Errorf("cli: skill group directory %q must not be a symlink", next)
+			return "", created, cliErrorf("cli: skill group directory %q must not be a symlink", next)
 		case !info.IsDir():
-			return "", created, fmt.Errorf("cli: skill group path %q is not a directory", next)
+			return "", created, cliErrorf("cli: skill group path %q is not a directory", next)
 		}
 		if _, err := fileutil.ResolvePathWithinRoot(skillsRoot, next); err != nil {
-			return "", created, fmt.Errorf("cli: validate skill group directory %q: %w", next, err)
+			return "", created, wrapCLIError("cli: validate skill group directory %q", err, next)
 		}
 		current = next
 	}
@@ -130,7 +129,7 @@ func cleanupSkillCreate(stagingDir string, createdGroups []string) error {
 		if err := os.RemoveAll(stagingDir); err != nil {
 			cleanupErr = errors.Join(
 				cleanupErr,
-				fmt.Errorf("cli: remove skill staging directory %q: %w", stagingDir, err),
+				wrapCLIError("cli: remove skill staging directory %q", err, stagingDir),
 			)
 		}
 	}
@@ -138,7 +137,7 @@ func cleanupSkillCreate(stagingDir string, createdGroups []string) error {
 		if err := os.Remove(groupDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			cleanupErr = errors.Join(
 				cleanupErr,
-				fmt.Errorf("cli: remove empty skill group directory %q: %w", groupDir, err),
+				wrapCLIError("cli: remove empty skill group directory %q", err, groupDir),
 			)
 		}
 	}
