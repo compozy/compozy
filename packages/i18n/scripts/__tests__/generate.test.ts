@@ -63,8 +63,14 @@ describe("Paraglide domain generation", () => {
 
   it("Should reuse a complete domain, repair missing or corrupt output and prune a removed domain", async () => {
     const { out, messages, write, run } = fixture();
-    expect((await run()).compiled).toEqual(["first", "second"]);
-    expect((await run()).compiled).toEqual([]);
+    const cold = await run();
+    expect(cold.compiled).toEqual(["first", "second"]);
+    expect(cold.compiledBytes).toBeGreaterThan(0);
+    const warm = await generate(messages, cold.out);
+    expect(warm.compiled).toEqual([]);
+    expect(warm.catalogBytes).toBe(cold.catalogBytes);
+    expect(warm.phases).toMatchObject({ importMs: 0, compileMs: 0, writeMs: 0 });
+    expect(warm.compiledBytes).toBe(0);
     write("second", "Change");
     expect((await run()).compiled).toEqual(["second"]);
     rmSync(join(out, "first.d.ts"));

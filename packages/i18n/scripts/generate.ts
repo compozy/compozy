@@ -34,6 +34,7 @@ function publish(path: string, source: string) {
 
 export async function generate(messages = join(root, "messages"), out = join(root, "generated")) {
   const started = performance.now();
+  let catalogBytes = 0;
   const compiler = digest(
     read(join(root, "package.json")),
     read(join(root, "src/locales.ts")),
@@ -58,6 +59,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   const owners = new Map<string, string>();
   for (const domain of domains) {
     const sources = byLocale(locale => read(join(messages, domain, locale + ".json")));
+    for (const locale of locales) catalogBytes += Buffer.byteLength(sources[locale]);
     const [js, types, stamp] = [".js", ".d.ts", ".digest"].map(suffix => {
       outputs.add(domain + suffix);
       return join(out, domain + suffix);
@@ -80,13 +82,24 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   }
 
   // Validate the complete input before publishing. Compile one domain at a time to bound memory.
+  const validated = performance.now();
+  let importMs = 0;
+  let compileMs = 0;
+  let writeMs = 0;
+  let compiledBytes = 0;
   if (pending.length) {
     const { compilePattern } = await import("@inlang/paraglide-js");
+    importMs = performance.now() - validated;
     for (const { entries, js, types, stamp, input } of pending) {
+      const before = performance.now();
       const result = compileDomain(entries, compilePattern);
+      const compiled = performance.now();
+      compileMs += compiled - before;
       publish(js, result.js);
       publish(types, result.types);
       publish(stamp, digest(input, result.js, result.types));
+      writeMs += performance.now() - compiled;
+      compiledBytes += Buffer.byteLength(result.js) + Buffer.byteLength(result.types);
     }
   }
   for (const file of readdirSync(out)) {
@@ -96,6 +109,14 @@ export async function generate(messages = join(root, "messages"), out = join(roo
     out,
     domains: domains.length,
     messages: owners.size,
+    catalogBytes,
+    compiledBytes,
+    phases: {
+      readAndValidateMs: Math.round(validated - started),
+      importMs: Math.round(importMs),
+      compileMs: Math.round(compileMs),
+      writeMs: Math.round(writeMs),
+    },
     compiled: pending.map(item => item.domain),
     milliseconds: Math.round(performance.now() - started),
   };
@@ -109,6 +130,16 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   console.log(
     `Paraglide compiled ${result.compiled.length}/${result.domains} domains (${result.messages} messages) in ${result.milliseconds} ms.`
   );
+  if (process.env.CI && result.compiled.length) {
+    console.log(
+      "Paraglide generation",
+      JSON.stringify({
+        ...result.phases,
+        catalogBytes: result.catalogBytes,
+        compiledBytes: result.compiledBytes,
+      })
+    );
+  }
   if (process.argv.includes("--watch")) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let queue = Promise.resolve();

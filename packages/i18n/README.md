@@ -87,6 +87,9 @@ Never exempt translatable copy.
 The web lane validates keys, placeholders, generated exports and interpolated values.
 It expands base messages for pseudo-localization and renders an expanded runtime domain in an isolated directory.
 The `i18n-measurements` artifact records cold generation, a warm repeat, a single-domain edit and the production bundle.
+The cold summary separates catalog reads and validation, compiler import, compilation and publication.
+Catalog bytes include all locale files. Compiled bytes include JavaScript and declarations for recompiled domains.
+Turbo displays generation logs only for cache misses. A warm generator run skips the compiler import.
 Expect zero recompilations on a warm repeat and one after that edit.
 Compare module counts, startup bytes and gzip bytes with the previous build on the same runner class.
 The gzip measurement uses level 1. The client graph permits at most one generated module per domain.
