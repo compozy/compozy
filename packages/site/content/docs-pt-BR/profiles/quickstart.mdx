@@ -1,0 +1,253 @@
+---
+title: "Crie seu primeiro perfil"
+description: "Crie dois contextos de trabalho em uma instalação do CompozyOS. Execute tarefas, alterne entre perfis e defina padrões, chaves e extensões independentes."
+---
+
+Ao fim desta página, você terá dois contextos no mesmo computador. O trabalho iniciado com `marketing` ativo pertence a `marketing` e sai da lista quando você volta a `default`. Um único comando mostra os dois contextos e identifica o perfil de cada item.
+
+Reserve cerca de dez minutos. As etapas preservam o trabalho existente e mantêm cada item no lugar.
+
+## Antes de começar
+
+- O daemon está em execução neste computador (`compozy status`).
+- Há um workspace registrado. Substitua `my-saas` nos exemplos pelo nome do seu workspace.
+- Siga as etapas no computador que gerencia o perfil.
+
+Você já tem o perfil permanente `default`. Tudo o que criou até agora pertence a ele e continuará no mesmo lugar.
+
+## Etapa 1 — Crie o perfil
+
+O perfil precisa de um nome e pode ter uma cor e um símbolo. Comece o nome com uma letra e use apenas letras minúsculas, dígitos e hífens.
+
+```bash
+compozy profile create marketing --color '#FF7F3A' --icon megaphone
+```
+
+```text
+Created profile marketing — now active.
+```
+
+Criar um perfil o ativa no contexto da criação. Se você omitir `--color`, `--icon` ou `--emoji`, o daemon atribuirá os valores. Você pode alterá-los depois com `compozy profile update`. Escolha entre `--icon` e `--emoji`. Use apenas uma dessas opções.
+
+<OperatorNote>
+  Os nomes `default`, `all` e `global` são reservados. O nome de um perfil arquivado continua ocupado. Um nome rejeitado retorna `profile_name_reserved`, `profile_name_taken` ou `profile_name_invalid`. Cada erro indica a regra violada.
+</OperatorNote>
+
+## Etapa 2 — Confirme o perfil atual
+
+```bash
+compozy profile current
+```
+
+```text
+marketing (remembered choice)
+```
+
+O trecho entre parênteses explica a seleção. O CompozyOS considera, nesta ordem, `--profile`, `COMPOZY_PROFILE`, a escolha salva compartilhada por todos os workspaces e `default`. Ele informa qual dessas fontes determinou o perfil.
+
+Scripts e agentes podem ler a mesma resposta em formato estruturado.
+
+```bash
+compozy profile current -o json
+```
+
+```json
+{ "profile": "marketing", "source": "remembered", "workspace": "my-saas" }
+```
+
+O campo `source` pode ser `flag`, `env`, `remembered`, `session` ou `default`. O campo `note` aparece quando o sistema usa uma alternativa. Consulte as regras em [Selecione um perfil](/docs/profiles/selection).
+
+## Etapa 3 — Trabalhe no perfil
+
+```bash
+compozy session new --workspace my-saas --name launch-tweet-thread -o json
+```
+
+A resposta mostra a nova sessão já vinculada a `marketing`. A saída está abreviada.
+
+```json
+{
+  "id": "01JBQ7...",
+  "profile_name": "marketing",
+  "name": "launch-tweet-thread",
+  "state": "starting",
+  "workspace_id": "01J9..."
+}
+```
+
+Copie o `id` da sua saída. O sistema gera um identificador novo a cada criação. O vínculo da sessão é permanente. Envie uma tarefa à sessão e substitua `<session-id>` pelo identificador copiado.
+
+```bash
+compozy session prompt <session-id> "Draft the launch tweet thread."
+```
+
+## Etapa 4 — Confira onde ficou o trabalho
+
+```bash
+compozy session list -o json
+```
+
+Como a tabela do terminal é larga, consulte o campo relevante no JSON. Cada linha identifica seu perfil. O exemplo mostra uma saída abreviada.
+
+```json
+{
+  "sessions": [
+    {
+      "id": "01JBQ7...",
+      "profile_name": "marketing",
+      "name": "launch-tweet-thread",
+      "state": "running",
+      "workspace_id": "01J9..."
+    }
+  ]
+}
+```
+
+O mesmo filtro vale para tarefas, execuções de Loops, automações, uso e indicadores de atenção. O daemon aplica o filtro. Se não conseguir determinar o perfil, retorna um erro sem mostrar linhas sem filtro. Há duas exceções previstas. As worktrees continuam visíveis em todos os perfis com a identificação do perfil de origem.
+
+## Etapa 5 — Volte ao perfil anterior
+
+```bash
+compozy profile use default
+```
+
+```text
+Active profile for every workspace: default.
+```
+
+Execute `compozy session list -o json` novamente. A sessão de `marketing` permanece salva no outro perfil e sai dos resultados. Todos os workspaces compartilham a escolha. Outros projetos e o seletor de perfil do app web também abrem em `default` até a próxima troca.
+
+## Etapa 6 — Troque de perfil pela paleta de comandos
+
+Abra a paleta e execute **Perfis**, o comando `palette.view.profiles`. A lista mostra seus perfis. Pressione Enter sobre um deles para selecioná-lo. Os comandos de ciclo de vida `profile.create`, `profile.update`, `profile.rename`, `profile.archive`, `profile.unarchive` e `profile.delete` abrem nas Configurações os mesmos fluxos usados pela CLI. Assim, todas as alterações seguem o mesmo processo.
+
+`profile.use` é uma operação do cliente. Um shell conectado faz a troca e o daemon a registra pelo mesmo endpoint de seleção usado por `compozy profile use`. Em scripts e agentes, chame `compozy profile use` diretamente, sem passar pela paleta.
+
+A CLI permite consultar o catálogo da paleta com o filtro de perfil.
+
+```bash
+compozy cmd-palette list -o json
+```
+
+Dentro de uma sessão, a paleta usa o perfil vinculado à sessão e rejeita tentativas de redirecionamento. Veja como o sistema filtra os comandos de extensões por perfil em [Contribuições à paleta](/docs/extensions/cmd-palette).
+
+## Etapa 7 — Veja tudo de uma vez
+
+```bash
+compozy session list --all-profiles -o json
+```
+
+A consulta retorna linhas de todos os perfis. Cada linha mantém `profile_name`. Essa é a única forma de ampliar a consulta. A solicitação é sempre explícita e os resultados identificam o perfil de cada item.
+
+Solicitar um perfil específico e todos os perfis no mesmo comando gera um erro explícito. `compozy session list --profile marketing --all-profiles` termina com código 1 e `profile_selection_conflict` e pede que você escolha uma opção. Clientes HTTP e UDS usam `all_profiles=true` para a mesma consulta agregada e recebem a mesma recusa se combinarem as opções.
+
+Consulte [Consultas por perfil e agregadas](/docs/profiles/reads) para entender também os links diretos e a busca por item.
+
+## Etapa 8 — Defina padrões próprios do perfil
+
+Volte a `marketing` e defina um agente padrão apenas para esse perfil.
+
+```bash
+compozy profile use marketing
+compozy config set defaults.agent copywriter -o json
+```
+
+O registro indica a camada que recebeu a gravação. A saída está abreviada. O registro completo também inclui campos de ciclo de vida, aplicação, geração e reinicialização.
+
+```json
+{
+  "path": "defaults.agent",
+  "value": "copywriter",
+  "scope": "profile",
+  "target": "/Users/you/.compozy/profiles/marketing/config.toml",
+  "applied": true
+}
+```
+
+Sem `--scope`, o sistema grava na camada do contexto atual. Em `default`, usa o arquivo do usuário. Nos demais perfis, usa o arquivo do perfil. Com `--scope user|profile|workspace`, você escolhe outro destino.
+
+Se uma camada mais específica já determinar o valor da chave, o sistema salva a alteração e informa a precedência.
+
+```json
+{ "status": "ok_overridden", "applied": false, "winning_layer": "workspace" }
+```
+
+Isso significa que o valor foi salvo, mas outro valor continua em vigor. Essa informação ajuda a entender por que o comportamento permaneceu igual. A camada de perfil também não pode alterar a identidade do daemon (`http`, `daemon`, `log`, `database`, `remote`, `shell`, `marketplace`, `observability`). Essas chaves retornam `profile_config_key_denied` e sugerem `--scope user`.
+
+Consulte as quatro camadas em [Precedência das camadas do perfil](/docs/configuration#profile-layer-precedence) e os caminhos de cada perfil em [Arquivos de perfil](/docs/configuration/file-locations#profile-files).
+
+## Etapa 9 — Defina uma chave própria do perfil
+
+Cada perfil usa as credenciais do usuário até que você defina uma alternativa. O Vault guarda as alternativas por provider. O valor nunca passa pelo histórico do shell.
+
+```bash
+printf '%s' "$OPENAI_API_KEY" |
+  compozy --profile marketing secret set providers/openai/api_key --value-stdin -o json
+```
+
+```json
+{
+  "ref": "vault:profiles/marketing/providers/openai/api_key",
+  "profile": "marketing",
+  "status": "saved"
+}
+```
+
+Perfis diferentes do padrão não aceitam credenciais do ambiente do processo, pois o computador inteiro compartilha esse ambiente. O sistema atribui uso e despesas ao perfil responsável pelo trabalho, qualquer que seja a chave usada. Consulte [Credenciais](/docs/profiles/credentials).
+
+## Etapa 10 — Desative uma extensão em um único perfil
+
+Você precisa ter uma extensão instalada. Liste as extensões e escolha uma.
+
+```bash
+compozy extension list
+```
+
+Cada extensão é instalada uma vez por computador. Cada perfil decide se ela fica ativa. Substitua `growth-kit` no exemplo pelo nome de uma extensão da sua lista.
+
+```bash
+compozy extension disable growth-kit
+```
+
+```text
+Disabled in profile marketing.
+```
+
+Apenas `marketing` mudou. Os demais perfis mantêm as escolhas anteriores.
+
+As extensões também podem associar uma skill ou um agente a um perfil específico ou declarar um perfil a criar durante a instalação. Isso faz parte da [criação da extensão](/docs/extensions/manifest). O [fluxo de instalação](/docs/extensions/install) identifica todos os perfis que serão criados antes de pedir confirmação.
+
+## Verificação
+
+```bash
+compozy profile list
+```
+
+```text
+     NAME       SYMBOL  STATE   WORK
+---  ----       ------  -----   ----
+     default    ●       active  12 items
+*    marketing  ●       active  1 items
+```
+
+`*` marca o perfil efetivo da chamada atual. `WORK` conta as sessões, tarefas, execuções de Loops, automações e worktrees de cada perfil. O sistema nunca conta itens filhos duas vezes. A contagem de `default` será diferente da do exemplo. No terminal, perfis com ícone aparecem com um ponto. Perfis com emoji mostram o próprio caractere. A interface web exibe a cor e o ícone.
+
+Agora você tem dois contextos. O trabalho permanece onde foi criado. As listas seguem o perfil ativo e uma flag mostra tudo.
+
+## Próximos passos
+
+- Para renomear, arquivar ou excluir um perfil, consulte [Gerencie o ciclo de vida dos perfis](/docs/profiles/lifecycle).
+- Para entender o que um perfil separa e o que permanece compartilhado, consulte [Perfis](/docs/profiles).
+- Para compartilhar a divisão de contextos com uma equipe, inclua as pastas `.compozy/profiles/<name>/` em um commit. Consulte [Arquivos de perfil](/docs/configuration/file-locations#profile-files).
+- Consulte as flags exatas em [`compozy profile`](/docs/cli/profile) e na [API de perfis](/docs/api/profiles).
+
+## Se algo der errado
+
+| Sintoma | Primeira verificação | Onde consultar |
+| ---------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
+| Um comando usou o perfil errado | `compozy profile current -o json` | [Selecione um perfil](/docs/profiles/selection) |
+| Uma lista ficou vazia quando você esperava resultados | `compozy profile current` | [Consultas por perfil e agregadas](/docs/profiles/reads) |
+| O sistema recusou a troca porque o perfil está arquivado | `compozy profile list` | [Ciclo de vida](/docs/profiles/lifecycle) |
+| Uma alteração de configuração ficou salva sem efeito | O campo `winning_layer` | [Precedência das camadas do perfil](/docs/configuration#profile-layer-precedence) |
+| Um comando falha com `profile_unavailable` | `compozy profile ops` | [Ciclo de vida](/docs/profiles/lifecycle) |
+| Qualquer outro código `profile_*` | O campo `action` do erro | [Erros de perfil](/docs/profiles/errors) |
