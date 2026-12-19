@@ -1,6 +1,7 @@
 import { PillGroup, Switch, type PillGroupItem } from "@compozy/ui";
 
 import { FontPicker } from "./font-picker";
+import { LanguageSetting } from "./language-setting";
 import { WallpaperPicker } from "./wallpaper-picker";
 import type { OsWallpaper } from "../../lib/os-types";
 import { SettingRow } from "@/systems/settings/components/setting-row";
@@ -78,6 +79,9 @@ export function AppearanceSettingsPaneView({
   return (
     <SettingsPageFrame slug="appearance">
       <div className="flex flex-col gap-6" data-testid="os-appearance-pane">
+        <SettingsGroup>
+          <LanguageSetting />
+        </SettingsGroup>
         <SettingsGroup title="Theme and motion">
           <SettingRow
             control={

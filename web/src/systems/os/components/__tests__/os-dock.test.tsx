@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type * as React from "react";
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { TooltipProvider } from "@compozy/ui";
 
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
@@ -869,6 +870,50 @@ describe("OsDock", () => {
     }
   );
 
+  it.each(["split", "compact"] as const)(
+    "Should let the keyboard select a language and return focus in the %s dock",
+    async presentation => {
+      const user = userEvent.setup();
+      const original = getLocalePreference();
+      onTestFinished(() => {
+        act(() => {
+          setLocalePreference(original);
+        });
+      });
+      setLocalePreference("system");
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{}}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      const trigger = screen.getByRole("button", { name: "Language" });
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      expect(await screen.findByRole("menuitemradio", { name: "System" })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+      expect(screen.getByRole("menuitemradio", { name: "English" })).toHaveAttribute(
+        "aria-checked",
+        "false"
+      );
+      await user.keyboard("{End}{Enter}");
+      await waitFor(() => expect(trigger).toHaveAccessibleName("Idioma"));
+      expect(getLocalePreference()).toBe("pt-BR");
+      await waitFor(() => expect(trigger).toHaveFocus());
+      await user.click(trigger);
+      expect(
+        await screen.findByRole("menuitemradio", { name: "Português (Brasil)" })
+      ).toHaveAttribute("aria-checked", "true");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+  );
+
   it("Should put the theme toggle and Settings in the rail foot, outside the launcher navigation", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
@@ -894,6 +939,7 @@ describe("OsDock", () => {
       button => button.getAttribute("aria-label") ?? button.textContent
     );
     expect(order).toEqual([
+      "Language",
       "Profile",
       expect.stringMatching(/^Switch to (light|dark) mode$/),
       "Settings",

@@ -6,6 +6,7 @@ import { useThemePreference } from "@/systems/theme";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 
 import { usePaletteCommand } from "../hooks/use-palette-registry";
+import { OsLanguageMenu } from "./os-language-menu";
 import { OsRailButton } from "./os-dock";
 
 export interface OsRailFootProps {
@@ -18,7 +19,7 @@ export interface OsRailFootProps {
 }
 
 /**
- * The rail foot (shell-rail v2 `.rail-foot`, D6): profile switcher, then the
+ * The rail foot (shell-rail v2 `.rail-foot`, D6): language, profile switcher, then the
  * light/dark toggle, then Settings — each a 40px rail item. Compact renders the
  * same controls at the end of the bottom tab bar.
  */
@@ -36,6 +37,7 @@ export function OsRailFoot({
   );
   return (
     <>
+      <OsLanguageMenu side={tipSide} />
       {profileSwitcher}
       <Tooltip>
         <TooltipTrigger
