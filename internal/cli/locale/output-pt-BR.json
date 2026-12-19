@@ -3119,5 +3119,18 @@
     "extension_input.value must be a boolean": "o valor deve ser booleano",
     "extension_input.value must use a non-secret input type": "o tipo de entrada do valor não pode ser secreto",
     "extension_input.value must be a string": "o valor deve ser uma string",
-    "extension_input.secret must be a non-empty string": "o segredo deve ser uma string não vazia"
+    "extension_input.secret must be a non-empty string": "o segredo deve ser uma string não vazia",
+    "cli: extension scope must be global or workspace": "cli: use global ou workspace como escopo da extensão",
+    "cli: --scope global cannot select --workspace": "cli: não combine --scope global com --workspace",
+    "cli: workspace extension operations require a running daemon": "cli: inicie o daemon para gerenciar extensões do workspace",
+    "cli: --permanent applies to the global built-in; do not combine it with --workspace": "cli: --permanent se aplica à extensão integrada global. Não combine essa opção com --workspace",
+    "cli: extension profile enablement client is unavailable": "cli: o cliente para ativar extensões no perfil está indisponível",
+    "cli: close extension database %q": "cli: falha ao fechar o banco de dados de extensões %q",
+    "cli: workspace-scoped extension reads require a running daemon": "cli: inicie o daemon para consultar as extensões de um workspace",
+    "cli: resolve extension profile": "cli: falha ao identificar o perfil da extensão",
+    "cli: extension operations require a running daemon": "cli: inicie o daemon para gerenciar extensões",
+    "cli: %s requires --yes for structured output": "cli: %s exige --yes para a saída estruturada",
+    "cli: write extension trust prompt": "cli: falha ao exibir a confirmação de confiança na extensão",
+    "cli: read extension trust prompt": "cli: falha ao ler a confirmação de confiança na extensão",
+    "cli: reserve offline extension database": "cli: falha ao reservar o banco de dados de extensões para uso offline"
 }

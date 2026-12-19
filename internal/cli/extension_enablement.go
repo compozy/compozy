@@ -26,7 +26,7 @@ func setExtensionProfileEnablement(
 	}
 	enablement, ok := client.(extensionProfileEnablementClient)
 	if !ok {
-		return ExtensionEnablementRecord{}, errors.New("cli: extension profile enablement client is unavailable")
+		return ExtensionEnablementRecord{}, cliErrorf("cli: extension profile enablement client is unavailable")
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, enablement, client)
 	if err != nil {
