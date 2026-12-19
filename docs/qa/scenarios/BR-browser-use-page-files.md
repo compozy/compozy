@@ -42,7 +42,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
 22. Request two streamed popups. Start the first at `about:blank`.
     - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
-    - Select **Block** for the second popup. Verify only the second child closes.
+    - Change only the opener's URL fragment. Select **Block** for the second popup. Verify only the second child closes.
     - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.

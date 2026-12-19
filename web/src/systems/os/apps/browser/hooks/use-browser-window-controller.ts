@@ -67,6 +67,10 @@ export function useBrowserWindowController(windowId: string) {
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const [annotationTab, setAnnotationTab] = useState<string>();
   const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
+  const tabSessions = useTabSessions(
+    scope,
+    view.mode === "tab" && !aggregate ? view.tabId : undefined
+  );
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
     workspace,
     profile,
@@ -112,6 +116,7 @@ export function useBrowserWindowController(windowId: string) {
     onClose: () => void coordinator.userClose(windowId),
     readOnly: aggregate,
     sessions: view.mode === "start" ? serverSessions : sessions,
+    tabSessions,
     targetSessionId,
     onAnnotationPanelChange: setAnnotationTab,
     onOpenSession,
@@ -158,15 +163,40 @@ function useServerSessions(scope: BrowserScope, enabled: boolean) {
     enabled: false,
     subscribed: enabled,
   });
-  const { workspaceId, profile, computerId } = scope;
   const ids = new Set<string>();
-  if (enabled && workspaceId && profile) {
+  if (enabled) {
     for (const server of servers.data?.servers ?? []) {
       if (server.session_id) ids.add(server.session_id);
     }
   }
+  return useScopedSessions(scope, ids);
+}
+
+function useTabSessions(scope: BrowserScope, tabId = "") {
+  // The page and sign-in banner own these reads. Observe only their session references.
+  const control = useQuery({
+    ...browserQueries.tab(scope, tabId),
+    enabled: false,
+    subscribed: Boolean(tabId),
+    select: tab => tab.control,
+  }).data;
+  const requestId = control?.login_req_id ?? "";
+  const requester = useQuery({
+    ...browserQueries.login(scope, tabId, requestId),
+    enabled: false,
+    subscribed: Boolean(requestId),
+    select: request => (request.status === "pending" ? request.session_id : undefined),
+  }).data;
+  const ids = new Set<string>();
+  if (tabId && control?.owner.startsWith("agent:")) ids.add(control.owner.slice("agent:".length));
+  if (tabId && requestId && requester) ids.add(requester);
+  return useScopedSessions(scope, ids);
+}
+
+function useScopedSessions(scope: BrowserScope, ids: Set<string>) {
+  const { workspaceId, profile, computerId } = scope;
   const details = useQueries({
-    queries: [...ids].map(id =>
+    queries: (workspaceId && profile ? [...ids] : []).map(id =>
       sessionScopedDetailOptions(id, { profile: profile ?? "" }, { computerId, liveTail: false })
     ),
   });

@@ -23,6 +23,7 @@ const showError = (error: Error) => {
 };
 export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> & {
   journalKind?: string;
+  tabSessions?: BrowserWindowAppProps["sessions"];
   onOpenJournal: (tabId?: string, kind?: string) => void;
   focused?: boolean;
   visible?: boolean;
@@ -173,19 +174,24 @@ function useBrowserHandoff(
   sessions: BrowserWindowAppProps["sessions"],
   driving: boolean
 ) {
-  const [handoff, setHandoff] = useState({ owner, paused: "" });
+  const title = sessions?.find(s => "agent:" + s.id === owner)?.title;
+  const [handoff, setHandoff] = useState({ owner, title, paused: "" });
   if (handoff.owner !== owner) {
+    // The owner lookup stops when the operator takes control.
     const paused =
-      owner.startsWith("human:") && handoff.owner.startsWith("agent:") ? handoff.owner : "";
-    setHandoff({ owner, paused });
+      owner.startsWith("human:") && handoff.owner.startsWith("agent:")
+        ? (handoff.title ?? "Agent")
+        : "";
+    setHandoff({ owner, title, paused });
+  } else if (title && handoff.title !== title) {
+    setHandoff({ ...handoff, title });
   }
-  const agentName =
-    sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title || "Agent";
+  const agentName = handoff.paused || title || "Agent";
   return { agentName, pausedAgent: driving && handoff.paused ? agentName : undefined };
 }
 
 function useBrowserControl(
-  props: BrowserWindowAppProps,
+  props: BrowserWindowOptions,
   tab: BrowserTab,
   annotating: boolean,
   refresh: () => void
@@ -196,7 +202,11 @@ function useBrowserControl(
   const id = tab.tab_id;
   const owner = tab.control.owner;
   const { staleViewer, driving, setActor } = useBrowserViewer(tab, readOnly, refresh);
-  const { agentName, pausedAgent } = useBrowserHandoff(owner, sessions, driving);
+  const { agentName, pausedAgent } = useBrowserHandoff(
+    owner,
+    props.tabSessions ?? sessions,
+    driving
+  );
   const free = owner === "unclaimed";
   const agent = owner.startsWith("agent:");
   const takeover = useRef<Promise<boolean> | null>(null);

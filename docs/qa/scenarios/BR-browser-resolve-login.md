@@ -25,6 +25,7 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 5. Repeat with **Cancel**, then with a daemon restart during a pending request.
 6. Confirm the respective outcomes are `canceled` and `interrupted`. Check for stale requests or duplicate wakes.
 7. Compare the session card and the tab. Check the host, reason and remaining time.
+   Keep the annotation panel closed. Verify that the sign-in banner names the session that requested access.
 8. Select **Done signing in** twice. Confirm that the agent receives only one outcome.
 9. Close the window during sign-in. Reopen the tab from Browser and complete the same request.
 

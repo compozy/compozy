@@ -111,6 +111,7 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
     return <DriverBanner view={view} tab={tab} onTake={onTake} />;
   if (app.readOnly) return <BrowserControlStrip state="viewer" agent={view.agentName} />;
   if (request?.status === "pending") {
+    const requester = (app.tabSessions ?? app.sessions)?.find(s => s.id === request.session_id);
     const resolve = (outcome: "completed" | "canceled") =>
       login.resolve.mutate(
         { tabId: tab.tab_id, requestId: request.request_id, outcome },
@@ -119,7 +120,7 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
     return (
       <BrowserControlStrip
         state="login"
-        agent={app.sessions?.find(s => s.id === request.session_id)?.title ?? view.agentName}
+        agent={requester?.title ?? "Agent"}
         host={URL.canParse(request.url) ? new URL(request.url).host : undefined}
         detail={request.reason}
         pending={login.resolve.isPending || app.stale}

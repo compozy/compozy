@@ -106,6 +106,20 @@ vi.mock("../../../hooks/use-desktop", () => ({
 
 const scope = { profile: "work", workspaceId: "ws_a", computerId: "remote-a" };
 
+function cacheSession(client: QueryClient, id: string, workspaceId = scope.workspaceId) {
+  const detail = sessionScopedDetailOptions(
+    id,
+    { profile: scope.profile },
+    { computerId: scope.computerId }
+  );
+  client.setQueryData([...detail.queryKey], {
+    id,
+    workspace_id: workspaceId,
+    name: "Build " + id,
+    profile_name: scope.profile,
+  });
+}
+
 function mount(
   pathname: string,
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
@@ -143,22 +157,8 @@ describe("Browser window", () => {
   it("uses the producing session from the same computer, profile and workspace on Start", async () => {
     const client = new QueryClient();
     const list = vi.spyOn(browserApi, "servers");
-    for (const [id, workspace_id] of [
-      ["dev", scope.workspaceId],
-      ["outside", "ws_b"],
-    ] as const) {
-      const detail = sessionScopedDetailOptions(
-        id,
-        { profile: scope.profile },
-        { computerId: scope.computerId }
-      );
-      client.setQueryData([...detail.queryKey], {
-        id,
-        workspace_id,
-        name: "Build " + id,
-        profile_name: scope.profile,
-      });
-    }
+    cacheSession(client, "dev");
+    cacheSession(client, "outside", "ws_b");
     expect(mount("/browser", client).sessions).toEqual([]);
     act(() => {
       client.setQueryData(browserKeys.servers(scope), {
@@ -175,6 +175,44 @@ describe("Browser window", () => {
       ])
     );
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it("resolves tab and sign-in titles without loading annotation destinations or fetching the tab twice", async () => {
+    const client = new QueryClient();
+    const get = vi.spyOn(browserApi, "get");
+    const login = vi.spyOn(browserApi, "getLogin");
+    cacheSession(client, "driver");
+    cacheSession(client, "requester");
+    cacheSession(client, "outside", "ws_b");
+    const tabKey = browserKeys.tab(scope, page.tab_id);
+    const loginKey = browserKeys.login(scope, page.tab_id, "request");
+    const control = { ...page.control, owner: "agent:driver", login_req_id: "request" };
+    const current = () => harness.app.mock.calls.at(-1)![0];
+    mount("/browser/brw_1", client);
+    act(() => {
+      client.setQueryData(tabKey, { ...page, control });
+      client.setQueryData(loginKey, { status: "pending", session_id: "requester" });
+    });
+    await waitFor(() =>
+      expect(current().tabSessions).toEqual([
+        { id: "driver", title: "Build driver" },
+        { id: "requester", title: "Build requester" },
+      ])
+    );
+    expect(current().sessions).toEqual([]);
+    act(() => {
+      client.setQueryData(tabKey, { ...page, control: { ...control, owner: "agent:outside" } });
+    });
+    await waitFor(() =>
+      expect(current().tabSessions).toEqual([{ id: "requester", title: "Build requester" }])
+    );
+    act(() => {
+      client.setQueryData(loginKey, { status: "completed", session_id: "requester" });
+    });
+    await waitFor(() => expect(current().tabSessions).toEqual([]));
+    expect(harness.catalog).not.toHaveBeenCalledWith(true);
+    expect(get).not.toHaveBeenCalled();
+    expect(login).not.toHaveBeenCalled();
   });
 
   it.each([
