@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -90,21 +89,14 @@ func (job mediaTransfer) valid(t *liveTab) bool {
 	return !tainted && t.driver.DriverGeneration() == job.generation && t.frameGeneration(job.frame) == job.document
 }
 
-// Each live driver owns at most one reader. Serialize queue changes with the tab lock.
-// Remove the queue when the last request finishes, including on cancellation.
-var activeTransfers sync.Map // *liveTab -> chan mediaTransfer
-
+// One reader per tab preserves the order of downloads and limits memory use.
 func (t *liveTab) queueTransfer(job mediaTransfer) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.VaultTainted || t.media.life.Err() != nil {
 		return false
 	}
-	if pending, ok := activeTransfers.Load(t); ok {
-		queue, ok := pending.(chan mediaTransfer)
-		if !ok {
-			return false
-		}
+	if queue := t.media.transfers; queue != nil {
 		select {
 		case queue <- job:
 			return true
@@ -113,7 +105,7 @@ func (t *liveTab) queueTransfer(job mediaTransfer) bool {
 		}
 	}
 	queue := make(chan mediaTransfer, 4)
-	activeTransfers.Store(t, queue)
+	t.media.transfers = queue
 	t.workers.Go(func() {
 		for {
 			if err := t.transfer(job); err != nil {
@@ -124,7 +116,7 @@ func (t *liveTab) queueTransfer(job mediaTransfer) bool {
 			case job = <-queue:
 				t.mu.Unlock()
 			default:
-				activeTransfers.Delete(t)
+				t.media.transfers = nil
 				t.mu.Unlock()
 				return
 			}

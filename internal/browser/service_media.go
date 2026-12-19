@@ -34,6 +34,7 @@ type tabMedia struct {
 	download                   *VolatileDownload
 	downloadID, downloadName   string
 	latest                     mediaNotice
+	transfers                  chan mediaTransfer
 }
 
 type mediaChooser struct {

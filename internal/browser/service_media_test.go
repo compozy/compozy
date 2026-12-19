@@ -90,6 +90,33 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
 		}
 	})
+	t.Run("Should guard every request and intercept only document responses", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{targetPage, targetIFrame} {
+			var fetch struct {
+				Patterns []struct{ RequestStage, ResourceType string }
+			}
+			page := mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+					if method != "Fetch.enable" {
+						return nil
+					}
+					raw, err := json.Marshal(params)
+					if err != nil {
+						return err
+					}
+					return json.Unmarshal(raw, &fetch)
+				},
+			}
+			tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{})}
+			requireOK(t, tab.guard(t.Context(), "", target))
+			if len(fetch.Patterns) != 2 || fetch.Patterns[0].RequestStage != "Request" ||
+				fetch.Patterns[0].ResourceType != "" || fetch.Patterns[1].RequestStage != "Response" ||
+				fetch.Patterns[1].ResourceType != resourceDocument {
+				t.Fatalf("target = %s, patterns = %+v", target, fetch.Patterns)
+			}
+		}
+	})
 	t.Run("Should continue attachment responses for all subresources", func(t *testing.T) {
 		t.Parallel()
 		for _, kind := range []string{"Image", "Media", "Stylesheet", "Font", "Script", "XHR", "Fetch", "Other", ""} {
