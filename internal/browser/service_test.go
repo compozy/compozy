@@ -444,7 +444,7 @@ func TestBrowserService(t *testing.T) {
 		if tab.LoadError == nil || tab.URL != address {
 			t.Fatalf("Failed background tab = %+v", tab)
 		}
-		checkList := func(state string) {
+		checkList := func(state TabState) {
 			t.Helper()
 			for _, viewer := range []struct {
 				ctx   context.Context
