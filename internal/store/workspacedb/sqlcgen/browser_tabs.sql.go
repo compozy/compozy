@@ -67,7 +67,7 @@ func (q *Queries) DeleteBrowserTab(ctx context.Context, arg DeleteBrowserTabPara
 }
 
 const getBrowserTab = `-- name: GetBrowserTab :one
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserTabParams struct {
@@ -99,6 +99,7 @@ func (q *Queries) GetBrowserTab(ctx context.Context, arg GetBrowserTabParams) (B
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Background,
+		&i.LastUrlFailed,
 	)
 	return i, err
 }
@@ -107,13 +108,13 @@ const insertBrowserTab = `-- name: InsertBrowserTab :exec
 INSERT INTO browser_tabs (
   id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
   autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
-  color_scheme, opener_tab_id, created_at, updated_at, background
+  color_scheme, opener_tab_id, created_at, updated_at, background, last_url_failed
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8, ?9,
   ?10, ?11, ?12, ?13,
   ?14, ?15, ?16, ?17, ?18,
-  ?19
+  ?19, ?20
 )
 `
 
@@ -137,6 +138,7 @@ type InsertBrowserTabParams struct {
 	CreatedAt             int64          `json:"created_at"`
 	UpdatedAt             int64          `json:"updated_at"`
 	Background            sql.NullInt64  `json:"background"`
+	LastUrlFailed         sql.NullInt64  `json:"last_url_failed"`
 }
 
 func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabParams) error {
@@ -160,12 +162,13 @@ func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabPara
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.Background,
+		arg.LastUrlFailed,
 	)
 	return err
 }
 
 const listOpenBrowserTabs = `-- name: ListOpenBrowserTabs :many
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background FROM browser_tabs
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background, last_url_failed FROM browser_tabs
 WHERE profile_id = ?1 AND closed_at IS NULL
 ORDER BY updated_at DESC, id DESC
 `
@@ -200,6 +203,7 @@ func (q *Queries) ListOpenBrowserTabs(ctx context.Context, profileID string) ([]
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Background,
+			&i.LastUrlFailed,
 		); err != nil {
 			return nil, err
 		}
@@ -260,25 +264,28 @@ func (q *Queries) TaintBrowserTab(ctx context.Context, arg TaintBrowserTabParams
 
 const updateBrowserTab = `-- name: UpdateBrowserTab :execrows
 UPDATE browser_tabs
-SET last_url = ?1, title = ?2, viewport_json = ?3,
-    zoom = ?4, color_scheme = ?5, updated_at = ?6
-WHERE profile_id = ?7 AND id = ?8 AND closed_at IS NULL
+SET last_url = ?1, last_url_failed = ?2,
+    title = ?3, viewport_json = ?4,
+    zoom = ?5, color_scheme = ?6, updated_at = ?7
+WHERE profile_id = ?8 AND id = ?9 AND closed_at IS NULL
 `
 
 type UpdateBrowserTabParams struct {
-	LastUrl      string  `json:"last_url"`
-	Title        string  `json:"title"`
-	ViewportJson string  `json:"viewport_json"`
-	Zoom         float64 `json:"zoom"`
-	ColorScheme  string  `json:"color_scheme"`
-	UpdatedAt    int64   `json:"updated_at"`
-	ProfileID    string  `json:"profile_id"`
-	ID           string  `json:"id"`
+	LastUrl       string        `json:"last_url"`
+	LastUrlFailed sql.NullInt64 `json:"last_url_failed"`
+	Title         string        `json:"title"`
+	ViewportJson  string        `json:"viewport_json"`
+	Zoom          float64       `json:"zoom"`
+	ColorScheme   string        `json:"color_scheme"`
+	UpdatedAt     int64         `json:"updated_at"`
+	ProfileID     string        `json:"profile_id"`
+	ID            string        `json:"id"`
 }
 
 func (q *Queries) UpdateBrowserTab(ctx context.Context, arg UpdateBrowserTabParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateBrowserTab,
 		arg.LastUrl,
+		arg.LastUrlFailed,
 		arg.Title,
 		arg.ViewportJson,
 		arg.Zoom,

@@ -44,7 +44,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 7 || status.AppliedCount != 7 {
+		if err != nil || status.Version != 8 || status.AppliedCount != 8 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -59,9 +59,10 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
-	t.Run("Should preserve version six rows and leave new browser fields null", func(t *testing.T) {
+	t.Run("Should preserve version six and seven rows and leave new browser fields null", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
+		const address = "https://shop.test/report?id=42#details"
 		options := Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()}
 		path, err := workspaceDatabasePath(options.HomeDir, options.WorkspaceID)
 		if err != nil {
@@ -85,9 +86,17 @@ func TestBrowserStorage(t *testing.T) {
 				VALUES ('download','tab','owner','download','a.txt','text/plain','hash','path',3,1,4)`); err != nil {
 				return err
 			}
-			_, err = db.ExecContext(ctx, `INSERT INTO browser_journal_entries
+			if _, err := db.ExecContext(ctx, `INSERT INTO browser_journal_entries
 				(id,tab_id,profile_id,actor_kind,actor_id,kind,url,summary,created_at)
-				VALUES ('entry','tab','owner','human','operator','error','https://shop.test','Failed.',2)`)
+				VALUES ('entry','tab','owner','human','operator','error','https://shop.test','Failed.',2)`); err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 7); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO browser_tabs
+				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at,background,last_url)
+				VALUES ('report','owner','default','agent','session','{}',1,1,1,?)`, address)
 			return err
 		})
 		if err != nil {
@@ -97,7 +106,18 @@ func TestBrowserStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
+		status, err := store.Status(ctx, db.DB(), MigrationStream())
+		if err != nil || status.Version != 8 || status.AppliedCount != 8 {
+			t.Fatalf("workspace status = %+v, error = %v", status, err)
+		}
 		q := sqlcgen.New(db.DB())
+		report, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "report"})
+		if err != nil || report.LastUrlFailed.Valid || report.LastUrl != address {
+			t.Fatalf("version seven tab after upgrade = %+v, error = %v", report, err)
+		}
+		if saved := browserTab(report); saved.LastURLFailed || !saved.Background || saved.LastURL != address {
+			t.Fatalf("The upgrade changed the background tab = %+v", saved)
+		}
 		tab, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "tab"})
 		if err != nil || tab.CreatorKind != "human" || tab.CreatorID != "operator" || tab.Background.Valid {
 			t.Fatalf("tab after upgrade = %+v, error = %v", tab, err)

@@ -195,7 +195,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
-	info := t.snapshotForRestore()
+	info, failed := t.restoreState()
 	req := OpenRequest{
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
@@ -213,6 +213,8 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	// reserved this binding wins. Recovery must not emit a user-close event.
 	t.ready = false
 	m.dormant[t.id] = dormantTab{
+		publicURL: dormantPublicURL(info.URL, failed),
+		tainted:   info.VaultTainted,
 		loopRunID: t.owner.LoopRunID,
 		profile:   t.owner.ProfileID,
 		workspace: t.owner.WorkspaceID,

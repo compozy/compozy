@@ -13,6 +13,7 @@ import (
 type BrowserTab struct {
 	UpdatedAt                                              int64
 	Background                                             bool
+	LastURLFailed                                          bool
 	Zoom                                                   float64
 	ColorScheme                                            string
 	ID, ProfileID, BrowserProfile                          string
@@ -41,6 +42,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		Closed:                row.ClosedAt.Valid,
 		TaintedSecretRefsJSON: row.TaintedSecretRefsJson,
 		LastURL:               row.LastUrl,
+		LastURLFailed:         row.LastUrlFailed.Valid && row.LastUrlFailed.Int64 != 0,
 		Title:                 row.Title,
 		ViewportJSON:          row.ViewportJson,
 		Zoom:                  row.Zoom,
@@ -57,6 +59,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 		tab.ColorScheme = "system"
 	}
 	now := time.Now().UnixMilli()
+	failed := sql.NullInt64{Int64: boolInteger(tab.LastURLFailed), Valid: true}
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		if create {
@@ -73,6 +76,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				VaultTainted:          boolInteger(tab.VaultTainted),
 				TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
 				LastUrl:               tab.LastURL,
+				LastUrlFailed:         failed,
 				Title:                 tab.Title,
 				ViewportJson:          tab.ViewportJSON,
 				Zoom:                  tab.Zoom,
@@ -85,14 +89,15 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 			}
 		} else {
 			n, err := q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{
-				ID:           tab.ID,
-				ProfileID:    tab.ProfileID,
-				LastUrl:      tab.LastURL,
-				Title:        tab.Title,
-				ViewportJson: tab.ViewportJSON,
-				Zoom:         tab.Zoom,
-				ColorScheme:  tab.ColorScheme,
-				UpdatedAt:    now,
+				ID:            tab.ID,
+				ProfileID:     tab.ProfileID,
+				LastUrl:       tab.LastURL,
+				LastUrlFailed: failed,
+				Title:         tab.Title,
+				ViewportJson:  tab.ViewportJSON,
+				Zoom:          tab.Zoom,
+				ColorScheme:   tab.ColorScheme,
+				UpdatedAt:     now,
 			})
 			if err != nil {
 				return err

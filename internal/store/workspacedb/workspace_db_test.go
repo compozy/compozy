@@ -42,8 +42,8 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Status(first) error = %v", err)
 		}
-		if firstStatus.Version != 7 || firstStatus.AppliedCount != 7 {
-			t.Fatalf("Status(first) = %#v, want version/applied count 7", firstStatus)
+		if firstStatus.Version != 8 || firstStatus.AppliedCount != 8 {
+			t.Fatalf("Status(first) = %#v, want version/applied count 8", firstStatus)
 		}
 		assertTerminalSchema(ctx, t, db.DB())
 		if _, err := db.DB().ExecContext(ctx, `INSERT INTO terminal_recordings (
