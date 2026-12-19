@@ -35,6 +35,7 @@ export const downloadFixtures = [
 ];
 export const stripFixtures = {
   idle: { state: "idle" },
+  dormant: { state: "dormant", detail: "Checkout" },
   agent: { state: "agent", detail: "Loading the page" },
   paused: { state: "paused" },
   login: { state: "login", host: "shop.example", detail: "Confirm your email." },
@@ -58,6 +59,7 @@ export const noticeFixtures = {
   error: { text: "Could not refresh this tab.", label: "Retry" },
 };
 export const viewportFixtures = {
+  dormant: { state: "dormant", onRetry: noop, onBrowser: noop },
   closed: {
     state: "closed",
     description: "The agent closed this tab.",

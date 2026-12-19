@@ -6,6 +6,7 @@ import { Lock, MousePointerClick } from "@compozy/ui/icons";
 
 export type BrowserStripState =
   | "idle"
+  | "dormant"
   | "agent"
   | "paused"
   | "login"
@@ -32,6 +33,7 @@ export function BrowserControlStrip({
 }: BrowserStripProps) {
   if (state === "idle") return null;
   const text = {
+    dormant: "Dormant",
     agent: agent + " is driving",
     paused: "You are driving. " + agent + " is paused.",
     login: agent + " needs you to sign in" + (host ? " to " + host : ""),
@@ -40,6 +42,7 @@ export function BrowserControlStrip({
     viewer: "View only",
   }[state];
   const action = {
+    dormant: "",
     agent: "Take control",
     paused: "Hand back",
     login: "Done signing in",
@@ -51,7 +54,8 @@ export function BrowserControlStrip({
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-small-body",
-        state === "agent" ? "bg-info-tint" : state === "login" ? "bg-attn-tint" : "bg-sunken"
+        state === "agent" ? "bg-info-tint" : state === "login" ? "bg-attn-tint" : "bg-sunken",
+        state === "dormant" && "text-muted-foreground"
       )}
     >
       {state === "login" && <Lock className="size-4 text-attn" />}
