@@ -1,4 +1,4 @@
-import registry from "./locales.json";
+import registry from "./locales.json" with { type: "json" };
 
 export type Locale = keyof typeof registry.names;
 export type LocalePreference = Locale | "system";
