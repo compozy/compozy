@@ -1,4 +1,5 @@
 import { appRouteStories } from "./app-route-stories";
+import { browserRouteStories } from "./browser-route-stories";
 import {
   type GeneratedRoutePath,
   type RouteStoryExclusion,
@@ -12,6 +13,7 @@ export type { GeneratedRoutePath, RouteStoryExclusion, RouteStoryRegistryEntry }
 export const routeStoryExclusions: RouteStoryExclusion[] = [];
 
 export const routeStoryRegistry = [
+  ...browserRouteStories,
   ...terminalRouteStories,
   ...appRouteStories,
   ...settingsRouteStories,
