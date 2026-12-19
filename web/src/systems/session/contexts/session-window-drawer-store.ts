@@ -1,7 +1,17 @@
 import type { ComputerId } from "@/lib/computer-scope";
 import { createStoreLogic } from "@xstate/store";
 
+import type { SessionSideItem } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
+import {
+  closeSide,
+  confirmSideClose,
+  confirmSideDelete,
+  dismissSideDelete,
+  type SessionSideDeleteSettlement,
+  settleSideDelete,
+  startSideDelete,
+} from "./session-side-confirm-state";
 import {
   discardSideDraft,
   editSideDraft,
@@ -26,7 +36,9 @@ import {
   stageSideDraftAttachment,
 } from "./session-side-panel-state";
 
+export type { SessionSideDeleteSettlement } from "./session-side-confirm-state";
 export type {
+  SessionSideDeleteConfirm,
   SessionSideDraft,
   SessionSideDraftAttachment,
   SessionSideDrillIn,
@@ -146,6 +158,28 @@ export const sessionWindowDrawerLogic = createStoreLogic({
     /** An agent switch replaced a side chat with a new one: its tab follows (`_uiux.md` S3). */
     sideReplaced: (context, event: { fromId: string; toId: string }) =>
       withSide(context, replaceSideView(context.side, event.fromId, event.toId)),
+    /** Close waits on "Stop and close" for `id`; null dismisses that confirmation. */
+    sideCloseConfirmed: (context, event: { id: string | null }) =>
+      withSide(context, confirmSideClose(context.side, event.id)),
+    /** A side chat closed here: its confirmation ends and the panel leaves it. */
+    sideClosed: (context, event: { id: string; openIds: readonly string[] }) =>
+      withSide(context, closeSide(context.side, event.id, event.openIds)),
+    /** The delete confirmation opens on the row as listed now; `token` names this instance. */
+    sideDeleteConfirmed: (context, event: { token: string; side: SessionSideItem }) =>
+      withSide(context, confirmSideDelete(context.side, event.token, event.side)),
+    sideDeleteDismissed: context => withSide(context, dismissSideDelete(context.side)),
+    sideDeleteStarted: (context, event: { token: string }) =>
+      withSide(context, startSideDelete(context.side, event.token)),
+    /** A delete settled: its confirmation follows `outcome`, and a gone family leaves the panel. */
+    sideDeleteSettled: (
+      context,
+      event: {
+        token: string;
+        side: SessionSideItem;
+        outcome: SessionSideDeleteSettlement;
+        openIds: readonly string[];
+      }
+    ) => withSide(context, settleSideDelete(context.side, event)),
     sideRenameStarted: (context, event: { id: string | null }) =>
       withSide(context, { ...context.side, renamingId: event.id }),
     /** A subagent of the side chat on screen, inspected inside the panel (S5). */

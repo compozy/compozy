@@ -2091,6 +2091,134 @@ describe("Side chat drawer store", () => {
       expect(context.side).toMatchObject({ open, view: { kind: "draft", draftId: "draft-1" } });
     }
   );
+
+  // The Close and Delete confirmations are drawer store state: the dialogs bind to it, and a
+  // settled delete updates the confirmation and the panel in one transition.
+  describe("confirmations", () => {
+    const reviewed = sideChatItemFixture({ id: "sess-a", name: "A", owned_subagent_count: 1 });
+    const other = sideChatItemFixture({ id: "sess-b", name: "B" });
+
+    function confirmingStore() {
+      const store = sessionWindowDrawerLogic.createStore();
+      store.trigger.sideShown({ view: { kind: "side", id: reviewed.id } });
+      store.trigger.sideDeleteConfirmed({ token: "t-1", side: reviewed });
+      store.trigger.sideDeleteStarted({ token: "t-1" });
+      return store;
+    }
+    const side = (store: ReturnType<typeof confirmingStore>) => store.getSnapshot().context.side;
+
+    it("Should freeze the reviewed row and block Confirm while the delete runs", () => {
+      const store = confirmingStore();
+
+      expect(side(store).deleteConfirm).toEqual({
+        token: "t-1",
+        side: reviewed,
+        confirmedSubagentCount: null,
+        ready: false,
+        restoreFailed: false,
+      });
+    });
+
+    it.each([
+      ["the reread row", { ...reviewed, owned_subagent_count: 2 }, true],
+      ["the reviewed row when the reread failed", null, false],
+    ] as const)("Should ask again on a family change against %s", (_label, reread, ready) => {
+      const store = confirmingStore();
+      store.trigger.sideDeleteSettled({
+        token: "t-1",
+        side: reviewed,
+        outcome: { kind: "changed", side: reread },
+        openIds: [reviewed.id, other.id],
+      });
+
+      expect(side(store).deleteConfirm).toEqual({
+        token: "t-1",
+        side: reread ?? reviewed,
+        confirmedSubagentCount: 1,
+        ready,
+        restoreFailed: false,
+      });
+      expect(side(store).view).toEqual({ kind: "side", id: reviewed.id });
+    });
+
+    it("Should allow the same row again after a rolled-back delete", () => {
+      const store = confirmingStore();
+      store.trigger.sideDeleteSettled({
+        token: "t-1",
+        side: reviewed,
+        outcome: { kind: "failed" },
+        openIds: [reviewed.id],
+      });
+
+      expect(side(store).deleteConfirm).toMatchObject({ side: reviewed, ready: true });
+    });
+
+    it("Should keep the confirmation open and unconfirmable after a failed file restore", () => {
+      const store = confirmingStore();
+      store.trigger.sideDeleteSettled({
+        token: "t-1",
+        side: reviewed,
+        outcome: { kind: "restore-failed" },
+        openIds: [reviewed.id],
+      });
+
+      expect(side(store).deleteConfirm).toMatchObject({ ready: false, restoreFailed: true });
+    });
+
+    it.each(["deleted", "cleanup-failed"] as const)(
+      "Should dismiss the confirmation and leave the side chat once the delete is %s",
+      kind => {
+        const store = confirmingStore();
+        store.trigger.sideDeleteSettled({
+          token: "t-1",
+          side: reviewed,
+          outcome: { kind },
+          openIds: [reviewed.id, other.id],
+        });
+
+        expect(side(store).deleteConfirm).toBeNull();
+        expect(side(store).view).toEqual({ kind: "side", id: other.id });
+      }
+    );
+
+    it("Should leave a dialog opened again untouched by a delete of a canceled one", () => {
+      const store = confirmingStore();
+      store.trigger.sideDeleteDismissed();
+      store.trigger.sideDeleteConfirmed({ token: "t-2", side: reviewed });
+      store.trigger.sideDeleteSettled({
+        token: "t-1",
+        side: reviewed,
+        outcome: { kind: "restore-failed" },
+        openIds: [reviewed.id],
+      });
+      store.trigger.sideDeleteStarted({ token: "t-1" });
+
+      expect(side(store).deleteConfirm).toEqual({
+        token: "t-2",
+        side: reviewed,
+        confirmedSubagentCount: null,
+        ready: true,
+        restoreFailed: false,
+      });
+    });
+
+    it("Should dismiss the Close confirmation, or end it when the side chat closes", () => {
+      const store = sessionWindowDrawerLogic.createStore();
+      store.trigger.sideShown({ view: { kind: "side", id: reviewed.id } });
+
+      store.trigger.sideCloseConfirmed({ id: reviewed.id });
+      expect(side(store).closingId).toBe(reviewed.id);
+      store.trigger.sideCloseConfirmed({ id: null });
+      expect(side(store).closingId).toBeNull();
+
+      store.trigger.sideCloseConfirmed({ id: reviewed.id });
+      store.trigger.sideClosed({ id: reviewed.id, openIds: [reviewed.id, other.id] });
+      expect(side(store)).toMatchObject({
+        closingId: null,
+        view: { kind: "side", id: other.id },
+      });
+    });
+  });
 });
 
 describe("Side chat close", () => {

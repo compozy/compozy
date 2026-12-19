@@ -1,4 +1,4 @@
-import type { OpenSessionSideRequest } from "../adapters/session-side-api";
+import type { OpenSessionSideRequest, SessionSideItem } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionContinueRuntimeOverride } from "../lib/session-continue-runtime";
 
@@ -54,6 +54,23 @@ export interface SessionSideDrillIn {
   subagent: SubagentView;
 }
 
+/**
+ * The delete confirmation: the row the operator reviews, frozen when the dialog opens so a later
+ * list refresh never changes what Confirm authorizes; the subagent count seen before a family
+ * change; and whether the reviewed row may be confirmed (false while a delete or reread runs, or
+ * after a reread failed). `restoreFailed` marks a delete that deleted nothing but left files
+ * unrestored: the dialog says so and offers no retry. `token` names this dialog instance: a delete
+ * that settles after the dialog was canceled never changes a dialog opened again for the same
+ * side chat.
+ */
+export interface SessionSideDeleteConfirm {
+  token: string;
+  side: SessionSideItem;
+  confirmedSubagentCount: number | null;
+  ready: boolean;
+  restoreFailed: boolean;
+}
+
 export interface SessionSidePanelState {
   open: boolean;
   /** Kept while hidden, so the toggle or ⌘⌥S brings back the same side chat (US-007.AC-2). */
@@ -69,6 +86,9 @@ export interface SessionSidePanelState {
   /** The first successful list seeded `seenReplyRevisionById`; later side chats start at zero. */
   repliesSeeded: boolean;
   renamingId: string | null;
+  /** The side chat whose Close waits on "Stop and close" (it still answers). */
+  closingId: string | null;
+  deleteConfirm: SessionSideDeleteConfirm | null;
 }
 
 export const SESSION_SIDE_PANEL_INITIAL: SessionSidePanelState = {
@@ -80,6 +100,8 @@ export const SESSION_SIDE_PANEL_INITIAL: SessionSidePanelState = {
   seenReplyRevisionById: {},
   repliesSeeded: false,
   renamingId: null,
+  closingId: null,
+  deleteConfirm: null,
 };
 
 export function emptySideDraft(id: string, text = ""): SessionSideDraft {
