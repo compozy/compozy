@@ -14,27 +14,6 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 	if err := m.runtimeAccess(ctx, t.owner); err != nil {
 		return err
 	}
-	kind := r.Runtime
-	if kind == "" {
-		kind = cfg.Default
-	}
-	auto := kind == "" || kind == RuntimeAuto
-	if !auto && kind != RuntimeHeadless && kind != RuntimeDesktop {
-		return invalidAction()
-	}
-	restored, pending := m.desktopRestoreIntent(t)
-	if pending {
-		if cfg.Remote != nil && cfg.Remote(ctx) {
-			return denied()
-		}
-		if kind == RuntimeHeadless {
-			return failure(ErrorCodeProfileRuntimeConflict, "Reconnect the desktop before you switch this profile.")
-		}
-		kind = RuntimeDesktop
-		auto = false
-	}
-	visible := r.Reveal || restored && t.owner.Kind == ActorHuman && t.owner.IsOperator
-	desktop := cfg.canOpenDesktop(ctx, t.owner, visible)
 	if !t.profile.Ephemeral {
 		key := ProcessKey{
 			ProfileID:      t.owner.ProfileID,
@@ -47,6 +26,11 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		}
 		defer release()
 	}
+	kind, desktop, err := m.requestedRuntime(ctx, t, r)
+	if err != nil {
+		return err
+	}
+	auto := kind == RuntimeAuto
 	p, err := cfg.openProfile(ctx, t, r)
 	if err != nil {
 		unavailable := p.BrowserProfile != "" && errors.Is(err, &Error{Code: ErrorCodeDesktopUnavailable})
@@ -56,6 +40,35 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		desktop = false
 	}
 	return m.openProfilePage(ctx, t, p, kind, auto, desktop)
+}
+
+func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenRequest) (RuntimeKind, bool, error) {
+	cfg := m.cfg.Runtime
+	kind := r.Runtime
+	if kind == "" {
+		kind = cfg.Default
+	}
+	if kind == "" {
+		kind = RuntimeAuto
+	}
+	if kind != RuntimeAuto && kind != RuntimeHeadless && kind != RuntimeDesktop {
+		return "", false, invalidAction()
+	}
+	restored, pending := m.desktopRestoreIntent(t)
+	if pending {
+		if cfg.Remote != nil && cfg.Remote(ctx) {
+			return "", false, denied()
+		}
+		if kind == RuntimeHeadless {
+			return "", false, failure(
+				ErrorCodeProfileRuntimeConflict,
+				"Reconnect the desktop before you switch this profile.",
+			)
+		}
+		kind = RuntimeDesktop
+	}
+	visible := r.Reveal || restored && t.owner.Kind == ActorHuman && t.owner.IsOperator
+	return kind, cfg.canOpenDesktop(ctx, t.owner, visible), nil
 }
 
 func (cfg RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenRequest) (ProfileRecord, error) {

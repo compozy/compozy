@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
 
@@ -6,9 +7,26 @@ type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
 export class GuestInput {
   readonly #pending: Input[] = [];
   #replaying = false;
-  constructor(guest: WebContents, blocked: (press: boolean) => boolean) {
+  constructor(
+    guest: WebContents,
+    blocked: (press: boolean) => boolean,
+    shortcut: (key: string, meta: boolean) => void
+  ) {
     guest.on("before-input-event", (event, input) => {
-      if (this.#replaying || !blocked(input.type === "keyDown")) return;
+      if (this.#replaying) return;
+      if (
+        (input.meta || input.control) &&
+        !input.alt &&
+        !input.isComposing &&
+        (!input.shift || input.key === "+") &&
+        isBrowserShortcut(input.key.toLowerCase())
+      ) {
+        event.preventDefault();
+        if (input.type === "keyDown" && !input.isAutoRepeat)
+          shortcut(input.key.toLowerCase(), input.meta);
+        return;
+      }
+      if (!blocked(input.type === "keyDown")) return;
       event.preventDefault();
       if (input.type !== "keyDown" && input.type !== "keyUp") return;
       const modifiers: NonNullable<Electron.KeyboardInputEvent["modifiers"]> = [];

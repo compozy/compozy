@@ -59,6 +59,7 @@ export class GuestDriver {
   #resized = false;
   #humanActive = false;
   #nativeFill = true;
+  #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
 
   constructor(guest: WebContents, emit: Emit) {
@@ -86,9 +87,18 @@ export class GuestDriver {
       this.#inspecting = false;
       void this.#restoreDebugger(++this.#toolsRevision);
     });
-    this.#input = new GuestInput(guest, press =>
-      this.#draining ? this.#blockInput : press && this.#humanInput()
+    this.#input = new GuestInput(
+      guest,
+      press => (this.#draining ? this.#blockInput : press && this.#humanInput()),
+      (key, meta) => {
+        if (!this.#closed) emit("shortcut", { key, meta });
+      }
     );
+    guest.on("did-navigate", () => {
+      if (this.#closed || this.#zoom === undefined) return;
+      guest.setZoomFactor(this.#zoom);
+      this.#reportSize();
+    });
     guest.on("did-start-navigation", event => {
       if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
     });
@@ -171,11 +181,20 @@ export class GuestDriver {
       });
   }
 
-  async setFill(fill: boolean) {
-    if (this.#nativeFill === fill) return;
+  async setDisplay(fill: boolean, zoom: number) {
+    if (this.#closed) return;
+    if (this.#zoom !== zoom) {
+      this.#guest.setZoomFactor(zoom);
+      this.#zoom = zoom;
+    }
+    if (this.#nativeFill === fill) {
+      this.#reportSize();
+      return;
+    }
     this.#nativeFill = fill;
     this.#size = "";
     if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
+    else this.#reportSize();
   }
 
   async #metrics(params: Record<string, unknown>) {

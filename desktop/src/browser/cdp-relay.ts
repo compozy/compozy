@@ -145,11 +145,11 @@ export class CdpRelay {
     return guest.contents;
   }
 
-  async setFill(window: BrowserWindow, tab: string, fill: boolean) {
+  async setDisplay(window: BrowserWindow, tab: string, fill: boolean, zoom: number) {
     const guest = this.#guests.get(tab);
     if (!guest || guest.window !== window || guest.contents.isDestroyed())
       throw new Error("Browser guest unavailable.");
-    await guest.driver.setFill(fill);
+    await guest.driver.setDisplay(fill, zoom);
   }
 
   permits(grant: AttachGrant): boolean {
@@ -166,6 +166,16 @@ export class CdpRelay {
     this.#grants.delete(tab_id);
     const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
     const emit = (type: string, data?: Record<string, unknown>) => {
+      if (type === "shortcut") {
+        if (
+          this.guestForWindow(window, tab_id) === contents &&
+          !window.isDestroyed() &&
+          this.#product.mainFrame.origin === this.#origin &&
+          contents.isFocused()
+        )
+          this.#product.send("browser:shortcut", { tab_id, key: data?.key, meta: data?.meta });
+        return;
+      }
       if (type === "detached") this.#guests.delete(tab_id);
       if (type === "devtools" && !window.isDestroyed()) {
         window.webContents.send("browser:devtools", { tab_id, open: data?.open });

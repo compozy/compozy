@@ -165,6 +165,26 @@ async function attachedGate() {
 }
 
 describe("product webview gate", () => {
+  it("changes page zoom on the bound guest and retains it after navigation", async () => {
+    const f = await attachedGate();
+    const display = f.handlers.get("browser:display")!;
+    await expect(display(f.event, approved.tab_id, true, 5.1)).rejects.toThrow();
+    await expect(display(f.event, "other", true, 1.25)).rejects.toThrow();
+    await expect(
+      display({ ...f.event, senderFrame: {} }, approved.tab_id, true, 2)
+    ).rejects.toThrow();
+    expect(f.guest.setZoomFactor).not.toHaveBeenCalled();
+    await display(f.event, approved.tab_id, true, 1.25);
+    expect(f.guest.setZoomFactor).toHaveBeenCalledExactlyOnceWith(1.25);
+    f.guest.emit("did-navigate");
+    expect(f.guest.setZoomFactor).toHaveBeenCalledTimes(2);
+    await display(f.event, approved.tab_id, true, 2);
+    expect(f.guest.setZoomFactor).toHaveBeenLastCalledWith(2);
+    expect(f.guest.debugger.sendCommand.mock.calls.map(([method]) => method)).not.toContain(
+      "Emulation.setDeviceMetricsOverride"
+    );
+  });
+
   it("rejects direct guests, subframes and malformed IPC before any transport opens", async () => {
     const f = gateFixture();
     for (const src of ["https://a.invalid", "about:blank#tab=tab_1", attachURL(approved)]) {

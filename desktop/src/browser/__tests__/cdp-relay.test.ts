@@ -360,3 +360,26 @@ it("reports transport loss once and never requests a runtime change", async () =
   expect(f.guest.close).toHaveBeenCalledOnce();
   expect(f.frames).toEqual([]);
 });
+
+it.each(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"])(
+  "forwards the focused guest shortcut %s once without taking control",
+  async key => {
+    const f = await attached();
+    f.product.send.mockClear();
+    const event = { preventDefault: vi.fn() };
+    const input = { key, type: "keyDown", meta: true, shift: key === "+" };
+    f.guest.emit("before-input-event", event, input);
+    f.guest.emit("before-input-event", event, { ...input, type: "keyUp" });
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:shortcut", {
+      tab_id: grant.tab_id,
+      key,
+      meta: true,
+    });
+    f.guest.isFocused.mockReturnValue(false);
+    f.guest.emit("before-input-event", event, input);
+    expect(f.product.send).toHaveBeenCalledOnce();
+    f.receive({ ...identity, type: "release" });
+    expect(await f.next()).toMatchObject({ type: "detached", reason: "closed" });
+  }
+);

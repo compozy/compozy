@@ -48,8 +48,9 @@ export function useDesktopPage({
         element,
         failure: setFailure,
         fill: tab.viewport.mode === "fill",
+        zoom: tab.zoom ?? 1,
       });
-  }, [bridge, id, tab.viewport.mode]);
+  }, [bridge, id, tab.viewport.mode, tab.zoom]);
   useEffect(() => {
     const listen = (
       name: Parameters<BrowserDesktopBridge["on"]>[0],

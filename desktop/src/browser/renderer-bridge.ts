@@ -5,6 +5,7 @@ const channels = [
   "release",
   "popup",
   "crash",
+  "shortcut",
   "turn",
   "pointer",
   "disconnected",
@@ -13,6 +14,16 @@ const channels = [
   "devtools",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
+
+export function validBrowserZoom(value: unknown): value is number {
+  return typeof value === "number" && value >= 0.25 && value <= 5;
+}
+
+const shortcutKeys = new Set(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"]);
+
+export function isBrowserShortcut(key: unknown): key is string {
+  return typeof key === "string" && shortcutKeys.has(key);
+}
 
 export function validBrowserID(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
@@ -75,6 +86,8 @@ function validEvent(
       );
     case "popup":
       return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
+    case "shortcut":
+      return isBrowserShortcut(value.key) && typeof value.meta === "boolean";
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
     case "devtools":
@@ -113,10 +126,10 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
       return { src: result.src, partition: result.partition };
     },
-    async setFill(tab: string, fill: boolean) {
-      if (!validBrowserID(tab) || typeof fill !== "boolean")
+    async setDisplay(tab: string, fill: boolean, zoom: number) {
+      if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
         throw new TypeError("Invalid browser viewport.");
-      await ipc.invoke("browser:fill", tab, fill);
+      await ipc.invoke("browser:display", tab, fill, zoom);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

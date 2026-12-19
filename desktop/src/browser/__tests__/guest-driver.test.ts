@@ -16,6 +16,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
     isDevToolsOpened: vi.fn<() => boolean>().mockReturnValue(false),
     close: vi.fn(),
     sendInputEvent: vi.fn(),
+    setZoomFactor: vi.fn(),
   });
   const emit = vi.fn();
   const driver = new GuestDriver(contents as unknown as WebContents, emit);
@@ -408,7 +409,7 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Page.getLayoutMetrics",
   ]);
   expect(emit).toHaveBeenCalledWith("viewer_size", { width: 960, height: 640 });
-  await driver.setFill(false);
+  await driver.setDisplay(false, 1);
   expect(send).toHaveBeenLastCalledWith(
     "Emulation.setDeviceMetricsOverride",
     expect.objectContaining({ deviceScaleFactor: 0, width: 1280 })

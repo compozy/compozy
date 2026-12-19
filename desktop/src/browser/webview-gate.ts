@@ -4,7 +4,7 @@ import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { openBrowserTransport } from "./uds-transport";
-import { validBrowserID } from "./renderer-bridge";
+import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { partitionHash } from "./browser-session";
 
@@ -204,15 +204,21 @@ export function installWebviewGate(
     pending.set(grant.attach_nonce, { grant, expires });
     return { src: attachURL(grant), partition: grant.partition };
   });
-  product.ipc.handle("browser:fill", async (event, tab: unknown, fill: unknown) => {
-    if (
-      !isProductMainFrame(event, { window, origin }) ||
-      !validBrowserID(tab) ||
-      typeof fill !== "boolean"
-    )
-      throw new Error("Browser resize denied.");
-    await relays.get(product)?.setFill(window, tab, fill);
-  });
+  product.ipc.handle(
+    "browser:display",
+    async (event, tab: unknown, fill: unknown, zoom: unknown) => {
+      if (
+        !isProductMainFrame(event, { window, origin }) ||
+        !validBrowserID(tab) ||
+        typeof fill !== "boolean" ||
+        !validBrowserZoom(zoom)
+      )
+        throw new Error("Browser resize denied.");
+      const relay = relays.get(product);
+      if (!relay) throw new Error("Browser guest unavailable.");
+      await relay.setDisplay(window, tab, fill, zoom);
+    }
+  );
   product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {
       throw new Error("Browser DevTools access denied.");

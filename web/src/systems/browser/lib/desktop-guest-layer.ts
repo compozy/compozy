@@ -4,6 +4,7 @@ import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop
 interface Slot {
   element: HTMLElement;
   fill: boolean;
+  zoom: number;
   failure: (message: string) => void;
 }
 
@@ -21,6 +22,7 @@ class DesktopGuest {
   #retryAt = 0;
   #ready = false;
   #fill: boolean | undefined;
+  #zoom: number | undefined;
   #failure = "";
   #frame = 0;
   #retry: ReturnType<typeof setTimeout> | undefined;
@@ -35,6 +37,19 @@ class DesktopGuest {
     this.present();
     document.body.append(this.#stage);
     this.#subscriptions = [
+      subscribeToBrowser(bridge, id, "shortcut", data => {
+        if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
+          return;
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: data.key,
+            metaKey: data.meta,
+            ctrlKey: !data.meta,
+            shiftKey: data.key === "+",
+            cancelable: true,
+          })
+        );
+      }),
       subscribeToBrowser(bridge, id, "release", () => this.dispose()),
       subscribeToBrowser(bridge, id, "disconnected", () => {
         ++this.#attempt;
@@ -122,10 +137,11 @@ class DesktopGuest {
       });
       return;
     }
-    if (this.#ready && active && this.#fill !== active.fill) {
+    if (this.#ready && active && (this.#fill !== active.fill || this.#zoom !== active.zoom)) {
       this.#fill = active.fill;
+      this.#zoom = active.zoom;
       const attempt = this.#attempt;
-      void this.#bridge.setFill(this.#id, active.fill).catch(() => {
+      void this.#bridge.setDisplay(this.#id, active.fill, active.zoom).catch(() => {
         if (attempt === this.#attempt) this.#fill = undefined;
       });
     }
