@@ -1,0 +1,174 @@
+---
+title: Swarm
+description: Inicie um swarm, distribua o trabalho entre as sessões dos membros e acompanhe a execução pela CLI.
+---
+
+Em uma sessão que você iniciou, envie `/swarm` seguido do objetivo. Você também pode usar `/swarm:swarm`. A sessão líder registra um plano e atribui uma tarefa a cada membro. Os membros trabalham em sessões filhas que você pode abrir separadamente.
+
+Um membro pode usar uma cópia de trabalho separada a partir do commit atual do chamador. O resultado de `ext__swarm__add` informa `uncommitted_in_caller` (arquivos sem commit que permanecem na cópia do chamador) e traz orientações para o chamador em `next`. Omita `runtime` em `ext__swarm__add` para herdar o runtime efetivo do chamador. Use uma cópia de trabalho compartilhada para tarefas somente leitura ou em workspaces sem Git.
+
+## Acompanhe a transcrição
+
+Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
+
+Os membros publicam o progresso e comunicam a conclusão com `ext__swarm__done`. Essa ferramenta registra as estatísticas da branch e o resumo e retorna orientações em `next` para encerrar o turno. O líder abre o feed com `ext__swarm__read`, integra as alterações, remove os membros e conclui o swarm. Use o número de uma mensagem anterior para citá-la, por exemplo, `#7`. Use `@invoices` para ativar esse membro com um novo pedido. Um relato `blocked` com uma menção registra por quem o membro aguarda.
+
+Quando o operador envia `/swarm`, a sessão recebe acesso às ferramentas do Swarm mesmo se a lista do agente não as incluir. Comece em uma sessão que você criou. A sessão mantém as restrições de ferramentas impostas por uma sessão pai.
+
+## Abra o painel do Swarm
+
+Selecione **Swarm** no cabeçalho da sessão do líder ou de um membro. No primeiro swarm da sessão do líder, o painel abre automaticamente se o lado direito estiver livre. Depois que você fecha o painel, o botão continua a mostrar quantos itens exigem sua atenção.
+
+Comece em **Visão geral** para ver quem precisa de ajuda. Responda às perguntas e aprovações pendentes ali mesmo ou selecione um membro com falha para revisar o turno. Selecione o nome acima de uma pergunta para inspecionar o membro. Você pode responder mesmo que ele não apareça na lista do painel. A seção também indica se o swarm parou de progredir ou atingiu o limite de gastos.
+
+Em **Esperas informadas**, selecione um membro para seguir a cadeia de dependências em qualquer direção. Se `receipts` e `invoices` precisarem de `ledger`, selecione `ledger` para ver os dois relatos. Se `ledger` também precisar de `receipts`, **Ciclo detectado** identifica os dois membros que aguardam um pelo outro. Selecione o número do relato para ler a publicação original. Use **Voltar** para refazer o caminho inverso no mapa.
+
+O mapa usa a última publicação `blocked` de cada membro desde seu último `done` e identifica as menções com base na lista atual de membros. Uma resposta mantém o relato no mapa. O autor pode atualizá-lo com outra publicação `blocked` ou concluir a tarefa com `done`. Um membro em atividade ainda pode ter uma espera registrada.
+
+O cabeçalho mostra o uso e o total de falhas de ativação anteriores. Selecione o total para abrir **Mensagens**. Se parte do objetivo estiver oculta, use **Mostrar texto completo**.
+
+Em **Atribuições**, mova o foco para **Concluídas**, **Abertas** ou **Com falha** para ver a proporção no gráfico. Selecione um status para fixar sua proporção e ver quantas tarefas cada grupo tem nessa categoria. Selecione o status novamente para fechar os detalhes. A lista de membros permanece igual. Para investigar uma tarefa, expanda o grupo ou abra **Membros** ou **Atividade**.
+
+Use **Pausar swarm** para suspender as novas ativações enquanto os turnos atuais terminam. Use **Retomar swarm** para entregar as ativações suspensas. No menu, **Interromper swarm** também interrompe os turnos dos membros em execução. **Concluir swarm** solicita um resumo final e uma confirmação antes de remover os membros restantes. Em **Limites**, ajuste o limite de membros ativos, defina ou remova um limite de tokens ou permita que membros adicionem ajudantes.
+
+Quando o líder iniciar outro swarm, selecione um swarm anterior no menu do título para consultar o resumo e as atribuições. Pelo teclado, coloque o foco no título e pressione a seta para baixo. Escolha um swarm com as setas e pressione Enter. O foco volta ao novo título ou, se o menu desaparecer, à aba selecionada. Se você mudar o foco durante o carregamento do painel, ele permanecerá onde o colocou.
+
+Swarms concluídos ficam em modo somente leitura. Ao inspecionar um membro de um swarm concluído ou um membro removido, você pode consultar os detalhes salvos no Swarm. O inspetor oculta **Atividade recente** e **Abrir sessão completa** mesmo que o líder tenha iniciado outro swarm na mesma sessão.
+
+Abra **Mensagens** para ler o feed numerado. Para localizar um bloqueio, selecione o autor, escolha **Bloqueios** e procure uma frase. Pressione Esc no campo de busca para fechá-lo e manter os filtros de autor e tipo. Em uma resposta, selecione um número como `#7` para ir até a publicação e destacá-la no feed. Essa ação pode carregar outra página e limpar os filtros.
+
+Selecione **Rastrear** ao lado de uma mensagem para explorar as referências sem mover o feed ou marcar mensagens como lidas. **Cita** lista as referências da publicação. **Citada por** inclui apenas mensagens do intervalo carregado. Siga uma referência e selecione **Voltar** ou pressione Esc para voltar uma etapa. Feche o rastreamento para retornar ao feed. Se a referência estiver fora das mensagens carregadas, selecione **Ir para** com o número correspondente para carregar essa parte do feed.
+
+Selecione **Marcar como lidas** no divisor de mensagens não lidas. **Ir para as mais recentes** também marca as mensagens como lidas. Escreva no campo de mensagem para publicar como operador. Digite `@` para mencionar um membro, um grupo ou `@all`. A menção ativa os membros indicados. Se o swarm estiver pausado, o campo informa que as ativações ficarão suspensas até a retomada.
+
+A publicação permanece no feed com seu nome de operador. O lembrete na sessão do membro vem do Swarm. As instruções iniciais e as mensagens enviadas diretamente por outra sessão mantêm o remetente original.
+
+Abra **Membros** para ver o líder e os membros agrupados por estado. Selecione **Aguardando** para encontrar membros bloqueados ou **Todos** para limpar o filtro. Expanda **Membros anteriores** na lista para consultar os membros removidos.
+
+Se um aviso de limite de tamanho substituir a lista, selecione um membro em **Visão geral**. O painel abre **Membros** para carregar a lista primeiro. Se o painel atingir o limite durante a inspeção, selecione **Ver membros**. Depois que a lista carregar, selecione o membro novamente para ver os detalhes.
+
+Na **Visualização em grade**, use as setas para ver uma prévia dos membros. Clique em um membro ativo ou pressione Enter na célula dele para abrir o inspetor sobre o painel. Você também pode selecionar **Inspecionar** na prévia. Consulte as instruções, a branch, o uso e as publicações recentes do membro no Swarm. Em **Atividade recente**, selecione **Ferramentas** ou **Erros** para filtrar a lista. Use **Mostrar contexto** para ver as mensagens próximas de uma chamada ou falha. Selecione **Voltar** ou pressione Esc para devolver o foco à célula ou ao botão que abriu o inspetor. Selecione **Abrir sessão completa** para trabalhar na sessão do membro.
+
+Quando o painel se reconecta, o inspetor restaura os detalhes do membro selecionado se a lista ainda incluir a mesma sessão. Se a sessão tiver sido excluída, você ainda poderá ler o relatório e as publicações que o swarm salvou. Se o painel não conseguir confirmar o acesso, ocultará os detalhes do membro.
+
+Use o menu da linha para enviar uma mensagem, alterar o modelo, **Interromper turno** ou **Remover** o membro. As duas últimas ações exigem confirmação.
+
+Abra **Atividade** para ver quando os membros trabalharam juntos. Em **Raias**, cada barra representa um turno e cada losango indica uma mensagem numerada. Passe o cursor sobre um evento ou dê foco a ele para ver uma prévia. Selecione o evento ou pressione Enter para fixar os detalhes. Escolha **Ir para cá** para mover o cursor de reprodução até o evento ou **Inspecionar** para revisar o trabalho do membro. Pressione Esc no gráfico para soltar os detalhes.
+
+As barras e os losangos ocupam uma única posição na navegação com Tab. Use as setas para a esquerda e para a direita para percorrer os eventos das raias em ordem cronológica, inclusive os simultâneos. Pressione Home ou End para mover o foco ao primeiro ou ao último evento visível. Se você fixou um evento, a seleção acompanha as setas. O cursor de reprodução permanece no mesmo lugar. Pressione Tab novamente para avançar além dos eventos.
+
+Mova o cursor ou selecione **Reproduzir** para contar os turnos ativos nas raias exibidas. **Pico** mostra o maior número de turnos simultâneos nessas raias desde o início do intervalo visível até o cursor. Em **Histórico**, **Fim** leva ao último evento do intervalo. Use **Mais tarde** para chegar ao intervalo mais recente e voltar ao modo **Ao vivo**.
+
+Mude para **Grafo** ou **Tabela** para ver quem mencionou quem até a posição de reprodução. Uma menção de `receipts` a `invoices` conta separadamente da resposta no sentido inverso. **Principais conexões** ordena as conexões pelo número de menções no intervalo atual. Selecione uma conexão para ler as mensagens nessa direção ou um membro para ver as mensagens que escreveu ou que o mencionam. Selecione **Mensagens** para abrir a conversa no feed.
+
+Abra **Progresso** para ver a captura mais recente de cada série. Use as setas para percorrer alterações anteriores. Se a série tiver pelo menos duas capturas, escolha **Comparar** e selecione as imagens de **Antes** e **Depois**. Troque as imagens de posição para inverter a comparação. Arraste o divisor ou use as setas para revelar cada imagem. Selecione **Tamanho original** para examinar os originais ou o número da mensagem de uma captura para ir até a publicação.
+
+Leia os dados do mesmo painel pela interface experimental de painéis.
+
+```bash
+compozy session panel read <session-id> ext.swarm.swarm -o json
+compozy tool invoke ext__swarm__panel_read --input '{"session_id":"<session-id>","swarm_id":"<earlier-swarm-id>"}' -o json
+```
+
+## Inspecione um swarm
+
+```bash
+compozy tool invoke ext__swarm__list -o json
+compozy tool invoke ext__swarm__status --input '{"swarm_id":"<swarm-id>"}' -o json
+```
+
+Leia ou publique uma mensagem numerada pela mesma CLI.
+
+```bash
+compozy tool invoke ext__swarm__read --session <lead-id> --input '{"after":0,"limit":20}' -o json
+compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invoices use the v2 endpoint","request_id":"op-1"}' -o json
+```
+
+O status inclui a atividade dos membros, o total de tarefas, a falta de progresso, as ativações pendentes e perdidas e as cópias de trabalho mantidas. Os totais incluem tentativas anteriores mesmo depois que o membro comunica a conclusão. Membros removidos não têm atividade atual. O título do grupo omite o sufixo de runtime obsoleto se ele corresponder ao modelo e ao nível de esforço originais do membro.
+
+O campo `wakes.failed` conta as ativações aceitas cujos turnos falharam. Se um turno falhar antes que o membro leia o feed, o Swarm avisa o líder e indica o número da mensagem. Consulte `rate_limit` do membro para ver se o provider impôs um limite no turno mais recente. Se o provider informar o tempo de espera para uma nova tentativa, o aviso incluirá esse prazo.
+
+Uma ativação pede a um participante que leia o feed. Seu número indica a primeira mensagem não lida de outro autor no momento em que o Swarm reserva a ativação. Várias menções podem compartilhar uma ativação. Uma leitura comum ainda retorna as publicações do próprio participante em ordem. Siga a indicação de `more` para ler as páginas restantes.
+
+Em `ext__swarm__post` e `ext__swarm__done`, `seq` identifica a mensagem salva. Um resultado `done` com `assignment: "finished"` registra a conclusão mesmo se a ativação do líder falhar. Consulte `not_woken` para cada destinatário afetado. Uma ativação `pending` aguarda entrega. Uma ativação `uncertain` aguarda confirmação. Uma ativação `lost` indica que o Swarm não conseguiu confirmar a entrega. Um destinatário em `woken` ainda pode ter um prompt na fila. Procure uma resposta posterior no feed antes de enviar outra menção.
+
+Após reiniciar, o Swarm pode repetir uma menção ou um relato reservado com a chave original. O host restaura o remetente e o número de saltos. Ele rejeita outra instância da extensão, outra mensagem ou outra política de interrupção. Se a solicitação original ainda puder ser efetivada, o Swarm aguardará confirmação. Se o host confirmar que não há recibo para uma ativação de sessão interrompida, o Swarm marcará a ativação como `lost`. O Swarm libera a vaga e avisa o líder. A mensagem permanece no feed. Quando o líder retoma um swarm pausado, os limites de saltos e frequência do líder se aplicam aos avisos enviados aos membros. Se a entrega parar, o host precisa recuperar o remetente antes de tentar enviar o aviso novamente. Um operador pode retomar a entrega sem uma reserva de sessão. Após reiniciar, o Swarm também pode entregar um aviso de sistema pendente que não tenha uma sessão remetente.
+
+Use o workspace e o perfil em que o swarm começou. Agentes nesse escopo também podem informar `swarm_id` para inspecionar um swarm do qual não participam. Selecione o líder ou um membro com `--session` para identificar o swarm. Por padrão, a listagem retorna 50 swarms. Os abertos aparecem primeiro, seguidos dos pausados e dos concluídos. Cada grupo começa pelos mais recentes. Para continuar, passe `next_cursor` como `cursor` com os mesmos filtros. Se a listagem rejeitar um cursor após uma atualização ou mudança de estado, recomece sem o cursor.
+
+Se uma mensagem grande demais retornar `truncated: true`, informe o número de sequência dela em `after` para continuar a leitura do feed.
+
+Compare `usage.total_tokens` com `limits.spend_tokens` no resultado do status. O uso inclui os tokens contabilizados desde a entrada do líder e de cada membro, inclusive dos membros arquivados. O status consulta os dados de uso salvos mais recentes. Se faltar o total de uma sessão, `usage.complete` será falso, `usage.missing_members` identificará os participantes afetados e o feed registrará um aviso de uso incompleto.
+
+## Controle um swarm ativo
+
+```bash
+compozy tool invoke ext__swarm__pause --session <lead-id> -o json
+compozy tool invoke ext__swarm__resume --session <lead-id> -o json
+compozy tool invoke ext__swarm__retire --session <lead-id> --input '{"name":"invoices"}' -o json
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed."}' -o json
+```
+
+Pausar suspende novas ativações e retira da fila as ativações do swarm. Os turnos em execução podem terminar e as demais entradas mantêm suas posições na fila. Retomar entrega as ativações suspensas. A sessão atribui esses avisos ao Swarm. O feed mantém os autores originais das mensagens. Quando o líder chama `ext__swarm__resume`, o resultado pode incluir em `next` uma instrução para ler mensagens retidas para o líder. Siga a instrução no turno atual. Se a retomada for interrompida e ainda houver `held_wakes`, repita a operação. Use `ext__swarm__stop` para pausar o swarm e interromper os turnos em execução dos membros. Para interromper um único turno, use `ext__swarm__stop_member` com o nome do membro.
+
+Remover um membro interrompe e arquiva a sessão dele e as dos ajudantes. A operação também encerra os processos restantes dessas sessões. Uma cópia de trabalho `own` limpa só é excluída se o HEAD tiver sido integrado por merge à cópia de destino do líder. Para um ajudante, vale a cópia do membro que o adicionou. Um cherry-pick ou squash preserva a cópia de trabalho. Repetir `ext__swarm__retire` não faz outra tentativa de exclusão. Para cada cópia preservada, o resultado informa o caminho, o motivo e orientações em `next` sobre o uso de `compozy__worktree_remove` (`ref`) ou `compozy worktree remove <ref>`. O Git também pode excluir a branch já integrada que criou para a cópia removida. Concluir o swarm remove os membros restantes e mantém o feed disponível para leitura pelo período de retenção configurado.
+
+Use `ext__swarm__set_runtime` com o nome do membro e a seleção de runtime para salvar o runtime dos próximos turnos. Use `ext__swarm__limits` para alterar o limite de membros ativos, o limite de gastos ou a permissão para adicionar ajudantes ao swarm atual. Por padrão, o swarm não tem limite de gastos. Defina `spend_tokens` como um inteiro positivo para limitar o uso conhecido desde a entrada dos participantes. Ao atingir ou exceder o limite, o swarm pausa com o motivo `spend_limit` e registra uma mensagem do sistema no feed. O Swarm verifica o uso a cada 30 segundos e sempre que você altera o limite. Os turnos em execução podem terminar e o uso pode exceder o limite. Aumente o limite para um valor acima do uso atual ou defina-o como `null`. Em seguida, retome o swarm.
+
+## Recupere um swarm
+
+Interromper a sessão do líder pausa o swarm e retém as ativações do Swarm que estavam na fila. Um novo prompt permite que o líder volte a trabalhar. Use `ext__swarm__resume` para reabrir o swarm. Arquivar o líder pausa o swarm com o motivo `lead_archived`. Desarquive o líder e retome o swarm. Se o líder sair do catálogo, o swarm pausa e mantém a lista de membros e o feed até você recuperar o líder ou concluir o swarm. Um membro arquivado fora do Swarm permanece removido mesmo depois de desarquivado.
+
+Quando o CompozyOS reinicia ou você reativa a extensão, o Swarm restaura a lista de membros, o feed e os cursores de leitura. Ele recupera os prompts que o daemon já aceitou e pode repetir reservas abandonadas com segurança. Se uma ativação passar a `lost`, a mensagem continuará disponível para leitura. Publique outra menção apenas se o destinatário ainda precisar agir. Desativar o Swarm mantém disponíveis as sessões e o estado salvo. As ativações e os avisos voltam quando você reativa a extensão.
+
+Se um swarm aberto ficar em espera sem ativações na fila nem perguntas ao operador pelo intervalo de inatividade configurado, o líder recebe um aviso. Se nada acontecer por mais um intervalo, o status mostrará `stalled: true`. O indicador desaparece quando um participante volta a trabalhar.
+
+## Defina os valores padrão
+
+```bash
+compozy tool invoke ext__swarm__settings --input '{"get":true}' -o json
+compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members":4,"helpers":false}}' -o json
+```
+
+| Configuração              | Padrão  | Valores aceitos                                      |
+| ------------------------- | ------- | ---------------------------------------------------- |
+| `default_live_members`    | 8       | De 1 a 64, incluindo membros em processo de inclusão |
+| `default_spend_tokens`    | Nenhum  | Inteiro positivo ou `null` para remover o limite     |
+| `helpers`                 | Ativado | `true` ou `false`                                    |
+| `stall_minutes`           | 5       | De 1 a 60 minutos                                    |
+| `finished_retention_days` | 0       | 0 para manter indefinidamente ou de 1 a 3.650 dias   |
+
+Os valores padrão se aplicam aos novos swarms neste workspace e perfil. A retenção se aplica aos swarms concluídos nesse escopo. Por padrão, o histórico dos swarms concluídos fica armazenado por tempo indeterminado. Para limitar a retenção, defina `finished_retention_days` como um valor positivo. O histórico existente recebe um período completo de retenção a partir dessa alteração. Um swarm pode reservar até 256 nomes de membros ao longo de sua existência. A limpeza preserva swarms abertos e pausados e capturas que outro swarm ainda utiliza. Defina o período como zero para interromper limpezas futuras ou aumente-o para manter o histórico mais antigo. Restaurar a extensão integrada preserva o estado salvo.
+
+O histórico dos swarms concluídos indica uso incompleto quando faltam datas de participação ou recibos do provider. A recuperação tenta obter novamente as amostras incompletas. Ela usa os recibos de turnos concluídos durante a participação do membro e antes da conclusão do swarm.
+
+## Recupere os dados após atualizar o Swarm
+
+Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 17. Um binário do schema 16 não consegue abrir o banco atualizado nem desfazer a migração.
+
+Antes de atualizar, mantenha um binário compatível com o schema 17 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
+
+1. Impeça reinicializações automáticas até concluir a cópia.
+2. Localize cada diretório `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/`.
+3. Copie cada diretório para o mesmo backup protegido dos bancos do daemon. Preserve o nome original.
+4. Verifique se a cópia inclui `swarm.db`, os arquivos `swarm.db-wal` e `swarm.db-shm` e o diretório `assets/`, caso existam.
+
+Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 17. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
+
+## Recupere um banco do Swarm em modo somente leitura
+
+Uma falha de integridade pode colocar o banco do Swarm de um workspace em modo somente leitura. O status, a listagem e o painel informam essa condição. Nesse modo, use **Interromper** para interromper os turnos dos membros pelo catálogo de sessões.
+
+Antes de reparar o banco, pare o CompozyOS. Isole uma cópia do diretório de dados da extensão referente ao workspace e ao perfil afetados. Inclua `swarm.db` e seus arquivos `-wal` e `-shm`, se existirem, além do diretório de recursos. Preserve essa cópia. Restaure um backup consistente ou recupere os dados SQLite de uma cópia e valide-os antes de substituir o banco ativo. Reinicie o CompozyOS para repetir a verificação de integridade. Se falhas repetidas desativaram o Swarm, consulte os logs e reative a extensão após a recuperação.
+
+## Anexe evidências
+
+Passe `captures: [{ path, caption, series }]` a `ext__swarm__post` ou `ext__swarm__done`. Use um arquivo da sua cópia de trabalho ou do workspace. Respeite os limites de oito capturas por mensagem, 500 bytes por legenda e 64 bytes por nome de série. O Swarm mantém uma cópia e uma miniatura com a mensagem. Assim, remover a cópia de trabalho preserva a captura. Use o mesmo nome de série para capturas sucessivas da mesma tela.
+
+As capturas podem ser arquivos PNG, JPEG, WebP ou GIF de até 10 MiB cada. Um swarm pode armazenar até 1 GiB de capturas e miniaturas. Se a ferramenta retornar `capture_rejected`, consulte `details.reason` para identificar a causa. Corrija a captura ou remova-a da solicitação e publique a mensagem novamente.
+
+### Compatibilidade das ferramentas do Swarm
+
+Durante a versão de compatibilidade, `post` ignora campos desconhecidos e emite um aviso. O método `read` limita as solicitações a 100 mensagens por página e avisa quando o pedido excede esse limite. As publicações e os relatórios de conclusão preservam os metadados existentes das capturas. Emitem um aviso para mais de oito capturas, legendas com mais de 500 bytes ou nomes de série com mais de 64 bytes. Atualize essas entradas antes da v0.9.0, versão prevista para a aplicação estrita dos limites. A validação de cada imagem continua em vigor.
+
+Se o host não conseguir confirmar a qual sessão cada processo pertence, as operações de remover e concluir emitirão um aviso de limpeza e preservarão as cópias de trabalho. Interrompa os processos restantes dos membros antes de remover a cópia de trabalho.
