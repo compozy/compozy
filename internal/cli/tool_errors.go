@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -23,6 +24,39 @@ func (e *toolCommandError) Error() string {
 	}
 	apiErr := newToolAPIError(0, "", e.response)
 	return apiErr.Error()
+}
+
+func renderToolCommandExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	command, ok := errors.AsType[*toolCommandError](err)
+	if !ok || command == nil || command.Error() != err.Error() {
+		return "", false
+	}
+	cause := errors.Unwrap(command.err)
+	if cause == nil {
+		return "", false
+	}
+	message := humanLabel(command.response.Error.Message) + ": " + humanToolInputError(cause)
+	return humanLabel(humanErrorPrefix) + redactToolDiagnostic(message), true
+}
+
+func humanToolInputError(cause error) string {
+	if validation, ok := errors.AsType[*toolspkg.ValidationError](cause); ok && validation != nil &&
+		validation.Error() == cause.Error() {
+		parts := []string{humanLabel("tools: validation failed")}
+		for _, value := range []string{validation.Field, string(validation.Reason), humanLabel(validation.Detail)} {
+			if value != "" {
+				parts = append(parts, value)
+			}
+		}
+		return strings.Join(parts, ": ")
+	}
+	if cause.Error() == "invalid tool artifact URI" {
+		return humanLabel(cause.Error())
+	}
+	return humanCLIErrorText(cause)
 }
 
 func writeToolCommandError(cmd *cobra.Command, err error) error {

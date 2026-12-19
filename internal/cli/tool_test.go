@@ -1657,3 +1657,36 @@ func TestToolInvocationLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestToolInputLanguage(t *testing.T) {
+	t.Run("Should translate the validation message and keep the original error payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseToolIDArg("INVALID")
+		if err == nil {
+			t.Fatal("expected an invalid tool ID")
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "ID de ferramenta inválido") || !strings.Contains(got, "tool_id") ||
+			!strings.Contains(
+				got,
+				string(toolspkg.ReasonIDInvalidFormat),
+			) || !strings.Contains(got, "letra minúscula") {
+			t.Fatalf("invalid tool = %q", got)
+		}
+		response, ok := toolErrorResponseForError(err)
+		if !ok || response.Error.Message != "tool id is invalid" ||
+			response.Error.Code != toolspkg.ErrorCodeInvalidInput ||
+			!strings.Contains(err.Error(), "segment must start with a lowercase letter") {
+			t.Fatalf("invalid tool = %+v, %v", response, err)
+		}
+	})
+	t.Run("Should redact sensitive input in both rendered and returned command errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := toolspkg.NewValidationError("input", toolspkg.ReasonSchemaInvalid, "bad token=super-secret")
+		err := toolValidationCommandError(toolspkg.ToolIDSkillView, "tool input is invalid", cause)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "entrada da ferramenta") || strings.Contains(got+err.Error(), "super-secret") {
+			t.Fatal("tool input error was not localized and redacted")
+		}
+	})
+}
