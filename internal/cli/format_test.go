@@ -250,3 +250,30 @@ func TestResultOutputFormatErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestHumanOutputLanguage(t *testing.T) {
+	t.Run("Should translate headers and keep names and machine output intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		bundle := agentListBundle([]AgentRecord{{Name: "Session", Provider: "Model"}})
+		original, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", "pt-BR")
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Agentes", "Nome", "Modelo", "Session", "Model"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("human output = %q, want %q", human, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != original {
+			t.Fatalf("toon output = %q, %v, want %q", got, err, original)
+		}
+		if got := renderHumanSection("Session", []keyValue{{Label: "Name", Value: "Session"}}); !strings.Contains(got, "Sessão") || !strings.Contains(got, "Nome:") || !strings.Contains(got, "Session") {
+			t.Fatalf("unexpected section: %q", got)
+		}
+	})
+}

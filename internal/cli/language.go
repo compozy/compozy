@@ -16,13 +16,44 @@ const cliPortuguese = "pt-BR"
 //go:embed locale/pt-BR.json
 var portugueseSource []byte
 
-var portugueseCatalog = sync.OnceValue(func() map[string]string {
-	var entries map[string]string
-	if err := json.Unmarshal(portugueseSource, &entries); err != nil {
-		panic("invariant: invalid embedded CLI language catalog: " + err.Error())
+//go:embed locale/output-pt-BR.json
+var humanOutputSource []byte
+
+var (
+	portugueseCatalog = loadCatalog(portugueseSource)
+	portugueseOutput  = loadCatalog(humanOutputSource)
+)
+
+func loadCatalog(source []byte) func() map[string]string {
+	return sync.OnceValue(func() map[string]string {
+		var entries map[string]string
+		if err := json.Unmarshal(source, &entries); err != nil {
+			panic("invariant: invalid embedded CLI language catalog: " + err.Error())
+		}
+		return entries
+	})
+}
+
+// Translate only presentation labels. Values may contain user or provider text.
+func humanLabel(source string) string {
+	if usePortuguese() {
+		if translated, ok := portugueseOutput()[source]; ok {
+			return translated
+		}
 	}
-	return entries
-})
+	return source
+}
+
+func humanTableLabels(title string, headers []string) (string, []string) {
+	if !usePortuguese() {
+		return title, headers
+	}
+	local := make([]string, len(headers))
+	for i, header := range headers {
+		local[i] = humanLabel(header)
+	}
+	return humanLabel(title), local
+}
 
 // CLI output stays in English unless the caller explicitly requests Portuguese.
 func usePortuguese() bool {
@@ -96,7 +127,6 @@ func configureLocalizedHelp(root *cobra.Command) {
 		}
 		usage := strings.NewReplacer(
 			"Usage:", "Uso:",
-			"Aliases:", "Aliases:",
 			"Examples:", "Exemplos:",
 			"Available Commands:", "Comandos disponíveis:",
 			"Additional Commands:", "Comandos adicionais:",
