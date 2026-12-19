@@ -312,7 +312,7 @@ function SessionComposerInput() {
   const mentionsAvailable = useMentionWorkspaceId() !== "";
   return (
     <LexicalComposerInput
-      autoFocus={Boolean(edit?.active) || meta.autoFocus}
+      autoFocus={meta.autoFocus}
       aria-label="Session prompt"
       data-testid="composer-input"
       data-focus-target={SESSION_FOCUS_TARGET.composer}
@@ -345,7 +345,10 @@ function SessionComposerInput() {
         !meta.canPrompt ? "opacity-60" : null
       )}
     >
-      <SessionComposerHandleBridge onHandle={actions.setComposerInputElement} />
+      <SessionComposerHandleBridge
+        editing={Boolean(edit?.active)}
+        onHandle={actions.setComposerInputElement}
+      />
       <SessionComposerFocusClaimPlugin
         sessionId={meta.sessionId}
         enabled={meta.canPrompt && !edit?.active}

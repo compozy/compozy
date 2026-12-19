@@ -400,15 +400,20 @@ test.describe("side chat", () => {
     return { workspace, source, win, mainComposer, before };
   }
 
-  async function sideChats(runtime: BrowserRuntime, workspaceID: string, sessionID: string) {
-    const { sides } = await runtime.requestJSON<{ sides: Array<{ id: string }> }>(
-      sessionAPIPath(workspaceID, sessionID, "/sides")
-    );
+  async function sideChats(
+    runtime: BrowserRuntime,
+    workspaceID: string,
+    sessionID: string,
+    includeArchived = false
+  ) {
+    const { sides } = await runtime.requestJSON<{
+      sides: Array<{ id: string; archived_at: string | null }>;
+    }>(sessionAPIPath(workspaceID, sessionID, includeArchived ? "/sides?archived=true" : "/sides"));
     return sides;
   }
 
-  // Invariant: `/side` opens a side chat that answers while the main turn keeps streaming, and the
-  // panel's status chip follows the main session; closing stops and archives the side chat.
+  // The side chat answers while the main turn runs. Stopping main preserves the reply.
+  // Close archives an idle side chat without deleting it.
   test("E2E-001: operator asks a side question while the main session works", async ({
     appPage,
     browserArtifacts,
@@ -419,8 +424,8 @@ test.describe("side chat", () => {
     // The fixture holds this turn until it is stopped, so no timer races the side chat (N-004).
     await mainComposer.pressSequentially("keep working until stopped");
     await mainComposer.press("Enter");
-    // The side panel mounts its own composer after the main one: the main stop control is first.
-    const mainStop = win.getByTestId("composer-stop-button").first();
+    const mainStack = win.getByTestId("session-composer-stack").first();
+    const mainStop = mainStack.getByTestId("composer-stop-button");
     await expect(mainStop).toBeVisible();
 
     await mainComposer.pressSequentially("/side what now?");
@@ -431,21 +436,27 @@ test.describe("side chat", () => {
     await expect(panel).toContainText("what now?");
     await expect(panel).toContainText("side: main is still working");
     await expect(panel).not.toContainText("hello side");
-    await expect(appPage.getByTestId("side-chat-main-status")).toHaveText("Main working");
+    await expect(mainStop).toHaveAttribute("data-state", "stop");
     await browserArtifacts.captureScreenshot("side-chat-while-main-works", appPage);
 
-    // Releasing the held main turn: the chip follows the main session, the side chat stays.
     await mainStop.click();
-    await expect(appPage.getByTestId("side-chat-main-status")).toHaveText("Main finished");
+    await expect(mainStop).toBeHidden();
+    await expect(mainStack.getByTestId("composer-send-button")).toBeVisible();
     await expect(panel).toContainText("side: main is still working");
 
     const [side] = await sideChats(runtime, workspace.id, source.id);
     expect(side).toBeDefined();
-    await appPage.getByTestId("side-chat-close").click();
+    await appPage.getByTestId("side-chat-actions").click();
+    const close = appPage.getByTestId("side-chat-close");
+    await expect(close).toBeVisible();
+    await expect(appPage.getByTestId("side-chat-stop")).toHaveCount(0);
+    await close.click();
     await expect(panel).toBeHidden();
     await expect
       .poll(async () => (await sideChats(runtime, workspace.id, source.id)).length)
       .toBe(0);
+    const archived = await sideChats(runtime, workspace.id, source.id, true);
+    expect(archived).toMatchObject([{ id: side.id, archived_at: expect.any(String) }]);
   });
 
   // Invariant: Side chats in the actions menu opens an empty side chat whose first question creates

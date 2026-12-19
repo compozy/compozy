@@ -37,12 +37,20 @@ export interface SessionComposerInputHandle {
  * Exposes an imperative focus handle for prefill flows outside the editor.
  */
 export function SessionComposerHandleBridge({
+  editing,
   onHandle,
 }: {
+  editing: boolean;
   onHandle: (handle: SessionComposerInputHandle | null) => void;
 }) {
   const [editor] = useLexicalComposerContext();
   const publishHandle = useEffectEvent(onHandle);
+
+  // Edit can start while the stopped session's composer is inert. Transfer DOM focus
+  // after React enables the field, even if Lexical already has a selection.
+  useEffect(() => {
+    if (editing) editor.getRootElement()?.focus({ preventScroll: true });
+  }, [editing, editor]);
 
   useEffect(() => {
     publishHandle({
