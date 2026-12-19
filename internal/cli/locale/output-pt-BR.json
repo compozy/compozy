@@ -1832,5 +1832,16 @@
     "user": "usuário",
     "profile": "perfil",
     "workspace_profile": "perfil da workspace",
-    "extension": "extensão"
+    "extension": "extensão",
+    "Ungrouped": "Sem grupo",
+    "Next cursor": "Próximo cursor",
+    "single": "seleção única",
+    "multiple": "seleção múltipla",
+    "cli: session labels unavailable": "cli: os rótulos da sessão estão indisponíveis",
+    "limit must be positive": "o limite deve ser positivo",
+    "choose one destination": "escolha um único destino",
+    "cli: session layout client is unavailable": "cli: o cliente de organização de sessões está indisponível",
+    "cli: session folders need a workspace": "cli: as pastas de sessões exigem uma workspace",
+    "invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h": "valor inválido para --return-at %q: use RFC 3339, AAAA-MM-DD ou uma duração como 72h",
+    "set --parent <session-id> or --top-level": "informe --parent <session-id> ou --top-level"
 }

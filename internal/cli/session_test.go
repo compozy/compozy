@@ -6407,6 +6407,42 @@ func (s *sessionLayoutStubClient) ReorderSessions(
 	), nil
 }
 
+func TestSessionOrganizationLanguage(t *testing.T) {
+	t.Run("Should keep label names, group names and cursors intact in localized rows", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		catalog := store.SessionLabelCatalog{
+			Revision: "rev",
+			Groups:   []store.SessionLabelGroup{{ID: "group", Name: "single", Mode: "multiple"}},
+			Labels:   []store.SessionLabel{{ID: "id", Name: "active", Color: "blue"}},
+			Page:     &store.SessionLabelPage{HasMore: true, NextCursor: "unknown"},
+		}
+		want := []string{
+			"rev",
+			"single  seleção múltipla  group",
+			"Sem grupo  active  blue  id",
+			"Próximo cursor  unknown",
+		}
+		if got := OutputHuman.sessionLabelCatalogLines(catalog); !slices.Equal(got, want) {
+			t.Fatalf("localized catalog = %q", got)
+		}
+		want = []string{"rev", "single  multiple  group", "Ungrouped  active  blue  id", "Next cursor  unknown"}
+		if got := OutputToon.sessionLabelCatalogLines(catalog); !slices.Equal(got, want) {
+			t.Fatalf("TOON catalog = %q", got)
+		}
+	})
+
+	t.Run("Should group folder counts only in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		folder := contract.SessionFolderPayload{ID: "1234", Name: "single", Position: 1, SessionCount: 1234}
+		if got := OutputHuman.sessionFolderRow(folder); !slices.Equal(got, []string{"1234", "single", "1", "1.234"}) {
+			t.Fatalf("localized folder = %q", got)
+		}
+		if got := OutputToon.sessionFolderRow(folder); got[3] != "1234" {
+			t.Fatalf("TOON folder = %q", got)
+		}
+	})
+}
+
 func TestSessionLayoutCommands(t *testing.T) {
 	t.Parallel()
 

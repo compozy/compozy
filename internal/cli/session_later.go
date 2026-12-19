@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -90,5 +89,5 @@ func parseLaterReturnAt(value string, now time.Time) (*time.Time, error) {
 	if duration, err := time.ParseDuration(value); err == nil && duration >= 0 {
 		return new(now.Add(duration)), nil
 	}
-	return nil, fmt.Errorf("invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h", value)
+	return nil, cliErrorf("invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h", value)
 }
