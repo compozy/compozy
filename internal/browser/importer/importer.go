@@ -136,7 +136,7 @@ func (c *CookieImporter) authorize(a Authority) error {
 	if c.enabled == nil || !c.enabled() {
 		return ErrDisabled
 	}
-	if c.reader == nil {
+	if c.reader == nil || c.sink == nil {
 		return ErrUnavailable
 	}
 	return nil
@@ -272,9 +272,6 @@ func (c *CookieImporter) Import(ctx context.Context, a Authority, s Selection, c
 	}
 	if err := c.validate(ctx, a, s); err != nil {
 		return Result{}, err
-	}
-	if c.sink == nil {
-		return Result{}, ErrUnavailable
 	}
 	entries, err := c.reader.Entries(ctx, s.Source, s.SourceProfile)
 	if err != nil {

@@ -42,6 +42,14 @@ func importFixture() (*CookieImporter, *exportFixture, Authority, Selection) {
 
 func TestCookieImporter(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject an import without a sink before consuming consent", func(t *testing.T) {
+		t.Parallel()
+		_, reader, auth, selection := importFixture()
+		c := New(reader, nil, func() bool { return true })
+		if _, err := c.Import(t.Context(), auth, selection, "missing"); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("Import error = %v, want %v", err, ErrUnavailable)
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		alter func(*Authority, *Selection)

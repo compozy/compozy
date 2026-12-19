@@ -264,6 +264,24 @@ func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destin
 
 func TestRuntimeImportSelection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject discovery and consent when the export adapter cannot import cookies", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		enabled := false
+		m.cfg.Runtime.Importer = importer.New(&runtimeTestExport{}, nil, func() bool { return enabled })
+		_, err := m.ListImportSources(ctx, a)
+		requireCode(t, err, ErrorCodeCookieImportDisabled)
+		enabled = true
+		_, err = m.ListImportSources(ctx, a)
+		requireCode(t, err, ErrorCodeImportUnavailable)
+		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
+		_, err = m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
+		requireCode(t, err, ErrorCodeImportUnavailable)
+		if HTTPStatus(ErrorCodeImportUnavailable) != 503 {
+			t.Fatal("Cookie import must report service unavailability.")
+		}
+	})
 	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
