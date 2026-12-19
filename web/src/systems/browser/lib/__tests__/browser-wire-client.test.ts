@@ -47,6 +47,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+function wakeSources() {
+  return {
+    events: new EventTarget(),
+    visibility: Object.assign(new EventTarget(), { hidden: false }),
+  };
+}
 async function connect(options: Partial<BrowserWireOptions> = {}) {
   const callbacks = { onFrame: vi.fn(), onStatus: vi.fn(), onEvent: vi.fn() };
   client = new BrowserWireClient({
@@ -84,7 +90,8 @@ describe("BrowserWireClient", () => {
     expect(onStatus).toHaveBeenCalledWith("degraded", expect.any(String));
   });
   it("negotiates display updates once per connection and respects legacy peers", async () => {
-    const { socket } = await connect();
+    const wake = wakeSources();
+    const { socket } = await connect({ wake });
     const display = { cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640, theme: "dark" };
     client.setDisplay(display);
     socket?.receive(JSON.stringify({ type: "control" }));
@@ -97,7 +104,7 @@ describe("BrowserWireClient", () => {
     const request = { type: "display", css_width: 320, css_height: 160, dpr: 2, theme: "dark" };
     expect(socket?.messages).toEqual([cap, request]);
     socket?.close();
-    window.dispatchEvent(new Event("online"));
+    wake.events.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
     const resumed = TestSocket.sockets[1];
     resumed?.onopen?.();
@@ -204,17 +211,30 @@ describe("BrowserWireClient", () => {
     expect(onStatus).toHaveBeenCalledWith("gone", "Closed");
     expect(TestSocket.sockets).toHaveLength(2);
   });
+  it("keeps the scheduled retry when the page becomes hidden", async () => {
+    const wake = wakeSources();
+    const { socket } = await connect({ wake });
+    socket?.close();
+    wake.visibility.hidden = true;
+    wake.visibility.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(399);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(2);
+  });
   it.each(["online", "focus", "pageshow", "visibilitychange"])(
     "retries once on %s and resets the backoff after a wake",
     async name => {
-      const { socket } = await connect();
+      const wake = wakeSources();
+      const { socket } = await connect({ wake });
       client.setFrameCap(15);
       socket?.close();
       await vi.advanceTimersByTimeAsync(400);
       TestSocket.sockets[1]?.close();
-      const target = name === "visibilitychange" ? document : window;
+      const target = name === "visibilitychange" ? wake.visibility : wake.events;
       target.dispatchEvent(new Event(name));
-      window.dispatchEvent(new Event("focus"));
+      expect(browserApi.attachTicket).toHaveBeenCalledTimes(3);
+      wake.events.dispatchEvent(new Event("focus"));
       await vi.advanceTimersByTimeAsync(0);
       expect(TestSocket.sockets).toHaveLength(3);
       const resumed = TestSocket.sockets[2];
@@ -225,7 +245,7 @@ describe("BrowserWireClient", () => {
       expect(TestSocket.sockets).toHaveLength(4);
       TestSocket.sockets[3]?.close();
       client.close();
-      window.dispatchEvent(new Event("online"));
+      wake.events.dispatchEvent(new Event("online"));
       await vi.advanceTimersByTimeAsync(16000);
       expect(TestSocket.sockets).toHaveLength(4);
     }

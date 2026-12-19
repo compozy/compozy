@@ -17,7 +17,7 @@ func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, err
 			"y":         0,
 			fieldWidth:  info.Viewport.Width,
 			fieldHeight: info.Viewport.Height,
-			"scale":     targetScale / info.Scale,
+			fieldScale:  targetScale / info.Scale,
 		}
 	}
 	var image struct{ Data string }

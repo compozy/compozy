@@ -162,31 +162,18 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		motion.DPR = 1
 		meta.MotionWidth, _ = motion.frameSize(vp, limits.width)
 	}
+	var err error
 	if v.Tainted(t.id) || info.VaultTainted {
-		if s.viewer.mode == AttachRead || s.viewer.actor.Kind == ActorApp {
-			s.window.Pause(true)
-			return nil
-		}
-		if !v.CanRead(t.id) {
-			return nil
-		}
-		dst, err := t.maskedLoginImage(width, height)
-		if err != nil {
+		masked, err = s.maskedJPEG(width, height, quality)
+		if err != nil || masked == nil {
 			return err
 		}
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
-			return err
-		}
-		masked = buf.Bytes()
 	} else {
-		var err error
 		if display.DPR == 0 && limits.width == 0 && info.Scale <= 1 {
 			// Legacy clients request the original capture.
 			width, height = 0, 0
 		}
-		if latest != nil && !s.window.NeedsFrame() && latest.revision == revision &&
-			latest.generation == gen && latest.scale == info.Scale {
+		if s.canUseCast(latest, meta) {
 			raw, err = t.castJPEG(ctx, info, latest.data, width, height, quality)
 		} else {
 			raw, err = t.captureStream(ctx, info, width, height, quality)
@@ -211,6 +198,30 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		// Only changed, unmasked captures can enter motion mode.
 		return s.window.OfferFrame(data, len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth), now, meta)
 	})
+}
+
+func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
+	if s.viewer.mode == AttachRead || s.viewer.actor.Kind == ActorApp {
+		s.window.Pause(true)
+		return nil, nil
+	}
+	if !s.tab.vault.CanRead(s.tab.id) {
+		return nil, nil
+	}
+	dst, err := s.tab.maskedLoginImage(width, height)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
+	return latest != nil && !s.window.NeedsFrame() && latest.revision == meta.Revision &&
+		latest.generation == meta.Generation && latest.scale == meta.Scale
 }
 
 func (t *liveTab) castJPEG(
@@ -252,7 +263,7 @@ func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, he
 			"y":         0,
 			fieldWidth:  vp.Width,
 			fieldHeight: vp.Height,
-			"scale":     target / scale,
+			fieldScale:  target / scale,
 		}
 	}
 	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
