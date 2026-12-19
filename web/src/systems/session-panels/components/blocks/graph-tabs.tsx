@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { PillGroup } from "@compozy/ui";
 import { ChartBar, Network, List } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -11,23 +14,41 @@ import type { PanelBlock, PanelTab } from "../../types";
 function windowLabel(block: PanelBlock | undefined, noun: string) {
   const page = block?.window;
   return page && (page.first > 1 || page.last < page.total)
-    ? `${noun} ${page.first}–${page.last} of ${page.total}`
+    ? m.panels_noun_first_last_of_total({
+        noun,
+        first: page.first,
+        last: page.last,
+        total: page.total,
+      })
     : "";
 }
 
 function replayLabel(timeline: PanelBlock | undefined) {
-  return timeline?.playhead == null ? "" : `Replay ${replayClock(timeline.playhead)}`;
+  return timeline?.playhead == null
+    ? ""
+    : m.panels_replay_value({ value: replayClock(timeline.playhead) });
 }
 
-function graphSummary(tab: PanelTab, table: boolean, timeline: PanelBlock | undefined) {
+function graphSummary(
+  tab: PanelTab,
+  table: boolean,
+  timeline: PanelBlock | undefined,
+  locale: Locale
+) {
   const graph = tab.blocks[0];
   const edges = panelGraphLinks(graph?.nodes ?? [], graph?.edges ?? []);
   const nodes = graph?.nodes?.length ?? 0;
   const count = table ? edges.reduce((total, edge) => total + edge.weight, 0) : edges.length;
-  const noun = table ? "mention" : "link";
-  const page = windowLabel(graph, "Links");
-  const participants = `${nodes} ${nodes === 1 ? "participant" : "participants"}`;
-  const total = `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const noun = table
+    ? count === 1
+      ? m.panels_mention
+      : m.panels_mentions
+    : count === 1
+      ? m.panels_link
+      : m.panels_links_count;
+  const page = windowLabel(graph, m.panels_links());
+  const participants = `${nodes} ${nodes === 1 ? m.panels_participant({}, { locale }) : m.panels_participants({}, { locale })}`;
+  const total = `${count} ${noun({}, { locale })}`;
   return [replayLabel(timeline), page || participants, page && !table ? "" : total]
     .filter(Boolean)
     .join(" · ");
@@ -43,6 +64,8 @@ export function GraphTabs({
   label?: string;
   tabs: readonly PanelTab[];
 }) {
+  const locale = useLocale();
+
   const host = usePanelBlockHost();
   const [view, setView] = useState(`tab:${tabs[0]?.id}`);
   const table = view === "table";
@@ -68,7 +91,7 @@ export function GraphTabs({
             label: (
               <>
                 <List aria-hidden="true" className="hidden @min-[25rem]/views:block" />
-                Table
+                {m.panels_table({}, { locale })}
               </>
             ),
           },
@@ -80,7 +103,9 @@ export function GraphTabs({
     .flatMap(tab => tab.blocks)
     .find(block => block.type === "timeline" && block.replay);
   const summary =
-    active === graphTab ? graphSummary(graphTab, table, replay) : timelineSummary(timeline);
+    active === graphTab
+      ? graphSummary(graphTab, table, replay, locale)
+      : timelineSummary(timeline, locale);
 
   return (
     <div className="@container/views flex min-w-0 flex-col" data-slot="panel-tabs-block">
@@ -89,7 +114,7 @@ export function GraphTabs({
           {summary}
         </span>
         <PillGroup
-          aria-label={label ?? "Views"}
+          aria-label={label ?? m.panels_views({}, { locale })}
           className="max-w-full shrink-0 overflow-x-auto p-0.5"
           items={items}
           onChange={setView}
@@ -104,15 +129,15 @@ export function GraphTabs({
   );
 }
 
-function timelineSummary(timeline: PanelBlock | undefined) {
+function timelineSummary(timeline: PanelBlock | undefined, locale: Locale) {
   const count = timeline?.lanes?.length ?? 0;
   const historical = timeline?.window && timeline.window.last < timeline.window.total;
-  const mode = historical ? "History" : timeline?.playhead == null ? "Live" : "";
+  const mode = historical ? m.panels_history() : timeline?.playhead == null ? m.panels_live() : "";
   return [
     mode,
     replayLabel(timeline),
-    `${count} ${count === 1 ? "lane" : "lanes"}`,
-    windowLabel(timeline, "Events"),
+    `${count} ${count === 1 ? m.panels_lane({}, { locale }) : m.panels_lanes({}, { locale })}`,
+    windowLabel(timeline, m.panels_events()),
   ]
     .filter(Boolean)
     .join(" · ");

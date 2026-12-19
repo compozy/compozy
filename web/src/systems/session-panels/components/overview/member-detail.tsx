@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow } from "@compozy/ui";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -29,6 +31,8 @@ function MemberRuntime({
   evidence?: readonly PanelBlock[];
   onOpenFull?: () => void;
 }) {
+  const locale = useLocale();
+
   // The roster reports the worktree branch. Keep the session branch if it differs.
   const repeated = evidence?.some(
     block =>
@@ -47,7 +51,7 @@ function MemberRuntime({
       ) : null}
       {onOpenFull ? (
         <Button variant="quiet" size="xs" type="button" className="ms-auto" onClick={onOpenFull}>
-          Open full session <ArrowUpRight aria-hidden="true" />
+          {m.panels_open_full_session({}, { locale })} <ArrowUpRight aria-hidden="true" />
         </Button>
       ) : null}
     </div>
@@ -55,6 +59,8 @@ function MemberRuntime({
 }
 
 export function MemberDetail({ title, subtitle, updates, evidence, current }: MemberDetailProps) {
+  const locale = useLocale();
+
   return (
     <>
       <div className="flex min-w-0 flex-col gap-3">
@@ -67,7 +73,9 @@ export function MemberDetail({ title, subtitle, updates, evidence, current }: Me
             {current ? (
               <MemberSessionState facts={current.facts} />
             ) : (
-              <span className="text-meta text-muted-foreground">Swarm history</span>
+              <span className="text-meta text-muted-foreground">
+                {m.panels_swarm_history({}, { locale })}
+              </span>
             )}
           </div>
           {current?.actions}
@@ -86,7 +94,7 @@ export function MemberDetail({ title, subtitle, updates, evidence, current }: Me
       {current?.activity}
       {updates ? (
         <div className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-4">
-          <Eyebrow>Swarm updates</Eyebrow>
+          <Eyebrow>{m.panels_swarm_updates({}, { locale })}</Eyebrow>
           {updates}
         </div>
       ) : null}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, LaneTabs, type LaneTabsItem } from "@compozy/ui";
 import { X } from "@compozy/ui/icons";
 import { useRef, type ReactNode } from "react";
@@ -54,6 +56,8 @@ export function SessionPanelFrame({
   footer,
   className,
 }: SessionPanelFrameProps) {
+  const locale = useLocale();
+
   const views = workViews(tabs);
   const tabRowRef = useRef<HTMLDivElement>(null);
   const tabLayoutKey = (tabs ?? [])
@@ -63,7 +67,7 @@ export function SessionPanelFrame({
 
   return (
     <section
-      aria-label={`${title} panel`}
+      aria-label={m.panels_title_panel({ title }, { locale })}
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas text-fg",
         views && "@container/work-panel",
@@ -85,7 +89,7 @@ export function SessionPanelFrame({
           <span className="flex shrink-0 items-center gap-1.5">{titleAccessory}</span>
         ) : null}
         <Button
-          aria-label={`Close ${title} panel`}
+          aria-label={m.panels_close_title_panel({ title }, { locale })}
           className="ml-auto shrink-0"
           data-testid="session-panel-close"
           onClick={onClose}
@@ -115,7 +119,7 @@ export function SessionPanelFrame({
           >
             <div className={cn("min-w-0", tabEdgeFadeClass(canScrollLeft, canScrollRight))}>
               <LaneTabs
-                ariaLabel={`${title} views`}
+                ariaLabel={m.panels_title_views({ title }, { locale })}
                 className="w-full min-w-0"
                 items={views ? views.map(withViewIcon) : tabs}
                 listClassName={cn(

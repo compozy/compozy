@@ -15,7 +15,7 @@ import { SessionPanelApiError } from "../adapters/session-panels-api";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { runPanelAction, type RunPanelActionDeps } from "../hooks/use-panel-actions";
-import { PANEL_ACTION_STALE_MESSAGE } from "../lib/panel-actions";
+import { panelActionStaleMessage } from "../lib/panel-actions";
 import { PUBLISH_ACTION, RERUN_ACTION } from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelActionResponse, PanelBlock } from "../types";
@@ -158,9 +158,9 @@ describe("panel actions [UT-048]", () => {
 
     expect(onStale).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("panel-action-rerun-error")).toHaveTextContent(
-      PANEL_ACTION_STALE_MESSAGE
+      panelActionStaleMessage()
     );
-    expect(PANEL_ACTION_STALE_MESSAGE).toBe("This changed. Try again.");
+    expect(panelActionStaleMessage()).toBe("This changed. Try again.");
   });
 
   it("Should resend the first request and key after an unknown outcome", async () => {

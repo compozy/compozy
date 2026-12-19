@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import "@xyflow/react/style.css";
 
 import {
@@ -70,15 +72,17 @@ function GraphTable({
   selectedKey: string | null;
   onSelect: (link: PanelGraphLink) => void;
 }) {
+  const locale = useLocale();
+
   const max = Math.max(1, ...links.map(link => link.weight));
   return (
     <div className="max-h-[min(46vh,26rem)] overflow-y-auto" data-slot="panel-graph-table">
       <Table className="table-fixed" overflowX="hidden" aria-label={label}>
         <TableHeader>
           <TableRow>
-            <TableHead>From</TableHead>
-            <TableHead>To</TableHead>
-            <TableHead className="w-1/4 text-right">Count</TableHead>
+            <TableHead>{m.panels_from({}, { locale })}</TableHead>
+            <TableHead>{m.panels_to({}, { locale })}</TableHead>
+            <TableHead className="w-1/4 text-right">{m.panels_count({}, { locale })}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -93,7 +97,10 @@ function GraphTable({
                 <button
                   aria-pressed={selectedKey === link.key}
                   className="block max-w-full truncate rounded-xs text-left outline-none after:absolute after:inset-0 focus-visible:shadow-focus-ring"
-                  aria-description={`To ${nodeTitle(nodes, link.to)}, count ${formatGraphWeight(link.weight)}`}
+                  aria-description={m.panels_to_value_count_detail1(
+                    { value: nodeTitle(nodes, link.to), detail1: formatGraphWeight(link.weight) },
+                    { locale }
+                  )}
                   title={`${nodeTitle(nodes, link.from)} → ${nodeTitle(nodes, link.to)}`}
                   onClick={() => onSelect(link)}
                   type="button"
@@ -138,11 +145,20 @@ function GraphRoutes({
   selectedKey: string | null;
   onSelect: (link: PanelGraphLink) => void;
 }) {
+  const locale = useLocale();
+
   const ranked = [...links].sort((a, b) => b.weight - a.weight).slice(0, 4);
   const max = Math.max(1, ranked[0]?.weight ?? 0);
   return (
-    <section aria-label="Top links" className="flex min-w-0 flex-col gap-1">
-      <Eyebrow>{partial ? "Top links in this window" : "Top links"}</Eyebrow>
+    <section
+      aria-label={m.panels_top_links({}, { locale })}
+      className="flex min-w-0 flex-col gap-1"
+    >
+      <Eyebrow>
+        {partial
+          ? m.panels_top_links_in_this_window({}, { locale })
+          : m.panels_top_links({}, { locale })}
+      </Eyebrow>
       {ranked.map(link => {
         const from = nodeTitle(nodes, link.from);
         const to = nodeTitle(nodes, link.to);
@@ -152,7 +168,18 @@ function GraphRoutes({
             type="button"
             key={link.key}
             aria-pressed={selectedKey === link.key}
-            aria-label={`${from} to ${to}, ${count} ${link.weight === 1 ? "mention" : "mentions"}`}
+            aria-label={m.panels_from_to_to_count_unit(
+              {
+                from,
+                to,
+                count,
+                unit:
+                  link.weight === 1
+                    ? m.panels_mention({}, { locale })
+                    : m.panels_mentions({}, { locale }),
+              },
+              { locale }
+            )}
             className="grid min-w-0 grid-cols-[1fr_auto_1fr_18%_auto] items-center gap-2 rounded-xs py-1.5 text-left text-meta outline-none hover:bg-canvas-soft focus-visible:shadow-focus-ring aria-pressed:bg-surface-2"
             onClick={() => onSelect(link)}
           >
@@ -201,6 +228,8 @@ function SelectionLine({
   links: readonly PanelGraphLink[];
   onOpenSession?: (sessionId: string) => void;
 }) {
+  const locale = useLocale();
+
   const { inspectMember } = usePanelBlockHost();
   const link = links.find(entry => entry.key === selection.edgeKey);
   const node = nodes.find(entry => entry.id === selection.nodeId);
@@ -231,7 +260,7 @@ function SelectionLine({
         </span>
       ) : sessionId && onOpenSession ? (
         <Button onClick={() => onOpenSession(sessionId)} size="xs" type="button" variant="quiet">
-          Open session
+          {m.panels_open_session({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -241,11 +270,6 @@ function SelectionLine({
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
-
-const VIEW_ITEMS: ReadonlyArray<{ value: PanelGraphView; label: string }> = [
-  { value: "graph", label: "Graph" },
-  { value: "table", label: "Table" },
-];
 
 function GraphViewBar({
   view,
@@ -258,18 +282,29 @@ function GraphViewBar({
   nodeCount: number;
   layout: PanelGraphLayout;
 }) {
+  const locale = useLocale();
+  const viewItems: ReadonlyArray<{ value: PanelGraphView; label: string }> = [
+    { value: "graph", label: m.panels_graph({}, { locale }) },
+    { value: "table", label: m.panels_table({}, { locale }) },
+  ];
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <PillGroup
-        aria-label="Graph view"
-        items={VIEW_ITEMS}
+        aria-label={m.panels_graph_view({}, { locale })}
+        items={viewItems}
         onChange={onViewChange}
         size="sm"
         value={view}
       />
       <span className="text-micro text-subtle tabular-nums">
-        {plural(nodeCount, "node", "nodes")} · {plural(layout.links.length, "link", "links")}
-        {layout.compact ? " · Compact" : ""}
+        {plural(nodeCount, m.panels_node({}, { locale }), m.panels_nodes({}, { locale }))} ·{" "}
+        {plural(
+          layout.links.length,
+          m.panels_link({}, { locale }),
+          m.panels_links_count({}, { locale })
+        )}
+        {layout.compact ? m.panels_compact({}, { locale }) : ""}
       </span>
     </div>
   );
@@ -385,6 +420,8 @@ function GraphCanvas({
  * a `focus` event, so the program can filter other blocks to it.
  */
 export function GraphBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const graph = usePanelGraphBlock(block);
   const { feed, layout, nodes, selection } = graph;
   const partial =
@@ -393,7 +430,11 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
   if (layout.links.length === 0) {
     return (
       <div data-slot="panel-graph-block">
-        <Empty icon={Network} size="compact" title={block.text || "No links yet."} />
+        <Empty
+          icon={Network}
+          size="compact"
+          title={block.text || m.panels_no_links_yet({}, { locale })}
+        />
       </div>
     );
   }

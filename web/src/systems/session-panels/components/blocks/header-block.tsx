@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -131,12 +133,16 @@ function HeaderMeta({ block }: { block: PanelBlock }) {
 function HeaderExpandToggle({
   expanded,
   onToggle,
-  label = expanded ? "Collapse summary" : "Show summary",
+  label: override,
 }: {
   expanded: boolean;
   onToggle: () => void;
   label?: string;
 }) {
+  const locale = useLocale();
+  const label =
+    override ??
+    (expanded ? m.panels_collapse_summary({}, { locale }) : m.panels_show_summary({}, { locale }));
   return (
     <Tooltip>
       <TooltipTrigger
@@ -172,6 +178,8 @@ function HeaderControls({
   condensed: boolean;
   expandToggle: { expanded: boolean; onToggle: () => void } | null;
 }) {
+  const locale = useLocale();
+
   const [formId, setFormId] = useState<string>();
   const forms = block.blocks?.filter(child => child.type === "form" && child.id) ?? [];
   const selectedForm = forms.find(form => form.id === formId);
@@ -187,7 +195,7 @@ function HeaderControls({
       <PanelActionMenu
         iconOnly
         items={condensed ? [...actions, ...menu] : menu}
-        label="More"
+        label={m.panels_more({}, { locale })}
         trailing={formEntries}
       />
       {selectedForm ? (
@@ -201,6 +209,7 @@ function HeaderControls({
 }
 
 function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
+  const locale = useLocale();
   const workViews = use(WorkViewsContext);
   if (metrics.length === 0) return null;
   if (workViews) {
@@ -216,7 +225,7 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
               {metric.label}
             </dt>
             <dd className="m-0 text-kpi-value font-semibold text-fg-strong tabular-nums [overflow-wrap:anywhere]">
-              {panelMetricValue(metric.value)}
+              {panelMetricValue(metric.value, locale)}
             </dd>
           </div>
         ))}
@@ -232,7 +241,9 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
           title={metric.hint}
         >
           <dt className="text-subtle">{metric.label}</dt>
-          <dd className="m-0 font-medium text-fg-strong">{panelMetricValue(metric.value)}</dd>
+          <dd className="m-0 font-medium text-fg-strong">
+            {panelMetricValue(metric.value, locale)}
+          </dd>
         </div>
       ))}
     </dl>
@@ -241,6 +252,8 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
 
 /** Keep even a long objective accessible at narrow widths, without burying the tab list. */
 function WorkMeta({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
 
@@ -282,7 +295,9 @@ function WorkMeta({ block }: { block: PanelBlock }) {
       </div>
       {expanded || overflowing ? (
         <HeaderExpandToggle
-          label={expanded ? "Show less" : "Show full text"}
+          label={
+            expanded ? m.panels_show_less({}, { locale }) : m.panels_show_full_text({}, { locale })
+          }
           expanded={expanded}
           onToggle={() => setExpanded(previous => !previous)}
         />
@@ -356,6 +371,8 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
 }
 
 function HeaderTitle({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { sendEvent } = usePanelBlockHost();
   const workViews = use(WorkViewsContext);
   const title = (
@@ -375,7 +392,10 @@ function HeaderTitle({ block }: { block: PanelBlock }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`${block.title ?? "Panel"} history`}
+        aria-label={m.panels_title_history(
+          { title: block.title ?? m.panels_panel({}, { locale }) },
+          { locale }
+        )}
         data-panel-history-trigger=""
         render={
           <Button

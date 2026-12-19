@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Empty, PillGroup, StateGlyph } from "@compozy/ui";
 import { GitBranch, RotateCcw } from "@compozy/ui/icons";
 
@@ -13,11 +15,6 @@ import { PanelDagCanvas } from "./dag-canvas";
 import { PanelDagDetail } from "./dag-detail";
 import { PanelVizHelp } from "./panel-viz-parts";
 
-const VIEW_ITEMS: ReadonlyArray<{ value: PanelDagView; label: string }> = [
-  { value: "graph", label: "Map" },
-  { value: "table", label: "List" },
-];
-
 /** The list alternative: one row per node with status, group and fix count. */
 function PanelDagList({
   label,
@@ -32,6 +29,8 @@ function PanelDagList({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <ul
       aria-label={label}
@@ -67,7 +66,7 @@ function PanelDagList({
                 </span>
                 {critical.has(node.id) ? (
                   <span className="shrink-0 rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs whitespace-nowrap text-muted-foreground">
-                    Key path
+                    {m.panels_key_path({}, { locale })}
                   </span>
                 ) : null}
               </span>
@@ -81,7 +80,7 @@ function PanelDagList({
                 </span>
               ) : (
                 <span className="shrink-0 text-xs text-muted-foreground">
-                  {DAG_STATUS_WORD[status]}
+                  {DAG_STATUS_WORD[status]({}, { locale })}
                 </span>
               )}
             </button>
@@ -98,12 +97,18 @@ function PanelDagList({
  * card for the selected node (`_uiux.md` S3.2). Promoted from the approved Parts prototype.
  */
 export function DagBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+  const viewItems: ReadonlyArray<{ value: PanelDagView; label: string }> = [
+    { value: "graph", label: m.panels_map({}, { locale }) },
+    { value: "table", label: m.panels_list({}, { locale }) },
+  ];
+
   const dag = usePanelDagBlock(block);
   const { model, visible, layout, selected } = dag;
   const title = block.title ?? "";
-  const label = block.table_label || title || "Dependency map";
+  const label = block.table_label || title || m.panels_dependency_map({}, { locale });
   const groupItems = [
-    { value: PANEL_DAG_ALL_GROUPS, label: "All" },
+    { value: PANEL_DAG_ALL_GROUPS, label: m.panels_all({}, { locale }) },
     ...model.groups.map(group => ({ value: group, label: group })),
   ];
 
@@ -121,8 +126,8 @@ export function DagBlock({ block }: { block: PanelBlock }) {
           <PanelVizHelp block={block} />
         </div>
         <PillGroup
-          aria-label={`${label} view`}
-          items={VIEW_ITEMS}
+          aria-label={m.panels_label_view({ label }, { locale })}
+          items={viewItems}
           onChange={dag.setView}
           size="sm"
           value={dag.view}
@@ -133,7 +138,7 @@ export function DagBlock({ block }: { block: PanelBlock }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           {model.groups.length > 1 ? (
             <PillGroup
-              aria-label="Filter by group"
+              aria-label={m.panels_filter_by_group({}, { locale })}
               items={groupItems}
               onChange={dag.setGroup}
               size="sm"
@@ -154,7 +159,8 @@ export function DagBlock({ block }: { block: PanelBlock }) {
             onClick={dag.toggleCriticalOnly}
             type="button"
           >
-            Key path ({model.critical.size})
+            {m.panels_key_path_2({}, { locale })}
+            {model.critical.size})
           </button>
         </div>
       ) : null}
@@ -170,10 +176,12 @@ export function DagBlock({ block }: { block: PanelBlock }) {
 
       {visible.length === 0 ? (
         <Empty
-          description={block.summary || "Nodes appear here once the work is broken down."}
+          description={
+            block.summary || m.panels_nodes_appear_here_once_the_work_is_broken({}, { locale })
+          }
           icon={GitBranch}
           size="compact"
-          title="Nothing to show yet"
+          title={m.panels_nothing_to_show_yet({}, { locale })}
         />
       ) : layout ? (
         <PanelDagCanvas

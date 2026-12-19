@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 import { ArrowRight, Link2, MessagesSquare } from "@compozy/ui/icons";
 import { useRouter } from "@tanstack/react-router";
@@ -55,6 +57,8 @@ export function PanelSpanRun({
   onMention,
   highlight,
 }: PanelSpanRunProps) {
+  const locale = useLocale();
+
   const { onOpenSession, inspectMember, memberSessionId } = usePanelBlockHost();
   return (
     <span
@@ -90,7 +94,7 @@ export function PanelSpanRun({
             const cited = panelCiteNumber(span);
             return onCite && cited !== null ? (
               <button
-                aria-label={`Go to ${label}`}
+                aria-label={m.panels_go_to_value({ value: label }, { locale })}
                 className={cn(
                   CHIP,
                   "font-mono text-mono-id text-fg-strong outline-none transition-colors duration-fast ease-out hover:bg-selected focus-visible:shadow-focus-ring"

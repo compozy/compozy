@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { AgentAvatar, cn, Dock, Eyebrow, Skeleton, StateGlyph, Time } from "@compozy/ui";
 import { Lock, TriangleAlert } from "@compozy/ui/icons";
 import { use, useState } from "react";
@@ -108,13 +110,17 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
 }
 
 function UnavailableSessions({ count }: { count: number }) {
+  const locale = useLocale();
+
   return (
     <p
       className="m-0 flex items-center gap-2 rounded-md px-1 py-1 text-meta text-muted-foreground"
       data-testid="panel-attention-unavailable"
     >
       <Lock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-      {count === 1 ? "1 session is unavailable." : `${count} sessions are unavailable.`}
+      {count === 1
+        ? m.panels_1_session_is_unavailable({}, { locale })
+        : m.panels_count_sessions_are_unavailable({ count }, { locale })}
     </p>
   );
 }
@@ -125,6 +131,8 @@ function UnavailableSessions({ count }: { count: number }) {
  * items. The swarm adds no attention system: an ask answered anywhere leaves this list.
  */
 export function AttentionBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { workspaceId } = usePanelBlockHost();
   const workViews = use(WorkViewsContext);
   const ids = uniqueSessionIds(block.sessions);
@@ -150,11 +158,12 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
   if (total === 0 && unavailable === 0) {
     return (
       <p className="m-0 py-1 text-meta text-muted-foreground" data-slot="panel-attention-block">
-        Nothing needs your input right now.
+        {m.panels_nothing_needs_your_input_right_now({}, { locale })}
       </p>
     );
   }
-  const countLabel = (index: number) => (total > 1 ? `${index + 1} of ${total}` : null);
+  const countLabel = (index: number) =>
+    total > 1 ? m.panels_value_of_total({ value: index + 1, total }, { locale }) : null;
   return (
     <div
       className={cn("flex min-w-0 flex-col gap-2.5", workViews && "gap-2")}
@@ -164,7 +173,7 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
         <div className="flex items-center gap-2 text-warning">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
           <Eyebrow className="text-warning">{block.title}</Eyebrow>
-          <span className="text-meta tabular-nums">{total.toLocaleString()}</span>
+          <span className="text-meta tabular-nums">{total.toLocaleString(locale)}</span>
           <span aria-hidden="true" className="h-px flex-1 bg-warning/20" />
         </div>
       ) : null}

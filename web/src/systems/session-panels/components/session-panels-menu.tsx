@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -16,7 +19,6 @@ import { Puzzle } from "@compozy/ui/icons";
 
 import { PanelIcon } from "./panel-icon";
 
-const MENU_NAME = "Extension panels";
 const MAX_SHOWN_COUNT = 99;
 
 /** One extension panel row of the head menu. */
@@ -43,19 +45,25 @@ export interface SessionPanelsMenuProps {
   shortcut?: string;
 }
 
-function itemLabel(item: SessionPanelsMenuItem): string {
-  if (item.unhealthyReason) return `${item.title}, unavailable: ${item.unhealthyReason}`;
+function itemLabel(item: SessionPanelsMenuItem, locale: Locale): string {
+  if (item.unhealthyReason)
+    return m.panels_title_unavailable_unhealthy_reason(
+      { title: item.title, unhealthy_reason: item.unhealthyReason },
+      { locale }
+    );
   const parts = [item.title];
   if (item.count > 0) parts.push(String(item.count));
-  if (item.attention) parts.push("needs you");
+  if (item.attention) parts.push(m.panels_needs_you_2({}, { locale }));
   return parts.join(", ");
 }
 
 function ItemMarks({ item, testId }: { item: SessionPanelsMenuItem; testId: string }) {
+  const locale = useLocale();
+
   if (item.unhealthyReason) {
     return (
       <span className="ml-auto text-muted-foreground" data-testid={`${testId}-unhealthy`}>
-        Unavailable
+        {m.panels_unavailable({}, { locale })}
       </span>
     );
   }
@@ -88,6 +96,9 @@ function ItemMarks({ item, testId }: { item: SessionPanelsMenuItem; testId: stri
  * closes it. The trigger shows a mark when a panel needs the operator.
  */
 export function SessionPanelsMenu({ items, openId, onToggle, shortcut }: SessionPanelsMenuProps) {
+  const locale = useLocale();
+  const menuName = m.panels_extension_panels({}, { locale });
+
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
   const attention = items.some(item => item.attention && !item.unhealthyReason);
@@ -103,8 +114,10 @@ export function SessionPanelsMenu({ items, openId, onToggle, shortcut }: Session
                   type="button"
                   variant="quiet"
                   size="icon-sm"
-                  aria-label={MENU_NAME}
-                  aria-description={attention ? "A panel needs attention" : undefined}
+                  aria-label={menuName}
+                  aria-description={
+                    attention ? m.panels_a_panel_needs_attention({}, { locale }) : undefined
+                  }
                   // Pressed reads as the glyph in brand ink with no plate, from the quiet variant.
                   aria-pressed={selected}
                   className="relative data-popup-open:bg-surface-2"
@@ -125,17 +138,17 @@ export function SessionPanelsMenu({ items, openId, onToggle, shortcut }: Session
           ) : null}
         </TooltipTrigger>
         <TooltipContent side="bottom">
-          {shortcut ? `${MENU_NAME} · ${shortcut}` : MENU_NAME}
+          {shortcut ? `${menuName} · ${shortcut}` : menuName}
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className="w-60" aria-label={MENU_NAME}>
+      <DropdownMenuContent align="end" className="w-60" aria-label={menuName}>
         <DropdownMenuGroup>
-          <DropdownMenuLabel>{MENU_NAME}</DropdownMenuLabel>
+          <DropdownMenuLabel>{menuName}</DropdownMenuLabel>
           {items.map(item => {
             const testId = `session-panel-toggle-${item.id}`;
             return (
               <DropdownMenuCheckboxItem
-                aria-label={itemLabel(item)}
+                aria-label={itemLabel(item, locale)}
                 checked={openId === item.id}
                 closeOnClick
                 data-attention={item.attention ? "true" : undefined}

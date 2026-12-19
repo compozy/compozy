@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/panels";
 import { SessionPanelApiError } from "../adapters/session-panels-api";
 import type { PanelViewFrame } from "../types";
 
@@ -216,7 +217,9 @@ export function panelFailure(error: unknown): PanelFailure {
   return {
     code: "unavailable",
     message:
-      error instanceof Error && error.message !== "" ? error.message : "The panel is unavailable.",
+      error instanceof Error && error.message !== ""
+        ? error.message
+        : m.panels_the_panel_is_unavailable(),
     details: {},
   };
 }

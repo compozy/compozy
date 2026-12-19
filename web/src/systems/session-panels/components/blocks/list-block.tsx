@@ -1,3 +1,6 @@
+import { memberGroupLabel } from "../../lib/panel-member-roster";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Empty, Eyebrow, useVirtualList, VirtualList } from "@compozy/ui";
 import { ChevronRight, ListChecks } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -59,6 +62,8 @@ function groupKey(group: PanelRowGroup): string {
 }
 
 function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGroup }) {
+  const locale = useLocale();
+
   const [collapsed, setCollapsed] = useState(() => Boolean(group.collapsed));
   const staticHeading = props.onInspect && !group.collapsed;
   return (
@@ -69,9 +74,11 @@ function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGr
     >
       {group.title && staticHeading ? (
         <div className="flex min-h-8 items-center gap-2 px-2">
-          <Eyebrow className="text-muted-foreground">{group.title}</Eyebrow>
+          <Eyebrow className="text-muted-foreground">
+            {memberGroupLabel(group.title, locale)}
+          </Eyebrow>
           <span className="text-micro text-subtle tabular-nums">
-            {group.count.toLocaleString()}
+            {group.count.toLocaleString(locale)}
           </span>
         </div>
       ) : null}
@@ -90,11 +97,15 @@ function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGr
             )}
           />
           <Eyebrow className="text-muted-foreground group-hover:text-fg">
-            {group.title}
-            {props.onInspect ? ` (${group.count.toLocaleString()})` : null}
+            {props.onInspect ? memberGroupLabel(group.title, locale) : group.title}
+            {props.onInspect ? ` (${group.count.toLocaleString(locale)})` : null}
           </Eyebrow>
           <span className="ml-auto text-micro text-subtle tabular-nums">
-            {props.onInspect ? (collapsed ? "Show" : "Hide") : group.count.toLocaleString()}
+            {props.onInspect
+              ? collapsed
+                ? m.panels_show({}, { locale })
+                : m.panels_hide({}, { locale })
+              : group.count.toLocaleString(locale)}
           </span>
         </button>
       ) : null}
@@ -119,11 +130,18 @@ export function ListBlock({
   block: PanelBlock;
   onInspect?: ListRowsProps["onInspect"];
 }) {
+  const locale = useLocale();
+
   const groups = block.groups ?? [];
   if (groups.every(group => group.rows.length === 0 && group.count === 0)) {
     return (
       <div data-slot="panel-list-block">
-        <Empty framed icon={ListChecks} size="compact" title="No items yet" />
+        <Empty
+          framed
+          icon={ListChecks}
+          size="compact"
+          title={m.panels_no_items_yet({}, { locale })}
+        />
       </div>
     );
   }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -20,6 +22,8 @@ import { PanelClockTime } from "./panel-clock-time";
  * its side.
  */
 export function CompareBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { assetUrl } = usePanelBlockHost();
   const side = (media: PanelMedia | null | undefined, label: string): ImageCompareSide => {
     const src = assetUrl?.(media?.asset) ?? null;
@@ -35,9 +39,9 @@ export function CompareBlock({ block }: { block: PanelBlock }) {
   return (
     <div className="min-w-0" data-slot="panel-compare-block">
       <ImageCompare
-        after={side(block.after, "After")}
-        ariaLabel="Compare before and after"
-        before={side(block.before, "Before")}
+        after={side(block.after, m.panels_after({}, { locale }))}
+        ariaLabel={m.panels_compare_before_and_after({}, { locale })}
+        before={side(block.before, m.panels_before({}, { locale }))}
       />
     </div>
   );
@@ -68,11 +72,13 @@ function CapturePicker({
   label: string;
   onSelect: (index: number) => void;
 }) {
+  const locale = useLocale();
+
   const image = images[selected];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`${label} capture`}
+        aria-label={m.panels_label_capture({ label }, { locale })}
         render={<Button className="min-w-0 flex-1 justify-between" size="xs" variant="secondary" />}
       >
         <span className="truncate">{image?.caption}</span>
@@ -110,12 +116,14 @@ export function CaptureComparison({
   choosePair: (before: number, after: number) => void;
   onSelect: (index: number) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-1.5">
         <CapturePicker
           images={images}
-          label="Before"
+          label={m.panels_before({}, { locale })}
           onSelect={index => {
             onSelect(index);
             choosePair(index, afterIndex);
@@ -124,7 +132,7 @@ export function CaptureComparison({
           selected={beforeIndex}
         />
         <Button
-          aria-label="Swap before and after captures"
+          aria-label={m.panels_swap_before_and_after_captures({}, { locale })}
           onClick={() => choosePair(afterIndex, beforeIndex)}
           size="icon-xs"
           type="button"
@@ -134,7 +142,7 @@ export function CaptureComparison({
         </Button>
         <CapturePicker
           images={images}
-          label="After"
+          label={m.panels_after({}, { locale })}
           onSelect={index => {
             onSelect(index);
             choosePair(beforeIndex, index);
@@ -144,10 +152,10 @@ export function CaptureComparison({
         />
       </div>
       <ImageCompare
-        after={compareSide(images[afterIndex], "After")}
-        ariaLabel={`Compare ${title}`}
+        after={compareSide(images[afterIndex], m.panels_after({}, { locale }))}
+        ariaLabel={m.panels_compare_title({ title }, { locale })}
         key={JSON.stringify([images[beforeIndex]?.id, images[afterIndex]?.id])}
-        before={compareSide(images[beforeIndex], "Before")}
+        before={compareSide(images[beforeIndex], m.panels_before({}, { locale }))}
       />
     </div>
   );

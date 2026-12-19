@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, Separator, Spinner, VirtualList } from "@compozy/ui";
 import { ArrowDown, ChevronUp, MessageSquare, RotateCcw, SearchX, X } from "@compozy/ui/icons";
 
@@ -17,6 +19,8 @@ function DayDivider({ label }: { label: string }) {
 
 /** The unread divider; "Mark read" sits after the rule so the separator holds no control. */
 function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () => void }) {
+  const locale = useLocale();
+
   return (
     <div
       className="mt-2 mb-1.5 flex items-center gap-2 py-0.5"
@@ -24,7 +28,7 @@ function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () =>
     >
       <Separator
         className="min-w-0 flex-1 gap-2"
-        label={`New entries · ${count} unread`}
+        label={m.panels_new_entries_count_unread({ count }, { locale })}
         labelClassName="text-brand-strong tabular-nums"
         lineClassName="bg-brand-strong/50"
       />
@@ -33,7 +37,7 @@ function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () =>
         onClick={onMarkRead}
         type="button"
       >
-        Mark read
+        {m.panels_mark_read({}, { locale })}
       </button>
     </div>
   );
@@ -41,6 +45,8 @@ function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () =>
 
 /** "Load earlier" above the first row: a button, a spinner while the range is out, or Retry. */
 function EarlierControl({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   if (!feed.hasEarlier) return null;
   if (feed.earlierStatus === "loading") {
     return (
@@ -50,7 +56,7 @@ function EarlierControl({ feed }: { feed: PanelFeed }) {
         data-testid="panel-feed-loading-earlier"
       >
         <Spinner className="size-3" />
-        <span>Loading earlier entries…</span>
+        <span>{m.panels_loading_earlier_entries({}, { locale })}</span>
       </div>
     );
   }
@@ -60,10 +66,10 @@ function EarlierControl({ feed }: { feed: PanelFeed }) {
         className="mb-2 flex items-center justify-between gap-2 border-b border-line py-1.5 text-micro text-destructive"
         role="alert"
       >
-        <span>Couldn't load earlier entries.</span>
+        <span>{m.panels_couldnt_load_earlier_entries({}, { locale })}</span>
         <Button onClick={feed.loadEarlier} size="xs" type="button" variant="secondary">
           <RotateCcw aria-hidden="true" className="size-3" />
-          Retry
+          {m.panels_retry({}, { locale })}
         </Button>
       </div>
     );
@@ -79,14 +85,19 @@ function EarlierControl({ feed }: { feed: PanelFeed }) {
       >
         <ChevronUp aria-hidden="true" className="size-3.5" />
         {feed.earlierCount > 0
-          ? `Load earlier (${feed.earlierCount.toLocaleString()} earlier)`
-          : "Load earlier"}
+          ? m.panels_load_earlier_value_earlier(
+              { value: feed.earlierCount.toLocaleString(locale) },
+              { locale }
+            )
+          : m.panels_load_earlier({}, { locale })}
       </Button>
     </div>
   );
 }
 
 function MarkedBand({ feed }: { feed: PanelFeed }) {
+  const locale = useLocale();
+
   if (feed.markedNumber === null) return null;
   return (
     <div
@@ -94,11 +105,11 @@ function MarkedBand({ feed }: { feed: PanelFeed }) {
       data-testid="panel-feed-marked"
     >
       <span>
-        Cited entry{" "}
+        {m.panels_cited_entry({}, { locale })}{" "}
         <span className="font-mono font-medium text-fg-strong">#{feed.markedNumber}</span>
       </span>
       <Button
-        aria-label="Clear highlight"
+        aria-label={m.panels_clear_highlight({}, { locale })}
         onClick={feed.clearMark}
         size="icon-xs"
         type="button"
@@ -116,20 +127,22 @@ function separatedFrom(previous: FeedRow | undefined, row: FeedRow): boolean {
 }
 
 function FeedEmpty({ feed, block }: { feed: PanelFeed; block: PanelBlock }) {
+  const locale = useLocale();
+
   if (feed.filters.filtering) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center py-8">
         <Empty
           action={
             <Button onClick={feed.filters.clearFilters} size="sm" type="button" variant="secondary">
-              Clear filters
+              {m.panels_clear_filters({}, { locale })}
             </Button>
           }
           data-testid="panel-feed-no-match"
-          description="Try a different filter or search word."
+          description={m.panels_try_a_different_filter_or_search_word({}, { locale })}
           icon={SearchX}
           size="compact"
-          title="Nothing matches"
+          title={m.panels_nothing_matches({}, { locale })}
         />
       </div>
     );
@@ -140,7 +153,7 @@ function FeedEmpty({ feed, block }: { feed: PanelFeed; block: PanelBlock }) {
         data-testid="panel-feed-empty"
         icon={MessageSquare}
         size="compact"
-        title={block.text ?? "No entries yet"}
+        title={block.text ?? m.panels_no_entries_yet({}, { locale })}
         description={block.hint}
       />
     </div>
@@ -155,6 +168,8 @@ function FeedEmpty({ feed, block }: { feed: PanelFeed; block: PanelBlock }) {
  * panel body, as in `swarm-07-messages`; only its own container cancels the body padding.
  */
 export function FeedBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const host = usePanelBlockHost();
   const citation = host.feedCitation?.block === block.id ? host.feedCitation?.number : undefined;
   const feed = usePanelFeed(block, host.sendEvent, citation);
@@ -169,7 +184,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
     >
       <section
         ref={trace.feedRef}
-        aria-label={trace.enabled ? "Swarm messages" : undefined}
+        aria-label={trace.enabled ? m.panels_swarm_messages({}, { locale }) : undefined}
         className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         inert={trace.origin !== null}
         tabIndex={trace.enabled ? -1 : undefined}
@@ -182,7 +197,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
         ) : (
           <div className="relative flex min-h-0 flex-1" data-slot="panel-feed-scroll">
             <VirtualList
-              aria-label="Feed"
+              aria-label={m.panels_feed({}, { locale })}
               className="min-w-0 flex-1 px-3 py-2"
               data-testid="panel-feed-viewport"
               header={<EarlierControl feed={feed} />}
@@ -220,7 +235,13 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
             {feed.showNewest ? (
               <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
                 <Button
-                  aria-label={block.label || `Go to newest, ${list.newBelowCount} new`}
+                  aria-label={
+                    block.label ||
+                    m.panels_go_to_newest_new_below_count_new(
+                      { new_below_count: list.newBelowCount },
+                      { locale }
+                    )
+                  }
                   className="pointer-events-auto rounded-pill shadow-pop"
                   data-testid="panel-feed-go-newest"
                   onClick={feed.goToNewest}
@@ -229,7 +250,13 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
                   variant="primary"
                 >
                   <ArrowDown aria-hidden="true" className="size-3.5" />
-                  <span className="tabular-nums">{block.label || `${list.newBelowCount} new`}</span>
+                  <span className="tabular-nums">
+                    {block.label ||
+                      m.panels_new_below_count_new(
+                        { new_below_count: list.newBelowCount },
+                        { locale }
+                      )}
+                  </span>
                 </Button>
               </div>
             ) : null}

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 // Pure view model of the `feed` block (`_dx.md` "Block catalog (v1)", US-021, UT-046). The
 // program owns the data: it serves a window of items, ranges on demand, and filtered or searched
 // results. The host owns only view state: scroll, the marked item and the dismissed divider.
@@ -65,11 +67,11 @@ function timeMs(iso: string | undefined): number | null {
 
 /** "Today", "Yesterday", or a short month and day, in the operator's time zone. */
 export function feedDayLabel(ms: number, nowMs: number): string {
-  if (localDayKey(ms) === localDayKey(nowMs)) return "Today";
+  if (localDayKey(ms) === localDayKey(nowMs)) return m.panels_today();
   const yesterday = new Date(nowMs);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (localDayKey(ms) === localDayKey(yesterday.getTime())) return "Yesterday";
-  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (localDayKey(ms) === localDayKey(yesterday.getTime())) return m.panels_yesterday();
+  return new Date(ms).toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
 }
 
 /** The index of the first item at or after `unreadFrom`, or -1. */

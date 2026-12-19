@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Disclosure, Dock, Eyebrow, HelpTip, StateGlyph, Time } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
 import { use, useState, type ReactNode } from "react";
@@ -13,10 +15,18 @@ import { WorkProgressContext, WorkViewsContext } from "../overview/work-views";
 
 /** The `(?)` beside a section title: the section's `hint`. */
 function SectionHelp({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   if (!block.hint) return null;
   const title = block.title ?? "";
   return (
-    <HelpTip label={title ? `About ${title.toLowerCase()}` : "About this section"}>
+    <HelpTip
+      label={
+        title
+          ? m.panels_about_value({ value: title.toLowerCase() }, { locale })
+          : m.panels_about_this_section({}, { locale })
+      }
+    >
       {block.hint}
     </HelpTip>
   );
@@ -140,6 +150,7 @@ function PlainSectionHeading({
   collapsed: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
   if (!block.title) return null;
   const assignments = kind === "assignments";
   const group = kind === "group";
@@ -172,7 +183,7 @@ function PlainSectionHeading({
         )}
         {total !== undefined ? (
           <span className="text-meta text-muted-foreground tabular-nums">
-            {total.toLocaleString()}
+            {total.toLocaleString(locale)}
           </span>
         ) : null}
         {block.subtitle ? (
