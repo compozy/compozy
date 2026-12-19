@@ -257,5 +257,8 @@
     "settings_providers_refresh_state_succeeded": "concluído",
     "settings_providers_refresh_state_ready": "disponível",
     "settings_providers_refresh_state_failed": "falhou",
-    "settings_providers_refresh_state_stale": "desatualizado"
+    "settings_providers_refresh_state_stale": "desatualizado",
+    "settings_providers_command": "Comando",
+    "settings_providers_write_only": "somente gravação",
+    "settings_providers_write_only_config": "configuração somente para gravação"
 }

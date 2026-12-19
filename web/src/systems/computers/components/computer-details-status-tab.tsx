@@ -138,8 +138,10 @@ export function ComputerDetailsStatusTab({
           </AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>
-              {m.computers_runs_compozyos({}, { locale })}
-              {computer.version}. This app requires 0.8.0 or newer to connect.
+              {m.computers_minimum_version(
+                { version: computer.version, minimum: "0.8.0" },
+                { locale }
+              )}
             </span>
             <Button
               className="w-fit"

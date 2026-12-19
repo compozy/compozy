@@ -149,7 +149,7 @@ function MarketplaceSourceSummary({
         {pending ? <Spinner aria-hidden="true" className="size-3 text-subtle" /> : null}
         {!source.enabled ? (
           <span className="text-form-hint text-subtle" data-testid={`${testId}-off`}>
-            off
+            {m.settings_forms_source_off({}, { locale })}
           </span>
         ) : wasRead ? (
           <Pill data-testid={`${testId}-count`} size="xs">

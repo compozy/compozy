@@ -360,5 +360,6 @@
     "workspace_leftover_one": "1 leftover file",
     "workspace_leftover_many": "{count} leftover files",
     "workspace_unpushed_one": "1 unpushed commit",
-    "workspace_unpushed_many": "{count} unpushed commits"
+    "workspace_unpushed_many": "{count} unpushed commits",
+    "workspace_per_run": "per-run"
 }

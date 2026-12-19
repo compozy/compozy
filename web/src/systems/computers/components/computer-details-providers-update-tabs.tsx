@@ -1,3 +1,4 @@
+import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -402,17 +403,18 @@ export function ComputerDetailsUpdateTab({
             {m.computers_couldnt_verify_this_compozyos_release({}, { locale })}
           </AlertTitle>
           <AlertDescription>
-            {m.computers_nothing_was_installed_on({}, { locale })}
-            {computer.name}. Check that this CompozyOS app can reach{" "}
-            <a
-              className="font-medium underline underline-offset-3"
-              href="https://github.com/compozy/compozy/releases"
-              rel="noreferrer"
-              target="_blank"
-            >
-              {m.computers_compozyos_releases_on_github({}, { locale })}
-            </a>{" "}
-            {m.computers_and_try_again({}, { locale })}
+            {m.computers_provenance_unverified({ computer: computer.name }, { locale })}{" "}
+            {computerInlineMessage(
+              releases => m.computers_check_releases({ releases }, { locale }),
+              <a
+                className="font-medium underline underline-offset-3"
+                href="https://github.com/compozy/compozy/releases"
+                rel="noreferrer"
+                target="_blank"
+              >
+                {m.computers_compozyos_releases_on_github({}, { locale })}
+              </a>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}

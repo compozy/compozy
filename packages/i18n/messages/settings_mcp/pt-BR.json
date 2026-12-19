@@ -347,5 +347,6 @@
     "settings_mcp_this_project_fallback": "este projeto",
     "settings_mcp_tool_one": "{count} ferramenta",
     "settings_mcp_enable_failure": "Não foi possível ativar {name}",
-    "settings_mcp_disable_failure": "Não foi possível desativar {name}"
+    "settings_mcp_disable_failure": "Não foi possível desativar {name}",
+    "settings_mcp_taken_name": "{message}. Escolha outro nome."
 }

@@ -348,5 +348,6 @@
     "settings_forms_interrupt_many": "Restart may interrupt {count} active sessions.",
     "settings_forms_days": "days",
     "settings_forms_folder_noun": "folder",
-    "settings_forms_repository_noun": "repository"
+    "settings_forms_repository_noun": "repository",
+    "settings_forms_source_off": "off"
 }

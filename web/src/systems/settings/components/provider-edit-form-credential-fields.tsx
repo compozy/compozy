@@ -219,7 +219,11 @@ function CredentialSlotBlock({
 
       {vaultBacked ? (
         <SecretField
-          badges={<Eyebrow className="text-subtle">write-only</Eyebrow>}
+          badges={
+            <Eyebrow className="text-subtle">
+              {m.settings_providers_write_only({}, { locale })}
+            </Eyebrow>
+          }
           description={
             present
               ? m.settings_providers_the_stored_value_is_never_revealed_rotate_only({}, { locale })

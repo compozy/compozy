@@ -171,8 +171,7 @@ function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
         })}
       </div>
       <p className="mt-2.5 wrap-anywhere text-eyebrow text-muted-foreground">
-        {m.computers_these_permissions_apply_to_this_device_on({}, { locale })}
-        {computer.name}. Controls for missing permissions stay hidden in remote sessions.
+        {m.computers_device_permissions({ computer: computer.name }, { locale })}
       </p>
     </div>
   );
@@ -240,9 +239,10 @@ function InlineStatusNotice({
     return (
       <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta text-warning">
         <span>
-          {computer.name}
-          {m.computers_runs_compozyos_9({}, { locale })}
-          {computer.version}. Update it to connect.
+          {m.computers_update_to_connect(
+            { computer: computer.name, version: computer.version },
+            { locale }
+          )}
         </span>
         <ListingRow.MetaDot />
         <button

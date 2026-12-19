@@ -1,3 +1,4 @@
+import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -216,7 +217,7 @@ export interface AddComputerSecretCardProps {
  */
 export function AddComputerSecretCard({
   target,
-  promptLabel = m.computers_ssh_password_or_verification_code(),
+  promptLabel,
   countdownSeconds,
   agentSessionTitle,
   errorMessage,
@@ -249,7 +250,9 @@ export function AddComputerSecretCard({
       data-slot="ssh-secret-prompt-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-small-body font-medium text-fg-strong">{promptLabel}</span>
+        <span className="text-small-body font-medium text-fg-strong">
+          {promptLabel ?? m.computers_ssh_password_or_verification_code({}, { locale })}
+        </span>
         <Pill className="tabular-nums" size="xs" tone={expired ? "warning" : "neutral"}>
           <Clock aria-hidden="true" className="size-3" />
           {expired ? m.computers_expired({}, { locale }) : formatCountdown(countdownSeconds)}
@@ -260,9 +263,10 @@ export function AddComputerSecretCard({
         <div className="flex items-start gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2 text-meta text-fg">
           <Bot aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
           <span>
-            {m.computers_started_by_session({}, { locale })}
-            <span className="font-medium">“{agentSessionTitle}”</span>. Agents cannot see or answer
-            this prompt.
+            {computerInlineMessage(
+              session => m.computers_secret_request({ session }, { locale }),
+              <span className="font-medium">{agentSessionTitle}</span>
+            )}
           </span>
         </div>
       ) : null}

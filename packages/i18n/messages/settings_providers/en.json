@@ -257,5 +257,8 @@
     "settings_providers_refresh_state_succeeded": "succeeded",
     "settings_providers_refresh_state_ready": "ready",
     "settings_providers_refresh_state_failed": "failed",
-    "settings_providers_refresh_state_stale": "stale"
+    "settings_providers_refresh_state_stale": "stale",
+    "settings_providers_command": "Command",
+    "settings_providers_write_only": "write-only",
+    "settings_providers_write_only_config": "write-only config"
 }

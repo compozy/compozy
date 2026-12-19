@@ -88,7 +88,7 @@ export function ProviderLoginDescriptorView({ login, testId }: ProviderLoginDesc
         </Pill>
         {login.source === "auth_login_command" ? (
           <Pill mono size="xs" tone="neutral">
-            write-only config
+            {m.settings_providers_write_only_config({}, { locale })}
           </Pill>
         ) : null}
       </div>

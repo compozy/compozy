@@ -47,7 +47,9 @@ export function ExtensionsSettingsPage() {
             <span>
               {m.web_routes_sources({}, { locale })}{" "}
               <span className="font-medium text-muted-foreground">
-                {enabledSources.length ? enabledSources.join(", ") : "none"}
+                {enabledSources.length
+                  ? enabledSources.join(", ")
+                  : m.web_routes_no_sources({}, { locale })}
               </span>
             </span>
           ),

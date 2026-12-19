@@ -132,6 +132,7 @@ export function WorktreeAgentSignal({ activity, title, showLabel }: WorktreeAgen
 
 /** Run-created provenance. Absent for manually created and adopted worktrees. */
 export function WorktreeOriginSignal({ origin }: { origin: string }) {
+  const locale = useLocale();
   if (origin !== "per_run") return null;
 
   return (
@@ -139,7 +140,7 @@ export function WorktreeOriginSignal({ origin }: { origin: string }) {
       data-slot="worktree-origin"
       className="inline-flex h-4 shrink-0 items-center rounded-sm border border-line px-1.5"
     >
-      <Eyebrow className="text-subtle">per-run</Eyebrow>
+      <Eyebrow className="text-subtle">{m.workspace_per_run({}, { locale })}</Eyebrow>
     </span>
   );
 }

@@ -360,5 +360,6 @@
     "workspace_leftover_one": "1 arquivo restante",
     "workspace_leftover_many": "{count} arquivos restantes",
     "workspace_unpushed_one": "1 commit não enviado",
-    "workspace_unpushed_many": "{count} commits não enviados"
+    "workspace_unpushed_many": "{count} commits não enviados",
+    "workspace_per_run": "por execução"
 }
