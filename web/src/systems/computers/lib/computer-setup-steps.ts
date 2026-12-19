@@ -331,7 +331,7 @@ export function buildHealthyDiagnosisSteps(computer: ComputerFixture): StepProgr
   return [
     {
       id: "cloud",
-      title: "Compozy Cloud",
+      title: m.computers_compozy_cloud(),
       status: "done",
       detail: m.computers_ssh_age(),
       caption: m.computers_ssh_verified_grant(),

@@ -674,5 +674,6 @@
     "computers_ssh_asked": "{host} asked for a password or one-time code.",
     "computers_ssh_restart": "Restarting service on {computer}",
     "computers_ssh_route_connected": "Connected {route}",
-    "computers_ssh_granted": "Signed in with {count} granted permissions"
+    "computers_ssh_granted": "Signed in with {count} granted permissions",
+    "computers_compozy_cloud": "Compozy Cloud"
 }

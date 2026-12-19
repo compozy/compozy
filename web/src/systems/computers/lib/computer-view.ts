@@ -64,7 +64,12 @@ const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
 ]);
 
 const DIAGNOSIS_HOPS: readonly { hop: DiagnosisHop; label: string }[] = [
-  { hop: "cloud", label: "Compozy Cloud" },
+  {
+    hop: "cloud",
+    get label() {
+      return m.computers_compozy_cloud();
+    },
+  },
   {
     hop: "route",
     get label() {
