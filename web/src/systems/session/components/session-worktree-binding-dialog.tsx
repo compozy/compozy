@@ -1,3 +1,4 @@
+import { worktreePhaseLabel } from "../lib/session-environment-target";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2Icon, PlusIcon } from "@compozy/ui/icons";
@@ -68,7 +69,8 @@ export function SessionWorktreeBindingDialog({
             footer={
               <CommandItem
                 onSelect={onNewWorktree}
-                value={m.session_work_new_worktree({}, { locale })}
+                value={m.session_work_new_worktree({}, { locale: "en" })}
+                keywords={[m.session_work_new_worktree({}, { locale })]}
               >
                 <PlusIcon aria-hidden="true" />
                 {m.session_work_new_worktree_2({}, { locale })}
@@ -82,7 +84,8 @@ export function SessionWorktreeBindingDialog({
             <FieldDescription className="flex items-center gap-2">
               <WorktreeStateChip state="pending" />
               <span>
-                {materialization.phase ?? m.session_work_creating_worktree({}, { locale })}
+                {worktreePhaseLabel(materialization.phase, locale) ??
+                  m.session_work_creating_worktree({}, { locale })}
               </span>
               <Button onClick={materialization.cancel} size="sm" variant="ghost">
                 {m.session_work_cancel({}, { locale })}

@@ -158,5 +158,10 @@
     "session_work_element": "elemento",
     "session_work_elements": "elementos",
     "session_work_mark": "marca",
-    "session_work_marks": "marcas"
+    "session_work_marks": "marcas",
+    "session_work_phase_creating": "criando worktree",
+    "session_work_phase_branch": "criando branch",
+    "session_work_phase_checkout": "preparando checkout",
+    "session_work_phase_copy": "copiando arquivos",
+    "session_work_phase_setup": "configurando worktree"
 }

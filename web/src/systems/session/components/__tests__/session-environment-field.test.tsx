@@ -3,7 +3,8 @@
 // only ready worktrees are offered and its label/error are associated with the trigger.
 // A selected worktree displays one dropdown chevron.
 // Owning layer: session-create environment component. Canonical suite: this file.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildWorktreeFixture } from "@/systems/workspace/mocks/worktree-fixtures";
@@ -20,6 +21,37 @@ const materialization = {
 };
 
 describe("SessionEnvironmentField", () => {
+  it("Should translate progress without changing the pending phase or the previous target", () => {
+    const previous = getLocalePreference();
+    const onChange = vi.fn();
+    const previousTarget = { kind: "worktree", worktreeId: "wt_ready" } as const;
+    const pending = { ...materialization, status: "pending", phase: "copy" } as const;
+    try {
+      setLocalePreference("en");
+      render(
+        <SessionEnvironmentField
+          onChange={onChange}
+          value={{ kind: "new", name: "feature/nova", previous: previousTarget }}
+          worktrees={[buildWorktreeFixture({ id: "wt_ready", name: "checkout", state: "ready" })]}
+          materialization={pending}
+        />
+      );
+      expect(screen.getByText("copy")).toBeInTheDocument();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByText("copiando arquivos")).toBeInTheDocument();
+      expect(pending.phase).toBe("copy");
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("session-environment-cancel"));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(previousTarget);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should show one dropdown chevron for a selected worktree", () => {
     render(
       <SessionEnvironmentField

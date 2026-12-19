@@ -7,6 +7,13 @@ import { Button, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 import { useGoalVerificationSessions } from "../../hooks/use-goal-verification-sessions";
 
+const stateLabels: Record<string, typeof m.session_inspector_audit_starting> = {
+  starting: m.session_inspector_audit_starting,
+  active: m.session_inspector_audit_active,
+  stopping: m.session_inspector_audit_stopping,
+  stopped: m.session_inspector_audit_stopped,
+};
+
 function VerificationSessionList({ sessionId }: { sessionId: string }) {
   const locale = useLocale();
 
@@ -37,7 +44,8 @@ function VerificationSessionList({ sessionId }: { sessionId: string }) {
           params={{ id: session.id }}
           className="rounded-xs wrap-anywhere text-info underline-offset-2 hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
-          {session.name || session.id} · {session.state}
+          {session.name || session.id} ·{" "}
+          {stateLabels[session.state]?.({}, { locale }) ?? session.state}
         </Link>
       ))}
       {query.hasNextPage ? (

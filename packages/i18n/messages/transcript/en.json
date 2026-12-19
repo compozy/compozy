@@ -25,10 +25,7 @@
     "transcript_loading_extension_title": "Loading {extension_title}",
     "transcript_open_name_in_files": "Open {name} in Files",
     "transcript_open_in_files": "Open in Files",
-    "transcript_your_default_editor": "your default editor",
     "transcript_ctrl_click": "Ctrl-click",
-    "transcript_opens_in": "opens in",
-    "transcript_the_last_used_app": "the last-used app",
     "transcript_blocked_url_value": "Blocked URL: {value}",
     "transcript_blocked": "[blocked]",
     "transcript_stopping": "Stopping…",
@@ -186,5 +183,9 @@
     "transcript_live_updates_stopped_at_lost_at": "Live updates stopped at {lost_at}",
     "transcript_live_updates_stopped": "Live updates stopped",
     "transcript_couldnt_reconnect_after": "— couldn't reconnect after",
-    "transcript_tries_what_you_see_is_saved_up_to": "tries. What you see is saved up to then."
+    "transcript_tries_what_you_see_is_saved_up_to": "tries. What you see is saved up to then.",
+    "transcript_meta_click": "⌘-click",
+    "transcript_opens_in_target": "opens in {name}",
+    "transcript_opens_in_default": "opens in your default editor",
+    "transcript_opens_in_last_app": "opens in the last-used app"
 }

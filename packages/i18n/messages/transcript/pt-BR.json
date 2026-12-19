@@ -25,10 +25,7 @@
     "transcript_loading_extension_title": "Carregando {extension_title}",
     "transcript_open_name_in_files": "Abrir {name} em Arquivos",
     "transcript_open_in_files": "Abrir em Arquivos",
-    "transcript_your_default_editor": "seu editor padrão",
     "transcript_ctrl_click": "Ctrl + clique",
-    "transcript_opens_in": "abre em",
-    "transcript_the_last_used_app": "o último app usado",
     "transcript_blocked_url_value": "URL bloqueada: {value}",
     "transcript_blocked": " [bloqueada]",
     "transcript_stopping": "Interrompendo…",
@@ -186,5 +183,9 @@
     "transcript_live_updates_stopped_at_lost_at": "Atualizações em tempo real interrompidas às {lost_at}",
     "transcript_live_updates_stopped": "Atualizações em tempo real interrompidas",
     "transcript_couldnt_reconnect_after": "— não foi possível reconectar após",
-    "transcript_tries_what_you_see_is_saved_up_to": "tentativas. O conteúdo exibido foi salvo até esse ponto."
+    "transcript_tries_what_you_see_is_saved_up_to": "tentativas. O conteúdo exibido foi salvo até esse ponto.",
+    "transcript_meta_click": "⌘ + clique",
+    "transcript_opens_in_target": "abre em {name}",
+    "transcript_opens_in_default": "abre no seu editor padrão",
+    "transcript_opens_in_last_app": "abre no último app usado"
 }

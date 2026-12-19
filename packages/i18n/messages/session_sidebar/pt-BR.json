@@ -224,5 +224,6 @@
     "session_sidebar_never": "nunca",
     "session_sidebar_nested_session_many": "sessões aninhadas",
     "session_sidebar_child_session_many": "sessões filhas",
-    "session_sidebar_subagent_many": "subagentes"
+    "session_sidebar_subagent_many": "subagentes",
+    "session_sidebar_pinned_heading": "Fixadas"
 }
