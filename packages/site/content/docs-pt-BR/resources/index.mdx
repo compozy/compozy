@@ -15,7 +15,7 @@ Consulte esta página para entender por que o mesmo plano de controle permite ge
   registrar as rotas HTTP se fornecer autenticação explícita para o operador de recursos.
 </OperatorNote>
 
-## Como funciona [#mental-model]
+## Como funciona
 
 <Mermaid
   chart={`flowchart TD
@@ -39,7 +39,7 @@ Consulte esta página para entender por que o mesmo plano de controle permite ge
 | Versão        | Versão usada no controle otimista de concorrência para evitar a sobrescrita de dados sem verificar alterações. |
 | Especificação | Conteúdo JSON canônico do tipo de recurso.                                                                     |
 
-## Tipos de recurso registrados [#registered-resource-kinds]
+## Tipos de recurso registrados
 
 Na inicialização, o daemon registra codecs tipados para as famílias de recursos a seguir.
 
@@ -56,7 +56,7 @@ Na inicialização, o daemon registra codecs tipados para as famílias de recurs
 | `automation.trigger` | Definições de gatilhos de automação.                                                       |
 | `window_layout`      | Modelos declarativos com regras estritas para layouts de desktops, abas e divisões.        |
 
-## Fluxo de gravação [#write-flow]
+## Fluxo de gravação
 
 ```http
 PUT /api/resources/automation.job/nightly-resource-audit
@@ -89,7 +89,7 @@ Use `expected_version = 0` ao criar um registro. Ao atualizar ou excluir, inform
 
 Os tipos com serviço próprio de ciclo de vida rejeitam alterações diretas com `403`. Use a API ou a CLI correspondente para preservar as regras do serviço.
 
-## Consulta e filtros [#read-and-filter]
+## Consulta e filtros
 
 ```http
 GET /api/resources
@@ -100,7 +100,7 @@ GET /api/resources/automation.job?scope_kind=workspace&scope_id=ws_project
 
 Você pode filtrar por `kind`, `scope_kind`, `scope_id`, `owner_kind`, `owner_id`, `source_kind`, `source_id` e `limit`.
 
-## Exclusão [#delete]
+## Exclusão
 
 ```http
 DELETE /api/resources/automation.job/nightly-resource-audit
@@ -111,7 +111,7 @@ Content-Type: application/json
 
 A exclusão também inicia a reconciliação do tipo. O sistema sincroniza os registros de uma extensão com o kit declarado pelo pacote. Para alterar esses registros, desative ou atualize a extensão responsável. Evite editar os registros filhos diretamente.
 
-## Como resolver falhas [#failure-guide]
+## Como resolver falhas
 
 | Sintoma                                    | Causa provável                                                                                    | Primeira verificação                                                                  |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -123,7 +123,7 @@ A exclusão também inicia a reconciliação do tipo. O sistema sincroniza os re
 | Um registro projetado volta a aparecer     | Uma extensão ou outra fonte declarativa controla o registro.                                      | Campos `owner` e `source` do registro do recurso.                                     |
 | Falha ao gravar no workspace               | `scope.id` não identifica um workspace válido.                                                    | `compozy workspace list -o json`.                                                     |
 
-## Próximos passos [#next]
+## Próximos passos
 
 - A página [Extensões](/docs/extensions) explica como os pacotes instalados publicam registros de recursos.
 - [Referência da API](/docs/api) apresenta as famílias de rotas de recursos disponíveis.

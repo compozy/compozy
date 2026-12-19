@@ -1,0 +1,117 @@
+---
+title: "Servidores do runtime"
+description: "Consulte os servidores MCP que cada CLI de coding agent carrega dos próprios arquivos, copie um deles para o CompozyOS e desative os servidores do runtime nas sessões."
+---
+
+Cada CLI de coding agent executada pelo CompozyOS também pode carregar servidores MCP da sua **própria** configuração. Por exemplo, o Claude Code lê `~/.claude.json` e `.mcp.json` do projeto, e o Codex lê `~/.codex/config.toml`. Esses servidores também são carregados nas sessões do CompozyOS. Por isso, aparecem agrupados por runtime ao lado dos servidores do CompozyOS.
+
+Esses servidores são **somente para leitura** no CompozyOS. O CompozyOS não edita os arquivos do runtime, não executa o runtime para listar servidores, não se conecta a eles e não lê o chaveiro do runtime. Por isso, o status de login de um servidor do runtime mostra “—” nas Configurações (Status exibido nas sessões). Para gerenciá-lo no CompozyOS, copie-o.
+
+A lista de runtimes inclui Claude Code (`claude`), Codex (`codex`), Gemini CLI (`gemini`), OpenCode (`opencode`), Kimi CLI (`kimi-cli`), Qwen Code (`qwen-code`), GitHub Copilot CLI (`copilot`), Cursor Agent (`cursor`), Antigravity (`agy`) e Pi (`pi`). Os providers baseados em Pi (OpenRouter, z.ai, Moonshot, Vercel AI Gateway e xAI) compartilham o grupo `pi`.
+
+## Antes de começar
+
+- O daemon do CompozyOS deve estar em execução.
+- Pelo menos uma CLI de runtime deve ter servidores MCP nos próprios arquivos.
+
+## Etapa 1. Consulte os servidores de cada runtime
+
+Abra **Configurações → Servidores MCP** (ou **Marketplace → MCPs**). Depois do grupo **CompozyOS**, há um grupo para cada runtime com servidores. Os cabeçalhos mostram, por exemplo, **Claude Code · 21 · Carregados nas sessões do CompozyOS** ou **Codex · 11 · O Codex sempre carrega seus próprios servidores**. O filtro acima da lista (`All · CompozyOS · Claude Code · Codex · …`) exibe um grupo por vez. Selecione **Projeto** e escolha um projeto para incluir os arquivos do runtime desse projeto.
+
+Cada linha mostra nome, transporte, escopo, arquivo de origem e nomes das variáveis de ambiente e dos cabeçalhos. Os valores ficam ocultos. A linha também mostra os indicadores dos arquivos do runtime.
+
+| Rótulo                       | Significado                                                           |
+| ---------------------------- | --------------------------------------------------------------------- |
+| Desativado no Claude Code    | As configurações do próprio runtime desativam o servidor.             |
+| Sem aprovação no Claude Code | O runtime ainda não aprovou esse servidor do projeto.                 |
+| Também no CompozyOS          | Um servidor do CompozyOS tem o mesmo nome. O agente pode ver os dois. |
+
+Na CLI, execute o comando a seguir.
+
+```bash
+compozy mcp list --runtime-only
+```
+
+```text
+CLAUDE CODE · 3 servers
+  advos                    user       http     Also in CompozyOS        ~/.claude.json
+  cua-driver               user       stdio    —                        ~/.claude.json
+  plugin:figma:figma       plugin     http     —                        figma plugin
+  claude.ai connectors appear inside sessions
+
+CODEX · 1 servers
+  savee                    user       http     —                        ~/.codex/config.toml
+```
+
+`--runtime codex` mostra um grupo. `-o json` retorna as linhas completas, inclusive `copyable` e `copy_blocked_reason`. Os agentes usam `compozy__mcp_list`. Se houver um erro de leitura do arquivo de um runtime, apenas o grupo correspondente mostra `Couldn't read <file>: …`. Os demais grupos continuam disponíveis.
+
+Dentro de uma sessão, o controle **MCP** do campo de mensagem e o comando `compozy session mcp <session-id>` listam os servidores do runtime da sessão. A leitura usa o diretório inicial e o diretório de trabalho da própria sessão. Por isso, sessões em worktrees diferentes podem exibir listas distintas.
+
+## Etapa 2. Copie um servidor para o CompozyOS
+
+Copie um servidor do runtime para que o CompozyOS o gerencie. Você pode entrar uma vez pelo CompozyOS, usar o servidor com qualquer runtime e aprová-lo ou removê-lo como os demais servidores do CompozyOS.
+
+Clique em **Copiar para o CompozyOS** na linha do servidor. A caixa de diálogo mostra o servidor e o arquivo de origem. Escolha o destino da cópia (**Pessoal**, **Este perfil** em um perfil nomeado ou **Este projeto**), mantenha ou altere o nome e confirme. Se preferir, use a CLI.
+
+```bash
+compozy mcp import claude/advos
+```
+
+```text
+Copied advos from Claude Code (~/.claude.json) to CompozyOS (Personal).
+advos uses OAuth: sign in with `compozy mcp auth login advos`.
+Claude Code still loads its own copy; turn off "Use Claude Code's own MCP servers" to avoid duplicates.
+```
+
+A gravação segue estas etapas.
+
+- O CompozyOS armazena os valores de variáveis de ambiente e cabeçalhos como segredos do [Vault](/docs/configuration/vault). A cópia usa referências a esses segredos. Os valores nunca chegam ao navegador.
+- A cópia não inclui o login. Se o servidor usar OAuth, entre uma vez pelo CompozyOS.
+- O arquivo do runtime permanece intacto e o runtime continua a carregar sua própria cópia.
+- As sessões podem usar a cópia a partir da próxima mensagem.
+
+Use `--scope profile` ou `--scope workspace --workspace <project>` para outros destinos e `--name <new-name>` se o nome estiver em uso.
+
+### Servidores que não permitem cópia
+
+Se o CompozyOS não conseguir reproduzir o servidor com exatidão, a linha informa o motivo no lugar da opção **Copiar para o CompozyOS**.
+
+| Origem                                                                                                                                                                                   | Código de erro                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Plugins, conectores do claude.ai e servidores integrados ou gerenciados                                                                                                                  | `mcp_import_unsupported_source`                     |
+| Transporte SSE ou WebSocket                                                                                                                                                              | `mcp_import_unsupported_transport`                  |
+| Diretório de trabalho (`cwd`), utilitário de cabeçalhos, repasse de variáveis de ambiente, filtros por ferramenta, URL com parâmetros de consulta ou cliente OAuth específico do runtime | `mcp_import_unsupported_definition`                 |
+| O nome já existe no destino                                                                                                                                                              | `mcp_import_name_taken` (use `--name`)              |
+| O servidor mudou ou foi removido do arquivo desde a última consulta                                                                                                                      | `mcp_server_not_found` (consulte a lista novamente) |
+
+Se precisar desses servidores no CompozyOS, adicione-os manualmente em **Configurações → Servidores MCP → Adicionar servidor MCP**.
+
+## Etapa 3. Desative os servidores próprios de um runtime
+
+Às vezes, o runtime carrega cópias duplicadas ou servidores que exigem um login que a sessão não pode concluir. Nesses casos, impeça que o runtime carregue os próprios servidores em sessões do CompozyOS. Use o controle no cabeçalho do grupo do runtime, a opção **Usar os servidores MCP do próprio Claude Code nas sessões do CompozyOS** em **Configurações → Providers** ou o comando a seguir.
+
+```bash
+compozy config set providers.claude.runtime_mcp off
+```
+
+A mudança entra em vigor nas sessões abertas na próxima mensagem. Os servidores do CompozyOS continuam funcionando. As linhas do runtime mostram **Desativado nas sessões do CompozyOS**. O uso do runtime fora do CompozyOS permanece igual. Para reativar os servidores, use o mesmo controle ou o comando a seguir.
+
+```bash
+compozy config set providers.claude.runtime_mcp load
+```
+
+A opção só aparece para runtimes que permitem desativar seus servidores por sessão, ou seja, Claude Code, GitHub Copilot CLI e Qwen Code. Os demais sempre carregam seus servidores. O cabeçalho indica esse comportamento e a tentativa de alterar a opção retorna `runtime_mcp_unsupported`. No Claude Code, a opção fica indisponível quando a máquina tem um arquivo `managed-mcp.json` gerenciado. O isolamento dos agentes sempre ativos independe dessa opção. Consulte a descrição da chave em [`config.toml`](/docs/configuration/config-toml#providersname).
+
+## Solução de problemas
+
+| Sintoma                                                    | Solução                                                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Um runtime que você usa não aparece na lista.              | Os arquivos desse runtime não declaram servidores MCP. As Configurações só mostram runtimes com servidores ou com arquivos que o CompozyOS não conseguiu ler. |
+| O status de um servidor mostra “—”.                        | O status de login dos servidores do runtime só está disponível dentro de uma sessão. Abra o controle **MCP** da sessão.                                       |
+| O agente vê a mesma ferramenta duas vezes após a cópia.    | O runtime ainda carrega sua própria cópia. Desative o controle do runtime ou remova o servidor do arquivo do runtime.                                         |
+| Um servidor do runtime continua pedindo login nas sessões. | O CompozyOS não consegue entrar nos servidores do runtime. Copie o servidor para o CompozyOS, entre por ele e desative o controle do runtime.                 |
+
+## Próximos passos
+
+- [Visão geral dos servidores MCP](/docs/mcp)
+- [Como adicionar e usar um servidor](/docs/mcp/add-a-server)

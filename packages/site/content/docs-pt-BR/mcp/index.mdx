@@ -1,0 +1,113 @@
+---
+title: "Servidores MCP"
+description: "Como o CompozyOS disponibiliza ferramentas MCP nas sessões de agente, quando uma mudança afeta sessões abertas e como resolver falhas nas chamadas."
+---
+
+Um servidor MCP oferece ferramentas adicionais aos agentes. Por exemplo, um servidor do Linear permite ler suas issues e um servidor do Sentry permite consultar erros. As sessões do CompozyOS reconhecem dois tipos de servidores MCP.
+
+- **Servidores do CompozyOS** são os que o próprio CompozyOS gerencia. Você pode adicioná-los em **Configurações → Servidores MCP**, declará-los em [`mcp.json`](/docs/configuration/mcp-json) ou `config.toml` ou recebê-los com uma [extensão](/docs/extensions). O CompozyOS inicia esses servidores, faz login neles e disponibiliza as ferramentas para todas as sessões pelo próprio proxy MCP.
+- **Servidores do runtime** são os que a CLI de um coding agent carrega dos próprios arquivos, como `~/.claude.json` do Claude Code ou `~/.codex/config.toml` do Codex. O CompozyOS exibe uma lista somente para leitura para você consultar o que cada runtime carrega. Consulte [Servidores do runtime](/docs/mcp/runtime-servers).
+
+## As sessões abertas recebem as mudanças na próxima mensagem
+
+Você pode adicionar um servidor sem interromper, reiniciar ou criar uma ramificação da sessão. Depois de adicionar, ativar, aprovar ou entrar em um servidor, ou de instalar ou ativar uma extensão, a sessão aberta pode usar as novas ferramentas **a partir da próxima mensagem**. Ao remover ou desativar o servidor, revogar a aprovação ou sair da conta, as ferramentas deixam de estar disponíveis na próxima chamada.
+
+Quando há uma alteração pendente, o controle MCP da sessão mostra **Atualiza na próxima mensagem**. Ao enviar a mensagem, se o runtime não reconhecer ferramentas novas automaticamente, o CompozyOS o recarrega primeiro e preserva toda a conversa. Um turno em andamento continua sem interrupção. Depois disso, o histórico mostra uma linha discreta.
+
+| Linha                                                                                                 | O que aconteceu                                                                                            |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Servidores MCP atualizados** · `sentry` adicionado                                                  | O runtime recarregou com as novas ferramentas.                                                             |
+| **Servidores MCP atualizados** · conversa retomada a partir do histórico                              | O runtime não conseguiu retomar a conversa. O CompozyOS deu continuidade a ela a partir do histórico.      |
+| **Não foi possível iniciar o Claude Code com os novos servidores MCP** · sua mensagem não foi enviada | Nenhum runtime iniciou. A mensagem voltou para o campo de edição. Envie-a novamente para tentar outra vez. |
+
+Ramificações, sessões retomadas e sessões filhas também usam o conjunto atual de servidores. Uma sessão filha só mantém uma restrição se tiver iniciado com uma lista explícita de servidores MCP.
+
+## A descoberta de servidores ocorre em segundo plano
+
+Uma nova sessão pode iniciar enquanto um servidor se conecta ou lista suas ferramentas. O CompozyOS anuncia as ferramentas que já conhece e atualiza o catálogo à medida que cada servidor termina a descoberta. O controle MCP da sessão indica se a descoberta de um servidor está pendente ou falhou.
+
+Quando um servidor mantém uma assinatura ativa de `tools/list_changed`, cada alteração atualiza o catálogo desse servidor e notifica o agente em execução. Para os demais, o daemon compartilha uma atualização periódica por servidor e vínculo de credenciais enquanto houver uma sessão autorizada vinculada. O intervalo mínimo é de 60 segundos. Se o valor de `ttlMs` sugerido pelo servidor for maior, prevalece esse valor. Sem sugestão, o intervalo padrão é de dois minutos. Se a lista não mudar, o daemon reutiliza o catálogo. As mudanças ficam visíveis após a próxima atualização bem-sucedida. Runtimes que precisam recarregar recebem a alteração na próxima mensagem.
+
+Use **Verificar novamente** ou `compozy mcp check <name>` para contatar um servidor imediatamente. Se a verificação funcionar, as sessões recebem a lista atualizada de ferramentas e o erro de descoberta anterior desaparece. Se falhar, o último catálogo válido permanece disponível. O status indica quando um servidor stdio aguarda uma nova tentativa de inicialização.
+
+## Quem pode ativar um servidor
+
+Ao adicionar um servidor pelo CompozyOS, você autoriza seu uso. Os servidores a seguir ficam disponíveis imediatamente.
+
+- Servidores adicionados nas Configurações ou copiados de um runtime.
+- Servidores nos seus arquivos em `~/.compozy` (`mcp.json` ou `config.toml` pessoais ou do perfil).
+- Servidores de extensões que você instalou e ativou.
+
+Os servidores declarados nos **arquivos do projeto** (`<project>/.compozy/mcp.json`, `config.toml` do projeto ou uma pasta de agente ou skill no projeto) vêm com o repositório. Um commit pode adicioná-los sem que você perceba. Por isso, eles **aguardam sua aprovação** e só iniciam com a sua autorização. Consulte [Os servidores do projeto exigem aprovação](/docs/mcp/project-servers).
+
+## Como desativar ou ativar um servidor
+
+Use o controle na linha do servidor em **Configurações → Servidores MCP**. Um servidor desativado permanece na lista com sua definição, suas credenciais e sua aprovação. Enquanto estiver desativado, o CompozyOS não se conecta a ele, não descobre ferramentas, não faz verificações e não renova credenciais. Reative-o para disponibilizar as ferramentas na próxima mensagem de uma sessão aberta. Os requisitos de aprovação e login continuam em vigor.
+
+```bash
+compozy mcp disable example --scope workspace --workspace my-project
+compozy mcp check example --scope workspace --workspace my-project
+compozy mcp enable example --scope workspace --workspace my-project
+```
+
+Use `--scope user` para o escopo Pessoal e `--scope profile --profile <profile>` para um perfil nomeado. Para um perfil de projeto, inclusive `default`, acrescente `--workspace <project>` ao seletor de perfil. Para um servidor de extensão, informe `--owner extension:<installed-name>` e o nome lógico do servidor. Se duas declarações tiverem o mesmo nome no escopo selecionado, use `--definition-source <path>` com o arquivo de origem indicado nas Configurações. Para declarações de agentes e skills, o daemon armazena a opção no estado local. Para configurações de workspace e declarações em arquivos auxiliares, o controle altera o arquivo de origem. A operação HTTP e UDS é `PUT /api/settings/mcp-servers/{name}/enabled`. Ela aceita os mesmos seletores de escopo, o parâmetro de consulta opcional `definition_source` e um corpo como `{"enabled":false}`. Você também pode definir `disabled = true` em uma declaração `[[mcp_servers]]` em `config.toml` ou `"disabled": true` em um objeto de servidor de `mcp.json`. Por padrão, o servidor fica ativo.
+
+## Como consultar o que uma sessão pode usar
+
+Em todas as sessões com servidores MCP, o campo de mensagem tem o controle **Servidores MCP**, identificado pelo ícone de plugue no fim da barra de ferramentas. Passe o ponteiro sobre o ícone para saber quantos servidores estão disponíveis. Um ponto no canto superior indica que algum servidor precisa de atenção. Um ponto no canto inferior indica uma mudança prevista para a próxima mensagem. Abra o controle para ver os grupos a seguir.
+
+- **Seus servidores do CompozyOS**. Um servidor pronto mostra a quantidade de ferramentas. Um servidor que exige atenção mostra a ação necessária. Selecione **Entrar**, **Revisar** (servidor de projeto que aguarda aprovação) ou **Com problema** (motivo da falha e opção **Verificar novamente**). Cada ação abre um pequeno painel ao lado da linha.
+- **Desativado** identifica um servidor configurado que você desativou no CompozyOS.
+- **Desativados nesta sessão**. Grupo recolhido com os servidores que a sessão não pode usar.
+- **Servidores próprios do runtime** (por exemplo, **Servidores próprios do Claude Code**). Grupo recolhido, somente para leitura.
+
+A engrenagem do cabeçalho abre Configurações → Servidores MCP.
+
+Você também pode consultar a mesma lista pela CLI.
+
+```bash
+compozy session mcp <session-id>
+```
+
+```text
+SESSION sess-27200ac31012601a · claude · 2 usable
+COMPOZYOS SERVERS
+  github                   Ready                        26 tools
+  linear                   Needs sign-in                0 tools
+    Sign in to linear in CompozyOS
+  branas-dashboard         Applies on your next message 0 tools
+RUNTIME SERVERS (Claude Code)
+  cua-driver               Loaded by Claude Code
+```
+
+Os agentes consultam a lista com a ferramenta nativa `compozy__session_mcp_list` e os apps usam `GET /api/workspaces/{workspace_id}/sessions/{session_id}/mcp`. Essas consultas usam o catálogo de ferramentas existente. Se um token OAuth precisar de renovação, a consulta pode agendá-la em segundo plano.
+
+## Estados e soluções
+
+Após a inicialização do daemon, o CompozyOS verifica uma vez se há tokens OAuth que precisam de renovação. Uma consulta ao status de autenticação MCP também pode agendar a renovação sem aguardar a resposta do servidor OAuth. A descoberta e as chamadas de ferramentas continuam a renovar os tokens quando necessário.
+
+Se o token de acesso expirar e houver um token de renovação válido, as ferramentas permanecem nas sessões abertas. Durante a renovação, o status pode mostrar `expired` com `token_present: true` e `refreshable: true`. O campo de mensagem oferece a opção **Entrar** quando o servidor precisa de uma nova autorização OAuth.
+
+Se o servidor OAuth ficar indisponível por algum tempo, a chamada pode falhar mesmo que as ferramentas continuem na lista. As tentativas compartilham um intervalo crescente com variação aleatória, de cerca de um segundo até um minuto. Repita a chamada quando a conexão voltar. Se o servidor rejeitar o token de renovação por ser inválido ou revogado, o CompozyOS retira as ferramentas e exige novo login. A expiração sem um token de renovação válido também exige novo login.
+
+Um login ou uma renovação bem-sucedida remove a indicação anterior de indisponibilidade por falha de autenticação. Falhas de conexão seguem as verificações normais de recuperação do servidor. Os logs de falha de renovação identificam o servidor, a categoria da causa e o número de tentativas, sem registrar credenciais.
+
+| Estado                                  | Significado                                                                                  | Solução                                                                                                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pronto**                              | O agente pode chamar as ferramentas do servidor.                                             | —                                                                                                                                                        |
+| **Entra em vigor na próxima mensagem**  | O servidor foi adicionado ou alterado depois que o runtime iniciou.                          | Envie a próxima mensagem.                                                                                                                                |
+| **Login necessário**                    | O servidor usa OAuth e não tem um login válido.                                              | Selecione **Entrar** no controle MCP ou nas Configurações, ou execute `compozy mcp auth login <name>`.                                                   |
+| **Aguardando aprovação**                | Você ainda não autorizou o servidor declarado em um arquivo do projeto ou a definição mudou. | Selecione **Revisar** e **Permitir** nessa ordem ou execute `compozy mcp allow <name> --workspace <project>`.                                            |
+| **Falha** (Não foi possível conectar)   | O CompozyOS não conseguiu iniciar o servidor ou se conectar a ele.                           | Selecione **Com problema** no controle MCP ou nas Configurações para ver a resposta do servidor. Corrija o problema e selecione **Verificar novamente**. |
+| **Indisponível nesta sessão**           | A sessão iniciou com uma lista de servidores que não inclui este servidor.                   | Inicie uma nova sessão sem essa restrição.                                                                                                               |
+| **Carregado pelo Claude Code**          | Servidor carregado pelo próprio runtime.                                                     | Gerencie o servidor no runtime ou [copie-o para o CompozyOS](/docs/mcp/runtime-servers#step-2-copy-a-server-to-compozyos).                               |
+| **Desativado nas sessões do CompozyOS** | Servidor que `runtime_mcp = "off"` exclui das sessões.                                       | Reative o controle do runtime.                                                                                                                           |
+
+Quando o agente chama uma ferramenta indisponível, a mensagem de erro indica como resolver o problema. Por exemplo, `sentry is waiting for approval in compozy. Allow it in Settings → MCP servers.` ou `linear needs sign-in. Sign in to linear in CompozyOS (Settings → MCP servers).`
+
+## Próximos passos
+
+- [Como adicionar e usar um servidor](/docs/mcp/add-a-server) com uma sessão já aberta.
+- [Aprove servidores de projeto](/docs/mcp/project-servers).
+- [Consulte e copie servidores do runtime](/docs/mcp/runtime-servers) e desative os servidores próprios de um runtime.
+- [Referência de `mcp.json`](/docs/configuration/mcp-json) para consultar todos os campos e escopos.
