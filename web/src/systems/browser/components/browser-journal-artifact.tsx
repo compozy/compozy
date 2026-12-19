@@ -78,12 +78,16 @@ function ThumbnailImage({ small, large }: { small: Blob; large: Blob }) {
     const image = ref.current;
     if (!image) return;
     const twice = URL.createObjectURL(small);
-    const triple = URL.createObjectURL(large);
+    let triple: string;
+    try {
+      triple = URL.createObjectURL(large);
+    } catch (error) {
+      URL.revokeObjectURL(twice);
+      throw error;
+    }
     image.srcset = twice + " 320w, " + triple + " 480w";
-    image.src = twice;
     return () => {
       image.removeAttribute("srcset");
-      image.removeAttribute("src");
       URL.revokeObjectURL(twice);
       URL.revokeObjectURL(triple);
     };
