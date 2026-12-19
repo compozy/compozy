@@ -50,6 +50,10 @@ export const noticeFixtures = {
   },
   pdf: { text: "PDF ready", label: "Open" },
   clipboard: { text: "Page text available", label: "Copy" },
+  streamed: {
+    text: "This tab shares the streamed browser with other tabs in this profile.",
+    label: "Use this computer",
+  },
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
 };

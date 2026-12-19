@@ -363,6 +363,32 @@ it("keeps the native driver attached while DevTools suspends page input", async 
   expect(screen.getByRole("button", { name: "Close DevTools" })).toBeEnabled();
 });
 
+it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
+  await screen.findByLabelText("Page");
+  expect(screen.queryByText(/streamed browser/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use this computer" })).toBeNull();
+});
+
+it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const change = vi.spyOn(browserApi, "runtime");
+  vi.spyOn(browserApi, "list").mockResolvedValue({
+    next_cursor: "",
+    tabs: [tab, { ...tab, tab_id: "brw_2" }],
+  });
+  displayTab({ ...tab, runtime_reason: "profile_lease" });
+  await screen.findByText(/shares the streamed browser/);
+  await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
+  await screen.findByText(/reloads 2 tabs in Default/);
+  expect(change).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+  expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+});
+
 it("uses the snapshot for history and renders navigation failures inside the viewport", async () => {
   displayTab({
     ...tab,

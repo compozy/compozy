@@ -4,7 +4,7 @@ import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-pa
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
 import { BrowserControlBanner } from "./browser-control-strip";
-import { BrowserInfobar } from "./browser-infobar";
+import { BrowserWindowNotice } from "./browser-infobar";
 import { BrowserViewportState } from "./browser-viewport-state";
 import {
   useBrowserWindow,
@@ -56,11 +56,12 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         />
       )}
       <BrowserControlBanner view={view} app={app} tab={tab} onTake={() => void takeControl()} />
-      {app.stale ? (
-        <BrowserInfobar text="Could not refresh this tab." label="Retry" action={view.refresh} />
-      ) : view.notice ? (
-        <BrowserInfobar {...view.notice} />
-      ) : null}
+      <BrowserWindowNotice
+        key={tab.runtime + ":" + tab.runtime_reason}
+        tab={tab}
+        view={view}
+        stale={app.stale}
+      />
       <BrowserTabDrawer
         scope={app}
         tab={tab}
