@@ -129,7 +129,7 @@ function writeRenderedInstallScript(root: string, tag: string): string {
   return scriptPath;
 }
 
-function runInstallScript(args: string[]) {
+function runInstallScript(args: string[], languages: Record<string, string> = {}) {
   const root = mkdtempSync(resolve(tmpdir(), "compozy-install-contract-"));
   try {
     const scriptPath = writeRenderedInstallScript(root, renderedTestTag);
@@ -137,7 +137,7 @@ function runInstallScript(args: string[]) {
     return spawnSync("sh", [scriptPath, ...args, "--dir", installDir], {
       cwd: siteRoot,
       encoding: "utf8",
-      env: hermeticInstallEnv(),
+      env: { ...hermeticInstallEnv(), ...languages },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -452,6 +452,27 @@ describe("public install contract", () => {
     expect(body).toContain(`VERSION="\${COMPOZY_VERSION:-${resolvedRouteTag}}"`);
     expect(body).not.toContain(INSTALL_VERSION_PLACEHOLDER);
     expect(body).not.toContain("releases/latest");
+  });
+
+  it("localizes the rendered installer without changing options, targets or exit codes", () => {
+    const languages = { LANG: "pt_BR.UTF-8", LC_ALL: "", LC_MESSAGES: "" };
+    const help = runInstallScript(["--help"], languages);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("Instalador do CompozyOS");
+    expect(help.stdout).toContain(renderedTestTag);
+    for (const option of installOptions) expect(help.stdout).toContain(option);
+    const simulation = runInstallScript(["--dry-run", "--skip-bootstrap"], languages);
+    expect(simulation.status).toBe(0);
+    expect(simulation.stdout).toContain("configuração inicial: ignorada");
+    expect(simulation.stdout).toContain(
+      "https://github.com/compozy/compozy/releases/download/" + renderedTestTag + "/"
+    );
+    const bad = runInstallScript(["--invalid"], { LANG: "en", LC_ALL: "", LC_MESSAGES: "pt-BR" });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("Opção desconhecida: --invalid");
+    expect(runInstallScript(["--help"], { ...languages, LC_ALL: "C" }).stdout).toContain(
+      "CompozyOS installer"
+    );
   });
 
   it("keeps documented installer options executable in dry-run mode", () => {

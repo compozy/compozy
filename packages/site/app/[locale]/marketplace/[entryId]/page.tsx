@@ -17,7 +17,12 @@ interface PageProps {
   params: Promise<{ locale?: string; entryId: string }>;
 }
 
-export function generateStaticParams() {
+export function generateStaticParams(
+  { params }: { params: { locale: string } } = { params: { locale: "en" } }
+) {
+  // Cache long-tail catalog pages on demand instead of duplicating their full prerender cost.
+  if (siteLocale(params.locale) !== "en")
+    return extensionEntries.map(entry => ({ entryId: entry.entry_id }));
   return [
     ...extensionEntries.map(entry => ({ entryId: entry.entry_id })),
     ...marketplacePlugins.map(entry => ({ entryId: entry.id })),

@@ -18,7 +18,40 @@ if [ "${COMPOZY_SKIP_BOOTSTRAP:-}" != "" ] && [ "${COMPOZY_SKIP_BOOTSTRAP:-}" !=
   SKIP_BOOTSTRAP="true"
 fi
 
+# Respect the caller's message locale without changing the environment of child commands.
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+  pt|pt[_-]*|pt.*|pt@*|PT|PT[_-]*|PT.*|PT@*) installer_language=pt-BR ;;
+  *) installer_language=en ;;
+esac
+
 usage() {
+  if [ "$installer_language" = pt-BR ]; then
+    cat <<'USAGE_PT'
+Instalador do CompozyOS
+
+Uso:
+  curl -fsSL https://compozy.com/install.sh | sh
+  curl -fsSL https://compozy.com/install.sh | sh -s -- [opções]
+
+Opções:
+  --version vX.Y.Z      Instala uma versão específica no lugar de __COMPOZY_PINNED_VERSION__.
+  --dir PATH            Instala o compozy em PATH.
+  --skip-bootstrap      Instala somente o binário. Não executa compozy install.
+  --dry-run             Mostra o plano de instalação sem gravar arquivos.
+  -h, --help            Mostra esta ajuda.
+
+Variáveis de ambiente:
+  COMPOZY_VERSION           Equivale a --version.
+  COMPOZY_INSTALL_DIR       Equivale a --dir.
+  COMPOZY_SKIP_BOOTSTRAP=1  Equivale a --skip-bootstrap.
+
+Requisitos:
+  curl, tar e sha256sum ou shasum.
+  O instalador usa o cosign v3 local se a versão for compatível.
+  Caso contrário, baixa uma versão específica do verificador para uso temporário.
+USAGE_PT
+    return
+  fi
   cat <<'USAGE'
 CompozyOS installer
 
@@ -45,10 +78,20 @@ USAGE
 }
 
 log() {
+  if [ "$installer_language" = pt-BR ] && [ "$#" -gt 1 ]; then
+    set -- "$2"
+  else
+    set -- "$1"
+  fi
   printf '%s\n' "$*"
 }
 
 fail() {
+  if [ "$installer_language" = pt-BR ]; then
+    printf 'instalador do compozy: %s\n' "$2" >&2
+    exit 1
+  fi
+  set -- "$1"
   printf 'compozy installer: %s\n' "$*" >&2
   exit 1
 }
@@ -64,7 +107,7 @@ verify_file_sha256() {
     actual_sha="$(shasum -a 256 "$file_path" | awk '{ print $1 }')"
   fi
 
-  [ "$actual_sha" = "$expected_sha" ] || fail "${label} checksum mismatch"
+  [ "$actual_sha" = "$expected_sha" ] || fail "${label} checksum mismatch" "A soma de verificação do verificador cosign não confere."
 }
 
 resolve_cosign() {
@@ -74,17 +117,17 @@ resolve_cosign() {
       case "$candidate_version" in
         *"GitVersion:"*"v3."*)
           COSIGN_BIN="$candidate_cosign"
-          log "using compatible local cosign v3 at ${COSIGN_BIN}"
+          log "using compatible local cosign v3 at ${COSIGN_BIN}" "O instalador usará o cosign v3 compatível em ${COSIGN_BIN}."
           return
           ;;
       esac
     fi
-    log "local cosign at ${candidate_cosign} is not compatible with Sigstore bundle v0.3"
+    log "local cosign at ${candidate_cosign} is not compatible with Sigstore bundle v0.3" "O cosign em ${candidate_cosign} não é compatível com o pacote Sigstore v0.3."
   fi
 
   COSIGN_PATH="${TMP_DIR}/${COSIGN_NAME}"
   COSIGN_URL="${COSIGN_BASE_URL}/${COSIGN_NAME}"
-  log "downloading pinned cosign verifier ${COSIGN_VERSION}"
+  log "downloading pinned cosign verifier ${COSIGN_VERSION}" "Download do verificador cosign ${COSIGN_VERSION}"
   curl -fsSL "$COSIGN_URL" -o "$COSIGN_PATH"
   verify_file_sha256 "$COSIGN_PATH" "$COSIGN_SHA256" "cosign verifier"
   chmod 0755 "$COSIGN_PATH"
@@ -93,7 +136,7 @@ resolve_cosign() {
 
 need_arg() {
   if [ "$#" -lt 2 ] || [ "$2" = "" ]; then
-    fail "$1 requires a value"
+    fail "$1 requires a value" "A opção $1 exige um valor."
   fi
 }
 
@@ -106,7 +149,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --version=*)
       VERSION="${1#*=}"
-      [ "$VERSION" != "" ] || fail "--version requires a value"
+      [ "$VERSION" != "" ] || fail "--version requires a value" "A opção --version exige um valor."
       shift
       ;;
     --dir)
@@ -116,7 +159,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --dir=*)
       INSTALL_DIR="${1#*=}"
-      [ "$INSTALL_DIR" != "" ] || fail "--dir requires a value"
+      [ "$INSTALL_DIR" != "" ] || fail "--dir requires a value" "A opção --dir exige um valor."
       shift
       ;;
     --skip-bootstrap)
@@ -132,14 +175,14 @@ while [ "$#" -gt 0 ]; do
       exit 0
       ;;
     *)
-      fail "unknown option: $1"
+      fail "unknown option: $1" "Opção desconhecida: $1"
       ;;
   esac
 done
 
 case "$VERSION" in
   v[0-9][A-Za-z0-9._-]*) ;;
-  *) fail "release version must be an explicit v-prefixed tag" ;;
+  *) fail "release version must be an explicit v-prefixed tag" "A tag da versão deve começar com v." ;;
 esac
 
 case "$(uname -s)" in
@@ -150,7 +193,7 @@ case "$(uname -s)" in
     OS="darwin"
     ;;
   *)
-    fail "unsupported operating system: $(uname -s). CompozyOS installer supports macOS and Linux."
+    fail "unsupported operating system: $(uname -s). CompozyOS installer supports macOS and Linux." "Sistema operacional incompatível: $(uname -s). O instalador do CompozyOS aceita macOS e Linux."
     ;;
 esac
 
@@ -162,7 +205,7 @@ case "$(uname -m)" in
     ARCH="arm64"
     ;;
   *)
-    fail "unsupported architecture: $(uname -m). CompozyOS installer supports x86_64 and arm64."
+    fail "unsupported architecture: $(uname -m). CompozyOS installer supports x86_64 and arm64." "Arquitetura incompatível: $(uname -m). O instalador do CompozyOS aceita x86_64 e arm64."
     ;;
 esac
 
@@ -184,7 +227,7 @@ case "${OS}/${ARCH}" in
     COSIGN_SHA256="c5d324e091826b0d7a78eb16fef316450b4eb9aaec045611c08ba06f5e73220a"
     ;;
   *)
-    fail "unsupported cosign verifier platform: ${OS}/${ARCH}"
+    fail "unsupported cosign verifier platform: ${OS}/${ARCH}" "O verificador cosign não aceita a plataforma ${OS}/${ARCH}."
     ;;
 esac
 
@@ -205,27 +248,27 @@ fi
 
 TARGET="${INSTALL_DIR}/compozy"
 
-log "CompozyOS installer"
-log "  release: ${RELEASE_REPO} ${VERSION}"
-log "  platform: ${OS}/${ARCH}"
-log "  archive: ${ARCHIVE_URL}"
-log "  target: ${TARGET}"
+log "CompozyOS installer" "Instalador do CompozyOS"
+log "  release: ${RELEASE_REPO} ${VERSION}" "  versão: ${RELEASE_REPO} ${VERSION}"
+log "  platform: ${OS}/${ARCH}" "  plataforma: ${OS}/${ARCH}"
+log "  archive: ${ARCHIVE_URL}" "  arquivo: ${ARCHIVE_URL}"
+log "  target: ${TARGET}" "  destino: ${TARGET}"
 
 if [ "$DRY_RUN" = "true" ]; then
-  log "  bootstrap: $([ "$SKIP_BOOTSTRAP" = "true" ] && printf 'skipped' || printf 'interactive when /dev/tty is available')"
-  log "dry run complete"
+  log "  bootstrap: $([ "$SKIP_BOOTSTRAP" = "true" ] && printf 'skipped' || printf 'interactive when /dev/tty is available')" "  configuração inicial: $([ "$SKIP_BOOTSTRAP" = "true" ] && printf 'ignorada' || printf 'interativa quando /dev/tty estiver disponível')"
+  log "dry run complete" "Simulação concluída."
   exit 0
 fi
 
-command -v curl >/dev/null 2>&1 || fail "curl is required"
-command -v tar >/dev/null 2>&1 || fail "tar is required"
+command -v curl >/dev/null 2>&1 || fail "curl is required" "É necessário instalar o curl."
+command -v tar >/dev/null 2>&1 || fail "tar is required" "É necessário instalar o tar."
 
 if command -v sha256sum >/dev/null 2>&1; then
   CHECKSUM_CMD="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then
   CHECKSUM_CMD="shasum"
 else
-  fail "sha256sum or shasum is required to verify the download"
+  fail "sha256sum or shasum is required to verify the download" "Instale sha256sum ou shasum para verificar o download."
 fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/compozy-install.XXXXXX")"
@@ -247,21 +290,21 @@ CHECKSUM_PATH="${TMP_DIR}/checksums.txt"
 BUNDLE_PATH="${TMP_DIR}/checksums.txt.sigstore.json"
 EXTRACT_DIR="${TMP_DIR}/extract"
 
-log "downloading archive"
+log "downloading archive" "Download do arquivo"
 curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_PATH"
 curl -fsSL "$CHECKSUM_URL" -o "$CHECKSUM_PATH"
 curl -fsSL "$BUNDLE_URL" -o "$BUNDLE_PATH"
 
-log "verifying checksum provenance"
+log "verifying checksum provenance" "Verificação da origem da soma de verificação"
 "$COSIGN_BIN" verify-blob "$CHECKSUM_PATH" \
   --bundle "$BUNDLE_PATH" \
   --certificate-identity-regexp "$COSIGN_CERT_IDENTITY_REGEXP" \
   --certificate-oidc-issuer "$COSIGN_CERT_OIDC_ISSUER" >/dev/null
 
 CHECKSUM_LINE="$(awk -v file="$ARCHIVE_NAME" '$2 == file { print; found=1; exit } END { if (!found) exit 1 }' "$CHECKSUM_PATH" || true)"
-[ "$CHECKSUM_LINE" != "" ] || fail "checksums.txt does not include ${ARCHIVE_NAME}"
+[ "$CHECKSUM_LINE" != "" ] || fail "checksums.txt does not include ${ARCHIVE_NAME}" "O arquivo checksums.txt não contém ${ARCHIVE_NAME}."
 
-log "verifying checksum"
+log "verifying checksum" "Verificação da integridade do arquivo"
 if [ "$CHECKSUM_CMD" = "sha256sum" ]; then
   printf '%s\n' "$CHECKSUM_LINE" | (cd "$TMP_DIR" && sha256sum -c - >/dev/null)
 else
@@ -272,7 +315,7 @@ mkdir -p "$EXTRACT_DIR"
 tar -xzf "$ARCHIVE_PATH" -C "$EXTRACT_DIR"
 
 BIN_PATH="$(find "$EXTRACT_DIR" -type f -name compozy | head -n 1)"
-[ "$BIN_PATH" != "" ] || fail "archive did not contain a compozy binary"
+[ "$BIN_PATH" != "" ] || fail "archive did not contain a compozy binary" "O arquivo não contém o binário compozy."
 
 mkdir -p "$INSTALL_DIR"
 TMP_TARGET="${INSTALL_DIR}/.compozy.tmp.$$"
@@ -281,28 +324,28 @@ chmod 0755 "$TMP_TARGET"
 mv "$TMP_TARGET" "$TARGET"
 TMP_TARGET=""
 
-log "installed ${TARGET}"
+log "installed ${TARGET}" "Instalação concluída em ${TARGET}."
 "$TARGET" version >/dev/null
-log "verified compozy version"
+log "verified compozy version" "Versão do compozy verificada."
 
 case ":${PATH}:" in
   *":${INSTALL_DIR}:"*) ;;
   *)
-    log "warning: ${INSTALL_DIR} is not on PATH"
-    log "add it to PATH or run ${TARGET} directly"
+    log "warning: ${INSTALL_DIR} is not on PATH" "Aviso: ${INSTALL_DIR} não está em PATH."
+    log "add it to PATH or run ${TARGET} directly" "Adicione esse diretório a PATH ou execute ${TARGET} diretamente."
     ;;
 esac
 
 if [ "$SKIP_BOOTSTRAP" = "true" ]; then
-  log "bootstrap skipped"
-  log "next: compozy install"
+  log "bootstrap skipped" "Configuração inicial ignorada."
+  log "next: compozy install" "Próximo comando: compozy install"
   exit 0
 fi
 
 if (: </dev/tty >/dev/tty) 2>/dev/null; then
-  log "starting compozy install"
+  log "starting compozy install" "Início de compozy install"
   "$TARGET" install </dev/tty >/dev/tty
 else
-  log "no interactive terminal detected; run this next:"
+  log "no interactive terminal detected; run this next:" "Nenhum terminal interativo disponível. Execute o comando a seguir."
   log "  compozy install"
 fi
