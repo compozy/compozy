@@ -2360,3 +2360,38 @@ func TestLoopCatalogLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopNodeLanguage(t *testing.T) {
+	t.Run("Should preserve node IDs and machine timestamps in the inventory", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopNodesOutputBundle(contract.LoopNodeInventoryResponse{
+			Items: []contract.LoopNodeInventoryItem{{
+				State: "quarantined", LoopRunID: "run", LoopName: "paused", Generation: 1234,
+				NodeID: "running", ItemIndex: 0, StateAt: fixedTestNow,
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "em quarentena") || !strings.Contains(got, "running") ||
+			!strings.Contains(got, "1.234") || !strings.Contains(got, "03/04/2026 12:00:00") {
+			t.Fatalf("inventory = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "quarantined,run,paused,1234,running,0,2026-04-03T12:00:00Z") {
+			t.Fatalf("inventory TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the code and message when translating a bulk result", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopBulkNodeOutputBundle(contract.LoopBulkNodeResponse{
+			Skipped: 1,
+			Results: []contract.LoopBulkNodeResultItem{{
+				NodeID: "gate", Outcome: "skipped", Code: "already_terminal", Message: "running",
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "ignorado") || !strings.Contains(got, "already_terminal") ||
+			!strings.Contains(got, "running") || !strings.Contains(got, "Ignorados: 1") {
+			t.Fatalf("bulk output = %q, %v", got, err)
+		}
+	})
+}

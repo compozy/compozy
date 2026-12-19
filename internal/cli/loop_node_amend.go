@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -61,10 +60,10 @@ func runLoopNodeAmendCommand(
 	nodeID := strings.TrimSpace(opts.nodeID)
 	reason := strings.TrimSpace(opts.reason)
 	if nodeID == "" && reason == "" {
-		return errors.New("cli: --node or --reason is required")
+		return cliErrorf("cli: --node or --reason is required")
 	}
 	if opts.limit < 0 {
-		return errors.New("cli: --limit must be nonnegative")
+		return cliErrorf("cli: --limit must be nonnegative")
 	}
 	overrides, hasWatchAmend, err := buildLoopWatchOverrides(opts.events, opts.waitEvent, opts.filters)
 	if err != nil {
@@ -72,7 +71,7 @@ func runLoopNodeAmendCommand(
 	}
 	hasPayload := cmd.Flags().Changed(loopPayloadKey) || strings.TrimSpace(opts.payload) != ""
 	if hasPayload && hasWatchAmend {
-		return errors.New("cli: --payload cannot be combined with --event, --wait, or --filter")
+		return cliErrorf("cli: --payload cannot be combined with --event, --wait, or --filter")
 	}
 	client, workspaceID, err := loopClientAndWorkspace(cmd, deps, opts.workspaceRef)
 	if err != nil {
@@ -102,14 +101,14 @@ func runLoopNodeBulkAmend(
 	credentials agentidentity.Credentials,
 ) error {
 	if !hasWatchAmend {
-		return errors.New("cli: bulk amend by --reason requires --event or --wait")
+		return cliErrorf("cli: bulk amend by --reason requires --event or --wait")
 	}
 	if cmd.Flags().Changed(loopItemKey) {
-		return errors.New("cli: --item requires --node")
+		return cliErrorf("cli: --item requires --node")
 	}
 	bulkClient, ok := client.(loopBulkNodeClient)
 	if !ok {
-		return errors.New("cli: daemon client does not support bulk Loop node actions")
+		return cliErrorf("cli: daemon client does not support bulk Loop node actions")
 	}
 	response, err := bulkClient.BulkAmendLoopNodes(
 		cmd.Context(),
@@ -155,12 +154,12 @@ func runLoopNodeSingleAmend(
 		}
 		return writeCommandOutput(
 			cmd,
-			loopOutputBundle(response, fmt.Sprintf("amended · %s · watch subscription updated", nodeID)),
+			loopOutputBundle(response, fmt.Sprintf(humanLabel("amended · %s · watch subscription updated"), nodeID)),
 		)
 	}
 	raw := json.RawMessage(strings.TrimSpace(opts.payload))
 	if len(raw) == 0 || !json.Valid(raw) {
-		return errors.New("cli: --payload must be valid JSON")
+		return cliErrorf("cli: --payload must be valid JSON")
 	}
 	response, err := client.AmendLoopNode(
 		cmd.Context(),
@@ -175,7 +174,7 @@ func runLoopNodeSingleAmend(
 	}
 	return writeCommandOutput(cmd, loopOutputBundle(
 		response,
-		fmt.Sprintf("amended · %s · original preserved in history", response.Amendment.NodeID),
+		fmt.Sprintf(humanLabel("amended · %s · original preserved in history"), response.Amendment.NodeID),
 	))
 }
 
@@ -191,20 +190,19 @@ func buildLoopWatchOverrides(
 		cleanedFilters[idx] = strings.TrimSpace(raw)
 	}
 	if len(cleanedEvents) > 0 && trimmedWait != "" {
-		return nil, false, errors.New("cli: --event and --wait cannot be combined")
+		return nil, false, cliErrorf("cli: --event and --wait cannot be combined")
 	}
 	if trimmedWait != "" {
 		cleanedEvents = []string{trimmedWait}
 	}
 	if len(cleanedEvents) == 0 {
 		if len(cleanedFilters) > 0 {
-			return nil, false, errors.New("cli: --filter requires --event or --wait")
+			return nil, false, cliErrorf("cli: --filter requires --event or --wait")
 		}
 		return nil, false, nil
 	}
 	if len(cleanedFilters) > 1 && len(cleanedFilters) != len(cleanedEvents) {
-		return nil, false, fmt.Errorf(
-			"cli: %d --filter values do not match %d event kinds",
+		return nil, false, cliErrorf("cli: %d --filter values do not match %d event kinds",
 			len(cleanedFilters),
 			len(cleanedEvents),
 		)
