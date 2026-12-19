@@ -1,0 +1,24 @@
+{
+    "title": "Sessões",
+    "icon": "Activity",
+    "pages": [
+        "lifecycle",
+        "checkpoints",
+        "board",
+        "linked-work",
+        "mentions",
+        "control-plane",
+        "orchestration",
+        "safe-spawn",
+        "side-chats",
+        "subagents",
+        "monitors",
+        "processes",
+        "isolated-subagents",
+        "health",
+        "resume",
+        "compaction",
+        "events",
+        "permissions"
+    ]
+}
