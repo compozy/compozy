@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as m from "@compozy/i18n/messages/runtime_language";
 import {
+  baseLocale,
   getLocale,
   getLocalePreference,
   installLocaleRuntime,
@@ -25,6 +26,14 @@ function Editor() {
   return <input aria-label={m.runtime_language_selected({ language }, { locale })} />;
 }
 
+function recordDesktopWrites() {
+  let acknowledge!: () => void;
+  const firstWrite = new Promise<void>(resolve => {
+    acknowledge = resolve;
+  });
+  return { firstWrite, set: vi.fn(async () => acknowledge()) };
+}
+
 let dispose: (() => void) | undefined;
 afterEach(() => {
   cleanup();
@@ -38,12 +47,15 @@ afterEach(() => {
 
 describe("Device language", () => {
   it("Should accept every registered self-name and reserve system for preferences", () => {
+    expect(locales[0]).toBe(baseLocale);
+    expect([...locales].sort()).toEqual(Object.keys(localeNames).sort());
     for (const language of locales) {
       expect(isLocale(language)).toBe(true);
       expect(isLocalePreference(language)).toBe(true);
       expect(localeNames[language].trim()).not.toBe("");
     }
     expect(isLocale("system")).toBe(false);
+    expect(isLocale("constructor")).toBe(false);
     expect(isLocalePreference("system")).toBe(true);
     expect(isLocalePreference("unknown")).toBe(false);
     expect(isLocalePreference(null)).toBe(false);
@@ -103,9 +115,10 @@ describe("Device language", () => {
 
   it("Should restore the native preference after the daemon changes port", async () => {
     setLocalePreference("en");
-    const set = vi.fn(async () => {});
+    const { firstWrite, set } = recordDesktopWrites();
     dispose = installLocaleRuntime({ get: async () => "pt-BR", set });
-    await vi.waitFor(() => expect(set).toHaveBeenCalledWith("pt-BR", "pt-BR"));
+    await firstWrite;
+    expect(set).toHaveBeenCalledWith("pt-BR", "pt-BR");
     expect(document.documentElement.lang).toBe("pt-BR");
     expect(localStorage.getItem(localePreferenceKey)).toBe("pt-BR");
     setLocalePreference("en");
@@ -118,11 +131,12 @@ describe("Device language", () => {
     const load = new Promise<LocalePreference>(complete => {
       resolve = complete;
     });
-    const set = vi.fn(async () => {});
+    const { firstWrite, set } = recordDesktopWrites();
     dispose = installLocaleRuntime({ get: () => load, set });
     setLocalePreference("en");
     resolve("pt-BR");
-    await vi.waitFor(() => expect(set).toHaveBeenCalledWith("en", "en"));
+    await firstWrite;
+    expect(set).toHaveBeenCalledWith("en", "en");
     expect(getLocalePreference()).toBe("en");
   });
 });

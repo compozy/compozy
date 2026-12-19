@@ -1,16 +1,23 @@
-// The first entry owns the base messages. Order also resolves language-only matches.
-export const locales = ["en", "pt-BR"] as const;
-export type Locale = (typeof locales)[number];
+import registry from "./locales.json";
+
+export type Locale = keyof typeof registry.names;
 export type LocalePreference = Locale | "system";
-export const baseLocale = locales[0];
-export const localeNames: Readonly<Record<Locale, string>> = {
-  en: "English",
-  "pt-BR": "Português (Brasil)",
-};
+export const localeNames = Object.freeze(registry.names);
 
 export function isLocale(value: unknown): value is Locale {
-  return locales.some(locale => value === locale);
+  return typeof value === "string" && Object.hasOwn(localeNames, value);
 }
+
+if (!isLocale(registry.base)) throw new Error("Register the base language in locales.json.");
+export const baseLocale: Locale = registry.base;
+// Keep the same fallback order for the browser, desktop and native catalog readers.
+export const locales = Object.freeze([
+  baseLocale,
+  ...Object.keys(localeNames)
+    .filter(isLocale)
+    .filter(locale => locale !== baseLocale)
+    .sort(),
+]);
 
 export function isLocalePreference(value: unknown): value is LocalePreference {
   return value === "system" || isLocale(value);

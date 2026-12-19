@@ -43,6 +43,8 @@ export function localeBundleReport(): Plugin {
           if (compilerPattern.test(id))
             this.error("Remove the Paraglide compiler from the client.");
           const name = domainPattern.exec(id)?.[1];
+          if (name?.startsWith("native_"))
+            this.error(`Remove the native catalog ${name} from the client.`);
           if (name)
             domains.push({
               name,

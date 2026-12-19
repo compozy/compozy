@@ -58,7 +58,13 @@
             "dependsOn": [],
             "outputLogs": "new-only",
             "passThroughEnv": ["CI"],
-            "inputs": ["package.json", "messages/**/*.json", "scripts/*.ts", "src/*.ts"],
+            "inputs": [
+                "package.json",
+                "messages/**/*.json",
+                "scripts/*.ts",
+                "src/*.ts",
+                "src/locales.json"
+            ],
             "outputs": ["generated/**"]
         },
         "@compozy/i18n#test": {

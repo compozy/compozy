@@ -1,7 +1,7 @@
 # Localize a feature
 
 Implement each human-facing change in every locale in the same commit or PR.
-See [the locale registry](src/locales.ts) for the supported codes and language names.
+See [the locale registry](src/locales.json) for the supported codes and language names.
 English is the base language. Brazilian Portuguese uses `pt-BR`.
 
 ## Author messages
@@ -54,14 +54,21 @@ Never change global state for a server request. The interface language does not 
 Preserve the React tree, active sessions, focus and drafts during a switch.
 Do not change route keys or reload windows. Never translate DOM text or stored data.
 
-To add a locale, extend `locales` and `localeNames` in `src/locales.ts`.
+To add a locale, add its tag and self-name to `names` in `src/locales.json`.
 Supply each domain file and corresponding content for every affected surface.
-Keep the base locale first. The registry order determines the fallback for language-only matches.
+Language-only matches use the base locale first, then the other tags in lexical order.
+
+Use `native_*` domains for server-rendered Go content. Go embeds those catalogs and the locale registry directly.
+The Go build requires no JavaScript generation. Do not import native domains in the browser.
+
+Bundled extensions embed their own `extensions/<extension>/messages/<domain>/<locale>.json` files.
+Use the same domain prefixes and named inputs. Preflight validates every extension catalog, including extension-only changes.
+Keep the SDK independent of daemon packages and the source checkout.
 
 ## Generation and caching
 
-Paraglide compiles every pattern through `compilePattern`. It uses local dependencies without remote plugins or a project database.
-Each domain emits one tree-shakable JS module, one declaration file and one digest.
+Paraglide compiles each client pattern through `compilePattern`. It uses local dependencies without remote plugins or a project database.
+Each client domain emits one tree-shakable JS module, one declaration file and one digest.
 The digest covers the locale sources, generator, registry, pinned compiler dependency and both outputs.
 The generator validates changes before publication and preserves unchanged files.
 It removes obsolete domain files. Vite observes catalog edits and regenerates the affected modules.

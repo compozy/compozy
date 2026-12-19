@@ -92,4 +92,16 @@ describe("Paraglide domain generation", () => {
     await expect(run()).rejects.toThrow("second");
     expect(readFileSync(first, "utf8")).toBe(original);
   });
+
+  it("Should validate native catalogs without exposing browser modules", async () => {
+    const { messages, out, write, run } = fixture();
+    write("native_panel", "Count: {count}");
+    const cold = await run();
+    expect(cold.nativeDomains).toEqual(["native_panel"]);
+    expect(cold.compiled).toEqual(["first", "second"]);
+    expect(existsSync(join(out, "native_panel.js"))).toBe(false);
+    expect(existsSync(join(out, "native_panel.d.ts"))).toBe(false);
+    writeFileSync(join(messages, "native_panel", "pt-BR.json"), '{"native_panel_label":"Total"}');
+    await expect(run()).rejects.toThrow("native_panel_label");
+  });
 });

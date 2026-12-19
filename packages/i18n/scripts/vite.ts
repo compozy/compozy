@@ -8,6 +8,7 @@ import type { Plugin } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const messages = join(root, "messages");
+const registry = join(root, "src", "locales.json");
 const generator = join(root, "scripts", "generate.ts");
 const execute = promisify(execFile);
 
@@ -32,11 +33,13 @@ export function messageCatalogs(): Plugin {
     },
     configureServer(server) {
       if (server.config.server.watch === null) return;
-      server.watcher.add(messages);
+      server.watcher.add([messages, registry]);
       let timer: ReturnType<typeof setTimeout> | undefined;
       let pending = Promise.resolve();
       function refresh(path: string) {
-        if (!resolve(path).startsWith(join(messages, "/")) || !path.endsWith(".json")) return;
+        const file = resolve(path);
+        if (file !== registry && (!file.startsWith(join(messages, "/")) || !file.endsWith(".json")))
+          return;
         clearTimeout(timer);
         timer = setTimeout(() => {
           pending = pending.then(async () => {
