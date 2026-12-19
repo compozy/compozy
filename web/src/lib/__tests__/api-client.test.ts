@@ -1,9 +1,11 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   apiBaseUrl,
   apiClient,
   apiErrorMessage,
+  apiErrorDiagnosticMessage,
   apiRequestFailed,
   daemonFetch,
   defaultApiErrorMessage,
@@ -171,6 +173,32 @@ describe("api client trace propagation", () => {
 });
 
 describe("api client helpers", () => {
+  it("localizes known daemon codes and preserves provider and unknown errors", () => {
+    const previous = getLocalePreference();
+    const payload = {
+      code: "session_not_found",
+      error: "Unknown session 27",
+      diagnostic: { code: "config_invalid", title: "Configuration", message: "Wrong key" },
+    };
+    try {
+      setLocalePreference("pt-BR");
+      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada.");
+      expect(apiErrorDiagnosticMessage(payload)).toBe("A configuração é inválida.");
+      expect(apiErrorMessage({ ...payload, code: "new_error" })).toBe("Unknown session 27");
+      expect(apiErrorMessage({ ...payload, provider_error: "upstream" })).toBe(
+        "Unknown session 27"
+      );
+      expect(apiErrorDiagnosticMessage({ ...payload, provider_error: "upstream" })).toBe(
+        "Configuration: Wrong key"
+      );
+      setLocalePreference("en");
+      expect(apiErrorMessage(payload)).toBe("Unknown session 27");
+      expect(apiErrorDiagnosticMessage(payload)).toBe("Configuration: Wrong key");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("normalizes api error messages from strings and payload objects", () => {
     expect(apiErrorMessage("  daemon offline  ")).toBe("daemon offline");
     expect(apiErrorMessage({ error: "  typed payload  " })).toBe("typed payload");
