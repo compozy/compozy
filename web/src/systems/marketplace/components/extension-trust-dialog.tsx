@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
 import { ConfirmDialog, Spinner } from "@compozy/ui";
@@ -36,8 +38,12 @@ function ExtensionTrustDialog({
   onConfirm,
   onOpenChange,
 }: ExtensionTrustDialogProps) {
+  const locale = useLocale();
+
   const updating = action === "update";
-  const actionLabel = updating ? "Update" : "Install";
+  const actionLabel = updating
+    ? m.marketplace_update({}, { locale })
+    : m.marketplace_install({}, { locale });
   return (
     <ConfirmDialog
       body={
@@ -45,13 +51,13 @@ function ExtensionTrustDialog({
           <MarketplaceTrustWarningList items={warnings} />
         ) : (
           <p className="text-small-body text-muted-foreground">
-            There are no specific warnings. Check where it comes from before you continue.
+            {m.marketplace_there_are_no_specific_warnings_check_where_it({}, { locale })}
           </p>
         )
       }
       bodyProps={{ className: "max-h-[min(60vh,32rem)] overflow-y-auto" }}
       cancelButtonProps={{ disabled: pending }}
-      cancelLabel="Cancel"
+      cancelLabel={m.marketplace_cancel({}, { locale })}
       confirmButtonProps={{ "data-testid": "extension-trust-confirm" }}
       confirmLabel={
         pending ? (
@@ -60,7 +66,7 @@ function ExtensionTrustDialog({
             {actionLabel}…
           </>
         ) : (
-          `${actionLabel} anyway`
+          m.marketplace_actionlabel_anyway({ actionLabel }, { locale })
         )
       }
       contentProps={{
@@ -69,7 +75,14 @@ function ExtensionTrustDialog({
       }}
       description={
         description ??
-        `This extension isn't verified. Review the warnings before ${updating ? "updating" : "installing"} it.`
+        m.marketplace_this_extension_isnt_verified_review_the_warnings_before(
+          {
+            value: updating
+              ? m.marketplace_updating_3({}, { locale })
+              : m.marketplace_installing({}, { locale }),
+          },
+          { locale }
+        )
       }
       error={error || undefined}
       icon={AlertTriangle}
@@ -77,7 +90,7 @@ function ExtensionTrustDialog({
       onConfirm={onConfirm}
       onOpenChange={onOpenChange}
       open={open}
-      title={`${actionLabel} ${name}?`}
+      title={m.marketplace_actionlabel_name({ actionLabel, name }, { locale })}
       tone="warning"
     />
   );

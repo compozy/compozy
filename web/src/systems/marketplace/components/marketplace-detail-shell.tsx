@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, type LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -213,10 +215,12 @@ function MarketplaceDetailRailNote({ children }: { children: ReactNode }) {
 
 /** Rail property row linking to the entry's repository as an owner/repo slug. */
 function MarketplaceRepositoryRow({ repository }: { repository: string | undefined }) {
+  const locale = useLocale();
+
   const url = repository?.trim();
   if (!url) return null;
   return (
-    <PropertyRow label="Repository" valueTitle={url}>
+    <PropertyRow label={m.marketplace_repository({}, { locale })} valueTitle={url}>
       <a
         className="min-w-0 whitespace-normal wrap-anywhere font-mono text-eyebrow text-muted-foreground transition-colors duration-base hover:text-fg focus-visible:underline"
         href={url}

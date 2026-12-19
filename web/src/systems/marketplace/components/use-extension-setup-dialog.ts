@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/marketplace";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -127,8 +128,8 @@ function generalSaveError(error: Error | null): Error | null {
 }
 
 function reportSaved(name: string, result: ExtensionInputsState) {
-  toast.success("Setup saved");
-  if (result.reloaded) toast.success(`Restarted ${name}`);
+  toast.success(m.marketplace_setup_saved());
+  if (result.reloaded) toast.success(m.marketplace_restarted_name({ name }));
   // MCP-only daemon_env inputs still reach their server through the daemon environment.
   const unreached: string[] = [];
   for (const input of result.inputs) {
@@ -137,7 +138,9 @@ function reportSaved(name: string, result: ExtensionInputsState) {
   }
   if (unreached.length > 0) {
     toast.info(
-      `${unreached.join(", ")} still using the daemon environment; the extension process does not receive it.`
+      m.marketplace_value_still_using_the_daemon_environment_the_extension({
+        value: unreached.join(", "),
+      })
     );
   }
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, SlidersHorizontal } from "@compozy/ui/icons";
 
 import { Button, PropertyRowSkeleton, SkeletonRegion } from "@compozy/ui";
@@ -25,6 +27,8 @@ function MarketplaceDetailManageFallbackBody({
   onRetry,
   testId,
 }: MarketplaceDetailManageFallbackBodyProps) {
+  const locale = useLocale();
+
   if (isLoading) {
     return (
       <SkeletonRegion className="px-3.5" data-testid={testId} label={loadingMessage}>
@@ -43,7 +47,7 @@ function MarketplaceDetailManageFallbackBody({
       ) : null}
       <div className="pb-1">
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-          Retry management
+          {m.marketplace_retry_management({}, { locale })}
         </Button>
       </div>
     </div>
@@ -66,13 +70,18 @@ function MarketplaceDetailManageFallbackCard({
   onRetry,
   testId,
 }: MarketplaceDetailManageFallbackCardProps) {
+  const locale = useLocale();
+
   return (
-    <MarketplaceDetailRailCard icon={SlidersHorizontal} title="Manage">
+    <MarketplaceDetailRailCard
+      icon={SlidersHorizontal}
+      title={m.marketplace_manage({}, { locale })}
+    >
       <MarketplaceDetailManageFallbackBody
         error={error}
-        errorMessage={`${label} management could not be loaded.`}
+        errorMessage={m.marketplace_label_management_could_not_be_loaded({ label }, { locale })}
         isLoading={isLoading}
-        loadingMessage={`Loading ${label} management…`}
+        loadingMessage={m.marketplace_loading_label_management({ label }, { locale })}
         onRetry={onRetry}
         testId={testId}
       />

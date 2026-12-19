@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, RefreshCw, Store } from "@compozy/ui/icons";
 
 import {
@@ -32,13 +34,15 @@ interface MarketplacePageProps {
  * body = the managed MCP server list Settings shows. Strip = search · Plugins | MCPs.
  */
 function MarketplacePage({ search, liveDataEnabled = true }: MarketplacePageProps) {
+  const locale = useLocale();
+
   const browse = useMarketplaceBrowse(search, liveDataEnabled);
   const { actions, addMarketplace, install, kind, mcp, page, query, strip } = browse;
   const mcpCount = mcp.collection.isPending ? "–" : mcp.servers.length;
 
   useTopbarSlot({
     glyph: <Store />,
-    crumb: "Marketplace",
+    crumb: m.marketplace_marketplace({}, { locale }),
     // Each kind counts only itself: catalog entries or MCP servers, never a sum.
     count: kind === "mcps" ? mcpCount : page.isLoading && !page.total ? "–" : page.total,
     actions:
@@ -51,7 +55,7 @@ function MarketplacePage({ search, liveDataEnabled = true }: MarketplacePageProp
           variant="secondary"
         >
           <Plus aria-hidden="true" />
-          Add MCP server
+          {m.marketplace_add_mcp_server({}, { locale })}
         </Button>
       ) : (
         <>
@@ -59,7 +63,7 @@ function MarketplacePage({ search, liveDataEnabled = true }: MarketplacePageProp
             <TooltipTrigger
               render={
                 <Button
-                  aria-label="Refresh"
+                  aria-label={m.marketplace_refresh({}, { locale })}
                   data-testid="marketplace-refresh"
                   disabled={page.isRefreshing}
                   onClick={() => void page.refresh()}
@@ -75,7 +79,7 @@ function MarketplacePage({ search, liveDataEnabled = true }: MarketplacePageProp
                 <RefreshCw aria-hidden="true" className="size-3.5" />
               )}
             </TooltipTrigger>
-            <TooltipContent>Refresh catalog</TooltipContent>
+            <TooltipContent>{m.marketplace_refresh_catalog({}, { locale })}</TooltipContent>
           </Tooltip>
           <MarketplaceAddMenu
             onAddMarketplace={addMarketplace.open}
@@ -114,7 +118,17 @@ function MarketplacePage({ search, liveDataEnabled = true }: MarketplacePageProp
       <span aria-live="polite" className="sr-only" data-testid="marketplace-live-region">
         <span>
           {query
-            ? `Search updated · ${kind === "mcps" ? mcp.filteredServers.length : page.catalogItems.length} results`
+            ? (kind === "mcps" ? mcp.filteredServers.length : page.catalogItems.length) === 1
+              ? m.marketplace_search_updated_one({}, { locale })
+              : m.marketplace_search_updated_count_results(
+                  {
+                    count: (kind === "mcps"
+                      ? mcp.filteredServers.length
+                      : page.catalogItems.length
+                    ).toLocaleString(locale),
+                  },
+                  { locale }
+                )
             : ""}
         </span>
         <span>{kind === "mcps" ? "" : actions.announcement}</span>

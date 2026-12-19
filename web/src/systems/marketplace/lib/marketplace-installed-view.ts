@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import type { ExtensionEntry, InstalledExtensionView } from "@/systems/extensions";
 
 import type { MarketplaceCatalogListing } from "../types";
@@ -8,16 +10,18 @@ export const COMPOZY_CATALOG_SOURCE = "compozy-catalog";
  * Plain names for the preset sources CompozyOS ships; any other source reads as its own name.
  * The daemon reports source ids only, so the preset wording lives here beside the catalog id.
  */
-const SOURCE_LABELS: Readonly<Record<string, string>> = {
-  [COMPOZY_CATALOG_SOURCE]: "CompozyOS catalog",
-  "compozy-plugins": "CompozyOS plugins",
-  "claude-plugins-official": "Claude plugins",
-};
+const sourceLabelsForLocale = (locale = getLocale()): Readonly<Record<string, string>> => ({
+  [COMPOZY_CATALOG_SOURCE]: m.marketplace_compozyos_catalog({}, { locale }),
+  "compozy-plugins": m.marketplace_compozyos_plugins({}, { locale }),
+  "claude-plugins-official": m.marketplace_claude_plugins({}, { locale }),
+});
 
 /** "Claude plugins" for `claude-plugins-official`; a custom source keeps its registered name. */
-export function marketplaceSourceLabel(source: string): string {
+export function marketplaceSourceLabel(source: string, locale = getLocale()): string {
   const name = source.trim();
-  return Object.hasOwn(SOURCE_LABELS, name) ? SOURCE_LABELS[name]! : name;
+  return Object.hasOwn(sourceLabelsForLocale(locale), name)
+    ? sourceLabelsForLocale(locale)[name]!
+    : name;
 }
 
 /** Stable origin key for a catalog row: `source_ref` when the daemon reports it, else the source name. */
@@ -60,36 +64,49 @@ export function installedOriginWord(item: InstalledExtensionView): string | null
 }
 
 /** Scope word only when the instance is not global. */
-export function installedScopeWord(extension: ExtensionEntry): string | null {
-  if (extension.workspace_id?.trim()) return "This project";
+export function installedScopeWord(extension: ExtensionEntry, locale = getLocale()): string | null {
+  if (extension.workspace_id?.trim()) return m.marketplace_this_project({}, { locale });
   const profile = extension.installation_profile?.trim();
-  if (profile) return `profile · ${profile}`;
+  if (profile) return m.marketplace_profile_profile({ profile }, { locale });
   const hasProfileServer = extension.placements?.some(
     placement =>
       placement.kind === "mcp_server" &&
       !placement.dormant &&
       placement.profile === extension.profile
   );
-  return hasProfileServer ? `profile · ${extension.profile}` : null;
+  return hasProfileServer
+    ? m.marketplace_profile_profile({ profile: extension.profile }, { locale })
+    : null;
 }
 
-const CONTENT_NOUNS: ReadonlyArray<
-  [key: keyof ExtensionEntry["contents"], singular: string, plural: string]
-> = [
-  ["mcp_servers", "MCP server", "MCP servers"],
+const contentNounsForLocale = (
+  locale = getLocale()
+): ReadonlyArray<[key: keyof ExtensionEntry["contents"], singular: string, plural: string]> => [
+  [
+    "mcp_servers",
+    m.marketplace_mcp_server({}, { locale }),
+    m.marketplace_mcp_servers({}, { locale }),
+  ],
   ["skills", "skill", "skills"],
-  ["agents", "agent", "agents"],
-  ["loops", "loop", "loops"],
+  ["agents", m.marketplace_agent({}, { locale }), m.marketplace_agents({}, { locale })],
+  ["loops", m.marketplace_loop({}, { locale }), m.marketplace_loops({}, { locale })],
   ["hooks", "hook", "hooks"],
 ];
 
 /** "1 MCP server · 2 skills" from the inventory summary; zero of a thing renders nothing. */
-export function formatExtensionContents(contents: ExtensionEntry["contents"] | undefined): string {
+export function formatExtensionContents(
+  contents: ExtensionEntry["contents"] | undefined,
+  locale = getLocale()
+): string {
   if (!contents) return "";
-  return CONTENT_NOUNS.flatMap(([key, singular, plural]) => {
-    const count = contents[key] ?? 0;
-    return count > 0 ? [`${count} ${count === 1 ? singular : plural}`] : [];
-  }).join(" · ");
+  return contentNounsForLocale(locale)
+    .flatMap(([key, singular, plural]) => {
+      const count = contents[key] ?? 0;
+      return count > 0
+        ? [`${count.toLocaleString(locale)} ${count === 1 ? singular : plural}`]
+        : [];
+    })
+    .join(" · ");
 }
 
 /** Catalog detail search that keeps the installed identity of a row. */
@@ -124,4 +141,43 @@ export function catalogDetailSearch(entry: MarketplaceCatalogListing): {
 /** The entry id the detail route resolves for an installed row. */
 export function installedEntryId(item: InstalledExtensionView): string {
   return item.listing?.entry_id ?? item.extension.origin?.entry_id ?? item.extension.name;
+}
+
+/** Translate the daemon taxonomy by ID. Keep labels for new IDs and custom sources. */
+export function categoryLabel(
+  id: string | null | undefined,
+  fallback: string,
+  locale = getLocale()
+): string {
+  if (locale === "en") return fallback;
+  switch (id) {
+    case "productivity":
+      return m.marketplace_productivity({}, { locale });
+    case "communication":
+      return m.marketplace_communication({}, { locale });
+    case "design":
+      return m.marketplace_design({}, { locale });
+    case "development":
+      return m.marketplace_development({}, { locale });
+    case "data":
+      return m.marketplace_data_analytics({}, { locale });
+    case "cloud":
+      return m.marketplace_cloud_infrastructure({}, { locale });
+    case "finance":
+      return m.marketplace_finance_payments({}, { locale });
+    case "sales-marketing":
+      return m.marketplace_sales_marketing({}, { locale });
+    case "research":
+      return m.marketplace_research_learning({}, { locale });
+    case "security":
+      return m.marketplace_security({}, { locale });
+    case "ai-agents":
+      return m.marketplace_ai_agents({}, { locale });
+    case "more":
+      return m.marketplace_more({}, { locale });
+    case "featured":
+      return m.marketplace_featured({}, { locale });
+    default:
+      return fallback;
+  }
 }

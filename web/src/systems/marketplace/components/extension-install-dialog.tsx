@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -69,6 +71,8 @@ export function ExtensionInstallDialog({
   onOpenChange,
   onSubmit,
 }: ExtensionInstallDialogProps) {
+  const locale = useLocale();
+
   const [form, setForm] = useState<ExtensionInstallForm>(() =>
     createExtensionInstallForm(initialSource)
   );
@@ -121,9 +125,9 @@ export function ExtensionInstallDialog({
           }}
         >
           <DialogHeader variant="ruled">
-            <DialogTitle>Install an extension</DialogTitle>
+            <DialogTitle>{m.marketplace_install_an_extension({}, { locale })}</DialogTitle>
             <DialogDescription>
-              Install from GitHub, a git link, or a folder on this computer.
+              {m.marketplace_install_from_github_a_git_link_or_a({}, { locale })}
             </DialogDescription>
           </DialogHeader>
 
@@ -157,7 +161,7 @@ export function ExtensionInstallDialog({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.marketplace_cancel({}, { locale })}
             </Button>
             <Button
               data-testid="extension-install-submit"
@@ -165,7 +169,11 @@ export function ExtensionInstallDialog({
               type="submit"
             >
               {pending ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-              {pending ? "Working…" : preview ? "Install" : "Review install"}
+              {pending
+                ? m.marketplace_working({}, { locale })
+                : preview
+                  ? m.marketplace_install({}, { locale })
+                  : m.marketplace_review_install({}, { locale })}
             </Button>
           </DialogFooter>
         </form>
@@ -182,15 +190,22 @@ function ExtensionInstallMoreOptions({
   form: ExtensionInstallForm;
   onChange: (next: Partial<ExtensionInstallForm>) => void;
 }) {
+  const locale = useLocale();
+
   return (
-    <Disclosure data-testid="extension-install-more-options" label="More options">
+    <Disclosure
+      data-testid="extension-install-more-options"
+      label={m.marketplace_more_options({}, { locale })}
+    >
       <div className="flex flex-col gap-4 pt-3">
         {form.source !== "local_path" ? (
           <Field>
             <FieldHeader>
-              <FieldLabel htmlFor="extension-install-version">Version</FieldLabel>
-              <HelpTip label="About version">
-                Optional. Leave empty to take the latest release the source resolves.
+              <FieldLabel htmlFor="extension-install-version">
+                {m.marketplace_version({}, { locale })}
+              </FieldLabel>
+              <HelpTip label={m.marketplace_about_version({}, { locale })}>
+                {m.marketplace_optional_leave_empty_to_take_the_latest_release({}, { locale })}
               </HelpTip>
             </FieldHeader>
             <Input
@@ -206,9 +221,14 @@ function ExtensionInstallMoreOptions({
         {form.source === "github" ? (
           <Field>
             <FieldHeader>
-              <FieldLabel htmlFor="extension-install-asset">Asset</FieldLabel>
-              <HelpTip label="About asset">
-                Optional. Required only when a release publishes several archives.
+              <FieldLabel htmlFor="extension-install-asset">
+                {m.marketplace_asset({}, { locale })}
+              </FieldLabel>
+              <HelpTip label={m.marketplace_about_asset({}, { locale })}>
+                {m.marketplace_optional_required_only_when_a_release_publishes_several(
+                  {},
+                  { locale }
+                )}
               </HelpTip>
             </FieldHeader>
             <Input
@@ -230,10 +250,10 @@ function ExtensionInstallMoreOptions({
           />
           <div className="grid gap-1">
             <FieldLabel htmlFor="extension-install-unverified">
-              Allow an unverified package
+              {m.marketplace_allow_an_unverified_package({}, { locale })}
             </FieldLabel>
             <FieldDescription id="extension-install-unverified-hint">
-              You confirm the warnings before anything is installed.
+              {m.marketplace_you_confirm_the_warnings_before_anything_is_installed({}, { locale })}
             </FieldDescription>
           </div>
         </Field>
@@ -243,6 +263,8 @@ function ExtensionInstallMoreOptions({
 }
 
 export function ExtensionInstallSummary({ preview }: { preview: ExtensionInstallPreview }) {
+  const locale = useLocale();
+
   return (
     <div
       className="divide-y divide-line-soft border-y border-line-soft"
@@ -251,19 +273,27 @@ export function ExtensionInstallSummary({ preview }: { preview: ExtensionInstall
       {preview.declared_profiles.map(profile => (
         <div className="flex items-center gap-2 py-2.5 text-small-body" key={profile.name}>
           <span className="min-w-0 flex-1 text-fg">
-            {profile.create ? "Creates" : "Uses"} profile {profile.name}
+            {profile.create
+              ? m.marketplace_creates({}, { locale })
+              : m.marketplace_uses({}, { locale })}{" "}
+            {m.marketplace_profile_2({}, { locale })} {profile.name}
           </span>
           {(profile.credentials?.length ?? 0) > 0 ? (
             <span className="text-warning">
-              Needs {profile.credentials?.length ?? 0}{" "}
-              {(profile.credentials?.length ?? 0) === 1 ? "credential" : "credentials"}
+              {m.marketplace_needs({}, { locale })} {profile.credentials?.length ?? 0}{" "}
+              {(profile.credentials?.length ?? 0) === 1
+                ? m.marketplace_credential({}, { locale })
+                : m.marketplace_credentials({}, { locale })}
             </span>
           ) : null}
         </div>
       ))}
       {preview.placements.length > 0 ? (
         <div className="py-2.5 text-small-body text-muted-foreground">
-          {preview.placements.length} {preview.placements.length === 1 ? "resource" : "resources"}
+          {preview.placements.length}{" "}
+          {preview.placements.length === 1
+            ? m.marketplace_resource({}, { locale })
+            : m.marketplace_resources({}, { locale })}
         </div>
       ) : null}
     </div>
@@ -279,11 +309,15 @@ function ExtensionInstallSourceFields({
   errors: ExtensionInstallFieldError;
   onChange: (next: Partial<ExtensionInstallForm>) => void;
 }) {
-  const source = EXTENSION_INSTALL_SOURCES.find(item => item.value === form.source);
+  const locale = useLocale();
+
+  const source = EXTENSION_INSTALL_SOURCES(locale).find(item => item.value === form.source);
   return (
     <>
       <Field>
-        <FieldLabel id="extension-install-source-label">Source</FieldLabel>
+        <FieldLabel id="extension-install-source-label">
+          {m.marketplace_source({}, { locale })}
+        </FieldLabel>
         <RadioGroup
           aria-labelledby="extension-install-source-label"
           className="grid gap-2"
@@ -291,7 +325,7 @@ function ExtensionInstallSourceFields({
           onValueChange={value => patch({ source: value as ExtensionInstallSource })}
           value={form.source}
         >
-          {EXTENSION_INSTALL_SOURCES.map(option => (
+          {EXTENSION_INSTALL_SOURCES(locale).map(option => (
             <div className="flex items-center gap-2" key={option.value}>
               <RadioGroupItem
                 data-testid={`extension-install-source-${option.value}`}
@@ -306,9 +340,18 @@ function ExtensionInstallSourceFields({
 
       <Field data-invalid={fieldErrors.ref ? true : undefined}>
         <FieldHeader>
-          <FieldLabel htmlFor="extension-install-ref">{source?.refLabel ?? "Reference"}</FieldLabel>
+          <FieldLabel htmlFor="extension-install-ref">
+            {source?.refLabel ?? m.marketplace_reference({}, { locale })}
+          </FieldLabel>
           {source?.hint ? (
-            <HelpTip label={`About ${source.refLabel.toLowerCase()}`}>{source.hint}</HelpTip>
+            <HelpTip
+              label={m.marketplace_about_value(
+                { value: source.refLabel.toLowerCase() },
+                { locale }
+              )}
+            >
+              {source.hint}
+            </HelpTip>
           ) : null}
         </FieldHeader>
         <Input

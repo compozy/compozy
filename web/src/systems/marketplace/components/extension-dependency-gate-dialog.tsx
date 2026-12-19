@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import type { ExtensionDependencyGate } from "./extension-dependency-model";
 import { ExtensionTrustDialog } from "./extension-trust-dialog";
 
@@ -14,6 +16,8 @@ export function ExtensionDependencyGateDialog({
   onAccept: () => void;
   onCancel: () => void;
 }) {
+  const locale = useLocale();
+
   if (!gate) return null;
   const onOpenChange = (open: boolean) => {
     if (!open) onCancel();
@@ -21,7 +25,10 @@ export function ExtensionDependencyGateDialog({
   return (
     <ExtensionTrustDialog
       action="install"
-      description={`${gate.requiredBy.join(", ")} needs ${gate.name}, which isn't verified. Installing it runs code with the permissions it declares.`}
+      description={m.marketplace_value_needs_name_which_isnt_verified_installing_it(
+        { value: gate.requiredBy.join(", "), name: gate.name },
+        { locale }
+      )}
       key={`trust:${gate.name}`}
       name={gate.name}
       onConfirm={onAccept}

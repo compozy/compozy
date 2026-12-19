@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow, Pill } from "@compozy/ui";
 
 import type { ExtensionDependency } from "@/systems/extensions";
@@ -18,10 +20,15 @@ export function ExtensionDependencyList({
 }: {
   dependencies: readonly ExtensionDependency[];
 }) {
+  const locale = useLocale();
+
   if (dependencies.length === 0) return null;
   return (
-    <section aria-label="Also installs" data-testid="extension-install-dependencies">
-      <Eyebrow className="text-subtle">Also installs</Eyebrow>
+    <section
+      aria-label={m.marketplace_also_installs({}, { locale })}
+      data-testid="extension-install-dependencies"
+    >
+      <Eyebrow className="text-subtle">{m.marketplace_also_installs({}, { locale })}</Eyebrow>
       <ul className="mt-2 divide-y divide-line-soft border-y border-line-soft">
         {dependencies.map(dependency => (
           <ExtensionDependencyRow dependency={dependency} key={dependency.name} />
@@ -32,9 +39,11 @@ export function ExtensionDependencyList({
 }
 
 function ExtensionDependencyRow({ dependency }: { dependency: ExtensionDependency }) {
+  const locale = useLocale();
+
   const version = formatMarketplaceVersion(dependency.version ?? dependency.installed_version);
   const verified = isRegistryVerifiedDependency(dependency);
-  const blocked = extensionDependencyBlockedReason(dependency);
+  const blocked = extensionDependencyBlockedReason(dependency, locale);
   return (
     <li
       className="flex min-w-0 flex-col gap-1 py-2.5 text-small-body wrap-anywhere"
@@ -47,17 +56,19 @@ function ExtensionDependencyRow({ dependency }: { dependency: ExtensionDependenc
         </span>
         {dependency.state === "disabled" ? (
           <Pill size="xs" tone="neutral">
-            Turns on
+            {m.marketplace_turns_on({}, { locale })}
           </Pill>
         ) : null}
         {blocked ? null : (
           <Pill size="xs" tone={verified ? "neutral" : "warning"}>
-            {verified ? "Checked by CompozyOS" : "Not verified"}
+            {verified
+              ? m.marketplace_checked_by_compozyos_2({}, { locale })
+              : m.marketplace_not_verified_2({}, { locale })}
           </Pill>
         )}
       </div>
       <span className="text-form-hint text-muted-foreground">
-        {extensionDependencySourceLabel(dependency.source)} · {dependency.ref}
+        {extensionDependencySourceLabel(dependency.source, locale)} · {dependency.ref}
       </span>
       {blocked ? (
         <span className="text-form-hint text-warning" role="alert">
