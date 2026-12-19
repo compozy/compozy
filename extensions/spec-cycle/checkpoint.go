@@ -11,17 +11,16 @@ import (
 )
 
 const (
-	maxParts             = 60
-	planProposed         = "proposed"
-	planAccepted         = "accepted"
-	integrating          = "integrating"
-	checkPending         = "pending"
-	checkPassed          = "passed"
-	checkSkipped         = "skipped"
-	partBlocked          = "blocked"
-	partRepairing        = "repairing"
-	partIntegrated       = "integrated"
-	conductorNoticeTitle = "Handled by conductor"
+	maxParts       = 60
+	planProposed   = "proposed"
+	planAccepted   = "accepted"
+	integrating    = "integrating"
+	checkPending   = "pending"
+	checkPassed    = "passed"
+	checkSkipped   = "skipped"
+	partBlocked    = "blocked"
+	partRepairing  = "repairing"
+	partIntegrated = "integrated"
 )
 
 var (

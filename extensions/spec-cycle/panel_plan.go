@@ -17,7 +17,8 @@ import (
 func (m *panelModel) stageTrack() contracts.PanelBlock {
 	var stages []contracts.PanelStage
 	var segments []contracts.PanelSegment
-	for i, label := range phases {
+	for i, phase := range phases {
+		label := m.locale.text(phase.label)
 		status := queued
 		switch {
 		case i < m.phase || m.state == done:
@@ -25,11 +26,11 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		case i == m.phase && m.state != waiting:
 			status = m.state
 		}
-		stage := contracts.PanelStage{ID: strings.ToLower(label), Label: m.locale.text(label), Status: status}
+		stage := contracts.PanelStage{ID: phase.id, Label: label, Status: status}
 		if status == done {
 			segments = append(
 				segments,
-				contracts.PanelSegment{Label: m.locale.text(label), Value: 1, Tone: successTone},
+				contracts.PanelSegment{Label: label, Value: 1, Tone: successTone},
 			)
 		}
 		if i == m.phase && len(m.parts) > 0 && (i == 2 || i == 3) {
@@ -48,19 +49,23 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		if len(reasons) > 0 {
 			loops = append(loops, contracts.PanelLoop{
 				ID: from + "-fixes", From: from, To: "build",
-				Count: len(reasons), Label: m.locale.text("Fixes"), Reasons: reasons,
+				Count: len(reasons), Label: m.locale.text("spec_cycle_fixes"), Reasons: reasons,
 			})
 		}
 	}
 	return panel.StageTrack(
 		contracts.PanelBlock{
-			Title:    m.locale.text("Progress"),
-			Subtitle: m.locale.text(progressHelp),
+			Title:    m.locale.text("spec_cycle_progress"),
+			Subtitle: m.locale.text("spec_cycle_progress_help"),
 			Stages:   stages,
 			Loops:    loops,
 		},
 		panel.Progress(
-			contracts.PanelBlock{Title: m.locale.text("Progress"), Total: float64(len(phases)), Segments: segments},
+			contracts.PanelBlock{
+				Title:    m.locale.text("spec_cycle_progress"),
+				Total:    float64(len(phases)),
+				Segments: segments,
+			},
 		),
 	)
 }
@@ -68,7 +73,7 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 func (m *panelModel) criticalPath() contracts.PanelBlock {
 	if len(m.parts) == 0 {
 		return panel.Empty(
-			contracts.PanelBlock{Title: m.locale.text("The path to finish appears when the build plan is available.")},
+			contracts.PanelBlock{Title: m.locale.text("spec_cycle_path_later")},
 		)
 	}
 	layers := make(map[string]string)
@@ -97,13 +102,13 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 		)
 	}
 	path := contracts.PanelBlock{
-		Title:    m.locale.text("Path to finish"),
-		Subtitle: m.locale.text(pathHelp),
+		Title:    m.locale.text("spec_cycle_path_title"),
+		Subtitle: m.locale.text("spec_cycle_path_help"),
 		Lanes:    lanes,
 		Spans:    spans,
 	}
 	return panel.CriticalPath(path,
-		listBlock(m.locale.text("Path to finish"), rows))
+		listBlock(m.locale.text("spec_cycle_path_title"), rows))
 }
 
 func (part partView) elapsed() *int64 {
@@ -128,9 +133,9 @@ func (part partView) elapsed() *int64 {
 }
 
 func (m *panelModel) dag() contracts.PanelBlock {
-	partsGraphLabel := m.locale.text("Parts and dependencies")
+	partsGraphLabel := m.locale.text("spec_cycle_parts_graph")
 	if len(m.parts) == 0 {
-		return panel.Empty(contracts.PanelBlock{Title: m.locale.text("The build plan has no parts to show yet.")})
+		return panel.Empty(contracts.PanelBlock{Title: m.locale.text("spec_cycle_parts_empty")})
 	}
 	critical := criticalChain(m.source.Plan)
 	var nodes []contracts.PanelNode
@@ -174,7 +179,11 @@ func (m *panelModel) dag() contracts.PanelBlock {
 		return listBlock(partsGraphLabel, rows)
 	}
 	graph := contracts.PanelBlock{
-		Title: partsGraphLabel, Subtitle: m.locale.text(partsHelp), Nodes: nodes, Edges: edges, TableFallback: true,
+		Title:         partsGraphLabel,
+		Subtitle:      m.locale.text("spec_cycle_parts_help"),
+		Nodes:         nodes,
+		Edges:         edges,
+		TableFallback: true,
 	}
 	return panel.DAG(graph,
 		panel.Graph(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges}))
@@ -250,9 +259,9 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		known             int
 	}
 	roles := []roleUsage{
-		{role: builderRole, label: m.locale.text(buildingLabel), tone: neutralTone},
-		{role: reviewerRole, label: m.locale.text("Reviewing"), tone: "info"},
-		{role: conductorRole, label: m.locale.text("Coordinating"), tone: "muted"},
+		{role: builderRole, label: m.locale.text("spec_cycle_building_label"), tone: neutralTone},
+		{role: reviewerRole, label: m.locale.text("spec_cycle_reviewing"), tone: "info"},
+		{role: conductorRole, label: m.locale.text("spec_cycle_coordinating"), tone: "muted"},
 	}
 	var segments []contracts.PanelSegment
 	var missing []string
@@ -289,13 +298,11 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		label += " · " + cost
 	}
 	if !complete {
-		label += m.locale.text(" · Partial")
+		label += m.locale.text("spec_cycle_partial")
 	}
 	meter := contracts.PanelBlock{
-		Title: m.locale.text(
-			"Usage",
-		),
-		Subtitle:       m.locale.text(usageHelp),
+		Title:          m.locale.text("spec_cycle_usage"),
+		Subtitle:       m.locale.text("spec_cycle_usage_help"),
 		Unit:           "tokens",
 		Total:          total,
 		Complete:       &complete,
@@ -311,7 +318,7 @@ func (m *panelModel) budget() contracts.PanelBlock {
 	}
 	return panel.BudgetMeter(
 		meter,
-		panel.Section(contracts.PanelBlock{Title: m.locale.text("Usage"), Blocks: children}),
+		panel.Section(contracts.PanelBlock{Title: m.locale.text("spec_cycle_usage"), Blocks: children}),
 	)
 }
 
@@ -367,7 +374,7 @@ func (locale panelLanguage) compactCount(value float64) string {
 
 func (locale panelLanguage) statusLabel(status string) string {
 	return map[string]string{
-		queued: locale.text("Queued"), waiting: locale.text("Waiting"), running: locale.text("Working"), attention: locale.text("Needs you"),
-		done: locale.text("Done"), failed: locale.text("Failed"), checkPending: locale.text("Pending"), checkPassed: locale.text("Passed"), checkSkipped: locale.text("Skipped"),
+		queued: locale.text("spec_cycle_queued"), waiting: locale.text("spec_cycle_waiting"), running: locale.text("spec_cycle_working"), attention: locale.text("spec_cycle_needs_you"),
+		done: locale.text("spec_cycle_done"), failed: locale.text("spec_cycle_failed"), checkPending: locale.text("spec_cycle_pending"), checkPassed: locale.text("spec_cycle_passed"), checkSkipped: locale.text("spec_cycle_skipped"),
 	}[status]
 }
