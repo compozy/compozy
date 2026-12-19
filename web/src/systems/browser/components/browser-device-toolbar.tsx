@@ -150,7 +150,7 @@ function DeviceControls({
                 ([name, id, label, , , traits]) =>
                   group === name && (
                     <option key={id} value={id}>
-                      {label} · {traits.dpr}×{traits.touch ? " · Touch" : " · Size only"}
+                      {label} · {traits.touch ? `${traits.dpr}× · Touch` : "Size only"}
                     </option>
                   )
               )}

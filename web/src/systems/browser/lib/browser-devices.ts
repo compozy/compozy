@@ -50,8 +50,8 @@ export const browserDevices = [
     1280,
     { dpr: 2, mobile: false, touch: true },
   ],
-  ["Desktop", "nest-hub", "Nest Hub", 1024, 600, { dpr: 1, mobile: false, touch: false }],
-  ["Desktop", "nest-hub-max", "Nest Hub Max", 1280, 800, { dpr: 1, mobile: false, touch: false }],
+  ["Desktop", "nest-hub", "Nest Hub", 1024, 600, { mobile: false, touch: false }],
+  ["Desktop", "nest-hub-max", "Nest Hub Max", 1280, 800, { mobile: false, touch: false }],
 ] as const;
 export const validBrowserSize = ({ width, height }: BrowserViewport) =>
   [width, height].every(n => Number.isInteger(n) && n >= 100 && n <= 4096);

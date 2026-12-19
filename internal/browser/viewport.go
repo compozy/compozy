@@ -131,17 +131,15 @@ func (d displayRequest) valid() bool {
 }
 
 type deviceTraits struct {
-	density       float64
-	mobile, touch bool
+	density                 float64
+	mobile, touch, sizeOnly bool
 }
 
 func traits(v Viewport) deviceTraits {
-	if v.Mode != viewportPreset {
-		return deviceTraits{density: 1}
+	if v.Mode != viewportPreset || v.PresetID == "nest-hub" || v.PresetID == "nest-hub-max" {
+		return deviceTraits{density: 1, sizeOnly: true}
 	}
 	switch v.PresetID {
-	case "nest-hub", "nest-hub-max":
-		return deviceTraits{density: 1}
 	case "surface-pro-7", "asus-zenbook-fold":
 		return deviceTraits{density: 2, touch: true}
 	case "iphone-se", "iphone-xr", "ipad-mini", "ipad-air", "ipad-pro", "surface-duo":
@@ -160,8 +158,9 @@ func zoomViewport(box Viewport, zoom float64) Viewport {
 }
 
 func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
-	step := traits(v).density
-	if v.Mode != viewportPreset {
+	device := traits(v)
+	step := device.density
+	if device.sizeOnly {
 		for _, d := range densities {
 			step = max(step, min(3, math.Ceil(d)))
 		}
