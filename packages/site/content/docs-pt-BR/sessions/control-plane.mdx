@@ -1,0 +1,127 @@
+---
+title: "Plano de controle de sessões"
+description: "Envie mensagens adicionais, oriente o trabalho em andamento e recupere o resultado de comandos já aceitos."
+---
+
+Quando uma sessão está ocupada, o envio de prompts segue a configuração `session.busy_input.default_mode`, cujo padrão é `steer`. Uma sessão ociosa inicia um turno normal. As flags `--queue`, `--steer` e `--interrupt` substituem o padrão da sessão ocupada para um único envio.
+
+Sem suporte nativo ao direcionamento, a solicitação indica `pending_boundary` enquanto as ferramentas em execução terminam. O cancelamento ocorre após o último resultado de ferramenta ou ao atingir `session.busy_input.steer_boundary_timeout` (padrão de `45s`), o que ocorrer primeiro. Se o provider não emitir eventos de ferramentas, a resposta indica `after_turn` e a orientação entra na fila. Definir o tempo limite como `"0s"` restaura o cancelamento imediato quando o direcionamento nativo não está disponível. Para cancelar de imediato, solicite uma interrupção explícita.
+
+```bash
+compozy session prompt sess_1234 "Prefer the smaller patch."
+compozy session prompt sess_1234 "Run the next check." --queue
+compozy session prompt sess_1234 "Change direction." --steer --expected-turn turn_1234 -o json
+```
+
+O direcionamento usa a capacidade anunciada pelo agente em execução. Quando o agente aceita a injeção da orientação, o turno continua ativo. Se a injeção estiver indisponível ou for recusada, a entrega segue as regras de espera e tempo limite descritas acima. `interrupt_fallback` registra a substituição quando o CompozyOS inicia o cancelamento.
+
+| `steer_delivery`     | Significado                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `injected`           | O turno ativo recebeu a orientação.                                                                |
+| `pending_injection`  | O agente aceitou a orientação e aguarda o momento de inseri-la.                                    |
+| `pending_boundary`   | O sistema aguarda o término das ferramentas ativas ou o tempo limite antes de interromper o turno. |
+| `after_turn`         | O runtime não emitiu eventos de ferramentas. A orientação aguarda na fila até o fim do turno.      |
+| `interrupt_fallback` | O CompozyOS aceitou uma substituição por meio de uma interrupção.                                  |
+
+Uma orientação com `after_turn` segue a ordem normal da fila, depois das mensagens anteriores do operador. Como a entrega ainda está pendente, uma orientação mais recente pode substituí-la. Uma orientação com `pending_boundary` mantém a prioridade de substituição se o turno terminar naturalmente. Uma interrupção explícita do operador substitui orientações humanas anteriores que estejam reservadas, aguardando o término das ferramentas ou com injeção pendente. Isso vale mesmo que a interrupção não traga texto substituto. O sistema preserva as injeções confirmadas e as mensagens comuns da fila. Uma conclusão nativa tardia não reativa orientações substituídas. A relação de substituição persiste após a reinicialização. A ativação da sessão recupera um marcador ausente no histórico. O sistema pode detectar uma pausa na atividade e agir logo após aceitar `pending_boundary`. Ao repetir a solicitação, você recebe o comprovante da aceitação original.
+
+Quando o agente confirma o direcionamento em tempo real, o sistema salva uma única mensagem no turno ativo, com a identidade original. Os comprovantes persistentes de entrega mantêm o texto e a identidade originais das orientações pendentes e substituídas. Se uma injeção pendente exigir uma interrupção posterior, o sistema reserva o turno de substituição antes de processar a fila. A repetição preserva o resultado da aceitação original e evita uma segunda entrega da entrada.
+
+A resposta de uma sessão ocupada contém `disposition`, `steer_delivery`, `turn_id`, `entry_id`, `message_id`, `idempotency_key`, `queue_position` e `replayed`. Respostas sem direcionamento omitem `steer_delivery`. HTTP e UDS retornam esse objeto em `prompt`. A saída JSON da CLI e as ferramentas nativas usam a mesma estrutura. Os campos antigos `status` e `delivery` e os campos da fila continuam disponíveis durante o período de compatibilidade. Consulte `steer_delivery` para saber o resultado da injeção. O campo antigo `delivery` descreve a programação do envio.
+
+Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` continua disponível com um aviso de descontinuação até a versão 0.5.0.
+
+Se não souber se o envio foi aceito, preserve os dois identificadores retornados ao tentar novamente.
+
+```bash
+compozy session prompt sess_1234 "Prefer the smaller patch." \
+  --message-id msg_original --idempotency-key idem_original
+```
+
+Reutilize o texto, o runtime, o modo e o ID de turno explícito originais. Uma solicitação alterada com a mesma identidade retorna `send_conflict`. Se a aceitação da orientação já tiver um resultado, a repetição retorna o registro da entrega sem repetir a injeção nem o cancelamento.
+
+Por padrão, `compozy__session_prompt` usa `wait:false` e retorna imediatamente a confirmação de que a solicitação foi salva e aceita. Defina `wait:true` para aguardar a conclusão e receber um erro final de runtime se o turno falhar. O daemon gerencia a preferência de mensagens seguintes. Alterar **Comportamento das mensagens seguintes** em Configurações afeta os próximos envios a sessões ocupadas pelo app web, CLI, HTTP, UDS e ferramentas nativas.
+
+Os detalhes da sessão mostram `stop_cause` junto com `stop_reason`, `stop_detail`, `verified` e `escalated`. A causa diferencia uma parada manual (`user_requested`), inatividade e outras origens de encerramento. Uma sessão ativa sem parada não tem causa. Os campos `stopped_by` e `stop_seq` da última parada persistem após recarregar e retomar a sessão. Uma parada solicitada pelo operador registra `human`. Outros responsáveis possíveis são `agent_session`, `extension:<name>`, `automation` e `daemon`. Cada parada incrementa a sequência uma vez.
+
+Ao cancelar um turno, o daemon confirma que a atividade cessou e restabelece o vínculo com o provider se necessário. Depois, registra `session.turn_quiesced` antes de aceitar o próximo turno. O payload bruto inclui `scope: "turn"`, `turn_id`, `verified`, `escalated`, `phase`, `elapsed_ms` e `stop_cause`. Esse comprovante persiste após recarregar a sessão. Um evento `session.stop_escalated` isolado registra apenas a tentativa, sem informar o resultado. Se não puder salvar o comprovante, a sessão mantém `stopping` e recusa trabalho novo até registrar a conclusão.
+
+O histórico do app web agrupa as ferramentas concluídas e os turnos finalizados. Ele mantém abertos os turnos interrompidos e exibe Pensando antes de receber o primeiro conteúdo. Rolar para cima pausa o acompanhamento. O controle de salto volta à atividade em tempo real. Você pode desativar a exibição gradual de texto em Configurações. Ela respeita a preferência de movimento reduzido.
+
+## Consulte as anotações da sessão
+
+Uma sessão pode ter uma anotação gerenciada por uma extensão. Nos detalhes da sessão e nas linhas do catálogo, o campo `annotation` contém `namespace`, `key`, `kind`, `name` e `fold`. Sessões sem anotação omitem o campo.
+
+Use `annotation_namespace` e `annotation_key` em `GET /api/sessions` para filtrar por valores exatos. Antes de contar os resultados ou dividi-los em páginas, o daemon combina esses filtros com o workspace, o perfil e o escopo de arquivamento. Os mesmos filtros estão disponíveis em `GET /api/sessions/facets`.
+
+Uma linha anotada do catálogo inclui `annotated` com as contagens `total`, `working`, `waiting` e `needs_you` de descendentes não arquivados no mesmo namespace e grupo. A contagem inclui descendentes de todos os níveis, mesmo quando a página mostra apenas a sessão pai.
+
+## Gerencie mensagens que aguardam na fila
+
+A interrupção cancela o turno ativo e preserva as mensagens na fila, inclusive as de outros remetentes. A substituição é executada primeiro. Depois, a fila preservada segue a ordem de envio. Para remover o trabalho em espera, use o comando de limpeza explícita.
+
+```bash
+compozy session input list sess_1234 -o json
+compozy session input edit sess_1234 queue_entry_1234 "Run the focused check."
+compozy session input steer sess_1234 queue_entry_1234 "Check this first."
+compozy session input cancel sess_1234 queue_entry_1234
+compozy session input clear sess_1234 -o json
+```
+
+HTTP e UDS oferecem a mesma operação em `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue`. Os agentes usam `compozy__session_inputs_clear`. A resposta contém `cleared_count`, `queue_generation` e `inputs` com o resultado de cada entrada. Uma entrada em envio termina conforme o resultado do envio. Limpar a fila preserva o turno ativo. Cada entrada removida deixa um marcador `queue_cleared` no histórico com o ID e o responsável pela remoção. A remoção e o registro persistente da operação são gravados juntos.
+
+Para limpar apenas a fila que você revisou, passe `expected_queued_ids` na solicitação DELETE. Use um array JSON codificado para URL com todos os IDs das entradas `queued`. Por exemplo, use `?expected_queued_ids=%5B%22inq_a%22%2C%22inq_b%22%5D` para `["inq_a","inq_b"]`. Exclua as entradas `dispatching`. A ordem é indiferente. Se algum ID tiver sido adicionado ou removido, o daemon retorna `409 queue_changed` e preserva a fila e sua geração. Consulte a fila outra vez e confirme a nova lista antes de limpá-la. Um array vazio exige que a lista de espera esteja vazia. Se você omitir o parâmetro, o daemon limpa todas as entradas em espera no momento em que processa a solicitação.
+
+A lista da fila identifica o responsável e usa apenas os status `queued`, `dispatching`, `sent`, `failed` e `canceled`. Se perder a confirmação, o cliente mantém a identidade original localmente como envio não confirmado. Repetir a solicitação com essa identidade recupera o resultado registrado sem novo envio.
+
+Quando uma edição ou promoção para direcionamento falha, HTTP e UDS distinguem os casos a seguir.
+
+| Resposta                   | O que fazer                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `409 input_protected`      | Mantenha o aviso de extensão ou a ativação do daemon na fila ou remova o item. Você não pode editá-lo nem promovê-lo.      |
+| `409 input_held`           | Aguarde o fim da retenção para editar ou promover a entrada. Durante a retenção, você só pode removê-la.                   |
+| `409 input_agent_authored` | Mantenha o texto original da mensagem de outro agente ou da entrada de um componente. Você pode promovê-la sem alterações. |
+| `409 entry_dispatching`    | A entrada está em envio ou já foi enviada. Consulte a conversa antes de enviar outra mensagem.                             |
+| `409 entry_terminal`       | A entrada foi cancelada ou falhou. Atualize a fila e preserve a edição ainda não salva.                                    |
+| `404`                      | Atualize a fila. A entrada está ausente ou pertence a um Goal interno. Gerencie esse trabalho pelos controles do Goal.     |
+
+Por exemplo, outro cliente pode limpar a fila enquanto você salva uma edição. A entrada cancelada sai da lista, mas o daemon mantém o registro e retorna `409 entry_terminal`. Preserve o texto editado separado do rascunho atual. Deixe o operador decidir se deseja enviá-lo como uma nova mensagem. Não repita a edição automaticamente.
+
+A lista da fila e o status da sessão incluem `queue: {entries, cap}` para que os clientes exibam o limite antes de uma recusa. `entries` conta todas as entradas pendentes. `cap` limita as entradas do operador. Mensagens de agentes e ativações do daemon não consomem essa cota. Quando a fila está cheia, HTTP e UDS retornam `409 queue_full` com `queue_cap` e `queue_count` no diagnóstico. O sistema ainda aceita direcionamentos e substituições por interrupção no limite da fila. Uma interrupção sem texto nem anexos apenas encerra o turno ativo, sem criar substituição.
+
+As mensagens adicionais do daemon usam a mesma fila persistente com `owner_kind: "synthetic"`. Elas conservam os metadados do prompt após reiniciar e compartilham a ordem de envio com as mensagens humanas. Ativações de monitores pendentes para uma sessão formam uma única entrada que informa `coalesced_wakes`. Os prompts do mecanismo de Goals permanecem internos. A consulta e a contagem da fila os excluem. Limpar, editar, promover e remover entradas da fila não afeta esses prompts. Para pausar ou interromper o trabalho de um Goal, use os controles próprios dele.
+
+## Peça ao agente para compactar o contexto (experimental)
+
+Compactar agora pede ao agente que compacte a própria janela de contexto. A solicitação usa o plano de controle e não envia um prompt. O CompozyOS envia o comando anunciado pelo agente (`/compact` ou, na ausência dele, `/compress`) em um turno de manutenção separado. O próprio agente faz o resumo da sessão.
+
+```bash
+compozy session compact sess_1234 -o json
+```
+
+HTTP e UDS oferecem `POST /api/workspaces/{workspace_id}/sessions/{session_id}/compact`. Os agentes usam `compozy__session_compact`. Um turno ativo ou outra compactação em andamento retorna `409 session_busy`. Se o agente não anunciar nenhum dos dois comandos, a resposta será `409 compaction_unsupported`. Uma sessão parada retorna `400 session_not_promptable`. A ferramenta nativa representa as duas primeiras recusas pelos códigos de erro estruturados `session_busy` e `compaction_unsupported`, sem usar o código genérico `tool_conflict`. Em `POST /api/tools/{id}/invoke`, elas chegam como respostas `409` com esses códigos. O CompozyOS registra o solicitante em `requested_by` (`cli`, `web`, `http`, `tool` ou `goal`) no evento `session.compaction.requested`. Consulte [Compactação de contexto](/docs/sessions/compaction#compact-now-experimental) para ver a solicitação, as respostas e os registros que ficam no histórico.
+
+## Encontre uma mensagem no histórico preservado
+
+A busca cobre o histórico materializado que a sessão preserva, inclusive mensagens fora do trecho carregado no app web. Ela procura texto literal sem diferenciar maiúsculas de minúsculas. Cada resultado informa a sequência inicial estável da mensagem, o turno, o papel do remetente e um trecho de tamanho limitado.
+
+```sh
+compozy session search <session-id> "lifecycle" --limit 50 -o json
+compozy session outline <session-id> -o json
+```
+
+Os endpoints equivalentes em HTTP e UDS são `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search?q=lifecycle&limit=50` e `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline`. Os agentes usam `compozy__session_search` com `session_id`, `workspace` opcional, `q` e `limit` opcional. Também podem usar `compozy__session_outline` com `session_id` e `workspace` opcional.
+
+Após a atualização, as sessões preservadas do antigo registro da pasta pessoal do operador aparecem como sessões de **Usuário**, com `workspace_id` vazio. A identidade de criação original e a titularidade no banco de dados permanecem intactas. Consulte essas sessões em `GET /api/sessions/{session_id}/transcript`, `/transcript/search` ou `/transcript/outline`. O mesmo prefixo oferece `/status`, `/events`, `/history` e `/stream`. Os filtros de eventos, a seleção de arquivamento, os limites de paginação e os cursores de retomada do stream seguem as regras das rotas de projeto. Essas rotas HTTP e UDS aceitam apenas sessões sem projeto e aplicam o escopo de leitura do perfil selecionado. Na CLI, os comandos `session status`, `events` (inclusive `--follow`), `history`, `search` e `outline` selecionam automaticamente a rota adequada. As ferramentas nativas de sessão acessam essas rotas com `workspace: "@user"`.
+
+No app web, elas aparecem no [escopo do usuário](/docs/user-scope).
+
+A busca retorna `{matches, truncated}` em ordem cronológica. Por padrão, retorna 200 mensagens correspondentes, com limite de 1.000. O valor `truncated: true` indica que outros resultados foram omitidos. A consulta precisa ter de 1 a 4.096 bytes após a remoção de espaços nas extremidades. Os caracteres `%` e `_` são texto literal. Uma busca sem resultados retorna um array vazio e não gera erro de transporte.
+
+A consulta de estrutura retorna `{entries}` com uma linha por mensagem enviada e preservada, inclusive mensagens de outras sessões e extensões. Cada linha inclui o turno, a data e a hora, uma prévia da mensagem e uma prévia da última resposta. As prévias têm no máximo 160 caracteres.
+
+Quando disponível, `origin.kind` identifica o remetente. Uma origem `session` inclui `session_id` e pode incluir `agent_name` e `title_at_send`. Uma origem `extension` ou `component` inclui `provenance`. Um componente também pode incluir `title_at_send`. Uma origem `operator` explícita identifica um remetente humano. Prompts diretos e entradas antigas podem omitir `origin`. O texto da mensagem por si só não identifica o remetente.
+
+As duas consultas usam a autorização do workspace da sessão e excluem as entradas desfeitas por retrocesso. Use a sequência para carregar o contexto correspondente no histórico. Repita a consulta após redefinir o histórico.
+
+Os resultados da busca mantêm a `sequence` estável da entrada e incluem `part_index` e `field` para indicar o primeiro campo correspondente na mensagem projetada. Esses dados permitem aos clientes abrir diretamente o conteúdo recolhido de uma ferramenta. O trecho serve apenas como prévia e não identifica a posição de origem. Consultas literais podem encontrar texto, títulos, nomes, entradas e saídas de ferramentas.

@@ -1,0 +1,93 @@
+---
+title: "Consulte e vincule o trabalho de uma sessão"
+description: "Veja os pull requests, as branches e as worktrees da sessão. Crie ou remova vínculos pela interface ou pela CLI sem alterar os itens."
+---
+
+Uma sessão pode gerar vários itens. O agente pode criar uma worktree, abrir um pull request nela e gerar outro em uma sessão filha. **Trabalho vinculado** lista os itens que pertencem à sessão. Criar um vínculo nunca altera o local de execução do agente.
+
+Nesta página, você vai localizar o trabalho no cabeçalho da sessão e vincular um pull request manualmente. Depois, vai remover o vínculo, desfazer essa ação e repetir as operações pelo terminal.
+
+## Antes de começar
+
+- O CompozyOS deve estar em execução com um projeto aberto no app web. O projeto precisa ter um repositório Git remoto. O exemplo usa o projeto `checkout-api`.
+- Para buscar pull requests, conecte o serviço de hospedagem Git do projeto. Você pode vincular branches mesmo sem a conexão. Em um repositório apenas local, o vínculo de branches funciona da mesma forma. As linhas não mostram o status de pull requests.
+
+O recurso já vem ativo. Quando a sessão cria uma worktree com suas ferramentas, a worktree aparece automaticamente na sessão com a branch e o pull request.
+
+## Etapa 1. Consulte o cabeçalho
+
+Abra uma sessão que já tenha produzido algum trabalho. Um chip no cabeçalho mostra o item mais urgente. Se houver outros itens, aparece um total ao lado, como **+3 PRs** ou **+3 itens** quando os demais incluem outros tipos de trabalho.
+
+Clique no total para abrir **Trabalho vinculado**. A lista mostra os itens mais urgentes primeiro.
+
+- Cada linha exibe o título, um status e a worktree. Passe o ponteiro sobre uma linha para ver as verificações e a revisão.
+- A partir de cinco itens, a lista os agrupa em **Requer atenção**, **Em andamento** e **Concluído**.
+- A partir de sete itens, Concluído começa recolhido. A partir de nove, aparece um filtro.
+- A última linha informa onde a sessão está em execução. A marca **Executa aqui** identifica essa worktree.
+
+Em uma janela estreita, o total fica ao lado das ações da sessão. Um clique ainda abre a lista.
+
+## Etapa 2. Vincule um pull request
+
+Clique em **Vincular…** na lista. Se ainda não houver vínculos, escolha **Vincular um pull request ou uma branch…** no menu de ambiente do campo de mensagem. Você também pode buscar esse comando na paleta de comandos.
+
+Cole o link de um pull request, digite o número ou busque por título ou branch. Marque os itens da sessão e escolha **Vincular**. O agente continua em execução no mesmo local.
+
+Se o pull request pertencer a outro projeto, a caixa de diálogo identifica esse projeto e impede o vínculo. Abra uma sessão no projeto indicado.
+
+Ainda não é possível vincular um pull request de um fork. A branch está em outro repositório e o CompozyOS não consegue consultar o status dela a partir deste. A caixa de diálogo identifica o item e permite vincular o restante da seleção.
+
+Cada branch comporta um pull request. Vincular um segundo pull request à mesma branch substitui o primeiro, pois o status acompanha a branch.
+
+## Etapa 3. Remova um vínculo e desfaça a ação
+
+Abra o menu de uma linha e escolha **Desvincular desta sessão**. A linha desaparece imediatamente e uma mensagem oferece a opção **Desfazer**.
+
+A ação remove apenas o vínculo. O pull request permanece no serviço de hospedagem, a branch continua disponível e os arquivos permanecem no disco. Um item desvinculado não volta por conta própria.
+
+## Etapa 4. Repita as operações no terminal
+
+Liste os itens vinculados a uma sessão.
+
+```bash
+compozy session link <session-id>
+```
+
+Vincule um pull request pelo número ou uma branch pelo nome.
+
+```bash
+compozy session link <session-id> --pr-number 142
+compozy session link <session-id> feat/retry-webhooks
+```
+
+Desvincule uma branch.
+
+```bash
+compozy session unlink <session-id> feat/retry-webhooks
+```
+
+Adicione `-o json` a qualquer um desses comandos para obter uma saída estruturada.
+
+## Trabalho de sessões filhas
+
+Os pull requests de um orquestrador costumam vir de sessões filhas. Eles também aparecem na sessão pai, após os itens próprios dela em cada grupo. A linha mostra **De** e o título da sessão filha. Clique na linha para abrir a filha e gerenciar o vínculo. A opção de desvincular só aparece nela.
+
+Apenas pull requests aparecem também na sessão pai. Uma branch de uma filha permanece só nela até ter um pull request. Forks e continuações são sessões independentes e mantêm o próprio trabalho.
+
+Se o mesmo pull request estiver nas duas sessões, ele aparece uma vez.
+
+## Como o trabalho vinculado afeta o quadro
+
+A atividade da própria sessão sempre tem prioridade. Se a sessão estiver trabalhando, aguardando ou precisar de você, ela continua nessa coluna, independentemente dos vínculos.
+
+Quando a atividade termina, um pull request aberto vinculado diretamente à sessão a mantém em **Em revisão** até que possa passar a **Concluído**. Pull requests de sessões filhas nunca movem a sessão pai porque cada filha tem seu próprio cartão. Consulte [Quadro de sessões](/docs/sessions/board).
+
+## Agentes também podem criar vínculos
+
+Um agente pode usar `compozy__session_link` para vincular à própria sessão um pull request ou uma branch que criou fora da ferramenta de worktrees. A linha mostra **Adicionado por** e o nome do agente. Agentes também podem remover os próprios vínculos diretos com `compozy__session_unlink`.
+
+## Veja também
+
+- [`compozy session link`](/docs/cli/session/link)
+- [`compozy session unlink`](/docs/cli/session/unlink)
+- [Subagentes isolados](/docs/sessions/isolated-subagents)
