@@ -217,6 +217,7 @@
     "marketplace_no_results_for_query_in_label": "Nenhum resultado para \"{query}\" em {label}",
     "marketplace_no_sources_responded_retry_or_come_back_in": "Nenhuma fonte respondeu. Tente de novo agora ou mais tarde.",
     "marketplace_no_update_of_name_reaches_minversion_reinstall_it": "Nenhuma atualização de {name} chega à versão {minVersion}. Primeiro, reinstale a partir de uma fonte com a versão {minVersion3} ou posterior",
+    "marketplace_no_restart_backoff": "nenhuma",
     "marketplace_none": "Nenhum",
     "marketplace_none_2": "Nenhum.",
     "marketplace_none_it_doesnt_ask_for_any_special_access": "Nenhuma. A extensão não pede acesso especial.",

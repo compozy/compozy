@@ -103,7 +103,7 @@ const DETAIL_CHIP_LIMIT = 3;
  * Click-to-insert Go template details for an event or link message:
  * up to three event fields plus the project, which links never have.
  */
-export function detailChipsFor(def: EventDef | undefined): DetailChip[] {
+export function detailChipsFor(def: EventDef | undefined, locale = getLocale()): DetailChip[] {
   if (!def) return [];
   const fields = availableDataFields(def).map(path => path.replace(/^data\./, ""));
   const preferred = PREFERRED_DETAIL_FIELDS.filter(field => fields.includes(field));
@@ -111,5 +111,8 @@ export function detailChipsFor(def: EventDef | undefined): DetailChip[] {
   const chips = picked.map(field => ({ label: field, value: `{{ .Data.${field} }}` }));
   return def.family === "webhook"
     ? chips
-    : [...chips, { label: "workspace", value: "{{ .WorkspaceID }}" }];
+    : [
+        ...chips,
+        { label: m.automation_filter_workspace({}, { locale }), value: "{{ .WorkspaceID }}" },
+      ];
 }

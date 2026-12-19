@@ -34,7 +34,7 @@ export function AgentTarget({
   const locale = useLocale();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const chips = start === "schedule" ? [] : detailChipsFor(form.eventDef);
+  const chips = start === "schedule" ? [] : detailChipsFor(form.eventDef, locale);
 
   const insert = (value: string) => {
     const textarea = textareaRef.current;

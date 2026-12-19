@@ -217,6 +217,7 @@
     "marketplace_no_results_for_query_in_label": "No results for \"{query}\" in {label}",
     "marketplace_no_sources_responded_retry_or_come_back_in": "No sources responded. Retry, or come back in a moment.",
     "marketplace_no_update_of_name_reaches_minversion_reinstall_it": "No update of {name} reaches {minVersion}. Reinstall it from a source with {minVersion3} or later first",
+    "marketplace_no_restart_backoff": "none",
     "marketplace_none": "None",
     "marketplace_none_2": "None.",
     "marketplace_none_it_doesnt_ask_for_any_special_access": "None — it doesn't ask for any special access.",
