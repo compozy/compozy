@@ -604,6 +604,32 @@ func (c *memoryHTTPClient) AgentMemory(
 	return c.transport.AgentMemory(ctx, name, query, operation, body)
 }
 
+func TestAgentMemoryLanguage(t *testing.T) {
+	t.Run("Should localize memory sizes and preserve authored content and TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := json.RawMessage(`{"content":"pending\n","digest":"active",` +
+			`"budget":{"lines":1200,"max_lines":2000,"bytes":1536,"max_bytes":65536}}`)
+		bundle := agentMemoryBundle(loopInspectKey, raw)
+		got, err := bundle.human()
+		if err != nil || got != "pending\nLimite: 1.200 de 2.000 linhas · 1,5 de 64 KiB\nDigest: active" {
+			t.Fatalf("memory = %q, error = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || toon != "pending\nBudget: 1200 of 2000 lines · 1.5 of 64 KiB\nDigest: active" {
+			t.Fatalf("memory TOON = %q, error = %v", toon, err)
+		}
+		saved := agentMemoryBundle(agentMemoryAddOperation, raw)
+		message, err := saved.human()
+		if err != nil || message != "Memória do agente salva." {
+			t.Fatalf("saved = %q, error = %v", message, err)
+		}
+		original, err := saved.toon()
+		if err != nil || original != "Saved agent memory." {
+			t.Fatalf("TOON saved = %q, error = %v", original, err)
+		}
+	})
+}
+
 func TestAgentMemoryCommands(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, suffix, body string

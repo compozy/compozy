@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -58,7 +57,7 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 			}
 			for _, arg := range args {
 				if strings.TrimSpace(arg) == "" {
-					return errors.New("memory arguments cannot be blank")
+					return cliErrorf("memory arguments cannot be blank")
 				}
 			}
 			return nil
@@ -102,22 +101,14 @@ func newAgentMemoryOperation(deps commandDeps, operation string) *cobra.Command 
 }
 
 func agentMemoryBundle(operation string, raw json.RawMessage) outputBundle {
-	human := func() (string, error) {
+	render := func(format OutputFormat) (string, error) {
 		switch operation {
 		case loopInspectKey:
 			var doc contract.AgentMemoryDocument
 			if err := json.Unmarshal(raw, &doc); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf(
-				"%s\nBudget: %d of %d lines · %.1f of %.0f KiB\nDigest: %s",
-				strings.TrimSuffix(doc.Content, "\n"),
-				doc.Budget.Lines,
-				doc.Budget.MaxLines,
-				float64(doc.Budget.Bytes)/1024,
-				float64(doc.Budget.MaxBytes)/1024,
-				doc.Digest,
-			), nil
+			return agentMemoryDocumentText(doc, format), nil
 		case agentMemorySearchOperation:
 			var result struct {
 				Results []contract.AgentMemorySearchResult `json:"results"`
@@ -145,10 +136,28 @@ func agentMemoryBundle(operation string, raw json.RawMessage) outputBundle {
 		case cliValidateVerb:
 			return string(raw), nil
 		default:
-			return "Saved agent memory.", nil
+			return format.label("Saved agent memory."), nil
 		}
 	}
-	return outputBundle{jsonValue: raw, human: human, toon: human}
+	return outputBundle{
+		jsonValue: raw,
+		human:     func() (string, error) { return render(OutputHuman) },
+		toon:      func() (string, error) { return render(OutputToon) },
+	}
+}
+
+func agentMemoryDocumentText(doc contract.AgentMemoryDocument, format OutputFormat) string {
+	limit := fmt.Sprintf("%d lines", doc.Budget.MaxLines)
+	usedKiB := fmt.Sprintf("%.1f", float64(doc.Budget.Bytes)/1024)
+	maxKiB := fmt.Sprintf("%.0f", float64(doc.Budget.MaxBytes)/1024)
+	if format == OutputHuman && usePortuguese() {
+		limit = humanQuantity(int64(doc.Budget.MaxLines), "1 line", "%s lines")
+		usedKiB, maxKiB = portugueseAmount(usedKiB), portugueseAmount(maxKiB)
+	}
+	return fmt.Sprintf(
+		format.label("%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s"),
+		strings.TrimSuffix(doc.Content, "\n"), format.count(doc.Budget.Lines), limit, usedKiB, maxKiB, doc.Digest,
+	)
 }
 
 type agentMemoryOptions struct {
@@ -185,7 +194,7 @@ func (options agentMemoryOptions) requestBody(
 		}
 		if operation == terminalStreamModeWrite {
 			if !cmd.Flags().Changed("expected-digest") {
-				return nil, errors.New("--expected-digest is required; inspect memory before writing")
+				return nil, cliErrorf("--expected-digest is required; inspect memory before writing")
 			}
 			body = contract.AgentMemoryWriteRequest{Content: content, ExpectedDigest: options.expectedDigest}
 		} else {

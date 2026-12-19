@@ -2305,5 +2305,9 @@
     "skill_conflict.install": "instalação",
     "skill_conflict.revert": "reversão",
     "skill_conflict.resolve": "resolução",
-    "resolving": "em resolução"
+    "resolving": "em resolução",
+    "memory arguments cannot be blank": "os argumentos da memória não podem ficar em branco",
+    "--expected-digest is required; inspect memory before writing": "informe --expected-digest. Consulte a memória antes de gravar",
+    "Saved agent memory.": "Memória do agente salva.",
+    "%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s": "%s\nLimite: %s de %s · %s de %s KiB\nDigest: %s"
 }
