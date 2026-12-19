@@ -49,9 +49,13 @@ type BrowserApprovalStatus struct {
 
 // BrowserClearedProfile is a daemon API value.
 type BrowserClearedProfile struct {
-	ID      string `json:"id"`
-	Deleted bool   `json:"deleted"`
-	Cleared bool   `json:"cleared"`
+	ID           string   `json:"id"`
+	Deleted      bool     `json:"deleted"`
+	Cleared      bool     `json:"cleared"`
+	AffectedTabs *int     `json:"affected_tabs,omitempty"`
+	ClosedTabs   *int     `json:"closed_tabs,omitempty"`
+	Blockers     []string `json:"blockers,omitempty"`
+	Partial      *bool    `json:"partial,omitempty"`
 }
 
 // BrowserImportResult is a daemon API value.
@@ -439,9 +443,4 @@ type ClientKind string
 type CloseResult struct {
 	TabID  string `json:"tab_id"`
 	Closed bool   `json:"closed"`
-}
-
-// CloseSessionComponentLiveResponse is a daemon API value.
-type CloseSessionComponentLiveResponse struct {
-	Closed bool `json:"closed"`
 }

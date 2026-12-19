@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -45,6 +46,10 @@ type Manager struct {
 }
 
 type liveTab struct {
+	nav              tabNavigation
+	pageContext      int
+	popupCount       atomic.Uint64
+	popups           map[string]*popupPage
 	watchDone        <-chan struct{}
 	manager          *Manager
 	lease            *ProfileLease
@@ -153,6 +158,9 @@ func (t *liveTab) snapshot() TabSnapshot {
 	defer t.mu.Unlock()
 	out := t.info
 	out.Control = t.control.Observe()
+	if out.VaultTainted || out.Control.LoginReqID != "" {
+		out.FaviconURL = ""
+	}
 	out.PendingFileChoosers = slices.Clone(out.PendingFileChoosers)
 	return out
 }
@@ -211,15 +219,6 @@ func (t *liveTab) stop(ctx context.Context) error {
 }
 
 func (t *liveTab) stopDriver(ctx context.Context) error {
-	if t.hub != nil && t.manager != nil {
-		t.manager.mu.Lock()
-		replacement := t.manager.tabs[t.id]
-		switched := replacement != nil && replacement != t && replacement.ready
-		t.manager.mu.Unlock()
-		if switched {
-			t.broadcastMedia(map[string]any{fieldType: "gone", "reason": CloseRuntimeSwitch})
-		}
-	}
 	if t.cancel != nil {
 		t.cancel()
 		t.workers.Wait()

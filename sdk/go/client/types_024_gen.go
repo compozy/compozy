@@ -2,10 +2,61 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// SendPromptResultPayload is a daemon API value.
+type SendPromptResultPayload struct {
+	HeldReason            string                    `json:"held_reason,omitempty"`
+	HeldInstanceID        string                    `json:"held_instance_id,omitempty"`
+	TargetSessionID       string                    `json:"target_session_id,omitempty"`
+	ReplyWatch            *ReplyWatchRefPayload     `json:"reply_watch,omitempty"`
+	TargetWorkspaceID     string                    `json:"target_workspace_id,omitempty"`
+	Disposition           Disposition               `json:"disposition,omitempty"`
+	SteerDelivery         SteerDeliveryMode         `json:"steer_delivery,omitempty"`
+	TurnID                string                    `json:"turn_id,omitempty"`
+	EntryID               string                    `json:"entry_id,omitempty"`
+	Status                string                    `json:"status"`
+	Mode                  PromptMode                `json:"mode,omitempty"`
+	Delivery              PromptDelivery            `json:"delivery"`
+	MessageID             string                    `json:"message_id"`
+	IdempotencyKey        string                    `json:"idempotency_key"`
+	Replayed              bool                      `json:"replayed"`
+	QueueEntryID          string                    `json:"queue_entry_id,omitempty"`
+	QueuePosition         int                       `json:"queue_position"`
+	QueueGeneration       int64                     `json:"queue_generation,omitzero"`
+	EstimatedSendAt       *time.Time                `json:"estimated_send_at,omitempty"`
+	PreviousTurnID        string                    `json:"previous_turn_id,omitempty"`
+	NewTurnID             string                    `json:"new_turn_id,omitempty"`
+	CanceledQueuedEntries int                       `json:"canceled_queued_entries,omitzero"`
+	Side                  *SessionSideCommandResult `json:"side,omitzero"`
+	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
+	ToolGrant             *SessionToolGrantResult   `json:"tool_grant,omitempty"`
+}
+
+// SendPromptResultResponse is a daemon API value.
+type SendPromptResultResponse struct {
+	Prompt SendPromptResultPayload `json:"prompt"`
+}
+
+// Server is a daemon API value.
+type Server struct {
+	Runtime           string   `json:"runtime"`
+	Name              string   `json:"name"`
+	Scope             string   `json:"scope"`
+	Transport         string   `json:"transport"`
+	Target            string   `json:"target"`
+	SourcePath        string   `json:"source_path"`
+	SourceLabel       string   `json:"source_label"`
+	EnabledInRuntime  bool     `json:"enabled_in_runtime"`
+	Approval          string   `json:"approval"`
+	Auth              string   `json:"auth"`
+	EnvKeys           []string `json:"env_keys"`
+	HeaderKeys        []string `json:"header_keys"`
+	AlsoInCompozy     bool     `json:"also_in_compozy"`
+	Copyable          bool     `json:"copyable"`
+	CopyBlockedReason string   `json:"copy_blocked_reason"`
+	DefinitionDigest  string   `json:"definition_digest"`
+}
 
 // SessionActivityHealthPayload is a daemon API value.
 type SessionActivityHealthPayload struct {
@@ -387,58 +438,4 @@ type SessionCompactionContextAfterPayload struct {
 	Used     int64  `json:"used"`
 	Size     *int64 `json:"size,omitzero"`
 	Sequence int64  `json:"sequence"`
-}
-
-// SessionCompactionPayload is a daemon API value.
-type SessionCompactionPayload struct {
-	ContextAfter *SessionCompactionContextAfterPayload `json:"context_after,omitzero"`
-	TurnID       string                                `json:"turn_id"`
-	Sequence     int64                                 `json:"sequence"`
-	At           time.Time                             `json:"at"`
-	CompactionID string                                `json:"compaction_id"`
-	Trigger      string                                `json:"trigger"`
-	Status       string                                `json:"status"`
-	ContextUsed  *int64                                `json:"context_used,omitzero"`
-	ContextSize  *int64                                `json:"context_size,omitzero"`
-}
-
-// SessionComponentActionResult is a daemon API value.
-type SessionComponentActionResult struct {
-	Kind       ActionKind                      `json:"kind"`
-	ToolCall   *SessionComponentActionToolCall `json:"tool_call,omitempty"`
-	ApprovalID string                          `json:"approval_id,omitempty"`
-	InputID    string                          `json:"input_id,omitempty"`
-	App        string                          `json:"app,omitempty"`
-}
-
-// SessionComponentActionToolCall is a daemon API value.
-type SessionComponentActionToolCall struct {
-	Status string `json:"status"`
-}
-
-// SessionComponentActionsResponse is a daemon API value.
-type SessionComponentActionsResponse struct {
-	AvailableActionIDs []string `json:"available_action_ids"`
-}
-
-// SessionComponentDescriptor is a daemon API value.
-type SessionComponentDescriptor struct {
-	OpenUIName string                   `json:"openui_name"`
-	ID         string                   `json:"id"`
-	Title      string                   `json:"title"`
-	Args       []string                 `json:"args"`
-	Live       bool                     `json:"live"`
-	Status     ExtensionComponentStatus `json:"status"`
-}
-
-// SessionComponentLibraryResponse is a daemon API value.
-type SessionComponentLibraryResponse struct {
-	Root          string                       `json:"root"`
-	LibrarySchema json.RawMessage              `json:"library_schema"`
-	Components    []SessionComponentDescriptor `json:"components"`
-}
-
-// SessionComponentLiveClosedEvent is a daemon API value.
-type SessionComponentLiveClosedEvent struct {
-	Reason string `json:"reason"`
 }

@@ -41,6 +41,7 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
+	purgeErr error
 	offline  bool
 	onAttach func(context.Context, DesktopTab)
 	reject   bool
@@ -59,7 +60,7 @@ func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriv
 	d.pages = append(d.pages, p)
 	return p, nil
 }
-func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return nil }
+func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return d.purgeErr }
 func (d *runtimeTestDesktop) RefreshPolicy(context.Context) error           { return nil }
 func (d *runtimeTestDesktop) Close() error                                  { return nil }
 func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.ReadWriteCloser) error {
@@ -109,6 +110,40 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview the profile scope and report a partial purge", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		one, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		two, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		other, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		preview, err := m.ProfileClear(ctx, a, "qa", true)
+		requireOK(t, err)
+		if preview.AffectedTabs != 2 || preview.ClosedTabs != 0 || preview.Cleared || len(preview.Blockers) > 0 {
+			t.Fatalf("Clear preview = %+v", preview)
+		}
+		for _, tab := range []TabSnapshot{one, two, other} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+		}
+		desktop.purgeErr = errors.New("desktop unavailable")
+		result, err := m.ProfileClear(ctx, a, "qa", false)
+		failure, ok := errors.AsType[*Error](err)
+		if !ok || failure.ClearResult == nil || !result.Partial || result.ClosedTabs != 2 || result.Cleared {
+			t.Fatalf("Partial purge = %+v, %v", result, err)
+		}
+		for _, tab := range []TabSnapshot{one, two} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseProfileCleared)
+		}
+		_, err = m.Get(ctx, a, other.TabID)
+		requireOK(t, err)
+	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

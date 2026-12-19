@@ -152,6 +152,8 @@ type TabLoadError struct {
 	URL  string `json:"url"`
 }
 type TabSnapshot struct {
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`
 	CanGoBack           bool          `json:"can_go_back,omitempty"`
 	CanGoForward        bool          `json:"can_go_forward,omitempty"`
@@ -181,11 +183,12 @@ type TabPage struct {
 	NextCursor string        `json:"next_cursor"`
 }
 type NavigateRequest struct {
-	URL       string `json:"url"`
-	Direction string `json:"direction"`
-	Readiness string `json:"readiness"`
-	Reload    bool   `json:"reload"`
-	TimeoutMS int    `json:"timeout_ms"`
+	NavigationID uint64 `json:"navigation_id,omitempty"`
+	URL          string `json:"url"`
+	Direction    string `json:"direction"`
+	Readiness    string `json:"readiness"`
+	Reload       bool   `json:"reload"`
+	TimeoutMS    int    `json:"timeout_ms"`
 }
 type NavigateResult struct {
 	TabID      string `json:"tab_id"`

@@ -216,6 +216,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+		before := t.popupCount.Load()
 		actionErr := t.act(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
@@ -224,7 +225,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		info := t.snapshot()
 		out = ActResult{
 			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused,
+			OK: !paused, DialogPending: paused, HumanActionRequired: before != t.popupCount.Load(),
 		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)

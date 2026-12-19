@@ -1593,9 +1593,13 @@ export type BrowserApprovalStatus = {
 };
 
 export type BrowserClearedProfile = {
+  affected_tabs?: number | null;
+  blockers?: Array<string>;
   cleared: boolean;
+  closed_tabs?: number | null;
   deleted: boolean;
   id: string;
+  partial?: boolean | null;
 };
 
 export type BrowserCreateProfileRequest = {
@@ -1604,6 +1608,7 @@ export type BrowserCreateProfileRequest = {
 };
 
 export type BrowserError = {
+  clear_result?: BrowserClearedProfile | null;
   code: string;
   effect_may_have_committed?: boolean | null;
   message: string;
@@ -3942,6 +3947,17 @@ export type FileSearchResponse = {
 export type FileSearchTotals = {
   files: number;
   matches: number;
+};
+
+export type FindRequest = {
+  direction?: string;
+  query?: string;
+};
+
+export type FindResult = {
+  active_index: number;
+  count: number;
+  truncated: boolean;
 };
 
 export type FinishedSessionDayPayload = {
@@ -7234,6 +7250,7 @@ export type MoveWriter = {
 
 export type NavigateRequest = {
   direction: string;
+  navigation_id?: number;
   readiness: string;
   reload: boolean;
   timeout_ms: number;
@@ -13752,6 +13769,8 @@ export type TabSnapshot = {
   last_activity_at?: string;
   load_error?: TabLoadError | null;
   loading?: boolean;
+  navigation_id?: number;
+  opener_tab_id?: string;
   origin?: TabOrigin | null;
   pending_dialog: Dialog | null;
   pending_file_choosers: Array<FileChooser>;
@@ -40528,6 +40547,10 @@ export type BrowserProfileClearData = {
   };
   query?: {
     /**
+     * Report the affected tabs without clearing the profile
+     */
+    preview?: boolean;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -42140,6 +42163,80 @@ export type BrowserEvaluateResponses = {
 };
 
 export type BrowserEvaluateResponse = BrowserEvaluateResponses[keyof BrowserEvaluateResponses];
+
+export type BrowserFindData = {
+  /**
+   * JSON request body
+   */
+  body: FindRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/find";
+};
+
+export type BrowserFindErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserFindError = BrowserFindErrors[keyof BrowserFindErrors];
+
+export type BrowserFindResponses = {
+  /**
+   * OK
+   */
+  200: FindResult;
+};
+
+export type BrowserFindResponse = BrowserFindResponses[keyof BrowserFindResponses];
 
 export type BrowserRequestLoginData = {
   /**

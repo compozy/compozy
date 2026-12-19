@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -99,7 +98,11 @@ func (m *Manager) open(
 			delete(m.tabs, id)
 			m.mu.Unlock()
 			m.dropLogin(t)
-			err = errors.Join(driverError(err), t.stop(ctx))
+			childErr := m.retireMatching(ctx, func(child *liveTab) bool {
+				p, ok := child.driver.(*popupPage)
+				return ok && p.opener == t
+			}, CloseCrashed)
+			err = errors.Join(driverError(err), childErr, t.stop(ctx))
 		}
 	}()
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
@@ -190,22 +193,6 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 		}
 	}
 	return nil
-}
-
-func (t *liveTab) startPopup(sid string) {
-	// Chromium can wait for the first paused request when a popup resumes.
-	// Keep the event loop free to check that request and reply to Fetch.
-	t.workers.Go(func() {
-		boot, cancel := context.WithTimeout(t.media.life, 32*time.Second)
-		defer cancel()
-		err := t.driver.Call(boot, sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
-		if err == nil {
-			err = t.enablePage(boot, sid)
-		}
-		if err != nil && t.media.life.Err() == nil {
-			slog.WarnContext(boot, "Cannot initialize browser popup", fieldTabID, t.id, "error", err)
-		}
-	})
 }
 
 func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {

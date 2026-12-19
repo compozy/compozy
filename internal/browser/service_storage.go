@@ -43,12 +43,10 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		return err
 	}
 	row := workspacedb.BrowserTab{
-		ID:             t.id,
-		ProfileID:      t.owner.ProfileID,
-		BrowserProfile: info.BrowserProfile,
-		CreatorKind: string(
-			t.owner.Kind,
-		),
+		ID:                    t.id,
+		ProfileID:             t.owner.ProfileID,
+		BrowserProfile:        info.BrowserProfile,
+		CreatorKind:           string(t.owner.Kind),
 		CreatorID:             t.owner.ID,
 		OwnerLoopRunID:        t.owner.LoopRunID,
 		TaintedSecretRefsJSON: "[]",
@@ -59,9 +57,12 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		ColorScheme:           info.ColorScheme,
 	}
 	if create {
+		if info.Origin != nil {
+			row.CreatorKind = string(info.Origin.CreatorKind)
+			row.Autonomous = info.Origin.Background
+		}
 		if t.owner.Kind == ActorAgent {
 			row.OwnerSessionID = t.owner.ID
-			row.Autonomous = true
 		}
 		if err := t.loginInsert(&row); err != nil {
 			return err

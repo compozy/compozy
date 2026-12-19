@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 func TestValidateActRequest(t *testing.T) {
@@ -142,6 +144,76 @@ func TestEvaluate(t *testing.T) {
 		requireCode(t, err, ErrorCodeTimeout)
 		if strings.Join(methods, ",") != "Runtime.evaluate,Runtime.terminateExecution" {
 			t.Fatal(methods)
+		}
+	})
+}
+
+type findTestPage struct {
+	servicePage
+	replies []FindResult
+}
+
+func (p *findTestPage) Call(ctx context.Context, sid string, epoch uint64, method string, input, result any) error {
+	if method == cdpCreateWorld {
+		return json.Unmarshal([]byte(`{"executionContextId":5}`), result)
+	}
+	if method != cdpCallFunctionOn {
+		return p.servicePage.Call(ctx, sid, epoch, method, input, result)
+	}
+	reply := result.(*evaluateReply)
+	value, err := json.Marshal(p.replies[0])
+	reply.Result.Value = value
+	p.replies = p.replies[1:]
+	return err
+}
+
+func TestBrowserFind(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bound the query and preserve the control owner and journal", func(t *testing.T) {
+		t.Parallel()
+		m, agent, a, _ := loginService(t)
+		page := &findTestPage{replies: []FindResult{{Count: 2, ActiveIndex: 1}, {Count: 2, ActiveIndex: 2}, {}, {}}}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		ctx := t.Context()
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.control.Take(ctx, agent))
+		before := tab.control.Observe()
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
+		page.methods = nil
+		for _, tc := range []struct {
+			req  FindRequest
+			want FindResult
+		}{
+			{FindRequest{Query: "test", Direction: "forward"}, FindResult{Count: 2, ActiveIndex: 1}},
+			{FindRequest{Query: "test", Direction: "reverse"}, FindResult{Count: 2, ActiveIndex: 2}},
+			{FindRequest{Query: "absent"}, FindResult{}},
+			{FindRequest{Direction: "close"}, FindResult{}},
+		} {
+			got, err := m.Find(ctx, a, tab.id, tc.req)
+			requireOK(t, err)
+			if got != tc.want {
+				t.Fatalf("Find = %+v, want %+v", got, tc.want)
+			}
+		}
+		_, err = m.Find(ctx, a, tab.id, FindRequest{Query: strings.Repeat("x", 257)})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		tab.mu.Lock()
+		tab.info.VaultTainted = true
+		tab.mu.Unlock()
+		_, err = m.Find(ctx, a, tab.id, FindRequest{Query: "protected"})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		if after := tab.control.Observe(); after.Owner != before.Owner || after.Epoch != before.Epoch ||
+			len(journal.operations) != 0 {
+			t.Fatalf("Find changed ownership or wrote to the journal: %+v, %v", after, journal.operations)
+		}
+		for _, method := range page.methods {
+			if method == cdpEvaluate {
+				t.Fatal("Find used page evaluation.")
+			}
 		}
 	})
 }

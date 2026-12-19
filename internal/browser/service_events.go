@@ -8,11 +8,13 @@ import (
 	"time"
 )
 
+const targetAttached = "Target.attachedToTarget"
+
 type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
-	TargetInfo                                                                  struct{ Type, TargetID string }
+	TargetInfo                                                                  struct{ Type, TargetID, OpenerID string }
 	Frame                                                                       struct{ ID, URL, ParentID string }
 	Request                                                                     struct{ URL, Method string }
 	Response                                                                    struct {
@@ -27,6 +29,13 @@ type pageEvent struct {
 }
 
 func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
+	if err := t.startWorkers(ctx, cfg); err != nil {
+		return err
+	}
+	return t.guard(ctx, "", targetPage)
+}
+
+func (t *liveTab) startWorkers(ctx context.Context, cfg ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
 	t.watchDone = life.Done()
@@ -35,6 +44,8 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 	if err != nil {
 		return err
 	}
+	t.nav.refresh = make(chan struct{}, 1)
+	t.workers.Go(func() { t.watchMetadata(life) })
 	t.workers.Go(func() {
 		defer t.watches.lost()
 		for {
@@ -46,6 +57,9 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 					t.failEventWorker(life)
 					return
 				}
+				if t.routePopup(e) {
+					continue
+				}
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
@@ -55,7 +69,7 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 			}
 		}
 	})
-	return t.guard(ctx, "", targetPage)
+	return nil
 }
 
 func (t *liveTab) enablePage(ctx context.Context, sid string) error {
@@ -64,17 +78,44 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 			return err
 		}
 	}
+	if sid == "" {
+		if err := t.installPageEvents(ctx); err != nil {
+			return err
+		}
+	}
 	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {
+	switch e.Method {
+	case "Page.windowOpen":
+		if e.SessionID == "" {
+			t.popupCount.Add(1)
+		}
+		return nil
+	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
+		t.pageEvent(e)
+		return nil
+	}
+	if e.Method == cdpPageNavigatedWithinDocument {
+		var frame struct{ FrameID string }
+		if err := json.Unmarshal(e.Params, &frame); err != nil {
+			return err
+		}
+		t.mu.Lock()
+		isMain := e.SessionID == "" && frame.FrameID != "" && frame.FrameID == t.media.mainFrameID
+		t.mu.Unlock()
+		if !isMain {
+			return nil
+		}
+	}
 	if handled, err := t.mediaEvent(ctx, e); handled {
 		return err
 	}
 	var p pageEvent
 	switch e.Method {
-	case cdpFetchRequestPaused,
-		"Target.attachedToTarget",
+	case frameLoading, frameStopped, cdpFetchRequestPaused,
+		targetAttached,
 		cdpTargetDetachedFromTarget,
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
@@ -91,6 +132,14 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			return err
 		}
 	}
+	if e.Method == frameLoading || e.Method == frameStopped {
+		t.mu.Lock()
+		root := e.SessionID == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
+		t.mu.Unlock()
+		if !root {
+			return nil
+		}
+	}
 	return t.handlePageEvent(ctx, cfg, e, p)
 }
 
@@ -100,22 +149,7 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	defer stop()
 	switch e.Method {
 	case cdpFetchRequestPaused:
-		req := NavigationRequest{
-			URL:          p.Request.URL,
-			ResourceType: p.ResourceType,
-			TopLevel:     p.ResourceType == resourceDocument,
-			IsRedirect:   p.RedirectedRequestID != "",
-		}
-		method := "Fetch.continueRequest"
-		args := map[string]string{fieldRequestID: p.RequestID}
-		if err := t.checkNavigation(ctx, cfg, req); err != nil {
-			t.mu.Lock()
-			t.blocked++
-			t.mu.Unlock()
-			method = "Fetch.failRequest"
-			args["errorReason"] = "BlockedByClient"
-		}
-		return t.driver.Call(ctx, sid, 0, method, args, nil)
+		return t.continueRequest(ctx, cfg, sid, p)
 	case cdpNetworkResponseReceived:
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
 			t.mu.Lock()
@@ -124,7 +158,10 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 			t.mu.Unlock()
 			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
 		}
-	case "Target.attachedToTarget":
+	case targetAttached:
+		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {
+			return t.attachPopup(ctx, p)
+		}
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
@@ -149,6 +186,29 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
+}
+
+func (t *liveTab) continueRequest(ctx context.Context, cfg ServiceConfig, sid string, p pageEvent) error {
+	req := NavigationRequest{
+		URL:          p.Request.URL,
+		ResourceType: p.ResourceType,
+		TopLevel:     p.ResourceType == resourceDocument,
+		IsRedirect:   p.RedirectedRequestID != "",
+	}
+	method := "Fetch.continueRequest"
+	args := map[string]string{fieldRequestID: p.RequestID}
+	if err := t.checkNavigation(ctx, cfg, req); err != nil {
+		t.mu.Lock()
+		t.blocked++
+		t.mu.Unlock()
+		method = cdpFailRequest
+		args["errorReason"] = "BlockedByClient"
+	}
+	err := t.driver.Call(ctx, sid, 0, method, args, nil)
+	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
+		t.retirePopup()
+	}
+	return err
 }
 
 func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
@@ -183,17 +243,31 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 				t.networkAt = time.Now()
 			}
 		}
+	case frameLoading:
+		t.startFrameLocked()
+	case frameStopped:
+		t.info.Loading = false
+		t.queueMetadata()
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" && sid == "" {
-			t.info.URL = t.values.Scrub(p.Frame.URL)
+			t.pageContext = 0
+			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
+				t.info.URL = t.values.Scrub(p.Frame.URL)
+				t.info.LoadError = nil
+				t.info.Title = ""
+				t.info.FaviconURL = ""
+			}
+			t.queueMetadata()
 			t.media.mainFrameID = p.Frame.ID
 			t.media.capturedLoaderID = ""
 			t.info.PendingFileChoosers = []FileChooser{}
 			t.info.PendingDialog = nil
 		}
 	case cdpPageNavigatedWithinDocument:
-		if sid == "" {
+		if sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
 			t.info.URL = t.values.Scrub(p.URL)
+			t.info.LoadError = nil
+			t.queueMetadata()
 		}
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()

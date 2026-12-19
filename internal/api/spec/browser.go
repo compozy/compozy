@@ -10,19 +10,20 @@ import (
 )
 
 const (
-	browserWorkspacePath = "/api/workspaces/{workspace_id}"
-	browserTabsPath      = browserWorkspacePath + "/browsers"
-	browserTabPath       = browserTabsPath + "/{tab_id}"
-	browserRelayID       = "browserDesktopRelay"
-	browserStreamID      = "browserStream"
-	browserExportID      = "browserJournalExport"
-	browserPDFID         = "browserPdf"
-	browserUploadsID     = "browserUploads"
-	browserFacetsID      = "browserJournalFacets"
-	browserVisitsID      = "browserRecentVisits"
-	browserDownloadsID   = "browserDownloads"
-	browserDismissID     = "browserDownloadDismiss"
-	browserArtifactID    = "browserArtifact"
+	browserWorkspacePath  = "/api/workspaces/{workspace_id}"
+	browserTabsPath       = browserWorkspacePath + "/browsers"
+	browserTabPath        = browserTabsPath + "/{tab_id}"
+	browserRelayID        = "browserDesktopRelay"
+	browserStreamID       = "browserStream"
+	browserExportID       = "browserJournalExport"
+	browserPDFID          = "browserPdf"
+	browserUploadsID      = "browserUploads"
+	browserFacetsID       = "browserJournalFacets"
+	browserVisitsID       = "browserRecentVisits"
+	browserDownloadsID    = "browserDownloads"
+	browserDismissID      = "browserDownloadDismiss"
+	browserArtifactID     = "browserArtifact"
+	browserProfileClearID = "browserProfileClear"
 )
 
 type browserRoute struct {
@@ -132,6 +133,10 @@ func browserInteractionRoutes() []browserRoute {
 			AppAccessAllowed, contract.BrowserActRequest{}, contract.BrowserActResult{},
 		},
 		{
+			httpMethodPost, browserTabPath + "/find", "browserFind", "Find text on the current page",
+			AppAccessDenied, contract.BrowserFindRequest{}, contract.BrowserFindResult{},
+		},
+		{
 			httpMethodPost, browserTabPath + "/wait", "browserWait", "Browser wait",
 			AppAccessAllowed, contract.BrowserWaitRequest{}, contract.BrowserWaitResult{},
 		},
@@ -173,7 +178,7 @@ func browserRuntimeRoutes() []browserRoute {
 			AppAccessDenied, contract.BrowserCreateProfileRequest{}, contract.BrowserProfileSummary{},
 		},
 		{
-			httpMethodPost, profile + "/clear", "browserProfileClear", "Browser profile clear",
+			httpMethodPost, profile + "/clear", browserProfileClearID, "Browser profile clear",
 			AppAccessDenied, nil, contract.BrowserClearedProfile{},
 		},
 		{
@@ -312,6 +317,8 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	}
 	limit := intQueryParam("limit", "Page size")
 	switch operationID {
+	case browserProfileClearID:
+		params = append(params, boolQueryParam("preview", "Report the affected tabs without clearing the profile"))
 	case "browserStatus":
 		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
 	case browserPDFID:

@@ -136,6 +136,10 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 	t.ready = false
 	t.closing = true
 	m.mu.Unlock()
+	childErr := m.retireMatching(ctx, func(candidate *liveTab) bool {
+		p, ok := candidate.driver.(*popupPage)
+		return ok && p.opener == t
+	}, reason)
 	var checkpointErr error
 	if reason != "" && !t.profile.Ephemeral {
 		release, err := m.prepareTabClose(ctx, t)
@@ -156,11 +160,8 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 	delete(m.tabs, t.id)
 	m.rememberCloseLocked(t.owner, t.id, reason)
 	m.mu.Unlock()
-	if reason != "" {
-		t.broadcastMedia(map[string]any{fieldType: "gone", "reason": reason})
-	}
 	t.observe("browser_closed", "", 0)
-	return errors.Join(checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx))
+	return errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx))
 }
 
 func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool, reason CloseReason) error {
@@ -174,7 +175,10 @@ func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool,
 	m.mu.Unlock()
 	var err error
 	for _, t := range tabs {
-		err = errors.Join(err, m.closeTab(ctx, t, reason))
+		// Closing an opener also retires its children from this batch.
+		if closeErr := m.closeTab(ctx, t, reason); !errors.Is(closeErr, missingTab()) {
+			err = errors.Join(err, closeErr)
+		}
 	}
 	return err
 }

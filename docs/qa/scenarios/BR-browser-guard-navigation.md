@@ -27,4 +27,12 @@ Integrated Browser · S10 · US-017 · IT-017
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
 8. Confirm each observer receives the correct workspace, tab and timestamp. Exclude query values and console text.
 
+9. Open a permitted login popup. Confirm one child tab and one request. Send a message to the opener.
+10. Close the opener. Confirm its child closes. Repeat at the tab limit and verify no hidden child remains.
+11. Follow a link that changes the title asynchronously. Change history in the page and an iframe.
+12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
+13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
+14. Open an unreachable address. Check the error and retry in the same tab. Confirm a successful load removes the error.
+15. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
+
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
