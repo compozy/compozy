@@ -3894,6 +3894,31 @@ func TestSessionPromptRendersReturnedEvents(t *testing.T) {
 	}
 }
 
+func TestSessionGoalLanguage(t *testing.T) {
+	t.Run("Should localize Goal results from commands and prompts without modifying the objective", func(t *testing.T) {
+		result := contract.GoalCommandResult{
+			Outcome: contract.GoalOutcomePaused, ReasonCode: new(contract.GoalReasonWaitTimeout),
+			Snapshot: &contract.GoalSnapshot{Status: "paused", Objective: "started", TurnsUsed: 2, TurnLimit: 1200},
+		}
+		for _, bundle := range []outputBundle{sessionGoalBundle(result), goalCommandBundle(SessionPromptResultRecord{}, result)} {
+			t.Setenv("COMPOZY_LANG", "")
+			before, err := bundle.toon()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "pausada") || !strings.Contains(text, "started") ||
+				!strings.Contains(text, "tempo de espera esgotado") || !strings.Contains(text, "2/1.200") {
+				t.Fatalf("Goal output = %q, %v", text, err)
+			}
+			if got, err := bundle.toon(); err != nil || got != before {
+				t.Fatalf("Goal TOON = %q, %v, want %q", got, err, before)
+			}
+		}
+	})
+}
+
 func TestSessionPromptRendersStructuredGoalResult(t *testing.T) {
 	t.Parallel()
 

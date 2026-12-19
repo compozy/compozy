@@ -92,24 +92,7 @@ func goalCommandBundle(prompt SessionPromptResultRecord, result contract.GoalCom
 }
 
 func goalCommandRows(prompt SessionPromptResultRecord, result contract.GoalCommandResult) []keyValue {
-	rows := []keyValue{{Label: cliOutcomeValue, Value: stringOrDash(string(result.Outcome))}}
-	if result.ReasonCode != nil {
-		rows = append(rows, keyValue{Label: cliReasonValue, Value: string(*result.ReasonCode)})
-	}
-	if result.ReplacedRunID != nil {
-		rows = append(rows, keyValue{Label: "Replaced Run", Value: *result.ReplacedRunID})
-	}
-	if result.Snapshot != nil {
-		rows = append(rows,
-			keyValue{Label: cliRunValue, Value: result.Snapshot.RunID},
-			keyValue{Label: sessionStatusValue, Value: string(result.Snapshot.Status)},
-			keyValue{Label: "Objective", Value: result.Snapshot.Objective},
-			keyValue{
-				Label: cliTurnsValue,
-				Value: fmt.Sprintf("%d/%d", result.Snapshot.TurnsUsed, result.Snapshot.TurnLimit),
-			},
-		)
-	}
+	rows := sessionGoalRows(result)
 	rows = append(rows,
 		keyValue{Label: cliMessageIDValue, Value: stringOrDash(prompt.MessageID)},
 		keyValue{Label: idempotencyKeyLabel, Value: stringOrDash(prompt.IdempotencyKey)},
