@@ -79,7 +79,7 @@ const AGENDA_BAR_CLASS = {
   failed: "bg-destructive",
   done: "bg-line-strong",
   upcoming: "bg-fg/35",
-} satisfies Record<TimelineState, () => string>;
+} satisfies Record<TimelineState, string>;
 
 function agendaTimeClass(state: TimelineState): string {
   if (state === "current") return "text-info";
