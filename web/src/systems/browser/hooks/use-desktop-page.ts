@@ -1,7 +1,11 @@
 import { leaseDesktopGuest, retryDesktopGuest } from "../lib/desktop-guest-layer";
 import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
-import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
+import {
+  acceptsDesktopInput,
+  subscribeToBrowser,
+  type BrowserDesktopBridge,
+} from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
@@ -22,25 +26,10 @@ export function useDesktopPickCancellation(
   }, [bridge, tabId, sessionId]);
 }
 
-export function useDesktopPage({
-  bridge,
-  tab,
-  annotationSessionId,
-  onPick,
-  onDevTools,
-  onPopup,
-}: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
+function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostProps["tab"]) {
   const host = useRef<HTMLDivElement>(null);
   const id = tab.tab_id;
-  const [cursor, setCursor] = useState<BrowserPoint>();
   const [failure, setFailure] = useState("");
-  const retry = () => retryDesktopGuest(id);
-  const [turn, setTurn] = useState(false);
-  const popup = useEffectEvent(onPopup);
-  const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
-    if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
-  });
-  const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useLayoutEffect(() => {
     const element = host.current;
     if (element)
@@ -52,6 +41,28 @@ export function useDesktopPage({
         zoom: tab.zoom ?? 1,
       });
   }, [bridge, id, tab.control.draining, tab.viewport.mode, tab.zoom]);
+  return { host, failure, retry: () => retryDesktopGuest(id) };
+}
+
+export function useDesktopPage({
+  bridge,
+  tab,
+  interactive,
+  annotationSessionId,
+  onPick,
+  onDevTools,
+  onPopup,
+}: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
+  const guest = useDesktopGuest(bridge, tab);
+  const locked = !acceptsDesktopInput(tab, interactive, annotationSessionId);
+  const id = tab.tab_id;
+  const [cursor, setCursor] = useState<BrowserPoint>();
+  const [turn, setTurn] = useState(false);
+  const popup = useEffectEvent(onPopup);
+  const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
+    if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
+  });
+  const tools = useEffectEvent((open: boolean) => onDevTools?.(open));
   useEffect(() => {
     const listen = (
       name: Parameters<BrowserDesktopBridge["on"]>[0],
@@ -87,5 +98,5 @@ export function useDesktopPage({
       void bridge.pick(id, null).catch(() => undefined);
     };
   }, [bridge, id, annotationSessionId]);
-  return { host, cursor, turn, failure, retry };
+  return { ...guest, locked, cursor: turn ? cursor : undefined };
 }

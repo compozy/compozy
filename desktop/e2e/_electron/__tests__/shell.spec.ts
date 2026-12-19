@@ -1940,7 +1940,7 @@ for (const scale of [1, 2])
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/checkout`;
       await desktop.cli(["app", "open", "/browser?workspace=" + workspace]);
       const browser = appWindow(product, "browser");
-      const address = browser.getByRole("textbox", { name: "Address", exact: true });
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
       await address.fill(url);
       await address.press("Enter");
 
@@ -2006,18 +2006,20 @@ for (const scale of [1, 2])
           el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
         )
       ).toBe(true);
-      await more.click();
-      await product.getByText("Open DevTools", { exact: true }).click();
       const paused = browser.getByText(/DevTools.*paused/u);
-      await expect(paused).toBeVisible();
-      await product.bringToFront();
-      await more.click();
-      await product.getByText("Close DevTools", { exact: true }).click();
-      await expect(paused).toHaveCount(0);
-      await expect(product.locator("[data-browser-guest] webview")).toBeVisible();
-      expect((await metrics()).values.start).toEqual(initial.values.start);
+      for (let cycle = 0; cycle < 2; cycle++) {
+        await more.click();
+        await product.getByRole("menuitem", { name: "Open DevTools", exact: true }).click();
+        await expect(paused).toBeVisible();
+        await product.bringToFront();
+        await browser.getByRole("button", { name: "Close DevTools", exact: true }).click();
+        await expect(paused).toHaveCount(0);
+        await expect(guest).toBeInViewport();
+        expect((await metrics()).values.start).toEqual(initial.values.start);
+      }
       await close.click();
       await expect(tab).toHaveCount(0);
+      await expect(guest).toHaveCount(0);
     } finally {
       server.closeAllConnections();
       server.close();

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -490,7 +491,17 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
 		initial, err := m.Open(ctx, a, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
 		requireOK(t, err)
+		page := desktop.pages[0]
+		if slices.Contains(page.methods, "Emulation.setDeviceMetricsOverride") {
+			t.Fatal("The desktop applied a metrics override in fill mode.")
+		}
+		beforeSize := len(page.methods)
 		requireOK(t, binding.ViewerSize(ctx, 944, 733))
+		for _, method := range page.methods[beforeSize:] {
+			if method == "Emulation.setDeviceMetricsOverride" || method == "Emulation.clearDeviceMetricsOverride" {
+				t.Fatalf("The size report sent %s back to the guest.", method)
+			}
+		}
 		snapshot, err := m.Get(ctx, a, initial.TabID)
 		requireOK(t, err)
 		if snapshot.Viewport != (Viewport{Mode: viewportFill, Width: 944, Height: 733}) {
