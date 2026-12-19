@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
-import { useBrowserAnnotations } from "../../hooks/use-browser-annotations";
+import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { browserMarks } from "../../lib/browser-annotations";
 import { pendingBrowserAnnotationsStore as drafts } from "../../stores/pending-browser-annotations-store";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
@@ -42,10 +42,10 @@ const annotation = {
   target_summary: "Pay",
 };
 function Editor({ app, current }: { app: BrowserWindowAppProps; current: BrowserTab }) {
-  const editor = useBrowserAnnotations(app, current);
+  const { editor, chrome } = useBrowserWindow(app, current);
   if (!editor.session)
     return (
-      <Button type="button" onClick={editor.start}>
+      <Button type="button" onClick={() => chrome.more("annotate")}>
         Start
       </Button>
     );
@@ -117,6 +117,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("BrowserAnnotationPanel", () => {
+  it("toggles only the addressed tab from the command palette and detaches on close", async () => {
+    const { cancel, unmount } = await panel();
+    const toggle = (tabId: string) =>
+      fireEvent(window, new CustomEvent("compozy:browser-annotate", { detail: { tabId } }));
+    toggle("other");
+    expect(cancel).not.toHaveBeenCalled();
+    toggle(tab.tab_id);
+    await screen.findByRole("button", { name: "Start" });
+    expect(cancel).toHaveBeenCalledOnce();
+    toggle(tab.tab_id);
+    await screen.findByRole("button", { name: "Pick" });
+    expect(browserApi.startAnnotation).toHaveBeenCalledTimes(2);
+    unmount();
+    toggle(tab.tab_id);
+    expect(browserApi.startAnnotation).toHaveBeenCalledTimes(2);
+  });
   it("commits the daemon target and queues one chip only for the selected session", async () => {
     const { commit, onOpenSession, onSendAnnotation } = await panel();
     await userEvent.selectOptions(screen.getByLabelText("Target session"), "second");
@@ -171,15 +187,20 @@ describe("BrowserAnnotationPanel", () => {
       )
     );
   });
-  it.each([true, false])("consumes the chip only on delivery, failed send = %s", async failed => {
-    const { onOpenSession, onSendAnnotation } = await panel(false, failed);
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("first"));
-    expect(onSendAnnotation).toHaveBeenCalledWith(
-      expect.objectContaining({ annotation, targetSessionId: "first" })
-    );
-    expect(drafts.get("first", scope)).toHaveLength(failed ? 1 : 0);
-  });
+  it.each([true, false])(
+    "retains the chip until session acceptance, failed handoff = %s",
+    async failed => {
+      const { onOpenSession, onSendAnnotation } = await panel(false, failed);
+      await userEvent.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(onSendAnnotation).toHaveBeenCalledOnce());
+      expect(onSendAnnotation).toHaveBeenCalledWith(
+        expect.objectContaining({ annotation, targetSessionId: "first" })
+      );
+      if (failed) await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("first"));
+      else expect(onOpenSession).not.toHaveBeenCalled();
+      expect(drafts.get("first", scope)).toHaveLength(1);
+    }
+  );
   it("splits long strokes without dropping the shared endpoint", () => {
     const points = Array.from({ length: 207 }, (_, x) => ({ x, y: 2 }));
     const marks = browserMarks([{ id: "one", points, region: false }]);

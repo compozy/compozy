@@ -167,8 +167,9 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
       if (annotation.screenshot_failed) toast.info("Annotation attached without an image.");
       if (send && onSendAnnotation) {
         try {
+          // The session removes the chip when its prompt or steer request is accepted.
           await onSendAnnotation(item);
-          pendingBrowserAnnotationsStore.remove(targetSessionId, annotation.id, scope);
+          return;
         } catch {
           toast.error("Send failed. The annotation remains in the composer.");
         }

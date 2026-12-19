@@ -145,14 +145,11 @@ export function BrowserPagePrompts({
     );
   }
   if (!menu?.options?.length) return null;
-  const choose = (indices?: number[]) => {
-    if (send({ type: "select_menu", indices: indices ?? [], cancel: !indices })) onDismissMenu();
-  };
   return (
     <Popover
       open
       onOpenChange={open => {
-        if (!open) choose();
+        if (!open) onDismissMenu();
       }}
     >
       <PopoverTrigger
@@ -175,23 +172,24 @@ export function BrowserPagePrompts({
           className="flex flex-wrap items-center gap-2"
           onSubmit={event => {
             event.preventDefault();
-            choose(new FormData(event.currentTarget).getAll("selection").map(Number));
+            const choice = new FormData(event.currentTarget).get("selection");
+            if (typeof choice !== "string") return;
+            const index = Number(choice);
+            const option = menu.options[index];
+            if (!option || option.disabled) return;
+            if (send({ type: "select_menu", index, value: option.value, selector: menu.selector }))
+              onDismissMenu();
           }}
         >
           <NativeSelect
             name="selection"
             aria-label="Page options"
-            multiple={menu.multiple}
-            defaultValue={
-              menu.multiple
-                ? menu.options.flatMap((entry, i) => (entry.selected ? [String(i)] : []))
-                : String(
-                    Math.max(
-                      0,
-                      menu.options.findIndex(entry => entry.selected)
-                    )
-                  )
-            }
+            defaultValue={String(
+              Math.max(
+                0,
+                menu.options.findIndex(entry => entry.selected)
+              )
+            )}
           >
             {menu.options.map((entry, i) => (
               <option key={i + "-" + entry.label} value={i} disabled={entry.disabled}>
@@ -199,7 +197,7 @@ export function BrowserPagePrompts({
               </option>
             ))}
           </NativeSelect>
-          <Button size="sm" variant="ghost" type="button" onClick={() => choose()}>
+          <Button size="sm" variant="ghost" type="button" onClick={onDismissMenu}>
             Cancel
           </Button>
           <Button size="sm" type="submit">
