@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compozy/compozy/internal/uilocale"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -25,7 +24,14 @@ const (
 	panelHistoryNewer    = "history:newer"
 )
 
-type panelLanguage = uilocale.Locale
+type panelLanguage string
+
+func (locale panelLanguage) Text(english, portuguese string) string {
+	if locale == "pt-BR" {
+		return portuguese
+	}
+	return english
+}
 
 type panelReadInput struct {
 	locale panelLanguage
@@ -234,7 +240,7 @@ func panelHistory(
 		}
 		if len(finished) >= len("2006-01-02") {
 			date := finished[:len("2006-01-02")]
-			if locale == uilocale.Portuguese {
+			if locale == "pt-BR" {
 				date = date[8:] + "/" + date[5:7] + "/" + date[:4]
 			}
 			option.Label += " · " + date

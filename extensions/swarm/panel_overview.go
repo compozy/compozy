@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -125,7 +126,7 @@ func assignmentGroup(g group, members []memberSummary, fold bool, locale panelLa
 		}
 		active = append(active, row)
 	}
-	label := locale.Sprintf(locale.Text("%d of %d finished", "%d de %d concluídas"), len(finished), len(members))
+	label := fmt.Sprintf(locale.Text("%d of %d finished", "%d de %d concluídas"), len(finished), len(members))
 	block := contracts.PanelBlock{
 		ID: "group-" + g.Name, Title: g.Title, Collapsed: fold, Subtitle: label,
 	}

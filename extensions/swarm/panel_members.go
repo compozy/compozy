@@ -69,9 +69,10 @@ func (r *panelRoster) tab() contracts.PanelTab {
 	for i := rosterNeedsYou; i < rosterPrevious; i++ {
 		slices.SortFunc(groups[i].Rows, func(a, b contracts.PanelRow) int { return cmp.Compare(a.Title, b.Title) })
 	}
+	hasLead := groups[rosterLead].Count > 0
 	groups = slices.DeleteFunc(groups, func(group contracts.PanelRowGroup) bool { return group.Count == 0 })
 	blocks := rosterBlocks(groups)
-	if len(groups) == 1 && groups[0].Title == r.locale.Text("Lead", "Líder") {
+	if hasLead && len(groups) == 1 {
 		blocks = append(blocks, panel.Empty(contracts.PanelBlock{
 			Text: r.locale.Text(
 				"No members yet",
@@ -239,7 +240,7 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 	}
 	usage := r.locale.Text("Usage unavailable", "Uso indisponível")
 	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
-		usage = r.locale.Sprintf("%d tokens", *tokens)
+		usage = panel.FormatCount(string(r.locale), *tokens) + " tokens"
 	}
 	blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
 	if m.Name == r.selected && len(r.recent) > 0 {
@@ -258,7 +259,7 @@ func (r *panelRoster) branch(m memberSummary) string {
 func worktreeCounts(ahead, uncommitted int, locale panelLanguage) contracts.PanelSpan {
 	return contracts.PanelSpan{
 		Type: panelText,
-		Text: locale.Sprintf(
+		Text: fmt.Sprintf(
 			locale.Text(" · %d ahead · %d uncommitted", " · %d à frente · %d sem commit"),
 			ahead,
 			uncommitted,

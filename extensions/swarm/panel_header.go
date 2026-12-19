@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -64,7 +65,7 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 			Spans: []contracts.PanelSpan{
 				{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues, r.locale)},
 			},
-			Hint: r.locale.Sprintf(
+			Hint: fmt.Sprintf(
 				r.locale.Text(
 					"%d unconfirmed · %d refused. Messages remain in the feed.",
 					"%d sem confirmação · %d recusadas. As mensagens continuam no feed.",
@@ -115,16 +116,17 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 }
 
 func panelUsage(r statusResult) contracts.PanelBlock {
-	label := r.locale.Sprintf("%d tokens", r.Usage.TotalTokens)
+	tokens := panel.FormatCount(string(r.locale), r.Usage.TotalTokens)
+	label := tokens + " tokens"
 	if r.Limits.SpendTokens != nil {
-		label = r.locale.Sprintf(
-			r.locale.Text("%d of %d tokens", "%d de %d tokens"),
-			r.Usage.TotalTokens,
-			*r.Limits.SpendTokens,
+		label = fmt.Sprintf(
+			r.locale.Text("%s of %s tokens", "%s de %s tokens"),
+			tokens,
+			panel.FormatCount(string(r.locale), *r.Limits.SpendTokens),
 		)
 	}
 	if r.Usage.costCurrency != "" {
-		label += r.locale.Sprintf(" · %s %.2f", r.Usage.costCurrency, r.Usage.cost)
+		label += " · " + r.Usage.costCurrency + " " + panel.FormatCost(string(r.locale), r.Usage.cost)
 		if r.Usage.costEstimate {
 			label += r.locale.Text(" estimated", " (estimativa)")
 		}

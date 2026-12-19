@@ -10,7 +10,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
@@ -331,9 +330,9 @@ func (m *panelModel) usageCost() string {
 		return ""
 	}
 	if currency == "USD" {
-		return uilocale.Locale(m.locale).Sprintf("$%.2f", total)
+		return "$" + panel.FormatCost(string(m.locale), total)
 	}
-	return uilocale.Locale(m.locale).Sprintf("%s %.2f", currency, total)
+	return currency + " " + panel.FormatCost(string(m.locale), total)
 }
 
 // layerLabel shows a plan layer as a label: `backend` reads as Backend.
