@@ -299,7 +299,7 @@ it.each([
   });
 });
 
-it("delivers free presses and replays the first agent takeover press exactly once", async () => {
+it("delivers the first free press and discards physical input until explicit takeover from an agent", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
   const event = { preventDefault: vi.fn() };
@@ -319,12 +319,35 @@ it("delivers free presses and replays the first agent takeover press exactly onc
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
   expect(event.preventDefault).not.toHaveBeenCalled();
   driver.setAgentActive(true);
+  emit.mockClear();
+  contents.emit("before-mouse-event", event, { type: "mouseMove" });
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
-  expect(emit).toHaveBeenLastCalledWith("human_input", { epoch: 3, desktop_input_seq: 2 });
-  expect(event.preventDefault).toHaveBeenCalledOnce();
+  contents.emit("before-mouse-event", event, { type: "mouseUp" });
+  contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
+  contents.emit("before-input-event", event, { type: "keyUp", key: "k" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(5);
+  expect(emit).not.toHaveBeenCalled();
   await driver.drain(3);
-  expect(contents.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
+  driver.setAgentActive(false, true);
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(5);
+  expect(emit).toHaveBeenCalledExactlyOnceWith("fence_drained", { epoch: 3 });
   expect(contents.close).not.toHaveBeenCalled();
+});
+
+it("discards a queued press when the agent owns the page before the relay confirms the press", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver, contents, emit } = makeGuest(send);
+  await driver.call(command);
+  const event = { preventDefault: vi.fn() };
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  driver.setAgentActive(true);
+  await driver.call({ ...command, params: { type: "keyUp", code: "ShiftLeft" } });
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+  await driver.drain(2);
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
 });
 
 it("releases only held buttons and keys and clears the input state after a fence", async () => {

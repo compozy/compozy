@@ -30,7 +30,7 @@ type Driver struct {
 	binding                          TabBinding
 	guest                            int64
 	generation, epoch, inputSeq, seq uint64
-	detached, devtools               bool
+	detached, devtools, agentActive  bool
 	droppedTelemetry                 uint64
 	fence                            *drain
 	requests                         map[string]*request
@@ -330,12 +330,15 @@ func (d *Driver) NotifyPointer(ctx context.Context, event browser.PointerEvent) 
 	return d.send(ctx, Envelope{Type: "pointer", Params: raw})
 }
 func (d *Driver) SetAgentTurnActive(ctx context.Context, active bool) error {
-	return d.send(ctx, Envelope{Type: "turn", Active: &active})
+	return d.SetWriter(ctx, active, false)
 }
 func (d *Driver) ReloadTaintedGuest(ctx context.Context) error {
 	return d.send(ctx, Envelope{Type: "reload_tainted_guest"})
 }
 func (d *Driver) SetWriter(ctx context.Context, agent, human bool) error {
+	d.relay.mu.Lock()
+	d.agentActive = agent
+	d.relay.mu.Unlock()
 	return d.send(ctx, Envelope{Type: "turn", Active: &agent, Human: human})
 }
 func (d *Driver) Close(ctx context.Context) error {

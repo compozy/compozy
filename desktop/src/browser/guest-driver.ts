@@ -50,6 +50,7 @@ export class GuestDriver {
   #agentActive = false;
   #devTools = false;
   #draining = false;
+  #awaitingFence = false;
   #closed = false;
   readonly #input: GuestInput;
   #toolsRevision = 0;
@@ -92,6 +93,7 @@ export class GuestDriver {
     });
     this.#input = new GuestInput(
       guest,
+      () => this.#closed || this.#agentActive || (this.#draining && !this.#humanActive),
       press => (this.#draining ? this.#blockInput : press && this.#humanInput()),
       (key, meta) => {
         if (!this.#closed) emit("shortcut", { key, meta });
@@ -232,35 +234,41 @@ export class GuestDriver {
     return generation;
   }
 
-  #beginDrain(epoch: number) {
-    this.#epoch = epoch;
-    this.#draining = true;
-    this.#blockInput = true;
-  }
-
   #humanInput(): boolean {
     if (this.#closed || this.#draining) return true;
     if (this.#humanActive) return false;
     this.#humanActive = true;
-    const blocked =
-      this.#agentActive || this.#pending.size > 0 || this.#keys.size > 0 || this.#buttons.size > 0;
-    this.#agentActive = false;
-    this.#beginDrain(this.#epoch + 1);
-    this.#blockInput = blocked;
-    this.#emit("human_input", { epoch: this.#epoch, desktop_input_seq: ++this.#inputSeq });
-    return blocked;
+    // Only the relay can confirm a new epoch. An agent may already own the page.
+    this.#awaitingFence = true;
+    this.#draining = true;
+    this.#blockInput = this.#pending.size > 0 || this.#keys.size > 0 || this.#buttons.size > 0;
+    this.#emit("human_input", { epoch: this.#epoch + 1, desktop_input_seq: ++this.#inputSeq });
+    return this.#blockInput;
   }
 
   setAgentActive(active: boolean, human = false): void {
     this.#agentActive = active;
     this.#humanActive = human;
+    if (active) {
+      this.#input.discard();
+      if (this.#awaitingFence) {
+        this.#awaitingFence = false;
+        this.#draining = false;
+      }
+    }
   }
 
   async drain(epoch: number): Promise<void> {
     if (this.#closed || !Number.isSafeInteger(epoch) || epoch < this.#epoch) return;
-    if (!this.#draining) {
+    if (this.#awaitingFence) {
+      if (epoch !== this.#epoch + 1) return;
+      this.#awaitingFence = false;
+      this.#epoch = epoch;
+    } else if (!this.#draining) {
       this.#humanActive = false;
-      this.#beginDrain(epoch);
+      this.#epoch = epoch;
+      this.#draining = true;
+      this.#blockInput = true;
     }
     if (epoch !== this.#epoch) return;
     await Promise.allSettled(this.#pending);
@@ -281,7 +289,6 @@ export class GuestDriver {
         });
       }
       if (this.#closed) return;
-      this.#agentActive = false;
       this.#keys.clear();
       this.#buttons.clear();
 

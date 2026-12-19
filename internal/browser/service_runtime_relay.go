@@ -153,7 +153,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			case "human_input":
 				c := t.control
 				c.mu.Lock()
-				if c.state.Draining || c.state.Epoch+1 != epoch {
+				if c.owner.Kind == ActorAgent || c.state.Draining || c.state.Epoch+1 != epoch {
 					c.mu.Unlock()
 					return controlLost()
 				}

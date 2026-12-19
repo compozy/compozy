@@ -606,6 +606,33 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The runtime switch lost the dialog or started the new driver.")
 		}
 	})
+	t.Run("Should require explicit takeover when an agent drives the desktop tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		agent := Actor{
+			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
+			ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
+		}
+		tab, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		control, err := m.SetControl(ctx, agent, tab.TabID, ControlTake)
+		requireOK(t, err)
+		err = binding.Notify(ctx, "human_input", false, control.Epoch+1, operator.ID)
+		requireCode(t, err, ErrorCodeControlLost)
+		current, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if current.Control.Owner != agent.OwnerKey() || current.Control.Epoch != control.Epoch {
+			t.Fatalf("Native input changed control = %+v", current.Control)
+		}
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
+		if binding.Writer() != ActorHuman {
+			t.Fatal("Explicit takeover did not transfer control.")
+		}
+	})
 	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
