@@ -883,3 +883,52 @@ func TestSkillInventoryLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestSkillExposureLanguage(t *testing.T) {
+	t.Run("Should distinguish existing links from new ones and keep their paths", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		success := skillExposureSuccess{
+			Name: "active", Action: skillExposeAction, Preexisting: map[string]bool{"agents": true},
+			Results: []contract.SkillExposureTargetResultPayload{
+				{Target: "agents", OK: true, Exposure: &contract.SkillExposurePayload{Path: "/first"}},
+				{Target: "claude", OK: true, Exposure: &contract.SkillExposurePayload{Path: "/second"}},
+			},
+		}
+		bundle := skillCreateExposureBundle(skillCreateItem{Name: "active"}, "active/SKILL.md", success)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "arquivo criado: active/SKILL.md") ||
+			!strings.Contains(got, "skill já exposta: active → /first (sem alterações)") ||
+			!strings.Contains(got, "skill exposta: active → /second") {
+			t.Fatalf("created links = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "agents,true,/first") || strings.Contains(toon, "exposta") {
+			t.Fatalf("created links TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve codes and quoted values in rollback reports", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		failure := &skillExposureAPIError{payload: contract.SkillExposureFailureResponse{
+			RolledBack: new(true),
+			Results: []contract.SkillExposureTargetResultPayload{
+				{Target: "agents", Error: &contract.SkillExposureErrorPayload{
+					Code: "rolled_back", Message: "exposure to \"agents\" was rolled back",
+				}},
+				{Target: "active", Error: &contract.SkillExposureErrorPayload{
+					Code: "expose_name_conflict", OccupiedBy: "/active",
+				}},
+			},
+		}}
+		got, ok := renderHumanExecutionError(&skillCreatedExposureError{cause: failure})
+		if !ok || !strings.Contains(got, "1 de 2 destinos") || !strings.Contains(got, "a skill foi criada") ||
+			!strings.Contains(got, "rolled_back — a exposição em \"agents\" foi revertida") ||
+			!strings.Contains(got, "active  expose_name_conflict — ocupado por /active") {
+			t.Fatalf("exposure error = %q", got)
+		}
+		for _, opaque := range []string{"active", "exposure to %s was rolled back", "custom \"active\""} {
+			if got := exposureFailureDetail(contract.SkillExposureErrorPayload{Message: opaque}); got != opaque {
+				t.Fatalf("opaque error = %q", got)
+			}
+		}
+	})
+}
