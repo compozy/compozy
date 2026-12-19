@@ -27,6 +27,7 @@ export type BrowserAnnotationEditor = ReturnType<typeof useBrowserAnnotations>;
 export function useBrowserAnnotations(
   props: BrowserWindowAppProps,
   tab: BrowserTab,
+  viewportScope: { id: string },
   desktopBridge?: BrowserDesktopBridge
 ) {
   const {
@@ -82,6 +83,7 @@ export function useBrowserAnnotations(
   }, [workspaceId, computerId, profile, tabId]);
 
   const start = useMutation({
+    scope: viewportScope,
     mutationFn: () => browserApi.startAnnotation(scope, tabId),
     onSuccess: next => {
       if (!mounted.current) {

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
@@ -36,14 +36,16 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const remote = isRemoteComputerId(computerId);
   const desktop = tab.runtime === "desktop";
   const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
-  const editor = useBrowserAnnotations(props, tab, desktop ? bridge : undefined);
+  // Finish a pending resize before the daemon freezes the viewport for annotation.
+  const viewportScope = { id: hashKey(browserKeys.tab(scope, id)) };
+  const editor = useBrowserAnnotations(props, tab, viewportScope, desktop ? bridge : undefined);
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   const invalidateBrowser = () =>
     void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
   const { control, controlPending, driving, agentName, locked } = useBrowserControl(
     props,
     tab,
-    Boolean(editor.session),
+    Boolean(editor.session) || editor.busy,
     refresh
   );
   const { nav, navigate, reload } = useBrowserNavigation(
@@ -53,6 +55,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     invalidateBrowser
   );
   const resize = useMutation({
+    scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
     onSuccess: refresh,
     onError: showError,
