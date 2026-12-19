@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BundledDetail } from "@/components/marketplace/bundled-detail";
+import { localizedBundle } from "@/lib/marketplace-locales";
 import { bundledExtensions } from "@/lib/marketplace-bundled";
 import { bundledExtensionDescription } from "@/lib/marketplace-copy";
 import { createPageMetadata } from "@/lib/site-config";
@@ -24,7 +25,7 @@ function findExtension(name: string) {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const locale = siteLocale((await params).locale);
-  const extension = findExtension((await params).name);
+  const extension = localizedBundle(findExtension((await params).name), locale);
   return createPageMetadata({
     locale,
     title: `${extension.displayName} — Marketplace`,
@@ -35,11 +36,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function BundledExtensionPage({ params }: PageProps) {
   const locale = siteLocale((await params).locale);
-  const extension = findExtension((await params).name);
+  const extension = localizedBundle(findExtension((await params).name), locale);
   const walkthroughs = new Map<string, string>();
   for (const loop of extension.loops) {
     const url = docsFor(locale).getPage(["examples", `${loop.name}-loop`])?.url;
     if (url) walkthroughs.set(loop.name, url);
   }
-  return <BundledDetail extension={extension} walkthroughs={walkthroughs} />;
+  return <BundledDetail locale={locale} extension={extension} walkthroughs={walkthroughs} />;
 }

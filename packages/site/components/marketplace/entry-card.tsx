@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_marketplace";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Logo tile and catalog card, on the shipped CatalogCard. */
 import { CatalogCard, cn } from "@compozy/ui";
@@ -85,10 +87,11 @@ export function EntryCard({
   entry: MarketplaceCard;
   showCategory?: boolean;
 }) {
+  const locale = useSiteLocale();
   const byline = showCategory
-    ? categoryLabel(entry.category)
+    ? categoryLabel(entry.category, locale)
     : entry.author
-      ? `By ${entry.author}`
+      ? m.site_marketplace_author({ author: entry.author }, { locale })
       : null;
   return (
     <CatalogCard

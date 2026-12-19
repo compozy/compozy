@@ -8,7 +8,7 @@ import {
   MarketplaceBrowseFromUrl,
 } from "@/components/marketplace/marketplace-browse";
 import { marketplaceDescription } from "@/lib/marketplace-copy";
-import { marketplaceCards } from "@/lib/marketplace-view";
+import { marketplaceCardsFor } from "@/lib/marketplace-view";
 import { createPageMetadata } from "@/lib/site-config";
 
 export async function generateMetadata({ params }: SitePageProps): Promise<Metadata> {
@@ -21,16 +21,18 @@ export async function generateMetadata({ params }: SitePageProps): Promise<Metad
   });
 }
 
-export default function MarketplacePage() {
+export default async function MarketplacePage({ params }: SitePageProps) {
+  const locale = siteLocale((await params).locale);
+  const marketplaceCards = marketplaceCardsFor(locale);
   return (
     <>
       {/* The prerendered page starts on All; the URL's `?category=` applies once it hydrates. */}
       <Suspense fallback={<MarketplaceBrowse entries={marketplaceCards} category={null} />}>
         <MarketplaceBrowseFromUrl entries={marketplaceCards} />
       </Suspense>
-      <FromTheApp />
-      <SourcesAndIncluded />
-      <Publish />
+      <FromTheApp locale={locale} />
+      <SourcesAndIncluded locale={locale} />
+      <Publish locale={locale} />
     </>
   );
 }

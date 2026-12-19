@@ -1,3 +1,6 @@
+"use client";
+import * as m from "@compozy/i18n/messages/site_marketplace";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 /** Featured comes from the catalog's own curation; the art only frames it. */
 import { cn } from "@compozy/ui";
 import Image from "next/image";
@@ -22,11 +25,12 @@ const ART = [
 ];
 
 export function Featured({ entries }: { entries: readonly MarketplaceCard[] }) {
+  const locale = useSiteLocale();
   if (entries.length === 0) return null;
   return (
     <section className={cn(CONTAINER, "pt-8 pb-24")}>
       <Entrance>
-        <H2 size="sm">Featured</H2>
+        <H2 size="sm">{m.site_marketplace_featured({}, { locale })}</H2>
       </Entrance>
       <div className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {entries.map((entry, index) => (

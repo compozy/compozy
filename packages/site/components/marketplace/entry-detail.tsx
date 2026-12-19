@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_marketplace_detail";
+import type { Locale } from "@compozy/i18n";
 /** One catalog entry, from feed fields only: the public site has no daemon, so no install state. */
 import { Pill, cn } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
@@ -29,12 +31,12 @@ import {
 
 type EntryInput = NonNullable<ExtensionEntry["inputs"]>[number];
 
-const INPUT_TYPES: Record<EntryInput["type"], string> = {
-  string: "Text",
-  identifier: "Identifier",
-  boolean: "Boolean",
-  secret: "Secret",
-};
+const inputTypes = (locale: Locale): Record<EntryInput["type"], string> => ({
+  string: m.site_marketplace_detail_text({}, { locale }),
+  identifier: m.site_marketplace_detail_id({}, { locale }),
+  boolean: m.site_marketplace_detail_bool({}, { locale }),
+  secret: m.site_marketplace_detail_secret({}, { locale }),
+});
 
 function defaultLabel(input: EntryInput): string | null {
   if (input.default === undefined) return null;
@@ -42,9 +44,10 @@ function defaultLabel(input: EntryInput): string | null {
 }
 
 /** What the package asks for at install time; the aside carries the install command. */
-function Inputs({ inputs }: { inputs: readonly EntryInput[] }) {
+function Inputs({ inputs, locale }: { inputs: readonly EntryInput[]; locale: Locale }) {
+  const INPUT_TYPES = inputTypes(locale);
   return (
-    <ContentsBlock title="Inputs">
+    <ContentsBlock title={m.site_marketplace_detail_inputs({}, { locale })}>
       <ul className="m-0 list-none p-0">
         {inputs.map(input => {
           const fallback = defaultLabel(input);
@@ -66,15 +69,20 @@ function Inputs({ inputs }: { inputs: readonly EntryInput[] }) {
                 {input.type === "secret" ? (
                   <Pill size="sm" form="hollow">
                     <Lock aria-hidden className="size-3" />
-                    Secret
+                    {m.site_marketplace_detail_secret({}, { locale })}
                   </Pill>
                 ) : (
                   <span>{INPUT_TYPES[input.type]}</span>
                 )}
-                <span>{input.required ? "Required" : "Optional"}</span>
+                <span>
+                  {input.required
+                    ? m.site_marketplace_detail_required({}, { locale })
+                    : m.site_marketplace_detail_optional({}, { locale })}
+                </span>
                 {fallback !== null ? (
                   <span>
-                    Default <code className="font-mono text-fg">{fallback}</code>
+                    {m.site_marketplace_detail_default({}, { locale })}{" "}
+                    <code className="font-mono text-fg">{fallback}</code>
                   </span>
                 ) : null}
               </div>
@@ -83,13 +91,14 @@ function Inputs({ inputs }: { inputs: readonly EntryInput[] }) {
         })}
       </ul>
       <Muted className={cn("border-t pt-4", HAIRLINE)}>
-        Pass values at install time with repeatable <code>--input id=value</code> flags, or use{" "}
-        <code>--input-file inputs.json</code> so secrets never sit on the command line. See{" "}
+        {m.site_marketplace_detail_pass({}, { locale })} <code>--input id=value</code>{" "}
+        {m.site_marketplace_detail_or({}, { locale })} <code>--input-file inputs.json</code>{" "}
+        {m.site_marketplace_detail_never({}, { locale })}{" "}
         <Link
           href="/docs/extensions/install#supply-package-inputs"
           className="text-fg underline-offset-4 hover:underline"
         >
-          Supply package inputs
+          {m.site_marketplace_detail_docs({}, { locale })}
         </Link>
         .
       </Muted>
@@ -97,7 +106,7 @@ function Inputs({ inputs }: { inputs: readonly EntryInput[] }) {
   );
 }
 
-export function EntryDetail({ entry }: { entry: ExtensionEntry }) {
+export function EntryDetail({ entry, locale = "en" }: { entry: ExtensionEntry; locale?: Locale }) {
   const card = toCard(entry);
   const inputs = entry.inputs ?? [];
   return (
@@ -106,10 +115,14 @@ export function EntryDetail({ entry }: { entry: ExtensionEntry }) {
       name={entry.name}
       byline={
         <>
-          {card.author ? <span>By {card.author}</span> : null}
+          {card.author ? (
+            <span>
+              {m.site_marketplace_detail_by({}, { locale })} {card.author}
+            </span>
+          ) : null}
           <Link href={`/marketplace?category=${card.category}#catalog`}>
             <Pill size="sm" form="hollow">
-              {categoryLabel(card.category)}
+              {categoryLabel(card.category, locale)}
             </Pill>
           </Link>
         </>
@@ -117,11 +130,12 @@ export function EntryDetail({ entry }: { entry: ExtensionEntry }) {
       description={entry.description}
       aside={
         <InstallAside
-          title="Add it from the app"
+          locale={locale}
+          title={m.site_marketplace_detail_add({}, { locale })}
           lead={
             <Muted className="mt-2">
-              Open Marketplace in CompozyOS and add {entry.name} from there, or find it from the
-              terminal.
+              {m.site_marketplace_detail_open({}, { locale })} {entry.name}{" "}
+              {m.site_marketplace_detail_find({}, { locale })}
             </Muted>
           }
           command={
@@ -133,24 +147,31 @@ export function EntryDetail({ entry }: { entry: ExtensionEntry }) {
           }
           facts={
             <>
-              <Row term="Type">Extension</Row>
-              <Row term="Trust">{tierLabel(entry.tier)}</Row>
-              <Row term="From">{CATALOG_SOURCE}</Row>
-              <Row term="Version">{entry.version}</Row>
+              <Row term={m.site_marketplace_detail_type({}, { locale })}>
+                {m.site_marketplace_detail_extension({}, { locale })}
+              </Row>
+              <Row term={m.site_marketplace_detail_trust({}, { locale })}>
+                {tierLabel(entry.tier, locale)}
+              </Row>
+              <Row term={m.site_marketplace_detail_from({}, { locale })}>{CATALOG_SOURCE}</Row>
+              <Row term={m.site_marketplace_detail_version({}, { locale })}>{entry.version}</Row>
               {entry.repository ? (
-                <Row term="Homepage">
+                <Row term={m.site_marketplace_detail_homepage({}, { locale })}>
                   <HomepageLink href={entry.repository} />
                 </Row>
               ) : null}
             </>
           }
-          note="The app shows what it contains and asks you to confirm before it installs."
+          note={m.site_marketplace_detail_confirm({}, { locale })}
         />
       }
-      relatedTitle={`More in ${categoryLabel(card.category)}`}
-      related={relatedCards(card)}
+      relatedTitle={m.site_marketplace_detail_related(
+        { category: categoryLabel(card.category, locale) },
+        { locale }
+      )}
+      related={relatedCards(card, 6, locale)}
     >
-      {inputs.length > 0 ? <Inputs inputs={inputs} /> : null}
+      {inputs.length > 0 ? <Inputs locale={locale} inputs={inputs} /> : null}
     </DetailFrame>
   );
 }

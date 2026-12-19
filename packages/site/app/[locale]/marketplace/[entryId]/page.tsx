@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { localizedEntry } from "@/lib/marketplace-locales";
 import { siteLocale } from "@/lib/site-locale";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -30,7 +32,7 @@ export function generateStaticParams(
 }
 
 /** Next hands the segment back percent-encoded when it holds a reserved character. */
-function lookup(entryId: string) {
+function lookup(entryId: string, locale: Locale) {
   let id: string;
   try {
     id = decodeURIComponent(entryId);
@@ -39,7 +41,7 @@ function lookup(entryId: string) {
     notFound();
   }
   const entry = findEntry(id);
-  if (entry) return { kind: "extension" as const, entry };
+  if (entry) return { kind: "extension" as const, entry: localizedEntry(entry, locale) };
   const plugin = findPlugin(id);
   if (plugin) return { kind: "plugin" as const, entry: plugin };
   notFound();
@@ -47,7 +49,7 @@ function lookup(entryId: string) {
 
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const locale = siteLocale((await props.params).locale);
-  const found = lookup((await props.params).entryId);
+  const found = lookup((await props.params).entryId, locale);
   return found.kind === "extension"
     ? createPageMetadata({
         locale,
@@ -64,10 +66,11 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 }
 
 export default async function MarketplaceEntryPage(props: PageProps) {
-  const found = lookup((await props.params).entryId);
+  const locale = siteLocale((await props.params).locale);
+  const found = lookup((await props.params).entryId, locale);
   return found.kind === "extension" ? (
-    <EntryDetail entry={found.entry} />
+    <EntryDetail locale={locale} entry={found.entry} />
   ) : (
-    <PluginDetail entry={found.entry} />
+    <PluginDetail locale={locale} entry={found.entry} />
   );
 }

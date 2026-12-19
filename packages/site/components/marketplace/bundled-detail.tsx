@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/site_marketplace_detail";
+import { localizedBundle } from "@/lib/marketplace-locales";
+import type { Locale } from "@compozy/i18n";
 /** A bundled extension on the entry detail layout: what it contains instead of what it asks for. */
 import { Pill, cn } from "@compozy/ui";
 import Link from "@/components/site/site-link";
@@ -18,8 +21,18 @@ import type { MarketplaceCard } from "@/lib/marketplace-cards";
 
 const BUNDLED_AUTHOR = "CompozyOS";
 
-function plural(count: number, noun: string) {
-  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+const risk = {
+  read: m.site_marketplace_detail_risk_read,
+  mutating: m.site_marketplace_detail_risk_mutating,
+  destructive: m.site_marketplace_detail_risk_destructive,
+};
+const visibility = {
+  model: m.site_marketplace_detail_model,
+  operator: m.site_marketplace_detail_operator,
+  hidden: m.site_marketplace_detail_hidden,
+};
+function plural(count: number, noun: string, locale: Locale) {
+  return `${count.toLocaleString(locale)} ${count === 1 ? noun : `${noun}s`}`;
 }
 
 function bundledCard(extension: BundledExtension): MarketplaceCard {
@@ -52,16 +65,18 @@ function Names({ names }: { names: readonly string[] }) {
 
 export function BundledDetail({
   extension,
+  locale = "en",
   walkthroughs,
 }: {
   extension: BundledExtension;
+  locale?: Locale;
   /** Loop name → docs walkthrough URL, when the docs have one. */
   walkthroughs: ReadonlyMap<string, string>;
 }) {
   const { loops, skills, agents, tools } = extension;
   const related: MarketplaceCard[] = [];
   for (const item of bundledExtensions) {
-    if (item.name !== extension.name) related.push(bundledCard(item));
+    if (item.name !== extension.name) related.push(bundledCard(localizedBundle(item, locale)));
   }
   return (
     <DetailFrame
@@ -69,42 +84,51 @@ export function BundledDetail({
       name={extension.displayName}
       byline={
         <>
-          <span>By {BUNDLED_AUTHOR}</span>
+          <span>
+            {m.site_marketplace_detail_by({}, { locale })} {BUNDLED_AUTHOR}
+          </span>
           <Pill size="sm" form="hollow">
-            Included with CompozyOS
+            {m.site_marketplace_detail_included({}, { locale })}
           </Pill>
         </>
       }
       description={extension.description}
       aside={
         <InstallAside
-          title="Included with CompozyOS"
-          lead={
-            <Muted className="mt-2">
-              Nothing to install. Updating CompozyOS updates these. Check it from the terminal.
-            </Muted>
-          }
+          locale={locale}
+          title={m.site_marketplace_detail_included({}, { locale })}
+          lead={<Muted className="mt-2">{m.site_marketplace_detail_nothing({}, { locale })}</Muted>}
           command={<DetailCommand command={extension.statusCommand} />}
           facts={
             <>
-              <Row term="Type">Extension</Row>
-              <Row term="Trust">Official</Row>
-              <Row term="From">Bundled</Row>
-              <Row term="Version">{extension.version}</Row>
-              <Row term="Requires">CompozyOS ≥ {extension.minCompozyVersion}</Row>
-              <Row term="Homepage">
+              <Row term={m.site_marketplace_detail_type({}, { locale })}>
+                {m.site_marketplace_detail_extension({}, { locale })}
+              </Row>
+              <Row term={m.site_marketplace_detail_trust({}, { locale })}>
+                {m.site_marketplace_detail_official({}, { locale })}
+              </Row>
+              <Row term={m.site_marketplace_detail_from({}, { locale })}>
+                {m.site_marketplace_detail_bundled({}, { locale })}
+              </Row>
+              <Row term={m.site_marketplace_detail_version({}, { locale })}>
+                {extension.version}
+              </Row>
+              <Row term={m.site_marketplace_detail_requires({}, { locale })}>
+                CompozyOS ≥ {extension.minCompozyVersion}
+              </Row>
+              <Row term={m.site_marketplace_detail_homepage({}, { locale })}>
                 <HomepageLink href={extension.repositoryUrl} />
               </Row>
             </>
           }
-          note="Compiled into the compozy binary and enrolled the first time the daemon starts."
+          note={m.site_marketplace_detail_compiled({}, { locale })}
         />
       }
-      relatedTitle="More included with CompozyOS"
+      relatedTitle={m.site_marketplace_detail_more({}, { locale })}
       related={related}
     >
       {loops.length > 0 ? (
-        <ContentsBlock title={plural(loops.length, "loop")}>
+        <ContentsBlock title={plural(loops.length, "loop", locale)}>
           <ul className="m-0 list-none p-0">
             {loops.map(loop => {
               const walkthrough = walkthroughs.get(loop.name);
@@ -121,7 +145,10 @@ export function BundledDetail({
                   <Muted className="mt-1">{loop.description}</Muted>
                   {loop.useWhen ? (
                     <p className="m-0 mt-1.5 text-[14px]/[1.55] text-subtle">
-                      <span className="text-muted-foreground">Use when</span> {loop.useWhen}
+                      <span className="text-muted-foreground">
+                        {m.site_marketplace_detail_when({}, { locale })}
+                      </span>{" "}
+                      {loop.useWhen}
                     </p>
                   ) : null}
                   {walkthrough ? (
@@ -129,7 +156,7 @@ export function BundledDetail({
                       href={walkthrough}
                       className="mt-2 inline-flex text-[14px] text-fg underline-offset-4 hover:underline"
                     >
-                      Read the walkthrough
+                      {m.site_marketplace_detail_walk({}, { locale })}
                     </Link>
                   ) : null}
                 </li>
@@ -139,17 +166,31 @@ export function BundledDetail({
         </ContentsBlock>
       ) : null}
       {skills.length > 0 ? (
-        <ContentsBlock title={plural(skills.length, "skill")}>
+        <ContentsBlock title={plural(skills.length, "skill", locale)}>
           <Names names={skills} />
         </ContentsBlock>
       ) : null}
       {agents.length > 0 ? (
-        <ContentsBlock title={plural(agents.length, "agent")}>
+        <ContentsBlock
+          title={(agents.length === 1
+            ? m.site_marketplace_detail_agent
+            : m.site_marketplace_detail_agents)(
+            { count: agents.length.toLocaleString(locale) },
+            { locale }
+          )}
+        >
           <Names names={agents} />
         </ContentsBlock>
       ) : null}
       {tools.length > 0 ? (
-        <ContentsBlock title={plural(tools.length, "tool")}>
+        <ContentsBlock
+          title={(tools.length === 1
+            ? m.site_marketplace_detail_tool
+            : m.site_marketplace_detail_tools)(
+            { count: tools.length.toLocaleString(locale) },
+            { locale }
+          )}
+        >
           <ul className="m-0 list-none p-0">
             {tools.map(tool => (
               <li key={tool.name} className={cn("border-t py-4", HAIRLINE)}>
@@ -157,14 +198,16 @@ export function BundledDetail({
                 <Muted className="mt-1">{tool.description}</Muted>
                 <span className="mt-2 flex flex-wrap gap-1.5">
                   <Pill size="xs" form="hollow" tone={tool.readOnly ? "neutral" : "warning"}>
-                    {tool.readOnly ? "read-only" : tool.risk}
+                    {tool.readOnly
+                      ? m.site_marketplace_detail_readonly({}, { locale })
+                      : risk[tool.risk]({}, { locale })}
                   </Pill>
                   <Pill size="xs" form="hollow">
-                    {tool.visibility}-visible
+                    {visibility[tool.visibility]({}, { locale })}
                   </Pill>
                   {tool.concurrencySafe ? (
                     <Pill size="xs" form="hollow">
-                      concurrency-safe
+                      {m.site_marketplace_detail_concurrent({}, { locale })}
                     </Pill>
                   ) : null}
                 </span>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_marketplace_detail";
+import type { Locale } from "@compozy/i18n";
 /** The detail page frame shared by catalog entries and bundled extensions: identity, an install aside, neighbours. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Download, ShieldCheck } from "@compozy/ui/icons";
@@ -33,12 +35,14 @@ export function HomepageLink({ href }: { href: string }) {
 
 /** The install aside: a title, one line, a command, Download, the facts, and the confirmation note. */
 export function InstallAside({
+  locale = "en",
   title,
   lead,
   command,
   facts,
   note,
 }: {
+  locale?: Locale;
   title: string;
   lead: ReactNode;
   command: ReactNode;
@@ -53,7 +57,7 @@ export function InstallAside({
         {command}
         <div className="mt-4 [&_a]:w-full [&_button]:w-full">
           <PrimaryCta icon={Download} href="/download">
-            Download CompozyOS
+            {m.site_marketplace_detail_download({}, { locale })}
           </PrimaryCta>
         </div>
         <dl className="m-0 mt-6">{facts}</dl>

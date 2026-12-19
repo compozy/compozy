@@ -7,6 +7,7 @@ import { allPosts, type Post } from "@/lib/blog";
 import { loadChangelogReleases } from "@/lib/changelog/github-client";
 import type { ChangelogRelease } from "@/lib/changelog/types";
 import { docsGroupForUrl } from "@/lib/docs-navigation";
+import { localizedEntry, localizedBundle } from "@/lib/marketplace-locales";
 import { bundledExtensions } from "@/lib/marketplace-bundled";
 import { bundledExtensionDescription, marketplaceDescription } from "@/lib/marketplace-copy";
 import { extensionEntries, marketplaceEntryPath, installCommand } from "@/lib/marketplace-catalog";
@@ -204,20 +205,22 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
     structuredData: { headings: [], contents: [] },
   };
 
-  const entries = extensionEntries.map<AdvancedIndex>(entry => ({
-    id: marketplaceEntryPath(entry),
-    url: marketplaceEntryPath(entry),
-    title: entry.name,
-    description: entry.description,
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: {
-      headings: [],
-      contents: [
-        { heading: undefined, content: joinContent(entry.description, installCommand(entry)) },
-      ],
-    },
-  }));
+  const entries = extensionEntries
+    .map(entry => localizedEntry(entry, locale))
+    .map<AdvancedIndex>(entry => ({
+      id: marketplaceEntryPath(entry),
+      url: marketplaceEntryPath(entry),
+      title: entry.name,
+      description: entry.description,
+      breadcrumbs: ["Marketplace"],
+      tag: "Marketplace",
+      structuredData: {
+        headings: [],
+        contents: [
+          { heading: undefined, content: joinContent(entry.description, installCommand(entry)) },
+        ],
+      },
+    }));
 
   const plugins = marketplacePlugins.map<AdvancedIndex>(entry => ({
     id: marketplacePluginPath(entry),
@@ -237,30 +240,32 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
     },
   }));
 
-  const bundled = bundledExtensions.map<AdvancedIndex>(extension => ({
-    id: extension.path,
-    url: extension.path,
-    title: `${extension.displayName} — Marketplace`,
-    description: bundledExtensionDescription(extension.description, locale),
-    breadcrumbs: ["Marketplace"],
-    tag: "Marketplace",
-    structuredData: {
-      headings: [],
-      contents: [
-        {
-          heading: undefined,
-          content: joinContent(
-            extension.description,
-            extension.statusCommand,
-            extension.loops.map(loop => loop.name).join(", "),
-            extension.skills.join(", "),
-            extension.agents.join(", "),
-            extension.tools.map(tool => `${tool.name}: ${tool.description}`).join("\n")
-          ),
-        },
-      ],
-    },
-  }));
+  const bundled = bundledExtensions
+    .map(extension => localizedBundle(extension, locale))
+    .map<AdvancedIndex>(extension => ({
+      id: extension.path,
+      url: extension.path,
+      title: `${extension.displayName} — Marketplace`,
+      description: bundledExtensionDescription(extension.description, locale),
+      breadcrumbs: ["Marketplace"],
+      tag: "Marketplace",
+      structuredData: {
+        headings: [],
+        contents: [
+          {
+            heading: undefined,
+            content: joinContent(
+              extension.description,
+              extension.statusCommand,
+              extension.loops.map(loop => loop.name).join(", "),
+              extension.skills.join(", "),
+              extension.agents.join(", "),
+              extension.tools.map(tool => `${tool.name}: ${tool.description}`).join("\n")
+            ),
+          },
+        ],
+      },
+    }));
 
   return [overview, ...entries, ...plugins, ...bundled];
 }
