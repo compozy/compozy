@@ -2034,6 +2034,32 @@ func TestAgentReadCommands(t *testing.T) {
 	}
 }
 
+func TestAgentDraftLanguage(t *testing.T) {
+	t.Run("Should translate only the human draft errors and preserve the original command errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                 []string
+			original, translated string
+		}{
+			{[]string{"Review work"}, "cli: --provider is required", "cli: informe --provider"},
+			{
+				[]string{"Review work", "--provider", "claude"},
+				"cli: instruction drafting unavailable",
+				"cli: a geração de instruções está indisponível",
+			},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"agent", "draft"}, tc.args...)...)
+			if err == nil || err.Error() != tc.original {
+				t.Fatalf("draft %q error = %v", tc.args, err)
+			}
+			if got, ok := renderHumanExecutionError(err); !ok || got != "erro: "+tc.translated {
+				t.Fatalf("draft %q human error = %q", tc.args, got)
+			}
+		}
+	})
+}
+
 func TestAgentDraftCommand(t *testing.T) {
 	t.Run("Should draft instructions through the approved command without saving a definition", func(t *testing.T) {
 		t.Parallel()

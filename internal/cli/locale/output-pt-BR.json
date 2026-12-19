@@ -2413,5 +2413,6 @@
     "source %q: source id is declared twice": "fonte %q: o ID da fonte foi declarado duas vezes",
     "source %q: invalid source id": "fonte %q: ID de fonte inválido",
     "source %q: set exactly one valid kind or script": "fonte %q: especifique apenas um valor válido para kind ou script",
-    "source %q: with must be an object": "fonte %q: with deve ser um objeto"
+    "source %q: with must be an object": "fonte %q: with deve ser um objeto",
+    "cli: instruction drafting unavailable": "cli: a geração de instruções está indisponível"
 }
