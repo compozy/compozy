@@ -398,7 +398,10 @@ func TestSessionSelectionLanguage(t *testing.T) {
 			{[]string{"new", "--lineage-kind", "recovery"}, "--lineage-kind requires --parent", "--lineage-kind exige --parent"},
 			{[]string{"resume", "--latest", "active"}, "--latest cannot be combined", "não combine --latest"},
 			{[]string{"runtime", "set", "active"}, "--provider is required", "informe --provider"},
-			{[]string{"approve", "active"}, "--request-id or --turn-id", "informe --request-id ou --turn-id"},
+			{
+				[]string{"approve", "active", "--decision", "allow-once"},
+				"--request-id or --turn-id", "informe --request-id ou --turn-id",
+			},
 		} {
 			_, _, err := executeRootCommand(t, deps, append([]string{"session"}, tc.args...)...)
 			if err == nil || !strings.Contains(err.Error(), tc.english) {
