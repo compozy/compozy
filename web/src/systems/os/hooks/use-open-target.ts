@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useRef } from "react";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -9,8 +10,6 @@ import { useDesktop } from "./use-desktop";
 import { useOsShell } from "./use-os-shell";
 
 export type OpenTargetFn = (target: OpenTarget, failureMessage?: string) => void;
-
-const DEFAULT_FAILURE = "Couldn't open this item. Try again.";
 
 /**
  * Binds `openTarget` to the shell: the live command partition, the menubar
@@ -41,7 +40,7 @@ export function useOpenTarget(): OpenTargetFn {
     );
   }, [commandPartition, coordinator, desktopWorkspaceId]);
 
-  return (target, failureMessage = DEFAULT_FAILURE) => {
+  return (target, failureMessage = m.shell_commands_couldnt_open_this_item_try_again()) => {
     pendingRef.current = null;
     void openTarget(target, {
       coordinator,

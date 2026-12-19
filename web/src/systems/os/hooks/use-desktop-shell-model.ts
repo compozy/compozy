@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useState } from "react";
 
 import { useAgentCreateDialog, useAgents } from "@/systems/agent";
@@ -134,5 +135,5 @@ function describeWorkspaceProviderError(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
-  return "Couldn't load this project's agent providers.";
+  return m.shell_commands_couldnt_load_this_projects_agent_providers();
 }

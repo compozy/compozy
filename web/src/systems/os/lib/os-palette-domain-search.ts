@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import {
@@ -322,5 +323,5 @@ export function paletteWorkspaceCatalogFilters(scope: DataScope): {
 
 function errorMessage(title: string, error: unknown): string {
   const message = error instanceof Error ? error.message.trim() : "";
-  return message === "" ? `${title} unavailable` : `${title}: ${message}`;
+  return message === "" ? m.shell_commands_unavailable({ title }) : `${title}: ${message}`;
 }

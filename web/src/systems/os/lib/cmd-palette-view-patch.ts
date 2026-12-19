@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { applyJSONPatch } from "@/lib/json-patch";
 
 import type { CmdPaletteViewFrame, CmdPaletteViewPayload } from "./cmd-palette-types";
@@ -9,11 +10,11 @@ export function payloadFromProgramFrame(
 ): CmdPaletteViewPayload {
   if (frame.payload) return structuredClone(frame.payload);
   if (!frame.patch || current === null) {
-    throw new Error("The view sent a patch without a base frame.");
+    throw new Error(m.shell_commands_the_view_sent_a_patch_without_a_base());
   }
   const document = applyJSONPatch(current, frame.patch.ops);
   if (!isRecord(document) || document.view !== "v1") {
-    throw new Error("The view patch did not produce a valid payload.");
+    throw new Error(m.shell_commands_the_view_patch_did_not_produce_a_valid());
   }
   return document as CmdPaletteViewPayload;
 }

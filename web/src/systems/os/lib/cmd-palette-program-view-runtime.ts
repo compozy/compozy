@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { notifyUser, type UserFeedbackTone } from "@/lib/user-feedback";
 
 import type { CmdPaletteDispatch } from "./cmd-palette-dispatch";
@@ -76,21 +77,21 @@ export async function executeCmdPaletteViewEffect(
   }
   if (effect.copy) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Copy",
+      title: m.shell_commands_copy(),
       action: { kind: "copy", args: { content: effect.copy.content } },
     });
     return;
   }
   if (effect.open_url) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Open link",
+      title: m.shell_commands_open_link(),
       action: { kind: "url", url: effect.open_url.url },
     });
     return;
   }
   if (effect.open_app) {
     await runSerializedViewAction(dispatch, viewId, {
-      title: "Open app",
+      title: m.shell_commands_open_app(),
       action: { kind: "navigate", app: effect.open_app.app },
     });
     return;
@@ -111,7 +112,7 @@ export function acknowledgeViewEffects(
 }
 
 export function viewErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The view is unavailable.";
+  return error instanceof Error ? error.message : m.shell_commands_the_view_is_unavailable();
 }
 
 function feedbackTone(tone: string): UserFeedbackTone {

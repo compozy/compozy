@@ -1,3 +1,5 @@
+import { paletteSectionLabel } from "../lib/palette-section-label";
+import { useLocale } from "@compozy/i18n/react";
 import { CommandGroup, cn } from "@compozy/ui";
 
 import {
@@ -37,6 +39,7 @@ export function OsPaletteResults({
   fallbackPending,
   onSelectFallback,
 }: OsPaletteResultsProps) {
+  const locale = useLocale();
   return (
     <>
       {sections.map((section, index) => {
@@ -45,7 +48,7 @@ export function OsPaletteResults({
           <CommandGroup
             className={cn(paletteGroupClass, index > 0 && paletteGroupFollowClass)}
             data-testid={`os-palette-section-${section.title.toLowerCase()}`}
-            heading={section.title}
+            heading={paletteSectionLabel(section.title, locale)}
             key={section.title}
           >
             {section.commands.map(command => (

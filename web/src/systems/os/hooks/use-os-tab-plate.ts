@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import {
   pendingClarifyCount,
   pendingPermissionCount,
@@ -41,12 +43,16 @@ export interface OsTabPlateInput {
  * loudest signal and where it sits, the waiting count, and the parts its width keeps.
  */
 export function useOsTabPlate({ members, pinned, active, sessionOf, width }: OsTabPlateInput) {
+  const locale = useLocale();
   const lead = members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
   const crumbs = useWindowMemberSlot(ensureWindowSlotStore(lead.id))?.crumbs;
   const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member))));
   const pending = pendingCount(members, sessionOf);
-  const label = members.length > 1 ? `${title} and ${members.length - 1} more` : title;
+  const label =
+    members.length > 1
+      ? m.shell_commands_and_more({ title, detail: members.length - 1 }, { locale })
+      : title;
   const plateWidth = pinned ? pinnedTabWidth(members.length) : (width ?? TAB_MAX_WIDTH);
   const show = tabPresentation(plateWidth, active);
   const iconOnly = !pinned && !show.title;

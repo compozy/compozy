@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -35,7 +37,7 @@ interface PendingDomainOpen {
 
 function domainOpenError(row: OsPaletteDomainRow): void {
   notifyUser({
-    message: `Couldn't open ${row.label}. Try again.`,
+    message: m.shell_commands_couldnt_open_try_again({ label: row.label }),
     tone: "error",
   });
 }
@@ -61,6 +63,7 @@ function openDomainRoute(coordinator: RoutingCoordinator, row: OsPaletteDomainRo
  * dashboard search route.
  */
 export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDomainRow) => void {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const {
     activeWorkspaceId,
@@ -117,7 +120,7 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
           route: row.route,
           ...(instanceKey ? { instanceKey } : {}),
         },
-        `Couldn't open ${row.label}. Try again.`
+        m.shell_commands_couldnt_open_try_again({ label: row.label }, { locale })
       );
       return;
     }
@@ -140,7 +143,7 @@ export function useOsPaletteDomainOpen(onDismiss: () => void): (row: OsPaletteDo
           route: row.route,
           ...(instanceKey ? { instanceKey } : {}),
         },
-        `Couldn't open ${row.label}. Try again.`
+        m.shell_commands_couldnt_open_try_again({ label: row.label }, { locale })
       );
       return;
     }

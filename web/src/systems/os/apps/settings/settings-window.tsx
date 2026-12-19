@@ -221,7 +221,9 @@ function SettingsSectionOutlet({
           exit={VIEW_TRANSITION_CLASS.fade}
         >
           <OsWindowErrorBoundary
-            title={findSettingsSection(shownSlug)?.label ?? m.shell_apps_settings({}, { locale })}
+            title={
+              findSettingsSection(shownSlug, locale)?.label ?? m.shell_apps_settings({}, { locale })
+            }
           >
             <SectionPage
               // Another notice remounts the page, which seeds its lane and selection.

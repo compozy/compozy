@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { shallowEqual } from "@xstate/store";
 import { useQueryClient } from "@tanstack/react-query";
@@ -181,6 +183,7 @@ export function focusedSessionRowKey(state: OsDesktopRuntimeStore): string | und
 
 /** Composes the live runtime models consumed by the presentational desktop shell body. */
 export function useDesktopShellBody(model: DesktopShellModel, options: DesktopShellBodyOptions) {
+  const locale = useLocale();
   const firstRun = options.firstRun ?? false;
   const desktopRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -280,7 +283,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
             );
       if (rail !== null) {
         if (!walkSessionList(rail, direction, focusedSessionId(state))) {
-          notifyUser({ message: "No other visible session.", tone: "info" });
+          notifyUser({
+            message: m.shell_commands_no_other_visible_session({}, { locale }),
+            tone: "info",
+          });
         }
         return;
       }
@@ -314,7 +320,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
           })
         );
       } else {
-        notifyUser({ message: "No other visible session.", tone: "info" });
+        notifyUser({
+          message: m.shell_commands_no_other_visible_session({}, { locale }),
+          tone: "info",
+        });
       }
     },
     focusAttention: () => {
@@ -326,7 +335,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
           workspaceId: target.workspaceId,
         });
       } else {
-        notifyUser({ message: "No session needs attention.", tone: "info" });
+        notifyUser({
+          message: m.shell_commands_no_session_needs_attention({}, { locale }),
+          tone: "info",
+        });
       }
     },
     openNewTab: afterWindowId => {

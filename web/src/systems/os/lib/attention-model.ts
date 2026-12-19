@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Pure attention derivation for the shell: bell sections, badge counts, and the
  * row projections every attention surface renders.
@@ -230,13 +232,17 @@ const LOOP_NODE_ATTENTION_ROWS: readonly OsLoopNodeAttentionRow[] = [
   {
     kind: "loop-node",
     id: "waiting",
-    title: "Loop nodes waiting on you",
+    get title() {
+      return m.shell_commands_loop_nodes_waiting_on_you();
+    },
     state: "waiting",
   },
   {
     kind: "loop-node",
     id: "attention",
-    title: "Loop nodes needing attention",
+    get title() {
+      return m.shell_commands_loop_nodes_needing_attention();
+    },
     state: "attention",
   },
 ];
@@ -294,7 +300,7 @@ export interface DeriveAttentionSectionsInput {
 function rowReason(session: SessionPayload, badge: SessionBadgeToken): string {
   const pending = pendingInteractionReason(session);
   if (pending !== null) return pending;
-  if (badge === "done") return "finished while you were away";
+  if (badge === "done") return m.shell_commands_finished_while_you_were_away_2();
   return sessionBadgeSignal(badge).label;
 }
 
@@ -355,7 +361,7 @@ export function deriveAttentionSections(input: DeriveAttentionSectionsInput): Os
     terminalRows.push({
       kind: "terminal-input",
       id: request.id,
-      title: terminalInputAttentionTitle(request.redacted),
+      title: terminalInputAttentionTitle(request.redacted, getLocale()),
       agentName: request.requester_id,
       terminalId: request.terminal_id,
       workspaceId,

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Source grouping for keyboard surfaces (`_uiux.md` S12/S13).
  *
@@ -29,7 +30,7 @@ export const SHORTCUT_SECTION_ORDER: readonly string[] = [
 
 /** `core` reads as the product's own areas; an extension reads as its name. */
 export function shortcutSourceLabel(source: string): string {
-  if (source === CORE_SHORTCUT_SOURCE) return "Core areas";
+  if (source === CORE_SHORTCUT_SOURCE) return m.shell_commands_core_areas();
   return source.startsWith("ext.") ? source.slice("ext.".length) : source;
 }
 

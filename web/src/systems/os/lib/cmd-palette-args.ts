@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { CmdPaletteArgument, ResolvedPaletteCommand } from "./cmd-palette-types";
 
 /**
@@ -85,13 +86,15 @@ export function validateArgValue(field: PaletteArgField, value: string): string 
   if (trimmed === "") return "";
   if (field.type === "dropdown") {
     if (field.options.length === 0) return "";
-    return field.options.includes(trimmed) ? "" : `expected one of ${field.options.join(", ")}`;
+    return field.options.includes(trimmed)
+      ? ""
+      : m.shell_commands_expected_one_of({ names: field.options.join(", ") });
   }
   if (field.type === "checkbox") {
     const normalized = trimmed.toLowerCase();
     return TRUE_VALUES.includes(normalized) || FALSE_VALUES.includes(normalized)
       ? ""
-      : "expected true or false";
+      : m.shell_commands_expected_true_or_false();
   }
   return "";
 }

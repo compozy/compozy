@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -58,6 +60,7 @@ export function useCmdPaletteDeclarativeView({
   viewId: string;
   enabled?: boolean;
 }): CmdPaletteDeclarativeViewModel {
+  const locale = useLocale();
   const { runtimeWorkspaceId } = useActiveWorkspace();
   const registry = usePaletteRegistry();
   const { key: profileKey } = useProfileReadScope();
@@ -96,7 +99,10 @@ export function useCmdPaletteDeclarativeView({
     values: Readonly<Record<string, unknown>>,
     confirmed = false
   ) => {
-    if (!action.action) throw new Error("This view action requires a live view program.");
+    if (!action.action)
+      throw new Error(
+        m.shell_commands_this_view_action_requires_a_live_view_program({}, { locale })
+      );
     const command = commandForViewAction(viewId, action, registry);
     const outcome = await dispatch.run(command, { args: values, confirmed });
     if (outcome.status === "refused") throw new Error(outcome.reason);
@@ -132,8 +138,8 @@ export function useCmdPaletteDeclarativeView({
         filterLocally: hostFiltersLocally(envelope.payload.chrome),
       })
     : request.isPending
-      ? loadingFrame("Loading view")
-      : emptyFrame("View unavailable");
+      ? loadingFrame(m.shell_commands_loading_view({}, { locale }))
+      : emptyFrame(m.shell_commands_view_unavailable({}, { locale }));
 
   return {
     definition,
@@ -197,7 +203,7 @@ export function contentForEnvelope(input: {
             />,
             chromeHeader(envelope.payload)
           )
-        : emptyFrame("Form unavailable");
+        : emptyFrame(m.shell_commands_form_unavailable());
     case "grid":
       return envelope.payload.grid
         ? bodyContent(
@@ -214,9 +220,11 @@ export function contentForEnvelope(input: {
             />,
             chromeHeader(envelope.payload, paginationControl(envelope.payload, input.runHandler))
           )
-        : emptyFrame("Grid unavailable");
+        : emptyFrame(m.shell_commands_grid_unavailable());
     default:
-      return emptyFrame(`This host cannot render the “${envelope.kind}” view kind.`);
+      return emptyFrame(
+        m.shell_commands_this_host_cannot_render_the_view_kind({ kind: envelope.kind })
+      );
   }
 }
 
@@ -267,7 +275,7 @@ function listContent(input: {
     ),
     empty: payload.chrome?.is_loading ? null : (
       <OsPaletteViewNote placement="empty">
-        {payload.empty?.title ?? "No items yet"}
+        {payload.empty?.title ?? m.shell_commands_no_items_yet()}
         {payload.empty?.hint ? ` — ${payload.empty.hint}` : ""}
       </OsPaletteViewNote>
     ),
@@ -278,7 +286,7 @@ function listContent(input: {
         onAction={action => void input.runAction(action)}
       />
     ) : undefined,
-    backHint: input.activeChip === null ? "back" : "clear filter",
+    backHint: input.activeChip === null ? m.shell_commands_back() : m.shell_commands_clear_filter(),
     resetKey: input.activeChip ?? "all",
     onSelectionChange: input.setSelectedRow,
     onEmptyQueryBackspace: () => {
@@ -301,7 +309,7 @@ function bodyContent(
     header,
     empty: null,
     note: null,
-    backHint: "back",
+    backHint: m.shell_commands_back(),
     resetKey: kind,
     onEmptyQueryBackspace: () => false,
   };
@@ -322,7 +330,7 @@ export function emptyFrame(message: string): PaletteViewContent {
     header: null,
     empty: <OsPaletteViewNote placement="empty">{message}</OsPaletteViewNote>,
     note: null,
-    backHint: "back",
+    backHint: m.shell_commands_back(),
     resetKey: message,
     onEmptyQueryBackspace: () => false,
   };
@@ -337,10 +345,10 @@ export function viewDefinition(
     id: viewId,
     title: envelope?.title ?? viewId,
     icon: Blocks,
-    placeholder: envelope?.payload.chrome?.search_placeholder ?? "Search view…",
+    placeholder: envelope?.payload.chrome?.search_placeholder ?? m.shell_commands_search_view(),
     enterHint: "open",
     description: source
-      ? `${envelope?.title ?? viewId} from ${source}`
+      ? m.shell_commands_from({ value: envelope?.title ?? viewId, source })
       : (envelope?.title ?? viewId),
   };
 }
@@ -368,7 +376,7 @@ function paginationControl(
   return (
     <div className="flex justify-center border-b border-line px-3 py-2">
       <Button size="sm" variant="secondary" onClick={() => runHandler(handler, [], false)}>
-        Load more
+        {m.shell_commands_load_more()}
       </Button>
     </div>
   );

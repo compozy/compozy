@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { z } from "zod";
 
 const applySchema = z.object({
@@ -43,22 +44,28 @@ export function windowManagerApplyMessage(result: WindowManagerSettingsApply): s
     ].join(" · ");
     const action =
       result.next_action === "restart-daemon" || result.restart_required
-        ? "Restart CompozyOS to apply."
+        ? m.shell_commands_restart_compozy_os_to_apply()
         : result.next_action === "new-session"
-          ? "Start a new session to apply."
-          : "Resolve the problem and retry.";
-    return `Settings saved, but apply failed. ${details ? `${details} ` : ""}${action}`;
+          ? m.shell_commands_start_a_new_session_to_apply()
+          : m.shell_commands_resolve_the_problem_and_retry();
+    return m.shell_commands_settings_saved_but_apply_failed({
+      value: details ? `${details} ` : "",
+      action,
+    });
   }
   if (result.restart_required || result.next_action === "restart-daemon") {
-    return "Settings saved. Restart CompozyOS to apply.";
+    return m.shell_commands_settings_saved_restart_compozy_os_to_apply();
   }
-  if (result.next_action === "new-session") return "Settings saved. New sessions use this config.";
-  if (result.skipped) return "No config changes detected.";
+  if (result.next_action === "new-session")
+    return m.shell_commands_settings_saved_new_sessions_use_this_config();
+  if (result.skipped) return m.shell_commands_no_config_changes_detected();
   if (!result.applied) {
     const details = result.warnings?.join(" · ");
-    return `Settings saved, but not applied. ${details ? `${details} ` : ""}Retry to apply.`;
+    return m.shell_commands_settings_saved_but_not_applied_retry_to_apply({
+      value: details ? `${details} ` : "",
+    });
   }
-  return "Settings saved and applied.";
+  return m.shell_commands_settings_saved_and_applied();
 }
 
 /** Identify failed or unverified live application while allowing explicit deferred actions. */

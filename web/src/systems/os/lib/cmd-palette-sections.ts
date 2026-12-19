@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   CmdPaletteRankSignals,
   PaletteRegistry,
@@ -164,6 +165,6 @@ export function assemblePaletteResults({
 /** The exact overflow note for a capped group — never a vague "and more". */
 export function overflowNote(section: PaletteSection): string | null {
   return section.total > section.commands.length
-    ? `${section.commands.length} of ${section.total} shown`
+    ? m.shell_commands_of_shown({ count: section.commands.length, total: section.total })
     : null;
 }

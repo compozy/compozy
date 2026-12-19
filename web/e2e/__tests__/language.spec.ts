@@ -73,6 +73,16 @@ async function verifyPlacement(page: Page, wide: boolean) {
     foot.locator('[data-slot="os-rail-settings"]'),
   ];
   for (const control of controls) await expect(control).toBeInViewport();
+  await controls[0]?.focus();
+  for (const control of controls.slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+  }
+  if (!wide) {
+    const strip = page.locator('[data-slot="os-dock-tabbar"] nav');
+    await strip.locator("button").last().scrollIntoViewIfNeeded();
+    for (const control of controls) await expect(control).toBeInViewport();
+  }
   const [language, profile, theme, settings] = await Promise.all(controls.map(boxCenter));
   if (!language || !profile || !theme || !settings) throw new Error("A rail control is missing.");
   const axis = wide ? "y" : "x";
@@ -140,64 +150,83 @@ for (const display of displays) {
   });
 }
 
-test("Language changes preserve active turns, drafts, permissions and provider output", async ({
-  appPage: page,
-  runtime,
-}, info) => {
-  const workspace = await prepareShell(page, runtime);
-  const active = await createNamedSessionForAgent(runtime, workspace.id, "Draft", "faulty");
-  await page.goto(runtime.url(`/agents/faulty/sessions/${active.id}`), {
-    waitUntil: "domcontentloaded",
-  });
-  const win = sessionWindow(page, active.id);
-  const ui = sessionWindowSelectors(win, page);
-  const prompt = "block until canceled";
-  const draft = "Revisão  #42 — keep this draft";
-  await ui.composerTextarea.fill(prompt);
-  await ui.composerTextarea.press("Enter");
-  await expect(ui.chatView).toContainText(prompt);
-  await expect(ui.composerStopButton).toHaveAttribute("data-state", "stop");
-  await ui.composerTextarea.fill(draft);
-  await expect(ui.composerTextarea).toHaveText(draft);
-  const editor = await ui.composerTextarea.elementHandle();
-  const turn = async () => {
-    const result = await runtime.requestJSON<{ session: { activity?: { turn_id?: string } } }>(
-      `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${active.id}`
-    );
-    return result.session.activity?.turn_id ?? "";
-  };
-  await expect.poll(turn).not.toBe("");
-  const id = await turn();
-  await capture(page, info, "draft");
-  await changeLanguage(page, "Português (Brasil)");
-  await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
-  expect(await editor.evaluate(node => node.isConnected && node.textContent)).toBe(draft);
-  await expect(ui.composerStopButton).toHaveAttribute("data-state", "stop");
-  await expect(ui.chatView).toContainText(prompt);
-  expect(await turn()).toBe(id);
-  await capture(page, info, "draft");
-  await ui.composerStopButton.click();
-  await expect.poll(turn).toBe("");
-  await changeLanguage(page, "English");
-
-  const permission = await createNamedSessionForAgent(
+for (const display of displays) {
+  test(`Language changes preserve active turns, drafts and permissions at ${display.width}px`, async ({
+    appPage: page,
     runtime,
-    workspace.id,
-    "Approval",
-    "permission-hardening-agent"
-  );
-  await page.goto(runtime.url(`/session/${permission.id}`), { waitUntil: "domcontentloaded" });
-  const permissionWin = sessionWindow(page, permission.id);
-  const approval = sessionWindowSelectors(permissionWin, page);
-  await approval.composerTextarea.fill("exercise permission hardening");
-  await approval.composerTextarea.press("Enter");
-  await expect(approval.permissionPrompt).toBeVisible();
-  await capture(page, info, "approval");
-  await changeLanguage(page, "Português (Brasil)");
-  await expect(approval.permissionPrompt).toBeVisible();
-  await expect(approval.chatView).toContainText("Permission hardening started.");
-  await expect(permissionWin.getByTestId("permission-dock-subject")).toHaveText("hardening.txt");
-  await capture(page, info, "approval");
-  await approval.permissionAllowOnce.click();
-  await expect(approval.permissionPrompt).toBeHidden();
-});
+  }, info) => {
+    const workspace = await prepareShell(page, runtime);
+    await page.setViewportSize(display);
+    const active = await createNamedSessionForAgent(runtime, workspace.id, "Draft", "faulty");
+    await page.goto(runtime.url(`/agents/faulty/sessions/${active.id}`), {
+      waitUntil: "domcontentloaded",
+    });
+    const win = sessionWindow(page, active.id);
+    const ui = sessionWindowSelectors(win, page);
+    const prompt = "block until canceled";
+    const draft = "Revisão  #42 — keep this draft";
+    await ui.composerTextarea.fill(prompt);
+    await ui.composerTextarea.press("Enter");
+    await expect(ui.chatView).toContainText(prompt);
+    await expect(ui.composerStopButton).toHaveAttribute("data-state", "stop");
+    await ui.composerTextarea.fill(draft);
+    await expect(ui.composerTextarea).toHaveText(draft);
+    const editor = await ui.composerTextarea.elementHandle();
+    const turn = async () => {
+      const result = await runtime.requestJSON<{ session: { activity?: { turn_id?: string } } }>(
+        `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${active.id}`
+      );
+      return result.session.activity?.turn_id ?? "";
+    };
+    await expect.poll(turn).not.toBe("");
+    const id = await turn();
+    for (const theme of ["dark", "light"]) {
+      const root = page.locator("html");
+      if ((await root.getAttribute("data-theme")) !== theme)
+        await page.locator('[data-slot="theme-toggle"]').click();
+      await expect(root).toHaveAttribute("data-theme", theme);
+      await changeLanguage(page, "English");
+      await capture(page, info, "draft");
+      await changeLanguage(page, "Português (Brasil)");
+      await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+      expect(await editor.evaluate(node => node.isConnected && node.textContent)).toBe(draft);
+      await expect(ui.composerStopButton).toHaveAttribute("data-state", "stop");
+      await expect(ui.chatView).toContainText(prompt);
+      expect(await turn()).toBe(id);
+      await capture(page, info, "draft");
+    }
+    await ui.composerStopButton.click();
+    await expect.poll(turn).toBe("");
+    await changeLanguage(page, "English");
+
+    const permission = await createNamedSessionForAgent(
+      runtime,
+      workspace.id,
+      "Approval",
+      "permission-hardening-agent"
+    );
+    await page.goto(runtime.url(`/session/${permission.id}`), { waitUntil: "domcontentloaded" });
+    const permissionWin = sessionWindow(page, permission.id);
+    const approval = sessionWindowSelectors(permissionWin, page);
+    await approval.composerTextarea.fill("exercise permission hardening");
+    await approval.composerTextarea.press("Enter");
+    await expect(approval.permissionPrompt).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      const root = page.locator("html");
+      if ((await root.getAttribute("data-theme")) !== theme)
+        await page.locator('[data-slot="theme-toggle"]').click();
+      await expect(root).toHaveAttribute("data-theme", theme);
+      await changeLanguage(page, "English");
+      await capture(page, info, "approval");
+      await changeLanguage(page, "Português (Brasil)");
+      await expect(approval.permissionPrompt).toBeVisible();
+      await expect(approval.chatView).toContainText("Permission hardening started.");
+      await expect(permissionWin.getByTestId("permission-dock-subject")).toHaveText(
+        "hardening.txt"
+      );
+      await capture(page, info, "approval");
+    }
+    await approval.permissionAllowOnce.click();
+    await expect(approval.permissionPrompt).toBeHidden();
+  });
+}

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { SessionPayload } from "@/systems/session";
@@ -12,16 +13,16 @@ export interface TabSignal {
 export function sessionSignal(session: SessionPayload | undefined): TabSignal | null {
   switch (session?.badge) {
     case "running":
-      return { state: "running", label: "Session running" };
+      return { state: "running", label: m.shell_commands_session_running() };
     case "failed":
-      return { state: "failed", label: "Session failed" };
+      return { state: "failed", label: m.shell_commands_session_failed() };
     case "waiting-for-input":
     case "waiting-for-auth":
-      return { state: "attention", label: "Session needs input" };
+      return { state: "attention", label: m.shell_commands_session_needs_input() };
     case "hung":
     case "needs-attention":
     case "unhealthy":
-      return { state: "attention", label: "Session needs attention" };
+      return { state: "attention", label: m.shell_commands_session_needs_attention() };
     default:
       return null;
   }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useDocumentVisible } from "@/hooks/use-document-visible";
@@ -168,7 +169,7 @@ function notificationRow(
         kind: "loop-node",
         runId: item.run_id,
         state,
-        ...(state === "quarantined" ? { reason: "Needs a decision" } : {}),
+        ...(state === "quarantined" ? { reason: m.shell_commands_needs_a_decision() } : {}),
         changedAt: item.occurred_at,
       };
     }
@@ -205,7 +206,9 @@ function notificationRow(
         ...common,
         kind: "mcp-auth",
         id: item.id,
-        reason: `Sign in again · ${mcpAuthNoticeFailure(item.mcp_auth)}`,
+        reason: m.shell_commands_sign_in_again({
+          mcpAuthNoticeFailure: mcpAuthNoticeFailure(item.mcp_auth),
+        }),
         occurredAt: item.occurred_at,
         stale,
         target: item.mcp_auth.target,

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { OsPaletteDomainRow } from "../hooks/use-os-palette-domain-search";
 import type {
   OsPaletteSessionResult,
@@ -16,8 +17,12 @@ import { normalizeRankingText } from "./ranking/normalize";
  * this panel unchanged (ADR-004) instead of growing a second action vocabulary.
  */
 
-export const PALETTE_META_SECTION = "Command";
-export const PALETTE_PANEL_EMPTY_COPY = "No actions match";
+export function paletteMetaSection() {
+  return m.shell_commands_command();
+}
+export function palettePanelEmptyCopy() {
+  return m.shell_commands_no_actions_match();
+}
 
 export type PaletteRowActionIntent =
   | { readonly kind: "run-command"; readonly commandId: string }
@@ -102,9 +107,9 @@ function metaActions(
   const actions: PaletteRowAction[] = [
     {
       id: "meta.pin",
-      title: pinned ? "Unpin" : "Pin",
+      title: pinned ? m.shell_commands_unpin() : m.shell_commands_pin(),
       icon: pinned ? "pin-off" : "pin",
-      section: PALETTE_META_SECTION,
+      section: paletteMetaSection(),
       primary: false,
       destructive: false,
       chords: [],
@@ -118,9 +123,9 @@ function metaActions(
     actions.push(
       {
         id: "meta.alias",
-        title: "Set alias…",
+        title: m.shell_commands_set_alias(),
         icon: "text-cursor-input",
-        section: PALETTE_META_SECTION,
+        section: paletteMetaSection(),
         primary: false,
         destructive: false,
         chords: [],
@@ -129,9 +134,9 @@ function metaActions(
       },
       {
         id: "meta.shortcut",
-        title: "Set shortcut…",
+        title: m.shell_commands_set_shortcut(),
         icon: "keyboard",
-        section: PALETTE_META_SECTION,
+        section: paletteMetaSection(),
         primary: false,
         destructive: false,
         chords: [],
@@ -153,13 +158,13 @@ function commandModel(
   // would fire against a target the runtime already refused (US-014.EC-2).
   if (command.available) {
     sections.push({
-      title: command.section.trim() || "Command",
+      title: command.section.trim() || m.shell_commands_command(),
       actions: [
         {
           id: "primary.run",
           title: command.title,
           icon: command.icon,
-          section: command.section.trim() || "Command",
+          section: command.section.trim() || m.shell_commands_command(),
           primary: true,
           destructive: command.destructive,
           chords: command.chords,
@@ -170,7 +175,7 @@ function commandModel(
     });
   }
   sections.push({
-    title: PALETTE_META_SECTION,
+    title: paletteMetaSection(),
     actions: metaActions(command, registry, pins),
   });
   return {
@@ -187,16 +192,16 @@ function sessionModel(session: OsPaletteSessionResult): PaletteRowActionModel {
     key: `session:${session.sessionId}`,
     title: session.title,
     available: !session.busy,
-    reason: session.busy ? "Loading sessions…" : "",
+    reason: session.busy ? m.shell_commands_loading_sessions_2() : "",
     sections: [
       {
-        title: "Session",
+        title: m.shell_commands_session(),
         actions: [
           {
             id: "session.land",
-            title: "Land session",
+            title: m.shell_commands_land_session(),
             icon: "square-terminal",
-            section: "Session",
+            section: m.shell_commands_session(),
             primary: true,
             destructive: false,
             chords: [],
@@ -218,13 +223,13 @@ function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRo
     reason: "",
     sections: [
       {
-        title: "Tab",
+        title: m.shell_commands_tab(),
         actions: [
           {
             id: "tab.go",
-            title: "Go to tab",
+            title: m.shell_commands_go_to_tab(),
             icon: "arrow-right",
-            section: "Tab",
+            section: m.shell_commands_tab(),
             primary: true,
             destructive: false,
             chords: [],
@@ -233,9 +238,9 @@ function tabModel(tab: OsPaletteTabResult, registry: PaletteRegistry): PaletteRo
           },
           {
             id: "tab.close",
-            title: "Close tab",
+            title: m.shell_commands_close_tab(),
             icon: "x-square",
-            section: "Tab",
+            section: m.shell_commands_tab(),
             primary: false,
             destructive: false,
             // Closing a tab is reopenable, so it borrows the window-close chord
@@ -254,9 +259,9 @@ function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
   const actions: PaletteRowAction[] = [
     {
       id: "worktree.scope",
-      title: "Scope to worktree",
+      title: m.shell_commands_scope_to_worktree(),
       icon: "folder",
-      section: "Worktree",
+      section: m.shell_commands_worktree(),
       primary: true,
       destructive: false,
       chords: [],
@@ -269,9 +274,9 @@ function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
   if (entry.worktree !== null || entry.discovered) {
     actions.push({
       id: "worktree.remove",
-      title: "Remove worktree",
+      title: m.shell_commands_remove_worktree(),
       icon: "trash-2",
-      section: "Worktree",
+      section: m.shell_commands_worktree(),
       primary: false,
       destructive: true,
       chords: [],
@@ -284,7 +289,7 @@ function worktreeModel(entry: OsPaletteWorktreeResult): PaletteRowActionModel {
     title: entry.name,
     available: true,
     reason: "",
-    sections: [{ title: "Worktree", actions }],
+    sections: [{ title: m.shell_commands_worktree(), actions }],
   };
 }
 
@@ -296,13 +301,15 @@ function domainModel(row: OsPaletteDomainRow): PaletteRowActionModel {
     reason: "",
     sections: [
       {
-        title: "Open",
+        title: m.shell_commands_open(),
         actions: [
           {
             id: "domain.open",
-            title: row.worktreeSelection ? `Scope to ${row.label}` : `Open ${row.label}`,
+            title: row.worktreeSelection
+              ? m.shell_commands_scope_to({ label: row.label })
+              : m.shell_commands_open_2({ label: row.label }),
             icon: "arrow-right",
-            section: "Open",
+            section: m.shell_commands_open(),
             primary: true,
             destructive: false,
             chords: [],

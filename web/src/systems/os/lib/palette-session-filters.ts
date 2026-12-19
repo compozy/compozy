@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * The palette Sessions view's state chips — Herdr's navigator filters in
  * palette form.
@@ -37,32 +38,52 @@ export interface PaletteSessionFilter {
 export const PALETTE_SESSION_FILTERS = {
   all: {
     id: "all",
-    label: "All",
-    emptyMessage: "No sessions in this project yet.",
+    get label() {
+      return m.shell_commands_all();
+    },
+    get emptyMessage() {
+      return m.shell_commands_no_sessions_in_this_project_yet();
+    },
     matches: () => true,
   },
   "needs-you": {
     id: "needs-you",
-    label: "Needs you",
-    emptyMessage: "No session needs you right now.",
+    get label() {
+      return m.shell_commands_needs_you_3();
+    },
+    get emptyMessage() {
+      return m.shell_commands_no_session_needs_you_right_now();
+    },
     matches: session => attentionBand(session.badge) === "needs-you",
   },
   working: {
     id: "working",
-    label: "Working",
-    emptyMessage: "Nothing is running right now.",
+    get label() {
+      return m.shell_commands_working();
+    },
+    get emptyMessage() {
+      return m.shell_commands_nothing_is_running_right_now();
+    },
     matches: session => attentionBand(session.badge) === "working",
   },
   finished: {
     id: "finished",
-    label: "Finished",
-    emptyMessage: "Nothing finished right now.",
+    get label() {
+      return m.shell_commands_finished_2();
+    },
+    get emptyMessage() {
+      return m.shell_commands_nothing_finished_right_now();
+    },
     matches: session => attentionBand(session.badge) === "finished",
   },
   idle: {
     id: "idle",
-    label: "Idle",
-    emptyMessage: "No idle sessions right now.",
+    get label() {
+      return m.shell_commands_idle();
+    },
+    get emptyMessage() {
+      return m.shell_commands_no_idle_sessions_right_now();
+    },
     matches: session => toSessionBadge(session.badge) === "idle",
   },
 } as const satisfies Record<PaletteSessionFilterId, PaletteSessionFilter>;

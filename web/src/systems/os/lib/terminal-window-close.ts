@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { createAtom } from "@xstate/store";
 import { toast } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
@@ -57,7 +58,7 @@ export class TerminalWindowClose {
                 }) > 0)
           )
         ) {
-          throw new Error("The terminal is still opening. Try closing it again when it is ready.");
+          throw new Error(m.shell_commands_the_terminal_is_still_opening_try_closing_it());
         }
         const scopes = new Map<
           string,
@@ -73,7 +74,7 @@ export class TerminalWindowClose {
             // a scope (the aggregate binds every terminal it finds), so there is
             // nothing to terminate from it: close the view, as for terminal_not_found.
             if (workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID) continue;
-            throw new Error("Select the terminal's workspace before closing it.");
+            throw new Error(m.shell_commands_select_the_terminals_workspace_before_closing_it());
           }
           const rawComputer = window.route.search.computer;
           const computerId = normalizeComputerId(
@@ -147,7 +148,7 @@ export class TerminalWindowClose {
               )
           )
         ) {
-          throw new Error("The terminal changed while closing. Try again.");
+          throw new Error(m.shell_commands_the_terminal_changed_while_closing_try_again());
         }
         // Keep close admission locked until every independent request settles,
         // including after a partial failure, so a retry cannot overlap this batch.
@@ -171,7 +172,9 @@ export class TerminalWindowClose {
                     AbortSignal.timeout(15000)
                   ));
               if (exit === null)
-                throw new Error("Terminal termination was not confirmed. Try again.");
+                throw new Error(
+                  m.shell_commands_terminal_termination_was_not_confirmed_try_again()
+                );
             } catch (error) {
               if (!(
                 error instanceof api.TerminalApiError && error.domainCode === "terminal_not_found"
@@ -192,8 +195,11 @@ export class TerminalWindowClose {
         if (failure) throw failure.reason;
         return isCurrent();
       } catch (error) {
-        toast.error("Could not close terminal", {
-          description: error instanceof Error ? error.message : "Try closing the window again.",
+        toast.error(m.shell_commands_could_not_close_terminal(), {
+          description:
+            error instanceof Error
+              ? error.message
+              : m.shell_commands_try_closing_the_window_again(),
         });
         return false;
       }

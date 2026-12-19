@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -73,6 +75,7 @@ export function useCmdPaletteProgramView({
   query: string;
   viewId: string;
 }): CmdPaletteProgramViewModel {
+  const locale = useLocale();
   const attachmentWorkspace = client?.workspaceId;
   const registry = usePaletteRegistry();
   const [programLogic] = useState(() =>
@@ -128,7 +131,9 @@ export function useCmdPaletteProgramView({
     store.trigger.openStarted({ preserve: store.getSnapshot().context.payload !== null });
     const epoch = store.getSnapshot().context.openEpoch;
     if (!workspace || attachmentToken === "") {
-      store.trigger.openFailed({ error: "This window isn't connected to the desktop yet." });
+      store.trigger.openFailed({
+        error: m.shell_commands_this_window_isnt_connected_to_the_desktop_yet(),
+      });
       return undefined;
     }
     const controller = new AbortController();
@@ -209,7 +214,7 @@ export function useCmdPaletteProgramView({
     source.onerror = () => {
       if (activeSessionRef.current !== identity) return;
       if (identity.epoch !== store.getSnapshot().context.openEpoch) return;
-      store.trigger.crashed({ error: "The extension process stopped responding." });
+      store.trigger.crashed({ error: m.shell_commands_the_extension_process_stopped_responding() });
     };
     return () => {
       source.removeEventListener("cmd_palette.view.frame", onFrame);
@@ -378,7 +383,7 @@ export function useCmdPaletteProgramView({
         filterLocally: hostFiltersLocally(envelope.payload.chrome),
         runHandler: sendEvent,
       })
-    : loadingFrame("Opening view");
+    : loadingFrame(m.shell_commands_opening_view({}, { locale }));
   return {
     declarative,
     definition: viewDefinition(viewId, envelope ?? undefined),

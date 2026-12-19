@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WindowManagerClientCommandReply } from "../lib/window-manager-client-command-frames";
 
@@ -12,7 +14,7 @@ import { paletteClientOp, type PaletteShellHandlers } from "../lib/cmd-palette-c
 import { writePaletteClipboard } from "../lib/cmd-palette-copy";
 import {
   dispatchPaletteCommand,
-  STALE_TARGET_REASON,
+  staleTargetReason,
   type CmdPaletteDispatch,
   type CmdPaletteRunOptions,
   type PaletteDispatchOutcome,
@@ -43,7 +45,9 @@ function announce(feedback: PaletteFeedback, retry?: () => void): void {
   notifyUser({
     message: feedback.message,
     tone: feedback.tone,
-    ...(feedback.retryable && retry ? { action: { label: "Retry", onClick: retry } } : {}),
+    ...(feedback.retryable && retry
+      ? { action: { label: m.shell_commands_retry(), onClick: retry } }
+      : {}),
   });
 }
 
@@ -96,6 +100,7 @@ export function useCmdPaletteDispatch({
   clientId,
   attachmentToken,
 }: UseCmdPaletteDispatchOptions): CmdPaletteDispatch {
+  const locale = useLocale();
   const { manager } = useOsShell();
   const queryClient = useQueryClient();
   const { destination, key: profileKey } = useProfileReadScope();
@@ -133,7 +138,9 @@ export function useCmdPaletteDispatch({
         clientOps,
         invoke: async (commandId, invokeArgs) => {
           if (workspaceId === null) {
-            throw new Error("This project is still connecting. Try again in a moment.");
+            throw new Error(
+              m.shell_commands_this_project_is_still_connecting_try_again_in({}, { locale })
+            );
           }
           const client = resolveInvokeClientId(clientId);
           const token = resolveInvokeAttachmentToken(attachmentToken);
@@ -216,8 +223,8 @@ export function useCmdPaletteDispatch({
     if (command === undefined) {
       // Truthful UI: a chord or menu item pointing at a command the catalog no
       // longer carries reports that rather than doing nothing.
-      announce({ message: STALE_TARGET_REASON, tone: "error", retryable: false });
-      return { status: "refused", reason: STALE_TARGET_REASON };
+      announce({ message: staleTargetReason(), tone: "error", retryable: false });
+      return { status: "refused", reason: staleTargetReason() };
     }
     return await runCommand(command, options);
   };
@@ -228,14 +235,15 @@ export function useCmdPaletteDispatch({
     reply: WindowManagerClientCommandReply
   ) => {
     const handler = paletteClientOp(op);
-    if (handler === null) throw new Error(`Unsupported client operation: ${op}`);
+    if (handler === null)
+      throw new Error(m.shell_commands_unsupported_client_operation({ op }, { locale }));
     return await handler({ ...clientOps, reply }, payload);
   };
 
   const setPinned = async (command: ResolvedPaletteCommand, pinned: boolean) => {
     if (workspaceId === null) {
       notifyUser({
-        message: "This project is still connecting. Try again in a moment.",
+        message: m.shell_commands_this_project_is_still_connecting_try_again_in({}, { locale }),
         tone: "error",
       });
       return;
@@ -243,7 +251,10 @@ export function useCmdPaletteDispatch({
     try {
       await setCmdPalettePin(workspaceId, destination, command.id, pinned);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "could not be saved";
+      const reason =
+        error instanceof Error
+          ? error.message
+          : m.shell_commands_could_not_be_saved({}, { locale });
       notifyUser({ message: `${command.title} — ${reason}`, tone: "error" });
       return;
     }

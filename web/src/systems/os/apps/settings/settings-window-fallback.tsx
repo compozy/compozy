@@ -1,11 +1,12 @@
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Skeleton, SkeletonText } from "@compozy/ui";
 
 import type { OsWindowRoute } from "../../lib/os-types";
 import { SETTINGS_NAV_ITEM_CLASS, settingsNavItemTone } from "./settings-nav-classes";
 import { SettingsNavFrame, SettingsNavGroup, SettingsNavItemContent } from "./settings-nav-parts";
 import {
-  SETTINGS_SECTION_GROUPS,
-  SETTINGS_SECTIONS,
+  getSettingsSectionGroups,
+  filterSettingsSections,
   SettingsPageState,
   settingsSectionSlugFromPathname,
   type SettingsSectionSlug,
@@ -18,6 +19,8 @@ import {
  * navigation: its items are inert, so it keeps its own test id and never answers for the live nav.
  */
 function SettingsNavSkeleton({ activeSlug }: { activeSlug: SettingsSectionSlug }) {
+  const locale = useLocale();
+  const allSections = filterSettingsSections("", locale);
   return (
     <SettingsNavFrame
       aria-hidden="true"
@@ -25,8 +28,8 @@ function SettingsNavSkeleton({ activeSlug }: { activeSlug: SettingsSectionSlug }
       footer={<SkeletonText className="w-28 text-eyebrow" />}
       search={<Skeleton className="mt-2.5 h-search w-full rounded-md" />}
     >
-      {SETTINGS_SECTION_GROUPS.map(group => {
-        const sections = SETTINGS_SECTIONS.filter(section => section.group === group.id);
+      {getSettingsSectionGroups(locale).map(group => {
+        const sections = allSections.filter(section => section.group === group.id);
         return (
           <SettingsNavGroup key={group.id} label={group.label}>
             {sections.map(section => {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Transport for the `window-manager` settings section.
  *
@@ -135,7 +136,7 @@ export async function fetchWindowManagerSettings(
     params: { query: scopeQuery(scope) },
     signal,
   });
-  const fallback = "Unable to load window-management settings.";
+  const fallback = m.shell_commands_unable_to_load_window_management_settings();
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }
@@ -179,7 +180,7 @@ export async function updateWindowManagerBindings(
     params: { query: scopeQuery(update) },
     signal,
   });
-  const fallback = "Unable to save the keyboard shortcut.";
+  const fallback = m.shell_commands_unable_to_save_the_keyboard_shortcut();
   if (apiRequestFailed(response, error)) {
     throw settingsError(response, error, fallback);
   }

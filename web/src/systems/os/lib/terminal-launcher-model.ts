@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { TerminalInfo } from "@/systems/terminal";
 import { DESTINATION_COPY, USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -34,7 +35,6 @@ export const terminalLauncherNewValue = (destination: string) => `new:${destinat
 export const terminalLauncherAttachValue = (terminalId: string) => `attach:${terminalId}`;
 
 /** Shared with the projects overview: a registered project whose folder no longer exists. */
-export const TERMINAL_LAUNCHER_FOLDER_MISSING = "Folder not found";
 
 /**
  * Every project followed by its ready worktrees owned by `profile`, then User,
@@ -54,7 +54,7 @@ export function terminalLauncherDestinations(
       workspaceId: workspace.id,
       worktreeId: null,
       label: workspace.name,
-      unavailableReason: missing ? TERMINAL_LAUNCHER_FOLDER_MISSING : null,
+      unavailableReason: missing ? m.shell_commands_folder_not_found() : null,
     });
     if (missing) continue;
     for (const worktree of worktrees) {

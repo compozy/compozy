@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { MergedSessionRow } from "@/systems/computers";
 import { getSessionDisplayTitle, type SessionPayload } from "@/systems/session";
 import {
@@ -34,7 +35,9 @@ export function mergeRemotePaletteSessions(
       title: getSessionDisplayTitle(row.session),
       agentName,
       workspaceId,
-      workspaceLabel: row.offline ? `${row.computerName} · Offline` : row.computerName,
+      workspaceLabel: row.offline
+        ? m.shell_commands_offline({ computerName: row.computerName })
+        : row.computerName,
       computerId: row.computerId,
       computerName: row.computerName,
       computerOffline: row.offline,
