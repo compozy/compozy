@@ -303,7 +303,11 @@ func heartbeatQuotedDiagnostic(message string, patterns ...string) (string, bool
 
 // Keep quoted names and indexed paths intact, including unknown keys in nested preferences.
 func heartbeatFieldDiagnostic(message string) string {
-	for _, prefix := range []string{"HEARTBEAT.md frontmatter field ", "HEARTBEAT.md body field ", "HEARTBEAT.md section "} {
+	for _, prefix := range []string{
+		"HEARTBEAT.md frontmatter field ",
+		"HEARTBEAT.md body field ",
+		"HEARTBEAT.md section ",
+	} {
 		tail, ok := strings.CutPrefix(message, prefix)
 		if !ok {
 			continue

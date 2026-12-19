@@ -197,7 +197,14 @@ func TestCmdPaletteLanguage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"COMANDOS (workspace: pending)", "Nova sessão", "New session", "Ir para a aba 3", "não", "sim"} {
+		for _, want := range []string{
+			"COMANDOS (workspace: pending)", //nolint:misspell // pt-BR catalog text
+			"Nova sessão",
+			"New session",
+			"Ir para a aba 3",
+			"não",
+			"sim",
+		} {
 			if !strings.Contains(human, want) {
 				t.Fatalf("missing %q in %q", want, human)
 			}
@@ -244,7 +251,10 @@ func TestCmdPaletteInvocationLanguage(t *testing.T) {
 			t.Fatalf("alias exit = %d, error = %q", exit, stderr)
 		}
 		for _, tc := range []struct{ format, warning string }{
-			{"human", "aviso: o comando \"app.open.jobs\" está obsoleto"},
+			{
+				"human",
+				"aviso: o comando \"app.open.jobs\" está obsoleto", //nolint:misspell // pt-BR catalog text
+			},
 			{"json", "warning: command \"app.open.jobs\" is deprecated"},
 		} {
 			_, stderr, err := executeRootCommand(
@@ -266,8 +276,9 @@ func TestCmdPaletteInvocationLanguage(t *testing.T) {
 		}
 		err := cmdPaletteInvokeError(failure)
 		got, ok := renderHumanExecutionError(err)
-		if !ok || got != "erro: argumentos inválidos — pending: obrigatório, title: waiting" ||
-			cliExitCodeForError(err) != 2 {
+		const want = "erro: argumentos inválidos — " + //nolint:misspell // pt-BR catalog text
+			"pending: obrigatório, title: waiting"
+		if !ok || got != want || cliExitCodeForError(err) != 2 {
 			t.Fatalf("rendered = %q, exit = %d", got, cliExitCodeForError(err))
 		}
 		payload := failure.errorPayload()

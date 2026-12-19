@@ -943,7 +943,11 @@ func TestAgentDefinitionValidationLanguage(t *testing.T) {
 		}{
 			{badName, "must start with a lowercase letter", "o nome \"Code Review\" deve começar com uma letra minúscula"},
 			{badKey, "unknown key", "fallback_chain[0]: chave desconhecida \"waiting\""},
-			{badCommand, "command is missing an executable", "fallback_chain[0].command: falta um executável no comando"},
+			{
+				badCommand,
+				"command is missing an executable",
+				"fallback_chain[0].command: falta um executável no comando", //nolint:misspell // pt-BR catalog text
+			},
 			{errAppearanceBackgroundNeedsSymbol, "applies to an icon", "Use também --appearance-icon ou --appearance-emoji"},
 		} {
 			if tc.err == nil || !strings.Contains(tc.err.Error(), tc.english) {

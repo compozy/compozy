@@ -140,8 +140,9 @@ func TestAgentIdentityLanguage(t *testing.T) {
 		}
 		for _, want := range []string{
 			"erro: Erro de identidade do agente",
-			"os comandos de agente exigem COMPOZY_SESSION_ID",
-			"tente: execute este comando em uma sessão de agente gerenciada pelo CompozyOS",
+			"os comandos de agente exigem COMPOZY_SESSION_ID", //nolint:misspell // pt-BR catalog text
+			"tente: execute este comando em uma sessão de agente " + //nolint:misspell // pt-BR catalog text
+				"gerenciada pelo CompozyOS",
 		} {
 			if !strings.Contains(stderr, want) {
 				t.Fatalf("missing %q in %q", want, stderr)
