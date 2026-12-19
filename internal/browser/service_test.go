@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image"
@@ -325,6 +326,68 @@ func TestBrowserService(t *testing.T) {
 			if ok != tc.allowed || ok && got.String() != tc.ip+":443" {
 				t.Fatalf("Icon target for %s = %v, allowed = %v", tc.ip, got, ok)
 			}
+		}
+	})
+	t.Run("Should select the largest PNG in a public ICO and reject invalid entries", func(t *testing.T) {
+		t.Parallel()
+		pngBody := func(size int, shade byte) []byte {
+			img := image.NewGray(image.Rect(0, 0, size, size))
+			for i := range img.Pix {
+				img.Pix[i] = shade
+			}
+			var buf bytes.Buffer
+			requireOK(t, png.Encode(&buf, img))
+			return buf.Bytes()
+		}
+		small, large := pngBody(16, 0), pngBody(256, 255)
+		ico := testPageICO([]byte{16, 0, 16}, small, large, small)
+		if got := iconPNG(ico); safePageIcon(got) == "" || got != iconPNG(large) {
+			t.Fatal("The favicon did not use the 256-pixel PNG.")
+		}
+		binary.LittleEndian.PutUint32(ico[6+16+12:], 0xffffffff)
+		if iconPNG(ico) != iconPNG(small) {
+			t.Fatal("An invalid offset hid a valid icon.")
+		}
+		invalidSize := testPageICO([]byte{16}, small)
+		binary.LittleEndian.PutUint32(invalidSize[14:], 0xffffffff)
+		svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)
+		for _, data := range [][]byte{
+			ico[:4], ico[:21], invalidSize, testPageICO([]byte{32}, small), testPageICO([]byte{16}, small[:32]),
+			svg, testPageICO([]byte{16}, svg),
+		} {
+			if iconPNG(data) != "" {
+				t.Fatal("The favicon decoder accepted an invalid image or SVG.")
+			}
+		}
+	})
+	t.Run("Should preserve ICO bitmap alpha and use the AND mask for opaque bitmaps", func(t *testing.T) {
+		t.Parallel()
+		// A bottom-up 2 × 2 DIB. The mask makes the top left pixel transparent.
+		dib := make([]byte, 40+16+8)
+		dib[0], dib[4], dib[8], dib[12], dib[14] = 40, 2, 4, 1, 32
+		dib[60] = 0x80
+		ico := testPageICO([]byte{2}, dib)
+		if safePageIcon(iconPNG(ico)) == "" {
+			t.Fatal("The bitmap did not produce a PNG.")
+		}
+		readAlpha := func(data []byte, x, y int) uint32 {
+			t.Helper()
+			img := decodeIcon(data)
+			if img == nil {
+				t.Fatal("The icon has no bitmap.")
+			}
+			_, _, _, a := img.At(x, y).RGBA()
+			return a
+		}
+		if readAlpha(ico, 0, 0) != 0 || readAlpha(ico, 1, 0) != 65535 || readAlpha(ico, 0, 1) != 65535 {
+			t.Fatal("The AND mask hid the wrong pixels.")
+		}
+		dib[51] = 128
+		if readAlpha(testPageICO([]byte{2}, dib), 0, 0) != 128*257 {
+			t.Fatal("The mask replaced the bitmap alpha channel.")
+		}
+		if iconPNG(testPageICO([]byte{2}, dib[:48])) != "" {
+			t.Fatal("The decoder accepted a truncated bitmap.")
 		}
 	})
 	t.Run("Should accept only a bounded PNG from the current main document", func(t *testing.T) {
@@ -986,4 +1049,20 @@ func requireCloseReason(t *testing.T, err error, want CloseReason) {
 	if !ok || failure.Code != ErrorCodeTabNotFound || failure.Reason != want {
 		t.Fatalf("Closed tab error = %#v, want reason %q", err, want)
 	}
+}
+
+// A zero dimension in the directory represents 256 pixels.
+func testPageICO(dimensions []byte, images ...[]byte) []byte {
+	data := make([]byte, 6+16*len(images))
+	data[2] = 1
+	binary.LittleEndian.PutUint16(data[4:], uint16(len(images)))
+	for i, img := range images {
+		entry := data[6+16*i:]
+		entry[0], entry[1] = dimensions[i], dimensions[i]
+		entry[4], entry[6] = 1, 32
+		binary.LittleEndian.PutUint32(entry[8:], uint32(len(img)))
+		binary.LittleEndian.PutUint32(entry[12:], uint32(len(data)))
+		data = append(data, img...)
+	}
+	return data
 }

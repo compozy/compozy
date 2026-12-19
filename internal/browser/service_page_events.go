@@ -1,13 +1,8 @@
 package browser
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"image"
-	_ "image/gif" // Decode GIF favicons with image.Decode.
-	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -16,8 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -27,7 +20,6 @@ const (
 	contextDestroyed  = "Runtime.executionContextDestroyed"
 	contextsCleared   = "Runtime.executionContextsCleared"
 	pageBindingCalled = "Runtime.bindingCalled"
-	iconPrefix        = "data:image/png;base64,"
 )
 
 func (t *liveTab) installPageEvents(ctx context.Context) error {
@@ -148,25 +140,6 @@ func (t *liveTab) documentMessage(raw string) {
 	}
 }
 
-func safePageIcon(value string) string {
-	encoded, ok := strings.CutPrefix(value, iconPrefix)
-	if !ok || len(encoded) > 16<<10 {
-		return ""
-	}
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return ""
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width > 64 || cfg.Height > 64 {
-		return ""
-	}
-	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
-		return ""
-	}
-	return iconPrefix + base64.StdEncoding.EncodeToString(data)
-}
-
 type iconRequest struct {
 	location string
 	version  uint64
@@ -278,24 +251,6 @@ func (g NavGuard) iconAddress(ctx context.Context, u *url.URL) (netip.AddrPort, 
 		}
 	}
 	return netip.AddrPort{}, false
-}
-
-func iconPNG(data []byte) string {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 512 || cfg.Height > 512 {
-		return ""
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return ""
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, 32, 32))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
-		return ""
-	}
-	return iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
 // Chromium decodes same-origin and inline icons. The daemon checks other hosts.

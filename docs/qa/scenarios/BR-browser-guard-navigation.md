@@ -44,5 +44,7 @@ Integrated Browser · S10 · US-017 · IT-017
 23. Open a 249-option country list in headless mode. Select the last country and confirm the value.
 24. Copy selected text from an input, a text area and an editable paragraph. Check the clipboard each time.
 25. Repeat with a password, a Vault-filled tab and a sign-in request. Confirm the clipboard stays unchanged.
+26. Allow the CDN. Serve an ICO with distinct PNG colors. Confirm the tab shows the largest PNG.
+27. Serve a bitmap-only ICO. Reload and check transparency. Repeat with SVG and confirm no icon appears.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
