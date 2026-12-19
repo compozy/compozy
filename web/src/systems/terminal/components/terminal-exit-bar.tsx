@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Scaling } from "@compozy/ui/icons";
 
 import { MonoId, Pill, Time } from "@compozy/ui";
@@ -20,7 +22,9 @@ export interface TerminalExitBarProps {
  * invented code.
  */
 export function TerminalExitBar({ exit, terminal, retentionNote }: TerminalExitBarProps) {
-  const copy = terminalExitCopy(exit);
+  const locale = useLocale();
+
+  const copy = terminalExitCopy(exit, locale);
   return (
     <div
       className="flex min-h-8 flex-none flex-wrap items-center gap-x-2.5 gap-y-1 py-1 border-line border-t bg-terminal-bg px-3.5 text-eyebrow text-subtle"
@@ -55,6 +59,8 @@ export interface TerminalSizeVoteBarProps {
  * mono — the daemon never names whose window won, so neither does this line.
  */
 export function TerminalSizeVoteBar({ cols, rows }: TerminalSizeVoteBarProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex min-h-8 flex-none items-center gap-1.25 border-line border-t bg-terminal-bg px-3.5 font-mono text-micro text-subtle"
@@ -62,7 +68,7 @@ export function TerminalSizeVoteBar({ cols, rows }: TerminalSizeVoteBarProps) {
     >
       <Scaling aria-hidden="true" className="size-3 shrink-0" />
       <span>
-        sized to the smallest window that can type · {cols}×{rows}
+        {m.terminal_sized_to_the_smallest_window_that_can_type({}, { locale })} {cols}×{rows}
       </span>
     </div>
   );

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 // Terminal-shaped loading placeholders. Static and query-free: they import nothing from the
@@ -38,7 +40,7 @@ export interface TerminalWindowSkeletonProps {
  * status for the whole body.
  */
 export function TerminalWindowSkeleton({
-  label = "Loading terminal",
+  label = m.terminal_loading_terminal(),
 }: TerminalWindowSkeletonProps) {
   return (
     <SkeletonRegion
@@ -64,6 +66,8 @@ const AGGREGATE_ROWS = [
  * window still binding a requested terminal both hold this frame.
  */
 export function TerminalAggregateSkeleton() {
+  const locale = useLocale();
+
   return (
     <div
       className="flex min-h-0 flex-1 justify-center overflow-y-auto px-6 pt-[12vh] pb-6"
@@ -71,7 +75,7 @@ export function TerminalAggregateSkeleton() {
     >
       <SkeletonRegion
         className="flex w-full max-w-lg flex-col self-start rounded-lg border border-line p-1.5"
-        label="Loading terminals"
+        label={m.terminal_loading_terminals({}, { locale })}
       >
         <div aria-hidden="true" className="flex h-10 items-center gap-2.5 px-3.5">
           <SkeletonText className="w-40 text-body" />
@@ -105,10 +109,12 @@ const LOG_LINES = [
  * of the real log pane (`TerminalPipeLogPane`) and lines as blocks.
  */
 export function TerminalPipeLogSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-bg"
-      label="Loading the captured output"
+      label={m.terminal_loading_the_captured_output({}, { locale })}
     >
       <div aria-hidden="true" className={cn("min-h-0 flex-1", TERMINAL_SURFACE_TEXT_CLASS)}>
         {LOG_LINES.map(line => (
@@ -127,8 +133,13 @@ export function TerminalPipeLogSkeleton() {
  * transport bar (button, scrubber, clock) as blocks, so the replay opens into the same frames.
  */
 export function TerminalRecordingSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion className="flex min-h-0 flex-1 flex-col" label="Loading the recording">
+    <SkeletonRegion
+      className="flex min-h-0 flex-1 flex-col"
+      label={m.terminal_loading_the_recording({}, { locale })}
+    >
       <div
         aria-hidden="true"
         className="flex min-h-9 min-w-0 flex-none items-center gap-2 border-line border-b bg-canvas px-4"

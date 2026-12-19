@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Catching up after the daemon skipped output.
  *
@@ -95,7 +96,7 @@ export class TerminalResync {
       // This socket is abandoned below. Its held tail is replayed from the last
       // committed byte on the fresh connection, so none of it belongs here.
       this.port.gapBuffer.discard();
-      this.port.reportError(cause, "The terminal could not catch up after skipped output.");
+      this.port.reportError(cause, m.terminal_the_terminal_could_not_catch_up_after_skipped());
       // Carrying on over this socket would commit every later frame onto a
       // screen that still has a hole in it.
       this.port.reconnectFromCommitted();
@@ -120,7 +121,7 @@ export class TerminalResync {
     const snapshot = await this.port.readSnapshot();
     if (this.port.isStopped() || epoch !== this.port.currentEpoch()) return;
     if (snapshot.busy) {
-      throw new Error("The terminal screen is still rebuilding.");
+      throw new Error(m.terminal_the_terminal_screen_is_still_rebuilding());
     }
     // Reset, snapshot and the held tail are one indivisible step on the screen:
     // nothing else may write between them, or a frame issued before the gap

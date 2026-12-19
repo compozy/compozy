@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
 import { useEffect } from "react";
 
@@ -57,6 +59,8 @@ export function TerminalRecordingPlayer({
   autoPlay = false,
   isHostShortcut,
 }: TerminalRecordingPlayerProps) {
+  const locale = useLocale();
+
   const playback = useTerminalRecordingPlayback({ source, schedule, autoPlay });
   const instanceId = `recording ${recordingId}`;
   // A replay is rebuilt from the artifact every time it is opened, so its
@@ -99,7 +103,7 @@ export function TerminalRecordingPlayer({
                 type="button"
                 variant="ghost"
               >
-                Open in journal
+                {m.terminal_open_in_journal({}, { locale })}
               </Button>
             ) : null}
           </div>
@@ -107,7 +111,7 @@ export function TerminalRecordingPlayer({
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col bg-terminal-bg">
         <TerminalView
-          aria-label="Recording replay"
+          aria-label={m.terminal_recording_replay({}, { locale })}
           className="px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
           {...(engineLoader ? { engineLoader } : {})}
           handleRef={playback.handleRef}
@@ -119,7 +123,9 @@ export function TerminalRecordingPlayer({
       </div>
       <div className="flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-1 py-1 border-line border-t bg-canvas px-3">
         <Button
-          aria-label={playback.playing ? "Pause" : "Play"}
+          aria-label={
+            playback.playing ? m.terminal_pause({}, { locale }) : m.terminal_play({}, { locale })
+          }
           data-testid="terminal-recording-toggle"
           onClick={playback.toggle}
           size="icon-sm"
@@ -133,7 +139,7 @@ export function TerminalRecordingPlayer({
           )}
         </Button>
         <Slider
-          aria-label="Playback position"
+          aria-label={m.terminal_playback_position({}, { locale })}
           className="min-w-16 flex-1"
           data-testid="terminal-recording-scrubber"
           max={Math.max(playback.durationMs, 1)}

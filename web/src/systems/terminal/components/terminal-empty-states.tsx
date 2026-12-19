@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Moon, RotateCcw, TerminalSquare } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -21,6 +24,8 @@ function TerminalEmptyFrame({ children }: { children: ReactNode }) {
  * line, not a framed launchpad.
  */
 export function TerminalEmptyState({ onOpenTerminal }: TerminalEmptyStateProps) {
+  const locale = useLocale();
+
   return (
     <TerminalEmptyFrame>
       <Empty
@@ -32,14 +37,14 @@ export function TerminalEmptyState({ onOpenTerminal }: TerminalEmptyStateProps) 
               size="sm"
               type="button"
             >
-              Open a terminal
+              {m.terminal_open_a_terminal({}, { locale })}
             </Button>
           ) : undefined
         }
         data-testid="terminal-empty"
-        description="A terminal runs commands on this computer. Agents can open one too."
+        description={m.terminal_a_terminal_runs_commands_on_this_computer_agents({}, { locale })}
         icon={TerminalSquare}
-        title="No terminals yet"
+        title={m.terminal_no_terminals_yet({}, { locale })}
       />
     </TerminalEmptyFrame>
   );
@@ -58,21 +63,24 @@ export interface TerminalExpiredStateProps {
   idleFor?: string;
 }
 
-function terminalHistoryActions({
-  onOpenTerminal,
-  onViewJournal,
-}: Pick<TerminalExpiredStateProps, "onOpenTerminal" | "onViewJournal">): ReactNode | undefined {
+function terminalHistoryActions(
+  {
+    onOpenTerminal,
+    onViewJournal,
+  }: Pick<TerminalExpiredStateProps, "onOpenTerminal" | "onViewJournal">,
+  locale = getLocale()
+): ReactNode | undefined {
   if (!onOpenTerminal && !onViewJournal) return undefined;
   return (
     <>
       {onViewJournal ? (
         <Button onClick={onViewJournal} size="sm" type="button" variant="secondary">
-          View journal
+          {m.terminal_view_journal({}, { locale })}
         </Button>
       ) : null}
       {onOpenTerminal ? (
         <Button onClick={onOpenTerminal} size="sm" type="button" variant="ghost">
-          Open a new terminal
+          {m.terminal_open_a_new_terminal({}, { locale })}
         </Button>
       ) : null}
     </>
@@ -85,15 +93,20 @@ export function TerminalExpiredState({
   onOpenTerminal,
   onViewJournal,
 }: TerminalExpiredStateProps) {
+  const locale = useLocale();
+
   return (
     <TerminalEmptyFrame>
       <Empty
-        action={terminalHistoryActions({ onOpenTerminal, onViewJournal })}
-        cause={`terminal_expired · 410 · reclaimed${idleFor ? ` after ${idleFor}` : ""} without viewers`}
+        action={terminalHistoryActions({ onOpenTerminal, onViewJournal }, locale)}
+        cause={m.terminal_terminal_expired_410_reclaimed_value_without_viewers(
+          { value: idleFor ? m.terminal_after_idlefor({ idleFor }, { locale }) : "" },
+          { locale }
+        )}
         data-testid="terminal-expired"
         framed
         icon={Moon}
-        title="This terminal was cleaned up"
+        title={m.terminal_this_terminal_was_cleaned_up({}, { locale })}
       />
     </TerminalEmptyFrame>
   );
@@ -112,15 +125,17 @@ export function TerminalNotFoundState({
   onOpenTerminal?: () => void;
   onViewJournal?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <TerminalEmptyFrame>
       <Empty
-        action={terminalHistoryActions({ onOpenTerminal, onViewJournal })}
+        action={terminalHistoryActions({ onOpenTerminal, onViewJournal }, locale)}
         cause="terminal_not_found"
         data-testid="terminal-not-found"
         framed
         icon={RotateCcw}
-        title="This terminal isn't here"
+        title={m.terminal_this_terminal_isnt_here({}, { locale })}
       />
     </TerminalEmptyFrame>
   );

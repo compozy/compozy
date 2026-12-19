@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The terminal catalog's live half.
  *
@@ -37,7 +38,7 @@ export type TerminalCatalogEventName = (typeof TERMINAL_CATALOG_EVENTS)[number];
 
 export class TerminalCatalogProtocolError extends Error {
   constructor() {
-    super("The daemon returned an invalid terminal catalog event.");
+    super(m.terminal_the_daemon_returned_an_invalid_terminal_catalog_event());
     this.name = "TerminalCatalogProtocolError";
   }
 }

@@ -1,13 +1,28 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 import type { TerminalInputRequest } from "../types";
 
 /** The words the pin puts in its title — who is waiting, and for what. */
-export function terminalInputRequestTitle(request: TerminalInputRequest): string {
-  return `${request.requester.id} needs ${request.redacted ? "a password" : "an answer"}`;
+export function terminalInputRequestTitle(
+  request: TerminalInputRequest,
+  locale = getLocale()
+): string {
+  return m.terminal_id_needs_value(
+    {
+      id: request.requester.id,
+      value: request.redacted
+        ? m.terminal_a_password({}, { locale })
+        : m.terminal_an_answer({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 /** Bell title: what kind of question this is, never a paraphrase of the reason. */
-export function terminalInputAttentionTitle(redacted: boolean): string {
-  return redacted ? "Password requested" : "Answer requested";
+export function terminalInputAttentionTitle(redacted: boolean, locale = getLocale()): string {
+  return redacted
+    ? m.terminal_password_requested({}, { locale })
+    : m.terminal_answer_requested({}, { locale });
 }
 
 /** True when stacked cards would otherwise look interchangeable. */

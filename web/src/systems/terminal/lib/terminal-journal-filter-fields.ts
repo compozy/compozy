@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
 import type { TerminalActorKind, TerminalJournalFilters } from "../types";
@@ -10,7 +12,9 @@ import type { TerminalActorKind, TerminalJournalFilters } from "../types";
  * project — a text chip still being typed filters nothing yet.
  */
 
-const IS_OPERATOR = [{ value: "is", label: "is" }];
+const isOperatorForLocale = (locale = getLocale()) => [
+  { value: "is", label: m.terminal_is({}, { locale }) },
+];
 
 const ACTOR_KINDS: readonly TerminalActorKind[] = ["human", "agent", "system"];
 
@@ -18,38 +22,38 @@ function isActorKind(value: string): value is TerminalActorKind {
   return (ACTOR_KINDS as readonly string[]).includes(value);
 }
 
-export function terminalJournalFilterFields(): FilterFieldsConfig<string> {
+export function terminalJournalFilterFields(locale = getLocale()): FilterFieldsConfig<string> {
   return [
     {
       key: "actor",
-      label: "Who",
+      label: m.terminal_who({}, { locale }),
       type: "select",
-      operators: IS_OPERATOR,
+      operators: isOperatorForLocale(locale),
       options: [
-        { value: "human", label: "A person" },
-        { value: "agent", label: "An agent" },
+        { value: "human", label: m.terminal_a_person({}, { locale }) },
+        { value: "agent", label: m.terminal_an_agent({}, { locale }) },
         { value: "system", label: "CompozyOS" },
       ],
     },
     {
       key: "result",
-      label: "Result",
+      label: m.terminal_result({}, { locale }),
       type: "select",
-      operators: IS_OPERATOR,
-      options: [{ value: "failed", label: "Finished with errors" }],
+      operators: isOperatorForLocale(locale),
+      options: [{ value: "failed", label: m.terminal_finished_with_errors({}, { locale }) }],
     },
     {
       key: "since",
-      label: "Since",
+      label: m.terminal_since({}, { locale }),
       type: "text",
-      operators: IS_OPERATOR,
+      operators: isOperatorForLocale(locale),
       placeholder: "24h",
     },
     {
       key: "terminal",
-      label: "Terminal",
+      label: m.terminal_terminal({}, { locale }),
       type: "text",
-      operators: IS_OPERATOR,
+      operators: isOperatorForLocale(locale),
       placeholder: "term-…",
     },
   ];

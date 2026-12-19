@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { Button, Empty, type TerminalEngineLoader } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -259,6 +261,8 @@ function TerminalPipeFetchedOutput({
   scope: TerminalProfileQueryScope;
   terminal: TerminalInfo;
 }) {
+  const locale = useLocale();
+
   const output = useQuery(terminalRetainedOutputQuery(scope, terminal.id));
 
   // Waiting and failing must never read as an empty log — an empty log is a
@@ -277,13 +281,13 @@ function TerminalPipeFetchedOutput({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.terminal_retry({}, { locale })}
             </Button>
           }
           className="max-w-md"
           description={output.error instanceof Error ? output.error.message : undefined}
           icon={AlertCircle}
-          title="Couldn't load the captured output"
+          title={m.terminal_couldnt_load_the_captured_output({}, { locale })}
         />
       </div>
     );

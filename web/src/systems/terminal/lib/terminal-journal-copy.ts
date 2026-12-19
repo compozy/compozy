@@ -1,11 +1,11 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 import { toast } from "@compozy/ui";
-
-export const TERMINAL_JOURNAL_COPY_FAILED = "Copy failed";
 
 async function writeClipboard(text: string): Promise<void> {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (clipboard === undefined || typeof clipboard.writeText !== "function") {
-    throw new Error("clipboard unavailable");
+    throw new Error(m.terminal_clipboard_unavailable());
   }
   await clipboard.writeText(text);
 }
@@ -24,13 +24,20 @@ export async function copyTerminalJournalCommand(
     await write(command);
     return true;
   } catch {
-    toast.error(TERMINAL_JOURNAL_COPY_FAILED);
+    toast.error(m.terminal_copy_failed());
     return false;
   }
 }
 
-export function terminalJournalOutputSummary(outputBytes: number, truncated: boolean): string {
-  if (outputBytes === 0) return "No output recorded";
-  const count = `${outputBytes.toLocaleString("en-US")} bytes`;
-  return truncated ? `${count} · cut off` : count;
+export function terminalJournalOutputSummary(
+  outputBytes: number,
+  truncated: boolean,
+  locale = getLocale()
+): string {
+  if (outputBytes === 0) return m.terminal_no_output_recorded({}, { locale });
+  const count =
+    outputBytes === 1
+      ? m.terminal_value_byte({ value: outputBytes.toLocaleString(locale) }, { locale })
+      : m.terminal_value_bytes({ value: outputBytes.toLocaleString(locale) }, { locale });
+  return truncated ? m.terminal_count_cut_off({ count }, { locale }) : count;
 }

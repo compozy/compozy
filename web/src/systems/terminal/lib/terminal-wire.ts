@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 import {
   TERMINAL_CLIENT_OP,
   TERMINAL_MAX_COLS,
@@ -59,19 +60,21 @@ const encoder = new TextEncoder();
 export function decodeTerminalServerFrame(raw: ArrayBuffer | Uint8Array): TerminalServerFrame {
   const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   if (bytes.byteLength === 0) {
-    throw new TerminalFrameError("empty server frame");
+    throw new TerminalFrameError(m.terminal_empty_server_frame());
   }
   const op = bytes[0];
   if (op === TERMINAL_SERVER_OP.output) {
     if (bytes.byteLength < 9) {
-      throw new TerminalFrameError("short OUTPUT frame");
+      throw new TerminalFrameError(m.terminal_short_output_frame());
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const seq = view.getBigUint64(1, false);
     return { op, seq, bytes: bytes.subarray(9) };
   }
   if (!isControlOpcode(op)) {
-    throw new TerminalFrameError(`unknown server opcode 0x${op.toString(16).padStart(2, "0")}`);
+    throw new TerminalFrameError(
+      m.terminal_unknown_server_opcode_0x_value({ value: op.toString(16).padStart(2, "0") })
+    );
   }
   return { op, payload: parseControlPayload(bytes.subarray(1)) };
 }
@@ -80,7 +83,7 @@ function parseControlPayload(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(decoder.decode(bytes)) as unknown;
   } catch {
-    throw new TerminalFrameError("server control payload is not JSON");
+    throw new TerminalFrameError(m.terminal_server_control_payload_is_not_json());
   }
 }
 
@@ -150,7 +153,7 @@ export function encodeTerminalServerOutputFrame(
   text: string
 ): TerminalFrameBytes {
   if (seq < 0n || seq > 0xffff_ffff_ffff_ffffn) {
-    throw new TerminalFrameError("server output sequence must fit an unsigned 64-bit integer");
+    throw new TerminalFrameError(m.terminal_server_output_sequence_must_fit_an_unsigned_64());
   }
   const body = encoder.encode(text);
   const frame = new Uint8Array(body.byteLength + 9);

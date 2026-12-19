@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Shield } from "@compozy/ui/icons";
 
 import { Button, ListingRow, MonoId, Time } from "@compozy/ui";
@@ -21,7 +23,9 @@ export interface TerminalGrantRowProps {
  * digest as the only honest identity.
  */
 export function TerminalGrantRow({ grant, agentLabel, onRevoke }: TerminalGrantRowProps) {
-  const label = terminalGrantLabel(grant);
+  const locale = useLocale();
+
+  const label = terminalGrantLabel(grant, locale);
   return (
     <ListingRow
       data-grant-id={grant.id}
@@ -36,26 +40,31 @@ export function TerminalGrantRow({ grant, agentLabel, onRevoke }: TerminalGrantR
           <ListingRow.Title>{label}</ListingRow.Title>
         </ListingRow.Name>
         <ListingRow.Meta>
-          <MonoId copy copyLabel="Copy fingerprint" size="sm" value={grant.inputDigest} />
+          <MonoId
+            copy
+            copyLabel={m.terminal_copy_fingerprint({}, { locale })}
+            size="sm"
+            value={grant.inputDigest}
+          />
           <ListingRow.MetaDot />
           <span>{agentLabel ?? grant.agentName}</span>
           <ListingRow.MetaDot />
           <span className="inline-flex items-center gap-1">
-            remembered
+            {m.terminal_remembered({}, { locale })}
             <Time className="tabular-nums" iso={grant.grantedAt} />
           </span>
         </ListingRow.Meta>
       </ListingRow.Main>
       <ListingRow.Trail>
         <Button
-          aria-label={`Revoke ${label}`}
+          aria-label={m.terminal_revoke_label({ label }, { locale })}
           data-testid={`terminal-grant-revoke-${grant.id}`}
           onClick={() => onRevoke(grant)}
           size="sm"
           type="button"
           variant="quiet"
         >
-          Revoke
+          {m.terminal_revoke({}, { locale })}
         </Button>
       </ListingRow.Trail>
     </ListingRow>

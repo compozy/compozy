@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * What this client puts on the wire.
  *
@@ -63,7 +64,7 @@ export class TerminalCommandSender {
    */
   input(data: string): void {
     for (const frame of encodeTerminalInputFrames(data)) {
-      if (!this.send(frame, "The terminal could not send what you typed.")) return;
+      if (!this.send(frame, m.terminal_the_terminal_could_not_send_what_you_typed())) return;
     }
   }
 
@@ -90,7 +91,7 @@ export class TerminalCommandSender {
     if (this.sentSize?.cols === size.cols && this.sentSize.rows === size.rows) return;
     const sent = this.send(
       encodeTerminalResize(size.cols, size.rows),
-      "The terminal could not report its size."
+      m.terminal_the_terminal_could_not_report_its_size()
     );
     if (sent) this.sentSize = size;
   }
@@ -101,7 +102,7 @@ export class TerminalCommandSender {
   }
 
   signal(signal: TerminalSignal): void {
-    this.send(encodeTerminalSignal(signal), "The terminal could not send that signal.");
+    this.send(encodeTerminalSignal(signal), m.terminal_the_terminal_could_not_send_that_signal());
   }
 
   /** Politely closes this attachment without stopping the terminal. */

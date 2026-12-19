@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import type { TerminalSelectionRange } from "@compozy/ui";
 
@@ -33,6 +35,8 @@ export function TerminalPipeLogPane({
   exit,
   selectionActions,
 }: TerminalPipeLogPaneProps) {
+  const locale = useLocale();
+
   const logRef = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<TerminalSelectionRange | null>(null);
 
@@ -52,7 +56,10 @@ export function TerminalPipeLogPane({
       data-testid={`terminal-pipe-pane-${terminal.id}`}
     >
       <div
-        aria-label={`${terminalDisplayTitle(terminal)} — command output, read-only`}
+        aria-label={m.terminal_value_command_output_read_only(
+          { value: terminalDisplayTitle(terminal, locale) },
+          { locale }
+        )}
         className="min-h-0 flex-1 overflow-auto px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono text-terminal-ansi-7 focus-visible:shadow-focus-inset focus-visible:outline-none"
         ref={logRef}
         role="log"
