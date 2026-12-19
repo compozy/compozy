@@ -6,13 +6,13 @@ persona: Ada
 journey: J-integrated-browser
 expected: Only the canceled run loses its tabs while another run and the operator retain responsive pages.
 entry_points: Loop run-agent node; compozy browser list
-qa_status: untested
+qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence:
-last_report:
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -24,3 +24,5 @@ Integrated Browser · S11 · US-019 · IT-018 · UT-050
 4. Restart the test daemon and cancel one run. Compare the live list with the recorded IDs.
 5. Interact with the surviving pages. Confirm neither lost its browser process.
 6. Leave an unpinned autonomous tab idle beyond its timeout. Check that the daemon closes it.
+
+2026-12-19 · Local scope. No concurrent provider runs. The local operator opened independent tabs. This does not establish cancellation behavior between Loops.

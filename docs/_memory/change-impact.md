@@ -5,6 +5,11 @@
   Browser snapshots expose `zoom` and `color_scheme`. The CLI, native tool, extension and SDK accept a zoom factor for `set_appearance`.
   Persistent tabs use the existing workspace columns. New tabs use the current Browser defaults.
   The web client reads the tab state. A confirmation dialog releases the input queue for the answer.
+  A local operator can read the attaching desktop tab's dimensions. Commands still require a ready driver.
+  The window manager retains attaching tabs and live private tabs without adding private rows to storage.
+  Browser pages place Close after More and show full page titles in the tab tooltip.
+  The annotation panel retains keyboard control after Enter applies a style preview.
+  Electron loads its bundled inspector in the active partition. Page requests still use the navigation guard.
   No hook, permission, migration or skill routing change is required.
   [Local QA report](../qa/reports/2026-12-19-integrated-browser.md).
 

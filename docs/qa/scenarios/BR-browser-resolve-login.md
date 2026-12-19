@@ -6,13 +6,13 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The session receives one outcome and the resolved request leaves Needs you.
 entry_points: Needs you; compozy__browser_request_login
-qa_status: untested
+qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence:
-last_report:
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -24,3 +24,5 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
 4. Verify control returns and the session receives one `completed` outcome.
 5. Repeat with **Cancel**, then with a daemon restart during a pending request.
 6. Confirm the respective outcomes are `canceled` and `interrupted`. Check for stale requests or duplicate wakes.
+
+2026-12-19 · Local scope. The fixture accepted a synthetic account. TestLoginHandoff covered outcomes. No live agent waited for Needs you.

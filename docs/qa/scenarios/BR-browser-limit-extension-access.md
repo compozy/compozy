@@ -6,13 +6,13 @@ persona: Ana
 journey: J-integrated-browser
 expected: A snapshot-only extension reads the page while prohibited operations fail across extension and app callers.
 entry_points: Extension Host API; @compozy/client; compozy browser get
-qa_status: untested
+qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence:
-last_report:
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -24,3 +24,5 @@ Integrated Browser · S13 · US-022 · E2E-012 · UT-042
 4. Connect with an app token through `@compozy/client`. Read the same page without an Origin header.
 5. Attempt a privileged control change. Check that the app token cannot acquire control or send input through a read ticket.
 6. Verify the fixture received no unintended action and no screenshot artifact appeared.
+
+2026-12-19 · Local scope. TestBrowserHostAPI and TestAppTokenBrowserAdmission ran. No installed extension used a live snapshot capability.

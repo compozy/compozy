@@ -6,13 +6,13 @@ persona: Marina
 journey: J-integrated-browser
 expected: The archive contains the expected journal and each relative image opens offline.
 entry_points: Browser Journal drawer; /browser/journal
-qa_status: untested
+qa_status: pass
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
-last_report:
+evidence: evidence/2026-12-19-integrated-browser/offline-md.png;evidence/2026-12-19-integrated-browser/offline-json.png
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -24,3 +24,5 @@ Integrated Browser · S11 · US-018 · E2E-010
 4. Export the tab with `--format markdown-zip` and `--format json-zip`.
 5. Stop the test daemon. Unpack both archives and open each relative image under `assets/`.
 6. Verify the evidence contains no Vault plaintext.
+
+2026-12-19 · Local scope. Both archives opened offline with relative image links. The receipt matched. Session and time filters had no live session fixture.

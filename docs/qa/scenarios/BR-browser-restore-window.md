@@ -6,13 +6,13 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The same workspace page returns with its viewport, zoom and appearance while sibling tabs remain independent.
 entry_points: Browser dock item; session header
-qa_status: untested
-bug_ids:
-fix_status:
-retest_status:
-fix_commits:
-evidence:
-last_report:
+qa_status: pass
+bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display
+fix_status: fixed
+retest_status: pass
+fix_commits: d2261b1a0;328e9537e
+evidence: evidence/2026-12-19-integrated-browser/restored-dark.png;evidence/2026-12-19-integrated-browser/finalRestore.json;evidence/2026-12-19-integrated-browser/finalSibling.json;evidence/2026-12-19-integrated-browser/long-title.png;evidence/2026-12-19-integrated-browser/electron-browser.png
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -24,3 +24,9 @@ Integrated Browser · S2 · US-001 · E2E-001
 4. Try an unreachable URL and a blocked scheme there. Return to the fixture after each error.
 5. Restart the daemon and focus the original window. Compare its URL and display settings.
 6. Close the sibling tab. Confirm the first page still responds.
+7. Repeat from All projects with a project tab and a separate Browser start window.
+8. Restart with both windows open. Confirm the original project tab still responds.
+9. Hover over a truncated page title. Read its full text in the tooltip.
+10. Check that the address row follows the tab strip. Select Close window after More and verify the correct page closes.
+
+2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. No linked session split or offline URL test.

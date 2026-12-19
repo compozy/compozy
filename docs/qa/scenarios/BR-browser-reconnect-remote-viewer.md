@@ -6,13 +6,13 @@ persona: Iris
 journey: J-integrated-browser
 expected: The viewer can watch without input and an authorized operator can reconnect without affecting local viewers.
 entry_points: Remote Computers; hosted Browser window
-qa_status: untested
+qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence:
-last_report:
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -25,3 +25,5 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
 6. Revoke the remote session. Confirm immediate disconnection and no further input.
 7. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
+
+2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

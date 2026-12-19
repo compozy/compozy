@@ -176,7 +176,9 @@ describe("BrowserAnnotationPanel", () => {
     const { cancel } = await panel();
     await userEvent.click(screen.getByRole("button", { name: "Live styles" }));
     await userEvent.type(screen.getByLabelText("Text color"), "#ff3366{Enter}");
-    await screen.findByRole("button", { name: "Reset Text color" });
+    const reset = await screen.findByRole("button", { name: "Reset Text color" });
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(screen.getByRole("complementary", { name: "Annotation tools" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await screen.findByRole("button", { name: "Start" });
     expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit");

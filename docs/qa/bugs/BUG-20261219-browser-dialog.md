@@ -1,0 +1,43 @@
+# BUG-20261219-browser-dialog — A click times out when the page asks for confirmation
+
+- **Status:** verified
+- **Impact (user-side):** Blocks-Completion
+- **Severity:** High · **Priority:** P1
+- **Persona Affected:** Bruno
+- **Journey Step:** J-integrated-browser, exercise page
+- **Scenarios:** BR-browser-use-page-files
+- **Found:** 2026-12-19 · **Report:** [Integrated Browser](../reports/2026-12-19-integrated-browser.md)
+
+## Summary
+
+The click returns HTTP 504 while the confirmation dialog waits for an answer.
+
+## Reproduction
+
+- **Charter:** CH-integrated-browser-bruno · **Tour:** Multi-Tab Tour
+- **Environment:** macOS, Apple silicon, isolated local daemon, en-US
+
+1. Open the checkout in headless Chromium.
+2. Click a button that calls `window.confirm` through Browser automation.
+3. Read the pending dialog and answer it.
+
+**Expected:** The click completes and the next action can answer the dialog.
+
+**Actual:** The click returns HTTP 504 while the confirmation dialog waits for an answer.
+
+## Evidence
+
+- `docs/qa/evidence/2026-12-19-integrated-browser/dialogopen.err`
+- `docs/qa/evidence/2026-12-19-integrated-browser/modalread.json`
+- `docs/qa/evidence/2026-12-19-integrated-browser/modalaccept.json`
+- `docs/qa/evidence/2026-12-19-integrated-browser/finalClick.json`
+- `docs/qa/evidence/2026-12-19-integrated-browser/finalAnswer.json`
+
+## Fix
+
+The input command waited for the page to resume. The answer needed the same input queue.
+Release the pending input when its session opens a dialog. Keep the control epoch checks.
+
+## Verification
+
+Commit `d2261b1a0`. `TestBrowserMediaChromium` passed. The checkout accepted a confirmation. A second run dismissed the dialog after restart.
