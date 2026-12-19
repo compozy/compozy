@@ -108,11 +108,13 @@ for (const display of displays) {
     await page.setViewportSize(display);
     await page.goto(runtime.url("/settings/appearance"), { waitUntil: "domcontentloaded" });
     const select = page.getByTestId("os-appearance-language");
+    const selectedLanguage = select.locator('[data-slot="select-value"]');
     await expect(select).toBeVisible();
     await verifyPlacement(page, display.width === 2560);
     const peer = await context.newPage();
     await peer.goto(runtime.url("/settings/appearance"), { waitUntil: "domcontentloaded" });
     const peerSelect = peer.getByTestId("os-appearance-language");
+    const peerSelectedLanguage = peerSelect.locator('[data-slot="select-value"]');
     await expect(peerSelect).toBeVisible();
     const mounted = await peerSelect.elementHandle();
     try {
@@ -123,8 +125,8 @@ for (const display of displays) {
           await changeLanguage(page, name);
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(languageButton(page)).toHaveAccessibleName(title);
-          await expect(select).toHaveText(name);
-          await expect(peerSelect).toHaveText(name);
+          await expect(selectedLanguage).toHaveText(name);
+          await expect(peerSelectedLanguage).toHaveText(name);
           await expect(peer.locator("html")).toHaveAttribute("lang", locale);
           expect(await mounted.evaluate(node => node.isConnected)).toBe(true);
           await capture(page, info, "appearance");
@@ -139,11 +141,11 @@ for (const display of displays) {
         }
       }
       await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(select).toHaveText("Português (Brasil)");
+      await expect(selectedLanguage).toHaveText("Português (Brasil)");
       await select.click();
       await page.getByRole("option", { name: "Sistema", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
-      await expect(peerSelect).toHaveText("System");
+      await expect(peerSelectedLanguage).toHaveText("System");
       await languageButton(page).click();
       await expect(page.getByRole("menuitemradio", { name: "System" })).toHaveAttribute(
         "aria-checked",
