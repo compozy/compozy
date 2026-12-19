@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import type { components } from "@compozy/client";
@@ -18,7 +19,10 @@ export async function moveSessionToProfile(
   targetProfile: string,
   signal?: AbortSignal
 ): Promise<MoveSessionToProfileResponse> {
-  const fallback = `Failed to move session "${id}" to ${targetProfile}`;
+  const fallback = m.session_api_failed_to_move_session_id_to_target_profile({
+    id,
+    target_profile: targetProfile,
+  });
   const { data, error, response } = await apiClient.POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/move-to-profile",
     {

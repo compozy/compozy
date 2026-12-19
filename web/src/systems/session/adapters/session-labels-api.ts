@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiErrorCode,
   clientID,
@@ -137,7 +138,7 @@ async function decodeJsonResponse<T>(
   }
   if (parsed === undefined || parsed === null || typeof parsed !== "object") {
     throw new SessionLabelApiError(
-      `${fallback}: empty response (${response.status})`,
+      m.session_api_fallback_empty_response_status({ fallback, status: response.status }),
       response.status,
       sessionId
     );
@@ -191,7 +192,7 @@ export async function fetchSessionLabelCatalog(
   });
   return decodeJsonResponse<SessionLabelCatalogResponse>(
     response,
-    "Failed to fetch session labels"
+    m.session_api_failed_to_fetch_session_labels()
   );
 }
 
@@ -210,7 +211,7 @@ export async function editSessionLabelCatalog(
   });
   return decodeJsonResponse<SessionLabelCatalogEditResponse>(
     response,
-    "Failed to update label catalog"
+    m.session_api_failed_to_update_label_catalog()
   );
 }
 
@@ -234,7 +235,7 @@ export async function fetchSessionRootLabels(
   });
   return decodeJsonResponse<SessionRootLabelsResponse>(
     response,
-    "Failed to fetch session labels",
+    m.session_api_failed_to_fetch_session_labels(),
     scope.sessionId
   );
 }
@@ -251,7 +252,7 @@ export async function patchSessionRootLabels(
   });
   return decodeJsonResponse<SessionRootLabelsResponse>(
     response,
-    "Failed to update session labels",
+    m.session_api_failed_to_update_session_labels(),
     scope.sessionId
   );
 }

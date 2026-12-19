@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { GLOBAL_SCOPE, type AgentPlaceOption } from "@/systems/agent";
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -20,13 +22,15 @@ export function useAlwaysOnPlaces(): {
   /** Present when the first project read failed: only Global is listed until a retry loads them. */
   retry?: () => void;
 } {
+  const locale = useLocale();
+
   const active = useActiveWorkspace();
   const options = sessionProjectOptions(active.projectWorkspaces);
   const focusedBinding = active.focus.kind === "project" ? active.focus.workspaceId : null;
   return {
     places: options.map(option => ({
       id: option.value,
-      name: option.value === GLOBAL_SCOPE ? "Global" : option.label,
+      name: option.value === GLOBAL_SCOPE ? m.session_actions_global({}, { locale }) : option.label,
     })),
     preselected: prefillSessionProject(options, {
       focusedBinding,

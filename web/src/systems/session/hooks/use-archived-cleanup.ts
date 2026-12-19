@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -64,7 +66,7 @@ export interface ArchivedCleanupModel {
   stop: () => void;
 }
 
-export const ALL_PROJECTS = "All projects";
+export const ALL_PROJECTS = m.session_actions_all_projects();
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -190,6 +192,8 @@ function useCleanupPreview({
   /** What the dry run counted up to, on the daemon's clock; confirming is fenced to it. */
   count?: CleanupCount;
 } {
+  const locale = useLocale();
+
   const unchecked = nothingChecked(options.what);
   const counted = unchecked ? { ...options, what: DEFAULT_CLEANUP_OPTIONS.what } : options;
   const previewable = cleanupPreviewable(counted);
@@ -203,7 +207,9 @@ function useCleanupPreview({
     impact: shown ? plan && cleanupImpactFromPlan(plan, projectName) : EMPTY_CLEANUP_IMPACT,
     counts: plan?.choices,
     counting: previewable && (preview.isFetching || preview.isPlaceholderData),
-    previewError: preview.error ? errorText(preview.error, "The count failed.") : null,
+    previewError: preview.error
+      ? errorText(preview.error, m.session_actions_the_count_failed({}, { locale }))
+      : null,
     count: plan && {
       archivedBefore: plan.archived_before ?? undefined,
       countedAt: plan.counted_at,
@@ -220,7 +226,7 @@ function useCleanupRunMutations(profile: string) {
       startSessionHistoryCleanup(profile, request),
     onSuccess: started => queryClient.setQueryData(runKey, started),
     onError: error => {
-      toast.error(errorText(error, "Couldn’t start cleaning up history"));
+      toast.error(errorText(error, m.session_actions_couldnt_start_cleaning_up_history()));
       // A 409 means another window or the CLI started one: show its progress.
       void queryClient.invalidateQueries({ queryKey: runKey });
     },
@@ -228,7 +234,8 @@ function useCleanupRunMutations(profile: string) {
   const stop = useMutation({
     mutationFn: () => stopSessionHistoryCleanup(profile),
     onSuccess: stopped => queryClient.setQueryData(runKey, stopped),
-    onError: error => toast.error(errorText(error, "Couldn’t stop cleaning up history")),
+    onError: error =>
+      toast.error(errorText(error, m.session_actions_couldnt_stop_cleaning_up_history())),
   });
   return { start, stop };
 }
@@ -263,9 +270,9 @@ function useRunEndAnnouncement(
     } else if (ended.state === "stopped") {
       toast.message(stoppedSentence(ended), { id });
     } else {
-      toast.error("Some sessions weren’t deleted", {
+      toast.error(m.session_actions_some_sessions_werent_deleted(), {
         id,
-        description: "Open Clean up history to see which, and try them again.",
+        description: m.session_actions_open_clean_up_history_to_see_which_and(),
       });
     }
     // Only an outcome with nothing to list or retry closes the dialog.

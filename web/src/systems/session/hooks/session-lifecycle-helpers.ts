@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { readArchivedDescendants } from "@/systems/session/lib/session-tree";
 import { toast } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
@@ -141,9 +142,23 @@ export async function loadSessionProcessChoice(
   }
 }
 
+const actionLabels = {
+  "mark-seen": m.session_actions_mark_seen,
+  "make-top-level": m.session_actions_make_top_level,
+  "move-under": m.session_actions_move_under,
+  rename: m.session_actions_rename,
+  stop: m.session_actions_stop,
+  archive: m.session_actions_archive,
+  unarchive: m.session_actions_unarchive,
+  delete: m.session_actions_delete,
+  later: m.session_actions_later,
+  "back-from-later": m.session_actions_back_from_later,
+  pin: m.session_actions_pin,
+  unpin: m.session_actions_unpin,
+};
 /** Preserve the daemon message, falling back only when the failure has no useful text. */
 export function reportActionError(action: SessionLifecycleAction, error: unknown): void {
-  const fallback = `Failed to ${action} session.`;
+  const fallback = m.session_actions_failed_to_action_session({ action: actionLabels[action]() });
   toast.error(error instanceof Error && error.message ? error.message : fallback);
 }
 
@@ -157,5 +172,8 @@ export function reportDeletedSessions(
     rows.filter(result => result.status === "done").length;
   const subagents = done(subagentResults);
   const count = done(results) + subagents;
-  if (count > 0) toast.success(`${selectionMembersLabel(count, subagents)} deleted`);
+  if (count > 0)
+    toast.success(
+      m.session_actions_value_deleted({ value: selectionMembersLabel(count, subagents) })
+    );
 }

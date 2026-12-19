@@ -48,6 +48,31 @@ function command(
 }
 
 describe("sessionCommandMenuCatalog", () => {
+  it("Should translate only built-in copy and preserve agent text, command IDs and tokens", () => {
+    const description = "Ask a side question without interrupting this session.";
+    const catalog = sessionCommandMenuCatalog(
+      [
+        { ...command("builtin:side", "/side", "builtin", ["standalone"]), description },
+        { ...command("agent:help", "/help", "agent", ["standalone"]), description },
+      ],
+      "pt-BR"
+    );
+    expect(catalog.standaloneSections[0]).toMatchObject({
+      label: "Integrados",
+      commands: [
+        {
+          id: "builtin:side",
+          token: "/side",
+          label: "Conversa lateral",
+          description: "Faça uma pergunta à parte sem interromper esta sessão.",
+        },
+      ],
+    });
+    expect(catalog.standaloneSections[1]).toMatchObject({
+      label: "Agente",
+      commands: [{ id: "agent:help", token: "/help", description }],
+    });
+  });
   it("Should show controls only at prompt start and skills in both placements", () => {
     const catalog = sessionCommandMenuCatalog([
       command("builtin:goal", "/goal", "builtin", ["standalone"]),

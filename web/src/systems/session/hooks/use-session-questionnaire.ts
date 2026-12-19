@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector } from "@xstate/store-react";
 
 import { useSessionRightRegion } from "@/systems/session-panels/right-region";
@@ -35,12 +36,12 @@ function retryableErrorMessage(
   // stay enabled and the drafts stay, so a second press is the retry.
   if (kind === "cancel") {
     return single
-      ? "Couldn't cancel the question. Try again."
-      : "Couldn't cancel the questions. Try again.";
+      ? m.session_actions_couldnt_cancel_the_question_try_again()
+      : m.session_actions_couldnt_cancel_the_questions_try_again();
   }
   return single
-    ? "Couldn't send your answer. Try again."
-    : "Couldn't send your answers. Try again.";
+    ? m.session_actions_couldnt_send_your_answer_try_again()
+    : m.session_actions_couldnt_send_your_answers_try_again();
 }
 
 export interface UseSessionQuestionnaireOptions {

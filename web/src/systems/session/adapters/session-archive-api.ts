@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -37,9 +38,15 @@ export async function archiveSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to archive session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_archive_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to archive session "${id}"`).session;
+  return requireResponseData(data, response, m.session_api_failed_to_archive_session_id({ id }))
+    .session;
 }
 
 /** Archives a session with its child sessions, as the daemon reads the tree. */
@@ -68,9 +75,15 @@ export async function archiveSessionTree(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to archive session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_archive_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to archive session "${id}"`).session;
+  return requireResponseData(data, response, m.session_api_failed_to_archive_session_id({ id }))
+    .session;
 }
 
 /** Deletes a session with its child sessions, as the daemon reads the tree. */
@@ -93,7 +106,12 @@ export async function deleteSessionTree(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to delete session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_delete_session_id({ id }),
+      id
+    );
   }
 }
 
@@ -116,9 +134,18 @@ export async function listSessionDescendants(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to read children of session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_read_children_of_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to read children of session "${id}"`).sessions;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_read_children_of_session_id({ id })
+  ).sessions;
 }
 
 /** Restores an archived session within its owning workspace and profile. */
@@ -140,9 +167,15 @@ export async function unarchiveSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to unarchive session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_unarchive_session_id({ id }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to unarchive session "${id}"`).session;
+  return requireResponseData(data, response, m.session_api_failed_to_unarchive_session_id({ id }))
+    .session;
 }
 
 export type SessionArchiveStoppedResponse = components["schemas"]["SessionArchiveStoppedResponse"];
@@ -172,7 +205,7 @@ export async function archiveStoppedSessions(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to archive stopped threads");
+    throwSessionRequestError(response, error, m.session_api_failed_to_archive_stopped_threads());
   }
-  return requireResponseData(data, response, "Failed to archive stopped threads");
+  return requireResponseData(data, response, m.session_api_failed_to_archive_stopped_threads());
 }

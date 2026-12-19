@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { toast, type ToastId } from "@compozy/ui";
 import { createAtom } from "@xstate/store";
 import { useAtom } from "@xstate/store-react";
@@ -36,11 +38,11 @@ function offerCopy(
     // The in-flight write now owns recovery until it settles.
     notices.set(id, null);
     if (await tryCopySessionText(annotation)) {
-      if (isCurrent()) notices.set(toast.success("Edit copied"), null);
+      if (isCurrent()) notices.set(toast.success(m.session_actions_edit_copied()), null);
       return;
     }
     notices.delete(id);
-    const failure = "Couldn't copy the edit";
+    const failure = m.session_actions_couldnt_copy_the_edit();
     if (isCurrent()) {
       offerCopy(failure, annotation, sessionKey, isCurrent, notices);
     } else {
@@ -48,7 +50,7 @@ function offerCopy(
     }
   };
   const id = toast.error(reason, {
-    action: { label: "Copy edit", onClick: () => void copy() },
+    action: { label: m.session_actions_copy_edit(), onClick: () => void copy() },
     onDismiss: () => {
       if (notices.get(id) === edit) notices.delete(id);
     },
@@ -60,6 +62,8 @@ function offerCopy(
 
 /** The strip owns all edit notices for its session, including late Save and clipboard results. */
 export function useQueuedEditNotices(key: string | undefined, notice: EditNotice | undefined) {
+  const locale = useLocale();
+
   const standaloneKey = useId();
   const sessionKey = key ?? standaloneKey;
   const shell = use(OsShellContext);
@@ -136,7 +140,10 @@ export function useQueuedEditNotices(key: string | undefined, notice: EditNotice
         if (changed) {
           sessionPromptRecovery.recoverQueuedEdit({
             sessionKey,
-            reason: outcome.kind === "refused" ? outcome.message : "Couldn't update queued prompt.",
+            reason:
+              outcome.kind === "refused"
+                ? outcome.message
+                : m.session_actions_couldnt_update_queued_prompt({}, { locale }),
             annotation,
           });
         }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_api";
+import { useLocale } from "@compozy/i18n/react";
 import {
   apiErrorCode,
   apiErrorCurrentTurnId,
@@ -49,7 +51,11 @@ export class SessionApiError extends Error {
 
 export class SessionNotFoundError extends SessionApiError {
   constructor(id: string) {
-    super(`Session not found: ${id}`, 404, id, { code: "session_not_found" });
+    const locale = useLocale();
+
+    super(m.session_api_session_not_found_id({ id }, { locale }), 404, id, {
+      code: "session_not_found",
+    });
     this.name = "SessionNotFoundError";
   }
 }
@@ -61,8 +67,11 @@ export class SessionGoalCommandError extends SessionApiError {
     status: number,
     sessionId: string
   ) {
+    const locale = useLocale();
+
     super(
-      describeGoalCommandFailure(result.reason_code) ?? "Goal command failed.",
+      describeGoalCommandFailure(result.reason_code) ??
+        m.session_api_goal_command_failed({}, { locale }),
       status,
       sessionId,
       result.reason_code ? { code: result.reason_code } : {}

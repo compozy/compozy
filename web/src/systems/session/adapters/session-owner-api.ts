@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -51,11 +52,15 @@ export async function fetchSessionOwner(
     throwSessionRequestError(
       response,
       error,
-      `Failed to fetch session owner "${sessionId}"`,
+      m.session_api_failed_to_fetch_session_owner_session_id({ session_id: sessionId }),
       sessionId
     );
   }
-  return requireResponseData(data, response, `Failed to fetch session owner "${sessionId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_owner_session_id({ session_id: sessionId })
+  );
 }
 
 /**
@@ -75,7 +80,7 @@ export async function fetchSessionById(
   return fetchSessionByIDWithQuery(
     sessionId,
     { ...scope, include_health: true },
-    `Failed to fetch session "${sessionId}"`,
+    m.session_api_failed_to_fetch_session_id({ id: sessionId }),
     signal,
     computerId
   );
@@ -96,7 +101,7 @@ export async function fetchSessionAcrossProfiles(
   return fetchSessionByIDWithQuery(
     sessionId,
     { all_profiles: true, include_health: true },
-    `Failed to fetch session "${sessionId}" across profiles`,
+    m.session_api_failed_to_fetch_session_session_id_across_profiles({ session_id: sessionId }),
     signal
   );
 }

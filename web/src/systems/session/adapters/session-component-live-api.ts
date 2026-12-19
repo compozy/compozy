@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -43,7 +44,10 @@ function livePath(target: SessionComponentLiveTarget) {
 }
 
 function liveFailure(target: SessionComponentLiveTarget, verb: string): string {
-  return `Failed to ${verb} the live component "${target.blockId}"`;
+  return m.session_api_failed_to_verb_the_live_component_block_id({
+    verb,
+    block_id: target.blockId,
+  });
 }
 
 /** Opens a live session of a visible block: tokens plus the first frame at the current revision. */
@@ -55,7 +59,7 @@ export async function openSessionComponentLive(
     "/api/sessions/{session_id}/components/{block_id}/live",
     { params: livePath(target), signal }
   );
-  const fallback = liveFailure(target, "open");
+  const fallback = liveFailure(target, m.session_api_open());
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -103,7 +107,7 @@ export async function admitSessionComponentLiveEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, liveFailure(target, "update"));
+    throwSessionRequestError(response, error, liveFailure(target, m.session_api_update()));
   }
 }
 
@@ -124,6 +128,6 @@ export async function closeSessionComponentLive(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, liveFailure(target, "close"));
+    throwSessionRequestError(response, error, liveFailure(target, m.session_api_close()));
   }
 }

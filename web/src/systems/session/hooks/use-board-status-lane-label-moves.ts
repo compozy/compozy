@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -130,6 +132,8 @@ export function useBoardStatusLaneLabelMoves({
   writableComputers,
   offline,
 }: UseBoardStatusLaneLabelMovesInput): BoardStatusLaneLabelMoves {
+  const locale = useLocale();
+
   const viewKey = JSON.stringify([
     groupRef?.id,
     groupRef?.profileId,
@@ -190,7 +194,10 @@ export function useBoardStatusLaneLabelMoves({
     if (plan.kind === "noop") return;
     if (plan.kind === "refuse" || plan.kind === "remote_create") {
       notifyUser({
-        message: plan.kind === "refuse" ? plan.reason : "This label does not exist here.",
+        message:
+          plan.kind === "refuse"
+            ? plan.reason
+            : m.session_actions_this_label_does_not_exist_here({}, { locale }),
         tone: "error",
       });
       return;
@@ -198,7 +205,10 @@ export function useBoardStatusLaneLabelMoves({
     const cardComputer = sessionComputerOf(card, normalizedComputer);
     const profile = resolveBoardCardOwnerProfile(card, cardComputer, labelSources.sources);
     if (!profile) {
-      notifyUser({ message: "Cannot update labels for this session owner.", tone: "error" });
+      notifyUser({
+        message: m.session_actions_cannot_update_labels_for_this_session_owner({}, { locale }),
+        tone: "error",
+      });
       return;
     }
     const owner = sessionOwnerKeyFor(card, cardComputer);
@@ -235,7 +245,10 @@ export function useBoardStatusLaneLabelMoves({
       if (activeView.current !== store) return;
       finish(sourceLaneKey);
       notifyUser({
-        message: err instanceof Error ? err.message : "Couldn't move session.",
+        message:
+          err instanceof Error
+            ? err.message
+            : m.session_actions_couldnt_move_session({}, { locale }),
         tone: "error",
       });
       void queryClient.invalidateQueries({

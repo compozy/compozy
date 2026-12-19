@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState, type DragEvent } from "react";
 import { toast } from "@compozy/ui";
 
@@ -10,7 +11,8 @@ import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 
 /** Refusal reason shown when a dragged session hovers another computer (Q10). */
-export const SESSION_DROP_CROSS_COMPUTER_REASON = "Sessions stay on the computer that runs them.";
+export const SESSION_DROP_CROSS_COMPUTER_REASON =
+  m.session_actions_sessions_stay_on_the_computer_that_runs_them();
 
 export type SessionDropPosition = "before" | "after";
 

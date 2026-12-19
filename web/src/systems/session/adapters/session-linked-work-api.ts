@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -43,7 +44,9 @@ export async function fetchSessionLinkedWork(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionLinkedWorkResponse> {
-  const fallback = `Failed to read what is linked to session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_read_what_is_linked_to_session({
+    session_id: sessionId,
+  });
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/links",
     { params: { path: linksPath(workspaceId, sessionId), query: { all_profiles: true } }, signal }
@@ -62,7 +65,7 @@ export async function addSessionWorkLink(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionLinkedWorkResponse> {
-  const fallback = "Couldn't link this to the session";
+  const fallback = m.session_api_couldnt_link_this_to_the_session();
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/links",
     { params: mutationParams(workspaceId, sessionId, profile), body, signal }
@@ -81,7 +84,7 @@ export async function removeSessionWorkLink(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionLinkedWorkResponse> {
-  const fallback = "Couldn't unlink this from the session";
+  const fallback = m.session_api_couldnt_unlink_this_from_the_session();
   const { data, error, response } = await apiClientFor(computerId).DELETE(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/links",
     { params: mutationParams(workspaceId, sessionId, profile), body, signal }
@@ -101,7 +104,7 @@ export async function refreshSessionWorkLink(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionLinkedWorkResponse> {
-  const fallback = "Couldn't refresh this";
+  const fallback = m.session_api_couldnt_refresh_this();
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/links/refresh",
     { params: mutationParams(workspaceId, sessionId, profile), body, signal }
@@ -119,7 +122,7 @@ export async function searchSessionLinkCandidates(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionWorkCandidates> {
-  const fallback = "Couldn't search this project";
+  const fallback = m.session_api_couldnt_search_this_project();
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/link-candidates",
     {

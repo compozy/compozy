@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -107,7 +109,7 @@ function approvalBody(row: SessionMCPServerRow) {
 
 function allowErrorMessage(row: SessionMCPServerRow, error: Error): string {
   return error instanceof SettingsApiError && error.code === DEFINITION_CHANGED
-    ? `${row.name} changed since you looked at it. Check the new definition and allow it again.`
+    ? m.session_actions_name_changed_since_you_looked_at_it_check({ name: row.name })
     : error.message;
 }
 
@@ -137,6 +139,8 @@ export function useSessionMCPActions({
   enabled,
   onUnresolved,
 }: SessionMCPActionsInput) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const definitions = useSettingsMCPServers(settingsFilter(workspaceId, profile), {
@@ -195,7 +199,12 @@ export function useSessionMCPActions({
       {
         onSuccess: () => {
           closePanelFor(target);
-          toast.success(`${row.name} allowed. This session can use it from your next message.`);
+          toast.success(
+            m.session_actions_name_allowed_this_session_can_use_it_from(
+              { name: row.name },
+              { locale }
+            )
+          );
         },
         onError: error => {
           closePanelFor(target);

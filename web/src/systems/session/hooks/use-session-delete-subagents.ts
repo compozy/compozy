@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -18,8 +19,7 @@ const doneIds = (results: readonly SessionBatchResult[]) =>
 type EntryTest = (entry: SubagentSelectionEntry) => boolean;
 
 /** Why a selected parent stays when one of its selected subagents did not delete. */
-export const SUBAGENT_DELETE_WITHHELD =
-  "A selected subagent of this session was not deleted. Retry to delete both.";
+export const subagentDeleteWithheld = m.session_actions_a_selected_subagent_of_this_session_was_not;
 
 interface DeleteRunOptions {
   skip?: EntryTest;
@@ -137,7 +137,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     const withheld = new Map(
       current().entries.flatMap(entry =>
         failed.has(entry.key) && !inFamily(entry)
-          ? [[subagentParentRowKey(entry.scope), new Error(SUBAGENT_DELETE_WITHHELD)] as const]
+          ? [[subagentParentRowKey(entry.scope), new Error(subagentDeleteWithheld())] as const]
           : []
       )
     );

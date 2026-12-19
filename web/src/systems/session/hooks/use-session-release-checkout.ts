@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -30,7 +31,7 @@ export type SessionReleaseCheckoutDialogState =
  */
 function inUseBy(error: unknown): string | null {
   return error instanceof SessionMoveApiError && error.code === "move_checkout_in_use"
-    ? "Another session"
+    ? m.session_actions_another_session_2()
     : null;
 }
 

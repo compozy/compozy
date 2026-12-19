@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -27,9 +28,9 @@ export async function fetchWorkspaceLayout(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch project folders");
+    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_project_folders());
   }
-  return requireResponseData(data, response, "Failed to fetch project folders");
+  return requireResponseData(data, response, m.session_api_failed_to_fetch_project_folders());
 }
 
 export async function createWorkspaceFolder(
@@ -44,9 +45,9 @@ export async function createWorkspaceFolder(
     body: { name },
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to create folder");
+    throwSessionRequestError(response, error, m.session_api_failed_to_create_folder());
   }
-  return requireResponseData(data, response, "Failed to create folder").folder;
+  return requireResponseData(data, response, m.session_api_failed_to_create_folder()).folder;
 }
 
 export async function renameWorkspaceFolder(
@@ -65,9 +66,9 @@ export async function renameWorkspaceFolder(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to rename folder");
+    throwSessionRequestError(response, error, m.session_api_failed_to_rename_folder());
   }
-  return requireResponseData(data, response, "Failed to rename folder").folder;
+  return requireResponseData(data, response, m.session_api_failed_to_rename_folder()).folder;
 }
 
 /** Deletes a folder; its projects return to the list. */
@@ -85,9 +86,9 @@ export async function deleteWorkspaceFolder(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to delete folder");
+    throwSessionRequestError(response, error, m.session_api_failed_to_delete_folder());
   }
-  return requireResponseData(data, response, "Failed to delete folder");
+  return requireResponseData(data, response, m.session_api_failed_to_delete_folder());
 }
 
 /** Sets the complete folder order; every folder of the profile is listed once. */
@@ -106,9 +107,9 @@ export async function reorderWorkspaceFolders(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to reorder folders");
+    throwSessionRequestError(response, error, m.session_api_failed_to_reorder_folders());
   }
-  return requireResponseData(data, response, "Failed to reorder folders");
+  return requireResponseData(data, response, m.session_api_failed_to_reorder_folders());
 }
 
 /**
@@ -131,9 +132,9 @@ export async function reorderWorkspaces(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to reorder projects");
+    throwSessionRequestError(response, error, m.session_api_failed_to_reorder_projects());
   }
-  return requireResponseData(data, response, "Failed to reorder projects");
+  return requireResponseData(data, response, m.session_api_failed_to_reorder_projects());
 }
 
 /** Moves a project to the end of a folder, or of the root when `folderId` is null. */
@@ -153,7 +154,7 @@ export async function moveWorkspace(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to move project");
+    throwSessionRequestError(response, error, m.session_api_failed_to_move_project());
   }
-  return requireResponseData(data, response, "Failed to move project");
+  return requireResponseData(data, response, m.session_api_failed_to_move_project());
 }

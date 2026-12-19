@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueries } from "@tanstack/react-query";
 
 import { fetchSessions } from "../adapters/session-api";
@@ -36,7 +37,9 @@ export function workspaceSessionActivityFromResults(
       activity[workspaceId] = {
         state: "error",
         message:
-          result.error instanceof Error ? result.error.message : "Session activity is unavailable.",
+          result.error instanceof Error
+            ? result.error.message
+            : m.session_actions_session_activity_is_unavailable(),
       };
       return;
     }

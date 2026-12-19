@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useAui } from "@assistant-ui/react";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 
@@ -242,11 +243,11 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     });
     if (id === null || ended) return;
     notice = notifyUser({
-      message: "Dictation discarded",
+      message: m.session_actions_dictation_discarded(),
       tone: "info",
       durationMs: DISCARD_UNDO_MS,
       action: {
-        label: "Undo",
+        label: m.session_actions_undo(),
         onClick: () => {
           // An Undo for an older discard leaves a newer dictation and its draft alone.
           if (!canUndoCancel(id)) return;

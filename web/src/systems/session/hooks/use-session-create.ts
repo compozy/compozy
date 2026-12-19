@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -22,6 +24,8 @@ export function useSessionCreateStore(): SessionCreateStore {
 }
 
 export function useSessionCreateActions() {
+  const locale = useLocale();
+
   const store = useSessionCreateStore();
   const {
     dataScope,
@@ -37,11 +41,13 @@ export function useSessionCreateActions() {
   const scopedWorktree = useScopedWorktreeFilter(runtimeWorkspaceId, scopeId);
   const openForAgent = (agentName: string, options: SessionCreateOpenOptions = {}) => {
     if (!canStart) {
-      toast.error("Select an active workspace before starting a session.");
+      toast.error(
+        m.session_actions_select_an_active_workspace_before_starting_a_session({}, { locale })
+      );
       return;
     }
     if (!scopedWorktree.resolved) {
-      toast.error("Worktrees are not available yet. Try again.");
+      toast.error(m.session_actions_worktrees_are_not_available_yet_try_again({}, { locale }));
       return;
     }
     if (isSessionCreateSubmitting(store)) return;
@@ -71,11 +77,13 @@ export function useSessionCreateActions() {
 
   const openCreateDialog = (pendingPrompt?: string) => {
     if (!canStart) {
-      toast.error("Select an active workspace before starting a session.");
+      toast.error(
+        m.session_actions_select_an_active_workspace_before_starting_a_session({}, { locale })
+      );
       return;
     }
     if (!scopedWorktree.resolved) {
-      toast.error("Worktrees are not available yet. Try again.");
+      toast.error(m.session_actions_worktrees_are_not_available_yet_try_again({}, { locale }));
       return;
     }
     store.trigger.dialogOpened({
@@ -112,7 +120,7 @@ export function useSessionCreateActions() {
    */
   const openForWorktree = (workspaceId: string, worktreeId: string, computerId?: ComputerId) => {
     if (workspaceId.trim() === "") {
-      toast.error("Choose a workspace before starting a session.");
+      toast.error(m.session_actions_choose_a_workspace_before_starting_a_session({}, { locale }));
       return;
     }
     if (isSessionCreateSubmitting(store)) return;

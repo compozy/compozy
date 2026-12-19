@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState } from "react";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
@@ -27,9 +28,6 @@ import {
 import { useSessionDeriveCommittedChild } from "./use-session-derive-committed-child";
 
 export { SESSION_CONTINUE_DEFAULT_ROUTE } from "../lib/session-continue-runtime";
-
-const CHILD_DELETED_MESSAGE =
-  "The session this request already created was deleted. Nothing new was created.";
 
 /** Superset's rule: the first agent that is not the source's, else the source's own. */
 export function defaultContinueAgentName(
@@ -136,7 +134,9 @@ export function useSessionContinueDialog({
       {
         onSuccess: result => {
           if (result.derived.child_deleted || !result.session) {
-            setSubmitError(CHILD_DELETED_MESSAGE);
+            setSubmitError(
+              m.session_actions_the_session_this_request_already_created_was_deleted()
+            );
             return;
           }
           onClose();

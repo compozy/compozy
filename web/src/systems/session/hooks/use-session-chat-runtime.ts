@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { createSessionBrowserDrafts } from "../lib/session-browser-annotations";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { startTransition, useMemo, useState } from "react";
@@ -85,7 +86,10 @@ function promptRequestMessageId(body: BodyInit | null | undefined): string | nul
 }
 
 function promptRuntimeClosedError(): DOMException {
-  return new DOMException("The session runtime closed before the daemon answered.", "AbortError");
+  return new DOMException(
+    m.session_actions_the_session_runtime_closed_before_the_daemon_answered(),
+    "AbortError"
+  );
 }
 
 /**
@@ -203,7 +207,7 @@ function buildSessionRuntimeConfig(
     },
   });
   const trackedFetch: typeof globalThis.fetch = async (input, init) => {
-    if (readOnly) throw new Error("This session history is read-only");
+    if (readOnly) throw new Error(m.session_actions_this_session_history_is_read_only());
     const controller = new AbortController();
     const upstreamSignal = init?.signal;
     const messageId = promptRequestMessageId(init?.body);

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useMutation,
   useMutationState,
@@ -99,6 +101,8 @@ export function useSessionFolders(options: {
   /** Offline or lacking `sessions:operate`: reads in-memory cache only, no requests or verbs (`F10`, `F11`). */
   readOnly?: boolean;
 }): SessionFoldersState {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(options.computerId);
   const remote = isRemoteComputerId(computerId);
@@ -204,7 +208,7 @@ export function useSessionFolders(options: {
   const folders = foldersQuery.data;
 
   const folderOrderWrite = (folderIds: readonly string[]): LayoutWrite => ({
-    failure: "Couldn't reorder the folders.",
+    failure: m.session_actions_couldnt_reorder_the_folders({}, { locale }),
     request: () =>
       targetComputer
         ? reorderSessionFolders(scope, folderIds, targetComputer)
@@ -237,7 +241,7 @@ export function useSessionFolders(options: {
     },
     renameFolder: (folderId, name) =>
       write({
-        failure: "Couldn't rename the folder.",
+        failure: m.session_actions_couldnt_rename_the_folder({}, { locale }),
         request: () =>
           targetComputer
             ? renameSessionFolder(scope, folderId, name, targetComputer)
@@ -253,7 +257,7 @@ export function useSessionFolders(options: {
       const update = (sessions: readonly SessionPayload[]) =>
         applyFolderRemoval(sessions, folderId);
       return write({
-        failure: "Couldn't delete the folder.",
+        failure: m.session_actions_couldnt_delete_the_folder({}, { locale }),
         request: () =>
           targetComputer
             ? deleteSessionFolder(scope, folderId, targetComputer)
@@ -278,7 +282,7 @@ export function useSessionFolders(options: {
       const update = (sessions: readonly SessionPayload[]) =>
         applySessionMove(sessions, sessionId, folderId);
       fireAndForget({
-        failure: "Couldn't move the session.",
+        failure: m.session_actions_couldnt_move_the_session({}, { locale }),
         request: () =>
           targetComputer
             ? moveSessionToFolder(scope, sessionId, folderId, targetComputer)
@@ -293,7 +297,7 @@ export function useSessionFolders(options: {
           ? applySessionsMovedFirst(sessions, folderId, sessionIds)
           : applySessionOrder(sessions, folderId, sessionIds);
       return write({
-        failure: "Couldn't move the sessions.",
+        failure: m.session_actions_couldnt_move_the_sessions({}, { locale }),
         request: () =>
           targetComputer
             ? reorderSessions(scope, folderId, sessionIds, targetComputer)
@@ -306,7 +310,7 @@ export function useSessionFolders(options: {
       const update = (sessions: readonly SessionPayload[]) =>
         applySessionOrder(sessions, folderId, sessionIds);
       fireAndForget({
-        failure: "Couldn't reorder the sessions.",
+        failure: m.session_actions_couldnt_reorder_the_sessions({}, { locale }),
         request: () =>
           targetComputer
             ? reorderSessions(scope, folderId, sessionIds, targetComputer)

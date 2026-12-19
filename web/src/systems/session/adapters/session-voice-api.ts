@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -39,11 +40,15 @@ export async function fetchVoiceStatus(
   const { data, error, response } = await apiClientFor(computerId).GET("/api/voice", { signal });
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage("Couldn't read dictation status", response, error),
+      defaultApiErrorMessage(m.session_api_couldnt_read_dictation_status(), response, error),
       response.status
     );
   }
-  const payload = requireResponseData(data, response, "Couldn't read dictation status");
+  const payload = requireResponseData(
+    data,
+    response,
+    m.session_api_couldnt_read_dictation_status()
+  );
   return {
     enabled: payload.enabled,
     maxBytes: payload.max_bytes,
@@ -83,11 +88,13 @@ export async function fetchVoiceLocalModel(signal?: AbortSignal): Promise<VoiceL
   });
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage("Couldn't read the dictation model", response, error),
+      defaultApiErrorMessage(m.session_api_couldnt_read_the_dictation_model(), response, error),
       response.status
     );
   }
-  return toLocalModel(requireResponseData(data, response, "Couldn't read the dictation model"));
+  return toLocalModel(
+    requireResponseData(data, response, m.session_api_couldnt_read_the_dictation_model())
+  );
 }
 
 /** Starts the download the operator agreed to; the daemon verifies every file before keeping it. */
@@ -95,11 +102,13 @@ export async function downloadVoiceLocalModel(): Promise<VoiceLocalModel> {
   const { data, error, response } = await apiClientFor(undefined).POST("/api/voice/local-model");
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage("Couldn't download the dictation model", response, error),
+      defaultApiErrorMessage(m.session_api_couldnt_download_the_dictation_model(), response, error),
       response.status
     );
   }
-  return toLocalModel(requireResponseData(data, response, "Couldn't download the dictation model"));
+  return toLocalModel(
+    requireResponseData(data, response, m.session_api_couldnt_download_the_dictation_model())
+  );
 }
 
 /** Stops a running download and deletes the model from the daemon. */
@@ -107,11 +116,13 @@ export async function removeVoiceLocalModel(): Promise<VoiceLocalModel> {
   const { data, error, response } = await apiClientFor(undefined).DELETE("/api/voice/local-model");
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage("Couldn't remove the dictation model", response, error),
+      defaultApiErrorMessage(m.session_api_couldnt_remove_the_dictation_model(), response, error),
       response.status
     );
   }
-  return toLocalModel(requireResponseData(data, response, "Couldn't remove the dictation model"));
+  return toLocalModel(
+    requireResponseData(data, response, m.session_api_couldnt_remove_the_dictation_model())
+  );
 }
 
 const recordingExtensions: Record<string, string> = {
@@ -152,9 +163,9 @@ export async function transcribeVoiceRecording(
   );
   if (apiRequestFailed(response, error)) {
     throw new VoiceTranscriptionError(
-      defaultApiErrorMessage("Couldn't transcribe the recording", response, error),
+      defaultApiErrorMessage(m.session_api_couldnt_transcribe_the_recording(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Couldn't transcribe the recording").text;
+  return requireResponseData(data, response, m.session_api_couldnt_transcribe_the_recording()).text;
 }

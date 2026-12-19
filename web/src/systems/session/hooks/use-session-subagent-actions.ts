@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { use, useCallback } from "react";
@@ -112,6 +114,8 @@ const entryOf = (subagent: SubagentView, scope: SubagentActionScope): SubagentSe
 export function useSessionSubagentActions(
   registry?: SubagentSelectionRegistryStore
 ): SessionSubagentActionsModel {
+  const locale = useLocale();
+
   const drawer = use(SubagentDrawerContext);
   const queryClient = useQueryClient();
   const store = useStore(sessionSubagentActionsLogic);
@@ -172,7 +176,7 @@ export function useSessionSubagentActions(
       store.trigger.deleteFailed({
         failure: error instanceof Error && error.message ? error.message : null,
       });
-      toast.error("Could not delete subagent");
+      toast.error(m.session_actions_could_not_delete_subagent());
     },
   });
 
@@ -191,7 +195,7 @@ export function useSessionSubagentActions(
     },
     onError: error => {
       store.trigger.renameFailed({
-        failure: subagentActionErrorMessage(error, "Couldn't rename the subagent."),
+        failure: subagentActionErrorMessage(error, m.session_actions_couldnt_rename_the_subagent()),
       });
     },
   });
@@ -280,7 +284,7 @@ export function useSessionSubagentActions(
         .then(() => refreshSubagentParents(queryClient, [entryOf(subagent, scope)]))
         .catch(error => {
           console.error("Failed to stop subagent", error);
-          toast.error("Could not stop subagent");
+          toast.error(m.session_actions_could_not_stop_subagent());
         });
     },
     [queryClient]
@@ -302,8 +306,8 @@ export function useSessionSubagentActions(
             : settleRemoved([entry], false)
         )
         .catch(error => {
-          toast.error(SINGLE_FAILED[verb], {
-            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb]),
+          toast.error(SINGLE_FAILED[verb](), {
+            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb]()),
           });
         });
     },
@@ -368,7 +372,10 @@ export function useSessionSubagentActions(
       isDeleting: deleting,
       failure:
         pendingMany && !batching && failedMany > 0
-          ? `${failedMany} couldn't be deleted. They stay selected.`
+          ? m.session_actions_failed_many_couldnt_be_deleted_they_stay_selected(
+              { failed_many: failedMany },
+              { locale }
+            )
           : failure,
       onOpenChange,
       onConfirm,
@@ -389,8 +396,8 @@ export function useSessionSubagentActions(
   };
 }
 
-const SINGLE_FAILED: Record<Exclude<SubagentBulkVerb, "stop">, string> = {
-  archive: "Could not archive subagent",
-  unarchive: "Could not unarchive subagent",
-  "mark-seen": "Could not mark subagent as seen",
+const SINGLE_FAILED: Record<Exclude<SubagentBulkVerb, "stop">, () => string> = {
+  archive: m.session_actions_could_not_archive_subagent,
+  unarchive: m.session_actions_could_not_unarchive_subagent,
+  "mark-seen": m.session_actions_could_not_mark_subagent_as_seen,
 };

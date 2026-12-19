@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useCallback } from "react";
 
@@ -32,8 +33,10 @@ export interface InspectorCommandInvocation {
 }
 
 function receiptLabel(advertised: boolean, turnId: string): string {
-  if (!advertised) return "Sent (not advertised)";
-  return turnId ? `Accepted · turn ${turnId}` : "Accepted";
+  if (!advertised) return m.session_actions_sent_not_advertised_2();
+  return turnId
+    ? m.session_actions_accepted_turn_turn_id({ turn_id: turnId })
+    : m.session_actions_accepted();
 }
 
 /** The bare command name of a canonical token: "/deploy" reads as "deploy". */

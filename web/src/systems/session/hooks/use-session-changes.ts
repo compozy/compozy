@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef, useState } from "react";
 
@@ -64,7 +66,9 @@ export interface SessionChangesModel {
 
 class StalePatchError extends Error {
   constructor(path: string) {
-    super(`changes moved for ${path}`);
+    const locale = useLocale();
+
+    super(m.session_actions_changes_moved_for_path({ path }, { locale }));
     this.name = "StalePatchError";
   }
 }
@@ -89,6 +93,8 @@ function detailRequest(
  * summary's revision and each file's fingerprint, and the one-shot stale refetch.
  */
 export function useSessionChanges(input: UseSessionChangesInput): SessionChangesModel {
+  const locale = useLocale();
+
   const { workspaceId, sessionId, scope, base, revealed } = input;
   const computerId = useCurrentComputerId(input.computerId);
   const query = useQuery({
@@ -159,7 +165,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
   };
 
   const loadPatch = async (item: SessionChangeItem): Promise<string | null> => {
-    if (!request) throw new Error("changes are not loaded");
+    if (!request) throw new Error(m.session_actions_changes_are_not_loaded({}, { locale }));
     const target = { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) };
     const batcher = batcherFor(request, revealed.has(item.path));
     let patch;
@@ -194,7 +200,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
   };
 
   const loadContents = async (item: SessionChangeItem): Promise<DiffViewerContents> => {
-    if (!request) throw new Error("changes are not loaded");
+    if (!request) throw new Error(m.session_actions_changes_are_not_loaded({}, { locale }));
     let contents;
     try {
       contents = await getSessionChangeContents(
@@ -215,7 +221,7 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     }
     if (contents.old?.sensitive || contents.new?.sensitive) {
       refuseExpansion(item, "sensitive");
-      throw new Error("sensitive contents stay hidden");
+      throw new Error(m.session_actions_sensitive_contents_stay_hidden({}, { locale }));
     }
     return { oldText: contents.old?.text ?? null, newText: contents.new?.text ?? "" };
   };

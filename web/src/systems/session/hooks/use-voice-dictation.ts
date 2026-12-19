@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -152,7 +153,7 @@ export function useVoiceDictation({
       enterPhase("idle");
       resetDictationClock();
       if (text !== "") callbacksRef.current.onText(text, parts);
-      else callbacksRef.current.onError("No speech was recognized.");
+      else callbacksRef.current.onError(m.session_actions_no_speech_was_recognized());
     };
   });
 
@@ -217,7 +218,7 @@ export function useVoiceDictation({
             held.result = { text: "", parts: [], error: null, failed: 0 };
             return;
           }
-          callbacksRef.current.onError("Nothing was recorded.");
+          callbacksRef.current.onError(m.session_actions_nothing_was_recorded());
           enterPhase("idle");
           resetDictationClock();
           return;
@@ -301,7 +302,9 @@ export function useVoiceDictation({
     setAtLimit(true);
     enterPhase("paused");
     callbacksRef.current.onNotice?.(
-      `Dictation paused at the ${MAX_RECORDING_MS / 60_000} minute limit. Everything recorded is being transcribed; finish to add it to the draft.`
+      m.session_actions_dictation_paused_at_the_minutes_minute_limit_everything({
+        minutes: MAX_RECORDING_MS / 60_000,
+      })
     );
   }, [cutPart, elapsedNow, enterPhase, setSegment]);
   useLayoutEffect(() => {
@@ -323,7 +326,9 @@ export function useVoiceDictation({
     settlePendingDiscard();
     if (phaseRef.current !== "idle") return;
     if (!voiceRecordingSupported()) {
-      callbacksRef.current.onError("Dictation needs a secure connection (https or localhost).");
+      callbacksRef.current.onError(
+        m.session_actions_dictation_needs_a_secure_connection_https_or_localhost()
+      );
       return;
     }
     releaseMicrophone(); // A discarded recorder may not have delivered `stop` yet.

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -67,7 +68,7 @@ export function useSessionLinkMutations(
         computerId
       ),
     onError: (_error, item) => {
-      toast.error(`Couldn't refresh ${linkShortName(item)}.`);
+      toast.error(m.session_actions_couldnt_refresh_value({ value: linkShortName(item) }));
     },
     onSuccess: settle,
   });
@@ -95,14 +96,14 @@ export function useSessionLinkMutations(
     },
     onError: (_error, item, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
-      toast.error(`Couldn't unlink ${linkShortName(item)}.`);
+      toast.error(m.session_actions_couldnt_unlink_value({ value: linkShortName(item) }));
     },
     onSuccess: (response, item) => {
       queryClient.setQueryData(queryKey, response);
-      toast.message(`Unlinked ${linkShortName(item)}`, {
+      toast.message(m.session_actions_unlinked_value({ value: linkShortName(item) }), {
         description: linkUnlinkedNote(item),
         action: {
-          label: "Undo",
+          label: m.session_actions_undo(),
           // A toast outlives a session switch, so Undo stays on the session it came from.
           onClick: () => {
             addSessionWorkLink(
@@ -115,7 +116,9 @@ export function useSessionLinkMutations(
             )
               .then(settle)
               .catch(() => {
-                toast.error(`Couldn't link ${linkShortName(item)} again.`);
+                toast.error(
+                  m.session_actions_couldnt_link_value_again({ value: linkShortName(item) })
+                );
               });
           },
         },

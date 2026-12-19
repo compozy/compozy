@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useWorktreeMaterialization,
   useWorktrees,
@@ -57,6 +59,8 @@ export function useSessionEnvironment({
   onTargetChange,
   enabled = true,
 }: UseSessionEnvironmentParams): SessionEnvironmentModel {
+  const locale = useLocale();
+
   const worktrees = useWorktrees(workspaceId || null, {
     enabled: enabled && workspaceId !== "",
   });
@@ -94,7 +98,7 @@ export function useSessionEnvironment({
       listingError:
         worktrees.error instanceof Error
           ? worktrees.error.message
-          : "Environments could not be loaded.",
+          : m.session_actions_environments_could_not_be_loaded({}, { locale }),
       ensureReady: () => "blocked",
       cancelPending: () => {},
     };

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -331,7 +332,8 @@ export function useSessionRootLabelsMutation() {
             createdLabel: null,
             newCatalogRevision: null,
             applied: null,
-            createError: err instanceof Error ? err : new Error("Failed to create label"),
+            createError:
+              err instanceof Error ? err : new Error(m.session_actions_failed_to_create_label()),
             applyError: null,
           };
         }
@@ -355,7 +357,10 @@ export function useSessionRootLabelsMutation() {
             createdLabel,
             newCatalogRevision: created.revision,
             applied: null,
-            createError: err instanceof Error ? err : new Error("Failed to refresh label catalog"),
+            createError:
+              err instanceof Error
+                ? err
+                : new Error(m.session_actions_failed_to_refresh_label_catalog()),
             applyError: null,
           };
         }
@@ -365,7 +370,7 @@ export function useSessionRootLabelsMutation() {
             createdLabel: null,
             newCatalogRevision: created.revision,
             applied: null,
-            createError: new Error("Label creation did not return a label."),
+            createError: new Error(m.session_actions_label_creation_did_not_return_a_label()),
             applyError: null,
           };
         }
@@ -405,7 +410,8 @@ export function useSessionRootLabelsMutation() {
             newCatalogRevision: created.revision,
             applied: null,
             createError: null,
-            applyError: err instanceof Error ? err : new Error("Failed to apply label"),
+            applyError:
+              err instanceof Error ? err : new Error(m.session_actions_failed_to_apply_label()),
           };
         }
       } finally {
@@ -457,7 +463,10 @@ export function useSessionRootLabelsMutation() {
               sessionId: target.scope.sessionId,
               workspaceId: target.scope.workspaceId,
               sessionTitle: target.title,
-              message: err instanceof Error ? err.message : "Failed to update session labels",
+              message:
+                err instanceof Error
+                  ? err.message
+                  : m.session_actions_failed_to_update_session_labels(),
               code: err instanceof SessionLabelApiError ? err.code : null,
             });
           }

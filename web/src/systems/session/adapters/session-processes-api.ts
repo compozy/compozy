@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
@@ -40,9 +41,9 @@ export async function fetchSessionProcesses(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch processes", sessionId);
+    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_processes(), sessionId);
   }
-  return requireResponseData(data, response, "Failed to fetch processes");
+  return requireResponseData(data, response, m.session_api_failed_to_fetch_processes());
 }
 
 /**
@@ -67,9 +68,9 @@ export async function terminateSessionProcesses(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to stop processes", sessionId);
+    throwSessionRequestError(response, error, m.session_api_failed_to_stop_processes(), sessionId);
   }
-  return requireResponseData(data, response, "Failed to stop processes");
+  return requireResponseData(data, response, m.session_api_failed_to_stop_processes());
 }
 
 /** Every process left running by a stopped, archived, deleted, or unknown session. */
@@ -79,9 +80,17 @@ export async function fetchLeftRunningProcesses(signal?: AbortSignal): Promise<P
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to fetch processes left running");
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_processes_left_running()
+    );
   }
-  return requireResponseData(data, response, "Failed to fetch processes left running");
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_processes_left_running()
+  );
 }
 
 /** The most targets the operator route accepts in one request. */
@@ -96,9 +105,9 @@ async function terminateProcessesBatch(
     body: { targets: targets.map(({ pid, started_at }) => ({ pid, started_at })) },
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, "Failed to stop processes");
+    throwSessionRequestError(response, error, m.session_api_failed_to_stop_processes());
   }
-  return requireResponseData(data, response, "Failed to stop processes");
+  return requireResponseData(data, response, m.session_api_failed_to_stop_processes());
 }
 
 /**
@@ -151,7 +160,7 @@ export async function terminateProcesses(
       const reason =
         outcome.reason instanceof Error && outcome.reason.message
           ? outcome.reason.message
-          : "Failed to stop processes";
+          : m.session_api_failed_to_stop_processes();
       const refused = batches[index]!.map(({ pid, started_at }) => ({
         pid,
         started_at,

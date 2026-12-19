@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowInstanceKey } from "@/systems/os/lib/session-window-identity";
 import { use, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -89,6 +91,8 @@ export function useSessionCreateSubmit({
   store,
   target,
 }: UseSessionCreateSubmitOptions): () => void {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const shell = use(OsShellContext);
   const fallbackScopeId = useWorktreeScopeId();
@@ -172,7 +176,10 @@ export function useSessionCreateSubmit({
       const readiness = environment.ensureReady();
       if (readiness === "blocked") {
         store.trigger.validationFailed({
-          message: "Choose an available environment before starting the session.",
+          message: m.session_actions_choose_an_available_environment_before_starting_the_session(
+            {},
+            { locale }
+          ),
         });
         return;
       }
@@ -267,10 +274,14 @@ function validateSessionCreate(
   binding: ReturnType<typeof sessionCreateBinding>,
   agents: readonly AgentPayload[]
 ): ValidatedSessionCreate {
-  if (!binding) return { ok: false, message: "Choose a destination before starting the session." };
+  if (!binding)
+    return {
+      ok: false,
+      message: m.session_actions_choose_a_destination_before_starting_the_session(),
+    };
   const agentName = flow.draft.agentName.trim();
   if (agentName.length === 0 || !agents.some(agent => agent.name === agentName)) {
-    return { ok: false, message: "Select an agent before starting the session." };
+    return { ok: false, message: m.session_actions_select_an_agent_before_starting_the_session() };
   }
   const sessionName = flow.draft.sessionName.trim();
   const folderId = flow.draft.folderId.trim();
@@ -304,8 +315,8 @@ async function openCreatedSession(
     landing.onShowInList
   ) {
     const showInList = landing.onShowInList;
-    toast.message("Session started outside this computer scope.", {
-      action: { label: "Show in list", onClick: showInList },
+    toast.message(m.session_actions_session_started_outside_this_computer_scope(), {
+      action: { label: m.session_actions_show_in_list(), onClick: showInList },
     });
   }
   if (isRemoteComputerId(actualComputerId)) {

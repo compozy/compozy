@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClient,
   apiClientFor,
@@ -37,7 +38,9 @@ export async function fetchSessionComponentLibrary(
       signal,
     }
   );
-  const fallback = `Failed to load the component library of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_load_the_component_library_of_session({
+    session_id: sessionId,
+  });
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -68,7 +71,9 @@ export async function resolveSessionComponent(
       signal,
     }
   );
-  const fallback = `Failed to resolve a component of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_resolve_a_component_of_session_session({
+    session_id: sessionId,
+  });
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -116,7 +121,9 @@ export async function fetchSessionComponentActions(
       signal,
     }
   );
-  const fallback = `Failed to load the actions of component "${blockId}"`;
+  const fallback = m.session_api_failed_to_load_the_actions_of_component_block({
+    block_id: blockId,
+  });
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback).available_action_ids;
 }
@@ -144,7 +151,7 @@ export async function runSessionComponentAction(
       body,
     }
   );
-  const fallback = `Failed to run the action "${actionId}"`;
+  const fallback = m.session_api_failed_to_run_the_action_action_id({ action_id: actionId });
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback).result;
 }
@@ -163,7 +170,7 @@ export async function fetchComponentToolApproval(
       signal,
     }
   );
-  const fallback = "Failed to load approval";
+  const fallback = m.session_api_failed_to_load_approval();
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -182,7 +189,7 @@ export async function resolveComponentToolApproval(
       body: { decision },
     }
   );
-  const fallback = "Failed to record approval decision";
+  const fallback = m.session_api_failed_to_record_approval_decision();
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -194,6 +201,6 @@ export async function loadComponentImage(url: string, signal: AbortSignal): Prom
     signal,
     parseAs: "blob",
   });
-  if (!response.ok || !data) throw new Error("Cannot load the image.");
+  if (!response.ok || !data) throw new Error(m.session_api_cannot_load_the_image());
   return data;
 }

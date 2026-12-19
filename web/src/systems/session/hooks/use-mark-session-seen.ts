@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -10,8 +11,6 @@ import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import type { SessionActionTarget } from "./use-session-actions";
-
-const MARK_SEEN_FAILED = "Couldn't mark the session as seen.";
 
 /** Clears a session's Needs you until it happens again and refreshes the catalogs that list it. */
 export function useMarkSessionSeen() {
@@ -53,7 +52,11 @@ export function useMarkSessionSeenAction(
       const computerId = computerOf?.(session) ?? sessionComputerOf(session);
       markSeen.mutate(isRemoteComputerId(computerId) ? { ...session, computerId } : session, {
         onError: error =>
-          toast.error(error instanceof Error && error.message ? error.message : MARK_SEEN_FAILED),
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : m.session_actions_couldnt_mark_the_session_as_seen()
+          ),
       });
     },
   };
