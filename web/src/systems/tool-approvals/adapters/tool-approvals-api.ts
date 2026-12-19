@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/approvals";
 import {
   apiClient,
   apiRequestFailed,
@@ -37,11 +38,11 @@ export async function listToolApprovalGrants(
   });
   if (apiRequestFailed(response, error)) {
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage("Failed to load remembered decisions", response, error),
+      defaultApiErrorMessage(m.approvals_failed_to_load_remembered_decisions(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load remembered decisions");
+  return requireResponseData(data, response, m.approvals_failed_to_load_remembered_decisions());
 }
 
 /** Set one explicit agent-wide or tool-wide decision in one workspace. */
@@ -57,11 +58,11 @@ export async function setToolApprovalGrant(
   });
   if (apiRequestFailed(response, error)) {
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage("Failed to set remembered decision", response, error),
+      defaultApiErrorMessage(m.approvals_failed_to_set_remembered_decision(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to set remembered decision").grant;
+  return requireResponseData(data, response, m.approvals_failed_to_set_remembered_decision()).grant;
 }
 
 /**
@@ -79,10 +80,10 @@ export async function revokeToolApprovalGrant(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new ToolApprovalGrantsApiError("Remembered decision not found", 404);
+      throw new ToolApprovalGrantsApiError(m.approvals_remembered_decision_not_found(), 404);
     }
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage("Failed to revoke remembered decision", response, error),
+      defaultApiErrorMessage(m.approvals_failed_to_revoke_remembered_decision(), response, error),
       response.status
     );
   }
