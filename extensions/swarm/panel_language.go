@@ -7,7 +7,7 @@ import (
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-//go:embed messages/*.json
+//go:embed messages/swarm/*.json
 var panelFiles embed.FS
 
 var panelCatalog = sync.OnceValue(func() *panel.Messages {

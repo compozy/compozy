@@ -14,10 +14,10 @@ type Messages struct {
 	catalogs map[string]map[string]string
 }
 
-// LoadMessages reads messages/<locale>.json from an extension. Use English as
+// LoadMessages reads messages/<domain>/<locale>.json from an extension. Use English as
 // the base and supply the same keys and named inputs in every translation.
 func LoadMessages(files fs.FS) (*Messages, error) {
-	names, err := fs.Glob(files, "messages/*.json")
+	names, err := fs.Glob(files, "messages/*/*.json")
 	if err != nil {
 		return nil, fmt.Errorf("list panel catalogs: %w", err)
 	}
@@ -31,7 +31,17 @@ func LoadMessages(files fs.FS) (*Messages, error) {
 		if err = json.Unmarshal(data, &catalog); err != nil {
 			return nil, fmt.Errorf("decode panel catalog %s: %w", name, err)
 		}
-		m.catalogs[strings.TrimSuffix(path.Base(name), ".json")] = catalog
+		locale := strings.TrimSuffix(path.Base(name), ".json")
+		if m.catalogs[locale] == nil {
+			m.catalogs[locale] = catalog
+			continue
+		}
+		for key, value := range catalog {
+			if _, exists := m.catalogs[locale][key]; exists {
+				return nil, fmt.Errorf("duplicate panel key %s in %s", key, name)
+			}
+			m.catalogs[locale][key] = value
+		}
 	}
 	base := m.catalogs["en"]
 	if len(base) == 0 {
