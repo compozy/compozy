@@ -1,4 +1,5 @@
 "use client";
+import { useLocale } from "@compozy/i18n/react";
 
 import type { FileTree as PierreFileTreeModel } from "@pierre/trees";
 import { useFileTree } from "@pierre/trees/react";
@@ -224,12 +225,13 @@ function useDecorations(
   loadingPaths: readonly string[] | undefined,
   decorationsRef: React.RefObject<FileTreeDecorations | undefined>
 ) {
+  const locale = useLocale();
   const loadingKey = loadingPaths?.join("\n") ?? "";
   React.useLayoutEffect(() => {
     // The decoration lane reads refs; re-applying the status set is the public
     // way to make the view re-run `renderRowDecoration` for loading changes.
     model.setGitStatus(toGitStatusEntries(decorationsRef.current));
-  }, [model, decorations, loadingKey, decorationsRef]);
+  }, [model, decorations, loadingKey, decorationsRef, locale]);
 }
 
 /**

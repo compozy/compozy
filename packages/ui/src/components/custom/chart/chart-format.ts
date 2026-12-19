@@ -1,3 +1,6 @@
+import * as messages from "@compozy/i18n/messages/ui_content";
+import { getLocale, type Locale } from "@compozy/i18n";
+import { localeFormatter } from "../../../lib/locale-formatter";
 /**
  * Number formatting for charts and data blocks, ported from the AffectUI `-clean` sources:
  * real minus signs, compact tiers, clean halving axis tops, `<1%`/`>99%` share guards, and
@@ -8,12 +11,23 @@ import type { ChartFormat, ChartTone } from "./chart-types";
 const MINUS = "−";
 const NBSP = " ";
 
-const WHOLE_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const SHORT_NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const PERCENT_0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const PERCENT_1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-const PERCENT_2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const WHOLE_NUMBER = localeFormatter(
+  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+);
+const SHORT_NUMBER = localeFormatter(
+  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
+);
+const PERCENT_0 = WHOLE_NUMBER;
+const PERCENT_1 = localeFormatter(
+  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+);
+const PERCENT_2 = SHORT_NUMBER;
+const DECIMAL = localeFormatter(
+  locale => new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 15 })
+);
+const SHORT_DATE = localeFormatter(
+  locale => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" })
+);
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -24,30 +38,31 @@ export function withRealMinus(text: string): string {
   return text.replace(/^-/u, MINUS);
 }
 
-function tier(abs: number, n: number, size: number, suffix: string): string {
-  return withRealMinus(`${+(n / size).toFixed(abs >= size * 10 ? 0 : 1)}${suffix}`);
+function tier(abs: number, n: number, size: number, suffix: string, locale: Locale): string {
+  const amount = +(n / size).toFixed(abs >= size * 10 ? 0 : 1);
+  return withRealMinus(`${DECIMAL(locale).format(amount)}${suffix}`);
 }
 
 /** `4200 → 4.2k`, `12,345,678 → 12M`, `0.0004 → 0.0004`. */
-export function compactNumber(n: number): string {
+export function compactNumber(n: number, locale = getLocale()): string {
   if (!isFiniteNumber(n)) return "—";
   const abs = Math.abs(n);
-  if (abs >= 1e12) return tier(abs, n, 1e12, "T");
-  if (abs >= 1e9) return tier(abs, n, 1e9, "B");
-  if (abs >= 1e6) return tier(abs, n, 1e6, "M");
-  if (abs >= 1000) return tier(abs, n, 1000, "k");
-  if (abs > 0 && abs < 1) return withRealMinus(`${+n.toPrecision(2)}`);
+  if (abs >= 1e12) return tier(abs, n, 1e12, messages.ui_content_trillion({}, { locale }), locale);
+  if (abs >= 1e9) return tier(abs, n, 1e9, messages.ui_content_billion({}, { locale }), locale);
+  if (abs >= 1e6) return tier(abs, n, 1e6, messages.ui_content_million({}, { locale }), locale);
+  if (abs >= 1000) return tier(abs, n, 1000, messages.ui_content_thousand({}, { locale }), locale);
+  if (abs > 0 && abs < 1) return withRealMinus(DECIMAL(locale).format(+n.toPrecision(2)));
   return withRealMinus(`${Math.round(n)}`);
 }
 
 /** Runs a formatter that may throw or return blank text, and falls back to compact digits. */
-export function safeFormat(format: (n: number) => string, n: number): string {
+export function safeFormat(format: (n: number) => string, n: number, locale = getLocale()): string {
   if (!isFiniteNumber(n)) return "—";
   try {
     const formatted = format(n);
-    return formatted === "" ? compactNumber(n) : String(formatted);
+    return formatted === "" ? compactNumber(n, locale) : String(formatted);
   } catch {
-    return compactNumber(n);
+    return compactNumber(n, locale);
   }
 }
 
@@ -85,19 +100,25 @@ export function formatSharePercent(value: number): string {
 }
 
 /** Seconds as a short duration: `42s`, `6m 42s`, `5h`, `1d 4h`. */
-export function formatDurationSeconds(seconds: number): string {
+export function formatDurationSeconds(seconds: number, locale = getLocale()): string {
   if (!isFiniteNumber(seconds) || seconds < 0) return "—";
   const rounded = Math.round(seconds);
   if (rounded < 60) return `${rounded}s`;
   const minutes = Math.floor(rounded / 60);
   const remSec = rounded % 60;
-  if (minutes < 60) return remSec > 0 ? `${minutes}m ${remSec}s` : `${minutes}m`;
+  if (minutes < 60)
+    return remSec > 0
+      ? messages.ui_content_minutes_seconds({ minutes, remSec }, { locale })
+      : messages.ui_content_minutes({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
   const remMin = minutes % 60;
-  if (hours < 24) return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
+  if (hours < 24)
+    return remMin > 0
+      ? messages.ui_content_hours_minutes({ hours, remMin }, { locale })
+      : `${hours}h`;
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  return remHours > 0 ? messages.ui_content_days_hours({ days, remHours }, { locale }) : `${days}d`;
 }
 
 function currencyCode(format: string): string | null {
@@ -105,72 +126,88 @@ function currencyCode(format: string): string | null {
   return match ? (match[1] ?? null) : null;
 }
 
-function currencySymbol(code: string): string {
+const CURRENCY_DECIMALS = localeFormatter(
+  locale => new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+);
+const currencySymbols = new Map<string, string>();
+function currencySymbol(code: string, locale: Locale): string {
   try {
-    return (0)
-      .toLocaleString("en-US", { style: "currency", currency: code, maximumFractionDigits: 0 })
+    const key = locale + code;
+    const cached = currencySymbols.get(key);
+    if (cached) return cached;
+    const symbol = (0)
+      .toLocaleString(locale, { style: "currency", currency: code, maximumFractionDigits: 0 })
       .replace(/[\d\s.,]/gu, "");
+    const text = locale === "pt-BR" ? symbol + NBSP : symbol;
+    if (currencySymbols.size < 128) currencySymbols.set(key, text);
+    return text;
   } catch {
     return `${code}${NBSP}`;
   }
 }
 
-function formatCurrency(value: number, code: string, compactAxis: boolean): string {
+function formatCurrency(value: number, code: string, compactAxis: boolean, locale: Locale): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? MINUS : "";
-  const symbol = currencySymbol(code);
+  const symbol = currencySymbol(code, locale);
   if ((compactAxis && abs >= 1000) || abs >= 1e6) {
-    return `${sign}${symbol}${compactNumber(abs)}`;
+    return `${sign}${symbol}${compactNumber(abs, locale)}`;
   }
   const digits = !Number.isInteger(abs) && abs < 1000 ? 2 : 0;
-  const digitsText = abs.toLocaleString("en-US", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  const digitsText = (digits === 2 ? CURRENCY_DECIMALS : WHOLE_NUMBER)(locale).format(abs);
   return `${sign}${symbol}${digitsText}`;
 }
 
-function formatPercent(value: number, compactAxis: boolean): string {
+function formatPercent(value: number, compactAxis: boolean, locale: Locale): string {
   const abs = Math.abs(value);
   if (compactAxis) {
-    return `${withRealMinus((Number.isInteger(value) ? PERCENT_0 : PERCENT_1).format(value))}%`;
+    return `${withRealMinus((Number.isInteger(value) ? PERCENT_0 : PERCENT_1)(locale).format(value))}%`;
   }
   const formatter = abs >= 100 ? PERCENT_0 : abs > 0 && abs < 1 ? PERCENT_2 : PERCENT_1;
-  return `${withRealMinus(formatter.format(value))}%`;
+  return `${withRealMinus(formatter(locale).format(value))}%`;
 }
 
 /**
  * Formats a raw number with a named format. `percent` values are in percent units
  * (`3.4 → 3.4%`), `duration` values are seconds, and `date` values are epoch milliseconds.
  */
-export function formatNumber(value: number, format = "number", compactAxis = false): string {
+export function formatNumber(
+  value: number,
+  format = "number",
+  compactAxis = false,
+  locale = getLocale()
+): string {
   if (!isFiniteNumber(value)) return "—";
   const code = currencyCode(format);
-  if (code) return formatCurrency(value, code, compactAxis);
+  if (code) return formatCurrency(value, code, compactAxis, locale);
   switch (format) {
     case "compact":
-      return compactNumber(value);
+      return compactNumber(value, locale);
     case "percent":
-      return formatPercent(value, compactAxis);
+      return formatPercent(value, compactAxis, locale);
     case "duration":
-      return formatDurationSeconds(value);
+      return formatDurationSeconds(value, locale);
     case "date": {
       const date = new Date(value);
-      return isFiniteNumber(date.getTime()) ? SHORT_DATE.format(date) : "—";
+      return isFiniteNumber(date.getTime()) ? SHORT_DATE(locale).format(date) : "—";
     }
     default:
-      if (compactAxis) return compactNumber(value);
-      return withRealMinus((Math.abs(value) >= 1000 ? WHOLE_NUMBER : SHORT_NUMBER).format(value));
+      if (compactAxis) return compactNumber(value, locale);
+      return withRealMinus(
+        (Math.abs(value) >= 1000 ? WHOLE_NUMBER : SHORT_NUMBER)(locale).format(value)
+      );
   }
 }
 
 /** Resolves a named format or a caller formatter into one guarded formatter. */
 export function resolveChartFormatter(
   format: ChartFormat | undefined,
-  compactAxis = false
+  compactAxis = false,
+  locale = getLocale()
 ): (value: number) => string {
-  if (typeof format === "function") return value => safeFormat(format, value);
-  return value => safeFormat(n => formatNumber(n, format ?? "number", compactAxis), value);
+  if (typeof format === "function") return value => safeFormat(format, value, locale);
+  return value =>
+    safeFormat(n => formatNumber(n, format ?? "number", compactAxis, locale), value, locale);
 }
 
 export interface SignedDelta {
@@ -186,7 +223,8 @@ export function signedDelta(
   value: number,
   previous: number,
   format = "number",
-  goodWhen: "up" | "down" = "up"
+  goodWhen: "up" | "down" = "up",
+  locale = getLocale()
 ): SignedDelta | null {
   if (!isFiniteNumber(value) || !isFiniteNumber(previous)) return null;
   const diff = value - previous;
@@ -195,8 +233,11 @@ export function signedDelta(
   const sign = diff > 0 ? "+" : MINUS;
   const magnitude =
     format === "percent"
-      ? `${PERCENT_1.format(Math.abs(diff))}${NBSP}pts`
-      : formatNumber(Math.abs(diff), format);
+      ? messages.ui_content_points_delta(
+          { value: PERCENT_1(locale).format(Math.abs(diff)), space: NBSP },
+          { locale }
+        )
+      : formatNumber(Math.abs(diff), format, false, locale);
   return {
     direction,
     text: `${sign}${magnitude}`,

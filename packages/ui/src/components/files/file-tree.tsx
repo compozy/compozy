@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { FileTree as PierreFileTree } from "@pierre/trees/react";
 import type * as React from "react";
 
@@ -103,6 +105,7 @@ function FileTree({
   onMouseLeave,
   ...props
 }: FileTreeProps) {
+  const locale = useLocale();
   const { filterMatches, handleClickCapture, handleHover, hoverTitle, model } = useFileTreeModel({
     decorations,
     filter,
@@ -150,7 +153,7 @@ function FileTree({
                 return (
                   <FileTreeRowMenu
                     anchor={{ getBoundingClientRect: () => DOMRect.fromRect(context.anchorRect) }}
-                    label={`Actions for ${item.name}`}
+                    label={m.ui_content_actions_for({ name: item.name }, { locale })}
                     onClose={() => context.close()}
                   >
                     {items}

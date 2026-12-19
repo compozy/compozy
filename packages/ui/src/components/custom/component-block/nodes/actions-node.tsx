@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `actions` node. Only the action kinds the host runs render; the rest are absent, not disabled.
  * At most three buttons show, extras fold into an overflow menu, and one action is primary.
@@ -81,6 +83,7 @@ function UrlActionLink({
 }
 
 function CopyActionButton({ action, dimmed, copied, onTrigger }: ActionButtonProps) {
+  const locale = useLocale();
   return (
     <Button
       aria-live="polite"
@@ -96,7 +99,7 @@ function CopyActionButton({ action, dimmed, copied, onTrigger }: ActionButtonPro
       ) : (
         <Copy aria-hidden="true" className="size-3.5 text-subtle" />
       )}
-      <span>{copied ? "Copied" : action.title}</span>
+      <span>{copied ? m.ui_content_copied({}, { locale }) : action.title}</span>
     </Button>
   );
 }
@@ -117,6 +120,7 @@ function RunActionButton({
   blocked,
   onTrigger,
 }: ActionButtonProps) {
+  const locale = useLocale();
   return (
     <Button
       aria-busy={pending || undefined}
@@ -125,7 +129,7 @@ function RunActionButton({
       disabled={blocked}
       onClick={() => onTrigger(action)}
       size="sm"
-      title={blocked ? "Extension disabled" : undefined}
+      title={blocked ? m.ui_content_extension_disabled({}, { locale }) : undefined}
       type="button"
       variant={runButtonVariant(action, primary)}
     >
@@ -135,7 +139,10 @@ function RunActionButton({
       </span>
       {pending ? (
         <span className="absolute inset-0 flex items-center justify-center">
-          <Spinner aria-label={`${action.title} in progress`} className="size-3.5" />
+          <Spinner
+            aria-label={m.ui_content_in_progress({ title: action.title }, { locale })}
+            className="size-3.5"
+          />
         </span>
       ) : null}
     </Button>
@@ -169,10 +176,11 @@ function OverflowMenu({
   dimmed: boolean;
   onTrigger: (action: BlockAction) => void;
 }) {
+  const locale = useLocale();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="More actions"
+        aria-label={m.ui_content_more_actions({}, { locale })}
         render={
           <Button
             className={cn(dimmed && DIMMED_CLASS)}

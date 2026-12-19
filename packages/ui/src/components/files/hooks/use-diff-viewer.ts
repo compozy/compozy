@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
 import type {
   CodeViewHandle,
   CodeViewItem,
@@ -238,7 +239,7 @@ export function useDiffViewer({
               const item = itemByDiff.get(fileDiff);
               const loader = loadContentsRef.current;
               if (!item || !loader || item.expandable === false) {
-                throw new Error("diff contents are unavailable");
+                throw new Error(m.ui_content_diff_contents_are_unavailable());
               }
               const { oldText, newText } = await loader(item);
               const cacheKey = `${item.id}:${versionKey(item)}`;

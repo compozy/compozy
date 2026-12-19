@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { BlockAvatar } from "./image-node";
 import { cn } from "../../../../lib/utils";
 import { MetadataList } from "../../metadata-list";
@@ -41,10 +42,11 @@ function factStripColumns(count: number): string {
 }
 
 function MetadataOverflow({ count }: { count: number | undefined }) {
+  const locale = useLocale();
   if (!count || count <= 0) return null;
   return (
     <p className="m-0 pt-1.5 text-meta text-subtle" data-slot="component-block-overflow">
-      {moreLabel(count)}
+      {moreLabel(count, locale)}
     </p>
   );
 }

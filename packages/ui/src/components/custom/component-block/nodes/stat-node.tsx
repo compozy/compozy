@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `stat` and the horizontal stat strip. A numeric `value` with a numeric `previous` shows the
  * absolute change in the value's own format ("−6"); `goodWhen` picks the success or danger
@@ -45,10 +48,10 @@ function stringDirection(text: string): StatDelta["direction"] {
   return "flat";
 }
 
-function resolveDelta(props: StatNode["props"]): StatDelta | null {
+function resolveDelta(props: StatNode["props"], locale: Locale): StatDelta | null {
   const { value, previous, format, goodWhen, delta, tone } = props;
   if (isFiniteNumber(value) && isFiniteNumber(previous)) {
-    const computed = signedDelta(value, previous, format ?? "number", goodWhen ?? "up");
+    const computed = signedDelta(value, previous, format ?? "number", goodWhen ?? "up", locale);
     if (!computed) return null;
     const deltaTone: DeltaTone =
       computed.good === null ? "neutral" : computed.good ? "success" : "danger";
@@ -100,10 +103,11 @@ function StatSpark({
   format?: string;
   hero: boolean;
 }) {
+  const locale = useLocale();
   if (!spark || spark.length < 2) return null;
   return (
     <Chart
-      ariaLabel={`${label} trend`}
+      ariaLabel={m.ui_content_trend({ label }, { locale })}
       axis={false}
       format={format}
       height={hero ? 44 : 30}
@@ -213,11 +217,12 @@ function StatCardView({
 }
 
 export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
+  const locale = useLocale();
   const { label, value, format, spark, size = "md", icon, caption, tone, grouped = false } = props;
-  const delta = resolveDelta(props);
+  const delta = resolveDelta(props, locale);
   const view: StatViewProps = {
     label,
-    display: formatBlockValue(value, format),
+    display: formatBlockValue(value, format, locale),
     deltaNode: delta ? <StatDeltaPill delta={delta} /> : undefined,
     format,
     spark,

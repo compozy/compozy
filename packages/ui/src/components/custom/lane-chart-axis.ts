@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { localeFormatter } from "../../lib/locale-formatter";
+import { getLocale } from "@compozy/i18n";
 /**
  * Time axis math for `LaneChart`. Long stretches where no lane has activity collapse into a
  * fixed `LANE_AXIS_BREAK_PX` gap, so short bursts stay readable on a long range.
@@ -123,16 +126,19 @@ export function laneAxisCssBetween(
   return `max(6px, calc(${deltaFrac.toFixed(5)} * (100% - ${fixed}px) + ${deltaBreaks * LANE_AXIS_BREAK_PX}px))`;
 }
 
-const CLOCK_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+const CLOCK_FORMATTER = localeFormatter(
+  locale =>
+    new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+);
 
 /** Epoch milliseconds as a 24-hour clock (`16:19`). */
-export function formatLaneClock(ms: number): string {
+export function formatLaneClock(ms: number, locale = getLocale()): string {
   if (!Number.isFinite(ms)) return "";
-  return CLOCK_FORMATTER.format(new Date(ms));
+  return CLOCK_FORMATTER(locale).format(new Date(ms));
 }
 
 /** Evenly spaced ticks, skipping any tick that falls inside a collapsed break. */
@@ -140,7 +146,8 @@ export function buildLaneAxisTicks(
   fromMs: number,
   toMs: number,
   breaks: readonly LaneAxisBreak[],
-  count = 5
+  count = 5,
+  locale = getLocale()
 ): LaneAxisTick[] {
   const safeCount = Math.max(2, count);
   const ticks: LaneAxisTick[] = [];
@@ -150,7 +157,7 @@ export function buildLaneAxisTicks(
     ticks.push({
       id: `tick-${at}`,
       at,
-      label: formatLaneClock(at),
+      label: formatLaneClock(at, locale),
       point: placeOnLaneAxis(at, fromMs, toMs, breaks),
     });
   }
@@ -158,10 +165,12 @@ export function buildLaneAxisTicks(
 }
 
 /** A collapsed gap as idle time (`12m idle`, `1h 5m idle`). */
-export function formatLaneIdle(ms: number): string {
+export function formatLaneIdle(ms: number, locale = getLocale()): string {
   const mins = Math.max(1, Math.round(ms / 60_000));
-  if (mins < 60) return `${mins}m idle`;
+  if (mins < 60) return m.ui_content_idle_minutes({ mins }, { locale });
   const hours = Math.floor(mins / 60);
   const rest = mins % 60;
-  return rest > 0 ? `${hours}h ${rest}m idle` : `${hours}h idle`;
+  return rest > 0
+    ? m.ui_content_idle_hours_minutes({ hours, rest }, { locale })
+    : m.ui_content_idle_hours({ hours }, { locale });
 }

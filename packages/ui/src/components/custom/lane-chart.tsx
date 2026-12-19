@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { X } from "../../icons";
@@ -108,6 +110,7 @@ function AxisRow({
 }
 
 function InspectionDetail({ item, onClose }: { item: LaneChartInspection; onClose: () => void }) {
+  const locale = useLocale();
   return (
     <div
       className="flex items-start justify-between gap-2 border-t border-line-soft pt-2 text-micro text-fg"
@@ -121,7 +124,7 @@ function InspectionDetail({ item, onClose }: { item: LaneChartInspection; onClos
         <span className="text-muted-foreground">{item.detail}</span>
       </div>
       <Button
-        aria-label="Close detail"
+        aria-label={m.ui_content_close_detail({}, { locale })}
         onClick={onClose}
         size="icon-xs"
         type="button"
@@ -166,7 +169,7 @@ export function LaneChart({
   range,
   cursor = 1,
   onCursorChange,
-  scrubberLabel = "Timeline cursor",
+  scrubberLabel: providedScrubberLabel,
   scrubberLeading,
   scrubberTrailing,
   axisCaption,
@@ -174,6 +177,11 @@ export function LaneChart({
   legend,
   className,
 }: LaneChartProps) {
+  const locale = useLocale();
+  const scrubberLabel =
+    providedScrubberLabel === undefined
+      ? m.ui_content_timeline_cursor({}, { locale })
+      : providedScrubberLabel;
   const [inspected, setInspected] = useState<LaneChartInspection | null>(() => {
     if (!defaultInspectedSpanId) return null;
     const span = spans.find(item => item.id === defaultInspectedSpanId);
@@ -201,7 +209,7 @@ export function LaneChart({
     toMs,
     cursorMs
   );
-  const ticks = buildLaneAxisTicks(fromMs, toMs, breaks, 5);
+  const ticks = buildLaneAxisTicks(fromMs, toMs, breaks, 5, locale);
   const mergedMarks: LaneChartMark[] = [
     ...marks,
     ...milestones.map(m => ({

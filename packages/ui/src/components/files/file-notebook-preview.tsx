@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -32,6 +34,7 @@ function CellOutput({
   output: NotebookOutput;
   markdown: NotebookMarkdownProps | undefined;
 }) {
+  const locale = useLocale();
   switch (output.kind) {
     case "text":
       return (
@@ -49,7 +52,7 @@ function CellOutput({
         <img
           data-slot="file-notebook-output"
           src={src}
-          alt="Cell output"
+          alt={m.ui_content_cell_output({}, { locale })}
           className="max-w-full px-3 py-2"
         />
       ) : null;
@@ -65,7 +68,7 @@ function CellOutput({
         <FileHtmlPreview
           data-slot="file-notebook-output"
           html={output.html}
-          title="Cell output"
+          title={m.ui_content_cell_output({}, { locale })}
           className="h-80 flex-none"
         />
       );

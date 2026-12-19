@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, CircleOff, ImageIcon, RefreshCw } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
@@ -32,12 +35,12 @@ function resolveMediaStripTileState(item: MediaStripItem, runtimeFailed: boolean
   return declared;
 }
 
-const STATE_SUFFIX: Record<MediaItemState, string> = {
-  ready: "",
-  loading: ", loading",
-  unavailable: ", unavailable",
-  error: ", failed to load",
-};
+const STATE_SUFFIX = {
+  ready: () => "",
+  loading: m.ui_content_loading_2,
+  unavailable: m.ui_content_unavailable_2,
+  error: m.ui_content_failed_to_load,
+} satisfies Record<MediaItemState, () => string>;
 
 const WIDTH_CLASS: Record<MediaStripTileScale, string> = {
   regular: "w-17",
@@ -56,6 +59,7 @@ function TileCanvas({
   featured: boolean;
   onImageError: () => void;
 }) {
+  const locale = useLocale();
   if (state === "loading") {
     return (
       <span
@@ -67,7 +71,7 @@ function TileCanvas({
           aria-hidden="true"
           className="size-4 motion-safe:animate-pulse motion-reduce:animate-none"
         />
-        <span className="sr-only">Loading image</span>
+        <span className="sr-only">{m.ui_content_loading_image({}, { locale })}</span>
       </span>
     );
   }
@@ -82,7 +86,7 @@ function TileCanvas({
       >
         <AlertCircle aria-hidden="true" className="size-3 shrink-0 text-destructive" />
         <span className={featured ? "text-micro leading-none font-medium text-fg" : "sr-only"}>
-          Failed to load
+          {m.ui_content_failed_to_load_2({}, { locale })}
         </span>
       </span>
     );
@@ -94,7 +98,9 @@ function TileCanvas({
         style={MEDIA_HATCH_STYLE}
       >
         <CircleOff aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="text-micro leading-tight">Unavailable</span>
+        <span className="text-micro leading-tight">
+          {m.ui_content_unavailable_3({}, { locale })}
+        </span>
       </span>
     );
   }
@@ -140,6 +146,7 @@ function TileFoot({
   index: number;
   selected: boolean;
 }) {
+  const locale = useLocale();
   if (!item.tag && !item.timestamp) {
     return (
       <span className="truncate text-micro leading-none text-subtle tabular-nums">{index + 1}</span>
@@ -165,7 +172,7 @@ function TileFoot({
   return (
     <Tooltip>
       <TooltipTrigger render={trigger}>
-        {item.tag ?? formatMediaClockTime(item.timestamp ?? "")}
+        {item.tag ?? formatMediaClockTime(item.timestamp ?? "", locale)}
       </TooltipTrigger>
       <TooltipContent>
         {item.timestamp ? (
@@ -213,22 +220,38 @@ const TILE_FRAME_CLASS: Record<MediaStripTileSelection, string> = {
   none: "border-line opacity-85 hover:border-line-strong hover:opacity-100",
 };
 
-function tileLabel(item: MediaStripItem, index: number, total: number, state: MediaItemState) {
+function tileLabel(
+  item: MediaStripItem,
+  index: number,
+  total: number,
+  state: MediaItemState,
+  locale: Locale
+) {
   const tag = item.tag ? `${item.tag}, ` : "";
-  return `${tag}${item.caption ?? item.alt}, ${index + 1} of ${total}${STATE_SUFFIX[state]}`;
+  return m.ui_content_media_item(
+    {
+      tag,
+      caption: item.caption ?? item.alt,
+      position: index + 1,
+      total,
+      suffix: STATE_SUFFIX[state]({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 function TileRetryButton({ name, onRetry }: { name: string; onRetry: () => void }) {
+  const locale = useLocale();
   return (
     <button
-      aria-label={`Retry loading ${name}`}
+      aria-label={m.ui_content_retry_loading({ name }, { locale })}
       className="absolute bottom-1 left-1/2 inline-flex h-4.5 -translate-x-1/2 items-center gap-0.5 rounded-xxs border border-line bg-popover px-1.5 text-micro leading-none font-medium text-fg shadow-card outline-none transition-colors duration-fast ease-out hover:bg-surface-2 hover:text-fg-strong focus-visible:shadow-focus-ring"
       data-slot="media-strip-retry"
       onClick={onRetry}
       type="button"
     >
       <RefreshCw aria-hidden="true" className="size-2.5" />
-      <span>Retry</span>
+      <span>{m.ui_content_retry({}, { locale })}</span>
     </button>
   );
 }
@@ -249,6 +272,7 @@ export function MediaStripTile({
   onRetry,
   onHoverChange,
 }: MediaStripTileProps) {
+  const locale = useLocale();
   const state = resolveMediaStripTileState(item, runtimeFailed);
   const selected = selection === "selected";
   const featured = scale !== "regular";
@@ -265,7 +289,7 @@ export function MediaStripTile({
       <div className="relative">
         <button
           aria-current={selected ? "true" : undefined}
-          aria-label={tileLabel(item, index, total, state)}
+          aria-label={tileLabel(item, index, total, state, locale)}
           className={cn(
             "relative block aspect-[16/10] w-full overflow-hidden rounded-sm border bg-sunken text-left outline-none",
             "transition-[border-color,opacity,box-shadow] duration-fast ease-out",
