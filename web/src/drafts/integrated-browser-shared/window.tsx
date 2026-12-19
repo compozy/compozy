@@ -22,7 +22,8 @@ import { Desk } from "./desk";
 import { StorePage } from "./checkout";
 import { BrowserChromeRow, FindBar } from "./chrome";
 import { visit } from "./navigation";
-import { BrowserStart } from "./start";
+import { BrowserStartPage } from "@/systems/browser/components/browser-start-page";
+import { startFixture } from "@/systems/browser/mocks/browser-start";
 
 type Props = TabScene & {
   children?: ReactNode;
@@ -235,7 +236,7 @@ function ControlActions({ tab }: { tab: Tab }) {
 
 function PageSurface({ tab, viewer, children }: TabView & { children: ReactNode }) {
   const { stage, reconnect, tainted, zoom, setZoom, find, query, setQuery, setFind } = tab;
-  if (stage) return <BrowserStart state={stage} viewer={viewer} />;
+  if (stage) return <BrowserStartPage {...startFixture(stage, viewer)} />;
   if (reconnect)
     return (
       <div className="m-auto">

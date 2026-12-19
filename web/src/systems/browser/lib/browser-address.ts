@@ -4,7 +4,7 @@ export function browserAddress(input: string, searchUrl = "https://duckduckgo.co
   const local = /^(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(value);
   const explicit = /^[a-z][\w+.-]*:/i.test(value);
   const host = /^[^\s/:]+\.[^\s/:]+(:\d+)?(\/|$)/.test(value);
-  let address = searchUrl.replace("%s", encodeURIComponent(value));
+  let address = searchUrl.replaceAll("%s", encodeURIComponent(value));
   if (local) address = "http://" + value;
   else if (host) address = "https://" + value;
   else if (explicit) address = value;
@@ -15,4 +15,20 @@ export function browserAddress(input: string, searchUrl = "https://duckduckgo.co
   } catch {
     return null;
   }
+}
+
+export function browserLocation(address: string) {
+  try {
+    const { host, pathname, port, protocol } = new URL(address);
+    if (host && (protocol === "http:" || protocol === "https:"))
+      return { host, path: host + (pathname === "/" ? "" : pathname), port };
+  } catch {
+    // Historical entries can contain a redacted address.
+  }
+  return { host: "", path: "", port: "" };
+}
+
+export function browserPageTitle(title: string | undefined, url: string) {
+  const name = title?.trim();
+  return name && !/^https?:\/\//i.test(name) ? name : browserLocation(url).host || "Untitled page";
 }

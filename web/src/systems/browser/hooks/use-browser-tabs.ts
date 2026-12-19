@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserOpenRequest } from "../types";
@@ -10,6 +11,11 @@ export function useBrowserTabs(scope: BrowserScope, enabled = true) {
     ...browserQueries.tabs(scope),
     enabled: enabled && Boolean(scope.workspaceId),
   });
+  const { hasNextPage, isFetching, isError, fetchNextPage } = query;
+  useEffect(() => {
+    if (enabled && hasNextPage && !isFetching && !isError)
+      void fetchNextPage({ cancelRefetch: false });
+  }, [enabled, hasNextPage, isFetching, isError, fetchNextPage]);
   const refresh = () => client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
   const open = useMutation({
     mutationFn: (input: BrowserOpenRequest) => browserApi.open(scope, input),

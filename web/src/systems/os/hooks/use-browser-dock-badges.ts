@@ -2,8 +2,6 @@ import { useBrowserLoginRequests, useBrowserTabs } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import { focusedWorkspaceSelector, useActiveWorkspace } from "@/systems/workspace";
 
-import { usePaletteInfiniteCatalog } from "./use-palette-infinite-catalog";
-
 export function useBrowserDockBadges(enabled: boolean) {
   const { dataScope, focus, pending } = useActiveWorkspace();
   const workspaceId = pending
@@ -13,7 +11,7 @@ export function useBrowserDockBadges(enabled: boolean) {
   const scope = { workspaceId, profile };
   const active = enabled && Boolean(workspaceId);
   const catalog = useBrowserTabs(scope, active);
-  usePaletteInfiniteCatalog(catalog, active);
+
   const tabs = active && !catalog.isError && !catalog.hasNextPage ? catalog.tabs : [];
   const { requests } = useBrowserLoginRequests(scope, tabs);
   return {
