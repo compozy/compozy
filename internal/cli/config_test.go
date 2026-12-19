@@ -3458,3 +3458,33 @@ func TestConfigOutputLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigValueLanguage(t *testing.T) {
+	t.Run("Should localize parsed values and preserve quoted input and parse errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetInt, "active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao interpretar o número inteiro \"active\"") ||
+			!strings.Contains(err.Error(), "parse integer value \"active\"") || errors.Unwrap(err) == nil {
+			t.Fatalf("config integer = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should describe valid Loop inputs without changing machine diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetLoopInput, "[1,2]")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "uma string, um booleano, um número ou um objeto") ||
+			!strings.Contains(err.Error(), "a string, boolean, or number, or object") {
+			t.Fatalf("loop input = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should withhold invalid session environment values in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetSessionEnv, "{private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "session_env requer um objeto JSON válido") ||
+			strings.Contains(got, "private-value") || strings.Contains(err.Error(), "private-value") {
+			t.Fatalf("session environment = %q, machine = %v", got, err)
+		}
+	})
+}
