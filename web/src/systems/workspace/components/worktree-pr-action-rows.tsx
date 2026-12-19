@@ -30,21 +30,6 @@ const ICON: Record<WorktreePrActionKey, ReactNode> = {
   browser: <ExternalLinkIcon aria-hidden="true" />,
 };
 
-const PENDING_LABEL: Record<WorktreePrActionKey, string> = {
-  get draft() {
-    return m.workspace_opening_draft();
-  },
-  get create() {
-    return m.workspace_opening();
-  },
-  get view() {
-    return m.workspace_opening();
-  },
-  get browser() {
-    return m.workspace_opening();
-  },
-};
-
 /**
  * The PR step's footer control. The primary verb is the split action; draft
  * and the compare link sit in the menu — the same pattern as commit. An empty
@@ -66,7 +51,13 @@ export function WorktreePrActionRows({ rows, submittingKey, onSelect }: Worktree
       data-slot="worktree-pr-action"
       disabled={submittingKey !== undefined}
       icon={submittingKey === primary.key ? <Spinner className="size-3" /> : ICON[primary.key]}
-      label={submittingKey === primary.key ? PENDING_LABEL[primary.key] : primary.label}
+      label={
+        submittingKey !== primary.key
+          ? primary.label
+          : primary.key === "draft"
+            ? m.workspace_opening_draft({}, { locale })
+            : m.workspace_opening({}, { locale })
+      }
       menuLabel={m.workspace_pr_actions({}, { locale })}
       onAction={() => onSelect(primary)}
     >

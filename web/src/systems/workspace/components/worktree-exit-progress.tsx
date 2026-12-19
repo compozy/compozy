@@ -2,10 +2,12 @@ import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 
+import { forgeActionLabel } from "../lib/worktree-exit-ladder";
 import type { WorktreeExitHookChunk, WorktreeExitProgress } from "../lib/worktree-exit-progress";
 import { WorktreePhaseSteps } from "./worktree-phase-steps";
 
 interface WorktreeExitProgressProps {
+  forgeProvider?: string;
   progress: WorktreeExitProgress;
   onCancel?: () => void;
   onDismiss?: () => void;
@@ -49,6 +51,7 @@ function HookChunks({ chunks }: { chunks: readonly WorktreeExitHookChunk[] }) {
  * finished operation offers exactly one next step, named by the daemon.
  */
 export function WorktreeExitProgress({
+  forgeProvider,
   progress,
   onCancel,
   onDismiss,
@@ -104,7 +107,7 @@ export function WorktreeExitProgress({
             size="sm"
             type="button"
           >
-            {progress.cta.label}
+            {forgeActionLabel(forgeProvider, progress.cta.action, progress.cta.label, locale)}
           </Button>
         ) : null}
         {progress.status !== "running" && onDismiss ? (

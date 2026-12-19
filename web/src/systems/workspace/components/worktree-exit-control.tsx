@@ -16,7 +16,11 @@ import {
   SplitButton,
 } from "@compozy/ui";
 
-import type { WorktreeExitLadder, WorktreeExitLadderRow } from "../lib/worktree-exit-ladder";
+import {
+  forgeActionLabel,
+  type WorktreeExitLadder,
+  type WorktreeExitLadderRow,
+} from "../lib/worktree-exit-ladder";
 
 interface WorktreeExitControlProps {
   ladder: WorktreeExitLadder;
@@ -25,10 +29,6 @@ interface WorktreeExitControlProps {
   onAction: (row: WorktreeExitLadderRow) => void;
 }
 
-/**
- * Icons are the only thing the web maps from an action id. Labels, ordering and
- * blocked reasons are all payload.
- */
 const ACTION_ICON: Record<string, ComponentType<{ className?: string }>> = {
   commit: GitCommitHorizontalIcon,
   commit_push: GitBranchIcon,
@@ -45,17 +45,17 @@ function ActionIcon({ action }: { action: string }) {
 /**
  * The assisted exit, rendered exactly as the daemon computed it.
  *
- * Which action leads, which are blocked and why, and which exist at all are the
- * plan's decisions — this control adds an icon per action and nothing else. A
- * global pause blocks every row with the same daemon literal rather than a
- * locally worded summary.
+ * The plan determines order, availability and blocked reasons. Only the
+ * presentation of built-in actions depends on the interface language.
  */
 export function WorktreeExitControl({
   ladder,
   isRunning = false,
   onAction,
 }: WorktreeExitControlProps) {
-  const menuLabel = m.workspace_git_actions({}, { locale: useLocale() });
+  const locale = useLocale();
+  const menuLabel = m.workspace_git_actions({}, { locale });
+  const provider = ladder.forge?.provider;
   const primary = ladder.primary;
   if (!primary) return null;
 
@@ -76,7 +76,7 @@ export function WorktreeExitControl({
         blockedReason={primaryReason}
         disabled={isRunning}
         icon={<ActionIcon action={primary.action} />}
-        label={primary.label}
+        label={forgeActionLabel(provider, primary.action, primary.label, locale)}
         menuLabel={menuLabel}
         onAction={() => onAction(primary)}
         role="group"
@@ -105,7 +105,7 @@ export function WorktreeExitControl({
                   className="min-w-0 flex-1 text-small-body text-fg"
                   data-slot="worktree-exit-action-label"
                 >
-                  {row.label}
+                  {forgeActionLabel(provider, row.action, row.label, locale)}
                   {reason ? (
                     <span
                       className="mt-px block text-eyebrow text-subtle"

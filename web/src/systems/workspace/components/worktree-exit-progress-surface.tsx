@@ -21,6 +21,7 @@ export function WorktreeExitProgressSurface({ model }: { model: WorktreeDetailMo
       data-slot="worktree-exit-progress-surface"
     >
       <WorktreeExitProgress
+        forgeProvider={model.ladder?.forge?.provider}
         onCancel={model.onCancelProgress}
         onCta={model.onProgressCta}
         onDismiss={model.onDismissProgress}

@@ -5,8 +5,10 @@
 // UT-058 (agent editor half), UT-096 and the check-in source rows and Add source dialog
 // (UT-070 to UT-076).
 // HTTP is the mocked boundary; the router blocker has no router here, so it is stubbed.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -42,6 +44,7 @@ import type {
   AgentSoulPayload,
 } from "../../types";
 import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
+import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-required-reads";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
@@ -753,6 +756,38 @@ describe("Heartbeat", () => {
     await user.click(await screen.findByRole("combobox", { name: "Reads" }));
     await user.click(await screen.findByRole("option", { name: option }));
   }
+
+  it("Should keep a source draft and third-party titles when the GitHub labels change language", async () => {
+    serveHeartbeat(sourcesPayload([]));
+    serveSourceCatalog({
+      kinds: [ISSUES_KIND, { extension: "vendor", kind: "vendor/issues", title: "Vendor issues" }],
+    });
+    seedCheckingInstance();
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Add source" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await pickReads(user, "New GitHub issues");
+    const repo = dialog.getByLabelText("Repo");
+    await user.type(repo, "compozy/compozy");
+
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(await dialog.findByLabelText("Repositório")).toBe(repo);
+      expect(repo).toHaveValue("compozy/compozy");
+      const select = dialog.getByRole("combobox", { name: "Lê" });
+      expect(select).toHaveTextContent("Novas issues do GitHub");
+      await user.click(select);
+      expect(await screen.findByRole("option", { name: "Vendor issues" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
 
   it("Should add a kind with its string, list and duration settings, checked before saving [UT-072]", async () => {
     serveHeartbeat(sourcesPayload([]));
@@ -1761,6 +1796,45 @@ describe("Heartbeat", () => {
         params: { name: agent.name },
         search: {},
       });
+    });
+
+    it("Should select built-in tools by localized title and save the tool ID", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const tool = (tool_id: string, title: string) => ({
+        tool_id,
+        title,
+        backend: "extension",
+        access: "read",
+        check_in_writable: false,
+      });
+      const read = {
+        id: "read-1",
+        tool: "ext__open_design__lint_artifact",
+        require_complete: true,
+      };
+      const list = (
+        <ScheduleRequiredReadsList
+          reads={[read]}
+          readTools={[
+            tool(read.tool, "Lint design artifact"),
+            tool("ext__spec_cycle__panel_read", "Read Spec Cycle panel"),
+            tool("ext__vendor__panel_read", "Vendor panel"),
+          ]}
+          disabled={false}
+          onChange={onChange}
+        />
+      );
+      const view = render(<LocaleProvider locale="en">{list}</LocaleProvider>);
+      const select = screen.getByRole("combobox");
+      expect(select).toHaveTextContent("Lint design artifact");
+      view.rerender(<LocaleProvider locale="pt-BR">{list}</LocaleProvider>);
+      expect(select).toHaveTextContent("Verificar o artefato de design");
+      expect(onChange).not.toHaveBeenCalled();
+      await user.click(select);
+      expect(await screen.findByRole("option", { name: "Vendor panel" })).toBeVisible();
+      await user.click(screen.getByRole("option", { name: "Ler painel do Spec Cycle" }));
+      expect(onChange).toHaveBeenCalledWith([{ ...read, tool: "ext__spec_cycle__panel_read" }]);
     });
 
     it("Should list scheduled agent_instance jobs with last_read_status and create a schedule from CheckInScheduleModal [IT-008]", async () => {

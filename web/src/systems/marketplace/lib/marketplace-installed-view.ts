@@ -1,4 +1,5 @@
 import { getLocale } from "@compozy/i18n";
+import * as native from "@compozy/i18n/messages/extension_native";
 import * as m from "@compozy/i18n/messages/marketplace";
 import type { ExtensionEntry, InstalledExtensionView } from "@/systems/extensions";
 
@@ -55,6 +56,30 @@ export function installedLogoEntry(item: InstalledExtensionView): {
 /** The row title: the catalog display name when joined, else the local installed name. */
 export function installedDisplayName(item: InstalledExtensionView): string {
   return item.listing?.name ?? item.extension.name;
+}
+
+/** Catalog listings and local installations can share a name with a bundled extension. */
+export function installedDescription(
+  { extension, listing }: InstalledExtensionView,
+  locale = getLocale()
+) {
+  if (listing?.description != null) return listing.description;
+  const { description } = extension;
+  if (!description || extension.source !== "bundled" || extension.dev || extension.workspace_id) {
+    return description;
+  }
+  switch (extension.name) {
+    case "forge-github":
+      return native.extension_native_forge_github_description({}, { locale });
+    case "open-design":
+      return native.extension_native_open_design_description({}, { locale });
+    case "spec-cycle":
+      return native.extension_native_spec_cycle_description({}, { locale });
+    case "swarm":
+      return native.extension_native_swarm_description({}, { locale });
+    default:
+      return description;
+  }
 }
 
 /** Marketplace origin word for rows that came from a source other than the CompozyOS catalog. */

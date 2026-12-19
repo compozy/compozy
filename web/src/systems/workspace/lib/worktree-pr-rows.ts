@@ -1,6 +1,7 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import type { WorktreePrActionRow } from "../components/worktree-pr-action-rows";
-import type { WorktreeExitLadder } from "./worktree-exit-ladder";
+import { forgeActionLabel, type WorktreeExitLadder } from "./worktree-exit-ladder";
 
 export type WorktreePrDialogMode = "create" | "existing" | "browser-only";
 
@@ -18,14 +19,23 @@ export interface WorktreePrDialogModel {
  * forge serving the remote there is no create row at all, only the compare link
  * the daemon resolved. Nothing here is disabled-as-placeholder.
  */
-export function toWorktreePrDialogModel(ladder: WorktreeExitLadder): WorktreePrDialogModel {
+export function toWorktreePrDialogModel(
+  ladder: WorktreeExitLadder,
+  locale = getLocale()
+): WorktreePrDialogModel {
   const openRow = ladder.rows.find(row => row.action === "open_pr" && !row.url);
   const viewRow = ladder.rows.find(row => row.prNumber !== undefined && row.url);
   const browserRow = ladder.rows.find(row => row.url && row.prNumber === undefined);
   const rows: WorktreePrActionRow[] = [];
+  const provider = ladder.forge?.provider;
 
   if (viewRow) {
-    rows.push({ key: "view", label: viewRow.label, primary: true, url: viewRow.url });
+    rows.push({
+      key: "view",
+      label: forgeActionLabel(provider, viewRow.action, viewRow.label, locale),
+      primary: true,
+      url: viewRow.url,
+    });
     return { mode: "existing", rows };
   }
 
@@ -33,16 +43,24 @@ export function toWorktreePrDialogModel(ladder: WorktreeExitLadder): WorktreePrD
     if (ladder.forge.supports_draft) {
       rows.push({
         key: "draft",
-        label: m.workspace_open_action_label_draft({
-          open_action_label: ladder.forge.open_action_label,
-        }),
+        label: m.workspace_open_action_label_draft(
+          {
+            open_action_label: forgeActionLabel(
+              provider,
+              openRow.action,
+              ladder.forge.open_action_label,
+              locale
+            ),
+          },
+          { locale }
+        ),
         blocked: !openRow.enabled,
         reason: openRow.blockedReason,
       });
     }
     rows.push({
       key: "create",
-      label: openRow.label,
+      label: forgeActionLabel(provider, openRow.action, openRow.label, locale),
       primary: true,
       blocked: !openRow.enabled,
       reason: openRow.blockedReason,
@@ -55,9 +73,10 @@ export function toWorktreePrDialogModel(ladder: WorktreeExitLadder): WorktreePrD
       key: "browser",
       label:
         browserRow?.label ??
-        m.workspace_open_value_in_browser({
-          value: String(ladder.forge?.request_noun ?? "pull request"),
-        }),
+        m.workspace_open_value_in_browser(
+          { value: String(ladder.forge?.request_noun ?? "pull request") },
+          { locale }
+        ),
       primary: rows.length === 0,
       url: browserURL,
     });

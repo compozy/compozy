@@ -12,6 +12,7 @@ import {
   type CheckInAction,
   type CheckInAuthorityForm,
 } from "../../lib/agent-check-in-authority";
+import { checkInToolTitle } from "../../lib/check-in-extension-labels";
 import { SettingRow, ToggleRow } from "./rich-controls";
 
 /** Writes the authority part of the form back into the document. */
@@ -42,10 +43,10 @@ export function CheckInWrites({
   for (const id of writes) if (!known.has(id)) others.push({ id, label: id });
   // Selectors the list can't show, such as `mcp__server__*`, stay listed so a save keeps them.
   const rows = [
-    ...writeTools.map(tool => ({
-      id: tool.tool_id,
-      label: tool.server ? `${tool.title} · ${tool.server}` : tool.title,
-    })),
+    ...writeTools.map(tool => {
+      const title = checkInToolTitle(tool, locale);
+      return { id: tool.tool_id, label: tool.server ? `${title} · ${tool.server}` : title };
+    }),
     ...others,
   ];
   const toggle = (id: string, on: boolean) =>
