@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import type { ComponentProps } from "react";
 
 import { cn, Pill, Spinner, type PillTone } from "@compozy/ui";
@@ -11,13 +12,49 @@ interface StatusPresentation {
 }
 
 const COMPUTER_STATUS_PRESENTATION: Record<ComputerStatus, StatusPresentation> = {
-  connected: { label: "Connected", tone: "success" },
-  connecting: { label: "Connecting", tone: "neutral", spinning: true },
-  offline: { label: "Offline", tone: "neutral" },
-  needs_attention: { label: "Needs attention", tone: "warning" },
-  incompatible: { label: "Incompatible", tone: "warning" },
-  needs_pro: { label: "Needs Pro", tone: "brand" },
-  disabled: { label: "Turned off", tone: "neutral" },
+  connected: {
+    get label() {
+      return m.computers_connected();
+    },
+    tone: "success",
+  },
+  connecting: {
+    get label() {
+      return m.computers_connecting_9();
+    },
+    tone: "neutral",
+    spinning: true,
+  },
+  offline: {
+    get label() {
+      return m.computers_offline();
+    },
+    tone: "neutral",
+  },
+  needs_attention: {
+    get label() {
+      return m.computers_needs_attention();
+    },
+    tone: "warning",
+  },
+  incompatible: {
+    get label() {
+      return m.computers_incompatible();
+    },
+    tone: "warning",
+  },
+  needs_pro: {
+    get label() {
+      return m.computers_needs_pro();
+    },
+    tone: "brand",
+  },
+  disabled: {
+    get label() {
+      return m.computers_turned_off();
+    },
+    tone: "neutral",
+  },
 };
 
 export interface ComputerStatusChipProps extends Omit<ComponentProps<"span">, "children"> {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { AlertCircle, ServerIcon, Terminal } from "@compozy/ui/icons";
 
@@ -79,6 +81,8 @@ export function AddComputerSshPicker({
   defaultPickerOpen = false,
   onSwitchToCommand,
 }: AddComputerSshPickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultPickerOpen);
   const [search, setSearch] = useState("");
 
@@ -118,31 +122,31 @@ export function AddComputerSshPicker({
 
   return (
     <FormSection
-      description="Suggestions come from your local ~/.ssh/config and recent known hosts, or type any hostname."
+      description={m.computers_suggestions_come_from_your_local_ssh_config_and({}, { locale })}
       icon={Terminal}
-      title="SSH host"
+      title={m.computers_ssh_host({}, { locale })}
     >
       <Field>
-        <FieldLabel htmlFor="add-computer-ssh-host">Host</FieldLabel>
+        <FieldLabel htmlFor="add-computer-ssh-host">{m.computers_host({}, { locale })}</FieldLabel>
         <CommandSelect onOpenChange={setOpen} open={open}>
           <CommandSelectTrigger
             icon={<ServerIcon aria-hidden="true" className="size-3.5" />}
             id="add-computer-ssh-host"
             label={triggerLabel}
-            placeholder="Pick an SSH alias or enter user@host"
+            placeholder={m.computers_pick_an_ssh_alias_or_enter_user_host({}, { locale })}
             selected={Boolean(value.host)}
           />
           <CommandSelectShell
-            inputPlaceholder="Search ~/.ssh/config or type user@host…"
+            inputPlaceholder={m.computers_search_ssh_config_or_type_user_host({}, { locale })}
             inputProps={{
               onValueChange: setSearch,
               value: search,
             }}
           >
             <CommandList>
-              <CommandEmpty>No matching SSH hosts.</CommandEmpty>
+              <CommandEmpty>{m.computers_no_matching_ssh_hosts({}, { locale })}</CommandEmpty>
               {configHosts.length > 0 ? (
-                <CommandSelectGroup heading="From ~/.ssh/config">
+                <CommandSelectGroup heading={m.computers_from_ssh_config({}, { locale })}>
                   {configHosts.map(item => (
                     <CommandItem
                       data-checked={value.host === item.alias ? "true" : undefined}
@@ -160,7 +164,7 @@ export function AddComputerSshPicker({
                       </div>
                       {item.alreadyAdded ? (
                         <Pill size="xs" tone="neutral">
-                          Already added
+                          {m.computers_already_added({}, { locale })}
                         </Pill>
                       ) : null}
                     </CommandItem>
@@ -169,7 +173,7 @@ export function AddComputerSshPicker({
               ) : null}
 
               {knownHosts.length > 0 ? (
-                <CommandSelectGroup heading="Recent & known hosts">
+                <CommandSelectGroup heading={m.computers_recent_known_hosts({}, { locale })}>
                   {knownHosts.map(item => (
                     <CommandItem
                       data-checked={value.host === item.alias ? "true" : undefined}
@@ -190,14 +194,14 @@ export function AddComputerSshPicker({
               ) : null}
 
               {trimmedSearch && !searchMatchesExisting ? (
-                <CommandSelectGroup heading="Manual host">
+                <CommandSelectGroup heading={m.computers_manual_host({}, { locale })}>
                   <CommandItem
                     onSelect={() => selectCustomHost(trimmedSearch)}
                     value={trimmedSearch}
                   >
                     <Terminal aria-hidden="true" className="size-3.5 text-subtle" />
                     <span className="min-w-0 whitespace-normal wrap-anywhere">
-                      Connect to{" "}
+                      {m.computers_connect_to({}, { locale })}{" "}
                       <span className="font-mono text-mono-id font-medium text-fg">
                         {trimmedSearch}
                       </span>
@@ -209,16 +213,21 @@ export function AddComputerSshPicker({
           </CommandSelectShell>
         </CommandSelect>
         <FieldDescription>
-          CompozyOS installs the verified release over SSH and keeps agents running after you quit.
+          {m.computers_compozyos_installs_the_verified_release_over_ssh_and({}, { locale })}
         </FieldDescription>
       </Field>
 
       {matched?.alreadyAdded ? (
         <Alert variant="warning">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>{matched.alias} is already in your computers</AlertTitle>
+          <AlertTitle>
+            {matched.alias}
+            {m.computers_is_already_in_your_computers({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            Choose another host, or open {matched.alias} from your Computers list.
+            {m.computers_choose_another_host_or_open({}, { locale })}
+            {matched.alias}
+            {m.computers_from_your_computers_list({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -226,11 +235,12 @@ export function AddComputerSshPicker({
       {matched?.unsupportedPlatform ? (
         <Alert variant="warning">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Not supported over SSH</AlertTitle>
+          <AlertTitle>{m.computers_not_supported_over_ssh({}, { locale })}</AlertTitle>
           <AlertDescription className="flex flex-col gap-1.5">
             <span>
-              This computer's system isn't supported over SSH. Link it with{" "}
-              <span className="font-mono text-mono-id text-fg">compozy remote link</span> instead.
+              {m.computers_this_computers_system_isnt_supported_over_ssh_link({}, { locale })}{" "}
+              <span className="font-mono text-mono-id text-fg">compozy remote link</span>
+              {m.computers_instead({}, { locale })}
             </span>
             {onSwitchToCommand ? (
               <button
@@ -238,26 +248,30 @@ export function AddComputerSshPicker({
                 onClick={onSwitchToCommand}
                 type="button"
               >
-                Switch to Link with a command
+                {m.computers_switch_to_link_with_a_command({}, { locale })}
               </button>
             ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <Disclosure label="User, port, and display name" variant="inline">
+      <Disclosure label={m.computers_user_port_and_display_name({}, { locale })} variant="inline">
         <div className="grid grid-cols-1 gap-3 @md/add-computer:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)]">
           <Field>
-            <FieldLabel htmlFor="add-computer-ssh-user">User</FieldLabel>
+            <FieldLabel htmlFor="add-computer-ssh-user">
+              {m.computers_user({}, { locale })}
+            </FieldLabel>
             <Input
               id="add-computer-ssh-user"
               onChange={event => onChange({ ...value, user: event.target.value })}
-              placeholder="Default from SSH config"
+              placeholder={m.computers_default_from_ssh_config({}, { locale })}
               value={value.user}
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="add-computer-ssh-port">Port</FieldLabel>
+            <FieldLabel htmlFor="add-computer-ssh-port">
+              {m.computers_port({}, { locale })}
+            </FieldLabel>
             <Input
               id="add-computer-ssh-port"
               inputMode="numeric"
@@ -267,7 +281,9 @@ export function AddComputerSshPicker({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="add-computer-ssh-name">Display name</FieldLabel>
+            <FieldLabel htmlFor="add-computer-ssh-name">
+              {m.computers_display_name({}, { locale })}
+            </FieldLabel>
             <Input
               id="add-computer-ssh-name"
               onChange={event => onChange({ ...value, name: event.target.value })}

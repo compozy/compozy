@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -49,11 +50,11 @@ export function useLocalComputerRename(): LocalComputerRenameState {
       setError(null);
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success(`Renamed this computer to ${status.name}.`);
+      toast.success(m.computers_renamed_this_computer_to_name({ name: status.name }));
     },
     onError: (err, vars) => {
       if (vars.scope !== scope.current) return;
-      setError(err instanceof Error ? err.message : "Couldn't rename this computer.");
+      setError(err instanceof Error ? err.message : m.computers_couldnt_rename_this_computer());
     },
   });
 

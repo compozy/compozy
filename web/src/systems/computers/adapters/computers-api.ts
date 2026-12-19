@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import {
   apiClient,
   apiClientFor,
@@ -67,9 +68,9 @@ function throwComputersError(fallback: string, response: Response, error: unknow
 export async function fetchComputers(signal?: AbortSignal): Promise<ComputerListResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to fetch computers", response, error);
+    throwComputersError(m.computers_failed_to_fetch_computers(), response, error);
   }
-  return requireResponseData(data, response, "Failed to fetch computers");
+  return requireResponseData(data, response, m.computers_failed_to_fetch_computers());
 }
 
 export async function fetchComputer(id: string, signal?: AbortSignal): Promise<ComputerPayload> {
@@ -78,9 +79,9 @@ export async function fetchComputer(id: string, signal?: AbortSignal): Promise<C
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to fetch computer "${id}"`, response, error);
+    throwComputersError(m.computers_failed_to_fetch_computer_id({ id }), response, error);
   }
-  return requireResponseData(data, response, `Failed to fetch computer "${id}"`);
+  return requireResponseData(data, response, m.computers_failed_to_fetch_computer_id({ id }));
 }
 
 export async function patchComputer(
@@ -94,9 +95,9 @@ export async function patchComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to update computer "${id}"`, response, error);
+    throwComputersError(m.computers_failed_to_update_computer_id({ id }), response, error);
   }
-  return requireResponseData(data, response, `Failed to update computer "${id}"`);
+  return requireResponseData(data, response, m.computers_failed_to_update_computer_id({ id }));
 }
 
 export async function patchLocalComputer(
@@ -108,9 +109,13 @@ export async function patchLocalComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to update local computer settings", response, error);
+    throwComputersError(m.computers_failed_to_update_local_computer_settings(), response, error);
   }
-  return requireResponseData(data, response, "Failed to update local computer settings");
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_local_computer_settings()
+  );
 }
 
 export async function previewComputerPlacement(
@@ -122,9 +127,9 @@ export async function previewComputerPlacement(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to preview Auto placement", response, error);
+    throwComputersError(m.computers_failed_to_preview_auto_placement(), response, error);
   }
-  return requireResponseData(data, response, "Failed to preview Auto placement");
+  return requireResponseData(data, response, m.computers_failed_to_preview_auto_placement());
 }
 
 export async function fetchHostResources(
@@ -135,9 +140,9 @@ export async function fetchHostResources(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to read host resources", response, error);
+    throwComputersError(m.computers_failed_to_read_host_resources(), response, error);
   }
-  return requireResponseData(data, response, "Failed to read host resources");
+  return requireResponseData(data, response, m.computers_failed_to_read_host_resources());
 }
 
 export async function fetchAvailableComputers(
@@ -145,9 +150,9 @@ export async function fetchAvailableComputers(
 ): Promise<AvailableComputersResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers/available", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to fetch available computers", response, error);
+    throwComputersError(m.computers_failed_to_fetch_available_computers(), response, error);
   }
-  return requireResponseData(data, response, "Failed to fetch available computers");
+  return requireResponseData(data, response, m.computers_failed_to_fetch_available_computers());
 }
 
 export async function addAccountComputer(
@@ -162,11 +167,14 @@ export async function addAccountComputer(
   };
   const { data, error, response } = await apiClient.POST("/api/computers", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to add computer", response, error);
+    throwComputersError(m.computers_failed_to_add_computer(), response, error);
   }
-  const resolved = requireResponseData(data, response, "Failed to add computer");
+  const resolved = requireResponseData(data, response, m.computers_failed_to_add_computer());
   if (!("id" in resolved)) {
-    throw new ComputersApiError("Unexpected setup response when adding account computer", 500);
+    throw new ComputersApiError(
+      m.computers_unexpected_setup_response_when_adding_account_computer(),
+      500
+    );
   }
   return resolved;
 }
@@ -193,11 +201,14 @@ export async function startSSHComputerSetup(
   };
   const { data, error, response } = await apiClient.POST("/api/computers", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to start SSH setup", response, error);
+    throwComputersError(m.computers_failed_to_start_ssh_setup(), response, error);
   }
-  const resolved = requireResponseData(data, response, "Failed to start SSH setup");
+  const resolved = requireResponseData(data, response, m.computers_failed_to_start_ssh_setup());
   if (!("setup_id" in resolved)) {
-    throw new ComputersApiError("Unexpected computer response when starting SSH setup", 500);
+    throw new ComputersApiError(
+      m.computers_unexpected_computer_response_when_starting_ssh_setup(),
+      500
+    );
   }
   return resolved;
 }
@@ -218,9 +229,9 @@ export async function removeComputer(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to remove computer "${id}"`, response, error);
+    throwComputersError(m.computers_failed_to_remove_computer_id({ id }), response, error);
   }
-  return requireResponseData(data, response, `Failed to remove computer "${id}"`);
+  return requireResponseData(data, response, m.computers_failed_to_remove_computer_id({ id }));
 }
 
 export async function removeComputerRoute(
@@ -233,7 +244,11 @@ export async function removeComputerRoute(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to remove route "${routeId}"`, response, error);
+    throwComputersError(
+      m.computers_failed_to_remove_route_route_id({ route_id: routeId }),
+      response,
+      error
+    );
   }
 }
 
@@ -242,9 +257,9 @@ export async function fetchComputerSSHHosts(
 ): Promise<ComputerSSHHostsResponse> {
   const { data, error, response } = await apiClient.GET("/api/computers/ssh-hosts", { signal });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to discover SSH hosts", response, error);
+    throwComputersError(m.computers_failed_to_discover_ssh_hosts(), response, error);
   }
-  return requireResponseData(data, response, "Failed to discover SSH hosts");
+  return requireResponseData(data, response, m.computers_failed_to_discover_ssh_hosts());
 }
 
 export async function fetchComputerSetupStatus(
@@ -260,9 +275,9 @@ export async function fetchComputerSetupStatus(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to read SSH setup status", response, error);
+    throwComputersError(m.computers_failed_to_read_ssh_setup_status(), response, error);
   }
-  return requireResponseData(data, response, "Failed to read SSH setup status");
+  return requireResponseData(data, response, m.computers_failed_to_read_ssh_setup_status());
 }
 
 export async function answerComputerSetup(
@@ -276,7 +291,7 @@ export async function answerComputerSetup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to answer SSH setup prompt", response, error);
+    throwComputersError(m.computers_failed_to_answer_ssh_setup_prompt(), response, error);
   }
 }
 
@@ -289,9 +304,9 @@ export async function cancelComputerSetup(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError("Failed to cancel SSH setup", response, error);
+    throwComputersError(m.computers_failed_to_cancel_ssh_setup(), response, error);
   }
-  return requireResponseData(data, response, "Failed to cancel SSH setup");
+  return requireResponseData(data, response, m.computers_failed_to_cancel_ssh_setup());
 }
 
 export async function startComputerUpdate(
@@ -303,9 +318,9 @@ export async function startComputerUpdate(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwComputersError(`Failed to update computer "${id}"`, response, error);
+    throwComputersError(m.computers_failed_to_update_computer_id({ id }), response, error);
   }
-  return requireResponseData(data, response, `Failed to update computer "${id}"`);
+  return requireResponseData(data, response, m.computers_failed_to_update_computer_id({ id }));
 }
 
 export interface ComputersStreamHandlers {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import { hostedComputerNameFromHostname } from "@/lib/hosted-browser-auth";
 
 import type { HostedPeerPayload } from "../adapters/hosted-browser-api";
@@ -127,7 +128,7 @@ export function toHostedComputerFixture(
       id: "hosted-cloud-route",
       kind: "cloud",
       address: normalizedHost,
-      label: "via hosted route",
+      label: m.computers_via_hosted_route(),
       inUse: true,
       learned: false,
       lastError: null,
@@ -137,7 +138,7 @@ export function toHostedComputerFixture(
         id: "hosted-cloud-route",
         kind: "cloud",
         address: normalizedHost,
-        label: "via hosted route",
+        label: m.computers_via_hosted_route(),
         inUse: true,
         learned: false,
         lastError: null,
@@ -151,7 +152,7 @@ export function toHostedComputerFixture(
     projects: [],
     addedAt: "",
     lastConnectedAt: "",
-    lastConnectedLabel: "now",
+    lastConnectedLabel: m.computers_now(),
     hostedUrl: normalizedHost,
   };
 }

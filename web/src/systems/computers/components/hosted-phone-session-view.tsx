@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowLeft, TerminalSquare } from "@compozy/ui/icons";
 
 import { Button, StatusDot } from "@compozy/ui";
@@ -32,6 +34,8 @@ export function HostedPhoneSessionView({
   onBack,
   onOpenTerminal,
 }: HostedPhoneSessionViewProps) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
   const workspaceId = session.workspace_id?.trim() ?? "";
   const canPrompt = canPromptSession(session) && workspaceId !== "";
@@ -46,7 +50,7 @@ export function HostedPhoneSessionView({
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-rail px-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Button
-            aria-label="Back to sessions"
+            aria-label={m.computers_back_to_sessions({}, { locale })}
             onClick={onBack}
             className="size-10 shrink-0"
             size="icon-sm"
@@ -64,7 +68,7 @@ export function HostedPhoneSessionView({
 
         {canOperateTerminal && onOpenTerminal ? (
           <Button
-            aria-label="Open terminal"
+            aria-label={m.computers_open_terminal({}, { locale })}
             onClick={onOpenTerminal}
             className="size-10 shrink-0"
             size="icon-sm"

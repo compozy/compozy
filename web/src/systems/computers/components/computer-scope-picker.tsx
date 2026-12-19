@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, Monitor, Settings2 } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -49,12 +51,16 @@ export interface ComputerScopePickerProps {
 
 /** How many sessions a computer holds from facets, plus an attention dot when any need you. */
 function ScopeSessionCount({ entry }: { entry: ComputerScopeCount | undefined }) {
+  const locale = useLocale();
   if (!entry || entry.count === null) return null;
   return (
     <span className="flex shrink-0 items-center gap-1.5">
       {entry.needsYou > 0 ? (
         <StatusDot
-          label={`${entry.needsYou} need${entry.needsYou === 1 ? "s" : ""} you`}
+          label={(entry.needsYou === 1 ? m.computers_needs_one : m.computers_needs_many)(
+            { count: entry.needsYou.toLocaleString(locale) },
+            { locale }
+          )}
           size="sm"
           tone="attn"
         />
@@ -84,11 +90,15 @@ function TriggerLabel({
   local,
   computers,
 }: Pick<ComputerScopePickerProps, "value" | "local" | "computers">) {
+  const locale = useLocale();
+
   if (value === "all") {
     return (
       <>
         <Monitor aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        <span className="truncate font-medium text-fg">All computers</span>
+        <span className="truncate font-medium text-fg">
+          {m.computers_all_computers({}, { locale })}
+        </span>
       </>
     );
   }
@@ -104,8 +114,14 @@ function TriggerLabel({
         size="sm"
         tone="muted"
       />
-      <span className="truncate font-medium text-fg">{remote ? remote.name : "This computer"}</span>
-      {offline ? <span className="shrink-0 text-muted-foreground">· Offline</span> : null}
+      <span className="truncate font-medium text-fg">
+        {remote ? remote.name : m.computers_this_computer({}, { locale })}
+      </span>
+      {offline ? (
+        <span className="shrink-0 text-muted-foreground">
+          {m.computers_offline_9({}, { locale })}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -127,6 +143,8 @@ export function ComputerScopePicker({
   defaultOpen = false,
   testIdPrefix = "computer-scope",
 }: ComputerScopePickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   // One computer has nothing to choose between: the control stays out of the way (`N6`).
@@ -149,7 +167,10 @@ export function ComputerScopePicker({
   return (
     <CommandSelect onOpenChange={changeOpen} open={open}>
       <CommandSelectTrigger
-        aria-label={`Show sessions from: ${activeName}`}
+        aria-label={m.computers_show_sessions_from_active_name(
+          { active_name: activeName },
+          { locale }
+        )}
         className={cn(
           "group/computer-picker h-7 w-auto max-w-56 min-w-0 gap-1.5 rounded-md border-line bg-surface-2/70 px-2.5 py-0 text-eyebrow hover:bg-surface-2 [&>svg:last-child]:hidden",
           value !== "all" && "border-brand-dim"
@@ -172,10 +193,10 @@ export function ComputerScopePicker({
           defaultOpen && "opacity-100! animate-none! transition-none!"
         )}
         commandProps={{
-          label: "Search computers",
+          label: m.computers_search_computers({}, { locale }),
           className: "flex max-h-full min-h-0 flex-1 flex-col overflow-hidden bg-popover",
         }}
-        inputPlaceholder="Search computers…"
+        inputPlaceholder={m.computers_search_computers_9({}, { locale })}
         inputProps={{
           value: query,
           onValueChange: setQuery,
@@ -187,7 +208,7 @@ export function ComputerScopePicker({
           onKeyDown={handlePickerButtonKeyDown}
           className="min-h-0 flex-1 overflow-y-auto bg-popover"
         >
-          <CommandEmpty>No matching computer.</CommandEmpty>
+          <CommandEmpty>{m.computers_no_matching_computer({}, { locale })}</CommandEmpty>
           <CommandSelectGroup>
             <CommandItem
               className="items-center gap-2.5 py-1.5"
@@ -198,9 +219,12 @@ export function ComputerScopePicker({
             >
               <Monitor aria-hidden="true" className="size-4 shrink-0 text-subtle" />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-small-body font-medium text-fg">All computers</span>
+                <span className="truncate text-small-body font-medium text-fg">
+                  {m.computers_all_computers({}, { locale })}
+                </span>
                 <span className="truncate text-eyebrow text-subtle">
-                  {computers.length + 1} computers
+                  {computers.length + 1}
+                  {m.computers_computers_9({}, { locale })}
                 </span>
               </span>
               <ScopeSessionCount entry={allCount} />
@@ -210,7 +234,7 @@ export function ComputerScopePicker({
               data-checked={value === LOCAL_COMPUTER_ID ? "true" : "false"}
               data-testid={`${testIdPrefix}-item-local`}
               onSelect={() => select(LOCAL_COMPUTER_ID)}
-              value={`This computer ${local.name}`}
+              value={m.computers_this_computer_name({ name: local.name }, { locale })}
             >
               <ComputerPlatformIcon
                 className="size-4 shrink-0"
@@ -220,7 +244,9 @@ export function ComputerScopePicker({
                 tone="muted"
               />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-small-body font-medium text-fg">This computer</span>
+                <span className="truncate text-small-body font-medium text-fg">
+                  {m.computers_this_computer({}, { locale })}
+                </span>
                 <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
                   <StatusDot size="sm" tone="success" />
                   <span className="min-w-0 wrap-anywhere">{local.name}</span>
@@ -230,7 +256,7 @@ export function ComputerScopePicker({
             </CommandItem>
           </CommandSelectGroup>
           <CommandSeparator />
-          <CommandSelectGroup heading="Computers">
+          <CommandSelectGroup heading={m.computers_computers({}, { locale })}>
             {computers.map(computer => (
               <RunOnComputerItem
                 computer={computer}
@@ -262,7 +288,7 @@ export function ComputerScopePicker({
               variant="quiet"
             >
               <Settings2 aria-hidden="true" className="size-3.5 shrink-0" />
-              <span>Manage computers…</span>
+              <span>{m.computers_manage_computers({}, { locale })}</span>
             </Button>
           </div>
         ) : null}

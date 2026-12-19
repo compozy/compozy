@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { CheckCircle2, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
@@ -85,11 +87,13 @@ function renderTrustPrompt({
         mode="trust"
         onDecline={() => {
           onSetSshStage("picker");
-          toast.message("Setup cancelled. Host key was not trusted.");
+          toast.message(m.computers_setup_cancelled_host_key_was_not_trusted());
         }}
         onTrust={() => {
           onSetSshStage("running");
-          toast.success(`Trusted ${hostLabel} and continued setup.`);
+          toast.success(
+            m.computers_trusted_host_label_and_continued_setup({ host_label: hostLabel })
+          );
         }}
         target={SSH_HOST_TRUST_FIXTURE.target}
         verifyCommand={SSH_HOST_TRUST_FIXTURE.verifyCommand}
@@ -112,7 +116,7 @@ function renderSecretPrompt({
   if (sshStage !== "password" && sshStage !== "agent_secret") return undefined;
   const agentSessionTitle = live
     ? live.isAgentInitiated
-      ? "Agent setup"
+      ? m.computers_agent_setup()
       : null
     : sshStage === "agent_secret"
       ? SSH_SECRET_PROMPT_FIXTURE.agentSessionTitle
@@ -132,7 +136,7 @@ function renderSecretPrompt({
           ? live.onSubmitSecret
           : () => {
               onSetSshStage("running");
-              toast.success("Authenticated with SSH.");
+              toast.success(m.computers_authenticated_with_ssh());
             }
       }
       promptLabel={SSH_SECRET_PROMPT_FIXTURE.promptLabel}
@@ -150,12 +154,17 @@ function SshDoneSummary({
   targetAddress: string;
   showDraftLingerNote: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-3">
       <ActionResultBanner
-        description={`Connected via SSH (${targetAddress}). Sessions you start on ${hostLabel} keep running even if you close this app.`}
+        description={m.computers_connected_via_ssh_target_address_sessions_you_start(
+          { target_address: targetAddress, host_label: hostLabel },
+          { locale }
+        )}
         icon={CheckCircle2}
-        title={`${hostLabel} is ready`}
+        title={m.computers_host_label_is_ready({ host_label: hostLabel }, { locale })}
         tone="success"
       />
       {showDraftLingerNote ? (
@@ -194,6 +203,8 @@ export function AddComputerSshProgressView({
   onSwitchToCommand,
   onRequestCancel,
 }: AddComputerSshProgressViewProps) {
+  const locale = useLocale();
+
   const trustPromptNode = renderTrustPrompt({ sshStage, hostLabel, live, onSetSshStage });
   const secretPromptNode = renderSecretPrompt({
     sshStage,
@@ -206,9 +217,10 @@ export function AddComputerSshProgressView({
     sshStage === "plan_limit" ? (
       <Alert variant="warning">
         <Sparkles aria-hidden="true" />
-        <AlertTitle>Free includes 1 remote computer</AlertTitle>
+        <AlertTitle>{m.computers_free_includes_1_remote_computer({}, { locale })}</AlertTitle>
         <AlertDescription>
-          Upgrade to Pro for unlimited computers. Nothing was installed or changed on {hostLabel}.
+          {m.computers_upgrade_to_pro_for_unlimited_computers_nothing_was({}, { locale })}
+          {hostLabel}.
         </AlertDescription>
       </Alert>
     ) : undefined;
@@ -216,10 +228,12 @@ export function AddComputerSshProgressView({
     sshStage === "unsupported" ? (
       <Alert variant="warning">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle>Link this computer with a command instead</AlertTitle>
+        <AlertTitle>
+          {m.computers_link_this_computer_with_a_command_instead({}, { locale })}
+        </AlertTitle>
         <AlertDescription className="flex flex-col gap-2">
           <span>
-            Windows, 32-bit, and FreeBSD computers connect through{" "}
+            {m.computers_windows_32_bit_and_freebsd_computers_connect_through({}, { locale })}{" "}
             <span className="font-mono text-mono-id text-fg">compozy remote link</span>.
           </span>
           <Button
@@ -229,7 +243,7 @@ export function AddComputerSshProgressView({
             type="button"
             variant="secondary"
           >
-            Show link command
+            {m.computers_show_link_command({}, { locale })}
           </Button>
         </AlertDescription>
       </Alert>
@@ -276,7 +290,7 @@ export function AddComputerSshProgressView({
             type="button"
             variant="ghost"
           >
-            Change host
+            {m.computers_change_host({}, { locale })}
           </Button>
         ) : null}
       </div>

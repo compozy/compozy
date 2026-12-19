@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import { SettingRow } from "@/systems/settings";
@@ -8,6 +10,8 @@ export interface ThisComputerNameRowProps {
 
 /** Settings row that opens the rename dialog for this computer's CompozyOS Cloud name. */
 export function ThisComputerNameRow({ onRename }: ThisComputerNameRowProps) {
+  const locale = useLocale();
+
   return (
     <SettingRow
       control={
@@ -18,11 +22,11 @@ export function ThisComputerNameRow({ onRename }: ThisComputerNameRowProps) {
           type="button"
           variant="outline"
         >
-          Rename
+          {m.computers_rename({}, { locale })}
         </Button>
       }
-      description="Your other devices, including your phone, show this name for this computer."
-      label="Computer name"
+      description={m.computers_your_other_devices_including_your_phone_show_this({}, { locale })}
+      label={m.computers_computer_name({}, { locale })}
     />
   );
 }

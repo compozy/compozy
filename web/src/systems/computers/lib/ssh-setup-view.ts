@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import type { StepProgressItem } from "../components/step-progress-list";
 import type {
   AddComputerSshStage,
@@ -6,20 +7,75 @@ import type {
 import type { ComputerSetupStatusPayload } from "../types";
 
 export const SSH_SETUP_STEPS = [
-  { id: "admit", title: "Checking your plan" },
-  { id: "verify", title: "Verifying release" },
-  { id: "connect", title: "Connecting over SSH" },
-  { id: "install", title: "Installing CompozyOS" },
-  { id: "service", title: "Starting CompozyOS service" },
-  { id: "link", title: "Linking to your account" },
-  { id: "forward", title: "Opening the connection" },
+  {
+    id: "admit",
+    get title() {
+      return m.computers_checking_your_plan();
+    },
+  },
+  {
+    id: "verify",
+    get title() {
+      return m.computers_verifying_release();
+    },
+  },
+  {
+    id: "connect",
+    get title() {
+      return m.computers_connecting_over_ssh();
+    },
+  },
+  {
+    id: "install",
+    get title() {
+      return m.computers_installing_compozyos();
+    },
+  },
+  {
+    id: "service",
+    get title() {
+      return m.computers_starting_compozyos_service();
+    },
+  },
+  {
+    id: "link",
+    get title() {
+      return m.computers_linking_to_your_account();
+    },
+  },
+  {
+    id: "forward",
+    get title() {
+      return m.computers_opening_the_connection();
+    },
+  },
 ] as const;
 
 export const SSH_UPDATE_STEPS = [
-  { id: "verify", title: "Verifying release" },
-  { id: "install", title: "Installing CompozyOS" },
-  { id: "service", title: "Restarting service" },
-  { id: "forward", title: "Opening the connection" },
+  {
+    id: "verify",
+    get title() {
+      return m.computers_verifying_release();
+    },
+  },
+  {
+    id: "install",
+    get title() {
+      return m.computers_installing_compozyos();
+    },
+  },
+  {
+    id: "service",
+    get title() {
+      return m.computers_restarting_service();
+    },
+  },
+  {
+    id: "forward",
+    get title() {
+      return m.computers_opening_the_connection();
+    },
+  },
 ] as const;
 
 export interface LiveHostKeyPromptInfo {
@@ -169,7 +225,7 @@ export function buildLiveSshSetupSteps({
           step.id === "link"
             ? accountEmail
             : step.id === "forward"
-              ? `via SSH ${targetAddress}`
+              ? m.computers_via_ssh_target_address({ target_address: targetAddress })
               : undefined,
       };
     }
@@ -197,7 +253,7 @@ export function buildLiveSshSetupSteps({
         title: step.title,
         status: "needs_input",
         detail: targetAddress,
-        caption: "Verify this computer's host key before continuing.",
+        caption: m.computers_verify_this_computers_host_key_before_continuing(),
         prompt: trustPromptNode,
       };
     }
@@ -218,7 +274,7 @@ export function buildLiveSshSetupSteps({
         title: step.title,
         status: "needs_input",
         detail: targetAddress,
-        caption: `${hostLabel} asked for a password or one-time code.`,
+        caption: m.computers_host_label_asked_for_a_password_or_one({ host_label: hostLabel }),
         prompt: secretPromptNode,
       };
     }
@@ -228,7 +284,7 @@ export function buildLiveSshSetupSteps({
         id: step.id,
         title: step.title,
         status: "failed",
-        caption: status.error?.error || "Free includes 1 remote computer.",
+        caption: status.error?.error || m.computers_free_includes_1_remote_computer_9(),
         prompt: planLimitPromptNode,
       };
     }
@@ -240,7 +296,7 @@ export function buildLiveSshSetupSteps({
         status: "failed",
         caption:
           status.error?.error ||
-          "This computer's system isn't supported over SSH. Link it with compozy remote link instead.",
+          m.computers_this_computers_system_isnt_supported_over_ssh_link_it_with_compozy(),
         prompt: unsupportedPromptNode,
       };
     }
@@ -250,7 +306,9 @@ export function buildLiveSshSetupSteps({
         id: step.id,
         title: step.title,
         status: "failed",
-        caption: status.error?.error || `Step "${step.title}" failed on ${hostLabel}.`,
+        caption:
+          status.error?.error ||
+          m.computers_step_title_failed_on_host_label({ title: step.title, host_label: hostLabel }),
         outputLine,
       };
     }
@@ -280,7 +338,10 @@ export function buildLiveUpdateSteps(
   if (!status) {
     return SSH_UPDATE_STEPS.map(step => ({
       id: step.id,
-      title: step.id === "service" ? `Restarting service on ${computerName}` : step.title,
+      title:
+        step.id === "service"
+          ? m.computers_restarting_service_on_computer_name({ computer_name: computerName })
+          : step.title,
       status: "pending",
     }));
   }
@@ -293,7 +354,10 @@ export function buildLiveUpdateSteps(
   const outputLine = status.error?.details?.last_line || undefined;
 
   return SSH_UPDATE_STEPS.map((step, idx) => {
-    const title = step.id === "service" ? `Restarting service on ${computerName}` : step.title;
+    const title =
+      step.id === "service"
+        ? m.computers_restarting_service_on_computer_name({ computer_name: computerName })
+        : step.title;
     if (status.state === "done") {
       return { id: step.id, title, status: "done" };
     }
@@ -308,7 +372,7 @@ export function buildLiveUpdateSteps(
         id: step.id,
         title,
         status: "failed",
-        caption: status.error?.error || "Update failed.",
+        caption: status.error?.error || m.computers_update_failed(),
         outputLine,
       };
     }

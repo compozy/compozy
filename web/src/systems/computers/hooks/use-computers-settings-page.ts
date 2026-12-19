@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -56,7 +58,9 @@ import { useLocalRemoteControls } from "./use-local-remote-controls";
 const FALLBACK_ACCOUNT: AccountStateFixture = {
   signedIn: false,
   accountId: "signed_out",
-  name: "Account",
+  get name() {
+    return m.computers_account();
+  },
   email: "",
   provider: null,
   source: "session",
@@ -78,6 +82,8 @@ const FALLBACK_ACCOUNT: AccountStateFixture = {
 };
 
 export function useComputersSettingsPage(options: UseComputerProvidersOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const router = useRouter();
   const sharedUpgradeSheet = useOptionalUpgradeSheetActions();
@@ -98,7 +104,8 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const signedIn = Boolean(accountQuery.data?.signed_in);
   const currentDeviceId = accountQuery.data?.device?.id ?? null;
   const currentDeviceIsAdmin = Boolean(accountQuery.data?.device?.admin);
-  const currentDeviceName = accountQuery.data?.device?.name ?? "This device";
+  const currentDeviceName =
+    accountQuery.data?.device?.name ?? m.computers_this_device({}, { locale });
 
   const computersQuery = useComputers({
     enabled: signedIn,
@@ -143,20 +150,21 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const computers = useMemo<ComputerFixture[]>(
     () =>
       computersQuery.computers.map(computer =>
-        toComputerView(computer, { load: computersQuery.hostResources.get(computer.id) })
+        toComputerView(computer, { locale, load: computersQuery.hostResources.get(computer.id) })
       ),
-    [computersQuery.computers, computersQuery.hostResources]
+    [locale, computersQuery.computers, computersQuery.hostResources]
   );
 
   const local = useMemo<LocalComputerFixture>(
     () =>
       toLocalComputerView(computersQuery.local, {
-        name: accountQuery.data?.device?.name ?? "This computer",
+        name: accountQuery.data?.device?.name ?? m.computers_this_computer({}, { locale }),
         remote: localRemote.remoteStatus,
         activeLocalSessions: localSettings.activeLocalSessions,
         load: computersQuery.hostResources.get(LOCAL_COMPUTER_ID),
       }),
     [
+      locale,
       computersQuery.local,
       computersQuery.hostResources,
       accountQuery.data?.device?.name,
@@ -239,11 +247,16 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       const target = computers.find(item => item.id === vars.id);
       toast.message(
         vars.enabled
-          ? `Turned on ${target?.name ?? "computer"}.`
-          : `Turned off ${target?.name ?? "computer"}.`
+          ? m.computers_turned_on_value({
+              value: String(target?.name ?? m.computers_generic_name()),
+            })
+          : m.computers_turned_off_value({
+              value: String(target?.name ?? m.computers_generic_name()),
+            })
       );
     },
-    onError: err => toast.error(err instanceof Error ? err.message : "Failed to update computer."),
+    onError: err =>
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_update_computer()),
   });
 
   const removeMutation = useMutation({
@@ -264,13 +277,17 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
 
       if (response.uninstall === "failed") {
         setUninstallWarning(
-          `Removed ${vars.computer.name} locally, but uninstalling over SSH didn't finish. Run "compozy uninstall" on ${vars.computer.sshTarget ?? vars.computer.name} to finish cleanup.`
+          m.computers_removed_name_locally_but_uninstalling_over_ssh_didnt({
+            name: vars.computer.name,
+            value: String(vars.computer.sshTarget ?? vars.computer.name),
+          })
         );
         return;
       }
-      toast.success(`Removed ${vars.computer.name}.`);
+      toast.success(m.computers_removed_name({ name: vars.computer.name }));
     },
-    onError: err => toast.error(err instanceof Error ? err.message : "Failed to remove computer."),
+    onError: err =>
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_remove_computer()),
   });
 
   const removeRouteMutation = useMutation({
@@ -278,9 +295,10 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       removeComputerRoute(computerId, routeId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-      toast.message("Removed learned route.");
+      toast.message(m.computers_removed_learned_route());
     },
-    onError: err => toast.error(err instanceof Error ? err.message : "Failed to remove route."),
+    onError: err =>
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_remove_route()),
   });
 
   const addAccountMutation = useMutation({
@@ -291,7 +309,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     onSuccess: (_data, computer) => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
-      toast.success(`Added ${computer.name} to your computers.`);
+      toast.success(m.computers_added_name_to_your_computers({ name: computer.name }));
     },
     onError: err => {
       if (
@@ -300,13 +318,13 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
       ) {
         toast.error(
           err.code === "plan_required"
-            ? "This computer can only be reached through the hosted route (Pro)."
-            : "Free includes 1 remote computer. Upgrade to Pro for unlimited computers."
+            ? m.computers_this_computer_can_only_be_reached_through_the_hosted_route_pro()
+            : m.computers_free_includes_1_remote_computer_upgrade_to_pro()
         );
         openUpgrade();
         return;
       }
-      toast.error(err instanceof Error ? err.message : "Failed to add computer.");
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_add_computer_9());
     },
   });
 
@@ -321,12 +339,14 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
           void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
           toast.message(
             next
-              ? `Allowed ${scope} on ${computer.name}.`
-              : `Turned off ${scope} on ${computer.name}.`
+              ? m.computers_allowed_scope_on_name({ scope, name: computer.name })
+              : m.computers_turned_off_scope_on_name({ scope, name: computer.name })
           );
         })
         .catch(err =>
-          toast.error(err instanceof Error ? err.message : "Failed to update permissions.")
+          toast.error(
+            err instanceof Error ? err.message : m.computers_failed_to_update_permissions()
+          )
         );
     },
     [currentDeviceId, queryClient]
@@ -353,7 +373,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
         state: "failed",
         step: "verify",
         prompt: null,
-        error: { error: err instanceof Error ? err.message : "Failed to start update." },
+        error: { error: err instanceof Error ? err.message : m.computers_failed_to_start_update() },
       });
     }
   }, []);
