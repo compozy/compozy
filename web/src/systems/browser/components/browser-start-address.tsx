@@ -50,6 +50,22 @@ function useAddressFocus(active: boolean) {
   return field;
 }
 
+// A typed URL moves ahead of matching tabs. Track the mounted option because
+// cmdk can retain the previous option ID when the first result changes.
+function useAddressSelection({ tabs, servers, recent }: StartProps, direct: boolean) {
+  const [selected, setValue] = useState("");
+  const first = tabs[0] ? "tab:" + tabs[0].id : (servers[0]?.url ?? recent[0]?.url);
+  const value = selected || (direct ? "address" : (first ?? "address"));
+  const [activeId, setActiveId] = useState<string>();
+  function activeOption(node: HTMLDivElement | null) {
+    if (node) setActiveId(node.id);
+  }
+  function option(candidate: string) {
+    return { value: candidate, ref: candidate === value ? activeOption : undefined };
+  }
+  return { value, setValue, activeId, option };
+}
+
 export function AddressField(
   props: StartProps & { input: string; onInput: (value: string) => void }
 ) {
@@ -68,8 +84,9 @@ export function AddressField(
     if (url) props.onOpen(url);
   }
   const direct = Boolean(directAddress(text));
+  const selection = useAddressSelection(props, direct);
   const addressOption = (
-    <CommandItem value="address" onSelect={() => submit(input)}>
+    <CommandItem {...selection.option("address")} onSelect={() => submit(input)}>
       <Globe />
       <span className="truncate">{direct ? "Open " + text : "Search for “" + text + "”"}</span>
     </CommandItem>
@@ -77,6 +94,8 @@ export function AddressField(
   return (
     <Command
       shouldFilter={false}
+      value={selection.value}
+      onValueChange={selection.setValue}
       label="Address"
       className="relative h-auto overflow-visible bg-transparent p-0"
       loop
@@ -117,6 +136,7 @@ export function AddressField(
             value={input}
             onValueChange={value => {
               onInput(value);
+              selection.setValue("");
               setShow(true);
               setRejected(undefined);
             }}
@@ -125,6 +145,7 @@ export function AddressField(
               ref={field}
               aria-label="Address"
               aria-expanded={suggest}
+              aria-activedescendant={suggest ? selection.activeId : undefined}
               aria-invalid={invalid}
               aria-describedby={invalid ? errorId : undefined}
               placeholder="Search or enter an address"
@@ -166,7 +187,7 @@ export function AddressField(
               {props.tabs.slice(0, 5).map(tab => (
                 <CommandItem
                   key={tab.id}
-                  value={"tab:" + tab.id}
+                  {...selection.option("tab:" + tab.id)}
                   onSelect={() => {
                     setShow(false);
                     props.onOpenTab(tab.id);
@@ -189,7 +210,11 @@ export function AddressField(
               items.length > 0 && (
                 <CommandGroup key={name} heading={name}>
                   {items.slice(0, 4).map(item => (
-                    <CommandItem value={item.url} key={item.url} onSelect={() => submit(item.url)}>
+                    <CommandItem
+                      {...selection.option(item.url)}
+                      key={item.url}
+                      onSelect={() => submit(item.url)}
+                    >
                       <span className="truncate">{item.title}</span>
                       <span className="ms-auto truncate text-meta text-subtle">
                         {browserLocation(item.url).host}
