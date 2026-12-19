@@ -152,6 +152,12 @@ func TestProductLanguageGuardAgentKind(t *testing.T) {
 		{name: "Should reject the retired word in other Portuguese docs",
 			as:      "packages/site/content/docs-pt-BR/agents/index.mdx",
 			content: "Abra o agente stays-on.\n"},
+		{name: "Should allow the removed-kind diagnostic in the Portuguese CLI catalog",
+			as: "internal/cli/locale/output-pt-BR.json", allowed: true,
+			content: "{\"agent_kind_invalid: (stays_on was renamed to always_on in v0.5.1)\": " +
+				"\"(stays_on passou a se chamar always_on na versão 0.5.1)\"}\n"},
+		{name: "Should reject the retired word in other CLI files", as: "internal/cli/locale/README.md",
+			content: "Open the stays-on agent.\n"},
 		{name: "Should reject the retired word in QA scenarios", as: "docs/qa/scenarios/X.md",
 			content: "Open the stays-on row.\n"},
 		{name: "Should allow history identifiers in QA scenarios", as: "docs/qa/scenarios/X.md", allowed: true,
