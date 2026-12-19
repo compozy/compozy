@@ -47,7 +47,12 @@ func portugueseDocument(body string) string {
 			continue
 		}
 		if strings.HasPrefix(line, "| Command ") {
-			lines[i] = strings.Replace(strings.Replace(line, "| Command ", "| Comando ", 1), "| Description ", "| Descrição ", 1)
+			lines[i] = strings.Replace(
+				strings.Replace(line, "| Command ", "| Comando ", 1),
+				"| Description ",
+				"| Descrição ",
+				1,
+			)
 		}
 		if !output {
 			continue

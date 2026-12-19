@@ -131,7 +131,9 @@ func newAccountLogoutCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return humanLabel("Signed out. CompozyOS needs you to sign in again before it can be used on this computer."), nil
+				return humanLabel(
+					"Signed out. CompozyOS needs you to sign in again before it can be used on this computer.",
+				), nil
 			}})
 		},
 	)

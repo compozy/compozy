@@ -272,7 +272,11 @@ func TestHumanOutputLanguage(t *testing.T) {
 		if got, err := bundle.toon(); err != nil || got != original {
 			t.Fatalf("toon output = %q, %v, want %q", got, err, original)
 		}
-		if got := renderHumanSection("Session", []keyValue{{Label: "Name", Value: "Session"}}); !strings.Contains(got, "Sessão") || !strings.Contains(got, "Nome:") || !strings.Contains(got, "Session") {
+		if got := renderHumanSection(
+			"Session",
+			[]keyValue{{Label: "Name", Value: "Session"}},
+		); !strings.Contains(got, "Sessão") || !strings.Contains(got, "Nome:") ||
+			!strings.Contains(got, "Session") {
 			t.Fatalf("unexpected section: %q", got)
 		}
 	})
