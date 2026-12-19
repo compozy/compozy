@@ -95,13 +95,13 @@ func serviceVerb(
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				switch {
 				case result.Warning == service.NoManager:
-					return "This computer has no supported user service manager.", nil
+					return humanLabel("This computer has no supported user service manager."), nil
 				case result.Running:
-					return fmt.Sprintf("CompozyOS service is running (%s).", result.Manager), nil
+					return fmt.Sprintf(humanLabel("CompozyOS service is running (%s)."), result.Manager), nil
 				case result.Installed:
-					return "CompozyOS service is installed and stopped.", nil
+					return humanLabel("CompozyOS service is installed and stopped."), nil
 				default:
-					return "CompozyOS service is not installed.", nil
+					return humanLabel("CompozyOS service is not installed."), nil
 				}
 			}})
 		}}

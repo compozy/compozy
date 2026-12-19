@@ -574,6 +574,46 @@ func TestDaemonStopCommandRejectsReusedPIDFromDaemonInfo(t *testing.T) {
 	})
 }
 
+func TestStatusOutputLanguage(t *testing.T) {
+	t.Run(
+		"Should localize daemon counts, timestamps and telemetry without changing TOON or endpoints",
+		func(t *testing.T) {
+			now := func() time.Time { return time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC) }
+			status := StatusRecord{
+				Daemon:         DaemonStatus{Status: "ready", PID: 1234, StartedAt: now()},
+				Sessions:       contract.SessionAggregatePayload{Active: 1, Total: 1234},
+				LoopExecutions: contract.LoopExecutionHealthPayload{ByStatus: map[string]int{"needs_attention": 1}},
+				OTel: &contract.OTelStatusPayload{
+					State:        "degraded",
+					EndpointHost: "ready.example:4317",
+					Protocol:     "grpc",
+					SampleRatio:  0.25,
+					Metrics: contract.OTelSignalStatusPayload{
+						Enabled:        true,
+						FailedExports:  1,
+						LastErrorClass: "timeout",
+					},
+				},
+			}
+			t.Setenv("COMPOZY_LANG", "")
+			original := renderStatusToon(&status, now)
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			output := renderStatusHuman(&status, now)
+			for _, want := range []string{
+				"pronto", "1234", "19/12/2026", "1 ativa / 1.234 no total", "1 execução de loop",
+				"ready.example:4317", "timeout (1 falha)", "amostragem 0,25",
+			} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("human status = %q, want %q", output, want)
+				}
+			}
+			if got := renderStatusToon(&status, now); got != original {
+				t.Fatalf("TOON status = %q, want %q", got, original)
+			}
+		},
+	)
+}
+
 func TestStatusCommandReturnsDaemonStatus(t *testing.T) {
 	t.Parallel()
 

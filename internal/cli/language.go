@@ -112,6 +112,22 @@ func humanTimestamp(value time.Time) string {
 	return value.Format(time.RFC3339)
 }
 
+func humanTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return humanTimestamp(value.UTC())
+}
+
+func humanRuntimeState(state string) string {
+	if usePortuguese() {
+		if label, ok := portugueseOutput()["runtime."+state]; ok {
+			return label
+		}
+	}
+	return humanLabel(state)
+}
+
 func humanRFC3339(value string) string {
 	if usePortuguese() {
 		if timestamp, err := time.Parse(time.RFC3339Nano, value); err == nil {

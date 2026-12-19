@@ -149,7 +149,7 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if purge && !force {
-				return errors.New("cli: --purge requires --force to remove CompozyOS home data")
+				return errors.New(commandLabel(cmd, "cli: --purge requires --force to remove CompozyOS home data"))
 			}
 
 			runtime, err := loadRuntimeContext(deps)
@@ -252,27 +252,27 @@ func removeFileIfExists(path string) (bool, error) {
 }
 
 func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
-	rows := []keyValue{
-		{Label: lifecycleStatusValue, Value: stringOrDash(record.Status)},
-		{Label: lifecycleManagedValue, Value: fmt.Sprintf("%t", record.Managed)},
-		{Label: lifecycleManagerValue, Value: stringOrDash(record.Manager)},
-		{Label: "Home", Value: stringOrDash(record.HomeDir)},
-		{Label: lifecycleMessageValue, Value: stringOrDash(record.Message)},
-	}
-	if record.Recommendation != "" {
-		rows = append(rows, keyValue{Label: "Recommendation", Value: record.Recommendation})
-	}
-	if record.DaemonStopped {
-		rows = append(rows, keyValue{Label: "Daemon Stopped", Value: toolBoolTrue})
-	}
-	if len(record.Removed) > 0 {
-		rows = append(rows, keyValue{Label: "Removed", Value: strings.Join(record.Removed, ", ")})
-	}
-	rows = append(rows, keyValue{Label: "Purged", Value: fmt.Sprintf("%t", record.Purged)})
-
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: lifecycleStatusValue, Value: stringOrDash(humanLabel(record.Status))},
+				{Label: lifecycleManagedValue, Value: humanBool(record.Managed)},
+				{Label: lifecycleManagerValue, Value: stringOrDash(record.Manager)},
+				{Label: "Home", Value: stringOrDash(record.HomeDir)},
+				{Label: lifecycleMessageValue, Value: stringOrDash(humanLabel(record.Message))},
+			}
+			if record.Recommendation != "" {
+				rows = append(rows, keyValue{Label: "Recommendation", Value: humanLabel(record.Recommendation)})
+			}
+			if record.DaemonStopped {
+				rows = append(rows, keyValue{Label: "Daemon Stopped", Value: humanBool(true)})
+			}
+			if len(record.Removed) > 0 {
+				rows = append(rows, keyValue{Label: "Removed", Value: strings.Join(record.Removed, ", ")})
+			}
+			rows = append(rows, keyValue{Label: "Purged", Value: humanBool(record.Purged)})
+
 			return renderHumanSection(title, rows), nil
 		},
 		toon: func() (string, error) {
