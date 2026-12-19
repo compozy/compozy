@@ -136,16 +136,25 @@ func (m *Manager) Close(ctx context.Context, a Actor, id string) error {
 		m.mu.Unlock()
 		return m.closeDormant(ctx, id, d, reason)
 	}
-	if t == nil || !t.ready || !t.same(a) {
+	if t == nil || !t.same(a) || t.opening || t.closing {
 		err := m.missingLocked(a, id)
 		m.mu.Unlock()
 		return err
 	}
-	m.mu.Unlock()
+	if !t.ready {
+		m.mu.Unlock()
+		return failure(
+			ErrorCodeProfileRuntimeConflict,
+			"Wait until the browser tab is ready. Then close the tab.",
+		)
+	}
+	// Reserve the same tab that passed the permission check. A switch can
+	// replace the driver under the same ID as soon as Manager.mu is released.
 	if !canCloseTab(a, t.control.Observe().Owner) {
+		m.mu.Unlock()
 		return denied()
 	}
-	return m.closeTab(ctx, t, reason)
+	return m.closeTabLocked(ctx, t, reason)
 }
 
 func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) error {

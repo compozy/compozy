@@ -467,6 +467,10 @@ func TestServiceRuntime(t *testing.T) {
 				if view.State != "switching" || view.Viewer.CanDrive || view.Viewer.CanClose {
 					t.Fatalf("Switch in progress = %+v", view)
 				}
+				requireCode(t, m.Close(ctx, a, id), ErrorCodeProfileRuntimeConflict)
+				other := a
+				other.WorkspaceID = "other"
+				requireCode(t, m.Close(ctx, other, id), ErrorCodeTabNotFound)
 			}
 		}
 		desktop.reject = true
@@ -512,6 +516,9 @@ func TestServiceRuntime(t *testing.T) {
 		if len(cookies) != 1 || cookies[0].Name != "fixture" {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
 		}
+		requireOK(t, m.Close(ctx, a, first.TabID))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireCloseReason(t, err, CloseByUser)
 	})
 	t.Run("Should retire a failed source instead of resuming it on rollback", func(t *testing.T) {
 		t.Parallel()
