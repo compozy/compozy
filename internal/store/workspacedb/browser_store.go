@@ -137,21 +137,23 @@ func (d *DB) CloseBrowserTab(ctx context.Context, profile, id string) error {
 type BrowserArtifact struct {
 	ID, ProfileID, TabID, Kind, Path, Filename, MIMEType, Digest string
 	Bytes, CreatedAt, ExpiresAt                                  int64
+	DismissedAt                                                  sql.NullInt64
 }
 
 func browserArtifact(row sqlcgen.BrowserArtifact) BrowserArtifact {
 	return BrowserArtifact{
-		ID:        row.ID,
-		ProfileID: row.ProfileID,
-		TabID:     row.TabID.String,
-		Kind:      row.Kind,
-		Path:      row.Path,
-		Filename:  row.Filename,
-		MIMEType:  row.MimeType,
-		Digest:    row.Digest,
-		Bytes:     row.Bytes,
-		CreatedAt: row.CreatedAt,
-		ExpiresAt: row.ExpiresAt,
+		ID:          row.ID,
+		ProfileID:   row.ProfileID,
+		TabID:       row.TabID.String,
+		Kind:        row.Kind,
+		Path:        row.Path,
+		Filename:    row.Filename,
+		MIMEType:    row.MimeType,
+		Digest:      row.Digest,
+		Bytes:       row.Bytes,
+		CreatedAt:   row.CreatedAt,
+		ExpiresAt:   row.ExpiresAt,
+		DismissedAt: row.DismissedAt,
 	}
 }
 
@@ -187,6 +189,17 @@ func (d *DB) ListBrowserArtifacts(ctx context.Context, profile string, limit int
 		artifacts[i] = browserArtifact(row)
 	}
 	return artifacts, nil
+}
+
+// A stale notice has the same result as a repeated dismissal.
+func (d *DB) DismissBrowserDownload(ctx context.Context, profile, tab, id string) error {
+	_, err := sqlcgen.New(d.db).DismissBrowserDownload(ctx, sqlcgen.DismissBrowserDownloadParams{
+		ProfileID: profile,
+		TabID:     browserOptionalString(tab),
+		ID:        id,
+		NowMs:     sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true},
+	})
+	return err
 }
 
 func (d *DB) DeleteBrowserArtifact(ctx context.Context, profile, id string) error {

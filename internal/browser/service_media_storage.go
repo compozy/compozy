@@ -172,8 +172,7 @@ func (t *liveTab) downloadNotices(ctx context.Context) ([]mediaNotice, error) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		latest := t.media.latest
-		if latest.DownloadID == "" || latest.DownloadID != t.media.downloadID || t.media.download == nil ||
-			t.media.dismissed[latest.DownloadID] {
+		if latest.DownloadID == "" || latest.DownloadID != t.media.downloadID || t.media.download == nil {
 			return nil, nil
 		}
 		return []mediaNotice{latest}, nil
@@ -194,20 +193,10 @@ func (t *liveTab) downloadNotices(ctx context.Context) ([]mediaNotice, error) {
 	if err := errors.Join(err, root.Close()); err != nil {
 		return nil, err
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	var notices []mediaNotice
 	now := time.Now().UnixMilli()
-	for id := range t.media.dismissed {
-		if !slices.ContainsFunc(
-			rows,
-			func(row workspacedb.BrowserArtifact) bool { return row.ID == id && row.ExpiresAt > now },
-		) {
-			delete(t.media.dismissed, id)
-		}
-	}
 	for _, row := range rows {
-		if row.ExpiresAt <= now || t.media.dismissed[row.ID] {
+		if row.ExpiresAt <= now || row.DismissedAt.Valid {
 			continue
 		}
 		notices = append(
@@ -238,31 +227,43 @@ func (m *Manager) manageDownloads(ctx context.Context, a Actor, id, op string, r
 	if op == opDownloadDismiss && r.ID == "" || op == opDownloads && r.ID != "" {
 		return nil, invalidAction()
 	}
+	if op == opDownloadDismiss {
+		if err := t.dismissDownload(ctx, r.ID); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	}
 	notices, err := t.downloadNotices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if op == opDownloads {
-		list := DownloadList{Downloads: make([]DownloadInfo, 0, len(notices))}
-		for _, n := range notices {
-			list.Downloads = append(
-				list.Downloads,
-				DownloadInfo{DownloadID: n.DownloadID, Filename: n.Name, Size: n.Size, State: n.State},
-			)
+	list := DownloadList{Downloads: make([]DownloadInfo, 0, len(notices))}
+	for _, n := range notices {
+		list.Downloads = append(
+			list.Downloads,
+			DownloadInfo{DownloadID: n.DownloadID, Filename: n.Name, Size: n.Size, State: n.State},
+		)
+	}
+	return list, nil
+}
+
+func (t *liveTab) dismissDownload(ctx context.Context, id string) error {
+	// A reconnect must not publish a stale list after dismissal succeeds.
+	t.media.replayMu.Lock()
+	defer t.media.replayMu.Unlock()
+	if t.profile.Ephemeral {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.media.latest.DownloadID == id {
+			t.media.latest = mediaNotice{}
 		}
-		return list, nil
+		return nil
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.media.dismissed[r.ID] &&
-		!slices.ContainsFunc(notices, func(n mediaNotice) bool { return n.DownloadID == r.ID }) {
-		return nil, missingTab()
+	db, _, err := t.manager.storage(ctx, t.owner)
+	if err != nil {
+		return err
 	}
-	if t.media.dismissed == nil {
-		t.media.dismissed = map[string]bool{}
-	}
-	t.media.dismissed[r.ID] = true
-	return map[string]bool{"ok": true}, nil
+	return db.DismissBrowserDownload(ctx, t.owner.ProfileID, t.id, id)
 }
 
 // A navigation or a Vault fill can invalidate the response while the store commits it.

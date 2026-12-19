@@ -255,6 +255,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if err != nil {
 		return err
 	}
+	t.captureJournalTarget(ctx, n)
 	target := actionTarget{node: n, call: func(method string, p any) error {
 		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {

@@ -27,8 +27,34 @@ func (q *Queries) DeleteBrowserArtifact(ctx context.Context, arg DeleteBrowserAr
 	return result.RowsAffected()
 }
 
+const dismissBrowserDownload = `-- name: DismissBrowserDownload :execrows
+UPDATE browser_artifacts SET dismissed_at = ?1
+WHERE profile_id = ?2 AND tab_id = ?3 AND id = ?4
+  AND kind = 'download' AND dismissed_at IS NULL AND expires_at > ?1
+`
+
+type DismissBrowserDownloadParams struct {
+	NowMs     sql.NullInt64  `json:"now_ms"`
+	ProfileID string         `json:"profile_id"`
+	TabID     sql.NullString `json:"tab_id"`
+	ID        string         `json:"id"`
+}
+
+func (q *Queries) DismissBrowserDownload(ctx context.Context, arg DismissBrowserDownloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dismissBrowserDownload,
+		arg.NowMs,
+		arg.ProfileID,
+		arg.TabID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getBrowserArtifact = `-- name: GetBrowserArtifact :one
-SELECT id, tab_id, profile_id, kind, filename, mime_type, digest, path, bytes, created_at, expires_at FROM browser_artifacts WHERE profile_id = ?1 AND id = ?2
+SELECT id, tab_id, profile_id, kind, filename, mime_type, digest, path, bytes, created_at, expires_at, dismissed_at FROM browser_artifacts WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserArtifactParams struct {
@@ -51,6 +77,7 @@ func (q *Queries) GetBrowserArtifact(ctx context.Context, arg GetBrowserArtifact
 		&i.Bytes,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.DismissedAt,
 	)
 	return i, err
 }
@@ -96,7 +123,7 @@ func (q *Queries) InsertBrowserArtifact(ctx context.Context, arg InsertBrowserAr
 }
 
 const listBrowserArtifacts = `-- name: ListBrowserArtifacts :many
-SELECT id, tab_id, profile_id, kind, filename, mime_type, digest, path, bytes, created_at, expires_at FROM browser_artifacts
+SELECT id, tab_id, profile_id, kind, filename, mime_type, digest, path, bytes, created_at, expires_at, dismissed_at FROM browser_artifacts
 WHERE profile_id = ?1
 ORDER BY created_at DESC, id DESC LIMIT ?2
 `
@@ -127,6 +154,7 @@ func (q *Queries) ListBrowserArtifacts(ctx context.Context, arg ListBrowserArtif
 			&i.Bytes,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.DismissedAt,
 		); err != nil {
 			return nil, err
 		}

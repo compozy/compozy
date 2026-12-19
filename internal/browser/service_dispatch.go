@@ -18,6 +18,8 @@ const (
 	opEvaluate        = "evaluate"
 	opDownloads       = "downloads"
 	opDownloadDismiss = "download-dismiss"
+	opJournalList     = "journal-list"
+	opJournalExport   = "journal-export"
 	opJournalFacets   = "journal-facets"
 	opRecentVisits    = "recent-visits"
 )
@@ -125,7 +127,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.engineResult(ctx, a, op)
 	case opDownloads, opDownloadDismiss:
 		return m.manageDownloads(ctx, a, id, op, raw)
-	case "journal-list", "journal-export", opJournalFacets, opRecentVisits:
+	case opJournalList, opJournalExport, opJournalFacets, opRecentVisits:
 		return m.executeJournal(ctx, a, op, id, raw)
 	case "servers":
 		servers, err := m.ListDevServers(ctx, a)
@@ -144,7 +146,7 @@ func (m *Manager) executeJournal(ctx context.Context, a Actor, op, id string, ra
 			return nil, err
 		}
 		return m.recentVisits(ctx, a)
-	case "journal-export":
+	case opJournalExport:
 		var r JournalExportRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -328,8 +330,8 @@ func AllowsApp(op string) bool {
 		"uploads",
 		mediaDownload,
 		"pdf",
-		"journal-list",
-		"journal-export":
+		opJournalList,
+		opJournalExport:
 		return true
 	}
 	return false

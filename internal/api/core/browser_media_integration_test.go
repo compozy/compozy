@@ -5,8 +5,10 @@ package core_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"io"
@@ -146,6 +148,22 @@ func TestBrowserMediaRoutes(t *testing.T) {
 			if cfg.Width != tc.want || cfg.Height != tc.want/2 || !strings.Contains(thumb.Digest, tc.width) {
 				t.Fatalf("thumbnail = %v, key = %s", cfg, thumb.Digest)
 			}
+		}
+	})
+	t.Run("Should reject excessive PNG dimensions before the decoder allocates pixels", func(t *testing.T) {
+		t.Parallel()
+		var b bytes.Buffer
+		browserCheck(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+		// Keep the IHDR checksum valid but leave the pixel data at one pixel.
+		data := b.Bytes()
+		binary.BigEndian.PutUint32(data[16:20], 4097)
+		binary.BigEndian.PutUint32(data[20:24], 4096)
+		binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
+		handle := browser.ArtifactHandle{MIMEType: "image/png", Body: io.NopCloser(&b), Bytes: int64(b.Len())}
+		_, err := core.BrowserThumbnail(handle, "320")
+		browserCheck(t, handle.Body.Close())
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeResultTooLarge}) {
+			t.Fatal(err)
 		}
 	})
 	t.Run("Should stream a five MiB multipart upload through the HTTP route limit", func(t *testing.T) {
