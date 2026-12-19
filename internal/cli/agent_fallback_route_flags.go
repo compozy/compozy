@@ -180,7 +180,7 @@ func agentFallbackChainFromRecord(chain []contract.RoleFallbackStatus) []contrac
 func agentFallbackChainRows(chain []contract.RoleFallbackStatus) [][]string {
 	rows := make([][]string, 0, len(chain))
 	for _, route := range chain {
-		rows = append(rows, []string{route.Provider, route.Model, route.ReasoningEffort, route.Command})
+		rows = append(rows, []string{route.Provider, route.Model, humanLabel(route.ReasoningEffort), route.Command})
 	}
 	return rows
 }

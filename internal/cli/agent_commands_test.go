@@ -180,6 +180,63 @@ func TestAgentListAndInfoCommands(t *testing.T) {
 	})
 }
 
+func TestAgentDefinitionLanguage(t *testing.T) {
+	t.Run("Should translate agent metadata and keep authored values and TOON unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := AgentRecord{
+			Name:            "waiting",
+			Label:           "pending",
+			Kind:            "on_demand",
+			Layer:           "project_profile",
+			Permissions:     "approve-reads",
+			Prompt:          "always_on",
+			WorkspaceAccess: "unrestricted",
+			ReasoningEffort: "max",
+			Speed:           contract.SpeedFast,
+			Shadows:         []contract.AgentDefinitionShadowPayload{{Layer: "profile"}, {Layer: "user"}},
+			EffectiveRuntime: &contract.AgentEffectiveRuntimePayload{
+				Permissions: "approve-edits",
+				Sources: contract.AgentEffectiveRuntimeSources{
+					Permissions: contract.AgentRuntimeValueSourceConfigOverride,
+				},
+				SessionEnvStatus: []contract.SettingsProviderCredentialStatusPayload{
+					{Name: "TOKEN", SecretRef: "env:TOKEN", Source: "env", Present: true, Required: false},
+				},
+			},
+		}
+		detail := agentBundle(&record)
+		got, err := detail.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"sob demanda", "máximo", "rápida", "perfil do projeto", "perfil, usuário", "aprovar leituras",
+			"aprovar edições (configuração específica)", "Acesso ao workspace", "sem restrições", "variável de ambiente",
+			"env:TOKEN", "pending", "waiting", "always_on",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		list, err := agentListBundle([]AgentRecord{record}).human()
+		if err != nil || !strings.Contains(list, "perfil do projeto") || !strings.Contains(list, "aprovar leituras") {
+			t.Fatalf("agent list = %q, error = %v", list, err)
+		}
+		toon, err := detail.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"project_profile", "profile, user", "approve-reads", "approve-edits",
+			"config_override", "env:TOKEN,env,true,false",
+		} {
+			if !strings.Contains(toon, want) {
+				t.Fatalf("missing %q in TOON %q", want, toon)
+			}
+		}
+	})
+}
+
 func TestAgentInfoToonFallbackChain(t *testing.T) {
 	t.Parallel()
 

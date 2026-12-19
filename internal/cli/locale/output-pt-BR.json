@@ -2206,5 +2206,22 @@
     "1 auto-accepted": "1 aceita automaticamente",
     "%s auto-accepted": "%s aceitas automaticamente",
     "%s waiting": "%s aguardando",
-    "  Proposal %s %s\n": "  Proposta %s %s\n"
+    "  Proposal %s %s\n": "  Proposta %s %s\n",
+    "project": "projeto",
+    "project_profile": "perfil do projeto",
+    "workspace_access": "Acesso ao workspace",
+    "unrestricted": "sem restrições",
+    "always_on": "sempre ativo",
+    "on_demand": "sob demanda",
+    "max": "máximo",
+    "standard": "padrão",
+    "project_default": "padrão do projeto",
+    "provider_default": "padrão do provider",
+    "model_default": "padrão do modelo",
+    "config_override": "configuração específica",
+    "always_on_default": "padrão de agentes sempre ativos",
+    "deny-all": "negar tudo",
+    "approve-reads": "aprovar leituras",
+    "approve-edits": "aprovar edições",
+    "approve-all": "aprovar tudo"
 }
