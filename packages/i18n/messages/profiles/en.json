@@ -135,5 +135,7 @@
     "profiles_violet": "Violet",
     "profiles_pink": "Pink",
     "profiles_amber": "Amber",
-    "profiles_brown": "Brown"
+    "profiles_brown": "Brown",
+    "profiles_automation_active": "active",
+    "profiles_automation_paused": "paused"
 }

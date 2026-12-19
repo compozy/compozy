@@ -185,6 +185,10 @@ function ConfirmDialogTypingField({
   confirmInputProps: ConfirmDialogProps["confirmInputProps"];
 }) {
   const locale = useLocale();
+  // Keep the exact confirmation text in its own span, at the position the translation specifies.
+  const [before, after] = m
+    .ui_controls_confirmation_instruction({ value: "\uFFFC" }, { locale })
+    .split("\uFFFC");
   const inputId = confirmInputProps?.id ?? "confirm-dialog-typing";
   return (
     <div className="px-5 py-4">
@@ -192,7 +196,9 @@ function ConfirmDialogTypingField({
         <FieldContent>
           <FieldLabel htmlFor={inputId}>{m.ui_controls_type_to_confirm({}, { locale })}</FieldLabel>
           <FieldDescription>
-            Enter <span className="font-mono">{confirmTyping}</span> to enable this action.
+            {before}
+            <span className="font-mono">{confirmTyping}</span>
+            {after}
           </FieldDescription>
         </FieldContent>
         <Input

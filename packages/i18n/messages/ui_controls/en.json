@@ -273,5 +273,8 @@
     "ui_controls_show_full_title": "Show full title:",
     "ui_controls_full_title": "Full title",
     "ui_controls_one_must_fix": "1 must fix",
-    "ui_controls_must_fix_count": "{count} must fix"
+    "ui_controls_must_fix_count": "{count} must fix",
+    "ui_controls_confirmation_instruction": "Enter {value} to enable this action.",
+    "ui_controls_markdown_image": "image",
+    "ui_controls_markdown_image_fallback": "[image: {alt}]"
 }
