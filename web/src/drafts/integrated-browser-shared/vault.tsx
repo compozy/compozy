@@ -47,7 +47,7 @@ const fields: FilterFieldsConfig<string> = [
     key: "namespace",
     label: "Namespace",
     type: "select",
-    options: [...VAULT_NAMESPACES, "browser"].map(value => ({ value, label: value })),
+    options: VAULT_NAMESPACES.map(value => ({ value, label: value })),
   },
 ];
 

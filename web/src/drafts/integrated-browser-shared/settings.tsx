@@ -6,7 +6,6 @@ import {
   Cpu,
   Download,
   FolderOpen,
-  Globe,
   History,
   RefreshCw,
   Settings,
@@ -34,17 +33,7 @@ import { BrowserPreferences } from "./preferences";
 import { OriginPolicies, Profiles } from "./profiles";
 import { BrowserSettingLabel } from "./settings-label";
 
-const sections = [
-  ...SETTINGS_SECTIONS.slice(0, 2),
-  {
-    slug: "browser",
-    label: "Browser",
-    group: "workspace",
-    icon: Globe,
-    keywords: "engine chromium profiles cookies vault origins journal search remote",
-  },
-  ...SETTINGS_SECTIONS.slice(2),
-];
+const sections = SETTINGS_SECTIONS;
 
 function Navigation() {
   const [query, setQuery] = useState("");
