@@ -180,11 +180,14 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
 type Tab = ReturnType<typeof useBrowserTab>;
 type TabView = { tab: Tab; viewer: boolean };
 
+const dismissNotice = () => visit("tab", "ready");
+
 function PageNotice({ state }: { state: string }) {
   if (state !== "popup" && state !== "pdf" && state !== "clipboard" && state !== "reconnecting")
     return null;
-  const dismiss = () => visit("tab", "ready");
-  return <BrowserInfobar {...noticeFixtures[state]} action={dismiss} dismiss={dismiss} />;
+  return (
+    <BrowserInfobar {...noticeFixtures[state]} action={dismissNotice} dismiss={dismissNotice} />
+  );
 }
 function ControlBanner({ tab, viewer }: TabView) {
   const state = viewer

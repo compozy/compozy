@@ -47,6 +47,11 @@ export function BrowserFindBar({
   tabId: string;
   onClose: () => void;
 }) {
+  const search = usePageSearch(scope, tabId);
+  return <BrowserFindView {...search} onClose={onClose} />;
+}
+
+function usePageSearch(scope: BrowserScope, tabId: string) {
   const [text, setText] = useState("");
   const client = useQueryClient();
   const debounce = useRef<number | undefined>(undefined);
@@ -80,19 +85,16 @@ export function BrowserFindBar({
     window.clearTimeout(debounce.current);
     mutate({ term: text, index: data ? parseInt(data, 10) - 1 + delta : 0 });
   };
-  return (
-    <BrowserFindView
-      text={text}
-      result={error ? "Find unavailable" : data === "0/0" ? "No match" : data}
-      busy={isPending}
-      onChange={value => {
-        reset();
-        setText(value);
-      }}
-      onMove={move}
-      onClose={onClose}
-    />
-  );
+  return {
+    text,
+    result: error ? "Find unavailable" : data === "0/0" ? "No match" : data,
+    busy: isPending,
+    onChange: (value: string) => {
+      reset();
+      setText(value);
+    },
+    onMove: move,
+  };
 }
 
 export function BrowserFindView({

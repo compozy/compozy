@@ -19,7 +19,7 @@ import {
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserLog, BrowserScope, BrowserTab } from "../types";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -136,6 +136,15 @@ const levels = [
   { value: "error", label: "Errors" },
 ];
 
+function useLogFollow(last: BrowserLog["seq"] | undefined) {
+  const [follow, setFollow] = useState(false);
+  const tail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
+  }, [follow, last]);
+  return { follow, setFollow, tail };
+}
+
 function BrowserLogs({
   scope,
   tabId,
@@ -148,8 +157,6 @@ function BrowserLogs({
   const [level, setLevel] = useState("");
   const [failed, setFailed] = useState(false);
   const [after, setAfter] = useState("");
-  const [follow, setFollow] = useState(false);
-  const tail = useRef<HTMLDivElement>(null);
   const logs = useBrowserLogs(scope, tabId, {
     kind,
     level,
@@ -158,10 +165,7 @@ function BrowserLogs({
     limit: 100,
   });
   const entries = logs.data?.entries ?? [];
-  const last = entries.at(-1)?.seq;
-  useEffect(() => {
-    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
-  }, [follow, last]);
+  const { follow, setFollow, tail } = useLogFollow(entries.at(-1)?.seq);
   return (
     <div className="space-y-3">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-canvas py-1">
