@@ -30,6 +30,7 @@ export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> 
   onClose?: () => void;
   stale?: boolean;
   onCreateSession?: () => void;
+  onAnnotationPanelChange?: (tabId: string | undefined) => void;
 };
 export type BrowserWindowState = ReturnType<typeof useBrowserWindow>;
 export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
@@ -42,9 +43,13 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   // Finish a pending resize before the daemon freezes the viewport for annotation.
   const viewportScope = { id: hashKey(browserKeys.tab(scope, id)) };
   const editor = useBrowserAnnotations(props, tab, viewportScope, desktop ? bridge : undefined);
+  const { onAnnotationPanelChange, visible } = props;
+  useEffect(() => {
+    if (!editor.session || visible === false || !onAnnotationPanelChange) return;
+    onAnnotationPanelChange(id);
+    return () => onAnnotationPanelChange(undefined);
+  }, [editor.session, id, visible, onAnnotationPanelChange]);
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
-  const invalidateBrowser = () =>
-    void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
   const {
     control,
     controlPending,
@@ -66,7 +71,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh
   );
   const { nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
-    useBrowserNavigation(scope, tab, props.searchUrl, invalidateBrowser);
+    useBrowserNavigation(scope, tab, props.searchUrl, refresh);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
@@ -76,7 +81,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const display = useMutation({
     mutationFn: (change: { zoom: number } | { color_scheme: string }) =>
       browserApi.act(scope, id, { action: "set_appearance", ...change }),
-    onSettled: invalidateBrowser,
+    onSettled: refresh,
     onError: showError,
   });
   const { more, ...panels } = useWindowActions({
@@ -86,7 +91,6 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     editor,
     locked,
     refresh,
-    invalidateBrowser,
   });
   const notices = useBrowserPageInbox(props, tab, !locked);
   return {
@@ -256,7 +260,7 @@ function useBrowserNavigation(
   scope: BrowserScope,
   tab: BrowserTab,
   searchUrl: string | undefined,
-  invalidateBrowser: () => void
+  refresh: () => void
 ) {
   const id = tab.tab_id;
   const abort = useRef<AbortController | null>(null);
@@ -272,7 +276,7 @@ function useBrowserNavigation(
         abort.current.signal
       );
     },
-    onSettled: invalidateBrowser,
+    onSettled: refresh,
   });
   const stop = useMutation({
     mutationFn: async (request: AbortController | null) => {
@@ -298,7 +302,7 @@ function useBrowserNavigation(
         nav.reset();
       }
     },
-    onSettled: invalidateBrowser,
+    onSettled: refresh,
     onError: showError,
   });
   const navigate = (input: string) => {

@@ -127,17 +127,22 @@ describe("BrowserAnnotationPanel", () => {
     const { app, client } = setup();
     const resizing = createDeferred<Awaited<ReturnType<typeof browserApi.resize>>>();
     vi.spyOn(browserApi, "resize").mockReturnValue(resizing.promise);
-    const { result } = renderHook(() => useBrowserWindow(app, tab), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    });
+    const onAnnotationPanelChange = vi.fn();
+    const { result } = renderHook(
+      () => useBrowserWindow({ ...app, onAnnotationPanelChange }, tab),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
     act(() => result.current.resize.mutate(tab.viewport));
     await waitFor(() => expect(browserApi.resize).toHaveBeenCalledOnce());
     act(() => result.current.chrome.more("annotate"));
     await waitFor(() => expect(result.current.editor.busy).toBe(true));
     expect(result.current.locked).toBe(true);
     expect(browserApi.startAnnotation).not.toHaveBeenCalled();
+    expect(onAnnotationPanelChange).not.toHaveBeenCalled();
     resizing.resolve({
       tab_id: tab.tab_id,
       action: "resize",
@@ -147,8 +152,10 @@ describe("BrowserAnnotationPanel", () => {
       epoch: 1,
     });
     await waitFor(() => expect(result.current.editor.session?.annotation_session_id).toBe("edit"));
+    expect(onAnnotationPanelChange).toHaveBeenCalledExactlyOnceWith(tab.tab_id);
     act(() => result.current.editor.cancel());
     await waitFor(() => expect(result.current.locked).toBe(false));
+    expect(onAnnotationPanelChange).toHaveBeenLastCalledWith(undefined);
   });
 
   it("toggles only the addressed tab from the command palette and detaches on close", async () => {

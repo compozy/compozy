@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
+import { browserKeys } from "../lib/query-keys";
 import type { BrowserScope, BrowserTab } from "../types";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
 import type { BrowserWindowOptions } from "./use-browser-window";
@@ -15,7 +16,6 @@ interface WindowActions {
   editor: BrowserAnnotationEditor;
   locked: boolean;
   refresh: () => void;
-  invalidateBrowser: () => void;
 }
 
 function showError(error: Error) {
@@ -70,15 +70,8 @@ async function clearBrowserData(scope: BrowserScope, profile: string) {
   toast.success("Browser data cleared", { description });
 }
 
-export function useWindowActions({
-  props,
-  tab,
-  bridge,
-  editor,
-  locked,
-  refresh,
-  invalidateBrowser,
-}: WindowActions) {
+export function useWindowActions({ props, tab, bridge, editor, locked, refresh }: WindowActions) {
+  const client = useQueryClient();
   const { workspaceId, computerId, profile } = props;
   const scope = { workspaceId, computerId, profile };
   const id = tab.tab_id;
@@ -103,7 +96,16 @@ export function useWindowActions({
     onSuccess: () => {
       setConfirm(undefined);
     },
-    onSettled: invalidateBrowser,
+    onSettled: () => {
+      const prefix = browserKeys.all(scope);
+      void client.invalidateQueries({
+        queryKey: prefix,
+        predicate: query => {
+          const kind = query.queryKey[prefix.length];
+          return kind === "tab" || kind === "tabs" || kind === "profiles" || kind === "login";
+        },
+      });
+    },
   });
   const screenshot = useMutation({
     mutationFn: () => browserApi.screenshot(scope, id),
@@ -112,7 +114,8 @@ export function useWindowActions({
         description: result.screenshot_path,
         action: { label: "Journal", onClick: () => props.onOpenJournal(id, "save_screenshot") },
       });
-      invalidateBrowser();
+      void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
+      void client.invalidateQueries({ queryKey: browserKeys.facets(scope) });
     },
     onError: showError,
   });

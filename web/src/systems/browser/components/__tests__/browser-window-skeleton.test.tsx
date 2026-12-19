@@ -650,6 +650,34 @@ it("shows the generic failure for unknown codes from older browsers", () => {
   expect(screen.queryByText(/token=private/)).toBeNull();
 });
 
+it("refreshes the navigated tab without invalidating binary files or another tab", async () => {
+  const client = new QueryClient();
+  const files = [
+    browserKeys.pdf(app, tab.tab_id, "document"),
+    browserKeys.thumbnail(app, "shot", 320),
+    browserKeys.artifact(app, "shot"),
+  ];
+  for (const key of files) client.setQueryData(key, new Blob(["cached"]));
+  const other = browserKeys.tab(app, "brw_2");
+  client.setQueryData(other, { ...tab, tab_id: "brw_2" });
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue(tab);
+  vi.spyOn(browserApi, "navigate").mockResolvedValue({
+    tab_id: tab.tab_id,
+    title: tab.title,
+    url: tab.url,
+    http_status: 200,
+    load_error: "",
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} focused visible />
+    </QueryClientProvider>
+  );
+  fireEvent.keyDown(await screen.findByLabelText("Page"), { key: "r", metaKey: true });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  for (const key of [...files, other]) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+});
+
 it("stops only the navigation that the loading snapshot identifies", async () => {
   const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
     tab_id: tab.tab_id,
