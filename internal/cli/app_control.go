@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -71,12 +70,12 @@ func appControlPresence(
 	if ok && (appErr.code == appNotRunningCode || appErr.code == appControlUnavailableCode) {
 		return false, "", nil
 	}
-	return false, "", fmt.Errorf("app: probe control channel: %w", err)
+	return false, "", wrapCLIError("app: probe control channel", err)
 }
 
 func callAppControl(ctx context.Context, socketPath string, method string, params any) (any, error) {
 	if ctx == nil {
-		return nil, errors.New("app control: context is required")
+		return nil, cliErrorf("app control: context is required")
 	}
 	if _, err := os.Stat(socketPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -86,7 +85,7 @@ func callAppControl(ctx context.Context, socketPath string, method string, param
 				err,
 			)
 		}
-		return nil, fmt.Errorf("app control: inspect socket: %w", err)
+		return nil, wrapCLIError("app control: inspect socket", err)
 	}
 	token, err := readAppControlToken(socketPath)
 	if err != nil {
@@ -112,7 +111,7 @@ func callAppControl(ctx context.Context, socketPath string, method string, param
 		if err := connection.SetDeadline(deadline); err != nil {
 			return nil, closeAppControlAfterError(
 				connection,
-				fmt.Errorf("app control: set deadline: %w", err),
+				wrapCLIError("app control: set deadline", err),
 			)
 		}
 	}
@@ -138,18 +137,18 @@ func readAppControlToken(socketPath string) (string, error) {
 	tokenPath := filepath.Join(filepath.Dir(socketPath), "app.token")
 	info, err := os.Stat(tokenPath)
 	if err != nil {
-		return "", fmt.Errorf("app control: inspect token: %w", err)
+		return "", wrapCLIError("app control: inspect token", err)
 	}
 	if info.Size() <= 0 || info.Size() > 4096 {
-		return "", errors.New("app control: token size is invalid")
+		return "", cliErrorf("app control: token size is invalid")
 	}
 	data, err := os.ReadFile(tokenPath)
 	if err != nil {
-		return "", fmt.Errorf("app control: read token: %w", err)
+		return "", wrapCLIError("app control: read token", err)
 	}
 	token := strings.TrimSpace(string(data))
 	if token == "" {
-		return "", errors.New("app control: token is empty")
+		return "", cliErrorf("app control: token is empty")
 	}
 	return token, nil
 }

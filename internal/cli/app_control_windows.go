@@ -5,7 +5,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"regexp"
 	"strings"
@@ -29,15 +28,15 @@ func dialAppControlWithProcessInspector(
 ) (net.Conn, error) {
 	contents, err := fileutil.ReadPrivateFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("app control: read pipe discovery: %w", err)
+		return nil, wrapCLIError("app control: read pipe discovery", err)
 	}
 	address := strings.TrimSpace(string(contents))
 	if !appControlPipePattern.MatchString(address) {
-		return nil, errors.New("app control: invalid local pipe address")
+		return nil, cliErrorf("app control: invalid local pipe address")
 	}
 	connection, err := winio.DialPipeContext(ctx, address)
 	if err != nil {
-		return nil, fmt.Errorf("app control: connect to pipe: %w", err)
+		return nil, wrapCLIError("app control: connect to pipe", err)
 	}
 	if err := validateAppControlPipeOwner(connection, inspectProcess); err != nil {
 		return nil, errors.Join(err, connection.Close())
@@ -48,22 +47,22 @@ func dialAppControlWithProcessInspector(
 func validateAppControlPipeOwner(connection net.Conn, inspectProcess func(uint32) (string, string, error)) error {
 	file, ok := connection.(interface{ Fd() uintptr })
 	if !ok {
-		return errors.New("app control: pipe handle is unavailable")
+		return cliErrorf("app control: pipe handle is unavailable")
 	}
 	var pid uint32
 	if err := windows.GetNamedPipeServerProcessId(windows.Handle(file.Fd()), &pid); err != nil {
-		return fmt.Errorf("app control: inspect pipe server: %w", err)
+		return wrapCLIError("app control: inspect pipe server", err)
 	}
 	sid, _, err := inspectProcess(pid)
 	if err != nil {
-		return fmt.Errorf("app control: inspect pipe owner: %w", err)
+		return wrapCLIError("app control: inspect pipe owner", err)
 	}
 	operator, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return fmt.Errorf("app control: inspect current user: %w", err)
+		return wrapCLIError("app control: inspect current user", err)
 	}
 	if sid != operator.User.Sid.String() {
-		return errors.New("app control: pipe server belongs to another user")
+		return cliErrorf("app control: pipe server belongs to another user")
 	}
 	return nil
 }

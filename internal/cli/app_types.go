@@ -83,11 +83,11 @@ type appInstallation struct {
 var compiledAppStateSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	var definition any
 	if err := json.Unmarshal(appschema.Definition, &definition); err != nil {
-		return nil, fmt.Errorf("decode canonical schema: %w", err)
+		return nil, wrapCLIError("decode canonical schema", err)
 	}
 	compiler := jsonschema.NewCompiler()
 	if err := compiler.AddResource("app-state.schema.json", definition); err != nil {
-		return nil, fmt.Errorf("register canonical schema: %w", err)
+		return nil, wrapCLIError("register canonical schema", err)
 	}
 	return compiler.Compile("app-state.schema.json")
 })
@@ -99,7 +99,7 @@ func resolveAppStatus(
 ) (AppStatusReport, error) {
 	installation, err := deps.resolveAppInstallation(ctx, homePaths)
 	if err != nil {
-		return AppStatusReport{}, fmt.Errorf("app: resolve platform registration: %w", err)
+		return AppStatusReport{}, wrapCLIError("app: resolve platform registration", err)
 	}
 	report := AppStatusReport{
 		SchemaVersion: appstatecontract.SchemaVersion,
@@ -133,7 +133,7 @@ func resolveAppStatus(
 	}
 	if record.State == "skew" && len(record.Runtime) > 0 {
 		if err := json.Unmarshal(record.Runtime, &report.Runtime.Version); err != nil {
-			return AppStatusReport{}, fmt.Errorf("app: decode runtime version: %w", err)
+			return AppStatusReport{}, wrapCLIError("app: decode runtime version", err)
 		}
 	}
 	if record.Update != nil {
@@ -222,13 +222,13 @@ func readAppStateRecord(homePaths compozyconfig.HomePaths) (appStateRecord, bool
 		return appStateRecord{}, false, nil
 	}
 	if err != nil {
-		return appStateRecord{}, false, fmt.Errorf("app: read state record: %w", err)
+		return appStateRecord{}, false, wrapCLIError("app: read state record", err)
 	}
 	var version struct {
 		SchemaVersion int `json:"schema_version"`
 	}
 	if err := json.Unmarshal(raw, &version); err != nil {
-		return appStateRecord{}, false, fmt.Errorf("app: decode state version: %w", err)
+		return appStateRecord{}, false, wrapCLIError("app: decode state version", err)
 	}
 	if version.SchemaVersion != appstatecontract.SchemaVersion {
 		return appStateRecord{}, false, newAppCommandError(
@@ -238,11 +238,11 @@ func readAppStateRecord(homePaths compozyconfig.HomePaths) (appStateRecord, bool
 		)
 	}
 	if err := validateAppStateJSON(raw); err != nil {
-		return appStateRecord{}, false, fmt.Errorf("app: validate state record: %w", err)
+		return appStateRecord{}, false, wrapCLIError("app: validate state record", err)
 	}
 	var record appStateRecord
 	if err := json.Unmarshal(raw, &record); err != nil {
-		return appStateRecord{}, false, fmt.Errorf("app: decode state record: %w", err)
+		return appStateRecord{}, false, wrapCLIError("app: decode state record", err)
 	}
 	return record, true, nil
 }
@@ -250,10 +250,10 @@ func readAppStateRecord(homePaths compozyconfig.HomePaths) (appStateRecord, bool
 func validateAppStatusReport(report AppStatusReport) (AppStatusReport, error) {
 	raw, err := json.Marshal(report)
 	if err != nil {
-		return AppStatusReport{}, fmt.Errorf("app: encode status report: %w", err)
+		return AppStatusReport{}, wrapCLIError("app: encode status report", err)
 	}
 	if err := validateAppStateJSON(raw); err != nil {
-		return AppStatusReport{}, fmt.Errorf("app: validate status report: %w", err)
+		return AppStatusReport{}, wrapCLIError("app: validate status report", err)
 	}
 	return report, nil
 }
@@ -261,7 +261,7 @@ func validateAppStatusReport(report AppStatusReport) (AppStatusReport, error) {
 func validateAppStateJSON(raw []byte) error {
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return fmt.Errorf("decode JSON: %w", err)
+		return wrapCLIError("decode JSON", err)
 	}
 	schema, err := compiledAppStateSchema()
 	if err != nil {

@@ -148,6 +148,9 @@ func renderCLIContextError(err error) (string, bool) {
 // A failed upload can report both the original failure and cleanup failures.
 // Keep provider messages and wrappers with their own formatting intact.
 func humanCLIErrorText(err error) string {
+	if appErr, ok := errors.AsType[*appCommandError](err); ok && appErr != nil && appErr.Error() == err.Error() {
+		return appErr.humanMessage()
+	}
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
 		for _, stop := range []error{context.DeadlineExceeded, context.Canceled} {

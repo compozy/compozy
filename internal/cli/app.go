@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -30,7 +29,7 @@ func newAppCommand(deps commandDeps) *cobra.Command {
 			if len(args) == 0 {
 				return nil
 			}
-			return fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath())
+			return cliErrorf("unknown command %q for %q", args[0], cmd.CommandPath())
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
@@ -53,7 +52,7 @@ func newAppStatusCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			homePaths, err := deps.resolveHome()
 			if err != nil {
-				return fmt.Errorf("app status: resolve home: %w", err)
+				return wrapCLIError("app status: resolve home", err)
 			}
 			report, err := resolveAppStatus(cmd.Context(), deps, homePaths)
 			if err != nil {
@@ -80,11 +79,11 @@ func newAppOpenCommand(deps commandDeps) *cobra.Command {
 			}
 			homePaths, err := deps.resolveHome()
 			if err != nil {
-				return fmt.Errorf("app open: resolve home: %w", err)
+				return wrapCLIError("app open: resolve home", err)
 			}
 			installation, err := deps.resolveAppInstallation(cmd.Context(), homePaths)
 			if err != nil {
-				return fmt.Errorf("app open: resolve platform registration: %w", err)
+				return wrapCLIError("app open: resolve platform registration", err)
 			}
 			running, err := appRecordRunning(cmd.Context(), homePaths, deps)
 			if err != nil {
@@ -138,11 +137,11 @@ func newAppControlCommand(deps commandDeps, use string, short string, method str
 func runAppControlCommand(cmd *cobra.Command, deps commandDeps, method string, params any) error {
 	homePaths, err := deps.resolveHome()
 	if err != nil {
-		return fmt.Errorf("app control: resolve home: %w", err)
+		return wrapCLIError("app control: resolve home", err)
 	}
 	installation, err := deps.resolveAppInstallation(cmd.Context(), homePaths)
 	if err != nil {
-		return fmt.Errorf("app control: resolve platform registration: %w", err)
+		return wrapCLIError("app control: resolve platform registration", err)
 	}
 	if !installation.Installed {
 		return newAppCommandError(appNotInstalledCode, "the CompozyOS desktop app is not installed", nil)
@@ -201,10 +200,10 @@ func appStatusBundle(report AppStatusReport) outputBundle {
 		},
 		human: func() (string, error) {
 			return renderHumanSection("CompozyOS desktop app", []keyValue{
-				{Label: cliInstalledValue, Value: strconv.FormatBool(report.Installed)},
+				{Label: cliInstalledValue, Value: humanBool(report.Installed)},
 				{Label: versionValue, Value: stringOrDash(report.AppVersion)},
-				{Label: "Running", Value: strconv.FormatBool(report.Running)},
-				{Label: cliOutputStateValue, Value: stringOrDash(report.State)},
+				{Label: "Running", Value: humanBool(report.Running)},
+				{Label: cliOutputStateValue, Value: stringOrDash(humanState("app_state.", report.State))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -230,7 +229,7 @@ func appControlBundle(action string, result any) outputBundle {
 			return writeJSONLine(cmd, payload)
 		},
 		human: func() (string, error) {
-			return "Desktop app action completed: " + action, nil
+			return humanLabel("Desktop app action completed: ") + humanState("app_action.", action), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("app", []string{authoredContextActionKey}, []string{action}), nil

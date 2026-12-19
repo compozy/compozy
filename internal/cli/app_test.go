@@ -22,6 +22,40 @@ import (
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
+func TestAppControlLanguage(t *testing.T) {
+	t.Run("Should keep desktop state and control action identifiers in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			bundle  outputBundle
+			human   string
+			machine string
+		}{
+			{appStatusBundle(AppStatusReport{Installed: true, State: "skew"}), "versões incompatíveis", "skew"},
+			{appControlBundle("open", nil), "Ação concluída no app para desktop: abrir", "open"},
+		} {
+			if got, err := tc.bundle.human(); err != nil || !strings.Contains(got, tc.human) {
+				t.Fatalf("human output = %q, %v", got, err)
+			}
+			if got, err := tc.bundle.toon(); err != nil || !strings.Contains(got, tc.machine) {
+				t.Fatalf("TOON output = %q, %v", got, err)
+			}
+		}
+	})
+	t.Run("Should preserve a structured target error while explaining it in Portuguese", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := appTargetURL("relative")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "caminho absoluto do produto") {
+			t.Fatalf("human error = %q", got)
+		}
+		typed, ok := errors.AsType[*appCommandError](err)
+		if !ok || typed.code != invalidTargetPathCode ||
+			typed.Error() != "the app target must be an absolute product path" {
+			t.Fatalf("target error = %v", err)
+		}
+	})
+}
+
 func TestAppStatusReportsCanonicalState(t *testing.T) {
 	t.Parallel()
 
