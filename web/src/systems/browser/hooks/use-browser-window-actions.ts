@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
@@ -24,6 +24,7 @@ function showError(error: Error) {
   if (error.name !== "AbortError") toast.error(error.message);
 }
 
+type ClearPreview = Awaited<ReturnType<typeof browserApi.previewProfileClear>>;
 type ClearResult = Awaited<ReturnType<typeof browserApi.clearProfile>>;
 
 function blockerMessage(blocker: string) {
@@ -44,20 +45,25 @@ function blockerMessage(blocker: string) {
 export function useProfileActionScope(scope: BrowserScope, id: string, clear: boolean) {
   const pages = useBrowserTabs(scope, !clear);
   const preview = useQuery(browserQueries.clearPreview(scope, clear ? id : ""));
-  if (clear) {
-    const result = preview.data;
-    const count = result?.affected_tabs;
-    if (preview.isPending || preview.isFetching) return { count: 0 };
-    if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
-      return {
-        count: 0,
-        error:
-          "Could not verify the affected tabs. Update CompozyOS on this computer before you clear browser data.",
-      };
-    return { count, error: result.blockers?.map(blockerMessage).join(" ") || undefined };
-  }
-  const count = pages.tabs.filter(page => page.browser_profile === id).length;
+  return clear ? clearPreviewScope(id, preview) : switchProfileScope(id, pages);
+}
+
+function clearPreviewScope(id: string, preview: UseQueryResult<ClearPreview>) {
+  if (preview.isPending || preview.isFetching) return { count: 0 };
+  const result = preview.data;
+  const count = result?.affected_tabs;
+  if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
+    return {
+      count: 0,
+      error:
+        "Could not verify the affected tabs. Update CompozyOS on this computer before you clear browser data.",
+    };
+  return { count, error: result.blockers?.map(blockerMessage).join(" ") || undefined };
+}
+
+function switchProfileScope(id: string, pages: ReturnType<typeof useBrowserTabs>) {
   if (pages.isPending || pages.isFetching) return { count: 0 };
+  const count = pages.tabs.filter(page => page.browser_profile === id).length;
   if (pages.isError || pages.hasNextPage || !count)
     return {
       count: 0,
