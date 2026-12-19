@@ -6,16 +6,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BrowserSession, guestPermission, PartitionGrants, tlsKey } from "../browser-session";
 import { NavigationGuard } from "../navigation";
-import { electronFixture, grant, origin, policy } from "./browser-fixture";
+import { electronFixture, origin, policy } from "./browser-fixture";
 
 const a = "https://a.invalid";
 const b = "https://b.invalid";
 
 describe("partition decisions", () => {
   it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
-    "allows only same-origin main frame %s",
+    "requires permission for a same-origin main frame %s",
     permission => {
-      expect(guestPermission(permission, a, a, true)).toBe("allow");
+      expect(guestPermission(permission, a, a, true)).toBe("prompt");
       expect(guestPermission(permission, a, b, true)).toBe("deny");
       expect(guestPermission(permission, a, a, false)).toBe("deny");
     }
@@ -93,7 +93,7 @@ describe("guest navigation", () => {
 
 function attachedSession() {
   const electron = electronFixture();
-  const grants = new PartitionGrants("", grant.partition);
+  const grants = new PartitionGrants("", "incognito-0123456789abcdef");
   const session = new BrowserSession(electron.session, grants);
   const guard = new NavigationGuard([origin]);
   guard.update(policy);
@@ -103,6 +103,7 @@ function attachedSession() {
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
     popup: vi.fn(),
+    downloadBlocked: vi.fn(),
   };
   session.attach(electron.contents, guestPolicy);
   function certificate(data: string, main = true, url = a, error = "expired") {
@@ -125,9 +126,17 @@ describe("Electron partition handlers", () => {
     expect(check("fullscreen", {}, productContents)).toBe(false);
     expect(check("fullscreen", { embeddingOrigin: b })).toBe(false);
     expect(check("fullscreen", { securityOrigin: b })).toBe(false);
-    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
+    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(false);
     expect(check("geolocation")).toBe(false);
+    guest.isFocused.mockReturnValue(false);
+    expect(await request("fullscreen")).toBe(false);
+    guest.isFocused.mockReturnValue(true);
     expect(await request("fullscreen")).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(
+      "Allow fullscreen for https://a.invalid?"
+    );
+    guestPolicy.prompt.mockClear();
+    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
     expect(await request("geolocation", { requestingUrl: b })).toBe(false);
     expect(await request("geolocation", { isMainFrame: false })).toBe(false);
     expect(guestPolicy.prompt).not.toHaveBeenCalled();
@@ -262,8 +271,8 @@ describe("Electron partition handlers", () => {
   });
 });
 
-it("keeps the opener for guarded popups and blocks hidden downloads", () => {
-  const { guest, partition, contents, window } = attachedSession();
+it("keeps the opener for guarded popups and cancels native save dialogs with a notice", () => {
+  const { guest, partition, contents, window, guestPolicy } = attachedSession();
   const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
   expect(open({ url: b, disposition: "new-window" })).toMatchObject({
     action: "allow",
@@ -273,8 +282,9 @@ it("keeps the opener for guarded popups and blocks hidden downloads", () => {
   const event = { preventDefault: vi.fn() };
   const item = { getURL: () => b, setSaveDialogOptions: vi.fn() };
   partition.emit("will-download", event, item, contents);
-  expect(item.setSaveDialogOptions).toHaveBeenCalledOnce();
+  expect(item.setSaveDialogOptions).not.toHaveBeenCalled();
+  expect(guestPolicy.downloadBlocked).toHaveBeenCalledOnce();
   window.isVisible.mockReturnValue(false);
   partition.emit("will-download", event, item, contents);
-  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
 });

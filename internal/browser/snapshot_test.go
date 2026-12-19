@@ -76,6 +76,25 @@ func TestRefRegistry(t *testing.T) {
 
 func TestFormatSnapshot(t *testing.T) {
 	t.Parallel()
+	t.Run("Should request CSS pixels only for agent images on a dense display", func(t *testing.T) {
+		t.Parallel()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
+			args, ok := params.(map[string]any)
+			if !ok || method != "Page.captureScreenshot" {
+				t.Fatalf("unexpected call %s", method)
+			}
+			clip, ok := args["clip"].(map[string]any)
+			if !ok || clip["scale"] != 0.5 || clip["width"] != 640 || clip["height"] != 480 {
+				t.Fatalf("clip = %+v", clip)
+			}
+			return json.Unmarshal([]byte(`{"data":"AQID"}`), result)
+		}}
+		stream := testInputStream(t, AttachRead, page)
+		stream.tab.info.Scale = 2
+		stream.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 640, Height: 480}
+		_, err := stream.tab.capture(t.Context(), 1)
+		requireOK(t, err)
+	})
 	t.Run("Should redact sensitive content and shed visible text before deep tree nodes", func(t *testing.T) {
 		t.Parallel()
 		values := &RedactedValues{}

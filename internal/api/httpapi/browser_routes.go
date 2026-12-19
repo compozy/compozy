@@ -24,6 +24,7 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/screenshot", handlers.BrowserOperation("save_screenshot"))
 	r.GET("/workspaces/:workspace_id/browser-artifacts/:id", handlers.BrowserOperation("artifact"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/act", handlers.BrowserOperation("act"))
+	r.POST("/workspaces/:workspace_id/browsers/:tab_id/find", handlers.BrowserOperation("find"))
 	r.POST("/workspaces/:workspace_id/browsers/:tab_id/wait", handlers.BrowserOperation("wait"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/logs", handlers.BrowserOperation("logs"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/evaluate", handlers.BrowserOperation("evaluate"))

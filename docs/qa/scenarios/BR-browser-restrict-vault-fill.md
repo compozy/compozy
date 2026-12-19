@@ -24,5 +24,8 @@ Integrated Browser · S9 · US-015 · IT-015 · E2E-009
 4. Fill the authorized field with `secret_ref`. Check snapshots, logs, screenshots and journal entries for unintended disclosure.
 5. Request agent evaluation on the tab and its popup. Expect `browser_tab_tainted_evaluate_denied`.
 6. Delete and recreate the test secret. Verify the old policy no longer authorizes a fill.
+7. On a 2× display, repeat in a 2500 × 600 CSS pixel viewport. Check the full mask through the last column.
+8. Delay a frame acknowledgment before the fill. Resume and reconnect both viewers. Confirm that no queued image exposes the value.
+9. Verify that the read-only viewer receives no tainted frame. Check the operator screenshot and annotation crop for the same protection.
 
 2026-12-19 · Local scope. A synthetic secret required its exact origin. Recreating it invalidated the grant. Tests covered frame focus and popup taint.

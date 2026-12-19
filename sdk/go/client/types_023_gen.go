@@ -2,7 +2,48 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// RosterPage is a daemon API value.
+type RosterPage struct {
+	RunID         RunID          `json:"run_id"`
+	LoopName      string         `json:"loop_name"`
+	RunStatus     Status         `json:"run_status"`
+	Nodes         []RosterNode   `json:"nodes"`
+	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
+	NextCursor    string         `json:"next_cursor,omitempty"`
+}
+
+// RouteIntent is a daemon API value.
+// RouteIntent preserves its custom JSON wire representation.
+type RouteIntent = json.RawMessage
+
+// RouteKind is a daemon API value.
+type RouteKind string
+
+// RouteSpec is a daemon API value.
+type RouteSpec struct {
+	When string `json:"when"`
+	To   NodeID `json:"to"`
+}
+
+// Row is a daemon API value.
+type Row struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Subtitle    string            `json:"subtitle,omitempty"`
+	Icon        string            `json:"icon,omitempty"`
+	Badge       *ViewBadge        `json:"badge,omitempty"`
+	Keywords    []string          `json:"keywords,omitempty"`
+	Accessories []string          `json:"accessories,omitempty"`
+	Detail      *DetailBody       `json:"detail,omitempty"`
+	Actions     []RowAction       `json:"actions,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
 
 // RowAction is a daemon API value.
 type RowAction struct {
@@ -386,58 +427,4 @@ type Selection struct {
 	ID        string `json:"id"`
 	ValueID   string `json:"value_id,omitempty"`
 	BoolValue *bool  `json:"bool_value,omitzero"`
-}
-
-// SendPromptResultPayload is a daemon API value.
-type SendPromptResultPayload struct {
-	HeldReason            string                    `json:"held_reason,omitempty"`
-	HeldInstanceID        string                    `json:"held_instance_id,omitempty"`
-	TargetSessionID       string                    `json:"target_session_id,omitempty"`
-	ReplyWatch            *ReplyWatchRefPayload     `json:"reply_watch,omitempty"`
-	TargetWorkspaceID     string                    `json:"target_workspace_id,omitempty"`
-	Disposition           Disposition               `json:"disposition,omitempty"`
-	SteerDelivery         SteerDeliveryMode         `json:"steer_delivery,omitempty"`
-	TurnID                string                    `json:"turn_id,omitempty"`
-	EntryID               string                    `json:"entry_id,omitempty"`
-	Status                string                    `json:"status"`
-	Mode                  PromptMode                `json:"mode,omitempty"`
-	Delivery              PromptDelivery            `json:"delivery"`
-	MessageID             string                    `json:"message_id"`
-	IdempotencyKey        string                    `json:"idempotency_key"`
-	Replayed              bool                      `json:"replayed"`
-	QueueEntryID          string                    `json:"queue_entry_id,omitempty"`
-	QueuePosition         int                       `json:"queue_position"`
-	QueueGeneration       int64                     `json:"queue_generation,omitzero"`
-	EstimatedSendAt       *time.Time                `json:"estimated_send_at,omitempty"`
-	PreviousTurnID        string                    `json:"previous_turn_id,omitempty"`
-	NewTurnID             string                    `json:"new_turn_id,omitempty"`
-	CanceledQueuedEntries int                       `json:"canceled_queued_entries,omitzero"`
-	Side                  *SessionSideCommandResult `json:"side,omitzero"`
-	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
-	ToolGrant             *SessionToolGrantResult   `json:"tool_grant,omitempty"`
-}
-
-// SendPromptResultResponse is a daemon API value.
-type SendPromptResultResponse struct {
-	Prompt SendPromptResultPayload `json:"prompt"`
-}
-
-// Server is a daemon API value.
-type Server struct {
-	Runtime           string   `json:"runtime"`
-	Name              string   `json:"name"`
-	Scope             string   `json:"scope"`
-	Transport         string   `json:"transport"`
-	Target            string   `json:"target"`
-	SourcePath        string   `json:"source_path"`
-	SourceLabel       string   `json:"source_label"`
-	EnabledInRuntime  bool     `json:"enabled_in_runtime"`
-	Approval          string   `json:"approval"`
-	Auth              string   `json:"auth"`
-	EnvKeys           []string `json:"env_keys"`
-	HeaderKeys        []string `json:"header_keys"`
-	AlsoInCompozy     bool     `json:"also_in_compozy"`
-	Copyable          bool     `json:"copyable"`
-	CopyBlockedReason string   `json:"copy_blocked_reason"`
-	DefinitionDigest  string   `json:"definition_digest"`
 }

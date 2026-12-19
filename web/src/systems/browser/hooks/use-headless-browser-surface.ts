@@ -2,29 +2,45 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
-import { useBrowserTabStream } from "../hooks/use-browser-tab-stream";
-import { installBrowserInput } from "../lib/browser-input";
+import { useBrowserTabStream } from "./use-browser-tab-stream";
+import { useThemePreference } from "@/systems/theme";
+import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
+import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserWireEvent, BrowserPoint } from "../lib/browser-wire-client";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserScope, BrowserTab, BrowserViewport } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
   tab: BrowserTab;
   readOnly: boolean;
   interactive: boolean;
+  visible?: boolean;
   agentName: string;
   onPopup: (url: string) => void;
   onReveal?: () => Promise<void>;
 }
-async function renderFrame(canvas: HTMLCanvasElement, jpeg: ArrayBuffer, signal: AbortSignal) {
+export async function renderFrame(
+  canvas: HTMLCanvasElement,
+  jpeg: ArrayBuffer,
+  signal: AbortSignal,
+  viewport: BrowserViewport,
+  display?: BrowserDisplay
+) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   try {
     if (signal.aborted || !canvas.isConnected) return;
-    if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-    if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("Canvas unavailable.");
-    context.drawImage(bitmap, 0, 0);
+    const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
+    const { width, height, frame } = browserCanvasSize(box, viewport, display?.dpr ?? 1);
+    if (!width || !height) throw new Error("The browser viewport has no size.");
+    // Commit CSS bounds and backing pixels in the same paint, after decode.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    canvas.style.width = frame.width + "px";
+    canvas.style.height = frame.height + "px";
+    context.drawImage(bitmap, 0, 0, width, height);
+    return viewport;
   } finally {
     bitmap.close();
   }
@@ -35,10 +51,26 @@ export function useHeadlessBrowserSurface({
   tab,
   readOnly,
   interactive,
+  visible = true,
   onPopup,
   onReveal,
 }: BrowserSurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const keyboard = useRef<HTMLTextAreaElement>(null);
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [intersecting, setIntersecting] = useState(true);
+  const [painted, setPainted] = useState<{ viewport: BrowserViewport; signal: AbortSignal }>();
+  const [pageCursor, setPageCursor] = useState("default");
+  const display = useDisplayScale(surface);
+  const { resolvedTheme } = useThemePreference();
+  useEffect(() => {
+    if (!surface || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setIntersecting(Boolean(entry?.isIntersecting))
+    );
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [surface]);
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
@@ -73,8 +105,11 @@ export function useHeadlessBrowserSurface({
         if (event.viewport?.width && event.viewport.height)
           client.setQueryData<BrowserTab>(
             queryKey,
-            old => old && { ...old, viewport: event.viewport }
+            old => old && { ...old, viewport: event.viewport, scale: event.scale ?? old.scale }
           );
+        break;
+      case "cursor":
+        setPageCursor(browserCursor(event.css));
         break;
       case "pointer":
         if (event.active === false) setCursor(undefined);
@@ -106,24 +141,50 @@ export function useHeadlessBrowserSurface({
     tabId,
     readOnly,
     onEvent,
-    paused: redacted,
-    onFrame: (jpeg, signal) => {
-      if (canvas.current && !redacted) return renderFrame(canvas.current, jpeg, signal);
+    display: display && { ...display, theme: resolvedTheme },
+    paused: redacted || !visible || !intersecting,
+    onFrame: async (jpeg, signal, next) => {
+      const el = canvas.current;
+      if (!el || redacted || signal.aborted) return;
+      const result = await renderFrame(el, jpeg, signal, next ?? tab.viewport, display);
+      if (result && !signal.aborted) {
+        setPainted(old =>
+          old?.signal === signal && old.viewport === result ? old : { viewport: result, signal }
+        );
+      }
     },
   });
+  const viewport = painted?.viewport ?? tab.viewport;
+  const paintSignal = painted?.signal;
   const canInput =
-    interactive &&
+    (interactive || (tab.control.owner === "unclaimed" && tab.viewer?.can_drive !== false)) &&
+    visible &&
+    intersecting &&
     !readOnly &&
     !redacted &&
-    (stream.state === "live" || stream.state === "degraded");
+    !tab.control.draining &&
+    !tab.control.annotating &&
+    !tab.control.devtools &&
+    stream.state === "live" &&
+    !!paintSignal &&
+    !paintSignal.aborted;
   const { send } = stream;
-  const viewport = tab.viewport;
+  const { width, height, mode } = viewport;
   useEffect(() => {
     const el = canvas.current;
-    if (el && canInput) return installBrowserInput(el, viewport, send);
-  }, [canInput, viewport, send]);
+    if (!el || !canInput || !keyboard.current || !paintSignal || paintSignal.aborted) return;
+    const dispose = installBrowserInput(el, { width, height, mode }, send, keyboard.current);
+    paintSignal.addEventListener("abort", dispose, { once: true });
+    return () => {
+      paintSignal.removeEventListener("abort", dispose);
+      if (!paintSignal.aborted) dispose();
+    };
+  }, [canInput, width, height, mode, send, paintSignal]);
   return {
     stream,
+    setSurface,
+    keyboard,
+    pageCursor,
     canvas,
     cursor,
     menu,

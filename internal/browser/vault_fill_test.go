@@ -153,6 +153,14 @@ func TestVaultFocusFirstFillAndTaint(t *testing.T) {
 				ErrorCodeTabTaintedEvaluateDenied,
 			)
 		}
+		tab := &liveTab{id: "tab", vault: v}
+		mask, err := tab.maskedLoginImage(5000, 200)
+		requireOK(t, err)
+		if !mask.Opaque() || mask.RGBAAt(4999, 199) != (color.RGBA{A: 255}) {
+			t.Fatal("incomplete 2x mask")
+		}
+		_, err = tab.maskedLoginImage(5000, 5000)
+		requireCode(t, err, ErrorCodeInvalidRequest)
 		pixels := image.NewRGBA(image.Rect(0, 0, 3, 1))
 		v.MaskCapture("child", pixels, []image.Rectangle{image.Rect(0, 0, 1, 1), image.Rect(2, 0, 3, 1)}, true)
 		if pixels.RGBAAt(0, 0) != (color.RGBA{A: 255}) || pixels.RGBAAt(2, 0).A != 255 || pixels.RGBAAt(1, 0).A != 0 {

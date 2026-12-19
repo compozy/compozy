@@ -6,6 +6,7 @@ const channels = [
   "popup",
   "crash",
   "shortcut",
+  "download_cancelled",
   "turn",
   "pointer",
   "disconnected",
@@ -73,6 +74,7 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
+    case "download_cancelled":
     case "disconnected":
     case "release":
       return true;

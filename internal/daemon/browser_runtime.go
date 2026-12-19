@@ -210,7 +210,13 @@ func (p *browserDesktopPage) Call(
 	if epoch == 0 && method == "Runtime.evaluate" {
 		epoch = p.epoch.Load()
 	}
-	return p.Driver.Call(ctx, sid, epoch, method, params, result)
+	err := p.Driver.Call(ctx, sid, epoch, method, params, result)
+	// Chromium aborts a document navigation when interception returns a 204.
+	if nav, ok := errors.AsType[*browser.DesktopNavigationError](err); ok && nav.Code == "net::ERR_ABORTED" &&
+		p.binding.tab.CapturedDocument != nil && p.binding.tab.CapturedDocument(nav.LoaderID) {
+		return nil
+	}
+	return err
 }
 
 // The socket reader must never wait for a control transfer. Its acknowledgement

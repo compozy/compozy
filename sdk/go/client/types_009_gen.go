@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// DslTerminalState is a daemon API value.
+type DslTerminalState string
+
 // DuplicateAgentOverrides is a daemon API value.
 type DuplicateAgentOverrides struct {
 	DisplayName       *string                             `json:"display_name,omitempty"`

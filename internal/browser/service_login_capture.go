@@ -16,7 +16,7 @@ import (
 // CDP does not bind DOM bounds to a capture. Use the opaque fallback when
 // a page can change its reflected text between inspection and capture.
 func (t *liveTab) maskedLoginImage(width, height int) (*image.RGBA, error) {
-	if width <= 0 || height <= 0 || width > 4096 || height > 4096 {
+	if width <= 0 || height <= 0 || width > wire.MaxFramePixels/height {
 		return nil, invalidAction()
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -96,10 +96,23 @@ func (s *Stream) captureDelay(now time.Time) time.Duration {
 	return max(0, interval-now.Sub(s.lastCapture))
 }
 
-func (s *Stream) CaptureDelay() time.Duration {
+// CaptureDelay disables the capture clock on idle, hidden or credit-starved sockets.
+func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) {
+	if s.castFailed.Load() {
+		return 0, false, io.EOF
+	}
+	native := s.tab.snapshot().Runtime == RuntimeDesktop
+	active := !s.window.Paused()
+	tainted := s.tab.vault.Tainted(s.tab.id)
+	if err := s.setCasting(ctx, active && !native && !tainted); err != nil {
+		return 0, false, err
+	}
+	if !s.window.CanCapture(time.Now()) || (!native || tainted) && !s.window.NeedsFrame() && s.latest.Load() == nil {
+		return 0, false, nil
+	}
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
-	return s.captureDelay(time.Now())
+	return s.captureDelay(time.Now()), true, nil
 }
 
 func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error) {
@@ -127,7 +140,13 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	t := s.tab
 	v := t.vault
 	var raw, masked []byte
+	state := &t.media.viewport
+	state.mu.Lock()
+	display, revision := s.viewer.display, state.revision
 	info := t.snapshot()
+	state.mu.Unlock()
+	gen := t.control.Refs().annotationSequence()
+	latest := s.latest.Swap(nil)
 	s.viewer.mu.Lock()
 	limits := s.limits
 	s.viewer.mu.Unlock()
@@ -136,10 +155,12 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		quality = DefaultStreamQuality
 	}
 	vp := info.Viewport
-	width, height := vp.Width, vp.Height
-	if limits.width > 0 && limits.width < width {
-		height = max(1, height*limits.width/width)
-		width = limits.width
+	width, height := display.frameSize(vp, limits.width)
+	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
+	if display.DPR > 0 {
+		motion := display
+		motion.DPR = 1
+		meta.MotionWidth, _ = motion.frameSize(vp, limits.width)
 	}
 	if v.Tainted(t.id) || info.VaultTainted {
 		if s.viewer.mode == AttachRead || s.viewer.actor.Kind == ActorApp {
@@ -159,25 +180,27 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 		masked = buf.Bytes()
 	} else {
-		var shot struct{ Data string }
-		params := map[string]any{"format": "jpeg", "quality": quality}
-		if width < vp.Width {
-			params["clip"] = map[string]any{
-				"x":         0,
-				"y":         0,
-				fieldWidth:  vp.Width,
-				fieldHeight: vp.Height,
-				"scale":     float64(width) / float64(vp.Width),
-			}
-		}
-		if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
-			return err
-		}
 		var err error
-		raw, err = base64.StdEncoding.DecodeString(shot.Data)
+		if display.DPR == 0 && limits.width == 0 && info.Scale <= 1 {
+			// Legacy clients request the original capture.
+			width, height = 0, 0
+		}
+		if latest != nil && !s.window.NeedsFrame() && latest.revision == revision &&
+			latest.generation == gen && latest.scale == info.Scale {
+			raw, err = t.castJPEG(ctx, info, latest.data, width, height, quality)
+		} else {
+			raw, err = t.captureStream(ctx, info, width, height, quality)
+		}
 		if err != nil {
 			return err
 		}
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if revision != state.revision || display != s.viewer.display || gen != t.control.Refs().annotationSequence() ||
+		info.Scale != t.snapshot().Scale {
+		s.window.ResetCapture(quality)
+		return nil
 	}
 	return v.OfferFrame(t.id, s.viewer, raw, masked, func(data []byte) error {
 		s.viewer.mu.Lock()
@@ -186,6 +209,58 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		// Only changed, unmasked captures can enter motion mode.
-		return s.window.Offer(data, len(raw) > 0, now)
+		return s.window.OfferFrame(data, len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth), now, meta)
 	})
+}
+
+func (t *liveTab) castJPEG(
+	ctx context.Context,
+	info TabSnapshot,
+	encoded string,
+	width, height, quality int,
+) ([]byte, error) {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, err
+	}
+	// Chromium can constrain the screencast to the compositor surface. Read
+	// the page at the requested density instead of enlarging those pixels.
+	if width > 0 {
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		if cfg.Width < width || cfg.Height < height {
+			return t.captureStream(ctx, info, width, height, quality)
+		}
+	}
+	return wire.FitJPEG(data, width, height, quality, quality < 92)
+}
+
+func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
+	var shot struct{ Data string }
+	params := map[string]any{"format": "jpeg", "quality": quality}
+	vp := info.Viewport
+	scale := info.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	target := float64(width) / float64(vp.Width)
+	if width > 0 && target != scale {
+		params["clip"] = map[string]any{
+			"x":         0,
+			"y":         0,
+			fieldWidth:  vp.Width,
+			fieldHeight: vp.Height,
+			"scale":     target / scale,
+		}
+	}
+	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
+		return nil, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(shot.Data)
+	if err != nil {
+		return nil, err
+	}
+	return wire.FitJPEG(raw, width, height, quality, false)
 }

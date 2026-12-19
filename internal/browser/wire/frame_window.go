@@ -2,13 +2,11 @@ package wire
 
 import (
 	"bytes"
-	"image"
+	"encoding/json"
 	"image/jpeg"
 	"slices"
 	"sync"
 	"time"
-
-	"golang.org/x/image/draw"
 )
 
 type Message struct {
@@ -41,6 +39,8 @@ type FrameWindow struct {
 	contrary                      int
 	lastAck, stillAt              time.Time
 	crisp, last                   []byte
+	meta                          FrameMeta
+	version                       uint64
 	destroy                       func()
 }
 
@@ -58,6 +58,8 @@ func (w *FrameWindow) ResetCapture(quality int) {
 
 func (w *FrameWindow) clearFrames() {
 	w.pending, w.crisp, w.last = nil, nil, nil
+	w.version++
+	w.wakeWriter()
 }
 
 func (w *FrameWindow) wakeWriter() {
@@ -65,6 +67,14 @@ func (w *FrameWindow) wakeWriter() {
 	case w.writerReady <- struct{}{}:
 	default:
 	}
+}
+
+func (w *FrameWindow) Wake() { w.wakeWriter() }
+
+func (w *FrameWindow) NeedsFrame() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last == nil
 }
 
 func (w *FrameWindow) WriterReady() <-chan struct{} { return w.writerReady }
@@ -113,8 +123,11 @@ func (w *FrameWindow) Control(data []byte) error {
 		w.mu.Unlock()
 		return ErrBackpressure
 	}
+	if kind == "viewport" {
+		w.clearFrames()
+	}
 	switch kind {
-	case "viewport", "control", "pointer", "dialog", "select_menu", "login_request":
+	case "viewport", "cursor", "control", "pointer", "dialog", "select_menu", "login_request":
 		for i, c := range w.controls {
 			if c.kind == kind {
 				w.controlBytes -= len(c.data)
@@ -125,6 +138,7 @@ func (w *FrameWindow) Control(data []byte) error {
 	}
 	w.controls = append(w.controls, control{kind, bytes.Clone(data)})
 	w.controlBytes += len(data)
+	w.wakeWriter()
 	w.mu.Unlock()
 	return w.CheckBuffer(0)
 }
@@ -138,7 +152,11 @@ func (w *FrameWindow) Paused() bool {
 func (w *FrameWindow) Pause(paused bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.paused == paused {
+		return
+	}
 	w.paused = paused
+	w.wakeWriter()
 	if paused {
 		w.clearFrames()
 	}
@@ -147,6 +165,10 @@ func (w *FrameWindow) Pause(paused bool) {
 // Offer retains only the newest full-resolution frame. Motion frames are
 // reduced on send, so discarded frames do not consume encoder time.
 func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error {
+	return w.OfferFrame(data, allowMotion, now, FrameMeta{})
+}
+
+func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, meta FrameMeta) error {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
 		return ErrInvalidFrame
 	}
@@ -155,10 +177,12 @@ func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error 
 	if w.closed {
 		return ErrBackpressure
 	}
-	if w.paused || bytes.Equal(data, w.last) {
+	if w.paused || meta == w.meta && bytes.Equal(data, w.last) {
 		return nil
 	}
-	motion := allowMotion && w.last != nil
+	motion := allowMotion && w.last != nil && w.meta == meta
+	w.version++
+	w.meta = meta
 	w.last = bytes.Clone(data)
 	w.pending = w.last
 	w.crisp = nil
@@ -203,9 +227,7 @@ func (w *FrameWindow) Ack(now time.Time) {
 		w.sampled = true
 		return
 	}
-	if w.pending != nil || w.crisp != nil {
-		w.wakeWriter()
-	}
+	w.wakeWriter()
 	if !w.sampled {
 		return
 	}
@@ -230,6 +252,12 @@ func (w *FrameWindow) inFlight() int {
 		}
 	}
 	return count
+}
+
+func (w *FrameWindow) CanCapture(now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.closed && !w.paused && w.inFlight() < w.limit(now)
 }
 
 // StillAt gives the writer its next wake deadline when motion stops.
@@ -280,7 +308,13 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	}
 	w.pending = nil
 	if w.crisp != nil {
-		scaled, err := motionJPEG(data, w.motionQuality)
+		version, quality, width := w.version, w.motionQuality, w.meta.MotionWidth
+		w.mu.Unlock()
+		scaled, err := motionJPEG(data, quality, width)
+		w.mu.Lock()
+		if version != w.version || w.closed {
+			return out, nil
+		}
 		if err != nil {
 			w.crisp = nil
 			return out, err
@@ -289,6 +323,13 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	}
 	if len(w.sent) == 0 {
 		out = w.appendProbe(out, now)
+	}
+	if w.meta.Type != "" {
+		meta, err := json.Marshal(w.meta)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, Message{Data: meta})
 	}
 	w.sent = append(w.sent, transmission{sent: now})
 	return append(out, Message{Binary: true, Data: data}), nil
@@ -299,22 +340,16 @@ func (w *FrameWindow) appendProbe(out []Message, now time.Time) []Message {
 	return append(out, Message{Binary: true, Data: []byte{}})
 }
 
-func motionJPEG(data []byte, quality int) ([]byte, error) {
+func motionJPEG(data []byte, quality, width int) ([]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
-	if err != nil || int64(cfg.Width)*int64(cfg.Height) > 32<<20 {
-		return nil, ErrInvalidFrame
-	}
-	src, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrInvalidFrame
 	}
-	width := max(1, int(float64(cfg.Width)*spec.Limits.Scale))
-	height := max(1, int(float64(cfg.Height)*spec.Limits.Scale))
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, err
+	if width == 0 {
+		width = max(1, int(float64(cfg.Width)*spec.Limits.Scale))
 	}
-	return out.Bytes(), nil
+	if width >= cfg.Width {
+		return data, nil
+	}
+	return FitJPEG(data, width, max(1, cfg.Height*width/cfg.Width), quality, false)
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,7 +65,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	fields := map[string]any{}
 	for _, key := range []string{
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format",
+		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
@@ -86,6 +87,17 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func browserOperationUnavailable(c *gin.Context, op string) bool {
+	switch op {
+	case "journal-facets", "recent-visits", "downloads", "download-dismiss":
+		c.JSON(http.StatusNotImplemented, browser.Error{
+			Code: "not_implemented", Message: "The daemon does not support this browser operation yet.",
+		})
+		return true
+	}
+	return false
+}
+
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if h.Browser == nil {
@@ -97,11 +109,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
-		switch op {
-		case "journal-facets", "recent-visits", "downloads", "download-dismiss":
-			c.JSON(http.StatusNotImplemented, gin.H{
-				errorCodeKey: "not_implemented", "message": "The daemon does not support this browser operation yet.",
-			})
+		if browserOperationUnavailable(c, op) {
 			return
 		}
 		ctx := c.Request.Context()
@@ -150,7 +158,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 				return
 			}
 		}
-		value, err := h.Browser.Execute(ctx, actor, op, id, raw)
+		value, err := h.browserRequest(c, actor, op, id, raw)
 		if err != nil {
 			if e, ok := errors.AsType[*browser.Error](err); ok && e.Code == browser.ErrorCodeEngineInstalling {
 				status, statusErr := h.Browser.Execute(ctx, actor, statusKey, "", nil)
@@ -168,7 +176,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			c.Data(http.StatusOK, "application/zip", archive.Content)
 			return
 		}
-		c.JSON(http.StatusOK, value)
+		c.JSON(http.StatusOK, browserViewerResult(ctx, value))
 	}
 }
 func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
@@ -191,4 +199,47 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 		return json.Marshal(fields)
 	}
 	return raw, nil
+}
+
+// Find and profile preview are interactive requests. They never enter the tool or action journal.
+func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+	ctx := c.Request.Context()
+	switch op {
+	case "find":
+		service, ok := h.Browser.(interface {
+			Find(context.Context, browser.Actor, string, browser.FindRequest) (browser.FindResult, error)
+		})
+		if !ok {
+			return nil, browserDenied(browser.ErrorCodeDisabled)
+		}
+		var req browser.FindRequest
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+		}
+		c.Header(cacheControlHeader, cacheControlNoStore)
+		return service.Find(ctx, a, id, req)
+	case "profile-clear":
+		service, ok := h.Browser.(interface {
+			ProfileClear(context.Context, browser.Actor, string, bool) (browser.ProfileClearResult, error)
+		})
+		if !ok {
+			return nil, browserDenied(browser.ErrorCodeDisabled)
+		}
+		var fields map[string]json.RawMessage
+		if len(raw) != 0 && (json.Unmarshal(raw, &fields) != nil || len(fields) > 0) {
+			return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+		}
+		preview := false
+		if values, present := c.GetQueryArray("preview"); present {
+			if len(values) != 1 || (values[0] != trueValue && values[0] != "false") {
+				return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+			}
+			preview = values[0] == trueValue
+		}
+		return service.ProfileClear(ctx, a, id, preview)
+	default:
+		return h.Browser.Execute(ctx, a, op, id, raw)
+	}
 }

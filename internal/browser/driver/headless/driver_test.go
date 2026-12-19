@@ -246,7 +246,8 @@ func TestDriverEvents(t *testing.T) {
 				t.Fatal("telemetry stopped the page")
 			}
 		}
-		if !d.route(cdp.Event{SessionID: "r", Method: "Fetch.requestPaused"}) || len(events) != cap(events)/2+1 {
+		if !d.route(cdp.Event{SessionID: "r", Method: "Fetch.requestPaused"}) || len(events) != cap(events)/2+1 ||
+			d.droppedTelemetry != uint64(cap(events)*3/2) {
 			t.Fatal("telemetry displaced a guard decision")
 		}
 		if _, err := d.session("foreign"); err == nil {
