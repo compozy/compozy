@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { SettingsMCPServerEntry, SettingsMCPServerRequest } from "../types";
 
 /**
@@ -317,11 +318,13 @@ export function toRequest(draft: MCPDraft): SettingsMCPServerRequest {
 }
 
 function hasRemoteForbiddenFields(draft: MCPDraft): string | undefined {
-  if (draft.command.trim()) return "Command is only valid for stdio transport";
-  if (draft.args.some(arg => arg.trim())) return "Args is only valid for stdio transport";
-  if (draft.env.some(pair => pair.key.trim())) return "Env is only valid for stdio transport";
+  if (draft.command.trim()) return m.settings_mcp_command_is_only_valid_for_stdio_transport();
+  if (draft.args.some(arg => arg.trim()))
+    return m.settings_mcp_args_is_only_valid_for_stdio_transport();
+  if (draft.env.some(pair => pair.key.trim()))
+    return m.settings_mcp_env_is_only_valid_for_stdio_transport();
   if (draft.secretEnv.some(entry => entry.key.trim())) {
-    return "Secret env is only valid for stdio transport";
+    return m.settings_mcp_secret_env_is_only_valid_for_stdio_transport();
   }
   return undefined;
 }
@@ -337,7 +340,7 @@ function validateStdioSecretEnv(secretEnv: MCPSecretEnvEntry[]): Record<number, 
   secretEnv.forEach((entry, index) => {
     if (entry.key.trim().length === 0) return;
     if (resolveSecretEnvBinding(entry).kind === "none") {
-      errors[index] = "Enter a value or select a Vault reference";
+      errors[index] = m.settings_mcp_enter_a_value_or_select_a_vault_reference();
     }
   });
   return errors;
@@ -349,7 +352,7 @@ function validateStdioEnv(env: MCPEnvPair[]): Record<number, string> {
     const key = entry.key.trim();
     if (!key || !entry.existing || entry.valueChanged) return;
     if (entry.originalKey === undefined || key !== entry.originalKey.trim()) {
-      errors[index] = "Enter a value after changing this existing key or target";
+      errors[index] = m.settings_mcp_enter_a_value_after_changing_this_existing_key();
     }
   });
   return errors;
@@ -358,28 +361,31 @@ function validateStdioEnv(env: MCPEnvPair[]): Record<number, string> {
 /** Client-side mirror of the daemon's transport-conditional validation. */
 export function validateDraft(draft: MCPDraft): MCPDraftValidation {
   const errors: MCPDraftErrors = {};
-  if (draft.name.trim().length === 0) errors.name = "Name is required";
+  if (draft.name.trim().length === 0) errors.name = m.settings_mcp_name_is_required();
 
   if (draft.transport === "stdio") {
-    if (draft.command.trim().length === 0) errors.command = "Command is required";
+    if (draft.command.trim().length === 0) errors.command = m.settings_mcp_command_is_required();
     const envErrors = validateStdioEnv(draft.env);
     if (Object.keys(envErrors).length > 0) errors.env = envErrors;
     const secretEnvErrors = validateStdioSecretEnv(draft.secretEnv);
     if (Object.keys(secretEnvErrors).length > 0) errors.secretEnv = secretEnvErrors;
   } else {
     if (draft.url.trim().length === 0) {
-      errors.url = `URL is required for ${draft.transport} transport`;
+      errors.url = m.settings_mcp_url_is_required_for_transport_transport({
+        transport: draft.transport,
+      });
     }
     if (draft.headersEndpoint && draft.headersEndpoint.trim() !== draft.url.trim()) {
-      errors.url = "Headers can only be kept for the same server URL";
+      errors.url = m.settings_mcp_headers_can_only_be_kept_for_the_same();
     }
     const forbidden = hasRemoteForbiddenFields(draft);
     if (forbidden) errors.remoteFields = forbidden;
     if (draft.oauth.enabled && draft.oauth.registration === "pre_registered") {
       if (draft.oauth.clientId.trim().length === 0) {
-        errors.clientId = "Client ID is required for OAuth";
+        errors.clientId = m.settings_mcp_client_id_is_required_for_oauth();
       }
-      if (draft.oauth.issuerUrl.trim().length === 0) errors.issuerUrl = "Issuer URL is required";
+      if (draft.oauth.issuerUrl.trim().length === 0)
+        errors.issuerUrl = m.settings_mcp_issuer_url_is_required();
     }
   }
 

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { PillTone } from "@compozy/ui";
 
 import type { SettingsMCPAuthFilter, SettingsMCPServerEntry } from "../types";
@@ -152,11 +154,11 @@ export function endedSignInReason(server: SettingsMCPServerEntry): string | unde
 
 export function authorizeLabel(server: SettingsMCPServerEntry): MCPAuthorizeLabel | null {
   if (!isOAuthRepairable(server)) return null;
-  if (endedSignInReason(server)) return "Reauthorize";
+  if (endedSignInReason(server)) return m.settings_mcp_reauthorize();
   const status = server.auth_status?.status;
   return !status || status === "needs_login" || status === "unconfigured"
-    ? "Sign in"
-    : "Reauthorize";
+    ? m.settings_mcp_sign_in_9()
+    : m.settings_mcp_reauthorize();
 }
 
 /**
@@ -208,10 +210,12 @@ export function probeToolLabel(
 ): string | undefined {
   if (probe === "succeeded") {
     const count = typeof toolCount === "number" ? toolCount : 0;
-    return `${count} ${count === 1 ? "tool" : "tools"}`;
+    return count === 1
+      ? m.settings_mcp_tool_one({ count })
+      : m.settings_mcp_tool_count_tools({ tool_count: count.toLocaleString(getLocale()) });
   }
-  if (probe === "skipped") return "no probe attempted";
-  if (probe === "failed") return "probe attempted";
+  if (probe === "skipped") return m.settings_mcp_no_probe_attempted();
+  if (probe === "failed") return m.settings_mcp_probe_attempted();
   return undefined;
 }
 
@@ -220,34 +224,43 @@ function authCell(server: SettingsMCPServerEntry): MCPStatusCell {
   if (!status) {
     // No auth block resolved -> the server has no OAuth configuration. This is a
     // truthful neutral, not a failure (matches the reference stdio rows).
-    return { label: "Unconfigured", tone: "neutral", code: "no OAuth configuration" };
+    return {
+      label: m.settings_mcp_unconfigured(),
+      tone: "neutral",
+      code: "no OAuth configuration",
+    };
   }
   const tokenPresent = Boolean(status.token_present);
   return {
     label: formatStatusLabel(status.status),
     tone: authTone(status.status, tokenPresent),
-    code: status.diagnostic?.trim() || (tokenPresent ? "token present" : "token absent"),
+    code:
+      status.diagnostic?.trim() ||
+      (tokenPresent ? m.settings_mcp_token_present() : m.settings_mcp_token_absent()),
   };
 }
 
 function runtimeCell(server: SettingsMCPServerEntry): MCPStatusCell {
   const runtime = server.runtime_status;
   if (!runtime) {
-    return { label: "Unknown", tone: "neutral", code: "no runtime status reported" };
+    return { label: m.settings_mcp_unknown(), tone: "neutral", code: "no runtime status reported" };
   }
   const daemonDetail = runtime.diagnostic?.trim() || runtime.reason?.trim() || runtime.state;
   const protocol = runtime.protocol_version?.trim();
   return {
-    label: runtime.state === "dead" ? "Unavailable" : formatStatusLabel(runtime.state),
+    label:
+      runtime.state === "dead" ? m.settings_mcp_unavailable() : formatStatusLabel(runtime.state),
     tone: runtimeTone(runtime.state),
-    code: [protocol ? `protocol ${protocol}` : null, daemonDetail].filter(Boolean).join(" · "),
+    code: [protocol ? m.settings_mcp_protocol_protocol({ protocol }) : null, daemonDetail]
+      .filter(Boolean)
+      .join(" · "),
   };
 }
 
 function probeCell(server: SettingsMCPServerEntry): MCPStatusCell {
   const runtime = server.runtime_status;
   if (!runtime) {
-    return { label: "Not run", tone: "neutral" };
+    return { label: m.settings_mcp_not_run(), tone: "neutral" };
   }
   return {
     label: formatStatusLabel(runtime.probe),
@@ -257,12 +270,24 @@ function probeCell(server: SettingsMCPServerEntry): MCPStatusCell {
 }
 
 const SUMMARY_DANGER_LABEL: Record<string, string> = {
-  config_error: "Setup problem",
-  auth_invalid: "Sign-in failed",
-  auth_refresh_failed: "Sign-in expired",
-  permission_denied: "Access denied",
-  runtime_unavailable: "Unavailable",
-  dead: "Unavailable",
+  get config_error() {
+    return m.settings_mcp_setup_problem();
+  },
+  get auth_invalid() {
+    return m.settings_mcp_sign_in_failed();
+  },
+  get auth_refresh_failed() {
+    return m.settings_mcp_sign_in_expired();
+  },
+  get permission_denied() {
+    return m.settings_mcp_access_denied();
+  },
+  get runtime_unavailable() {
+    return m.settings_mcp_unavailable();
+  },
+  get dead() {
+    return m.settings_mcp_unavailable();
+  },
 };
 
 /**
@@ -270,11 +295,11 @@ const SUMMARY_DANGER_LABEL: Record<string, string> = {
  * never turns green unless the daemon reports the runtime ready; unknown values stay neutral.
  */
 export function summarizeMCPStatus(server: SettingsMCPServerEntry): MCPStatusCell {
-  if (server.disabled) return { label: "Off", tone: "neutral" };
+  if (server.disabled) return { label: m.settings_mcp_off(), tone: "neutral" };
   const ended = endedSignInReason(server);
   if (ended && isOAuthRepairable(server)) {
     return {
-      label: "Sign-in ended",
+      label: m.settings_mcp_sign_in_ended(),
       tone: "warning",
       code: `The provider ended this sign-in (${ended}). Sign in again.`,
     };
@@ -283,18 +308,19 @@ export function summarizeMCPStatus(server: SettingsMCPServerEntry): MCPStatusCel
   const auth = server.auth_status?.status;
   const dangerLabel = runtime ? SUMMARY_DANGER_LABEL[runtime.state] : undefined;
   if (dangerLabel) return { label: dangerLabel, tone: "destructive" };
-  if (auth === "invalid") return { label: "Sign-in failed", tone: "destructive" };
-  if (runtime?.probe === "failed") return { label: "Couldn't connect", tone: "destructive" };
+  if (auth === "invalid") return { label: m.settings_mcp_sign_in_failed(), tone: "destructive" };
+  if (runtime?.probe === "failed")
+    return { label: m.settings_mcp_couldnt_connect(), tone: "destructive" };
   if (runtime?.state === "auth_required" || auth === "needs_login") {
     return isOAuthRepairable(server)
-      ? { label: "Needs sign-in", tone: "warning" }
-      : { label: "Access denied", tone: "destructive" };
+      ? { label: m.settings_mcp_needs_sign_in(), tone: "warning" }
+      : { label: m.settings_mcp_access_denied(), tone: "destructive" };
   }
   if ((runtime?.state === "auth_expired" || auth === "expired") && !canRenewExpiredOAuth(server)) {
-    return { label: "Sign-in expired", tone: "warning" };
+    return { label: m.settings_mcp_sign_in_expired(), tone: "warning" };
   }
-  if (!runtime) return { label: "Not checked yet", tone: "neutral" };
-  if (runtime.state === "ready") return { label: "Ready", tone: "success" };
+  if (!runtime) return { label: m.settings_mcp_not_checked_yet(), tone: "neutral" };
+  if (runtime.state === "ready") return { label: m.settings_mcp_ready(), tone: "success" };
   return { label: formatStatusLabel(runtime.state), tone: "neutral" };
 }
 
@@ -307,7 +333,7 @@ export function summarizeMCPStatus(server: SettingsMCPServerEntry): MCPStatusCel
 export function composeMCPRowStatus(server: SettingsMCPServerEntry): MCPRowStatus {
   return {
     summary: summarizeMCPStatus(server),
-    config: { label: "Configured", tone: "neutral", code: "configured=true" },
+    config: { label: m.settings_mcp_configured(), tone: "neutral", code: "configured=true" },
     auth: authCell(server),
     runtime: runtimeCell(server),
     probe: probeCell(server),

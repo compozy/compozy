@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { RuntimeMCPServer, RuntimeMCPSnapshot, SettingsMCPServerEntry } from "../types";
 import { deriveMCPManagementFilter } from "./mcp-management-target";
 
@@ -90,7 +91,7 @@ export function runtimeFilterOptions(
   const offered = snapshots.filter(isRuntimeOffered);
   const runtimeCount = offered.reduce((sum, snapshot) => sum + snapshot.servers.length, 0);
   return [
-    { value: MCP_FILTER_ALL, label: "All", count: compozyCount + runtimeCount },
+    { value: MCP_FILTER_ALL, label: m.settings_mcp_all(), count: compozyCount + runtimeCount },
     { value: MCP_FILTER_COMPOZY, label: "CompozyOS", count: compozyCount },
     ...offered.map(snapshot => ({
       value: snapshot.runtime,
@@ -120,22 +121,37 @@ export function runtimeLoadsInSessions(snapshot: RuntimeMCPSnapshot): boolean {
 
 /** The header's status phrase; states the fact where the switch is absent (US-009.AC-3). */
 export function runtimeHeaderPhrase(snapshot: RuntimeMCPSnapshot): string {
-  if (!snapshot.installed) return `${snapshot.display_name} isn't installed`;
+  if (!snapshot.installed)
+    return m.settings_mcp_display_name_isnt_installed({ display_name: snapshot.display_name });
   if (!snapshot.runtime_mcp.can_disable) {
-    return `${snapshot.display_name} always loads its own servers`;
+    return m.settings_mcp_display_name_always_loads_its_own_servers({
+      display_name: snapshot.display_name,
+    });
   }
   return runtimeLoadsInSessions(snapshot)
-    ? "Loaded in CompozyOS sessions"
-    : "Off in CompozyOS sessions";
+    ? m.settings_mcp_loaded_in_compozyos_sessions()
+    : m.settings_mcp_off_in_compozyos_sessions();
 }
 
 const SCOPE_LABEL: Record<string, string> = {
-  user: "Everywhere",
-  local: "This project, only you",
-  project: "This project",
-  managed: "Managed",
-  plugin: "Plugin",
-  connector: "Connector",
+  get user() {
+    return m.settings_mcp_everywhere();
+  },
+  get local() {
+    return m.settings_mcp_this_project_only_you();
+  },
+  get project() {
+    return m.settings_mcp_this_project_9();
+  },
+  get managed() {
+    return m.settings_mcp_managed();
+  },
+  get plugin() {
+    return m.settings_mcp_plugin();
+  },
+  get connector() {
+    return m.settings_mcp_connector();
+  },
 };
 
 export function runtimeScopeLabel(scope: string): string {
@@ -143,7 +159,9 @@ export function runtimeScopeLabel(scope: string): string {
 }
 
 const TRANSPORT_LABEL: Record<string, string> = {
-  stdio: "Local",
+  get stdio() {
+    return m.settings_mcp_local();
+  },
   http: "HTTP",
   sse: "SSE",
   ws: "WebSocket",
@@ -156,7 +174,10 @@ export function runtimeTransportLabel(transport: string): string {
 
 /** The file named by an unreadable group (US-007.EC-2). */
 export function unreadableFileLabel(snapshot: RuntimeMCPSnapshot): string {
-  return snapshot.config_files[0] ?? `${snapshot.display_name}'s settings`;
+  return (
+    snapshot.config_files[0] ??
+    m.settings_mcp_display_name_s_settings({ display_name: snapshot.display_name })
+  );
 }
 
 /** A project-file server waits for the operator's Allow (also after its definition changed). */

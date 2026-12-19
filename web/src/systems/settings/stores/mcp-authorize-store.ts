@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import type {
@@ -255,7 +256,7 @@ export function createMCPAuthorizeLogic() {
             ...context,
             phase: "failed",
             stage: "completion",
-            error: "Callback URL must be a complete HTTP or HTTPS URL.",
+            error: m.settings_mcp_callback_url_must_be_a_complete_http_or(),
           };
         }
         enqueueExchange(event.exchange, enqueue, context, event.value, event.onConfirmed);
@@ -293,7 +294,7 @@ export function createMCPAuthorizeLogic() {
           ...context,
           phase: "failed",
           stage: "completion",
-          error: "The provider did not return a confirmed credential.",
+          error: m.settings_mcp_the_provider_did_not_return_a_confirmed_credential(),
         };
       },
       exchangeFailed: (context, event) => {
@@ -380,7 +381,7 @@ function enqueueBegin(
     } catch (error) {
       trigger.beginFailed({
         attemptId,
-        error: errorMessage(error, "Sign-in couldn't start."),
+        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_start()),
       });
     }
   });
@@ -407,7 +408,7 @@ function enqueueExchange(
     } catch (error) {
       trigger.exchangeFailed({
         attemptId,
-        error: errorMessage(error, "Sign-in couldn't be finished."),
+        error: errorMessage(error, m.settings_mcp_sign_in_couldnt_be_finished()),
       });
     }
   });

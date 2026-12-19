@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Copy, FileText, Plug } from "@compozy/ui/icons";
 
 import { Button, cn, ListingRow, Pill, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -29,6 +31,8 @@ export function MCPRuntimeServerRow({
   onCopy,
   onShowFile,
 }: MCPRuntimeServerRowProps) {
+  const locale = useLocale();
+
   const keys = [...server.env_keys, ...server.header_keys];
   const dim = muted || !server.enabled_in_runtime;
   const testId = `settings-mcp-runtime-row-${server.runtime}-${server.name}`;
@@ -49,17 +53,19 @@ export function MCPRuntimeServerRow({
           </Pill>
           {!server.enabled_in_runtime ? (
             <Pill size="sm" tone="neutral">
-              Off in {runtimeName}
+              {m.settings_mcp_off_in({}, { locale })}
+              {runtimeName}
             </Pill>
           ) : null}
           {server.approval === "pending" ? (
             <Pill size="sm" tone="neutral">
-              Not approved in {runtimeName}
+              {m.settings_mcp_not_approved_in({}, { locale })}
+              {runtimeName}
             </Pill>
           ) : null}
           {server.also_in_compozy ? (
             <Pill size="sm" tone="info">
-              Also in CompozyOS
+              {m.settings_mcp_also_in_compozyos({}, { locale })}
             </Pill>
           ) : null}
         </ListingRow.Name>
@@ -95,7 +101,10 @@ export function MCPRuntimeServerRow({
       <ListingRow.Trail className="gap-1.5">
         {server.copyable ? (
           <Button
-            aria-label={`Copy ${server.name} from ${runtimeName} to CompozyOS`}
+            aria-label={m.settings_mcp_copy_name_from_runtime_name_to_compozyos(
+              { name: server.name, runtime_name: runtimeName },
+              { locale }
+            )}
             data-testid={`${testId}-copy`}
             onClick={event => onCopy(server, event.currentTarget)}
             size="sm"
@@ -103,7 +112,7 @@ export function MCPRuntimeServerRow({
             variant="secondary"
           >
             <Copy aria-hidden="true" />
-            Copy to CompozyOS
+            {m.settings_mcp_copy_to_compozyos({}, { locale })}
           </Button>
         ) : server.copy_blocked_reason ? (
           <span
@@ -118,7 +127,10 @@ export function MCPRuntimeServerRow({
             <TooltipTrigger
               render={
                 <Button
-                  aria-label={`Show ${server.source_label}`}
+                  aria-label={m.settings_mcp_show_source_label(
+                    { source_label: server.source_label },
+                    { locale }
+                  )}
                   onClick={() => onShowFile(server.source_path)}
                   size="icon-sm"
                   type="button"

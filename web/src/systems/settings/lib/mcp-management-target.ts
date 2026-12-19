@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type {
   SettingsMCPEnablementFilter,
   SettingsMCPServerEntry,
@@ -76,8 +77,10 @@ export function deriveMCPManagementFilter(
 export function mcpManagementScopeLabel(server: SettingsMCPServerEntry): string | null {
   const filter = deriveMCPManagementFilter(server);
   if (!filter) return null;
-  if (filter.scope === "workspace") return `project · ${filter.workspace_id}`;
-  if (filter.scope === "profile") return `profile · ${filter.profile}`;
+  if (filter.scope === "workspace")
+    return m.settings_mcp_project_workspace_id({ workspace_id: filter.workspace_id });
+  if (filter.scope === "profile")
+    return m.settings_mcp_profile_profile({ profile: filter.profile });
   return "personal";
 }
 

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertActions,
@@ -38,6 +40,8 @@ export interface MCPSelectionStripProps {
  * server is removed by removing the extension.
  */
 export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSelectionStripProps) {
+  const locale = useLocale();
+
   const extension = mcpOwnerExtensionName(server.owner);
   const runtimeName = mcpAllocatedRuntimeName(server);
   const status = composeMCPRowStatus(server);
@@ -51,16 +55,22 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
       <AlertTitle>
         <span className="font-mono wrap-anywhere">{server.name}</span>
         {extension ? (
-          <span className="ms-1.5 font-normal text-muted-foreground">from {extension}</span>
+          <span className="ms-1.5 font-normal text-muted-foreground">
+            {m.settings_mcp_from({}, { locale })}
+            {extension}
+          </span>
         ) : null}
       </AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-3 wrap-anywhere">
         <span data-testid="settings-page-mcp-selection-provenance">
           {mcpServerProvenanceLine(server)}
-          {runtimeName ? ` · agents see it as ${runtimeName}` : null}
-          {extension
-            ? " · your edits are saved on top of the extension; remove the extension to remove the server."
+          {runtimeName
+            ? m.settings_mcp_agents_see_it_as_runtime_name(
+                { runtime_name: runtimeName },
+                { locale }
+              )
             : null}
+          {extension ? m.settings_mcp_your_edits_are_saved_on_top_of_the({}, { locale }) : null}
         </span>
         <MetadataList>
           <MetadataListRow label={mcpTransportLabel(server.transport)}>
@@ -72,7 +82,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
             </span>
           </MetadataListRow>
           {runtimeName ? (
-            <MetadataListRow label="Agents see">
+            <MetadataListRow label={m.settings_mcp_agents_see({}, { locale })}>
               <span
                 className="font-mono text-mono-id text-muted-foreground"
                 data-testid={`${rowTestId}-runtime-name`}
@@ -81,16 +91,16 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
               </span>
             </MetadataListRow>
           ) : null}
-          <MetadataListRow label="Setup">
+          <MetadataListRow label={m.settings_mcp_setup({}, { locale })}>
             <MCPStatusCell cell={status.config} testId={`${rowTestId}-config`} />
           </MetadataListRow>
-          <MetadataListRow label="Sign-in">
+          <MetadataListRow label={m.settings_mcp_sign_in({}, { locale })}>
             <MCPStatusCell cell={status.auth} testId={`${rowTestId}-auth`} />
           </MetadataListRow>
-          <MetadataListRow label="Connection">
+          <MetadataListRow label={m.settings_mcp_connection({}, { locale })}>
             <MCPStatusCell cell={status.runtime} testId={`${rowTestId}-runtime`} />
           </MetadataListRow>
-          <MetadataListRow label="Tools">
+          <MetadataListRow label={m.settings_mcp_tools({}, { locale })}>
             <MCPStatusCell cell={status.probe} testId={`${rowTestId}-probe`} />
           </MetadataListRow>
         </MetadataList>
@@ -104,7 +114,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
           variant="ghost"
         >
           <Pencil aria-hidden="true" />
-          Edit
+          {m.settings_mcp_edit({}, { locale })}
         </Button>
         {onRemove ? (
           <Button
@@ -116,7 +126,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
             variant="ghost"
           >
             <Trash2 aria-hidden="true" />
-            Delete
+            {m.settings_mcp_delete({}, { locale })}
           </Button>
         ) : null}
         {onClear ? (
@@ -127,7 +137,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
             type="button"
             variant="ghost"
           >
-            Clear
+            {m.settings_mcp_clear({}, { locale })}
           </Button>
         ) : null}
       </AlertActions>

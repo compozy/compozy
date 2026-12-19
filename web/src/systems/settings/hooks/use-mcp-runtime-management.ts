@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useEffect, useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -48,7 +49,9 @@ export interface MCPAllowTarget {
 
 function failureOf(error: unknown): MCPCopyFailure {
   if (error instanceof SettingsApiError) return { code: error.code, message: error.message };
-  return { message: error instanceof Error ? error.message : "Couldn't copy the server." };
+  return {
+    message: error instanceof Error ? error.message : m.settings_mcp_couldnt_copy_the_server(),
+  };
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -95,7 +98,7 @@ export function useMCPRuntimeManagement({ enabled, filter }: UseMCPRuntimeManage
         onSuccess: () => {
           setApprovalNotes(current => withoutKey(current, key));
           toast.success(
-            `${entry.name} allowed. Sessions in this project can use it from their next message.`
+            m.settings_mcp_name_allowed_sessions_in_this_project_can_use({ name: entry.name })
           );
         },
         onError: error =>
@@ -143,10 +146,13 @@ export function useMCPRuntimeManagement({ enabled, filter }: UseMCPRuntimeManage
           if (result.partial) {
             toast.warning(
               result.warnings?.[0] ??
-                `${name} was copied, but CompozyOS couldn't confirm its secrets were cleaned up. Check Settings › MCP servers › ${name}.`
+                m.settings_mcp_name_was_copied_but_compozyos_couldnt_confirm_its({
+                  name,
+                  name_1: name,
+                })
             );
           } else {
-            toast.success(`${name} copied. Sessions can use it from their next message.`);
+            toast.success(m.settings_mcp_name_copied_sessions_can_use_it_from_their({ name }));
           }
         },
         onError: error => setCopyFailure(failureOf(error)),

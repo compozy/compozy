@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -264,7 +265,7 @@ function useMCPEditorNameCheck({
 
 function mcpSavePending(editor: MCPEditorState, nameCheck: MCPNameCheck): string | undefined {
   return editor.mode === "create" && !nameCheck.ready && !nameCheck.error
-    ? "Checking which names are already taken…"
+    ? m.settings_mcp_checking_which_names_are_already_taken()
     : undefined;
 }
 
@@ -278,7 +279,8 @@ function mcpVaultInventory(vaultQuery: {
   if (vaultQuery.error) {
     return {
       status: "error",
-      message: errorMessage(vaultQuery.error) ?? "Vault inventory could not be loaded",
+      message:
+        errorMessage(vaultQuery.error) ?? m.settings_mcp_vault_inventory_could_not_be_loaded(),
       retry: () => void vaultQuery.refetch(),
     };
   }
@@ -347,7 +349,12 @@ function mcpEditorValidation(
     validation === null
       ? {}
       : nameConflict
-        ? { ...validation.errors, name: `An MCP server named "${editorName}" already exists.` }
+        ? {
+            ...validation.errors,
+            name: m.settings_mcp_an_mcp_server_named_editor_name_already_exists({
+              editor_name: editorName,
+            }),
+          }
         : validation.errors;
   const isValid =
     validation !== null &&
@@ -378,6 +385,7 @@ function mcpScopeChoice(
     };
   }
   if (editor.scope !== "user" && editor.scope !== "workspace") return undefined;
-  const projectName = project && editor.workspaceId === project.id ? project.name : "this project";
+  const projectName =
+    project && editor.workspaceId === project.id ? project.name : m.settings_mcp_this_project();
   return { value: editor.scope, projectName, disabled: true };
 }
