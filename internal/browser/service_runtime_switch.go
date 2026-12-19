@@ -239,6 +239,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		}
 		m.mu.Lock()
 		for _, t := range op.source {
+			t.attaching = nil
 			t.ready = true
 		}
 		m.mu.Unlock()

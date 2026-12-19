@@ -110,8 +110,14 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
+		m.prepareDesktopAttach(t)
 		driver, err := m.cfg.Runtime.Desktop.Open(ctx, m.desktopTab(t, p))
 		if err != nil {
+			m.mu.Lock()
+			if source := m.tabs[t.id]; source != nil {
+				source.attaching = nil
+			}
+			m.mu.Unlock()
 			return err
 		}
 		t.driver = driver
@@ -133,6 +139,21 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 	}
 	t.driver = &headlessPage{Driver: page, viewers: func() []*Viewer { return t.hub.Viewers() }}
 	return nil
+}
+
+// Electron needs the tab ID and dimensions to mount the guest that Desktop.Open
+// waits for. Keep lookup and List restricted to ready tabs until startup commits.
+func (m *Manager) prepareDesktopAttach(t *liveTab) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// During a runtime switch the source still holds the reservation.
+	if source := m.tabs[t.id]; source != nil && !source.ready {
+		source.attaching = &TabSnapshot{
+			TabID: t.id, BrowserProfile: t.profile.BrowserProfile, Runtime: RuntimeDesktop,
+			URL: blankURL, Viewport: t.info.Viewport, Zoom: t.info.Zoom, ColorScheme: t.info.ColorScheme,
+			Control: ControlState{Owner: Unclaimed, Draining: true}, PendingFileChoosers: []FileChooser{},
+		}
+	}
 }
 
 func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {

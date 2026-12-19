@@ -238,11 +238,20 @@ func (m *Manager) RestorableTabs(
 	if err != nil {
 		return nil, err
 	}
+	// A window can mount while its guest is attaching, before the first save.
+	// Read these IDs first so a concurrent commit cannot fall between both sets.
+	ids := make(map[string]bool)
+	m.mu.Lock()
+	for id, t := range m.tabs {
+		if t.same(a) && (t.attaching != nil || t.profile.Ephemeral && t.ready) {
+			ids[id] = true
+		}
+	}
+	m.mu.Unlock()
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
 	if err != nil {
 		return nil, err
 	}
-	ids := make(map[string]bool, len(rows))
 	for _, r := range rows {
 		if r.Autonomous && r.OwnerLoopRunID != "" {
 			live, err := liveRun(r.OwnerLoopRunID)

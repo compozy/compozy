@@ -138,6 +138,7 @@ func (m *Manager) open(
 		return TabSnapshot{}, missingTab()
 	}
 	delete(m.dormant, id)
+	t.attaching = nil
 	t.ready = true
 	m.mu.Unlock()
 	return t.snapshot(), nil

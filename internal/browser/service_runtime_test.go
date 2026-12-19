@@ -41,15 +41,19 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
-	reject bool
-	pages  []*runtimeTestPage
-	relay  DesktopConnection
+	onAttach func(context.Context, DesktopTab)
+	reject   bool
+	pages    []*runtimeTestPage
+	relay    DesktopConnection
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
 	return client == "" || client == "desktop"
 }
-func (d *runtimeTestDesktop) Open(_ context.Context, _ DesktopTab) (PageDriver, error) {
+func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriver, error) {
+	if d.onAttach != nil {
+		d.onAttach(ctx, tab)
+	}
 	p := &runtimeTestPage{reject: d.reject, runtime: RuntimeDesktop}
 	d.pages = append(d.pages, p)
 	return p, nil
@@ -104,6 +108,52 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		attaches := 0
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attaches++
+			preview, err := m.Get(ctx, a, tab.ID)
+			requireOK(t, err)
+			if preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop || !preview.Control.Draining ||
+				preview.URL != blankURL || preview.Viewport.Width == 0 {
+				t.Fatalf("desktop attachment = %+v", preview)
+			}
+			ids, err := m.RestorableTabs(ctx, a, nil)
+			requireOK(t, err)
+			if !ids[tab.ID] {
+				t.Fatal("window reconciliation removed the attaching guest")
+			}
+			other := a
+			other.IsOperator = false
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			other = a
+			other.WorkspaceID = "another-workspace"
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			other = a
+			other.ProfileID = "beta"
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			ids, err = m.RestorableTabs(ctx, other, nil)
+			requireOK(t, err)
+			if ids[tab.ID] {
+				t.Fatal("the guest appeared in a different profile")
+			}
+			_, err = m.Act(ctx, a, tab.ID, ActRequest{Action: "click", Selector: "button"})
+			requireCode(t, err, ErrorCodeTabNotFound)
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		ready, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop {
+			t.Fatalf("attachments = %d, ready = %+v", attaches, ready)
+		}
+	})
 	t.Run("Should use live runtime defaults and limits without changing an open tab", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
