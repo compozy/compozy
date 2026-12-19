@@ -1263,7 +1263,12 @@ export interface BrowserJournalExport {
   artifacts: string[];
 }
 
+export type ActorKind = string;
+
 export interface BrowserJournalExportParams {
+  actor_kind?: ActorKind;
+  outcome?: ActionOutcome;
+  q?: string;
   workspace_id: string;
   tab_id?: string;
   session_id?: string;
@@ -1276,6 +1281,9 @@ export interface BrowserJournalExportParams {
 }
 
 export interface BrowserJournalListParams {
+  actor_kind?: ActorKind;
+  outcome?: ActionOutcome;
+  q?: string;
   workspace_id: string;
   tab_id?: string;
   session_id?: string;
@@ -1285,8 +1293,6 @@ export interface BrowserJournalListParams {
   cursor?: string;
   limit?: number;
 }
-
-export type ActorKind = string;
 
 export interface JournalDetail {
   action?: string;

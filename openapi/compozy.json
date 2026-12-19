@@ -11968,6 +11968,9 @@
             "type": "integer"
           },
           "state": {
+            "enum": [
+              "ready"
+            ],
             "type": "string"
           }
         },
@@ -19377,6 +19380,13 @@
       "JournalEntry": {
         "properties": {
           "actor_kind": {
+            "enum": [
+              "agent",
+              "human",
+              "extension",
+              "app",
+              "system"
+            ],
             "type": "string"
           },
           "actor_label": {
@@ -49975,6 +49985,13 @@
             "type": "boolean"
           },
           "creator_kind": {
+            "enum": [
+              "agent",
+              "human",
+              "extension",
+              "app",
+              "system"
+            ],
             "type": "string"
           }
         },
@@ -50086,6 +50103,16 @@
             "type": "string"
           },
           "runtime_reason": {
+            "enum": [
+              "requested",
+              "remote",
+              "unattended",
+              "visible_desktop",
+              "desktop_unavailable",
+              "attach_failed",
+              "profile_lease",
+              "runtime_switch"
+            ],
             "type": "string"
           },
           "scale": {
@@ -106731,14 +106758,6 @@
           {
             "description": "Journal filter",
             "in": "query",
-            "name": "actor_kind",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Journal filter",
-            "in": "query",
             "name": "q",
             "schema": {
               "type": "string"
@@ -106757,6 +106776,21 @@
             "in": "query",
             "name": "until",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Journal actor",
+            "in": "query",
+            "name": "actor_kind",
+            "schema": {
+              "enum": [
+                "agent",
+                "human",
+                "extension",
+                "app",
+                "system"
+              ],
               "type": "string"
             }
           },
@@ -106881,6 +106915,16 @@
             },
             "description": "Browser operation failed"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "The journal does not support the outcome filter yet."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -106953,14 +106997,6 @@
           {
             "description": "Journal filter",
             "in": "query",
-            "name": "actor_kind",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Journal filter",
-            "in": "query",
             "name": "q",
             "schema": {
               "type": "string"
@@ -106979,6 +107015,21 @@
             "in": "query",
             "name": "until",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Journal actor",
+            "in": "query",
+            "name": "actor_kind",
+            "schema": {
+              "enum": [
+                "agent",
+                "human",
+                "extension",
+                "app",
+                "system"
+              ],
               "type": "string"
             }
           },
@@ -107105,6 +107156,16 @@
             },
             "description": "Browser operation failed"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "The journal does not support the outcome filter yet."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -107177,14 +107238,6 @@
           {
             "description": "Journal filter",
             "in": "query",
-            "name": "actor_kind",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Journal filter",
-            "in": "query",
             "name": "q",
             "schema": {
               "type": "string"
@@ -107203,6 +107256,21 @@
             "in": "query",
             "name": "until",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Journal actor",
+            "in": "query",
+            "name": "actor_kind",
+            "schema": {
+              "enum": [
+                "agent",
+                "human",
+                "extension",
+                "app",
+                "system"
+              ],
               "type": "string"
             }
           },
@@ -107318,7 +107386,7 @@
                 }
               }
             },
-            "description": "The browser operation is not available."
+            "description": "The journal does not support the outcome filter yet."
           },
           "503": {
             "content": {
@@ -107455,16 +107523,6 @@
             },
             "description": "Browser operation failed"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The browser operation is not available."
-          },
           "503": {
             "content": {
               "application/json": {
@@ -107486,7 +107544,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "List recent visits",
+        "summary": "List up to 32 recent visits",
         "tags": [
           "workspaces"
         ],
@@ -109621,7 +109679,7 @@
                 }
               }
             },
-            "description": "Browser operation failed"
+            "description": "Conflict. A stale prompt returns browser_stale_prompt."
           },
           "413": {
             "content": {
@@ -110732,16 +110790,6 @@
             },
             "description": "Browser operation failed"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The browser operation is not available."
-          },
           "503": {
             "content": {
               "application/json": {
@@ -111041,16 +111089,6 @@
             },
             "description": "Browser operation failed"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The browser operation is not available."
-          },
           "503": {
             "content": {
               "application/json": {
@@ -111072,7 +111110,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Dismiss a download",
+        "summary": "Dismiss a download. This operation is idempotent.",
         "tags": [
           "workspaces"
         ],
@@ -113379,7 +113417,7 @@
                 }
               }
             },
-            "description": "Browser operation failed"
+            "description": "Conflict. A stale prompt returns browser_stale_prompt."
           },
           "413": {
             "content": {

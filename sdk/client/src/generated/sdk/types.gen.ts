@@ -3179,7 +3179,7 @@ export type DownloadInfo = {
   download_id: string;
   filename: string;
   size: number;
-  state: string;
+  state: "ready";
 };
 
 export type DownloadList = {
@@ -5378,7 +5378,7 @@ export type JournalDetail = {
 };
 
 export type JournalEntry = {
-  actor_kind?: string;
+  actor_kind?: "agent" | "human" | "extension" | "app" | "system";
   actor_label?: string;
   artifact_id: string;
   created_at: string;
@@ -13751,7 +13751,7 @@ export type TabLoadError = {
 
 export type TabOrigin = {
   background: boolean;
-  creator_kind: string;
+  creator_kind: "agent" | "human" | "extension" | "app" | "system";
 };
 
 export type TabPage = {
@@ -13775,7 +13775,15 @@ export type TabSnapshot = {
   pending_dialog: Dialog | null;
   pending_file_choosers: Array<FileChooser>;
   runtime: string;
-  runtime_reason?: string;
+  runtime_reason?:
+    | "requested"
+    | "remote"
+    | "unattended"
+    | "visible_desktop"
+    | "desktop_unavailable"
+    | "attach_failed"
+    | "profile_lease"
+    | "runtime_switch";
   scale?: number;
   state?: "ready" | "attaching" | "switching" | "closing";
   tab_id: string;
@@ -39950,10 +39958,6 @@ export type BrowserJournalListData = {
     /**
      * Journal filter
      */
-    actor_kind?: string;
-    /**
-     * Journal filter
-     */
     q?: string;
     /**
      * Journal filter
@@ -39963,6 +39967,10 @@ export type BrowserJournalListData = {
      * Journal filter
      */
     until?: string;
+    /**
+     * Journal actor
+     */
+    actor_kind?: "agent" | "human" | "extension" | "app" | "system";
     /**
      * Journal outcome
      */
@@ -40013,6 +40021,10 @@ export type BrowserJournalListErrors = {
    */
   500: BrowserError;
   /**
+   * The journal does not support the outcome filter yet.
+   */
+  501: BrowserError;
+  /**
    * Browser operation failed
    */
   503: BrowserError;
@@ -40058,10 +40070,6 @@ export type BrowserJournalExportData = {
     /**
      * Journal filter
      */
-    actor_kind?: string;
-    /**
-     * Journal filter
-     */
     q?: string;
     /**
      * Journal filter
@@ -40071,6 +40079,10 @@ export type BrowserJournalExportData = {
      * Journal filter
      */
     until?: string;
+    /**
+     * Journal actor
+     */
+    actor_kind?: "agent" | "human" | "extension" | "app" | "system";
     /**
      * Journal outcome
      */
@@ -40125,6 +40137,10 @@ export type BrowserJournalExportErrors = {
    */
   500: BrowserError;
   /**
+   * The journal does not support the outcome filter yet.
+   */
+  501: BrowserError;
+  /**
    * Browser operation failed
    */
   503: BrowserError;
@@ -40168,10 +40184,6 @@ export type BrowserJournalFacetsData = {
     /**
      * Journal filter
      */
-    actor_kind?: string;
-    /**
-     * Journal filter
-     */
     q?: string;
     /**
      * Journal filter
@@ -40181,6 +40193,10 @@ export type BrowserJournalFacetsData = {
      * Journal filter
      */
     until?: string;
+    /**
+     * Journal actor
+     */
+    actor_kind?: "agent" | "human" | "extension" | "app" | "system";
     /**
      * Journal outcome
      */
@@ -40223,7 +40239,7 @@ export type BrowserJournalFacetsErrors = {
    */
   500: BrowserError;
   /**
-   * The browser operation is not available.
+   * The journal does not support the outcome filter yet.
    */
   501: BrowserError;
   /**
@@ -40295,10 +40311,6 @@ export type BrowserRecentVisitsErrors = {
    * Browser operation failed
    */
   500: BrowserError;
-  /**
-   * The browser operation is not available.
-   */
-  501: BrowserError;
   /**
    * Browser operation failed
    */
@@ -41367,7 +41379,7 @@ export type BrowserActErrors = {
    */
   404: BrowserError;
   /**
-   * Browser operation failed
+   * Conflict. A stale prompt returns browser_stale_prompt.
    */
   409: BrowserError;
   /**
@@ -41912,10 +41924,6 @@ export type BrowserDownloadsErrors = {
    */
   500: BrowserError;
   /**
-   * The browser operation is not available.
-   */
-  501: BrowserError;
-  /**
    * Browser operation failed
    */
   503: BrowserError;
@@ -42063,10 +42071,6 @@ export type BrowserDownloadDismissErrors = {
    * Browser operation failed
    */
   500: BrowserError;
-  /**
-   * The browser operation is not available.
-   */
-  501: BrowserError;
   /**
    * Browser operation failed
    */
@@ -43120,7 +43124,7 @@ export type BrowserUploadsErrors = {
    */
   404: BrowserError;
   /**
-   * Browser operation failed
+   * Conflict. A stale prompt returns browser_stale_prompt.
    */
   409: BrowserError;
   /**

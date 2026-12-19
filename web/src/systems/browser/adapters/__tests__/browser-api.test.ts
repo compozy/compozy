@@ -41,10 +41,10 @@ describe("browserApi", () => {
     }
   });
   it("scopes journal facets and encodes the active search without a page cursor", async () => {
-    const result = { tabs: [], sessions: [], actors: [], kinds: [] };
+    const result = { tabs: [], sessions: [], actors: [], kinds: [], outcomes: [] };
     const request = respond(result);
     const signal = new AbortController().signal;
-    const filters = { actor_kind: "agent", q: "A+B & C" };
+    const filters = { actor_kind: "agent", outcome: "failed", q: "A+B & C" } as const;
     await expect(browserApi.facets(scope, filters, signal)).resolves.toEqual(result);
     const url = new URL(String(request.mock.calls[0]?.[0]));
     expect(url.pathname).toBe("/c/runner/api/workspaces/store%202/browser-journal/facets");

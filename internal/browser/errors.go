@@ -14,6 +14,7 @@ const (
 	ErrorCodeHostSetupRequired          ErrorCode = "browser_host_setup_required"
 	ErrorCodeUnsupportedPlatform        ErrorCode = "browser_unsupported_platform"
 	ErrorCodeStaleRef                   ErrorCode = "browser_stale_ref"
+	ErrorCodeStalePrompt                ErrorCode = "browser_stale_prompt"
 	ErrorCodeControlHuman               ErrorCode = "browser_control_human"
 	ErrorCodeControlLost                ErrorCode = "browser_control_lost"
 	ErrorCodeControlAgentConflict       ErrorCode = "browser_control_agent_conflict"
@@ -65,6 +66,7 @@ func HTTPStatus(code ErrorCode) int {
 	case ErrorCodeTabLimitReached,
 		ErrorCodeProcessLimitReached,
 		ErrorCodeStaleRef,
+		ErrorCodeStalePrompt,
 		ErrorCodeControlHuman,
 		ErrorCodeControlLost,
 		ErrorCodeControlAgentConflict,

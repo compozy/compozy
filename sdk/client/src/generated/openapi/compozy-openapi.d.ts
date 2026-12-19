@@ -6166,7 +6166,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List recent visits */
+    /** List up to 32 recent visits */
     get: operations["browserRecentVisits"];
     put?: never;
     post?: never;
@@ -6496,7 +6496,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Dismiss a download */
+    /** Dismiss a download. This operation is idempotent. */
     post: operations["browserDownloadDismiss"];
     delete?: never;
     options?: never;
@@ -13204,7 +13204,8 @@ export interface components {
       filename: string;
       /** Format: int64 */
       size: number;
-      state: string;
+      /** @enum {string} */
+      state: "ready";
     };
     DownloadList: {
       downloads: components["schemas"]["DownloadInfo"][];
@@ -15408,7 +15409,8 @@ export interface components {
       target_role?: string;
     };
     JournalEntry: {
-      actor_kind?: string;
+      /** @enum {string} */
+      actor_kind?: "agent" | "human" | "extension" | "app" | "system";
       actor_label?: string;
       artifact_id: string;
       /** Format: date-time */
@@ -23920,7 +23922,8 @@ export interface components {
     };
     TabOrigin: {
       background: boolean;
-      creator_kind: string;
+      /** @enum {string} */
+      creator_kind: "agent" | "human" | "extension" | "app" | "system";
     };
     TabPage: {
       next_cursor: string;
@@ -23944,7 +23947,16 @@ export interface components {
       pending_dialog: components["schemas"]["Dialog"] | null;
       pending_file_choosers: components["schemas"]["FileChooser"][];
       runtime: string;
-      runtime_reason?: string;
+      /** @enum {string} */
+      runtime_reason?:
+        | "requested"
+        | "remote"
+        | "unattended"
+        | "visible_desktop"
+        | "desktop_unavailable"
+        | "attach_failed"
+        | "profile_lease"
+        | "runtime_switch";
       /** Format: double */
       scale?: number;
       /** @enum {string} */
@@ -59952,13 +59964,13 @@ export interface operations {
         /** @description Journal filter */
         session_id?: string;
         /** @description Journal filter */
-        actor_kind?: string;
-        /** @description Journal filter */
         q?: string;
         /** @description Journal filter */
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
         /** @description Journal outcome */
         outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Next page cursor */
@@ -60049,6 +60061,15 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
+      /** @description The journal does not support the outcome filter yet. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
       /** @description Browser operation failed */
       503: {
         headers: {
@@ -60079,13 +60100,13 @@ export interface operations {
         /** @description Journal filter */
         session_id?: string;
         /** @description Journal filter */
-        actor_kind?: string;
-        /** @description Journal filter */
         q?: string;
         /** @description Journal filter */
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
         /** @description Journal outcome */
         outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Next page cursor */
@@ -60176,6 +60197,15 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
+      /** @description The journal does not support the outcome filter yet. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
       /** @description Browser operation failed */
       503: {
         headers: {
@@ -60206,13 +60236,13 @@ export interface operations {
         /** @description Journal filter */
         session_id?: string;
         /** @description Journal filter */
-        actor_kind?: string;
-        /** @description Journal filter */
         q?: string;
         /** @description Journal filter */
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal actor */
+        actor_kind?: "agent" | "human" | "extension" | "app" | "system";
         /** @description Journal outcome */
         outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Act as this profile by name */
@@ -60299,7 +60329,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description The browser operation is not available. */
+      /** @description The journal does not support the outcome filter yet. */
       501: {
         headers: {
           [name: string]: unknown;
@@ -60408,15 +60438,6 @@ export interface operations {
       };
       /** @description Browser operation failed */
       500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description The browser operation is not available. */
-      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -62054,7 +62075,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Browser operation failed */
+      /** @description Conflict. A stale prompt returns browser_stale_prompt. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -62879,15 +62900,6 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description The browser operation is not available. */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
       /** @description Browser operation failed */
       503: {
         headers: {
@@ -63101,15 +63113,6 @@ export interface operations {
       };
       /** @description Browser operation failed */
       500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description The browser operation is not available. */
-      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -64782,7 +64785,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Browser operation failed */
+      /** @description Conflict. A stale prompt returns browser_stale_prompt. */
       409: {
         headers: {
           [name: string]: unknown;

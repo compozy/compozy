@@ -121,10 +121,10 @@ type BrowserJournalExportParams struct {
 	Kind        *string `url:"kind"`
 	TabID       *string `url:"tab_id"`
 	SessionID   *string `url:"session_id"`
-	ActorKind   *string `url:"actor_kind"`
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
 	Outcome     *string `url:"outcome"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
@@ -146,9 +146,6 @@ func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournal
 	if params.SessionID != nil {
 		query.Set("session_id", *params.SessionID)
 	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
 	if params.Q != nil {
 		query.Set("q", *params.Q)
 	}
@@ -157,6 +154,9 @@ func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournal
 	}
 	if params.Until != nil {
 		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
 	}
 	if params.Outcome != nil {
 		query.Set("outcome", *params.Outcome)
@@ -187,10 +187,10 @@ type BrowserJournalFacetsParams struct {
 	Kind        *string `url:"kind"`
 	TabID       *string `url:"tab_id"`
 	SessionID   *string `url:"session_id"`
-	ActorKind   *string `url:"actor_kind"`
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
 	Outcome     *string `url:"outcome"`
 	Profile     *string `url:"profile"`
 }
@@ -209,9 +209,6 @@ func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournal
 	if params.SessionID != nil {
 		query.Set("session_id", *params.SessionID)
 	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
 	if params.Q != nil {
 		query.Set("q", *params.Q)
 	}
@@ -220,6 +217,9 @@ func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournal
 	}
 	if params.Until != nil {
 		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
 	}
 	if params.Outcome != nil {
 		query.Set("outcome", *params.Outcome)
@@ -243,10 +243,10 @@ type BrowserJournalListParams struct {
 	Kind        *string `url:"kind"`
 	TabID       *string `url:"tab_id"`
 	SessionID   *string `url:"session_id"`
-	ActorKind   *string `url:"actor_kind"`
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
 	Outcome     *string `url:"outcome"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
@@ -267,9 +267,6 @@ func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalLi
 	if params.SessionID != nil {
 		query.Set("session_id", *params.SessionID)
 	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
 	if params.Q != nil {
 		query.Set("q", *params.Q)
 	}
@@ -278,6 +275,9 @@ func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalLi
 	}
 	if params.Until != nil {
 		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
 	}
 	if params.Outcome != nil {
 		query.Set("outcome", *params.Outcome)

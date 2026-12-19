@@ -105,23 +105,29 @@ type BrowserRequestLoginParams struct {
 	TimeoutSeconds     int    `json:"timeout_seconds,omitempty"`
 }
 type BrowserJournalListParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Since       string `json:"since,omitempty"`
-	Until       string `json:"until,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
+	ActorKind   browser.ActorKind     `json:"actor_kind,omitempty"`
+	Outcome     browser.ActionOutcome `json:"outcome,omitempty"`
+	Q           string                `json:"q,omitempty"`
+	WorkspaceID string                `json:"workspace_id"`
+	TabID       string                `json:"tab_id,omitempty"`
+	SessionID   string                `json:"session_id,omitempty"`
+	Kind        string                `json:"kind,omitempty"`
+	Since       string                `json:"since,omitempty"`
+	Until       string                `json:"until,omitempty"`
+	Cursor      string                `json:"cursor,omitempty"`
+	Limit       int                   `json:"limit,omitempty"`
 }
 type BrowserJournalExportParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Since       string `json:"since,omitempty"`
-	Until       string `json:"until,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-	Format      string `json:"format"`
+	ActorKind   browser.ActorKind     `json:"actor_kind,omitempty"`
+	Outcome     browser.ActionOutcome `json:"outcome,omitempty"`
+	Q           string                `json:"q,omitempty"`
+	WorkspaceID string                `json:"workspace_id"`
+	TabID       string                `json:"tab_id,omitempty"`
+	SessionID   string                `json:"session_id,omitempty"`
+	Kind        string                `json:"kind,omitempty"`
+	Since       string                `json:"since,omitempty"`
+	Until       string                `json:"until,omitempty"`
+	Cursor      string                `json:"cursor,omitempty"`
+	Limit       int                   `json:"limit,omitempty"`
+	Format      string                `json:"format"`
 }

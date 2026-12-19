@@ -336,7 +336,7 @@ type BrowserDownloadDismissParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserDownloadDismiss Dismiss a download
+// BrowserDownloadDismiss Dismiss a download. This operation is idempotent.
 func (c *Client) BrowserDownloadDismiss(ctx context.Context, params BrowserDownloadDismissParams) (*BrowserOK, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

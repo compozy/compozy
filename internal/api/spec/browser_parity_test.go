@@ -15,6 +15,26 @@ import (
 // UT-042 owns the exact browser surface matrix, including intentional exclusions.
 func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use closed browser values across snapshots and journal filters", func(t *testing.T) {
+		t.Parallel()
+		doc := sharedSpecDocument(t)
+		actors := []string{"agent", "human", "app", "extension", "system"}
+		tab := jsonResponseSchema(t, doc.Paths.Value(browserTabPath).Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, tab, "origin"), "creator_kind"), actors...)
+		assertEnumValues(t, propertySchema(t, tab, "runtime_reason"),
+			"requested", "remote", "unattended", "visible_desktop", "desktop_unavailable",
+			"attach_failed", "profile_lease", "runtime_switch")
+		files := jsonResponseSchema(t, doc.Paths.Value(browserTabPath+"/downloads").Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, files, "downloads").Items.Value, "state"), "ready")
+		journal := browserWorkspacePath + "/browser-journal"
+		page := jsonResponseSchema(t, doc.Paths.Value(journal).Get, 200)
+		assertEnumValues(t, propertySchema(t, propertySchema(t, page, "entries").Items.Value, "actor_kind"), actors...)
+		for _, suffix := range []string{"", "/facets", "/export"} {
+			op := doc.Paths.Value(journal + suffix).Get
+			assertParameterEnumValues(t, op, "actor_kind", actors...)
+			assertParameterEnumValues(t, op, "outcome", "ok", "failed", "interrupted", "applied_unrecorded")
+		}
+	})
 	t.Run("Should bind every native browser tool to its remote scope", func(t *testing.T) {
 		t.Parallel()
 		want := map[string]remoteproto.Scope{}
