@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/notifications";
 import {
   apiClient,
   apiRequestFailed,
@@ -31,11 +32,11 @@ export async function listAttentionNotifications(
   });
   if (apiRequestFailed(response, error)) {
     throw new NotificationsApiError(
-      defaultApiErrorMessage("Failed to load notifications", response, error),
+      defaultApiErrorMessage(m.notifications_load_failed(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load notifications");
+  return requireResponseData(data, response, m.notifications_load_failed());
 }
 
 export async function acknowledgeAttentionNotifications(
@@ -50,7 +51,7 @@ export async function acknowledgeAttentionNotifications(
   });
   if (apiRequestFailed(response, error)) {
     throw new NotificationsApiError(
-      defaultApiErrorMessage("Could not clear notifications. Try again.", response, error),
+      defaultApiErrorMessage(m.notifications_clear_failed(), response, error),
       response.status
     );
   }
