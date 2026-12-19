@@ -3572,3 +3572,38 @@ func TestConfigEditorLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigMutationLanguage(t *testing.T) {
+	t.Run("Should keep the dotted key and Go type across languages without disclosing the value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cfg := compozyconfig.AttentionConfig{Sound: true}
+		err := applyAttentionConfigValue(&cfg, []string{"attention", "sound"}, "private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"attention.sound\" requer um valor do tipo booleano") ||
+			!strings.Contains(err.Error(), "expects boolean, got string") || strings.Contains(got, "private-value") ||
+			!cfg.Sound {
+			t.Fatalf("attention write = %q, machine = %v, config = %#v", got, err, cfg)
+		}
+	})
+	t.Run("Should keep duration parse failures available to callers", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := []string{"provider_usage", "refresh_interval"}
+		err := applyProviderUsageConfigValue(&compozyconfig.ProviderUsageConfig{}, path, "active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha em config set \"provider_usage.refresh_interval\"") ||
+			!strings.Contains(got, "active") || errors.Unwrap(err) == nil {
+			t.Fatalf("provider usage interval = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep skill source paths and the requested value unchanged on rejection", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := []string{"skills", "sources"}
+		err := validateSkillSourceConfigValue(compozyconfig.WriteScopeUser, path, "private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"skills.sources\" requer uma lista de strings") ||
+			!strings.Contains(err.Error(), "expects a string slice payload, got string") ||
+			strings.Contains(got, "private-value") {
+			t.Fatalf("skill sources = %q, machine = %v", got, err)
+		}
+	})
+}

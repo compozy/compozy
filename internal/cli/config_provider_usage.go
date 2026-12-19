@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 )
 
 const (
+	configUsagePathUnsupported      = "cli: unsupported provider usage config path %q"
 	configProviderUsageProvidersKey = "providers"
 	configProviderUsageEnabledKey   = "enabled"
 	configProviderUsageKeychainKey  = "keychain_access"
@@ -31,7 +31,7 @@ func applyDaemonProviderUsageValue(
 ) (SettingsMutationRecord, error) {
 	cfg, err := deps.loadConfig()
 	if err != nil {
-		return SettingsMutationRecord{}, fmt.Errorf("cli: load current config for daemon-backed config set: %w", err)
+		return SettingsMutationRecord{}, wrapCLIError("cli: load current config for daemon-backed config set", err)
 	}
 	if err := applyProviderUsageConfigValue(&cfg.ProviderUsage, path, value); err != nil {
 		return SettingsMutationRecord{}, err
@@ -50,7 +50,7 @@ func applyDaemonProviderUsageValue(
 func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path []string, value any) error {
 	key := strings.Join(path, ".")
 	if cfg == nil || len(path) < 2 || path[0] != compozyconfig.ProviderUsageConfigKey {
-		return fmt.Errorf("cli: unsupported provider usage config path %q", key)
+		return cliErrorf(configUsagePathUnsupported, key)
 	}
 	switch {
 	case len(path) == 2 && path[1] == configProviderUsageEnabledKey:
@@ -58,11 +58,11 @@ func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path 
 	case len(path) == 2 && path[1] == "refresh_interval":
 		raw, ok := value.(string)
 		if !ok {
-			return fmt.Errorf("cli: config set %q expects a duration, got %T", key, value)
+			return cliErrorf("cli: config set %q expects a duration, got %T", key, value)
 		}
 		interval, err := time.ParseDuration(raw)
 		if err != nil {
-			return fmt.Errorf("cli: config set %q: %w", key, err)
+			return wrapCLIError("cli: config set %q", err, key)
 		}
 		cfg.RefreshInterval = interval
 		return nil
@@ -82,7 +82,7 @@ func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path 
 		case configProviderUsageKeychainKey:
 			err = assignConfigValue(path, value, &provider.KeychainAccess, "boolean")
 		default:
-			err = fmt.Errorf("cli: unsupported provider usage config path %q", key)
+			err = cliErrorf(configUsagePathUnsupported, key)
 		}
 		if err != nil {
 			return err
@@ -90,7 +90,7 @@ func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path 
 		cfg.Providers[path[2]] = provider
 		return nil
 	default:
-		return fmt.Errorf("cli: unsupported provider usage config path %q", key)
+		return cliErrorf(configUsagePathUnsupported, key)
 	}
 }
 

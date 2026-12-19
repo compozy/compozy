@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +9,8 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/spf13/cobra"
 )
+
+const configStringSliceExpected = "cli: config set %q expects a string slice payload, got %T"
 
 func maybeApplyConfigSetViaDaemon(
 	cmd *cobra.Command,
@@ -26,7 +27,7 @@ func maybeApplyConfigSetViaDaemon(
 
 	client, running, err := daemonClientIfRunning(cmd.Context(), deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config set: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config set", err)
 	}
 	if !running {
 		return nil, nil
@@ -41,12 +42,12 @@ func maybeApplyConfigSetViaDaemon(
 	default:
 		cfg, loadErr := deps.loadConfig()
 		if loadErr != nil {
-			return nil, fmt.Errorf("cli: load current config for daemon-backed config set: %w", loadErr)
+			return nil, wrapCLIError("cli: load current config for daemon-backed config set", loadErr)
 		}
 		result, err = applyDaemonManagedConfigValue(cmd.Context(), client, &cfg, path, value)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cli: apply %q via daemon settings surface: %w", strings.Join(path, "."), err)
+		return nil, wrapCLIError("cli: apply %q via daemon settings surface", err, strings.Join(path, "."))
 	}
 
 	outputValue := value
@@ -86,8 +87,7 @@ func applyDaemonSkillSourceValue(
 ) (SettingsMutationRecord, error) {
 	values, ok := value.([]string)
 	if !ok {
-		return SettingsMutationRecord{}, fmt.Errorf(
-			"cli: config set %q expects a string slice payload, got %T",
+		return SettingsMutationRecord{}, cliErrorf(configStringSliceExpected,
 			strings.Join(path, "."), value,
 		)
 	}
@@ -128,7 +128,7 @@ func applyDaemonSkillSourceValue(
 	query := settingsSkillsScopeQuery{Scope: scope}
 	cfg, err := loadConfigForDisplayScope(cmd, deps, scopeRaw, workspaceRef)
 	if err != nil {
-		return SettingsMutationRecord{}, fmt.Errorf("cli: load current skill source config: %w", err)
+		return SettingsMutationRecord{}, wrapCLIError("cli: load current skill source config", err)
 	}
 	if path[1] == skillSourcesField {
 		cfg.Skills.Sources = append([]string{}, values...)
@@ -153,7 +153,7 @@ func updateSettingsSkillsAtScope(
 ) (SettingsMutationRecord, error) {
 	scoped, ok := client.(scopedSettingsSkillsClient)
 	if !ok {
-		return SettingsMutationRecord{}, errors.New("cli: daemon client does not support scoped skills settings")
+		return SettingsMutationRecord{}, cliErrorf("cli: daemon client does not support scoped skills settings")
 	}
 	return scoped.UpdateSettingsSkillsAtScope(ctx, query, request)
 }
@@ -171,7 +171,7 @@ func maybeUnsetWorkspaceSkillSourceViaDaemon(
 	}
 	client, running, err := daemonClientIfRunning(cmd.Context(), deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config unset: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config unset", err)
 	}
 	if !running {
 		return nil, nil
@@ -206,7 +206,7 @@ func maybeUnsetWorkspaceSkillSourceViaDaemon(
 		UpdateSettingsSkillsRequest{Override: &override},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cli: unset %q via daemon settings surface: %w", strings.Join(path, "."), err)
+		return nil, wrapCLIError("cli: unset %q via daemon settings surface", err, strings.Join(path, "."))
 	}
 	return &configUnsetRecord{
 		Path:             strings.Join(path, "."),
@@ -237,8 +237,7 @@ func applyDaemonManagedConfigValue(
 	case configSkillsKey:
 		values, ok := value.([]string)
 		if !ok {
-			return SettingsMutationRecord{}, fmt.Errorf(
-				"cli: config set %q expects a string slice payload, got %T",
+			return SettingsMutationRecord{}, cliErrorf(configStringSliceExpected,
 				strings.Join(path, "."),
 				value,
 			)
@@ -251,8 +250,7 @@ func applyDaemonManagedConfigValue(
 		case agentDisabledSkillsKey:
 			cfg.Skills.DisabledSkills = append([]string(nil), values...)
 		default:
-			return SettingsMutationRecord{}, fmt.Errorf(
-				"cli: config set %q is not daemon-managed",
+			return SettingsMutationRecord{}, cliErrorf("cli: config set %q is not daemon-managed",
 				strings.Join(path, "."),
 			)
 		}
@@ -277,8 +275,7 @@ func applyDaemonManagedConfigValue(
 			Config: settingsShellUpdatePayload(cfg.Shell, path),
 		})
 	default:
-		return SettingsMutationRecord{}, fmt.Errorf(
-			"cli: config set %q is not daemon-managed",
+		return SettingsMutationRecord{}, cliErrorf("cli: config set %q is not daemon-managed",
 			strings.Join(path, "."),
 		)
 	}
@@ -295,14 +292,14 @@ func maybeReloadConfigAfterLocalWrite(
 	}
 	client, running, err := daemonClientIfRunning(ctx, deps)
 	if err != nil {
-		return nil, fmt.Errorf("cli: inspect daemon reachability for config reload: %w", err)
+		return nil, wrapCLIError("cli: inspect daemon reachability for config reload", err)
 	}
 	if !running {
 		return nil, nil
 	}
 	result, err := client.ReloadSettings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("cli: reload config via daemon settings surface: %w", err)
+		return nil, wrapCLIError("cli: reload config via daemon settings surface", err)
 	}
 	record.Lifecycle = string(result.Lifecycle)
 	record.ApplyRecordID = result.ApplyRecordID
