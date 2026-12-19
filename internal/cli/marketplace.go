@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -43,7 +42,9 @@ func newMarketplaceSearchCommand(deps commandDeps) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if limit <= 0 {
-				return fmt.Errorf("cli: marketplace limit must be positive: %d", limit)
+				return &cliContextError{render: func(format OutputFormat) string {
+					return fmt.Sprintf(format.label("cli: marketplace limit must be positive: %s"), format.count(limit))
+				}}
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -146,7 +147,7 @@ func (v marketplaceReadFlagValues) resolve(
 	if result.Scope == contract.SettingsLayeredScopeProfile {
 		profiles, ok := client.(profileResolutionClient)
 		if !ok {
-			return MarketplaceReadScope{}, errors.New("cli: profile catalog is unavailable")
+			return MarketplaceReadScope{}, cliErrorf("cli: profile catalog is unavailable")
 		}
 		resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
 		if err != nil {
@@ -195,12 +196,16 @@ func newMarketplaceRefreshCommand(deps commandDeps) *cobra.Command {
 				}
 			}
 			if failed > 0 && failed == len(response.Sources) {
-				return withCommandExitCode(1, errors.New("all marketplace sources failed to refresh"))
+				return withCommandExitCode(1, cliErrorf("all marketplace sources failed to refresh"))
 			}
 			return nil
 		},
 	}
 	return cmd
+}
+
+func humanMarketplaceValue(value string) string {
+	return OutputHuman.domainLabel("marketplace.", value)
 }
 
 func marketplaceListingsBundle(jsonValue any, items []MarketplaceListingRecord) outputBundle {
@@ -222,7 +227,7 @@ func marketplaceListingsBundle(jsonValue any, items []MarketplaceListingRecord) 
 				item.Source,
 				item.EntryID,
 				stringOrDash(item.Version),
-				strconv.FormatBool(item.Installed),
+				humanBool(item.Installed),
 				item.Description,
 			}
 		},
@@ -288,10 +293,10 @@ func marketplaceCatalogBundle(response MarketplaceListRecord) outputBundle {
 func marketplaceCatalogPageHuman(page marketplaceCatalogPageRecord) string {
 	return renderHumanSection("Page", []keyValue{
 		{Label: "Revision", Value: page.Revision},
-		{Label: "Returned", Value: strconv.Itoa(page.Returned)},
-		{Label: listTotalLabel, Value: strconv.Itoa(page.Total)},
+		{Label: "Returned", Value: OutputHuman.count(page.Returned)},
+		{Label: listTotalLabel, Value: OutputHuman.count(page.Total)},
 		{Label: listNextCursorLabel, Value: stringOrDash(page.NextCursor)},
-		{Label: outputStaleValue, Value: strconv.FormatBool(page.Stale)},
+		{Label: outputStaleValue, Value: humanBool(page.Stale)},
 		{Label: "Error Class", Value: stringOrDash(page.ErrorClass)},
 		{Label: "Error", Value: stringOrDash(page.Error)},
 	})
@@ -329,7 +334,7 @@ func marketplaceEntryBundle(response MarketplaceEntryRecord) outputBundle {
 				{Label: extensionMarketplaceDescriptionValue, Value: entry.Description},
 				{Label: versionValue, Value: stringOrDash(entry.Version)},
 				{Label: authoredContextSourceValue, Value: entry.Source},
-				{Label: "Installed", Value: strconv.FormatBool(entry.Installed)},
+				{Label: "Installed", Value: humanBool(entry.Installed)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -367,9 +372,9 @@ func marketplaceRefreshBundle(response MarketplaceRefreshRecord) outputBundle {
 		func(item contract.MarketplaceRefreshSourcePayload) []string {
 			return []string{
 				item.Source,
-				item.Outcome,
-				strconv.Itoa(item.EntryCount),
-				strconv.FormatBool(item.Stale),
+				humanMarketplaceValue(item.Outcome),
+				OutputHuman.count(item.EntryCount),
+				humanBool(item.Stale),
 				stringOrDash(item.ErrorClass),
 			}
 		},

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -115,7 +114,7 @@ func newMarketplaceSourcesRefreshCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if response.Source.State == "degraded" {
-				return withCommandExitCode(1, errors.New("marketplace source could not refresh"))
+				return withCommandExitCode(1, cliErrorf("marketplace source could not refresh"))
 			}
 			return nil
 		},
@@ -130,18 +129,24 @@ func marketplaceSourcesClient(deps commandDeps) (MarketplaceSourcesClient, error
 	}
 	sources, ok := client.(MarketplaceSourcesClient)
 	if !ok {
-		return nil, errors.New("cli: daemon client does not support marketplace sources")
+		return nil, cliErrorf("cli: daemon client does not support marketplace sources")
 	}
 	return sources, nil
 }
 
 func marketplaceSourcesBundle(value any, sources []contract.MarketplaceSourcePayload) outputBundle {
+	human := func(source contract.MarketplaceSourcePayload) []string {
+		return []string{
+			source.Name, humanMarketplaceValue(source.Kind), humanMarketplaceValue(source.State),
+			OutputHuman.count(source.Plugins), source.Source,
+		}
+	}
 	row := func(source contract.MarketplaceSourcePayload) []string {
 		return []string{source.Name, source.Kind, source.State, strconv.Itoa(source.Plugins), source.Source}
 	}
 	bundle := listBundle(value, sources, "Marketplace Sources (experimental)",
 		[]string{"Name", cliOutputKindValue, authoredContextStateValue, "Plugins", "Source"}, "marketplace_sources",
-		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", cliOutputSourceKey}, row, row)
+		[]string{"name", cliOutputKindKey, cliOutputStateKey, "plugins", cliOutputSourceKey}, human, row)
 	bundle.json = func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, value) }
 	return bundle
 }
