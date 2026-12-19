@@ -6,7 +6,7 @@ const channels = [
   "popup",
   "crash",
   "shortcut",
-  "download_cancelled",
+  "download",
   "turn",
   "pointer",
   "disconnected",
@@ -74,7 +74,21 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
-    case "download_cancelled":
+    case "download":
+      return (
+        validBrowserID(value.download_id) &&
+        typeof value.filename === "string" &&
+        value.filename.length > 0 &&
+        value.filename.length <= 255 &&
+        !/[/\\]/u.test(value.filename) &&
+        (value.state === "progressing" ||
+          value.state === "completed" ||
+          value.state === "failed") &&
+        Number.isSafeInteger(value.received) &&
+        Number(value.received) >= 0 &&
+        Number.isSafeInteger(value.total) &&
+        Number(value.total) >= 0
+      );
     case "disconnected":
     case "release":
       return true;
@@ -132,6 +146,10 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
         throw new TypeError("Invalid browser viewport.");
       await ipc.invoke("browser:display", tab, fill, zoom);
+    },
+    async showDownload(id: string): Promise<void> {
+      if (!validBrowserID(id)) throw new TypeError("Invalid download.");
+      await ipc.invoke("browser:show-download", id);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

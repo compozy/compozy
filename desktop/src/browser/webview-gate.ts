@@ -6,6 +6,7 @@ import { isProductMainFrame } from "../product/product-bridge-controller";
 import { openBrowserTransport } from "./uds-transport";
 import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
+import { showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
 
 export interface AttachGrant {
@@ -219,6 +220,11 @@ export function installWebviewGate(
       await relay.setDisplay(window, tab, fill, zoom);
     }
   );
+  product.ipc.handle("browser:show-download", (event, id: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(id))
+      throw new Error("Browser download access denied.");
+    showBrowserDownload(product, id);
+  });
   product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {
       throw new Error("Browser DevTools access denied.");

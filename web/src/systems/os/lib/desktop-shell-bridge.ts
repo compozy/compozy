@@ -53,6 +53,7 @@ export interface DesktopShellEventMap {
 interface DesktopBrowserBridge {
   authorize(tabId: string): Promise<{ src: string; partition: string }>;
   setDisplay(tabId: string, fill: boolean, zoom: number): Promise<void>;
+  showDownload(id: string): Promise<void>;
   pick(tabId: string, annotationId: string | null): Promise<void>;
   on(
     event:
@@ -62,7 +63,7 @@ interface DesktopBrowserBridge {
       | "popup"
       | "crash"
       | "shortcut"
-      | "download_cancelled"
+      | "download"
       | "turn"
       | "pointer"
       | "pick"

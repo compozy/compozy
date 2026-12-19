@@ -10,6 +10,34 @@ import { createBrowserBridge } from "../renderer-bridge";
 vi.mock("electron", () => ({ app: {}, session: {}, dialog: {} }));
 
 describe("product browser IPC", () => {
+  it("accepts download progress and sends only an opaque ID to reveal the file", async () => {
+    const on = vi.fn();
+    const invoke = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    const listener = vi.fn();
+    bridge.on("download", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:download")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    const notice = {
+      tab_id: "tab",
+      download_id: "d1",
+      filename: "doc.txt",
+      state: "progressing",
+      received: 10,
+      total: 20,
+    };
+    receive({}, { ...notice, filename: "../file" });
+    receive({}, { ...notice, received: -1 });
+    receive({}, { ...notice, state: "unknown" });
+    receive({}, notice);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(notice);
+    await expect(bridge.showDownload("/file")).rejects.toThrow();
+    await bridge.showDownload("d1");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:show-download", "d1");
+  });
+
   it("accepts only browser shortcuts and valid native display settings", async () => {
     const on = vi.fn();
     const invoke = vi.fn();

@@ -85,7 +85,7 @@ function attachedSession() {
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
     popup: vi.fn(),
-    downloadBlocked: vi.fn(),
+    download: vi.fn(() => true),
   };
   session.attach(electron.contents, guestPolicy);
   function certificate(data: string, main = true, url = a, error = "expired") {
@@ -279,7 +279,7 @@ describe("Electron partition handlers", () => {
   });
 });
 
-it("keeps the opener for guarded popups and cancels native save dialogs with a notice", () => {
+it("keeps the opener for guarded popups and routes downloads to the bound guest", () => {
   const { guest, partition, contents, window, guestPolicy } = attachedSession();
   const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
   expect(open({ url: b, disposition: "new-window" })).toMatchObject({
@@ -291,8 +291,14 @@ it("keeps the opener for guarded popups and cancels native save dialogs with a n
   const item = { getURL: () => b, setSaveDialogOptions: vi.fn() };
   partition.emit("will-download", event, item, contents);
   expect(item.setSaveDialogOptions).not.toHaveBeenCalled();
-  expect(guestPolicy.downloadBlocked).toHaveBeenCalledOnce();
+  expect(guestPolicy.download).toHaveBeenCalledExactlyOnceWith(item);
+  expect(event.preventDefault).not.toHaveBeenCalled();
   window.isVisible.mockReturnValue(false);
   partition.emit("will-download", event, item, contents);
+  expect(guestPolicy.download).toHaveBeenCalledTimes(2);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  guestPolicy.download.mockReturnValue(false);
+  partition.emit("will-download", event, item, contents);
+  partition.emit("will-download", event, item, null);
   expect(event.preventDefault).toHaveBeenCalledTimes(2);
 });
