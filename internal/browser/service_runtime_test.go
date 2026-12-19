@@ -438,14 +438,18 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		desktop.reject = false
 		result, err := m.SwitchRuntime(ctx, a, first.TabID, req)
+		desktop.onAttach = nil
 		requireOK(t, err)
 		if len(result.MigratedTabs) != 2 || len(desktop.pages[2].cookies) != 1 {
 			t.Fatal("The switch did not migrate both tabs with the shared jar.")
 		}
-		switched, err := m.Get(ctx, a, first.TabID)
-		requireOK(t, err)
-		if switched.RuntimeReason != runtimeSwitched {
-			t.Fatalf("Runtime switch reason = %q", switched.RuntimeReason)
+		for _, id := range []string{first.TabID, second.TabID} {
+			switched, err := m.Get(ctx, a, id)
+			requireOK(t, err)
+			if switched.RuntimeReason != runtimeSwitched || switched.State != "ready" ||
+				!switched.Viewer.CanDrive || !switched.Viewer.CanClose {
+				t.Fatalf("Tab after the runtime switch = %+v", switched)
+			}
 		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
@@ -483,13 +487,17 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The runtime switch lost the dialog or started the new driver.")
 		}
 	})
-	t.Run("Should preserve desktop intent and native size across relay loss", func(t *testing.T) {
+	t.Run("Should preserve tab origin, desktop intent and native size across relay loss", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, a, desktop, _ := runtimeService(t)
 		var binding DesktopTab
 		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
-		initial, err := m.Open(ctx, a, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
+		agent := Actor{
+			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1,
+			ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID,
+		}
+		initial, err := m.Open(ctx, agent, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
 		requireOK(t, err)
 		page := desktop.pages[0]
 		if slices.Contains(page.methods, "Emulation.setDeviceMetricsOverride") {
@@ -526,6 +534,9 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if recovered.Runtime != RuntimeDesktop || len(desktop.pages) != 2 {
 			t.Fatal("The relay did not recover the desktop tab.")
+		}
+		if recovered.Origin == nil || recovered.Origin.CreatorKind != ActorAgent || !recovered.Origin.Background {
+			t.Fatalf("Tab origin after relay recovery = %+v", recovered.Origin)
 		}
 		requireOK(t, m.Close(ctx, a, initial.TabID))
 		requireOK(t, binding.Notify(ctx, "crashed", false, 0, a.ID))
