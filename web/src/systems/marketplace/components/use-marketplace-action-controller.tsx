@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +8,6 @@ import { toast } from "@compozy/ui";
 import {
   extensionTrustFacts,
   extensionUpdateScope,
-  extensionsListOptions,
   previewExtensionInstall,
   useExtensionInstanceScope,
   type InstalledExtensionView,
@@ -27,7 +25,6 @@ import type {
   MarketplaceEnableFailure,
   MarketplaceEnableTarget,
 } from "../types";
-import { marketplaceCatalogEntryOptions } from "../lib/query-options";
 import { marketplaceOriginKey } from "../lib/marketplace-installed-view";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 import {
@@ -39,7 +36,7 @@ import {
 import { MarketplaceActionDialogs } from "./marketplace-action-dialogs";
 import {
   catalogInstallRequest,
-  installedName,
+  useMarketplaceCatalogRequests,
   installRequestScope,
   reportFailure,
   updatedToast,
@@ -120,7 +117,8 @@ function useMarketplaceActionController(
     workspaceId: scope.workspaceId === undefined ? activeScope.workspaceId : scope.workspaceId,
   };
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { catalogUpdateRequest, refreshInstallableEntry } =
+    useMarketplaceCatalogRequests(destination);
   const entryActions = useRef(new Set<string>());
   const installExtension = useInstallMarketplaceExtension();
   const updateExtension = useUpdateMarketplaceExtension();
@@ -235,30 +233,6 @@ function useMarketplaceActionController(
     void withPendingEntry(entry, () => previewInstall(entry, false));
   };
 
-  const catalogUpdateRequest = async (
-    entry: MarketplaceCatalogListing,
-    allowUnverified: boolean
-  ) => {
-    const name = installedName(entry, locale);
-    const inventory = await queryClient.fetchQuery({
-      ...extensionsListOptions(destination),
-      staleTime: 0,
-    });
-    const extension = inventory.find(item => item.name === name);
-    if (!extension)
-      throw new Error(
-        m.marketplace_installed_identity_is_unavailable_for_name({ name: entry.name }, { locale })
-      );
-    return {
-      name,
-      body: {
-        ...extensionUpdateScope(extension),
-        allow_unverified: allowUnverified,
-        version: entry.version,
-      },
-    };
-  };
-
   const update = (entry: MarketplaceCatalogListing) => {
     if (entry.trust?.decision === "allowed_unverified") {
       store.trigger.extensionTrustRequested({ entry });
@@ -339,25 +313,7 @@ function useMarketplaceActionController(
   };
 
   const reopenCurrentInstall = async (previous: MarketplaceCatalogListing) => {
-    const options = marketplaceCatalogEntryOptions({
-      entryId: previous.entry_id,
-      source: previous.source,
-      profileName: destination.profileName,
-      workspaceId: destination.workspaceId,
-    });
-    await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
-    const { entry } = await queryClient.fetchQuery({ ...options, staleTime: 0 });
-    if (marketplaceOriginKey(entry) !== marketplaceOriginKey(previous)) {
-      throw new Error(
-        m.marketplace_the_catalog_entry_now_belongs_to_another_origin({}, { locale })
-      );
-    }
-    if (entry.name_conflict || entry.trust?.decision === "blocked" || entry.installable === false) {
-      throw new Error(
-        entry.install_blocker ||
-          m.marketplace_this_extension_can_no_longer_be_installed({}, { locale })
-      );
-    }
+    const entry = await refreshInstallableEntry(previous);
     if (entry.trust?.decision === "allowed_unverified") {
       store.trigger.extensionTrustRequested({ entry });
       return;

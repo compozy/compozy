@@ -98,7 +98,7 @@ function parseHeader(line: string): AsciicastHeader {
   const header = parsed as Record<string, unknown>;
   if (header.version !== 2) {
     throw new AsciicastParseError(
-      m.terminal_unsupported_recording_format_version_version({ version: header.version })
+      m.terminal_unsupported_recording_format_version_version({ version: String(header.version) })
     );
   }
   if (header.title !== undefined && typeof header.title !== "string") {
