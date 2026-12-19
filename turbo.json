@@ -108,6 +108,7 @@
             "outputs": ["storybook-static/**"]
         },
         "@compozy/site#generate:openapi": {
+            "dependsOn": ["@compozy/i18n#build"],
             "inputs": [
                 "scripts/generate-openapi.ts",
                 "lib/reference-locales.ts",
