@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { Checkbox, cn, Pill } from "@compozy/ui";
+import { Button, Checkbox, cn, Pill } from "@compozy/ui";
 import { ShieldCheck } from "@compozy/ui/icons";
 import { useState } from "react";
 
