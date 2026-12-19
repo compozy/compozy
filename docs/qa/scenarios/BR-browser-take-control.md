@@ -53,5 +53,8 @@ Integrated Browser · S3 · US-011 · E2E-007
 28. Hide the tab with no other viewers attached. Verify the idle sweep closes it with reason `idle`.
 29. On a free native tab, press a key as the agent claims control, before its first command.
 30. When the agent wins, verify that its next action succeeds without a reload or another control request.
+31. With an empty session cache, delay the driver's session response. Select **Take control** before the response arrives.
+32. Deliver the response. Verify that the paused banner shows the session title without a second request.
+33. Repeat and select **Hand back** before the response arrives. Verify that the paused banner stays hidden.
 
 2026-12-19 · Local scope. The operator took and released control. TestFenceTakeover covered stale input. No concurrent agent drag.

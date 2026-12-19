@@ -1,6 +1,6 @@
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -176,8 +176,9 @@ function useServerSessions(scope: BrowserScope, enabled: boolean) {
 
 function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "") {
   // The page and sign-in banner own these reads. Observe only their session references.
+  const tabOptions = browserQueries.tab(scope, tabId);
   const control = useQuery({
-    ...browserQueries.tab(scope, tabId),
+    ...tabOptions,
     enabled: false,
     subscribed: Boolean(tabId),
     select: tab => tab.control,
@@ -189,17 +190,33 @@ function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "") {
     subscribed: Boolean(requestId),
     select: request => (request.status === "pending" ? request.session_id : undefined),
   }).data;
+  const owner = control?.owner ?? "";
+  const key = hashKey([...tabOptions.queryKey, readOnly]);
+  const [driver, setDriver] = useState({ key, owner, paused: "" });
+  let paused = driver.paused;
+  if (driver.key !== key || driver.owner !== owner) {
+    const takeover = !readOnly && driver.key === key && owner.startsWith("human:");
+    paused =
+      takeover && driver.owner.startsWith("agent:") ? driver.owner.slice("agent:".length) : "";
+    setDriver({ key, owner, paused });
+  }
   const ids = new Set<string>();
-  if (tabId && control?.owner.startsWith("agent:")) ids.add(control.owner.slice("agent:".length));
+  if (tabId && owner.startsWith("agent:")) ids.add(owner.slice("agent:".length));
   if (tabId && requestId && requester) ids.add(requester);
-  return useScopedSessions(scope, ids);
+  // Keep the in-flight detail request observed across takeover without starting another read.
+  return useScopedSessions(scope, ids, paused);
 }
 
-function useScopedSessions(scope: BrowserScope, ids: Set<string>) {
+function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
   const { workspaceId, profile, computerId } = scope;
+  const sessions = paused && !ids.has(paused) ? [...ids, paused] : [...ids];
   const details = useQueries({
-    queries: (workspaceId && profile ? [...ids] : []).map(id =>
-      sessionScopedDetailOptions(id, { profile: profile ?? "" }, { computerId, liveTail: false })
+    queries: (workspaceId && profile ? sessions : []).map(id =>
+      sessionScopedDetailOptions(
+        id,
+        { profile: profile ?? "" },
+        { computerId, liveTail: false, enabled: ids.has(id) }
+      )
     ),
   });
   return details.flatMap(({ data, isError }) =>
