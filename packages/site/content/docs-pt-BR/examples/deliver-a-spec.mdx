@@ -1,0 +1,211 @@
+---
+title: Entrega de uma spec com o coordenador
+description: Escreva uma spec dividida em partes e inicie uma sessão de spec_conductor. Ela implementa cada parte em um worktree próprio, integra as partes e solicita a revisão.
+maturity: shipped
+---
+
+## O que você vai criar
+
+Uma entrega que começa com uma spec escrita e termina com uma branch verificada. Uma sessão de `spec_conductor` lê a spec e inicia uma sessão de `code_implementer` para cada parte. Ela reúne os commits de cada parte concluída com squash em uma única branch de integração e envia o resultado às sessões de `reviewer`. Cada parte da spec deve caber em uma sessão que possa implementá-la por conta própria.
+
+Use esse fluxo quando o trabalho for grande demais para uma única sessão. Para uma correção pequena, consulte [Entrega de pequenas tarefas](/docs/examples/deliver-small-work).
+
+## Antes de começar
+
+- O CompozyOS está instalado e o daemon está em execução.
+- Seu projeto está registrado como workspace. Neste guia, ele se chama `acme`.
+- A extensão `spec-cycle` que acompanha o CompozyOS está ativa. Esse é o padrão. Use o comando abaixo para confirmar.
+
+```bash
+compozy extension status spec-cycle
+```
+
+## O artefato
+
+O coordenador lê um diretório de spec. Este exemplo usa `.compozy/tasks/billing-export`. O arquivo mais importante é `_slices.md`. Ele lista cada parte e as dependências que ela precisa aguardar.
+
+```markdown title=".compozy/tasks/billing-export/_slices.md"
+| Slice | Layer    | Depends on | Scope           | Spec refs |
+| ----- | -------- | ---------- | --------------- | --------- |
+| S1    | backend  | none       | Export contract | US-001    |
+| S2    | frontend | S1         | Export dialog   | US-002    |
+```
+
+## Como executar
+
+### Etapa 1. Escreva a spec
+
+Inicie uma sessão e peça que ela use a skill `cy-create-spec`.
+
+```bash
+compozy session new --agent general --workspace acme --name "Spec billing-export"
+```
+
+```text
+sess-3a10
+```
+
+```bash
+compozy session prompt sess-3a10 "Use cy-create-spec to write a spec for billing export"
+```
+
+A skill salva a spec em `.compozy/tasks/billing-export/`, adiciona `_slices.md` e oferece uma revisão por pares opcional após sua aprovação da spec. Em seguida, pergunta se você quer iniciar a entrega imediatamente. Para continuar no chat, consulte [Entrega de uma spec pelo chat](#deliver-a-spec-from-chat). Para iniciar a entrega por conta própria, siga as etapas 2 e 3.
+
+### Etapa 2. Inicie o coordenador
+
+```bash
+compozy session new --agent spec_conductor --workspace acme --name "Deliver billing-export"
+```
+
+```text
+sess-9c4d
+```
+
+Copie o ID da sessão. O seu será diferente.
+
+### Etapa 3. Envie a spec ao coordenador
+
+```bash
+compozy session prompt sess-9c4d "Deliver .compozy/tasks/billing-export"
+```
+
+```text
+Read 2 slices. Created integration worktree spec-billing-export. Dispatching S1.
+```
+
+### Etapa 4. Acompanhe a execução
+
+O coordenador mantém um breve registro do andamento no diretório da spec.
+
+```bash
+cat .compozy/tasks/billing-export/_run.md
+```
+
+```markdown
+- Owner: sess-9c4d
+- Integration: worktree spec-billing-export, branch feat/billing-export
+- S1 | sess-a1 | worktree s1 | source 44d01bc | integrated 91ab3f2
+- S2 | sess-b2 | worktree s2 | source 8e22f70 | integrating
+```
+
+No app Web, abra a sessão do coordenador e selecione **Spec Cycle** no cabeçalho da sessão. O painel mostra a mesma execução em seis abas. Consulte [Como acompanhar o painel Spec Cycle](#watch-the-spec-cycle-panel).
+
+### Etapa 5. Leia o relatório final
+
+No fim da execução, o coordenador informa o commit atual da branch de integração, o resultado de cada parte, as verificações e os obstáculos que ainda impedem a entrega. As instruções do projeto determinam as próximas ações, como abrir um pull request. Sem essas instruções, você recebe uma branch verificada.
+
+## Como acompanhar o painel Spec Cycle
+
+O painel experimental **Spec Cycle** mostra o andamento da execução e indica quando você precisa intervir.
+
+Ao assumir a execução, o coordenador chama `ext__spec_cycle__attach` com o caminho absoluto do diretório da spec. O botão **Spec Cycle** aparece no cabeçalho da sessão do coordenador. Cada sessão de `code_implementer` e de `reviewer` chama a mesma ferramenta na própria sessão. Só a sessão do coordenador recebe o painel.
+
+O painel permite apenas consultas. Os links abrem uma sessão, uma aba ou o pull request. Para responder ao coordenador, use o chat da sessão dele.
+
+### O que o painel mostra
+
+O cabeçalho mostra o título da spec, a fase atual e o número de partes concluídas. Cada parte corresponde a uma divisão em `_slices.md`. As fases são **Spec**, **Plan**, **Build**, **Combine**, **Review** e **Ship**. Quando algo exige sua intervenção, o cabeçalho mostra a contagem **Needs you**.
+
+Cada aba começa com uma frase sobre a execução. No fim, expanda **Technical details** para ver o diretório da spec, a branch de integração e o commit atual.
+
+| Aba         | O que aparece                                                                                     | Origem dos dados                               |
+| ----------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Overview    | As seis fases, as pendências que exigem sua intervenção, as etapas restantes e o uso de tokens.   | Todas as fontes abaixo                         |
+| Parts       | As partes em um grafo de dependências, com opção de visualização em tabela.                       | `_slices.md` e `_run.md`                       |
+| Activity    | As sessões em uma linha do tempo comum e um registro de atividades.                               | Eventos das sessões da execução do coordenador |
+| Integration | As partes na ordem em que entraram na branch de integração.                                       | `git log` da branch de integração              |
+| Review      | O progresso dos revisores, os problemas por gravidade e os pontos de concordância.                | Arquivos de resultados dos revisores           |
+| Delivery    | O progresso até o merge, os checks do pull request, as jornadas do produto e as revisões de bots. | `_run.md` e a CLI `gh`                         |
+
+O painel lê somente essas fontes. Das sessões, usa os tipos de evento, os horários, o estado e o uso de tokens. O painel nunca lê o texto do chat. Uma parte conta como concluída quando a branch de integração contém um commit com o trailer `Spec-Slice: <spec>/<slice ID>` correspondente. Quando o histórico do Git está indisponível, vale o estado `integrated` em `_run.md`.
+
+### Quando a execução precisa de você
+
+O cartão **Needs your input** aparece apenas nos três momentos em que o coordenador aguarda sua intervenção. Cada cartão termina com “Reply in the chat to continue.”
+
+1. **Planejamento.** O coordenador escreveu `_slices.md` e aguarda sua aprovação. O cartão lista as partes propostas.
+2. **Parte bloqueada.** Uma parte parou por um motivo que só você pode resolver, como falta de acesso ou uma decisão de produto. O cartão identifica a parte e o motivo e inclui um link para a sessão.
+3. **Merge.** O coordenador verificou o trabalho e aguarda o merge. O cartão contém um link para o pull request ou identifica a branch local quando não há pull request.
+
+A cada pausa, o indicador do botão mostra a contagem com a marca de intervenção necessária. O painel permanece fechado.
+
+O coordenador resolve mudanças sobrepostas, falhas nos checks e problemas de correção obrigatória sem sua intervenção. O painel mostra cartões **Handled by conductor** com um link para a aba que contém os detalhes.
+
+### Sem um serviço de hospedagem de código
+
+A aba Delivery usa a CLI `gh` para consultar o pull request indicado em `_run.md`. Ela mantém o resultado em cache por um minuto. Se `gh` não estiver instalado ou não conseguir consultar o pull request, a aba omite os checks e as revisões de bots. A barra de progresso pode exibir **Forge unavailable**. O restante do painel funciona normalmente.
+
+Mesmo sem um serviço de hospedagem de código, a execução pode chegar à pausa para o merge. O coordenador registra uma branch local verificada como `- Delivery: local-ready | head <SHA>`. Quando esse commit é o atual da branch de integração e todas as partes já entraram nela, o cartão solicita o merge da branch local.
+
+### Quando um arquivo está ausente ou tem formato inválido
+
+O painel exibe os dados que consegue ler. A seção **Technical details** lista as fontes que não pôde ler, por exemplo, `Unavailable · Build plan, Run checkpoint`. Uma linha inválida em `_run.md` ou `_slices.md` afeta somente o dado daquela linha.
+
+### Como consultar o painel sem o app Web
+
+O ID do painel é `ext.spec-cycle.spec-cycle`. Consulte-o pela CLI ou pela ferramenta nativa `compozy__session_panel_read`.
+
+```bash
+compozy session panel read sess-9c4d ext.spec-cycle.spec-cycle --tab overview -o json
+```
+
+O resultado inclui a árvore de blocos e uma representação em texto. Use `--tab` para consultar uma única aba. Na aba Activity, o registro de atividades retorna 60 entradas por padrão e no máximo 120.
+
+## Entrega de uma spec pelo chat
+
+Depois que você aprova a spec e o arquivo `_slices.md` e conclui ou dispensa a revisão por pares, `cy-create-spec` faz uma última pergunta. A numeração continua a sequência anterior.
+
+```markdown
+### Q4. Deliver this spec now?
+
+**Why this matters:** starting delivery creates a spec_conductor session that builds every slice.
+
+- a) Start a spec_conductor session for .compozy/tasks/billing-export (Recommended).
+- b) Not now. Get the steps to start it later.
+```
+
+Responda `a` (por exemplo, `Q4 - a`) para que a sessão de autoria inicie uma sessão de `spec_conductor`, envie `Deliver .compozy/tasks/billing-export` e retorne o ID da nova sessão. Acompanhe a execução a partir da [etapa 4](#step-4-follow-the-run).
+
+Responda `b` para adiar a entrega. A sessão explica como iniciá-la depois.
+
+- **Interface Web.** Abra o agente `spec_conductor` ou inicie uma nova sessão e escolha `spec_conductor`. Depois, envie `Deliver .compozy/tasks/billing-export`.
+- **CLI.** Siga a [etapa 2](#step-2-start-the-conductor) e a [etapa 3](#step-3-hand-it-the-spec).
+
+A entrega só começa com sua aprovação. Se a sessão de autoria não tiver permissão para criar sessões, ela responderá como se você tivesse escolhido `b`. Se conseguir criar a sessão, mas não enviar o prompt, ela informará a falha, o ID da sessão e as instruções da opção `b`.
+
+## Como funciona
+
+- **Ordem.** Cada parte só começa após a integração de todas as partes das quais depende. Partes independentes avançam em paralelo.
+- **Reinicializações.** Cada commit de squash inclui um trailer como `Spec-Slice: S1`. Após uma reinicialização, o histórico do Git tem prioridade sobre `_run.md`. Assim, nenhuma parte entra duas vezes.
+- **Responsabilidade única.** Só um coordenador pode assumir a spec. Um segundo coordenador identifica o responsável ativo e para.
+- **Revisão.** As sessões de `reviewer` têm acesso de leitura e cada uma grava um arquivo com os problemas encontrados. As correções voltam para um `code_implementer` e o coordenador verifica o resultado.
+- **Preservação dos arquivos.** O coordenador nunca exclui arquivos existentes em `.compozy/tasks`.
+
+## Problemas comuns
+
+| O que aparece                                                | O que significa                                     | O que fazer                                               |
+| ------------------------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------- |
+| O coordenador propõe um `_slices.md`.                        | A spec não tinha um arquivo de divisão do trabalho. | Revise e aceite a proposta para iniciar a distribuição.   |
+| O coordenador indica outro responsável ativo e para.         | Outro coordenador já executa essa spec.             | Mantenha a sessão atual ou pare-a antes de iniciar outra. |
+| Erro ao localizar `spec_conductor`                           | A extensão `spec-cycle` está desativada.            | Ative a extensão e inicie a sessão novamente.             |
+| O botão **Spec Cycle** não aparece na sessão do coordenador. | O coordenador não vinculou a spec.                  | Peça no chat que ele chame `ext__spec_cycle__attach`.     |
+| `Unavailable · Run ownership changed`                        | Outro coordenador assumiu a execução.               | Abra a sessão indicada como responsável em `_run.md`.     |
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/examples/deliver-small-work"
+    label="Exemplo"
+    title="Entrega de pequenas tarefas"
+    description="Mantenha um orquestrador sempre ativo que registra, distribui e verifica pequenas solicitações."
+    meta="orchestrator"
+  />
+  <GuideCard
+    href="/docs/worktrees"
+    label="Conceito"
+    title="Worktrees"
+    description="Como os checkouts isolados separam tarefas executadas em paralelo."
+    meta="Git"
+  />
+</GuideGrid>
