@@ -435,9 +435,27 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
 			live, err := m.lookup(ctx, a, tab.TabID)
 			requireOK(t, err)
+			window := wire.NewFrameWindow(nil)
+			ticket, err := m.MintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead})
+			requireOK(t, err)
+			_, err = live.hub.Attach(ticket.Token, AttachRead, window)
+			requireOK(t, err)
 			requireOK(t, live.disconnectMedia(&Viewer{mode: AttachOperate, actor: a}))
 			if live.snapshot().Control.Annotating {
 				t.Fatal("The disconnected viewer retained the annotation lock.")
+			}
+			messages, err := window.Flush(time.Now())
+			requireOK(t, err)
+			if len(messages) != 1 || messages[0].Binary {
+				t.Fatalf("Expected one annotation end event, got %v", messages)
+			}
+			var ended struct {
+				Type string
+				AnnotationIdentity
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &ended))
+			if ended.Type != "annotation_ended" || ended.Session != s.ID || ended.Document != s.DocumentGen {
+				t.Fatalf("Unexpected annotation end event = %+v", ended)
 			}
 		},
 	)
