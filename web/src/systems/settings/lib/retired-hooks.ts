@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { HookCatalogEntry, SettingsHookEntry } from "../types";
 
 export interface HookRetirementInfo {
@@ -79,15 +80,14 @@ export function buildHookRetirementInfo(
   let note: string;
   if (isSafetyHook) {
     note = trimmed
-      ? `Safety hook no longer vetoes claims. Use ${trimmed}.`
-      : "Safety hook no longer vetoes claims — no replacement.";
+      ? m.settings_forms_safety_hook_no_longer_vetoes_claims_use_trimmed({ trimmed })
+      : m.settings_forms_safety_hook_no_longer_vetoes_claims_no_replacement();
   } else if (trimmed) {
-    note = `Retired — no longer runs. Use ${trimmed}.`;
+    note = m.settings_forms_retired_no_longer_runs_use_trimmed({ trimmed });
   } else if (matcherRetired) {
-    note =
-      "Retired matcher filter — no longer runs. Remove the retired task filter from your settings file.";
+    note = m.settings_forms_retired_matcher_filter_no_longer_runs_remove_the();
   } else {
-    note = "Retired — no replacement.";
+    note = m.settings_forms_retired_no_replacement();
   }
   return {
     retired: true,

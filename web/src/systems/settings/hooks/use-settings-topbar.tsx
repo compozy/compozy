@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Settings } from "@compozy/ui/icons";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -14,9 +16,11 @@ export interface UseSettingsTopbarOptions {
  * not a drill-in trail.
  */
 export function useSettingsTopbar({ status, actions }: UseSettingsTopbarOptions = {}) {
+  const locale = useLocale();
+
   useTopbarSlot({
     glyph: <Settings />,
-    crumb: "Settings",
+    crumb: m.settings_forms_settings({}, { locale }),
     status,
     actions,
   });

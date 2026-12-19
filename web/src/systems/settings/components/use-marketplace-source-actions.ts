@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -14,6 +16,8 @@ import {
  * daemon's message; the rows keep rendering the last authoritative list.
  */
 export function useMarketplaceSourceActions() {
+  const locale = useLocale();
+
   const update = useUpdateMarketplaceSource();
   const refresh = useRefreshMarketplaceSource();
   const remove = useRemoveMarketplaceSource();
@@ -34,7 +38,9 @@ export function useMarketplaceSourceActions() {
             toast.error(
               marketplaceErrorMessage(
                 error,
-                enabled ? `Could not turn on ${name}` : `Could not turn off ${name}`
+                enabled
+                  ? m.settings_forms_could_not_turn_on_name({ name })
+                  : m.settings_forms_could_not_turn_off_name({ name })
               )
             );
           },
@@ -45,13 +51,15 @@ export function useMarketplaceSourceActions() {
       refresh.mutate(name, {
         onSuccess: ({ source }) => {
           if (source.state === "degraded") {
-            toast.warning(`Could not refresh ${name}`, {
+            toast.warning(m.settings_forms_could_not_refresh_name({ name }), {
               description: source.error ?? source.error_class ?? undefined,
             });
           }
         },
         onError: error => {
-          toast.error(marketplaceErrorMessage(error, `Could not refresh ${name}`));
+          toast.error(
+            marketplaceErrorMessage(error, m.settings_forms_could_not_refresh_name({ name }))
+          );
         },
       });
     },
@@ -70,15 +78,18 @@ export function useMarketplaceSourceActions() {
       remove.mutate(name, {
         onSuccess: () => {
           setRemoving(null);
-          toast.success(`${name} removed`, {
-            description: "Extensions you installed from it stay installed.",
+          toast.success(m.settings_forms_name_removed({ name }), {
+            description: m.settings_forms_extensions_you_installed_from_it_stay_installed(),
           });
         },
       });
     },
     removeError:
       remove.error && removing !== null
-        ? marketplaceErrorMessage(remove.error, `Could not remove ${removing}`)
+        ? marketplaceErrorMessage(
+            remove.error,
+            m.settings_forms_could_not_remove_removing({ removing }, { locale })
+          )
         : null,
     isRemoving: remove.isPending,
   };

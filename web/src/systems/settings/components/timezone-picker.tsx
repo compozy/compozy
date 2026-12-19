@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -38,9 +41,11 @@ export function TimezonePicker({
   inheritedTimezone,
   inheritLabel,
   inheritedNote = "inherited",
-  placeholder = "Not set",
+  placeholder = m.settings_forms_not_set(),
   onChange,
 }: TimezonePickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [supportedZones] = useState(() => Intl.supportedValuesOf("timeZone"));
@@ -76,12 +81,12 @@ export function TimezonePicker({
           selected={value !== ""}
         />
         <CommandSelectShell
-          inputPlaceholder="Search time zones…"
+          inputPlaceholder={m.settings_forms_search_time_zones({}, { locale })}
           inputProps={{ value: search, onValueChange: setSearch }}
-          commandProps={{ label: "Search time zones" }}
+          commandProps={{ label: m.settings_forms_search_time_zones_9({}, { locale }) }}
         >
           <CommandList>
-            <CommandEmpty>No time zones found.</CommandEmpty>
+            <CommandEmpty>{m.settings_forms_no_time_zones_found({}, { locale })}</CommandEmpty>
             {inherits && value !== "" ? (
               <CommandGroup>
                 <CommandItem
@@ -114,7 +119,8 @@ export function TimezonePicker({
           disabled={value === hostTimezone}
           onClick={() => onChange(hostTimezone)}
         >
-          Use this machine’s time zone ({hostTimezone})
+          {m.settings_forms_use_this_machines_time_zone({}, { locale })}
+          {hostTimezone})
         </Button>
       ) : null}
     </div>
@@ -124,7 +130,7 @@ export function TimezonePicker({
 function resolveSearchTimezone(search: string): string | undefined {
   if (!search.trim()) return undefined;
   try {
-    const zone = new Intl.DateTimeFormat("en", { timeZone: search.trim() }).resolvedOptions()
+    const zone = new Intl.DateTimeFormat(getLocale(), { timeZone: search.trim() }).resolvedOptions()
       .timeZone;
     // Intl also accepts numeric offsets, which are not IANA names accepted by the daemon.
     return /^[+-]/.test(zone) ? undefined : zone;

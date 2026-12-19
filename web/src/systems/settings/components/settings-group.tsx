@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { ReactNode } from "react";
 
 import { cn, HelpTip } from "@compozy/ui";
@@ -87,5 +88,7 @@ function SettingsGroupHeader({
 }
 
 function groupHelpLabel(title: ReactNode) {
-  return typeof title === "string" ? `About ${title.toLowerCase()}` : "More information";
+  return typeof title === "string"
+    ? m.settings_forms_about_value({ value: String(title.toLowerCase()) })
+    : m.settings_forms_more_information();
 }

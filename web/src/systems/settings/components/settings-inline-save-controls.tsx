@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
 
 export interface SettingsInlineSaveControlsProps {
@@ -34,9 +36,9 @@ function inlineSaveMessage({
   lastAppliedLabel,
 }: InlineSaveState): string | null | undefined {
   if (error) return error;
-  if (warnings.length > 0) return lastAppliedLabel ?? "Saved with warnings";
-  if (isSaving) return "Saving…";
-  if (isDirty) return "Unsaved changes";
+  if (warnings.length > 0) return lastAppliedLabel ?? m.settings_forms_saved_with_warnings();
+  if (isSaving) return m.settings_forms_saving_9();
+  if (isDirty) return m.settings_forms_unsaved_changes();
   return lastAppliedLabel;
 }
 
@@ -84,6 +86,8 @@ function InlineSaveActions({
   onReload?: () => void;
   onReapply?: () => void;
 }) {
+  const locale = useLocale();
+
   if (isConflict && onReload && onReapply) {
     return (
       <>
@@ -95,7 +99,7 @@ function InlineSaveActions({
           type="button"
           variant="ghost"
         >
-          Reload latest
+          {m.settings_forms_reload_latest({}, { locale })}
         </Button>
         <Button
           data-testid={`${testIdPrefix}-reapply`}
@@ -107,10 +111,10 @@ function InlineSaveActions({
           {isSaving ? (
             <>
               <Spinner className="size-3.5" />
-              Saving…
+              {m.settings_forms_saving_9({}, { locale })}
             </>
           ) : (
-            "Reapply changes"
+            m.settings_forms_reapply_changes({}, { locale })
           )}
         </Button>
       </>
@@ -127,7 +131,7 @@ function InlineSaveActions({
         type="button"
         variant="ghost"
       >
-        Discard
+        {m.settings_forms_discard({}, { locale })}
       </Button>
       <Button
         data-testid={`${testIdPrefix}-save`}
@@ -139,7 +143,7 @@ function InlineSaveActions({
         {isSaving ? (
           <>
             <Spinner className="size-3.5" />
-            Saving…
+            {m.settings_forms_saving_9({}, { locale })}
           </>
         ) : (
           saveLabel

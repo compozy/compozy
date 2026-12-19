@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 /** The ten `[terminal]` keys projected from `config.toml`. */
 export const TERMINAL_SETTINGS_KEYS = [
   "default_shell",
@@ -40,5 +41,5 @@ export type TerminalSettingsProjection =
     };
 
 export function terminalSettingsInvalidKeyMessage(key: TerminalSettingsKey): string {
-  return `${key} is missing or invalid`;
+  return m.settings_forms_key_is_missing_or_invalid({ key });
 }

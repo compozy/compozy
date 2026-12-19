@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 
 /**
@@ -6,9 +8,11 @@ import { Pill } from "@compozy/ui";
  * "applies now" is information, not a recommendation.
  */
 export function SettingsLiveChip() {
+  const locale = useLocale();
+
   return (
     <Pill data-testid="settings-live-chip" size="xs" tone="neutral">
-      Applies now
+      {m.settings_forms_applies_now({}, { locale })}
     </Pill>
   );
 }

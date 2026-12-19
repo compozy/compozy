@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { z } from "zod";
 
 import { parseWindowManagerSnapshot } from "@/systems/os";
@@ -54,7 +55,7 @@ const layoutNodeSchema: z.ZodType<WindowManagerLayoutNode> = z.lazy(() =>
         weights: z.array(z.number().finite().positive()).min(2),
       })
       .refine(node => node.children.length === node.weights.length, {
-        message: "split children and weights must have equal lengths",
+        error: () => m.settings_layout_invalid_weights(),
       })
       .transform((node): WindowManagerLayoutNode => ({
         id: node.id,
@@ -188,7 +189,10 @@ const profileSourceSchema = z
     if (typeof version === "number" && EARLIER_LAYOUT_VERSIONS.has(version)) {
       return { kind: "earlier", version, wire };
     }
-    context.addIssue({ code: "custom", message: `unsupported layout version ${String(version)}` });
+    context.addIssue({
+      code: "custom",
+      message: m.settings_layout_unsupported_version({ version: String(version) }),
+    });
     return z.NEVER;
   });
 

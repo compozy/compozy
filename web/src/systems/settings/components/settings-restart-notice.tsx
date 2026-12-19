@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, CheckCircle2 } from "@compozy/ui/icons";
 
 import { RestartBanner, cn } from "@compozy/ui";
@@ -22,7 +23,8 @@ export function SettingsRestartNotice({
   runtime?: RuntimeRestartNoticeContext;
   slug: string;
 }) {
-  const presentation = settingsRestartPresentation(restart, runtime);
+  const locale = useLocale();
+  const presentation = settingsRestartPresentation(restart, runtime, locale);
   if (!presentation) return null;
 
   const description = presentation.sessionLabel ? (

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -65,6 +67,8 @@ export interface SettingsPalettePageModel {
  * to the active workspace, then to the user-wide config.
  */
 export function useSettingsPalettePage(): SettingsPalettePageModel {
+  const locale = useLocale();
+
   // Personalization is per profile; a reset acts as one rather than across all.
   const { destination } = useProfileReadScope();
   const workspace = useActiveWorkspace();
@@ -124,7 +128,7 @@ export function useSettingsPalettePage(): SettingsPalettePageModel {
       resetCmdPalettePersonalization(workspaceId, profile),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: cmdPaletteKeys.all });
-      notifyUser({ message: "Palette personalization reset.", tone: "success" });
+      notifyUser({ message: m.settings_forms_palette_personalization_reset(), tone: "success" });
     },
   });
   const resetVariables = resetMutation.variables;
@@ -135,10 +139,10 @@ export function useSettingsPalettePage(): SettingsPalettePageModel {
   const canResetPersonalization = workspace.runtimeWorkspaceId !== null;
   const scopeLabel =
     filter.scope === "profile"
-      ? `Profile ${destination}`
+      ? m.settings_forms_profile_destination({ destination }, { locale })
       : filter.scope === "workspace"
         ? (workspace.activeWorkspace?.name ?? workspace.activeWorkspaceId ?? "workspace")
-        : "User";
+        : m.settings_forms_user({}, { locale });
 
   return {
     section,

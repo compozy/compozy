@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 
 import { ActionResultBanner, MonoId } from "@compozy/ui";
@@ -18,6 +20,8 @@ export function RoleDiagnosticsNotice({
   diagnostics,
   "data-testid": testId,
 }: RoleDiagnosticsNoticeProps) {
+  const locale = useLocale();
+
   if (diagnostics.length === 0) {
     return null;
   }
@@ -35,7 +39,7 @@ export function RoleDiagnosticsNotice({
             key={occurrence === 0 ? base : `${base}#${occurrence}`}
             tone="warning"
             icon={TriangleAlert}
-            title="Warning"
+            title={m.settings_providers_warning({}, { locale })}
             data-testid={testId ? `${testId}-${diagnostic.code}` : undefined}
             description={
               <span className="flex flex-wrap items-center gap-1.5">

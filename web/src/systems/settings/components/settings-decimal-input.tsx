@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { useState, type ComponentProps } from "react";
 
 import { Input } from "@compozy/ui";
@@ -31,23 +32,23 @@ function validateDecimalInput(
 ): string | null {
   const trimmed = rawValue.trim();
   if (trimmed === "") {
-    return "Enter a value.";
+    return m.settings_forms_enter_a_value();
   }
 
   if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return "Enter a number.";
+    return m.settings_forms_enter_a_number();
   }
 
   const parsed = Number.parseFloat(trimmed);
   if (!Number.isFinite(parsed)) {
-    return "Enter a number.";
+    return m.settings_forms_enter_a_number();
   }
 
   if (typeof min === "number" && parsed < min) {
-    return `Value must be ${min} or greater.`;
+    return m.settings_forms_value_must_be_min_or_greater({ min });
   }
   if (typeof max === "number" && parsed > max) {
-    return `Value must be ${max} or less.`;
+    return m.settings_forms_value_must_be_max_or_less({ max });
   }
 
   return null;

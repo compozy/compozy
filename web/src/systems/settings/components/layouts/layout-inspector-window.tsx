@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, Eyebrow, Item, ItemContent, ItemMedia, ItemTitle, PillGroup } from "@compozy/ui";
@@ -29,10 +31,30 @@ interface LayoutInspectorWindowProps {
 }
 
 const EDGES: ReadonlyArray<{ value: WindowManagerLayoutEdge; label: string }> = [
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "top", label: "Above" },
-  { value: "bottom", label: "Below" },
+  {
+    value: "left",
+    get label() {
+      return m.settings_layout_left();
+    },
+  },
+  {
+    value: "right",
+    get label() {
+      return m.settings_layout_right();
+    },
+  },
+  {
+    value: "top",
+    get label() {
+      return m.settings_layout_above();
+    },
+  },
+  {
+    value: "bottom",
+    get label() {
+      return m.settings_layout_below();
+    },
+  },
 ];
 
 /**
@@ -49,6 +71,8 @@ export function LayoutInspectorWindow({
   onChange,
   onReveal,
 }: LayoutInspectorWindowProps) {
+  const locale = useLocale();
+
   const [edge, setEdge] = useState<WindowManagerLayoutEdge>("right");
   const others = desktop.tabs
     .flatMap(candidate => (candidate.id === tab.id ? [] : collectWindows(candidate)))
@@ -67,10 +91,10 @@ export function LayoutInspectorWindow({
   return (
     <>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-faint">Swap with</Eyebrow>
+        <Eyebrow className="text-faint">{m.settings_layout_swap_with({}, { locale })}</Eyebrow>
         <WindowChoiceList
           document={document}
-          emptyLabel="No other window on this desktop."
+          emptyLabel={m.settings_layout_no_other_window_on_this_desktop({}, { locale })}
           testIdPrefix="layout-inspector-swap"
           windowIds={others}
           onChoose={otherId => commit(swapLayoutWindowPlaces(document, windowId, otherId))}
@@ -78,9 +102,11 @@ export function LayoutInspectorWindow({
       </section>
 
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-faint">Bring a window beside it</Eyebrow>
+        <Eyebrow className="text-faint">
+          {m.settings_layout_bring_a_window_beside_it({}, { locale })}
+        </Eyebrow>
         <PillGroup
-          aria-label="Side"
+          aria-label={m.settings_layout_side({}, { locale })}
           items={EDGES.map(entry => ({ value: entry.value, label: entry.label }))}
           size="sm"
           value={edge}
@@ -88,7 +114,7 @@ export function LayoutInspectorWindow({
         />
         <WindowChoiceList
           document={document}
-          emptyLabel="No other window on this desktop."
+          emptyLabel={m.settings_layout_no_other_window_on_this_desktop({}, { locale })}
           testIdPrefix="layout-inspector-beside"
           windowIds={others}
           onChoose={otherId =>
@@ -116,7 +142,7 @@ export function LayoutInspectorWindow({
               commit(moveLayoutWindowToNewTab(document, windowId, createLayoutIdFactory(document)))
             }
           >
-            Move to new tab
+            {m.settings_layout_move_to_new_tab({}, { locale })}
           </Button>
         ) : null}
         <Button
@@ -127,12 +153,12 @@ export function LayoutInspectorWindow({
           variant="ghost"
           onClick={() => commit(closeLayoutWindow(document, windowId))}
         >
-          Remove from layout
+          {m.settings_layout_remove_from_layout({}, { locale })}
         </Button>
       </section>
       {lastWindow ? (
         <p className="text-form-hint text-subtle">
-          A desktop keeps at least one tab, so its last window stays.
+          {m.settings_layout_a_desktop_keeps_at_least_one_tab_so({}, { locale })}
         </p>
       ) : null}
     </>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -12,14 +14,30 @@ import {
 import type { ProviderStateLabel } from "../lib/provider-state";
 
 const STATUS_LABEL: Record<ProviderStateLabel | "all", string> = {
-  all: "All",
-  installed: "Ready",
-  unconfigured: "Needs setup",
-  "binary-missing": "Not installed",
-  "needs-sign-in": "Needs sign-in",
-  "auth-unknown": "Sign-in unverified",
-  "auth-unavailable": "Sign-in unavailable",
-  disabled: "Disabled",
+  get all() {
+    return m.settings_providers_all();
+  },
+  get installed() {
+    return m.settings_providers_ready();
+  },
+  get unconfigured() {
+    return m.settings_providers_needs_setup();
+  },
+  get "binary-missing"() {
+    return m.settings_providers_not_installed();
+  },
+  get "needs-sign-in"() {
+    return m.settings_providers_needs_sign_in();
+  },
+  get "auth-unknown"() {
+    return m.settings_providers_sign_in_unverified();
+  },
+  get "auth-unavailable"() {
+    return m.settings_providers_sign_in_unavailable();
+  },
+  get disabled() {
+    return m.settings_providers_disabled();
+  },
 };
 
 export interface ProvidersToolbarProps {
@@ -35,26 +53,28 @@ export function ProvidersToolbar({
   statusFilter,
   onStatusChange,
 }: ProvidersToolbarProps) {
+  const locale = useLocale();
+
   const statusValue = statusFilter ?? "all";
 
   return (
     <ListingToolbar data-testid="settings-providers-toolbar">
       <ListingToolbar.Leading>
         <ListingToolbar.Search
-          aria-label="Search providers"
+          aria-label={m.settings_providers_search_providers({}, { locale })}
           data-testid="settings-providers-search"
           onChange={onNameQueryChange}
-          placeholder="Search providers"
+          placeholder={m.settings_providers_search_providers({}, { locale })}
           value={nameQuery}
         />
         <ListingToolbar.Filters>
           <DropdownMenu>
             <DropdownMenuTrigger
-              aria-label="Filter by status"
+              aria-label={m.settings_providers_filter_by_status({}, { locale })}
               data-testid="settings-providers-status-filter"
               render={<Button size="sm" type="button" variant="quiet" />}
             >
-              <span className="text-subtle">Status</span>
+              <span className="text-subtle">{m.settings_providers_status({}, { locale })}</span>
               <span aria-hidden="true" className="text-faint">
                 :
               </span>

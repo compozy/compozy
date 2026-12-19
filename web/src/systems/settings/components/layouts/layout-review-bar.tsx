@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Pill, Spinner } from "@compozy/ui";
 
 import type { WindowManagerLayoutEditorModel } from "../../hooks/use-window-manager-layout-editor";
@@ -19,6 +22,8 @@ type ReviewTone = "neutral" | "warning" | "success" | "destructive";
  * disarms it again.
  */
 export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
+  const locale = useLocale();
+
   const reviewing = editor.review.isFetching;
   const applying = editor.phase === "saving";
   const diagnostics = editor.validation?.valid === false ? editor.validation.diagnostics : [];
@@ -29,7 +34,9 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
     <div className="border-t border-line" data-testid="layout-review-bar">
       {diagnostics.length > 0 ? (
         <div className="flex flex-col gap-1 bg-destructive-tint px-3.5 py-2.5" role="status">
-          <p className="text-form-label text-destructive">CompozyOS refused this layout</p>
+          <p className="text-form-label text-destructive">
+            {m.settings_layout_compozyos_refused_this_layout({}, { locale })}
+          </p>
           {diagnostics.map(diagnostic => (
             <p
               className="font-mono text-form-hint leading-normal wrap-anywhere text-muted-foreground"
@@ -71,7 +78,7 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
           variant="ghost"
           onClick={editor.reset}
         >
-          Discard
+          {m.settings_layout_discard({}, { locale })}
         </Button>
         <Button
           data-testid="layout-review-check"
@@ -81,7 +88,7 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
           variant="secondary"
           onClick={() => void editor.review.refetch()}
         >
-          Review changes
+          {m.settings_layout_review_changes({}, { locale })}
         </Button>
         <Button
           data-testid="layout-review-apply"
@@ -90,7 +97,7 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
           type="button"
           onClick={() => editor.apply.mutate()}
         >
-          Apply layout
+          {m.settings_layout_apply_layout({}, { locale })}
         </Button>
       </div>
     </div>
@@ -101,14 +108,22 @@ function describe(
   editor: WindowManagerLayoutEditorModel,
   state: { reviewing: boolean; applying: boolean; problems: number }
 ): { message: string; tone: ReviewTone } {
-  if (state.applying) return { message: "Applying…", tone: "success" };
-  if (state.reviewing) return { message: "Checking with CompozyOS…", tone: "warning" };
+  if (state.applying) return { message: m.settings_layout_applying(), tone: "success" };
+  if (state.reviewing)
+    return { message: m.settings_layout_checking_with_compozyos(), tone: "warning" };
   if (!editor.dirty) {
-    return { message: `Revision ${editor.revision} · no unsaved layout edits`, tone: "neutral" };
+    return {
+      message: m.settings_layout_revision_revision_no_unsaved_layout_edits({
+        revision: editor.revision,
+      }),
+      tone: "neutral",
+    };
   }
   if (state.problems > 0) {
     return {
-      message: `${state.problems} problem${state.problems === 1 ? "" : "s"} to fix before this can apply`,
+      message: (state.problems === 1 ? m.settings_layout_issue_one : m.settings_layout_issue_many)({
+        count: state.problems.toLocaleString(getLocale()),
+      }),
       tone: "destructive",
     };
   }
@@ -116,14 +131,21 @@ function describe(
   if (preview) {
     if (!preview.changed) {
       return {
-        message: `Checked · this layout matches revision ${editor.revision}`,
+        message: m.settings_layout_checked_this_layout_matches_revision_revision({
+          revision: editor.revision,
+        }),
         tone: "success",
       };
     }
-    return { message: `Checked · ${layoutChangeSummary(preview)}`, tone: "success" };
+    return {
+      message: m.settings_layout_checked_layout_change_summary({
+        layout_change_summary: String(layoutChangeSummary(preview)),
+      }),
+      tone: "success",
+    };
   }
   return {
-    message: "Unreviewed edits · CompozyOS checks them before they apply",
+    message: m.settings_layout_unreviewed_edits_compozyos_checks_them_before_they_apply(),
     tone: "warning",
   };
 }

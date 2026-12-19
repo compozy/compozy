@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentType, Dispatch, SetStateAction } from "react";
 
 import { HelpTip, PillGroup, Switch, cn } from "@compozy/ui";
@@ -33,42 +35,112 @@ interface PickRow<TKey extends keyof WindowManagerConfig> {
 
 const NEW_WINDOW: PickRow<"newWindowPolicy"> = {
   key: "newWindowPolicy",
-  label: "New windows",
-  description: "Where a window lands when it opens without a home.",
+  get label() {
+    return m.settings_layout_new_windows();
+  },
+  get description() {
+    return m.settings_layout_where_a_window_lands_when_it_opens_without();
+  },
   options: [
-    { value: "tab", label: "New tab", diagram: DiagramTabInFocus },
-    { value: "beside_focus", label: "Split beside focus", diagram: DiagramSplitBesideFocus },
+    {
+      value: "tab",
+      get label() {
+        return m.settings_layout_new_tab();
+      },
+      diagram: DiagramTabInFocus,
+    },
+    {
+      value: "beside_focus",
+      get label() {
+        return m.settings_layout_split_beside_focus();
+      },
+      diagram: DiagramSplitBesideFocus,
+    },
   ],
 };
 
 const SMALL_VIEWPORT: PickRow<"smallViewportPolicy"> = {
   key: "smallViewportPolicy",
-  label: "Not enough room",
-  description: "When the screen can no longer hold every window of a split side by side.",
+  get label() {
+    return m.settings_layout_not_enough_room();
+  },
+  get description() {
+    return m.settings_layout_when_the_screen_can_no_longer_hold_every();
+  },
   options: [
-    { value: "stack", label: "One window at a time", diagram: DiagramOneAtATime },
-    { value: "reject", label: "Refuse the layout", diagram: DiagramRefuse },
+    {
+      value: "stack",
+      get label() {
+        return m.settings_layout_one_window_at_a_time();
+      },
+      diagram: DiagramOneAtATime,
+    },
+    {
+      value: "reject",
+      get label() {
+        return m.settings_layout_refuse_the_layout();
+      },
+      diagram: DiagramRefuse,
+    },
   ],
 };
 
 const FOCUS: PickRow<"focusPolicy"> = {
   key: "focusPolicy",
-  label: "Taking focus",
-  description: "Whether a click can move focus, or only the keyboard.",
+  get label() {
+    return m.settings_layout_taking_focus();
+  },
+  get description() {
+    return m.settings_layout_whether_a_click_can_move_focus_or_only();
+  },
   options: [
-    { value: "click_directional", label: "Click and keys", diagram: DiagramClickAndKeys },
-    { value: "directional", label: "Keys only", diagram: DiagramKeysOnly },
+    {
+      value: "click_directional",
+      get label() {
+        return m.settings_layout_click_and_keys();
+      },
+      diagram: DiagramClickAndKeys,
+    },
+    {
+      value: "directional",
+      get label() {
+        return m.settings_layout_keys_only();
+      },
+      diagram: DiagramKeysOnly,
+    },
   ],
 };
 
 const TRANSITION: PickRow<"desktopTransition"> = {
   key: "desktopTransition",
-  label: "Switching desktops",
-  description: "How this browser moves between desktops.",
+  get label() {
+    return m.settings_layout_switching_desktops();
+  },
+  get description() {
+    return m.settings_layout_how_this_browser_moves_between_desktops();
+  },
   options: [
-    { value: "slide", label: "Slide", diagram: DiagramSlide },
-    { value: "crossfade", label: "Crossfade", diagram: DiagramCrossfade },
-    { value: "instant", label: "Instant", diagram: DiagramInstant },
+    {
+      value: "slide",
+      get label() {
+        return m.settings_layout_slide();
+      },
+      diagram: DiagramSlide,
+    },
+    {
+      value: "crossfade",
+      get label() {
+        return m.settings_layout_crossfade();
+      },
+      diagram: DiagramCrossfade,
+    },
+    {
+      value: "instant",
+      get label() {
+        return m.settings_layout_instant();
+      },
+      diagram: DiagramInstant,
+    },
   ],
 };
 
@@ -81,19 +153,35 @@ const MODIFIER_KEYS: ReadonlyArray<{
   { value: "control", symbol: "⌃", name: "Control" },
   { value: "meta", symbol: "⌘", name: "Command" },
   { value: "shift", symbol: "⇧", name: "Shift" },
-  { value: "none", symbol: "None", name: "None" },
+  {
+    value: "none",
+    get symbol() {
+      return m.settings_layout_none();
+    },
+    get name() {
+      return m.settings_layout_none();
+    },
+  },
 ];
 
 const TOGGLES = [
   {
     key: "focusWrap",
-    label: "Wrap directional focus",
-    description: "At the last window in a direction, continue from the opposite edge.",
+    get label() {
+      return m.settings_layout_wrap_directional_focus();
+    },
+    get description() {
+      return m.settings_layout_at_the_last_window_in_a_direction_continue();
+    },
   },
   {
     key: "focusFollowsPointer",
-    label: "Focus follows the pointer",
-    description: "A window takes focus as soon as the pointer enters it.",
+    get label() {
+      return m.settings_layout_focus_follows_the_pointer();
+    },
+    get description() {
+      return m.settings_layout_a_window_takes_focus_as_soon_as_the();
+    },
   },
 ] as const;
 
@@ -109,6 +197,8 @@ export function WindowManagerBehaviorPicks({
   draft: WindowManagerConfig;
   setDraft: ConfigDraft;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <DiagramPickRow draft={draft} row={NEW_WINDOW} setDraft={setDraft} />
@@ -117,8 +207,8 @@ export function WindowManagerBehaviorPicks({
       <DiagramPickRow draft={draft} row={TRANSITION} setDraft={setDraft} />
 
       <ModifierRow
-        help="Hold this while dropping onto another window to trade places."
-        label="Swap two windows"
+        help={m.settings_layout_hold_this_while_dropping_onto_another_window_to({}, { locale })}
+        label={m.settings_layout_swap_two_windows({}, { locale })}
         value={draft.swapModifier}
         onChange={swapModifier => setDraft(current => ({ ...current, swapModifier }))}
       />
@@ -153,6 +243,8 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
   draft: WindowManagerConfig;
   setDraft: ConfigDraft;
 }) {
+  const locale = useLocale();
+
   const current = draft[row.key];
 
   return (
@@ -160,7 +252,14 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <p className="text-body font-medium text-fg">{row.label}</p>
-          <HelpTip label={`About ${row.label.toLowerCase()}`}>{row.description}</HelpTip>
+          <HelpTip
+            label={m.settings_layout_about_value(
+              { value: String(row.label.toLowerCase()) },
+              { locale }
+            )}
+          >
+            {row.description}
+          </HelpTip>
         </div>
       </div>
       <div

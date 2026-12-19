@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderTree } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -24,6 +26,8 @@ const TEST_ID = "settings-page-skills-sources";
  * stay editable even when nothing could be measured.
  */
 export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSectionProps) {
+  const locale = useLocale();
+
   const { groups } = model;
   const anyOptionalOn = groups.presets.some(source => !source.alwaysOn && source.enabled);
   const defaultsOnly = !anyOptionalOn && model.customEntries.length === 0;
@@ -32,7 +36,7 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
     <Section
       bodyClassName="gap-3"
       divided
-      label="Sources"
+      label={m.settings_forms_sources({}, { locale })}
       right={
         model.readOnly ? undefined : (
           <SettingsInlineSaveControls
@@ -46,7 +50,7 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
             onReload={model.reloadLatest}
             onReset={model.reset}
             onSave={model.save}
-            saveLabel="Apply now"
+            saveLabel={m.settings_forms_apply_now({}, { locale })}
             testId={`${TEST_ID}-controls`}
           />
         )
@@ -55,8 +59,8 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
       {model.readOnly ? (
         <p className="text-small-body text-muted-foreground" data-testid={`${TEST_ID}-read-only`}>
           {model.readOnlyReason === "repository-profile"
-            ? "This project uses the active profile's settings and can't be edited here."
-            : "Sources are set for you or for a project, not per agent. Here you can only turn skills off."}
+            ? m.settings_forms_this_project_uses_the_active_profiles_settings_and({}, { locale })
+            : m.settings_forms_sources_are_set_for_you_or_for_a({}, { locale })}
         </p>
       ) : null}
       {(model.saveError ?? model.inheritError) ? (
@@ -66,15 +70,20 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
           role="alert"
         >
           <span>
-            <b>Couldn&rsquo;t save.</b> {model.saveError ?? model.inheritError} Your changes are
-            still here.
+            <b>{m.settings_forms_couldnt_save({}, { locale })}</b>{" "}
+            {model.saveError ?? model.inheritError}
+            {m.settings_forms_your_changes_are_still_here({}, { locale })}
           </span>
           {model.saveErrorCode !== null ? (
             <MonoId className="text-faint" preserveCase value={model.saveErrorCode} />
           ) : null}
         </p>
       ) : null}
-      <SourceKeyGroup model={model} posture={postureFor(model.postures, "sources")} title="Presets">
+      <SourceKeyGroup
+        model={model}
+        posture={postureFor(model.postures, "sources")}
+        title={m.settings_forms_presets({}, { locale })}
+      >
         <div
           className="overflow-hidden rounded-lg bg-card shadow-card"
           data-testid={`${TEST_ID}-list`}
@@ -94,7 +103,7 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
       <SourceKeyGroup
         model={model}
         posture={postureFor(model.postures, "custom_sources")}
-        title="Your folders"
+        title={m.settings_forms_your_folders({}, { locale })}
       >
         <div className="overflow-hidden rounded-lg bg-card shadow-card">
           <SettingsSkillCustomSources
@@ -110,9 +119,12 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
       {defaultsOnly ? (
         <Empty
           data-testid={`${TEST_ID}-defaults-only`}
-          description="Only CompozyOS's built-in folders are on. Turn on a source above, or add your own folder."
+          description={m.settings_forms_only_compozyoss_built_in_folders_are_on_turn(
+            {},
+            { locale }
+          )}
           icon={FolderTree}
-          title="Defaults only"
+          title={m.settings_forms_defaults_only({}, { locale })}
         />
       ) : null}
     </Section>
@@ -141,6 +153,8 @@ function SourceKeyGroup({
   title: string;
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   const testId = `${TEST_ID}-key-${posture?.key ?? title.toLowerCase().replace(/\s+/u, "-")}`;
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid={testId}>
@@ -148,7 +162,9 @@ function SourceKeyGroup({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-body font-medium text-fg">{title}</span>
           <Pill size="xs" data-testid={`${testId}-posture`}>
-            {posture.inherited ? "inherited" : "custom for this project"}
+            {posture.inherited
+              ? "inherited"
+              : m.settings_forms_custom_for_this_project({}, { locale })}
           </Pill>
           {model.readOnly ? null : posture.inherited && !posture.armed ? (
             <Button
@@ -158,7 +174,7 @@ function SourceKeyGroup({
               type="button"
               variant="ghost"
             >
-              Customize
+              {m.settings_forms_customize({}, { locale })}
             </Button>
           ) : (
             <Button
@@ -169,7 +185,9 @@ function SourceKeyGroup({
               type="button"
               variant="ghost"
             >
-              {model.inheritPendingKey === posture.key ? "Applying…" : "Use inherited"}
+              {model.inheritPendingKey === posture.key
+                ? m.settings_forms_applying({}, { locale })
+                : m.settings_forms_use_inherited({}, { locale })}
             </Button>
           )}
         </div>

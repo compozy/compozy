@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Button, ConfirmDialog, Pill, SkeletonRegion } from "@compozy/ui";
@@ -23,6 +25,8 @@ export interface SettingsMarketplaceSourcesSectionProps {
 export function SettingsMarketplaceSourcesSection({
   onAdd,
 }: SettingsMarketplaceSourcesSectionProps) {
+  const locale = useLocale();
+
   const query = useMarketplaceSources();
   const actions = useMarketplaceSourceActions();
   const sources = query.data?.sources ?? [];
@@ -37,16 +41,16 @@ export function SettingsMarketplaceSourcesSection({
           type="button"
           variant="secondary"
         >
-          Add plugin marketplace…
+          {m.settings_forms_add_plugin_marketplace({}, { locale })}
         </Button>
       }
       data-testid={TEST_ID}
-      description="Marketplaces you turn on list their plugins in the Marketplace. Nothing installs until you choose to."
+      description={m.settings_forms_marketplaces_you_turn_on_list_their_plugins_in({}, { locale })}
       title={
         <span className="inline-flex items-center gap-2">
-          Plugin marketplaces
+          {m.settings_forms_plugin_marketplaces({}, { locale })}
           <Pill data-testid={`${TEST_ID}-experimental`} form="hollow" size="xs">
-            experimental
+            {m.settings_forms_experimental({}, { locale })}
           </Pill>
         </span>
       }
@@ -55,7 +59,7 @@ export function SettingsMarketplaceSourcesSection({
         <SkeletonRegion
           className="flex min-w-0 flex-col"
           data-testid={`${TEST_ID}-loading`}
-          label="Loading plugin marketplaces"
+          label={m.settings_forms_loading_plugin_marketplaces({}, { locale })}
         >
           <MarketplaceSourceRowSkeletons />
         </SkeletonRegion>
@@ -68,7 +72,7 @@ export function SettingsMarketplaceSourcesSection({
           <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 wrap-anywhere">{query.error.message}</span>
           <Button onClick={() => void query.refetch()} size="sm" type="button" variant="ghost">
-            Retry
+            {m.settings_forms_retry({}, { locale })}
           </Button>
         </div>
       ) : (
@@ -88,11 +92,14 @@ export function SettingsMarketplaceSourcesSection({
         </div>
       )}
       <ConfirmDialog
-        cancelLabel="Cancel"
+        cancelLabel={m.settings_forms_cancel({}, { locale })}
         confirmButtonProps={{ "data-testid": `${TEST_ID}-remove-confirm` }}
-        confirmLabel="Remove"
+        confirmLabel={m.settings_forms_remove({}, { locale })}
         contentProps={{ "data-testid": `${TEST_ID}-remove-dialog` }}
-        description="Its section leaves the Marketplace. Extensions you installed from it stay installed."
+        description={m.settings_forms_its_section_leaves_the_marketplace_extensions_you_installed(
+          {},
+          { locale }
+        )}
         error={actions.removeError}
         isPending={actions.isRemoving}
         onConfirm={actions.confirmRemove}
@@ -100,7 +107,11 @@ export function SettingsMarketplaceSourcesSection({
           if (!open) actions.cancelRemove();
         }}
         open={actions.removing !== null}
-        title={actions.removing ? `Remove ${actions.removing}?` : "Remove marketplace"}
+        title={
+          actions.removing
+            ? m.settings_forms_remove_removing({ removing: actions.removing }, { locale })
+            : m.settings_forms_remove_marketplace({}, { locale })
+        }
         tone="destructive"
       />
     </SettingsGroup>

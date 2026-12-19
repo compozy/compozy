@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill, type PillTone } from "@compozy/ui";
 
 import type { SettingsSource, SettingsSourceKind } from "../types";
@@ -10,32 +12,72 @@ interface SettingsSourceBadgeProps {
 }
 
 const KIND_LABELS: Record<SettingsSourceKind, string> = {
-  extension: "From extension",
-  "builtin-provider": "Built in",
-  "global-config": "From settings",
-  "profile-config": "From profile",
-  "workspace-config": "From project",
-  "workspace-profile-config": "From project profile",
-  "global-mcp-sidecar": "From mcp.json",
-  "profile-mcp-sidecar": "From profile",
-  "workspace-mcp-sidecar": "From project",
-  "workspace-profile-mcp-sidecar": "From project profile",
-  "global-agent-file": "From agent file",
-  "workspace-agent-file": "From project agent file",
+  get extension() {
+    return m.settings_forms_from_extension();
+  },
+  get "builtin-provider"() {
+    return m.settings_forms_built_in();
+  },
+  get "global-config"() {
+    return m.settings_forms_from_settings();
+  },
+  get "profile-config"() {
+    return m.settings_forms_from_profile();
+  },
+  get "workspace-config"() {
+    return m.settings_forms_from_project();
+  },
+  get "workspace-profile-config"() {
+    return m.settings_forms_from_project_profile();
+  },
+  get "global-mcp-sidecar"() {
+    return m.settings_forms_from_mcp_json();
+  },
+  get "profile-mcp-sidecar"() {
+    return m.settings_forms_from_profile();
+  },
+  get "workspace-mcp-sidecar"() {
+    return m.settings_forms_from_project();
+  },
+  get "workspace-profile-mcp-sidecar"() {
+    return m.settings_forms_from_project_profile();
+  },
+  get "global-agent-file"() {
+    return m.settings_forms_from_agent_file();
+  },
+  get "workspace-agent-file"() {
+    return m.settings_forms_from_project_agent_file();
+  },
 };
 
 /** The file behind a source, shown on hover so the label itself stays plain. */
 const KIND_FILES: Partial<Record<SettingsSourceKind, string>> = {
   "global-config": "config.toml",
-  "profile-config": "profile config.toml",
-  "workspace-config": "project config.toml",
-  "workspace-profile-config": "project profile config.toml",
+  get "profile-config"() {
+    return m.settings_forms_profile_config_toml();
+  },
+  get "workspace-config"() {
+    return m.settings_forms_project_config_toml();
+  },
+  get "workspace-profile-config"() {
+    return m.settings_forms_project_profile_config_toml();
+  },
   "global-mcp-sidecar": "mcp.json",
-  "profile-mcp-sidecar": "profile mcp.json",
-  "workspace-mcp-sidecar": "project mcp.json",
-  "workspace-profile-mcp-sidecar": "project profile mcp.json",
-  "global-agent-file": "agent file",
-  "workspace-agent-file": "project agent file",
+  get "profile-mcp-sidecar"() {
+    return m.settings_forms_profile_mcp_json();
+  },
+  get "workspace-mcp-sidecar"() {
+    return m.settings_forms_project_mcp_json();
+  },
+  get "workspace-profile-mcp-sidecar"() {
+    return m.settings_forms_project_profile_mcp_json();
+  },
+  get "global-agent-file"() {
+    return m.settings_forms_agent_file();
+  },
+  get "workspace-agent-file"() {
+    return m.settings_forms_project_agent_file();
+  },
 };
 
 function badgeTone(kind: SettingsSourceKind): PillTone {
@@ -78,6 +120,8 @@ function SettingsSourceBadge({
   shadowed,
   "data-testid": testId,
 }: SettingsSourceBadgeProps) {
+  const locale = useLocale();
+
   const identityOf = useAgentIdentityResolverView();
   const agentLabel = (name: string) => identityOf(name).label;
   return (
@@ -94,7 +138,7 @@ function SettingsSourceBadge({
           className="flex flex-wrap items-center gap-1 text-badge font-medium text-muted-foreground"
           data-testid={testId ? `${testId}-shadowed` : undefined}
         >
-          <span>replaces</span>
+          <span>{m.settings_forms_replaces({}, { locale })}</span>
           {shadowed.map(entry => (
             <Pill
               tone="neutral"

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { usePointerDrag } from "./use-pointer-drag";
@@ -59,11 +60,11 @@ export function useDragValue(spec: DragValueSpec): DragValueModel {
 /** The aria contract every guide shares. */
 export function dragValueAria(label: string, value: number, min: number, max: number) {
   return {
-    "aria-label": `${label}, ${value} pixels`,
+    "aria-label": m.settings_forms_label_value_pixels({ label, value }),
     "aria-valuemax": max,
     "aria-valuemin": min,
     "aria-valuenow": value,
-    "aria-valuetext": `${value} pixels`,
+    "aria-valuetext": m.settings_forms_value_pixels({ value }),
     role: "slider" as const,
     tabIndex: 0,
   };

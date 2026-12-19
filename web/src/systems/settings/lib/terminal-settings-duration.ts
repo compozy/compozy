@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 const DURATION_UNITS_MS: Readonly<Record<string, number>> = {
   ns: 1 / 1_000_000,
   us: 1 / 1_000,
@@ -27,6 +28,6 @@ export function parsePositiveDurationMilliseconds(value: string | undefined): nu
 
 export function validatePositiveDuration(value: string): string | null {
   return parsePositiveDurationMilliseconds(value) === undefined
-    ? "Enter a positive duration such as 15m or 24h."
+    ? m.settings_forms_enter_a_positive_duration_such_as_15m_or()
     : null;
 }

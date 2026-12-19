@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { AppWindow } from "@compozy/ui/icons";
 
 import { getOsAppDescriptor, OS_APP_DESCRIPTORS, type OsAppId } from "@/systems/os";
@@ -24,7 +25,7 @@ export function layoutWindowFace(
   windowId: string
 ): LayoutWindowFace {
   if (!window) {
-    return { title: windowId, detail: "Not in this workspace", icon: AppWindow };
+    return { title: windowId, detail: m.settings_layout_not_in_this_workspace(), icon: AppWindow };
   }
   const appId = osAppId(window.app);
   const app = appId === null ? null : getOsAppDescriptor(appId);

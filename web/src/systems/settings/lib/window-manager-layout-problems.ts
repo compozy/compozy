@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import type {
   WindowManagerLayoutDocument,
   WindowManagerLayoutNode,
@@ -20,27 +21,32 @@ export function layoutDocumentProblems(document: WindowManagerLayoutDocument): s
   const nodeIds = new Set<string>();
   const shown = new Map<string, { desktopId: string; tabId: string }>();
 
-  if (document.desktops.length === 0) problems.push("The layout needs at least one desktop.");
+  if (document.desktops.length === 0)
+    problems.push(m.settings_layout_the_layout_needs_at_least_one_desktop());
   document.desktops.forEach((desktop, index) => {
-    if (desktopIds.has(desktop.id)) problems.push(`Desktop id ${desktop.id} is used twice.`);
+    if (desktopIds.has(desktop.id))
+      problems.push(m.settings_layout_desktop_id_id_is_used_twice({ id: desktop.id }));
     desktopIds.add(desktop.id);
-    if (desktop.order !== index) problems.push(`Desktop ${desktop.id} is out of order.`);
+    if (desktop.order !== index)
+      problems.push(m.settings_layout_desktop_id_is_out_of_order({ id: desktop.id }));
     if (
       desktop.tabs.length === 0
         ? desktop.activeTabId !== ""
         : !desktop.tabs.some(tab => tab.id === desktop.activeTabId)
     ) {
-      problems.push(`Desktop ${desktop.id} opens on a tab it does not have.`);
+      problems.push(m.settings_layout_desktop_id_opens_on_a_tab_it_does({ id: desktop.id }));
     }
     const firstRegular = desktop.tabs.findIndex(tab => !tab.pinned);
     if (firstRegular >= 0 && desktop.tabs.slice(firstRegular).some(tab => tab.pinned)) {
-      problems.push(`Pinned tabs on desktop ${desktop.id} are not all at the start.`);
+      problems.push(m.settings_layout_pinned_tabs_on_desktop_id_are_not_all({ id: desktop.id }));
     }
     for (const tab of desktop.tabs) {
-      if (tabIds.has(tab.id)) problems.push(`Tab id ${tab.id} is used twice.`);
+      if (tabIds.has(tab.id))
+        problems.push(m.settings_layout_tab_id_id_is_used_twice({ id: tab.id }));
       tabIds.add(tab.id);
       collectNodeProblems(tab.root, null, nodeIds, problems, windowId => {
-        if (shown.has(windowId)) problems.push(`Window ${windowId} is shown twice.`);
+        if (shown.has(windowId))
+          problems.push(m.settings_layout_window_window_id_is_shown_twice({ window_id: windowId }));
         shown.set(windowId, { desktopId: desktop.id, tabId: tab.id });
       });
     }
@@ -48,22 +54,31 @@ export function layoutDocumentProblems(document: WindowManagerLayoutDocument): s
 
   for (const [key, window] of Object.entries(document.windows)) {
     const place = shown.get(key);
-    if (!place) problems.push(`Window ${key} is not shown in any tab.`);
-    if (window.id !== key) problems.push(`Window ${key} is stored under another id.`);
-    if (window.app.trim() === "") problems.push(`Window ${key} has no app.`);
+    if (!place) problems.push(m.settings_layout_window_key_is_not_shown_in_any_tab({ key }));
+    if (window.id !== key)
+      problems.push(m.settings_layout_window_key_is_stored_under_another_id({ key }));
+    if (window.app.trim() === "") problems.push(m.settings_layout_window_key_has_no_app({ key }));
     if (place && (window.desktopId !== place.desktopId || window.tabId !== place.tabId)) {
-      problems.push(`Window ${key} names a different desktop or tab than the one showing it.`);
+      problems.push(m.settings_layout_window_key_names_a_different_desktop_or_tab({ key }));
     }
     for (const route of [window.route, ...window.navStack]) {
-      if (!isInternalRoute(route)) problems.push(`Window ${key} has a route outside CompozyOS.`);
+      if (!isInternalRoute(route))
+        problems.push(m.settings_layout_window_key_has_a_route_outside_compozyos({ key }));
     }
     if (window.navStack.length > NAV_STACK_LIMIT) {
-      problems.push(`Window ${key} keeps more than ${NAV_STACK_LIMIT} back steps.`);
+      problems.push(
+        m.settings_layout_window_key_keeps_more_than_nav_stack_limit({
+          key,
+          nav_stack_limit: NAV_STACK_LIMIT,
+        })
+      );
     }
   }
   for (const windowId of shown.keys()) {
     if (!Object.hasOwn(document.windows, windowId)) {
-      problems.push(`A tab shows window ${windowId}, which the layout does not define.`);
+      problems.push(
+        m.settings_layout_a_tab_shows_window_window_id_which_the({ window_id: windowId })
+      );
     }
   }
   return problems;
@@ -76,24 +91,27 @@ function collectNodeProblems(
   problems: string[],
   onLeaf: (windowId: string) => void
 ): void {
-  if (nodeIds.has(node.id)) problems.push(`Node id ${node.id} is used twice.`);
+  if (nodeIds.has(node.id))
+    problems.push(m.settings_layout_node_id_id_is_used_twice({ id: node.id }));
   nodeIds.add(node.id);
   if (node.kind === "leaf") {
     onLeaf(node.windowId);
     return;
   }
-  if (node.children.length < 2) problems.push(`Split ${node.id} has fewer than two members.`);
+  if (node.children.length < 2)
+    problems.push(m.settings_layout_split_id_has_fewer_than_two_members({ id: node.id }));
   if (node.weights.length !== node.children.length) {
-    problems.push(`Split ${node.id} needs one weight per member.`);
+    problems.push(m.settings_layout_split_id_needs_one_weight_per_member({ id: node.id }));
   }
   const total = node.weights.reduce((sum, weight) => sum + weight, 0);
   if (
     node.weights.some(weight => !Number.isFinite(weight) || weight <= 0) ||
     Math.abs(total - 1) > WEIGHT_TOLERANCE
   ) {
-    problems.push(`Split ${node.id} has weights that are not positive or do not add up to 1.`);
+    problems.push(m.settings_layout_split_id_has_weights_that_are_not_positive({ id: node.id }));
   }
-  if (parentAxis === node.axis) problems.push(`Split ${node.id} repeats its parent's direction.`);
+  if (parentAxis === node.axis)
+    problems.push(m.settings_layout_split_id_repeats_its_parents_direction({ id: node.id }));
   for (const child of node.children) {
     collectNodeProblems(child, node.axis, nodeIds, problems, onLeaf);
   }

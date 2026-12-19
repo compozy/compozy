@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ExternalLink, Globe2 } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, AlertTitle, Button } from "@compozy/ui";
@@ -14,7 +16,7 @@ import { WindowManagerBindingConflict } from "./window-manager-binding-conflict"
 type GlobalRegistration = WindowManagerSettingsSection["globalShortcuts"][number];
 
 function statusText(shell: boolean, status: GlobalRegistration["status"]): string {
-  if (!shell) return "desktop only";
+  if (!shell) return m.settings_layout_desktop_only();
   switch (status) {
     case "pending":
       return "checking";
@@ -23,16 +25,16 @@ function statusText(shell: boolean, status: GlobalRegistration["status"]): strin
     case "failed_in_use":
       return "captured";
     case "failed_permission":
-      return "permission required";
+      return m.settings_layout_permission_required();
     case "unsupported":
       return "unsupported";
   }
 }
 
 function reasonText(shell: boolean, registration: GlobalRegistration): string | null {
-  if (!shell) return "requires desktop shell";
+  if (!shell) return m.settings_layout_requires_desktop_shell();
   if (registration.status === "failed_in_use") {
-    return "unavailable — in use by another application";
+    return m.settings_layout_unavailable_in_use_by_another_application();
   }
   return registration.reason;
 }
@@ -44,6 +46,8 @@ export function WindowManagerGlobalHotkeys({
   recorder: GlobalShortcutRecorderModel;
   section: WindowManagerSettingsSection;
 }) {
+  const locale = useLocale();
+
   const shell = isDesktopShell();
   const titleFor = (commandId: string) =>
     section.commands.find(command => command.id === commandId)?.title ?? commandId;
@@ -60,25 +64,37 @@ export function WindowManagerGlobalHotkeys({
       </span>
       <div className="flex items-center gap-2 border-b border-line-soft px-4 py-3">
         <Globe2 aria-hidden="true" className="size-4 text-subtle" />
-        <h3 className="text-body font-medium text-fg">Global hotkeys</h3>
+        <h3 className="text-body font-medium text-fg">
+          {m.settings_layout_global_hotkeys({}, { locale })}
+        </h3>
       </div>
 
       {needsAccessibility ? (
         <Alert className="m-4" variant="warning">
           <AlertTriangle aria-hidden="true" />
-          <AlertTitle>Accessibility permission required</AlertTitle>
+          <AlertTitle>
+            {m.settings_layout_accessibility_permission_required({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            Allow CompozyOS to register global hotkeys, then return here to retry.
+            {m.settings_layout_allow_compozyos_to_register_global_hotkeys_then_return(
+              {},
+              { locale }
+            )}
           </AlertDescription>
           {settingsUrl ? (
             <AlertActions>
               <Button
                 nativeButton={false}
-                render={<a aria-label="Open System Settings" href={settingsUrl} />}
+                render={
+                  <a
+                    aria-label={m.settings_layout_open_system_settings({}, { locale })}
+                    href={settingsUrl}
+                  />
+                }
                 size="sm"
                 variant="secondary"
               >
-                Open System Settings
+                {m.settings_layout_open_system_settings({}, { locale })}
                 <ExternalLink aria-hidden="true" className="size-3.5" />
               </Button>
             </AlertActions>
@@ -93,7 +109,9 @@ export function WindowManagerGlobalHotkeys({
       ) : null}
 
       {section.globalShortcuts.length === 0 ? (
-        <p className="px-4 py-3 text-form-label text-subtle">No global hotkeys</p>
+        <p className="px-4 py-3 text-form-label text-subtle">
+          {m.settings_layout_no_global_hotkeys({}, { locale })}
+        </p>
       ) : (
         <div className="divide-y divide-line-soft">
           {section.globalShortcuts.map(registration => {
@@ -114,7 +132,10 @@ export function WindowManagerGlobalHotkeys({
                     <p className="font-mono text-mono-id text-subtle">{registration.commandId}</p>
                   </div>
                   <Button
-                    aria-label={`Record global hotkey for ${titleFor(registration.commandId)}`}
+                    aria-label={m.settings_layout_record_global_hotkey_for_title_for(
+                      { title_for: String(titleFor(registration.commandId)) },
+                      { locale }
+                    )}
                     className="min-w-32 justify-center"
                     disabled={!shell || recorder.saving}
                     size="sm"
@@ -123,7 +144,7 @@ export function WindowManagerGlobalHotkeys({
                     onClick={() => recorder.start(registration.commandId)}
                   >
                     {recorder.recording === registration.commandId ? (
-                      "Press keys…"
+                      m.settings_layout_press_keys({}, { locale })
                     ) : (
                       <ShortcutBindingKeys bindings={[shownChord]} compact />
                     )}
@@ -140,9 +161,12 @@ export function WindowManagerGlobalHotkeys({
                 {conflict ? (
                   <WindowManagerBindingConflict
                     claim={conflict.chord}
-                    consequence={`Overwriting leaves ${titleFor(conflict.owner)} without a global hotkey.`}
+                    consequence={m.settings_layout_overwriting_leaves_title_for_without_a_global_hotkey(
+                      { title_for: String(titleFor(conflict.owner)) },
+                      { locale }
+                    )}
                     ownerTitle={titleFor(conflict.owner)}
-                    overwriteLabel="Overwrite"
+                    overwriteLabel={m.settings_layout_overwrite({}, { locale })}
                     testId={`global-hotkey-conflict-${registration.commandId}`}
                     onCancel={recorder.dismissConflict}
                     onOverwrite={recorder.overwrite}
@@ -154,7 +178,7 @@ export function WindowManagerGlobalHotkeys({
         </div>
       )}
       <p className="border-t border-line-soft px-4 py-2 text-form-hint text-muted-foreground">
-        physical keys — non-QWERTY layouts may differ from the printed legend
+        {m.settings_layout_physical_keys_non_qwerty_layouts_may_differ_from({}, { locale })}
       </p>
     </section>
   );

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { useId, type ReactNode } from "react";
 
 import { cn, Disclosure, Pill, Skeleton, SkeletonText } from "@compozy/ui";
@@ -14,7 +15,7 @@ export function SettingsAdvancedFold({
   onOpenChange,
   padded = false,
   bare = false,
-  label = "Advanced",
+  label = m.settings_forms_advanced(),
   "data-testid": testId,
 }: {
   children: ReactNode;
