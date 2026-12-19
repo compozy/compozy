@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -29,6 +31,7 @@ export interface OsDockAppMenuProps {
  * grammar the rail also accepts (⌥ split, ⇧ new desktop).
  */
 export function OsDockAppMenu({ appId, onLaunch, children }: OsDockAppMenuProps) {
+  const locale = useLocale();
   const { manager, coordinator } = useOsShell();
   const hasInstance = useDesktop(state => hasWindowForApp(state.windows, appId));
 
@@ -54,20 +57,22 @@ export function OsDockAppMenu({ appId, onLaunch, children }: OsDockAppMenuProps)
         }
       />
       <ContextMenuContent data-testid={`os-dock-app-menu-${appId}`}>
-        <ContextMenuItem {...item("tab")}>Open in new tab</ContextMenuItem>
+        <ContextMenuItem {...item("tab")}>
+          {m.shell_open_in_new_tab({}, { locale })}
+        </ContextMenuItem>
         <ContextMenuItem {...item("split")}>
-          Open in split
-          <ContextMenuShortcut>⌥ click</ContextMenuShortcut>
+          {m.shell_open_in_split({}, { locale })}
+          <ContextMenuShortcut>{m.shell_click({}, { locale })}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem {...item("desktop")}>
-          Open in new desktop
-          <ContextMenuShortcut>⇧ click</ContextMenuShortcut>
+          {m.shell_open_in_new_desktop({}, { locale })}
+          <ContextMenuShortcut>{m.shell_click_2({}, { locale })}</ContextMenuShortcut>
         </ContextMenuItem>
         {hasInstance ? (
           <>
             <ContextMenuSeparator />
             <ContextMenuItem data-testid={`os-dock-app-menu-${appId}-go-to-tab`} onClick={goToTab}>
-              Go to tab
+              {m.shell_go_to_tab({}, { locale })}
             </ContextMenuItem>
           </>
         ) : null}

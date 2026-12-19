@@ -1,10 +1,11 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { ActionResultBanner, Button, ConfirmDialog } from "@compozy/ui";
 import { RefreshCw, X } from "@compozy/ui/icons";
 
 import { useOsUpgradeNotice, type UpgradeNoticeState } from "../hooks/use-os-upgrade-notice";
 
 const NOTICE_FRAME = "border-b border-line bg-canvas px-3 py-2";
-const FAILED_TITLE = "We could not move your layout to tabs";
 
 /**
  * S10: the notice of a failed move to tabs, with Retry, and, once the layout changed after the
@@ -27,8 +28,14 @@ export function OsUpgradeNoticeView({
   onCancelReplace: () => void;
   onConfirmReplace: () => void;
 }) {
+  const locale = useLocale();
   const dismiss = (
-    <Button aria-label="Dismiss" onClick={onDismiss} size="icon-sm" variant="quiet">
+    <Button
+      aria-label={m.shell_dismiss({}, { locale })}
+      onClick={onDismiss}
+      size="icon-sm"
+      variant="quiet"
+    >
       <X aria-hidden="true" className="size-3.75" />
     </Button>
   );
@@ -39,25 +46,25 @@ export function OsUpgradeNoticeView({
           actions={
             <>
               <Button onClick={onRequestReplace} size="sm" variant="neutral">
-                Replace current layout
+                {m.shell_replace_current_layout({}, { locale })}
               </Button>
               {dismiss}
             </>
           }
-          description="Your previous layout is saved and nothing was lost. This layout changed since, so moving the saved one to tabs replaces it."
-          title={FAILED_TITLE}
+          description={m.shell_your_previous_layout_is_saved_and_nothing_was({}, { locale })}
+          title={m.shell_we_could_not_move_your_layout_to_tabs({}, { locale })}
           tone="warning"
         />
         <ConfirmDialog
-          cancelLabel="Cancel"
-          confirmLabel="Replace layout"
-          description="The tabs and windows you opened since the upgrade close, and your previous layout opens in their place as tabs."
+          cancelLabel={m.shell_cancel({}, { locale })}
+          confirmLabel={m.shell_replace_layout({}, { locale })}
+          description={m.shell_the_tabs_and_windows_you_opened_since_the({}, { locale })}
           onConfirm={onConfirmReplace}
           onOpenChange={open => {
             if (!open) onCancelReplace();
           }}
           open={confirmingReplace}
-          title="Replace current layout?"
+          title={m.shell_replace_current_layout_2({}, { locale })}
           tone="destructive"
         />
       </div>
@@ -71,13 +78,13 @@ export function OsUpgradeNoticeView({
           <>
             <Button disabled={retrying} onClick={onRetry} size="sm" variant="neutral">
               <RefreshCw aria-hidden="true" className={retrying ? "animate-spin" : undefined} />
-              {retrying ? "Retrying" : "Retry"}
+              {retrying ? m.shell_retrying({}, { locale }) : m.shell_retry({}, { locale })}
             </Button>
             {dismiss}
           </>
         }
-        description="Your previous layout is saved and nothing was lost. This desktop started empty so you can keep working."
-        title={FAILED_TITLE}
+        description={m.shell_your_previous_layout_is_saved_and_nothing_was_2({}, { locale })}
+        title={m.shell_we_could_not_move_your_layout_to_tabs({}, { locale })}
         tone="warning"
       />
     </div>

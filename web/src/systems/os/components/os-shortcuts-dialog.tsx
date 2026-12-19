@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { LockKeyhole } from "@compozy/ui/icons";
 import { Fragment } from "react";
 
@@ -34,13 +36,32 @@ export interface OsShortcutsDialogProps {
 }
 
 const SURFACE_LOCAL_ROWS = [
-  { id: "permission.decide", label: "Approve / deny permission", keys: ["1", "4"] },
-  { id: "composer.steer", label: "Steer the agent", keys: ["meta+Enter"] },
-  { id: "composer.focus", label: "Focus composer", keys: ["/"] },
+  {
+    id: "permission.decide",
+    get label() {
+      return m.shell_approve_deny_permission();
+    },
+    keys: ["1", "4"],
+  },
+  {
+    id: "composer.steer",
+    get label() {
+      return m.shell_steer_the_agent();
+    },
+    keys: ["meta+Enter"],
+  },
+  {
+    id: "composer.focus",
+    get label() {
+      return m.shell_focus_composer();
+    },
+    keys: ["/"],
+  },
 ] as const;
 
 /** Live daemon keymap plus the current surface's fixed, read-only controls. */
 export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps) {
+  const locale = useLocale();
   const { coordinator } = useOsShell();
   const registry = usePaletteRegistry();
   const windowManagerConfig = useDesktop(state => state.windowManagerConfig);
@@ -78,13 +99,13 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
       >
         <DialogHeader variant="ruled">
           <div className="flex min-w-0 flex-wrap items-center gap-2 pe-10">
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
+            <DialogTitle>{m.shell_keyboard_shortcuts({}, { locale })}</DialogTitle>
             <Pill size="xs" tone="neutral">
-              Live keymap
+              {m.shell_live_keymap({}, { locale })}
             </Pill>
           </div>
           <DialogDescription className="sr-only">
-            Defaults, overrides, and surface-local keyboard controls in effect now.
+            {m.shell_defaults_overrides_and_surface_local_keyboard_controls_in({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <div className="@container/shortcuts min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
@@ -117,7 +138,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                             ) : null}
                             {row.overridden ? (
                               <span className="ms-1.5 text-eyebrow text-muted-foreground">
-                                override
+                                {m.shell_override({}, { locale })}
                               </span>
                             ) : null}
                           </dt>
@@ -137,7 +158,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             <section className="min-w-0 @2xl/shortcuts:col-span-2">
               <Eyebrow className="mb-1.5 inline-flex items-center gap-1.5 text-subtle">
                 <LockKeyhole aria-hidden="true" className="size-3" />
-                In this surface — session window
+                {m.shell_in_this_surface_session_window({}, { locale })}
               </Eyebrow>
               <dl className="grid overflow-hidden rounded-lg bg-sunken @2xl/shortcuts:grid-cols-3">
                 {SURFACE_LOCAL_ROWS.map(row => (
@@ -162,7 +183,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
         </div>
         <DialogFooter className="justify-between sm:flex-wrap sm:items-center" variant="ruled">
           <span className="text-form-hint text-muted-foreground">
-            Surface-local rows are read-only.
+            {m.shell_surface_local_rows_are_read_only({}, { locale })}
           </span>
           <Button
             data-testid="os-shortcuts-edit"
@@ -171,7 +192,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             variant="secondary"
             onClick={openShortcutSettings}
           >
-            Edit shortcuts
+            {m.shell_edit_shortcuts({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
 import { Archive, Check, ChevronRight } from "@compozy/ui/icons";
 
@@ -166,6 +168,7 @@ export function WorkspaceMenu({
   onProjectContextMenu,
   onArchiveProject,
 }: WorkspaceMenuProps) {
+  const locale = useLocale();
   const focusedProjectId =
     breadthMode === "focused" && focus.kind === "project" ? focus.workspaceId : undefined;
   const tree = worktreesByWorkspace ? groupWorkspaceTree(workspaces, worktreesByWorkspace) : null;
@@ -300,7 +303,7 @@ export function WorkspaceMenu({
                                   onClick={() => onArchiveProject(workspace)}
                                 >
                                   <Archive className="size-3.5 text-faint" />
-                                  Archive project
+                                  {m.shell_archive_project({}, { locale })}
                                 </MenubarItem>
                               </>
                             ) : null}
@@ -317,7 +320,7 @@ export function WorkspaceMenu({
                 <>
                   <MenubarCommandItem commandId="workspace.picker" onRun={onRun} />
                   <MenubarItem data-testid="os-workspace-add" onClick={onAddWorkspace}>
-                    Add project…
+                    {m.shell_add_project({}, { locale })}
                   </MenubarItem>
                 </>
               ),

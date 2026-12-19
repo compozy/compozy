@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@compozy/ui";
@@ -49,16 +51,17 @@ function DeferredWorktreeDialog({
   children: ReactNode;
   onClose: () => void;
 }) {
+  const locale = useLocale();
   return (
     <OsWindowErrorBoundary
-      title="Worktree dialog"
+      title={m.shell_worktree_dialog({}, { locale })}
       fallback={
         <ConfirmDialog
           open
-          title="The worktree dialog couldn't open"
-          description="Reload CompozyOS to try again."
-          cancelLabel="Close"
-          confirmLabel="Reload"
+          title={m.shell_the_worktree_dialog_couldnt_open({}, { locale })}
+          description={m.shell_reload_compozy_os_to_try_again({}, { locale })}
+          cancelLabel={m.shell_close_2({}, { locale })}
+          confirmLabel={m.shell_reload({}, { locale })}
           onConfirm={() => window.location.reload()}
           onOpenChange={open => {
             if (!open) onClose();

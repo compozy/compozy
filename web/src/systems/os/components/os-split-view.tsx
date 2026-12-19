@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { PillGroup } from "@compozy/ui";
 import {
   Fragment,
@@ -76,6 +78,7 @@ function OsSplitSeamMarks({
   state: OsSplitSeamProps["state"];
   children: ReactNode;
 }) {
+  const locale = useLocale();
   return (
     <>
       {/* The hairline sits centered in the gap. */}
@@ -106,7 +109,7 @@ function OsSplitSeamMarks({
             row ? "top-1/2 left-2 -translate-y-1/2" : "top-2 left-1/2 -translate-x-1/2"
           )}
         >
-          Minimum size
+          {m.shell_minimum_size({}, { locale })}
         </span>
       ) : (
         children
@@ -133,6 +136,7 @@ export function OsSplitSeam({
   ref,
   ...props
 }: OsSplitSeamProps) {
+  const locale = useLocale();
   const row = axis === "horizontal";
   const interactive = onPointerDown !== undefined;
   // The separator owns its hit box even at a zero gap: it is wider than the gap and negative
@@ -148,7 +152,7 @@ export function OsSplitSeam({
       ref={ref}
       role="separator"
       aria-orientation={row ? "vertical" : "horizontal"}
-      aria-label="Resize windows"
+      aria-label={m.shell_resize_windows({}, { locale })}
       {...seamControlAttributes(interactive, valueNow)}
       className={cn(
         "group/seam relative z-10 shrink-0 outline-none",
@@ -183,6 +187,7 @@ function MemberTitle({ win }: { win: OsWindow }) {
 
 /** A split that cannot fit shows one member at a time; the switcher picks which. */
 function MemberSwitcher({ collapsed }: { collapsed: CollapsedSplit }) {
+  const locale = useLocale();
   const { windows, onShowMember } = useSplitView();
   const items = collapsed.windowIds.flatMap(windowId => {
     const win = windows[windowId];
@@ -195,7 +200,7 @@ function MemberSwitcher({ collapsed }: { collapsed: CollapsedSplit }) {
       style={{ height: MEMBER_SWITCHER_PX }}
     >
       <PillGroup
-        aria-label="Windows in this split"
+        aria-label={m.shell_windows_in_this_split({}, { locale })}
         items={items}
         onChange={onShowMember}
         size="sm"

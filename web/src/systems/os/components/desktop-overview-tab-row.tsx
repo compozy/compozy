@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, cn } from "@compozy/ui";
 import type { PointerEvent } from "react";
 
@@ -34,14 +36,18 @@ export function DesktopOverviewTabRow({
   onChoose,
   onPointerDown,
 }: DesktopOverviewTabRowProps) {
+  const locale = useLocale();
   const lead = members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
   const signal = tabSignal(members.map(member => sessionSignal(sessionOf(member))));
-  const label = members.length > 1 ? `${title} and ${members.length - 1} more` : title;
+  const label =
+    members.length > 1
+      ? m.shell_and_more({ title, detail: members.length - 1 }, { locale })
+      : title;
   return (
     <button
       aria-current={active ? "true" : undefined}
-      aria-label={`Go to ${label}`}
+      aria-label={m.shell_go_to({ label }, { locale })}
       className={cn(
         "flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-start text-small-body outline-none select-none hover:bg-fg/7 focus-visible:shadow-focus-ring disabled:cursor-not-allowed",
         active ? "bg-selected font-medium text-fg" : "text-fg-2"

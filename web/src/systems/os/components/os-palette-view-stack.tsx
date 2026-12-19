@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button } from "@compozy/ui";
@@ -90,6 +92,7 @@ function DeclarativePaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string }) {
+  const locale = useLocale();
   const program = useCmdPaletteProgramView({
     client,
     dispatch,
@@ -117,14 +120,18 @@ function DeclarativePaletteViewFrame({
           header: null,
           empty: (
             <div className="space-y-3 px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-              <p>{source ? `${source} view unavailable.` : "View unavailable."}</p>
+              <p>
+                {source
+                  ? m.shell_view_unavailable({ source }, { locale })
+                  : m.shell_view_unavailable_2({}, { locale })}
+              </p>
               <Button size="sm" variant="secondary" onClick={model.retry}>
-                Retry
+                {m.shell_retry({}, { locale })}
               </Button>
             </div>
           ),
           note: null,
-          backHint: "back",
+          backHint: m.shell_back({}, { locale }),
           resetKey: `${viewId}:unavailable`,
           onEmptyQueryBackspace: () => false,
         }}
@@ -212,6 +219,7 @@ export function OsPaletteViewUnavailable({
   onPop: () => void;
   viewId: string;
 }) {
+  const locale = useLocale();
   return (
     <OsPaletteViewShell
       breadcrumb={breadcrumb}
@@ -220,11 +228,14 @@ export function OsPaletteViewUnavailable({
         header: null,
         empty: (
           <p className="px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-            {parseExtensionName(viewId) ?? viewId} view is not available in this client.
+            {m.shell_view_is_not_available_in_this_client(
+              { parseExtensionName: parseExtensionName(viewId) ?? viewId },
+              { locale }
+            )}
           </p>
         ),
         note: null,
-        backHint: "back",
+        backHint: m.shell_back({}, { locale }),
         resetKey: viewId,
         onEmptyQueryBackspace: () => false,
       }}
@@ -239,10 +250,10 @@ export function OsPaletteViewUnavailable({
 function unavailableDefinition(viewId: string) {
   return {
     id: viewId,
-    title: "Unavailable",
+    title: m.shell_unavailable(),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: "Search…",
-    enterHint: "open",
-    description: "This view isn't available here.",
+    placeholder: m.shell_search(),
+    enterHint: m.shell_open(),
+    description: m.shell_this_view_isnt_available_here(),
   };
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   MenubarContent,
   MenubarItem,
@@ -49,10 +51,18 @@ const BALANCE_COMMAND = "layout.balance";
 type SwapDirection = (typeof SWAP_DIRECTIONS)[number];
 /** Window › Swap: one destination per direction, labelled by the side it trades with. */
 const SWAP_LABELS: Record<SwapDirection, string> = {
-  left: "Left",
-  right: "Right",
-  up: "Up",
-  down: "Down",
+  get left() {
+    return m.shell_left();
+  },
+  get right() {
+    return m.shell_right();
+  },
+  get up() {
+    return m.shell_up();
+  },
+  get down() {
+    return m.shell_down();
+  },
 };
 /** The swap family shares one availability (a window in a split), read from its first id. */
 const SWAP_FAMILY_COMMAND = "window.swap.left";
@@ -60,7 +70,6 @@ function swapCommandId(direction: SwapDirection): string {
   return `window.swap.${direction}`;
 }
 /** Why "Move to desktop" has nothing to offer on a single desktop. */
-const MOVE_NEEDS_DESKTOP_REASON = "needs another desktop";
 function menuGroup(id: string, content: React.ReactNode) {
   return { id, content };
 }
@@ -136,6 +145,7 @@ function SwapDirectionItem({
  * whenever the projection changes.
  */
 function SwapMenu({ onRun }: { onRun: (commandId: string) => void }) {
+  const locale = useLocale();
   const { manager } = useOsShell();
   const family = usePaletteCommand(SWAP_FAMILY_COMMAND);
   // The projection is read for its change signal; the sides come from the same overlay the
@@ -160,7 +170,7 @@ function SwapMenu({ onRun }: { onRun: (commandId: string) => void }) {
         disabled
       >
         <span className="min-w-0 flex-1">
-          <span className="block">Swap</span>
+          <span className="block">{m.shell_swap({}, { locale })}</span>
           {!family.available && family.reason ? (
             <span className="mt-0.5 block text-meta text-subtle">{family.reason}</span>
           ) : null}
@@ -170,7 +180,9 @@ function SwapMenu({ onRun }: { onRun: (commandId: string) => void }) {
   }
   return (
     <MenubarSub>
-      <MenubarSubTrigger data-testid="os-menu-swap">Swap</MenubarSubTrigger>
+      <MenubarSubTrigger data-testid="os-menu-swap">
+        {m.shell_swap({}, { locale })}
+      </MenubarSubTrigger>
       <MenubarSubContent>
         {directions.map(direction => (
           <SwapDirectionItem key={direction} direction={direction} onRun={onRun} />
@@ -199,6 +211,7 @@ function sameDirections(
  * truth as its palette row and its chord.
  */
 export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
+  const locale = useLocale();
   const registry = usePaletteRegistry();
   const moveTargets = useWindowMoveTargets();
   const { manager } = useOsShell();
@@ -211,7 +224,7 @@ export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
   const arrangeCommands = [...ARRANGE_COMMANDS, BALANCE_COMMAND].filter(has);
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
-      <MenubarTrigger>Window</MenubarTrigger>
+      <MenubarTrigger>{m.shell_window({}, { locale })}</MenubarTrigger>
       <MenubarContent align="start" data-testid="os-menu-window">
         <MenubarCommandGroups
           groups={[
@@ -230,7 +243,9 @@ export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
               "arrange",
               arrangeCommands.length > 0 ? (
                 <MenubarSub>
-                  <MenubarSubTrigger data-testid="os-menu-arrange">Arrange</MenubarSubTrigger>
+                  <MenubarSubTrigger data-testid="os-menu-arrange">
+                    {m.shell_arrange({}, { locale })}
+                  </MenubarSubTrigger>
                   <MenubarSubContent>
                     {arrangeCommands.map(commandId => (
                       <MenubarCommandItem key={commandId} commandId={commandId} onRun={onRun} />
@@ -244,7 +259,7 @@ export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
               reachableTargets.length > 0 ? (
                 <MenubarSub>
                   <MenubarSubTrigger data-testid="os-menu-move-to-desktop">
-                    Move to desktop
+                    {m.shell_move_to_desktop({}, { locale })}
                   </MenubarSubTrigger>
                   <MenubarSubContent>
                     {reachableTargets.map(target => (
@@ -266,9 +281,9 @@ export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
                   disabled
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block">Move to desktop</span>
+                    <span className="block">{m.shell_move_to_desktop({}, { locale })}</span>
                     <span className="mt-0.5 block text-meta text-subtle">
-                      {MOVE_NEEDS_DESKTOP_REASON}
+                      {m.shell_needs_another_desktop({}, { locale })}
                     </span>
                   </span>
                 </MenubarItem>

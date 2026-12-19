@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -20,6 +22,7 @@ import {
  * is nothing truthful to render behind a scrim.
  */
 export function DesktopGate({ children }: { children: ReactNode }) {
+  const locale = useLocale();
   const onboarding = useOnboardingStatus();
 
   if (onboarding.data?.completed === true) {
@@ -54,7 +57,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
               variant="secondary"
             >
               <RefreshCw aria-hidden="true" data-icon="inline-start" />
-              Retry
+              {m.shell_retry({}, { locale })}
             </Button>
           }
         />
@@ -97,12 +100,14 @@ function gateErrorView(error: unknown): GateErrorView {
   const refusal =
     error instanceof OnboardingApiError && error.status === 403 ? error.message.trim() : "";
   if (refusal) {
-    return { title: "CompozyOS refused this connection", description: refusal };
+    return { title: m.shell_compozy_os_refused_this_connection(), description: refusal };
   }
   return {
-    title: "CompozyOS isn't responding",
-    description: "Make sure CompozyOS is running, then try again.",
+    title: m.shell_compozy_os_isnt_responding(),
+    description: m.shell_make_sure_compozy_os_is_running_then_try(),
     cause:
-      error instanceof Error ? "CompozyOS couldn't confirm whether setup is complete." : undefined,
+      error instanceof Error
+        ? m.shell_compozy_os_couldnt_confirm_whether_setup_is_complete()
+        : undefined,
   };
 }

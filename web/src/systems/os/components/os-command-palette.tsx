@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef } from "react";
 import { useSelector } from "@xstate/store-react";
 
@@ -55,6 +57,7 @@ export function OsCommandPalette({
   onOpenChange,
   dispatch,
 }: OsCommandPaletteProps) {
+  const locale = useLocale();
   const entry = useSelector(cmdPaletteExecutionStore, snapshot => snapshot.context.entry);
   const surface = useOsPaletteSurface({
     open: open && entry?.kind !== "approval",
@@ -182,13 +185,18 @@ export function OsCommandPalette({
       description={
         activeView?.description ??
         (!root.destination
-          ? "Search apps, sessions, and actions"
+          ? m.shell_search_apps_sessions_and_actions({}, { locale })
           : root.destinationWindowId === null
-            ? "Choose what to open on this desktop"
-            : "Choose what to open in this tab")
+            ? m.shell_choose_what_to_open_on_this_desktop({}, { locale })
+            : m.shell_choose_what_to_open_in_this_tab({}, { locale }))
       }
       open={open}
-      title={activeView?.title ?? (root.destination ? "Choose a destination" : "Command palette")}
+      title={
+        activeView?.title ??
+        (root.destination
+          ? m.shell_choose_a_destination({}, { locale })
+          : m.shell_command_palette({}, { locale }))
+      }
       onOpenChange={handleOpenChange}
     >
       <div className="min-w-0 max-h-[80dvh] overflow-y-auto overscroll-contain">{body()}</div>
@@ -198,8 +206,9 @@ export function OsCommandPalette({
 
 /** The note's one line before the approval's status is read: a text bar under one busy region. */
 function ApprovalNoteSkeleton() {
+  const locale = useLocale();
   return (
-    <SkeletonRegion label="Loading approval">
+    <SkeletonRegion label={m.shell_loading_approval({}, { locale })}>
       <SkeletonText className="w-52" />
     </SkeletonRegion>
   );
@@ -220,6 +229,7 @@ export function PaletteApprovalDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const locale = useLocale();
   const model = useCmdPaletteApproval(approval);
   return (
     <ConfirmDialog
@@ -234,13 +244,13 @@ export function PaletteApprovalDialog({
       }}
       title={title}
       description={description}
-      footNote={`Profile: ${approval.profile}`}
+      footNote={m.shell_profile({ profile: approval.profile }, { locale })}
       note={model.loading ? <ApprovalNoteSkeleton /> : model.message}
       error={model.error}
       tone={destructive && model.canDecide ? "destructive" : "neutral"}
-      confirmLabel="Approve"
+      confirmLabel={m.shell_approve({}, { locale })}
       confirmButtonProps={{ disabled: !model.canDecide }}
-      cancelLabel={model.canDecide ? "Deny" : "Close"}
+      cancelLabel={model.canDecide ? m.shell_deny({}, { locale }) : m.shell_close_2({}, { locale })}
       isPending={model.isPending}
       onConfirm={() => model.decide("approved")}
     />

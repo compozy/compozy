@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Ellipsis } from "@compozy/ui/icons";
 import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
@@ -80,9 +82,10 @@ export function DesktopIndicators({
   onCloseDesktop,
   onCreateDesktop,
   className,
-  "aria-label": ariaLabel = "Desktops",
+  "aria-label": ariaLabel,
   ...props
 }: DesktopIndicatorsProps) {
+  const locale = useLocale();
   const controls = desktopBarControls(desktops, activeDesktopId);
   const { controlProps, rove } = useDesktopIndicatorRoving(controls, activeDesktopId);
   const dragging = dragSourceDesktopId !== null;
@@ -128,7 +131,7 @@ export function DesktopIndicators({
 
   return (
     <nav
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? m.shell_desktops({}, { locale })}
       data-slot="desktop-indicators"
       data-dragging={dragging ? "true" : undefined}
       className={cn(
@@ -141,7 +144,7 @@ export function DesktopIndicators({
       <TooltipProvider>
         <ol
           ref={listRef}
-          aria-label="Desktop positions"
+          aria-label={m.shell_desktop_positions({}, { locale })}
           className={cn("flex w-max items-center", dragging && "gap-1")}
         >
           {controls.map(control => {
@@ -224,7 +227,11 @@ export function DesktopIndicators({
                   {dragging ? (
                     <button
                       {...controlProps(control)}
-                      aria-label={`Move ${dragKind} to ${desktop.name}`}
+                      aria-label={
+                        dragKind === "tab"
+                          ? m.shell_move_tab_to({ name: desktop.name }, { locale })
+                          : m.shell_move_window_to({ name: desktop.name }, { locale })
+                      }
                       className={cn(
                         "flex h-7 items-center gap-1.5 rounded-sm border border-dashed px-2 text-meta font-medium",
                         target

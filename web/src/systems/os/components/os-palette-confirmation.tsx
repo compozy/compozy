@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 import { useEffect, useRef } from "react";
 
@@ -35,6 +37,7 @@ export function PaletteConfirmation({
   onCancel,
   onConfirm,
 }: PaletteConfirmationProps) {
+  const locale = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export function PaletteConfirmation({
           variant="neutral"
           onClick={onCancel}
         >
-          Cancel
+          {m.shell_cancel({}, { locale })}
         </Button>
         {invalidated ? null : (
           <Button

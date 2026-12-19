@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Bot } from "@compozy/ui/icons";
 
 import { CommandItem, CommandShortcut } from "@compozy/ui";
@@ -15,6 +17,7 @@ export interface OsPaletteFallbackRowProps {
 
 /** Agent delegation is a normal result row: a plain agent glyph, the query, and ↵. */
 export function OsPaletteFallbackRow({ fallback, pending, onSelect }: OsPaletteFallbackRowProps) {
+  const locale = useLocale();
   return (
     <CommandItem
       forceMount
@@ -27,9 +30,10 @@ export function OsPaletteFallbackRow({ fallback, pending, onSelect }: OsPaletteF
     >
       <Bot aria-hidden="true" className="size-3.5 text-muted-foreground" />
       <span className="min-w-0 truncate leading-none text-fg">
-        Ask agent: <span className="text-fg-strong">&apos;{fallback.query}&apos;</span>
+        {m.shell_ask_agent({}, { locale })}{" "}
+        <span className="text-fg-strong">&apos;{fallback.query}&apos;</span>
       </span>
-      <CommandShortcut>{pending ? "Starting…" : "↵"}</CommandShortcut>
+      <CommandShortcut>{pending ? m.shell_starting({}, { locale }) : "↵"}</CommandShortcut>
     </CommandItem>
   );
 }

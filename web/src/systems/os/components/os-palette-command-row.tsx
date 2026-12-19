@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { CommandItem, CommandShortcut, KindIcon, Pill, StateGlyph, cn } from "@compozy/ui";
 import { useId } from "react";
 
@@ -35,6 +37,7 @@ export interface OsPaletteCommandRowProps {
  * the dispatch seam refuses the unavailable primary action with that reason.
  */
 export function OsPaletteCommandRow({ command, pending, onSelect }: OsPaletteCommandRowProps) {
+  const locale = useLocale();
   const extension = parseExtensionName(command.source);
   const emoji = isEmojiIcon(command.icon);
   const reasonId = useId();
@@ -99,7 +102,7 @@ export function OsPaletteCommandRow({ command, pending, onSelect }: OsPaletteCom
           data-testid={`os-palette-pending-${command.id}`}
         >
           <StateGlyph state="running" size="sm" />
-          Running…
+          {m.shell_running({}, { locale })}
         </span>
       ) : command.chords.length > 0 ? (
         <CommandShortcut>

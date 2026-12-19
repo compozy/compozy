@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight } from "@compozy/ui/icons";
 
 import { MenubarContent, MenubarItem, MenubarMenu, MenubarTrigger } from "@compozy/ui";
@@ -14,9 +16,27 @@ export interface HelpMenuProps {
 }
 
 const EXTERNAL_LINKS = [
-  { id: "documentation", label: "Documentation", href: "https://compozy.com/docs/" },
-  { id: "marketplace", label: "Marketplace", href: "https://compozy.com/marketplace/" },
-  { id: "changelog", label: "What's new", href: "https://compozy.com/changelog/" },
+  {
+    id: "documentation",
+    get label() {
+      return m.shell_documentation();
+    },
+    href: "https://compozy.com/docs/",
+  },
+  {
+    id: "marketplace",
+    get label() {
+      return m.shell_marketplace();
+    },
+    href: "https://compozy.com/marketplace/",
+  },
+  {
+    id: "changelog",
+    get label() {
+      return m.shell_whats_new();
+    },
+    href: "https://compozy.com/changelog/",
+  },
 ] as const;
 
 const ISSUES_URL = "https://github.com/compozy/compozy/issues";
@@ -27,10 +47,11 @@ const ISSUES_URL = "https://github.com/compozy/compozy/issues";
  * the two-step support-bundle consent already lives.
  */
 export function HelpMenu({ open, onOpenChange, onRun }: HelpMenuProps) {
+  const locale = useLocale();
   const registry = usePaletteRegistry();
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
-      <MenubarTrigger>Help</MenubarTrigger>
+      <MenubarTrigger>{m.shell_help({}, { locale })}</MenubarTrigger>
       <MenubarContent align="start" data-testid="os-menu-help">
         <MenubarCommandGroups
           groups={[
@@ -58,7 +79,7 @@ export function HelpMenu({ open, onOpenChange, onRun }: HelpMenuProps) {
                   <ExternalMenuItem
                     testId="os-menu-report-issue"
                     href={ISSUES_URL}
-                    label="Report an issue"
+                    label={m.shell_report_an_issue({}, { locale })}
                   />
                   <MenubarCommandItem commandId="settings.observability" onRun={onRun} />
                 </>
@@ -80,6 +101,7 @@ function ExternalMenuItem({
   href: string;
   label: string;
 }) {
+  const locale = useLocale();
   return (
     <MenubarItem
       data-testid={testId}
@@ -88,7 +110,7 @@ function ExternalMenuItem({
           href={href}
           target="_blank"
           rel="noreferrer"
-          aria-label={`${label} (opens in a new tab)`}
+          aria-label={m.shell_opens_in_a_new_tab({ label }, { locale })}
         />
       }
     >

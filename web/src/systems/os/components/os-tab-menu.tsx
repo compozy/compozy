@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,9 +34,24 @@ function closeReach(tabs: readonly OsTabModel[], index: number) {
 
 /** Window › Arrange presets, in `COPY.md` order and wording. */
 const ARRANGE_ITEMS: readonly { preset: OsArrangePreset; label: string }[] = [
-  { preset: "main-stack", label: "Main and stack" },
-  { preset: "columns", label: "Columns" },
-  { preset: "grid", label: "Grid" },
+  {
+    preset: "main-stack",
+    get label() {
+      return m.shell_main_and_stack();
+    },
+  },
+  {
+    preset: "columns",
+    get label() {
+      return m.shell_columns();
+    },
+  },
+  {
+    preset: "grid",
+    get label() {
+      return m.shell_grid();
+    },
+  },
 ];
 
 /** Close ▸: the bulk closes, each skipping pinned tabs. */
@@ -43,10 +59,30 @@ const CLOSE_SCOPES: readonly {
   scope: "others" | "right" | "left" | "all";
   label: string;
 }[] = [
-  { scope: "others", label: "Other tabs" },
-  { scope: "right", label: "Tabs to the right" },
-  { scope: "left", label: "Tabs to the left" },
-  { scope: "all", label: "All tabs" },
+  {
+    scope: "others",
+    get label() {
+      return m.shell_other_tabs();
+    },
+  },
+  {
+    scope: "right",
+    get label() {
+      return m.shell_tabs_to_the_right();
+    },
+  },
+  {
+    scope: "left",
+    get label() {
+      return m.shell_tabs_to_the_left();
+    },
+  },
+  {
+    scope: "all",
+    get label() {
+      return m.shell_all_tabs_2();
+    },
+  },
 ];
 
 type SessionOf = (win: OsWindow) => SessionPayload | undefined;
@@ -109,20 +145,20 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
   const move: MenuTreeNode = {
     kind: "sub",
     id: "move",
-    label: "Move",
+    label: m.shell_move_2(),
     testId: `os-tab-move-menu-${tabId}`,
     children: present([
       adjacentTabIndex(barTabs, tabId, "left") === null
         ? null
-        : actionItem("left", "Left", () => bar.moveTab(tabId, "left")),
+        : actionItem("left", m.shell_left(), () => bar.moveTab(tabId, "left")),
       adjacentTabIndex(barTabs, tabId, "right") === null
         ? null
-        : actionItem("right", "Right", () => bar.moveTab(tabId, "right")),
+        : actionItem("right", m.shell_right(), () => bar.moveTab(tabId, "right")),
       { kind: "separator", id: "move-sep" },
       {
         kind: "group",
         id: "to-desktop",
-        label: "To desktop",
+        label: m.shell_to_desktop(),
         children: moveTargets.map(target =>
           actionItem(target.desktopId, target.name, () =>
             bar.moveToDesktop(tabId, target.desktopId)
@@ -134,7 +170,7 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
   const splitWith: MenuTreeNode = {
     kind: "sub",
     id: "split-with",
-    label: "Split with",
+    label: m.shell_split_with(),
     testId: `os-tab-split-with-menu-${tabId}`,
     children: splitTargets.map(({ model: other, title }): MenuTreeNode => ({
       kind: "item",
@@ -150,7 +186,7 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
       ? {
           kind: "sub",
           id: "arrange",
-          label: "Arrange",
+          label: m.shell_arrange(),
           testId: `os-tab-arrange-menu-${tabId}`,
           children: present([
             ...ARRANGE_ITEMS.map(item =>
@@ -160,7 +196,7 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
             ...(model.members.length > 1
               ? [
                   { kind: "separator", id: "arrange-sep" } as const,
-                  actionItem("balance", "Balance sizes", () => bar.balance(tabId)),
+                  actionItem("balance", m.shell_balance_sizes(), () => bar.balance(tabId)),
                 ]
               : []),
           ]),
@@ -169,7 +205,7 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
   const closeScoped: MenuTreeNode = {
     kind: "sub",
     id: "close-scoped",
-    label: "Close",
+    label: m.shell_close_2(),
     testId: `os-tab-close-menu-${tabId}`,
     // A bulk close that would close nothing is absent, not disabled (US-006.EC-4, S7).
     children: CLOSE_SCOPES.filter(item => reach[item.scope] > 0).map(item =>
@@ -179,19 +215,21 @@ function tabMenuTree({ bar, model, moveTargets, splitTargets }: TabMenuTreeInput
 
   return tidyMenuTree(
     present([
-      actionItem("pin", pinned ? "Unpin tab" : "Pin tab", () => bar.pin(tabId, !pinned)),
+      actionItem("pin", pinned ? m.shell_unpin_tab() : m.shell_pin_tab(), () =>
+        bar.pin(tabId, !pinned)
+      ),
       move,
       splitWith,
       arrange,
       { kind: "separator", id: "close-sep" },
       // A pinned single-window tab has no Close tab: Unpin comes first.
       !pinned || model.members.length > 1
-        ? actionItem("close", "Close tab", () => bar.close(tabId), bar.shortcutLabels.close)
+        ? actionItem("close", m.shell_close_tab(), () => bar.close(tabId), bar.shortcutLabels.close)
         : null,
       closeScoped,
       { kind: "separator", id: "reopen-sep" },
       bar.canReopen
-        ? actionItem("reopen", "Reopen closed tab", bar.reopen, bar.shortcutLabels.reopen)
+        ? actionItem("reopen", m.shell_reopen_closed_tab(), bar.reopen, bar.shortcutLabels.reopen)
         : null,
     ])
   );

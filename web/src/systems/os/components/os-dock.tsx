@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { memo, useCallback, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -215,10 +217,11 @@ export function OsDock({
   disabled,
   renderItemMenu,
   foot,
-  "aria-label": ariaLabel = "Dock",
+  "aria-label": ariaLabel,
   className,
   ...props
 }: OsDockProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
 
@@ -230,7 +233,7 @@ export function OsDock({
     >
       <nav
         data-slot="os-dock"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overscroll-y-contain py-3.5"
         onKeyDown={onSelect ? event => moveDockRovingFocus(event, "vertical") : undefined}
       >

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { OverlayContainerContext, SkeletonRows, Spinner } from "@compozy/ui";
 import { memo, Suspense, type ReactNode } from "react";
 
@@ -23,6 +25,7 @@ import { OsWindowSurface } from "./os-window-surface";
  * returning to it never reloads its surface.
  */
 export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   // Destructured at the call: the overlay host's callback ref stays its own binding.
   const {
     member,
@@ -66,7 +69,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
       hidden={!visible}
       // Named region landmark per window: assistive tech can jump between
       // windows the way sighted users scan the desktop (WCAG landmarks).
-      aria-label={`${app.title} window`}
+      aria-label={m.shell_window_2({ title: app.title }, { locale })}
       data-testid={`os-window-${windowId}`}
       data-window-id={windowId}
       data-app={win.app}
@@ -82,7 +85,11 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
                 <OsWindowLoadingFallback
                   app={app}
                   generic={
-                    <SkeletonRows role="status" aria-label="Loading" className="gap-4 p-4" />
+                    <SkeletonRows
+                      role="status"
+                      aria-label={m.shell_loading_2({}, { locale })}
+                      className="gap-4 p-4"
+                    />
                   }
                   windowId={windowId}
                 />

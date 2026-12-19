@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Command,
   CommandEmpty,
@@ -47,6 +49,7 @@ interface PaletteActionPanelItemProps {
  * file has a reason to build that row without the panel around it.
  */
 function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) {
+  const locale = useLocale();
   const emoji = isEmojiIcon(action.icon);
   return (
     <CommandItem
@@ -71,7 +74,7 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
       )}
       <span className="min-w-0 wrap-anywhere leading-snug">{action.title}</span>
       {action.primary ? (
-        <CommandShortcut aria-label="Runs on Enter">↩</CommandShortcut>
+        <CommandShortcut aria-label={m.shell_runs_on_enter({}, { locale })}>↩</CommandShortcut>
       ) : action.chords.length > 0 ? (
         <CommandShortcut>
           <OsShortcutChords label={action.chords.join(" / ")} />
@@ -110,6 +113,7 @@ export function PaletteActionPanel({
   onOpenChange,
   onRun,
 }: PaletteActionPanelProps) {
+  const locale = useLocale();
   if (model === null) return null;
   const sections = filterRowActions(model.sections, filter);
   const visible = flattenRowActions(sections);
@@ -117,7 +121,7 @@ export function PaletteActionPanel({
     <Popover open={open} onOpenChange={next => onOpenChange(next)}>
       <PopoverContent
         align="start"
-        aria-label={`Actions for ${model.title}`}
+        aria-label={m.shell_actions_for({ title: model.title }, { locale })}
         className="w-72 max-w-(--available-width) max-h-(--available-height) overflow-y-auto overscroll-contain gap-0 p-1"
         data-testid="os-palette-action-panel"
         side="bottom"
@@ -127,10 +131,10 @@ export function PaletteActionPanel({
           <div className={paletteHeadClass}>
             <CommandInput
               variant="quiet"
-              aria-label="Filter actions"
+              aria-label={m.shell_filter_actions({}, { locale })}
               autoFocus
               data-testid="os-palette-action-filter"
-              placeholder="Filter actions…"
+              placeholder={m.shell_filter_actions_2({}, { locale })}
               value={filter}
               onValueChange={onFilterChange}
             />
