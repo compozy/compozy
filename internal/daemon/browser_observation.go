@@ -85,7 +85,12 @@ func (s *bootState) browserPreNavigate(ctx context.Context, r browser.Navigation
 	policy := s.hookDispatcher.BrowserPolicy(r.Actor.ProfileID, r.Actor.WorkspaceID)
 	ctx, stop := context.WithTimeout(ctx, time.Duration(policy.ChainTimeoutMS)*time.Millisecond)
 	defer stop()
-	_, err := s.hookDispatcher.DispatchBrowserPreNavigate(ctx, browserPayload(r, tainted))
+	p := browserPayload(r, tainted)
+	p.Actor = string(r.Actor.Kind)
+	p.FromURL = r.FromURL
+	p.ToURL = r.URL
+	p.IsRedirect = r.IsRedirect
+	_, err := s.hookDispatcher.DispatchBrowserPreNavigate(ctx, p)
 	return err
 }
 
