@@ -253,27 +253,24 @@ func TestBrowserLocalTransports(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should distinguish stale prompt answers from stale element references", func(t *testing.T) {
+	t.Run("Should return a stale reference for expired dialog and element identifiers", func(t *testing.T) {
 		t.Parallel()
 		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws/browsers/stale/act"
 		client := http.Client{Timeout: 5 * time.Second}
-		for _, tc := range []struct {
-			body string
-			code browser.ErrorCode
-		}{
-			{`{"action":"dialog","dialog":{"dialog_id":"old","document_gen":7,"accept":true}}`, browser.ErrorCodeStalePrompt},
-			{`{"action":"dialog","dialog":{"accept":false}}`, browser.ErrorCodeStaleRef},
-			{`{"action":"click","ref":"old"}`, browser.ErrorCodeStaleRef},
+		for _, body := range []string{
+			`{"action":"dialog","dialog":{"dialog_id":"old","document_gen":7,"accept":true}}`,
+			`{"action":"dialog","dialog":{"accept":false}}`,
+			`{"action":"click","ref":"old"}`,
 		} {
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base, strings.NewReader(tc.body))
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base, strings.NewReader(body))
 			browserCheck(t, err)
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := client.Do(req)
 			browserCheck(t, err)
 			var got browser.Error
 			browserCheck(t, errors.Join(json.NewDecoder(resp.Body).Decode(&got), resp.Body.Close()))
-			if resp.StatusCode != http.StatusConflict || got.Code != tc.code {
-				t.Fatalf("Action %s returned %s and %s", tc.body, resp.Status, got.Code)
+			if resp.StatusCode != http.StatusConflict || got.Code != browser.ErrorCodeStaleRef {
+				t.Fatalf("Action %s returned %s and %s", body, resp.Status, got.Code)
 			}
 		}
 	})
@@ -288,7 +285,7 @@ func TestBrowserLocalTransports(t *testing.T) {
 		browserCheck(t, err)
 		var got browser.Error
 		browserCheck(t, errors.Join(json.NewDecoder(resp.Body).Decode(&got), resp.Body.Close()))
-		if resp.StatusCode != http.StatusConflict || got.Code != browser.ErrorCodeStalePrompt {
+		if resp.StatusCode != http.StatusConflict || got.Code != browser.ErrorCodeStaleRef {
 			t.Fatalf("File chooser returned %s and %s", resp.Status, got.Code)
 		}
 	})

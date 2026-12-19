@@ -1,6 +1,9 @@
 package browser
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+)
 
 type ErrorCode string
 
@@ -14,7 +17,6 @@ const (
 	ErrorCodeHostSetupRequired          ErrorCode = "browser_host_setup_required"
 	ErrorCodeUnsupportedPlatform        ErrorCode = "browser_unsupported_platform"
 	ErrorCodeStaleRef                   ErrorCode = "browser_stale_ref"
-	ErrorCodeStalePrompt                ErrorCode = "browser_stale_prompt"
 	ErrorCodeControlHuman               ErrorCode = "browser_control_human"
 	ErrorCodeControlLost                ErrorCode = "browser_control_lost"
 	ErrorCodeControlAgentConflict       ErrorCode = "browser_control_agent_conflict"
@@ -66,7 +68,6 @@ func HTTPStatus(code ErrorCode) int {
 	case ErrorCodeTabLimitReached,
 		ErrorCodeProcessLimitReached,
 		ErrorCodeStaleRef,
-		ErrorCodeStalePrompt,
 		ErrorCodeControlHuman,
 		ErrorCodeControlLost,
 		ErrorCodeControlAgentConflict,
@@ -118,3 +119,25 @@ func (e *Error) Unwrap() error        { return e.Err }
 func (e *Error) Is(target error) bool { t, ok := target.(*Error); return ok && t.Code == e.Code }
 
 func failure(code ErrorCode, message string) *Error { return &Error{Code: code, Message: message} }
+
+const (
+	loadFailed  = "load_failed"
+	loadAborted = "net::ERR_ABORTED"
+)
+
+// NavigationErrorCodes lists the only network failures that tab snapshots can expose.
+func NavigationErrorCodes() []string {
+	return []string{
+		"net::ERR_NAME_NOT_RESOLVED", "net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_RESET",
+		"net::ERR_INTERNET_DISCONNECTED", "net::ERR_TIMED_OUT", "net::ERR_CONNECTION_TIMED_OUT",
+		"net::ERR_SSL_PROTOCOL_ERROR", "net::ERR_CERT_COMMON_NAME_INVALID", "net::ERR_CERT_DATE_INVALID",
+		"net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TOO_MANY_REDIRECTS", loadAborted, loadFailed,
+	}
+}
+
+func networkCode(code string) string {
+	if slices.Contains(NavigationErrorCodes(), code) {
+		return code
+	}
+	return loadFailed
+}

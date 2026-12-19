@@ -34,6 +34,8 @@ func (m *Manager) Find(ctx context.Context, a Actor, id string, r FindRequest) (
 	if t.snapshot().VaultTainted || t.loginPinned() {
 		return out, denied()
 	}
+	t.findMu.Lock()
+	defer t.findMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	t.mu.Lock()
@@ -64,13 +66,44 @@ func (m *Manager) Find(ctx context.Context, a Actor, id string, r FindRequest) (
 	if err := t.driver.Call(ctx, "", 0, cdpCallFunctionOn, input, &reply); err != nil {
 		return out, driverError(err)
 	}
-	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &out) != nil {
+	var match struct {
+		FindResult
+		Quad []float64 `json:"quad"`
+	}
+	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &match) != nil {
 		return FindResult{}, invalidAction()
 	}
 	if t.snapshot().VaultTainted || t.loginPinned() {
 		return FindResult{}, denied()
 	}
-	return out, nil
+	if err := t.highlightMatch(ctx, match.Quad); err != nil {
+		return FindResult{}, driverError(err)
+	}
+	return match.FindResult, nil
+}
+
+// The DevTools overlay does not alter DOM selection, clipboard contents or page styles.
+func (t *liveTab) highlightMatch(ctx context.Context, quad []float64) error {
+	if len(quad) == 0 {
+		if !t.findOverlay {
+			return nil
+		}
+		return t.driver.Call(ctx, "", 0, "Overlay.hideHighlight", nil, nil)
+	}
+	if len(quad) != 8 {
+		return invalidAction()
+	}
+	if !t.findOverlay {
+		for _, method := range []string{"DOM.enable", "Overlay.enable"} {
+			if err := t.driver.Call(ctx, "", 0, method, nil, nil); err != nil {
+				return err
+			}
+		}
+		t.findOverlay = true
+	}
+	return t.driver.Call(ctx, "", 0, "Overlay.highlightQuad", map[string]any{
+		"quad": quad, "color": map[string]any{"r": 255, "g": 192, "b": 0, "a": 0.45},
+	}, nil)
 }
 
 func (r FindRequest) valid() bool {
@@ -91,41 +124,58 @@ func (r FindRequest) valid() bool {
 const findPageText = `function({query, direction}) {
   const empty = {count: 0, active_index: 0, truncated: false};
   const previous = globalThis.findCursor;
-  const selection = getSelection();
-  if (previous?.range && selection.rangeCount && selection.getRangeAt(0) === previous.range) {
-    selection.removeAllRanges();
-  }
   delete globalThis.findCursor;
   if (direction === "close" || !document.body) return empty;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const ranges = [], term = query.toLowerCase();
+  const term = query.toLowerCase(), ranges = [];
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "giu");
   let nodes = 10000, left = 500000, truncated = false;
-  for (let node; (node = walker.nextNode());) {
-    if (--nodes < 0 || left <= 0 || ranges.length === 1000) { truncated = true; break; }
-    const element = node.parentElement;
-    if (!element || element.closest('script,style,noscript,textarea,select,input,[contenteditable]')) continue;
-    if (node.length > left) truncated = true;
-    const text = node.data.slice(0, left).toLowerCase();
-    left -= node.length;
-    for (let start = 0; (start = text.indexOf(term, start)) >= 0; start += term.length) {
-      if (start + term.length > node.length) break;
+  let block, text = "", parts = [];
+  function collect() {
+    let i = 0;
+    for (const match of text.matchAll(pattern)) {
+      while (parts[i].end <= match.index) i++;
       const range = new Range();
-      range.setStart(node, start);
-      range.setEnd(node, start + term.length);
-      if (!range.getClientRects().length || getComputedStyle(element).visibility !== 'visible') break;
-      ranges.push(range);
+      range.setStart(parts[i].node, match.index - parts[i].start);
+      const end = match.index + match[0].length;
+      while (parts[i].end < end) i++;
+      range.setEnd(parts[i].node, end - parts[i].start);
+      if (range.getClientRects().length) ranges.push(range);
       if (ranges.length === 1000) { truncated = true; break; }
     }
+    text = "";
+    parts = [];
   }
+  for (let node; (node = walker.nextNode());) {
+    if (--nodes < 0 || left <= 0) { truncated = true; break; }
+    const element = node.parentElement;
+    if (!node.length || !element ||
+        element.closest('script,style,noscript,textarea,select,input,[contenteditable]') ||
+        getComputedStyle(element).visibility !== "visible" || !element.getClientRects().length) continue;
+    let container = element;
+    while (container.parentElement && getComputedStyle(container).display === "inline") {
+      container = container.parentElement;
+    }
+    if (container !== block) {
+      collect();
+      if (truncated) break;
+      block = container;
+    }
+    const start = text.length;
+    text += node.data.slice(0, left);
+    parts.push({node, start, end:text.length});
+    left -= node.length;
+    if (left < 0) truncated = true;
+  }
+  if (ranges.length < 1000) collect();
   const count = ranges.length;
   if (!count) return {...empty, truncated};
   const reverse = direction === "reverse" || direction === "backward";
   const last = previous?.term === term ? previous.index : reverse ? 0 : -1;
   const index = (last + (reverse ? -1 : 1) + count) % count;
   const range = ranges[index];
-  selection.removeAllRanges();
-  selection.addRange(range);
-  range.startContainer.parentElement.scrollIntoView({block:"nearest", inline:"nearest"});
-  globalThis.findCursor = {term, index, range};
-  return {count, active_index: index + 1, truncated};
+  range.startContainer.parentElement.scrollIntoView({block:"nearest", inline:"nearest", behavior:"instant"});
+  globalThis.findCursor = {term, index};
+  const {left:x, top:y, right:r, bottom:b} = range.getBoundingClientRect();
+  return {count, active_index:index + 1, truncated, quad:[x,y,r,y,r,b,x,b]};
 }`

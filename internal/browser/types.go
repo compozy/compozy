@@ -130,6 +130,8 @@ type CloseReason string
 
 const (
 	CloseByUser         CloseReason = "closed_by_user"
+	CloseBlocked        CloseReason = "navigation_blocked"
+	CloseByPage         CloseReason = "closed_by_page"
 	CloseByAgent        CloseReason = "closed_by_agent"
 	CloseIdle           CloseReason = "idle"
 	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
@@ -248,6 +250,7 @@ type ActRequest struct {
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 type ActResult struct {
+	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
 	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
 	HumanActionRequired bool          `json:"human_action_required,omitempty"`
@@ -294,6 +297,7 @@ type LogEntry struct {
 	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 type LogsResult struct {
+	HasMore          bool       `json:"has_more"`
 	TabID            string     `json:"tab_id"`
 	Entries          []LogEntry `json:"entries"`
 	NextAfterSeq     uint64     `json:"next_after_seq"`

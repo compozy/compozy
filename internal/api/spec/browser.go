@@ -350,7 +350,10 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, boolQueryParam("replace", "Replace the current connection"))
 		fallthrough
 	case browserStreamID:
-		params = append(params, queryParam("ticket", "Single-use browser ticket", true))
+		params = append(params,
+			queryParam("ticket", "Single-use browser ticket", true),
+			boolQueryParam("paused", "Start the stream without frames until the viewer resumes it"),
+		)
 	case "browserList":
 		params = append(
 			params,
@@ -389,20 +392,12 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
 		description := "Browser operation failed"
 		if status == 409 && (operationID == "browserAct" || operationID == browserUploadsID) {
-			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStalePrompt) + "."
+			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStaleRef) + "."
 		}
 		responses = append(
 			responses,
 			ResponseSpec{Status: status, Description: description, Body: contract.BrowserError{}},
 		)
-	}
-	switch operationID {
-	case browserJournalListID, browserExportID, browserFacetsID:
-		responses = append(responses, ResponseSpec{
-			Status:      501,
-			Description: "The journal does not support the outcome filter yet.",
-			Body:        contract.BrowserError{},
-		})
 	}
 	if operationID == "browserOpen" || operationID == "browserInstall" {
 		responses = append(

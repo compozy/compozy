@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/wire"
@@ -18,10 +17,9 @@ import (
 )
 
 const (
-	errorCodeKey      = "code"
-	limitKey          = "limit"
-	journalOutcomeKey = "outcome"
-	downloadIDKey     = "download_id"
+	errorCodeKey  = "code"
+	limitKey      = "limit"
+	downloadIDKey = "download_id"
 )
 
 type BrowserService interface {
@@ -37,19 +35,8 @@ func recordBrowserCloseError(c *gin.Context, err error) {
 	}
 }
 
-func staleBrowserPrompt() *browser.Error {
-	return &browser.Error{
-		Code:    browser.ErrorCodeStalePrompt,
-		Message: "Read the current browser prompt before you answer.",
-	}
-}
-
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
-		if e.Code == browser.ErrorCodeStaleRef && strings.HasSuffix(c.FullPath(), "/uploads") &&
-			c.Query("document_gen") != "" {
-			e = staleBrowserPrompt()
-		}
 		if e.Code == browser.ErrorCodeWorkspaceAccessDenied {
 			c.JSON(http.StatusForbidden, e)
 			return
@@ -79,7 +66,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	fields := map[string]any{}
 	for _, key := range []string{
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", journalOutcomeKey,
+		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
@@ -215,13 +202,6 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 	return raw, nil
 }
 
-// Only an identified dialog answer uses the prompt conflict. Legacy actions keep the stale reference code.
-func identifiedDialogAnswer(raw []byte) bool {
-	var req browser.ActRequest
-	return json.Unmarshal(raw, &req) == nil && req.Action == "dialog" && req.Dialog != nil &&
-		(req.Dialog.DialogID != "" || req.Dialog.DocumentGen != 0)
-}
-
 // Find and profile preview are interactive requests. They never enter the tool or action journal.
 func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
 	ctx := c.Request.Context()
@@ -261,11 +241,6 @@ func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id st
 		}
 		return service.ProfileClear(ctx, a, id, preview)
 	default:
-		result, err := h.Browser.Execute(ctx, a, op, id, raw)
-		if op == "act" && errors.Is(err, &browser.Error{Code: browser.ErrorCodeStaleRef}) &&
-			identifiedDialogAnswer(raw) {
-			return nil, staleBrowserPrompt()
-		}
-		return result, err
+		return h.Browser.Execute(ctx, a, op, id, raw)
 	}
 }

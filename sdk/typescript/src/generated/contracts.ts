@@ -1230,6 +1230,7 @@ export type ActionOutcome = string;
 export type ErrorCode = string;
 
 export interface BrowserActResult {
+  popup_tab_id?: string;
   outcome?: ActionOutcome;
   error_code?: ErrorCode;
   human_action_required?: boolean;
@@ -1370,6 +1371,7 @@ export interface LogEntry {
 }
 
 export interface BrowserLogsResult {
+  has_more: boolean;
   tab_id: string;
   entries: LogEntry[];
   next_after_seq: number;

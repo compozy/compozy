@@ -15,8 +15,7 @@
         "popup",
         "login_request",
         "host_setup",
-        "error",
-        "gone"
+        "error"
     ],
     "client": [
         "ack",

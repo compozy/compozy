@@ -298,11 +298,16 @@ export const browserApi = {
       signal,
     });
   },
-  facets(scope: BrowserScope, filters: BrowserFacetFilters = {}, signal?: AbortSignal) {
-    return json<Result<"browserJournalFacets", 200>>(scope, "/browser-journal/facets", {
-      params: filters,
-      signal,
-    });
+  async facets(scope: BrowserScope, filters: BrowserFacetFilters = {}, signal?: AbortSignal) {
+    const facets = await json<Result<"browserJournalFacets", 200>>(
+      scope,
+      "/browser-journal/facets",
+      {
+        params: filters,
+        signal,
+      }
+    );
+    return { ...facets, outcomes: facets.outcomes ?? [] };
   },
   recentVisits(scope: BrowserScope, signal?: AbortSignal) {
     return json<Result<"browserRecentVisits", 200>>(scope, "/browser-journal/recent-visits", {

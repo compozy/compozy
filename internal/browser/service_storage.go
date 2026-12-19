@@ -59,7 +59,8 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 	if create {
 		if info.Origin != nil {
 			row.CreatorKind = string(info.Origin.CreatorKind)
-			row.Autonomous = info.Origin.Background
+			row.Background = info.Origin.Background
+			row.Autonomous = t.owner.LoopRunID != ""
 		}
 		if t.owner.Kind == ActorAgent {
 			row.OwnerSessionID = t.owner.ID
@@ -80,6 +81,10 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 }
 
 type dormantTab struct {
+	tracked            bool
+	activity           time.Time
+	title              string
+	tainted            bool
 	closing            bool
 	loopRunID          string
 	profile, workspace string
@@ -112,50 +117,69 @@ func (m *Manager) ReconcileWorkspace(
 	if readErr != nil && windows == nil {
 		return readErr
 	}
-	for _, r := range rows {
-		live := windows[r.ID]
-		// A partial layout can prove a window exists, but cannot prove it was closed.
-		if !live && readErr != nil {
+	for _, row := range rows {
+		visible := windows[row.ID]
+		// A partial layout cannot prove that a missing window was closed.
+		if !visible && readErr != nil && !row.Background {
 			continue
 		}
-		visible := live
-		if r.Autonomous {
-			live = true
+		if err := m.reconcileTab(ctx, a, row, visible, liveRun); err != nil {
+			return err
 		}
-		if r.Autonomous && r.OwnerLoopRunID != "" && liveRun != nil {
-			live, err = liveRun(r.OwnerLoopRunID)
-			if err != nil {
-				return err
-			}
+	}
+	return readErr
+}
+
+func (m *Manager) reconcileTab(
+	ctx context.Context,
+	a Actor,
+	r workspacedb.BrowserTab,
+	visible bool,
+	liveRun func(string) (bool, error),
+) error {
+	live := visible || r.Background
+	tracked := (r.Autonomous || r.Background) && r.OwnerLoopRunID != "" && liveRun != nil
+	if tracked {
+		var err error
+		live, err = liveRun(r.OwnerLoopRunID)
+		if err != nil {
+			return err
 		}
-		if !live {
-			if err := m.markClosed(ctx, a, r.ID); err != nil {
-				return err
-			}
-			continue
-		}
-		creator := ActorKind(r.CreatorKind)
-		if creator == "" {
-			creator = ActorHuman
-		}
-		var v Viewport
-		if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+	}
+	if !live {
+		if err := m.markClosed(ctx, a, r.ID); err != nil {
 			return err
 		}
 		m.mu.Lock()
+		delete(m.dormant, r.ID)
+		if tracked {
+			m.rememberCloseLocked(a, r.ID, CloseLoopCanceled)
+		}
+		m.mu.Unlock()
+		return nil
+	}
+	creator := ActorKind(r.CreatorKind)
+	if creator == "" {
+		creator = ActorHuman
+	}
+	var v Viewport
+	if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tabs[r.ID] == nil && !m.dormant[r.ID].closing {
 		m.dormant[r.ID] = dormantTab{
-			loopRunID: r.OwnerLoopRunID,
-			profile:   a.ProfileID,
-			workspace: a.WorkspaceID,
+			activity: time.UnixMilli(r.UpdatedAt), title: r.Title, tainted: r.VaultTainted, tracked: tracked,
+			loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID,
 			request: OpenRequest{
-				Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Autonomous},
+				Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
 				BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
 				zoom: r.Zoom, colorScheme: r.ColorScheme,
 			},
 		}
-		m.mu.Unlock()
 	}
-	return readErr
+	return nil
 }
 
 // RestoreWorkspace opens requested windows through the same quota and guard checks as a new tab.
@@ -281,11 +305,45 @@ func (m *Manager) RestorableTabs(
 	}
 	return ids, nil
 }
+
+func (d dormantTab) listed(a Actor) bool {
+	return !d.closing && d.request.origin.Background && d.workspace == a.WorkspaceID && d.profile == a.ProfileID
+}
+
+func (d dormantTab) snapshot(id string) TabSnapshot {
+	r := d.request
+	if d.tainted {
+		r.URL, d.title = "", ""
+	}
+	return TabSnapshot{
+		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
+		URL: r.URL, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
+		Runtime: RuntimeAuto, LastActivityAt: d.activity, VaultTainted: d.tainted,
+		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
+		PendingFileChoosers: []FileChooser{},
+	}
+}
+
 func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
+	return m.retireDormant(ctx, CloseLoopCanceled, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
+}
+
+func (m *Manager) sweepDormant(ctx context.Context, now time.Time, idle time.Duration) error {
+	// A detached background tab has no viewer to renew it. The saved activity survives restarts.
+	if idle <= 0 {
+		idle = 24 * time.Hour
+	}
+	return m.retireDormant(ctx, CloseIdle, func(id string, d dormantTab) bool {
+		return m.tabs[id] == nil && d.request.origin.Background && !d.request.Reveal &&
+			!d.tracked && !d.activity.IsZero() && now.Sub(d.activity) >= idle
+	})
+}
+
+func (m *Manager) retireDormant(ctx context.Context, reason CloseReason, match func(string, dormantTab) bool) error {
 	m.mu.Lock()
 	pending := make(map[string]dormantTab)
 	for id, tab := range m.dormant {
-		if tab.loopRunID == runID && !tab.closing {
+		if !tab.closing && match(id, tab) {
 			tab.closing = true
 			m.dormant[id] = tab
 			pending[id] = tab
@@ -294,20 +352,25 @@ func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
 	m.mu.Unlock()
 	var result error
 	for id, tab := range pending {
-		a := Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: tab.workspace, ProfileID: tab.profile}
-		err := m.markClosed(ctx, a, id)
-		m.mu.Lock()
-		if current, ok := m.dormant[id]; ok && current.closing {
-			if err == nil {
-				delete(m.dormant, id)
-				m.rememberCloseLocked(a, id, CloseLoopCanceled)
-			} else {
-				current.closing = false
-				m.dormant[id] = current
-			}
-		}
-		m.mu.Unlock()
-		result = errors.Join(result, err)
+		result = errors.Join(result, m.closeDormant(ctx, id, tab, reason))
 	}
 	return result
+}
+
+// The caller reserves the row under Manager.mu. Never hold that lock across a database write.
+func (m *Manager) closeDormant(ctx context.Context, id string, tab dormantTab, reason CloseReason) error {
+	a := Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: tab.workspace, ProfileID: tab.profile}
+	err := m.markClosed(ctx, a, id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if current, ok := m.dormant[id]; ok && current.closing {
+		if err == nil {
+			delete(m.dormant, id)
+			m.rememberCloseLocked(a, id, reason)
+		} else {
+			current.closing = false
+			m.dormant[id] = current
+		}
+	}
+	return err
 }

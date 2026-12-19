@@ -24,6 +24,17 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		assertEnumValues(t, propertySchema(t, tab, "runtime_reason"),
 			"requested", "remote", "unattended", "visible_desktop", "desktop_unavailable",
 			"attach_failed", "profile_lease", "runtime_switch")
+		assertEnumValues(
+			t,
+			propertySchema(t, propertySchema(t, tab, "load_error"), "code"),
+			browser.NavigationErrorCodes()...)
+		navigation := jsonRequestSchema(t, doc.Paths.Value(browserTabPath+"/navigate").Post)
+		assertEnumValues(t, propertySchema(t, navigation, "direction"), "", "back", "forward", "stop")
+		assertParameter(t, doc.Paths.Value(browserTabPath+"/stream").Get, "paused", "query", false)
+		logs := jsonResponseSchema(t, doc.Paths.Value(browserTabPath+"/logs").Get, 200)
+		if !slices.Contains(logs.Required, "has_more") {
+			t.Fatal("Browser logs must report whether the next page has entries.")
+		}
 		files := jsonResponseSchema(t, doc.Paths.Value(browserTabPath+"/downloads").Get, 200)
 		assertEnumValues(t, propertySchema(t, propertySchema(t, files, "downloads").Items.Value, "state"), "ready")
 		journal := browserWorkspacePath + "/browser-journal"

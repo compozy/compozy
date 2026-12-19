@@ -116,7 +116,7 @@ func TestBrowserPersistence(t *testing.T) {
 		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/ok"})
 		requireOK(t, err)
 		_, err = m.Navigate(ctx, a, tab.TabID, stop)
-		requireCode(t, err, ErrorCodeControlLost)
+		requireCode(t, err, ErrorCodeStaleRef)
 		got, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
 		if got.Loading || got.Title != "Complete" || got.LoadError != nil {
@@ -179,7 +179,8 @@ func TestBrowserPersistence(t *testing.T) {
 		unavailable.Close()
 		view, err := m.Open(ctx, actor, OpenRequest{URL: unavailable.URL})
 		requireOK(t, err)
-		if view.LoadError == nil || view.LoadError.URL != unavailable.URL || view.TabID == "" {
+		if view.LoadError == nil || view.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
+			view.LoadError.URL != unavailable.URL || view.TabID == "" {
 			t.Fatalf("Missing initial load failure: %+v", view)
 		}
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -340,6 +341,12 @@ func TestBrowserMenuSelection(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: `(() => {
+			const select = document.querySelector("#choice");
+			for (let i = 2; i < 249; i++) select.add(new Option("Country name " + i, String(i)));
+			return select.options.length;
+		})()`})
+		requireOK(t, err)
 		_, err = m.Act(ctx, human, tab.TabID, ActRequest{Action: actionClick, Selector: "#choice"})
 		requireOK(t, err)
 		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -349,7 +356,8 @@ func TestBrowserMenuSelection(t *testing.T) {
 			for _, event := range messages {
 				var menu pageMessage
 				if json.Unmarshal(event.Data, &menu) == nil && menu.Type == inputSelectMenu {
-					return strings.HasPrefix(menu.Selector, "[data-compozy-choice=") && len(menu.Options) == 2, nil
+					return strings.HasPrefix(menu.Selector, "[data-compozy-choice=") &&
+						len(menu.Options) == 249 && menu.Options[248].Value == "248", nil
 				}
 			}
 			return false, err
@@ -376,6 +384,53 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should copy selected form text without disclosing a password", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<input id="secret" type="password" value="hidden">
+				<textarea id="text">before selected after</textarea>
+				<button onclick="copyRanges()">Copy</button>
+				<script>
+				function copyRanges() {
+					document.querySelector('#secret').select();
+					document.execCommand('copy');
+					const field = document.querySelector('#text');
+					field.focus();
+					field.setSelectionRange(7, 15);
+					document.execCommand('copy');
+				}
+				</script>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, owner, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, view.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Act(ctx, human, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+			messages, err := stream.window.Flush(time.Now())
+			for _, event := range messages {
+				var msg pageMessage
+				if json.Unmarshal(event.Data, &msg) == nil && msg.Type == "clipboard" {
+					if msg.Text != "selected" {
+						t.Fatal("The clipboard contained text outside the selected range.")
+					}
+					return true, nil
+				}
+			}
+			return false, err
+		}))
+	})
 	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -397,7 +452,7 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, a, view.TabID)
 		requireOK(t, err)
-		_, err = m.Act(ctx, a, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		action, err := m.Act(ctx, a, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
 		requireOK(t, err)
 		var child string
 		requireOK(t, tab.until(ctx, func() (bool, error) {
@@ -410,6 +465,9 @@ func TestBrowserInteractions(t *testing.T) {
 			}
 			return len(list.Tabs) == 2 && child != "" && tab.snapshot().Title == "Connected", err
 		}))
+		if action.PopupTabID != child || action.HumanActionRequired {
+			t.Fatalf("Popup action = %+v, want child %s", action, child)
+		}
 		requireOK(t, m.Close(ctx, a, view.TabID))
 		_, err = m.Get(ctx, a, child)
 		requireCloseReason(t, err, CloseByAgent)
@@ -419,7 +477,8 @@ func TestBrowserInteractions(t *testing.T) {
 		m, agent, _ := chromiumService(t)
 		ctx := t.Context()
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, "<p>Alpha beta Alpha</p><p hidden>Alpha</p>")
+			fmt.Fprint(w, `<p>Alpha <b>beta</b> Alpha</p><p hidden>Alpha</p><span id="word">Keep</span>
+				<script>getSelection().selectAllChildren(document.querySelector("#word"))</script>`)
 		}))
 		defer site.Close()
 		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
@@ -431,6 +490,8 @@ func TestBrowserInteractions(t *testing.T) {
 			WorkspaceID: agent.WorkspaceID,
 			ProfileID:   agent.ProfileID,
 		}
+		tab, err := m.lookup(ctx, agent, view.TabID)
+		requireOK(t, err)
 		for _, tc := range []struct {
 			req          FindRequest
 			count, index int
@@ -438,6 +499,7 @@ func TestBrowserInteractions(t *testing.T) {
 			{FindRequest{Query: "alpha"}, 2, 1},
 			{FindRequest{Query: "alpha", Direction: "forward"}, 2, 2},
 			{FindRequest{Query: "alpha", Direction: "reverse"}, 2, 1},
+			{FindRequest{Query: "alpha beta"}, 1, 1},
 			{FindRequest{Query: "absent"}, 0, 0},
 			{FindRequest{Direction: "close"}, 0, 0},
 		} {
@@ -445,6 +507,11 @@ func TestBrowserInteractions(t *testing.T) {
 			requireOK(t, err)
 			if got.Count != tc.count || got.ActiveIndex != tc.index {
 				t.Fatalf("Find = %+v, want %+v", got, tc)
+			}
+			var selection string
+			requireOK(t, tab.read(ctx, "getSelection().toString()", &selection))
+			if selection != "Keep" {
+				t.Fatalf("Find changed the page selection to %q", selection)
 			}
 		}
 		after, err := m.Get(ctx, human, view.TabID)

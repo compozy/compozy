@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -151,13 +150,17 @@ func (t *liveTab) navigate(
 	return t.navigationResult(ctx, r, result, before, revision, err)
 }
 
-var browserNetworkCode = regexp.MustCompile(`^(?:net::ERR_[A-Z_0-9]{1,64}|net_[0-9]{1,5})$`)
-
 func navigationErrorCode(err error) string {
-	if nav, ok := errors.AsType[*DesktopNavigationError](err); ok && browserNetworkCode.MatchString(nav.Code) {
-		return nav.Code
+	if nav, ok := errors.AsType[*headless.NavigationError](err); ok {
+		return networkCode(nav.Code)
 	}
-	return "load_failed"
+	if nav, ok := errors.AsType[*DesktopNavigationError](err); ok {
+		return networkCode(nav.Code)
+	}
+	if _, ok := errors.AsType[*headless.NavigationAborted](err); ok {
+		return loadAborted
+	}
+	return loadFailed
 }
 
 func (t *liveTab) navigationResult(
@@ -182,7 +185,7 @@ func (t *liveTab) navigationResult(
 			if result.URL == "" {
 				result.URL = t.info.URL
 			}
-			t.info.LoadError = &TabLoadError{Code: navigationErrorCode(err), URL: result.URL}
+			t.info.LoadError = &TabLoadError{Code: navigationErrorCode(err), URL: journalLocation(result.URL, t.values)}
 		}
 		t.mu.Unlock()
 		return result, nil
@@ -268,10 +271,24 @@ type pageHistory struct {
 	}
 }
 
+// A link click does not call Navigate. Only the active main document can set the page error.
+func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
+	if t.nav.documentRequest != key {
+		return
+	}
+	t.nav.documentRequest = ""
+	if entry.ErrorText == "" || entry.ErrorText == loadAborted {
+		return
+	}
+	t.info.Loading = false
+	t.info.LoadError = &TabLoadError{Code: networkCode(entry.ErrorText), URL: journalLocation(entry.URL, t.values)}
+}
+
 type tabNavigation struct {
-	command       sync.Mutex
-	refresh       chan struct{}
-	awaitingStart bool
+	documentRequest string
+	command         sync.Mutex
+	refresh         chan struct{}
+	awaitingStart   bool
 }
 
 func (t *liveTab) beginNavigation() uint64 {
@@ -280,6 +297,7 @@ func (t *liveTab) beginNavigation() uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.info.NavigationID++
+	t.nav.documentRequest = ""
 	t.info.Loading = true
 	t.info.LoadError = nil
 	t.nav.awaitingStart = true
@@ -321,8 +339,12 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 		return result, controlLost()
 	}
 	view := t.snapshot()
-	if view.NavigationID != r.NavigationID || !view.Loading {
-		return result, controlLost()
+	if view.NavigationID != r.NavigationID {
+		return result, staleRef()
+	}
+	result = NavigateResult{TabID: t.id, URL: view.URL, Title: view.Title}
+	if !view.Loading {
+		return result, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -332,11 +354,12 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	t.mu.Lock()
 	if t.info.NavigationID == r.NavigationID {
 		t.info.NavigationID++
+		t.nav.documentRequest = ""
 		t.info.Loading = false
 		t.nav.awaitingStart = false
 	}
 	t.mu.Unlock()
-	return NavigateResult{TabID: t.id, URL: view.URL, Title: view.Title}, nil
+	return result, nil
 }
 
 func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
