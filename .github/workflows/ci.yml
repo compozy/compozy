@@ -827,6 +827,7 @@ jobs:
         run: |
           go test ./internal/cli -run '^(TestAppControlWindows|TestProvisionBundledRuntime|TestDesktopRuntimeBootstrapReplacement)$' -count=1
           go test ./internal/update ./internal/desktoprelease -count=1
+          bun run i18n
           bunx turbo run typecheck --filter=@compozy/desktop --only
           bunx turbo run test --filter=@compozy/desktop --only -- --coverage.enabled=false src/control/__tests__/control-server.test.ts src/release/__tests__/release.test.ts src/update/__tests__/electron-installer-policy.test.ts
       - name: Build the real web shell and signed Windows installer pair
@@ -1042,6 +1043,16 @@ jobs:
         if: always()
         with:
           job: e2e-web-${{ matrix.shard }}
+
+      - name: Upload language switch screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/language-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
 
       - name: Upload session lifecycle QA evidence
         if: always()

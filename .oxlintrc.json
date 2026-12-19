@@ -390,6 +390,7 @@
     },
     "globals": {},
     "ignorePatterns": [
+        "packages/i18n/generated/**",
         ".old_project/**",
         ".resources/**",
         ".claude/skills/**",

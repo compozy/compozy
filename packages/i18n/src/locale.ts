@@ -32,6 +32,7 @@ function currentLocale(value: LocalePreference): Locale {
   return resolveLocale(value, languages?.length ? languages : [language]);
 }
 
+let revision = 0;
 let preference = readPreference();
 let locale = currentLocale(preference);
 const listeners = new Set<() => void>();
@@ -61,6 +62,7 @@ function update(value: LocalePreference) {
 
 export function setLocalePreference(value: LocalePreference): void {
   if (!isLocale(value) && value !== "system") return;
+  revision++;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(localePreferenceKey, value);
@@ -71,8 +73,42 @@ export function setLocalePreference(value: LocalePreference): void {
   update(value);
 }
 
+export interface DesktopLocaleBridge {
+  get(): Promise<LocalePreference | null>;
+  set(preference: LocalePreference, locale: Locale): Promise<void>;
+}
+
+// The desktop preference survives changes to the daemon port. A newer local choice wins.
+function connectDesktop(bridge: DesktopLocaleBridge): () => void {
+  let disposed = false;
+  let unsubscribe: (() => void) | undefined;
+  const initialRevision = revision;
+  const sync = () => {
+    void bridge.set(preference, locale).catch(error => {
+      console.warn("Cannot save the desktop language.", error);
+    });
+  };
+  void bridge
+    .get()
+    .catch(error => {
+      console.warn("Cannot read the desktop language.", error);
+      return null;
+    })
+    .then(stored => {
+      if (disposed) return;
+      if (stored !== null && revision === initialRevision && stored !== preference)
+        setLocalePreference(stored);
+      unsubscribe = subscribeLocale(sync);
+      sync();
+    });
+  return () => {
+    disposed = true;
+    unsubscribe?.();
+  };
+}
+
 /** Install once per application. A locale change preserves the mounted React tree. */
-export function installLocaleRuntime(): () => void {
+export function installLocaleRuntime(bridge?: DesktopLocaleBridge): () => void {
   const apply = () => {
     document.documentElement.lang = getLocale();
   };
@@ -80,13 +116,16 @@ export function installLocaleRuntime(): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key !== null && event.key !== localePreferenceKey) return;
     if (event.storageArea && event.storageArea !== window.localStorage) return;
+    revision++;
     update(isLocale(event.newValue) ? event.newValue : "system");
   };
   apply();
   const unsubscribe = subscribeLocale(apply);
+  const disconnect = bridge && connectDesktop(bridge);
   window.addEventListener("languagechange", onLanguageChange);
   window.addEventListener("storage", onStorage);
   return () => {
+    disconnect?.();
     unsubscribe();
     window.removeEventListener("languagechange", onLanguageChange);
     window.removeEventListener("storage", onStorage);

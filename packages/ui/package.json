@@ -19,7 +19,7 @@
     "scripts": {
         "build": "bun run typecheck",
         "lint": "bunx oxfmt --check && bunx oxlint --deny-warnings",
-        "typecheck": "tsrs --noEmit",
+        "typecheck": "bun ../i18n/scripts/generate.ts --ensure && tsrs --noEmit",
         "test": "vitest run",
         "test:watch": "vitest",
         "storybook": "storybook dev -p 6007",

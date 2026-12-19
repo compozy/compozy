@@ -59,7 +59,11 @@
             "inputs": ["package.json", "messages/**/*.json", "scripts/*.ts", "src/*.ts"],
             "outputs": ["generated/**"]
         },
-        "@compozy/i18n#i18n": {
+        "@compozy/i18n#test": {
+            "dependsOn": ["build"],
+            "outputs": []
+        },
+        "@compozy/i18n#typecheck": {
             "dependsOn": ["build"],
             "outputs": []
         },
@@ -96,6 +100,7 @@
             "outputs": ["storybook-static/**"]
         },
         "@compozy/site#generate:openapi": {
+            "dependsOn": ["@compozy/i18n#build"],
             "inputs": [
                 "scripts/generate-openapi.ts",
                 "lib/openapi.ts",
@@ -115,6 +120,7 @@
             ]
         },
         "@compozy/site#generate:sdk": {
+            "dependsOn": ["@compozy/i18n#build"],
             "cache": false,
             "inputs": [
                 "scripts/generate-sdk-reference.ts",
@@ -209,7 +215,6 @@
             "outputs": []
         },
         "dev": {
-            "dependsOn": ["^i18n"],
             "cache": false,
             "persistent": true
         },

@@ -1,3 +1,4 @@
+import { messageCatalogs } from "../i18n/scripts/vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -15,7 +16,7 @@ const siteDomTsTests = [
 ];
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [messageCatalogs(), react()],
   resolve: {
     dedupe: ["fumadocs-core"],
     alias: {

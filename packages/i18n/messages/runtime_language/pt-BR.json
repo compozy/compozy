@@ -1,4 +1,5 @@
 {
     "runtime_language_system": "Sistema",
-    "runtime_language_selected": "Idioma: {language}"
+    "runtime_language_selected": "Idioma: {language}",
+    "runtime_language_description": "Um ambiente completo para criar, automatizar e supervisionar o trabalho dos agentes."
 }

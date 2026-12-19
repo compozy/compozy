@@ -1,0 +1,77 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readDomain } from "../catalog.ts";
+import { generate } from "../generate.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "compozy-i18n-"));
+  roots.push(root);
+  const messages = join(root, "messages");
+  const out = join(root, "generated");
+  function write(domain: string, text: string) {
+    mkdirSync(join(messages, domain), { recursive: true });
+    const data = JSON.stringify({ [domain + "_label"]: text });
+    for (const language of ["en", "pt-BR"]) {
+      writeFileSync(join(messages, domain, language + ".json"), data);
+    }
+  }
+  write("first", "Count: {count}");
+  write("second", "Save");
+  return { out, messages, write, run: () => generate(messages, out) };
+}
+
+describe("Paraglide domain generation", () => {
+  it.each([
+    ["empty translations", '{"first_label": " "}'],
+    ["missing messages", '{"first_other": "Valor"}'],
+    ["missing inputs", '{"first_label": "Valor"}'],
+    ["renamed inputs", '{"first_label": "{total}"}'],
+    ["invalid inputs", '{"first_label": "{count} {{total}}"}'],
+    ["duplicate keys", '{"first_label": "{count}", "first_label": "{count}"}'],
+    ["nested objects", '{"first_label": {"text":"{count}"}}'],
+  ])("Should reject %s", (_, source) => {
+    expect(() => readDomain("first", '{"first_label":"{count}"}', source)).toThrow();
+  });
+
+  it("Should allow repeated inputs in a different order", () => {
+    expect(
+      readDomain("first", '{"first_label":"{one} {two}"}', '{"first_label":"{two} {one} {one}"}')[0]
+        ?.names
+    ).toEqual(["one", "two"]);
+  });
+
+  it("Should reuse a complete domain, repair missing or corrupt output and prune a removed domain", async () => {
+    const { out, messages, write, run } = fixture();
+    expect((await run()).compiled).toEqual(["first", "second"]);
+    expect((await run()).compiled).toEqual([]);
+    write("second", "Change");
+    expect((await run()).compiled).toEqual(["second"]);
+    rmSync(join(out, "first.d.ts"));
+    expect((await run()).compiled).toEqual(["first"]);
+    writeFileSync(join(out, "second.js"), "invalid");
+    expect((await run()).compiled).toEqual(["second"]);
+    rmSync(join(messages, "first"), { recursive: true });
+    expect((await run()).domains).toBe(1);
+    expect(existsSync(join(out, "first.js"))).toBe(false);
+  });
+
+  it("Should preserve the previous catalog when a later domain is invalid", async () => {
+    const { out, messages, write, run } = fixture();
+    await run();
+    const first = join(out, "first.js");
+    const original = readFileSync(first, "utf8");
+    write("first", "Changed");
+    writeFileSync(join(messages, "second", "pt-BR.json"), "{}");
+    await expect(run()).rejects.toThrow("second");
+    expect(readFileSync(first, "utf8")).toBe(original);
+  });
+});

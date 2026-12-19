@@ -9,7 +9,7 @@
     "main": "dist/main.cjs",
     "scripts": {
         "build": "bun run build:runtime && bun run build:main && bun run scripts/package-local.ts",
-        "build:main": "bun run scripts/build-main.ts",
+        "build:main": "bun ../packages/i18n/scripts/generate.ts --ensure && bun run scripts/build-main.ts",
         "build:runtime": "bun run scripts/build-runtime.ts",
         "build:e2e-update": "bun run scripts/build-e2e-update.ts",
         "release:config": "bun run scripts/generate-release-config.ts",
@@ -22,7 +22,7 @@
         "test": "vitest run",
         "test:e2e": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep-invert @nightly",
         "test:e2e:nightly": "bun run build:e2e-update && playwright test --config playwright.config.ts --grep @nightly",
-        "typecheck": "tsrs --noEmit"
+        "typecheck": "bun ../packages/i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },
     "dependencies": {
         "electron-updater": "6.8.11",

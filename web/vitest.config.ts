@@ -1,3 +1,4 @@
+import { messageCatalogs } from "../packages/i18n/scripts/vite";
 import tailwindcss from "@tailwindcss/vite";
 import viteReact from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
@@ -105,7 +106,7 @@ const webDomTsTests = [
 ];
 
 export default defineConfig({
-  plugins: [viteReact(), tailwindcss()],
+  plugins: [messageCatalogs(), viteReact(), tailwindcss()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
