@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { lazy, Suspense, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 
 import {
   ResizableDrawer,
@@ -12,7 +12,6 @@ import {
 } from "@compozy/ui";
 
 import {
-  requestSessionComposerFocus,
   SessionQuestionnairePanel,
   SessionQuestionsPanelContext,
   SessionReviewPanel,
@@ -30,6 +29,7 @@ import {
   type UseSessionRightRegionResult,
 } from "@/systems/session-panels/right-region";
 
+import { SessionWindowExtensionSlot } from "./session-window-extension-slot";
 import { loadSessionInspector } from "./session-window-module-loader";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 
@@ -69,43 +69,6 @@ export type SessionWindowInspectorInput = Omit<
   SessionInspectorProps,
   "drawerOpen" | "onDrawerOpenChange" | "activity"
 > & { activitySource: SessionContextActivitySource };
-
-/**
- * The right-region slot of an extension panel (ADR-011 decisions 3 and 9). Escape closes the panel
- * only while focus is inside it; focus then returns to the session's composer. The panel host
- * (`content`) renders into this slot.
- */
-function SessionWindowExtensionSlot({
-  sessionId,
-  panel,
-  onClose,
-  children,
-  testId = "session-extension-panel-slot",
-}: {
-  sessionId: string;
-  panel: string;
-  onClose: () => void;
-  children?: ReactNode;
-  testId?: string;
-}) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    event.preventDefault();
-    onClose();
-    requestSessionComposerFocus(sessionId);
-  };
-  return (
-    <div
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-      data-panel={panel}
-      data-testid={testId}
-      onKeyDown={onKeyDown}
-      role="presentation"
-    >
-      {children}
-    </div>
-  );
-}
 
 /** What an extension panel shows in the right region; the panel host supplies it. */
 export interface SessionWindowExtensionPanel {
