@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
@@ -87,7 +88,9 @@ export function useDesktopPage({
       listen("crash", data => {
         if (!active) return;
         crashed = true;
-        setFailure(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
+        setFailure(
+          data.exhausted ? m.browser_the_tab_stopped_responding() : m.browser_reconnecting()
+        );
         if (data.exhausted) clearTimeout(timer);
         else scheduleRestart(Math.max(0, Number(data.delay)));
       }),
@@ -105,7 +108,7 @@ export function useDesktopPage({
           el.replaceChildren(guest);
         })
         .catch(() => {
-          if (active) setFailure("Could not attach the desktop tab.");
+          if (active) setFailure(m.browser_could_not_attach_the_desktop_tab());
         });
     return () => {
       active = false;
@@ -120,7 +123,7 @@ export function useDesktopPage({
     if (!annotationSessionId) return;
     void bridge
       .pick(id, annotationSessionId)
-      .catch(() => toast.error("Element selection is unavailable."));
+      .catch(() => toast.error(m.browser_element_selection_is_unavailable()));
     return () => {
       void bridge.pick(id, null).catch(() => undefined);
     };

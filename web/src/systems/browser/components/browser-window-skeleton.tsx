@@ -1,13 +1,17 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { Skeleton, ListingRowSkeleton } from "@compozy/ui";
 export function BrowserWindowSkeleton() {
+  const locale = useLocale();
+
   return (
     <div
       role="status"
       aria-busy="true"
-      aria-label="Loading Browser"
+      aria-label={m.browser_loading_browser({}, { locale })}
       className="flex min-h-0 flex-1 flex-col gap-5 p-5"
     >
-      <span className="sr-only">Loading Browser</span>
+      <span className="sr-only">{m.browser_loading_browser({}, { locale })}</span>
       <Skeleton className="h-8 w-full" />
       <ListingRowSkeleton count={4} trail="pill" />
     </div>

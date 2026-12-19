@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useDesktopPage } from "../hooks/use-desktop-page";
 import { Button, Pill } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -23,6 +25,8 @@ export function ElectronBrowserHost(props: ElectronBrowserHostProps) {
   return <DesktopPage key={props.tab.tab_id} {...props} bridge={bridge} />;
 }
 function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
+  const locale = useLocale();
+
   const { interactive, agentName, tab } = props;
   const { host, cursor, turn, failure, setFailure, retry } = useDesktopPage(props);
   return (
@@ -44,7 +48,7 @@ function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopB
               retry(value => value + 1);
             }}
           >
-            Retry
+            {m.browser_retry({}, { locale })}
           </Button>
         </div>
       )}

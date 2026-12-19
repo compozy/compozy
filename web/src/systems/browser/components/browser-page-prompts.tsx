@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -34,6 +36,8 @@ export function BrowserPagePrompts({
   onRefresh,
   send,
 }: PagePromptsProps) {
+  const locale = useLocale();
+
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
   const [busy, setBusy] = useState(false);
@@ -61,7 +65,11 @@ export function BrowserPagePrompts({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{auth ? "Sign in to the site" : "Page message"}</DialogTitle>
+            <DialogTitle>
+              {auth
+                ? m.browser_sign_in_to_the_site({}, { locale })
+                : m.browser_page_message({}, { locale })}
+            </DialogTitle>
           </DialogHeader>
           <form
             className="flex flex-col gap-3"
@@ -77,26 +85,30 @@ export function BrowserPagePrompts({
                 <Input
                   autoComplete="off"
                   name="username"
-                  aria-label="Username"
-                  placeholder="Username"
+                  aria-label={m.browser_username({}, { locale })}
+                  placeholder={m.browser_username({}, { locale })}
                 />
                 <Input
                   type="password"
                   autoComplete="off"
                   name="password"
-                  aria-label="Password"
-                  placeholder="Password"
+                  aria-label={m.browser_password({}, { locale })}
+                  placeholder={m.browser_password({}, { locale })}
                 />
               </>
             )}
             {dialog.type === "prompt" && (
-              <Input name="prompt" aria-label="Response" defaultValue={dialog.default_prompt} />
+              <Input
+                name="prompt"
+                aria-label={m.browser_response({}, { locale })}
+                defaultValue={dialog.default_prompt}
+              />
             )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => answer()}>
-                Cancel
+                {m.browser_cancel({}, { locale })}
               </Button>
-              <Button type="submit">{auth ? "Sign in" : "OK"}</Button>
+              <Button type="submit">{auth ? m.browser_sign_in({}, { locale }) : "OK"}</Button>
             </div>
           </form>
         </DialogContent>
@@ -110,7 +122,7 @@ export function BrowserPagePrompts({
         await browserApi.uploads(scope, tab.tab_id, chooser.chooser_id, files);
         onRefresh();
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Upload failed.");
+        toast.error(error instanceof Error ? error.message : m.browser_upload_failed());
       } finally {
         setBusy(false);
       }
@@ -124,12 +136,12 @@ export function BrowserPagePrompts({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Choose files for this page</DialogTitle>
+            <DialogTitle>{m.browser_choose_files_for_this_page({}, { locale })}</DialogTitle>
           </DialogHeader>
           <span className="truncate text-meta">{tab.url}</span>
           <Input
             disabled={busy}
-            aria-label="Choose files"
+            aria-label={m.browser_choose_files({}, { locale })}
             type="file"
             multiple={chooser.multiple}
             accept={chooser.accept?.join(",")}
@@ -138,7 +150,7 @@ export function BrowserPagePrompts({
             }}
           />
           <Button disabled={busy} variant="ghost" onClick={() => void upload([])}>
-            Cancel
+            {m.browser_cancel({}, { locale })}
           </Button>
         </DialogContent>
       </Dialog>
@@ -165,7 +177,7 @@ export function BrowserPagePrompts({
           />
         }
       >
-        Page options
+        {m.browser_page_options({}, { locale })}
       </PopoverTrigger>
       <PopoverContent>
         <form
@@ -183,7 +195,7 @@ export function BrowserPagePrompts({
         >
           <NativeSelect
             name="selection"
-            aria-label="Page options"
+            aria-label={m.browser_page_options({}, { locale })}
             defaultValue={String(
               Math.max(
                 0,
@@ -198,10 +210,10 @@ export function BrowserPagePrompts({
             ))}
           </NativeSelect>
           <Button size="sm" variant="ghost" type="button" onClick={onDismissMenu}>
-            Cancel
+            {m.browser_cancel({}, { locale })}
           </Button>
           <Button size="sm" type="submit">
-            Select
+            {m.browser_select({}, { locale })}
           </Button>
         </form>
       </PopoverContent>

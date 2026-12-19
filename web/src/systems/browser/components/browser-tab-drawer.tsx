@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import {
   Button,
@@ -34,6 +36,8 @@ export function BrowserTabDrawer({
   readOnly,
   children,
 }: BrowserTabDrawerProps) {
+  const locale = useLocale();
+
   const [width, setWidth] = useState(420);
   return (
     <ResizableDrawer
@@ -43,7 +47,7 @@ export function BrowserTabDrawer({
       onOpenChange={next => {
         if (!next) onClose();
       }}
-      title="Tab activity"
+      title={m.browser_tab_activity({}, { locale })}
       inlineBreakpoint={840}
       breakpointBasis="container"
       modal={false}
@@ -54,13 +58,16 @@ export function BrowserTabDrawer({
             className="flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-5"
           >
             <TabsList>
-              <TabsTrigger value="journal">Journal</TabsTrigger>
-              <TabsTrigger value="console">Console</TabsTrigger>
-              <TabsTrigger value="network">Network</TabsTrigger>
+              <TabsTrigger value="journal">{m.browser_journal({}, { locale })}</TabsTrigger>
+              <TabsTrigger value="console">{m.browser_console({}, { locale })}</TabsTrigger>
+              <TabsTrigger value="network">{m.browser_network({}, { locale })}</TabsTrigger>
             </TabsList>
             <TabsContent value="journal" className="flex min-h-0 flex-1 flex-col gap-3">
               {tab.browser_profile === "incognito" ? (
-                <Empty icon={Lock} title="Incognito tabs are not recorded in the journal" />
+                <Empty
+                  icon={Lock}
+                  title={m.browser_incognito_tabs_are_not_recorded_in_the_journal({}, { locale })}
+                />
               ) : (
                 <BrowserJournalResults
                   scope={scope}
@@ -69,7 +76,7 @@ export function BrowserTabDrawer({
                 />
               )}
               <Button variant="ghost" size="sm" onClick={onOpenJournal}>
-                Workspace Journal
+                {m.browser_workspace_journal({}, { locale })}
                 <ArrowRight />
               </Button>
             </TabsContent>
@@ -96,6 +103,8 @@ function BrowserLogs({
   tabId: string;
   kind: "console" | "network";
 }) {
+  const locale = useLocale();
+
   const [level, setLevel] = useState("");
   const [failed, setFailed] = useState(false);
   const [after, setAfter] = useState("");
@@ -112,14 +121,14 @@ function BrowserLogs({
       {kind === "console" ? (
         <NativeSelect
           size="sm"
-          aria-label="Level"
+          aria-label={m.browser_level({}, { locale })}
           value={level}
           onChange={e => {
             setLevel(e.target.value);
             setAfter("");
           }}
         >
-          <option value="">All levels</option>
+          <option value="">{m.browser_all_levels({}, { locale })}</option>
           {["debug", "info", "warn", "error"].map(name => (
             <option key={name}>{name}</option>
           ))}
@@ -133,37 +142,43 @@ function BrowserLogs({
               setAfter("");
             }}
           />
-          Failed only
+          {m.browser_failed_only({}, { locale })}
         </label>
       )}
       {Boolean(logs.data?.dropped_before_seq) && (
-        <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
+        <p className="text-meta text-muted-foreground">
+          {m.browser_earlier_entries_have_expired({}, { locale })}
+        </p>
       )}
       {logs.error ? (
         <p role="alert">{logs.error.message}</p>
       ) : logs.isPending ? (
         <Spinner />
       ) : (
-        !entries.length && <Empty icon={SearchX} title="No matching logs" />
+        !entries.length && (
+          <Empty icon={SearchX} title={m.browser_no_matching_logs({}, { locale })} />
+        )
       )}
       <ol className="divide-y divide-line font-mono text-meta">
         {entries.map(item => (
           <li key={item.seq} className="space-y-1 break-all py-2">
             <time className="text-muted-foreground">
-              {new Date(item.timestamp).toLocaleTimeString()}
+              {new Date(item.timestamp).toLocaleTimeString(locale)}
             </time>{" "}
             <span
               className={item.failed || item.level === "error" ? "text-destructive" : undefined}
             >
               {item.level || item.method} {item.status} {item.url} {item.text} {item.error_text}
             </span>
-            {item.duration_ms !== undefined && <span> · {item.duration_ms} ms</span>}
+            {item.duration_ms !== undefined && (
+              <span> · {item.duration_ms.toLocaleString(locale)} ms</span>
+            )}
           </li>
         ))}
       </ol>
       {after && (
         <Button size="sm" variant="ghost" onClick={() => setAfter("")}>
-          First page
+          {m.browser_first_page({}, { locale })}
         </Button>
       )}
       {entries.length === 100 && logs.data?.next_after_seq && (
@@ -172,7 +187,7 @@ function BrowserLogs({
           size="sm"
           onClick={() => setAfter(String(logs.data?.next_after_seq))}
         >
-          Next page
+          {m.browser_next_page({}, { locale })}
         </Button>
       )}
     </div>

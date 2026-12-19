@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useDimensions } from "../hooks/use-browser-dimensions";
 import { useEffect, useRef, type ReactNode } from "react";
 import {
@@ -125,21 +127,27 @@ function DeviceControls({
   readOnly,
   onClose,
 }: DeviceControlProps & { onClose: () => void }) {
+  const locale = useLocale();
+
   const { size, apply, preset, locked, setLocked, invalid, reset } = dimensions;
   return (
     <>
       <div className="flex h-window-toolbar shrink-0 items-center justify-center gap-2 overflow-x-auto border-b border-line px-3">
         <NativeSelect
           size="sm"
-          aria-label="Device"
+          aria-label={m.browser_device({}, { locale })}
           value={size.preset_id || size.mode}
           disabled={readOnly}
           onChange={event => preset(event.target.value)}
         >
-          <option value="fill">Fill</option>
-          <option value="freeform">Responsive</option>
-          {["Phone", "Tablet", "Desktop"].map(group => (
-            <NativeSelectOptGroup key={group} label={group}>
+          <option value="fill">{m.browser_fill({}, { locale })}</option>
+          <option value="freeform">{m.browser_responsive({}, { locale })}</option>
+          {Object.entries({
+            Phone: m.browser_phone({}, { locale }),
+            Tablet: m.browser_tablet({}, { locale }),
+            Desktop: m.browser_desktop({}, { locale }),
+          }).map(([group, groupLabel]) => (
+            <NativeSelectOptGroup key={group} label={groupLabel}>
               {browserDevices.map(
                 ([name, id, label]) =>
                   group === name && (
@@ -156,7 +164,7 @@ function DeviceControls({
           size="icon-sm"
           variant="quiet"
           disabled={readOnly || invalid}
-          aria-label="Rotate"
+          aria-label={m.browser_rotate({}, { locale })}
           onClick={() =>
             apply({
               ...size,
@@ -172,19 +180,19 @@ function DeviceControls({
           size="icon-sm"
           variant="quiet"
           disabled={readOnly}
-          aria-label="Lock aspect ratio"
+          aria-label={m.browser_lock_aspect_ratio({}, { locale })}
           aria-pressed={locked}
           onClick={() => setLocked(!locked)}
         >
           <Lock />
         </Button>
         <Button size="sm" variant="ghost" disabled={readOnly} onClick={() => preset("fill")}>
-          Fill
+          {m.browser_fill({}, { locale })}
         </Button>
         <Button
           size="icon-sm"
           variant="quiet"
-          aria-label="Close device toolbar"
+          aria-label={m.browser_close_device_toolbar({}, { locale })}
           onClick={() => {
             reset();
             onClose();
@@ -195,7 +203,7 @@ function DeviceControls({
       </div>
       {invalid && (
         <p role="alert" className="p-2 text-center text-small-body text-destructive">
-          Enter a width and height from 100 to 4,096 px.
+          {m.browser_enter_a_width_and_height_from_100_to({}, { locale })}
         </p>
       )}
     </>
@@ -203,6 +211,8 @@ function DeviceControls({
 }
 
 function ViewportSizeInputs({ dimensions, readOnly }: DeviceControlProps) {
+  const locale = useLocale();
+
   const { size, change, commit, reset } = dimensions;
   return (["width", "height"] as const).map(axis => (
     <label key={axis} className="flex items-center gap-2 text-meta">
@@ -210,7 +220,11 @@ function ViewportSizeInputs({ dimensions, readOnly }: DeviceControlProps) {
       <Input
         type="number"
         className="w-20 tabular-nums"
-        aria-label={"Viewport " + axis}
+        aria-label={
+          axis === "width"
+            ? m.browser_viewport_width({}, { locale })
+            : m.browser_viewport_height({}, { locale })
+        }
         min={100}
         max={4096}
         disabled={readOnly}
@@ -235,6 +249,8 @@ function ResizeHandles({
   scale: number;
   readOnly?: boolean;
 }) {
+  const locale = useLocale();
+
   const drag = useRef<{ coordinate: number; value: number } | null>(null);
   const { size, change, commit, reset, apply, locked } = dimensions;
   return (["width", "height"] as const).map(axis => {
@@ -245,7 +261,11 @@ function ResizeHandles({
         key={axis}
         disabled={readOnly}
         size="icon-sm"
-        aria-label={"Resize " + axis}
+        aria-label={
+          horizontal
+            ? m.browser_resize_width({}, { locale })
+            : m.browser_resize_height({}, { locale })
+        }
         className={
           horizontal
             ? "absolute top-1/2 left-full -translate-y-1/2 touch-none cursor-ew-resize"

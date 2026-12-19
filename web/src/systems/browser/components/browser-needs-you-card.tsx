@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Eyebrow, Pill } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -13,25 +16,30 @@ export interface BrowserNeedsYouCardProps {
   onResolve: (outcome: "completed" | "canceled") => void;
   onAcknowledge?: () => void;
 }
-const states: Record<string, string> = {
-  completed: "Sign-in resolved",
-  canceled: "Sign-in canceled",
-  timed_out: "Request expired",
-  expired: "Request expired",
-  interrupted: "Sign-in interrupted",
-  tab_closed: "Tab closed",
-  resolved: "Sign-in resolved",
-};
+const statesForLocale = (locale = getLocale()): Record<string, string> => ({
+  completed: m.browser_sign_in_resolved({}, { locale }),
+  canceled: m.browser_sign_in_canceled({}, { locale }),
+  timed_out: m.browser_request_expired({}, { locale }),
+  expired: m.browser_request_expired({}, { locale }),
+  interrupted: m.browser_sign_in_interrupted({}, { locale }),
+  tab_closed: m.browser_tab_closed({}, { locale }),
+  resolved: m.browser_sign_in_resolved({}, { locale }),
+});
 export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
-  const { request, agentName = "Agent", sessionTitle } = props;
+  const locale = useLocale();
+
+  const { request, agentName = m.browser_agent({}, { locale }), sessionTitle } = props;
   const active = request.status === "pending";
   const captcha = /captcha|human verification/i.test(request.reason);
   const deadline = new Date(request.deadline_at);
   return (
-    <section aria-label="Browser sign-in" className="space-y-3 p-2 text-body">
+    <section
+      aria-label={m.browser_browser_sign_in({}, { locale })}
+      className="space-y-3 p-2 text-body"
+    >
       <Eyebrow className="flex items-center gap-2 text-attn">
         <Lock className="size-4" />
-        {active ? "Needs you" : "Browser"}
+        {active ? m.browser_needs_you({}, { locale }) : m.browser_browser({}, { locale })}
       </Eyebrow>
       <div className="flex items-center gap-2">
         <AgentMark
@@ -43,8 +51,11 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
         <div className="min-w-0">
           <p className="font-medium">
             {active
-              ? agentName + (captcha ? " needs human verification" : " needs you to sign in")
-              : (states[request.status] ?? request.status)}
+              ? agentName +
+                (captcha
+                  ? m.browser_needs_human_verification({}, { locale })
+                  : m.browser_needs_you_to_sign_in({}, { locale }))
+              : (statesForLocale(locale)[request.status] ?? request.status)}
           </p>
           <p className="truncate text-meta text-muted-foreground">
             {sessionTitle || request.title}
@@ -57,7 +68,8 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
           <p>{request.reason}</p>
           {Number.isFinite(deadline.valueOf()) && (
             <p className="text-meta text-muted-foreground">
-              Expires <time dateTime={request.deadline_at}>{deadline.toLocaleString()}</time>
+              {m.browser_expires({}, { locale })}{" "}
+              <time dateTime={request.deadline_at}>{deadline.toLocaleString(locale)}</time>
             </p>
           )}
         </>
@@ -75,12 +87,14 @@ function LoginActions({
   onResolve,
   onAcknowledge,
 }: BrowserNeedsYouCardProps) {
+  const locale = useLocale();
+
   const disabled = readOnly || pending;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {request.status !== "tab_closed" && (
         <Button size="sm" disabled={disabled} onClick={() => onOpenTab(request.tab_id)}>
-          Open tab
+          {m.browser_open_tab({}, { locale })}
         </Button>
       )}
       {request.status === "pending" ? (
@@ -91,7 +105,7 @@ function LoginActions({
             disabled={disabled}
             onClick={() => onResolve("completed")}
           >
-            Mark resolved
+            {m.browser_mark_resolved({}, { locale })}
           </Button>
           <Button
             variant="ghost"
@@ -99,15 +113,15 @@ function LoginActions({
             disabled={disabled}
             onClick={() => onResolve("canceled")}
           >
-            Cancel
+            {m.browser_cancel({}, { locale })}
           </Button>
         </>
       ) : (
         <>
-          <Pill>{states[request.status] ?? request.status}</Pill>
+          <Pill>{statesForLocale(locale)[request.status] ?? request.status}</Pill>
           {onAcknowledge && (
             <Button size="sm" variant="ghost" disabled={disabled} onClick={onAcknowledge}>
-              Dismiss
+              {m.browser_dismiss({}, { locale })}
             </Button>
           )}
         </>

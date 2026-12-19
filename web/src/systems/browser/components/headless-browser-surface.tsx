@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Pill, Spinner } from "@compozy/ui";
 import {
   useHeadlessBrowserSurface,
@@ -9,6 +11,8 @@ import { BrowserPdfDialog } from "./browser-pdf-dialog";
 import { BrowserPagePrompts } from "./browser-page-prompts";
 
 export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
+  const locale = useLocale();
+
   const { scope, tab, agentName } = props;
   const {
     stream,
@@ -29,7 +33,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {!redacted && (
         <canvas
           ref={canvas}
-          aria-label="Browser page"
+          aria-label={m.browser_browser_page({}, { locale })}
           tabIndex={canInput ? 0 : -1}
           className="block size-full touch-none outline-none focus-visible:shadow-focus-inset"
         />
@@ -64,13 +68,15 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
 type BrowserStream = ReturnType<typeof useHeadlessBrowserSurface>["stream"];
 
 function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: boolean }) {
+  const locale = useLocale();
+
   const stopped = stream.state === "gone" || stream.state === "error";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>
       {stream.state === "degraded" && (
         <Pill className="absolute top-2 right-2" tone="warning">
-          {stream.reason || "Reduced quality"}
+          {stream.reason || m.browser_reduced_quality({}, { locale })}
         </Pill>
       )}
       {(redacted || stopped || connecting) && (
@@ -79,7 +85,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
           className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas/90 p-4 text-small-body"
         >
           {redacted ? (
-            "Vault protected · Page hidden"
+            m.browser_vault_protected_page_hidden({}, { locale })
           ) : (
             <StreamConnection stream={stream} stopped={stopped} />
           )}
@@ -90,12 +96,14 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
 }
 
 function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped: boolean }) {
+  const locale = useLocale();
+
   if (stopped) {
     return (
       <>
-        {stream.reason ?? "This tab is closed."}
+        {stream.reason ?? m.browser_this_tab_is_closed({}, { locale })}
         <Button variant="secondary" size="sm" onClick={stream.retry}>
-          Reconnect
+          {m.browser_reconnect({}, { locale })}
         </Button>
       </>
     );
@@ -103,7 +111,9 @@ function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped:
   return (
     <>
       <Spinner />
-      {stream.state === "connecting" ? "Connecting…" : "Reconnecting…"}
+      {stream.state === "connecting"
+        ? m.browser_connecting({}, { locale })
+        : m.browser_reconnecting({}, { locale })}
     </>
   );
 }

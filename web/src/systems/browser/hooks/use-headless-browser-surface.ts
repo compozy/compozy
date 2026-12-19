@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -24,7 +25,7 @@ async function renderFrame(canvas: HTMLCanvasElement, jpeg: ArrayBuffer, signal:
     if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
     if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
     const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("Canvas unavailable.");
+    if (!context) throw new Error(m.browser_canvas_unavailable());
     context.drawImage(bitmap, 0, 0);
   } finally {
     bitmap.close();
@@ -90,15 +91,15 @@ export function useHeadlessBrowserSurface({
         const { download_id, doc_id, filename } = event;
         if (redacted) break;
         if (download_id) {
-          toast.info(filename || "Download available", {
+          toast.info(filename || m.browser_download_available(), {
             id: tabId + "-" + download_id,
             action: {
-              label: "Save",
+              label: m.browser_save(),
               onClick: () => {
                 void browserApi
                   .download(scope, tabId, download_id)
                   .then(blob => saveBrowserFile(blob, filename || "download"))
-                  .catch(() => toast.error("Download failed."));
+                  .catch(() => toast.error(m.browser_download_failed()));
               },
             },
           });
@@ -107,7 +108,7 @@ export function useHeadlessBrowserSurface({
           toast.info(name, {
             id: tabId + "-pdf",
             action: {
-              label: "Open",
+              label: m.browser_open(),
               onClick: async () => {
                 // The toast is global, but the dialog belongs to this window.
                 if (!canvas.current) return;
@@ -121,18 +122,18 @@ export function useHeadlessBrowserSurface({
       }
       case "clipboard":
         if (interactive && event.text && !redacted)
-          toast.info("Page text available", {
+          toast.info(m.browser_page_text_available(), {
             action: {
-              label: "Copy",
+              label: m.browser_copy(),
               onClick: () =>
                 void navigator.clipboard
                   .writeText(event.text)
-                  .catch(() => toast.error("Clipboard unavailable.")),
+                  .catch(() => toast.error(m.browser_clipboard_unavailable())),
             },
           });
         break;
       case "error":
-        toast.error(event.message || event.code || "Browser action failed.");
+        toast.error(event.message || event.code || m.browser_browser_action_failed());
         break;
     }
   }

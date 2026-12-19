@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 import { MousePointerClick, X } from "@compozy/ui/icons";
@@ -10,6 +13,8 @@ export interface BrowserAnnotationChipProps {
   onOpenTab?: (tabId: string) => void;
 }
 export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnnotationChipProps) {
+  const locale = useLocale();
+
   const { annotation, workspaceId, targetSessionId, computerId } = item;
   const [failed, setFailed] = useState<string>();
   const url = annotation.attachment_id
@@ -21,7 +26,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
       )
     : null;
   const image = url && failed !== url && !annotation.screenshot_failed ? url : null;
-  const title = annotationTitle(annotation);
+  const title = annotationTitle(annotation, locale);
   return (
     <div className="inline-flex max-w-full items-center rounded-md bg-surface-2 pr-1">
       <Popover>
@@ -29,7 +34,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
           render={
             <Button
               variant="ghost"
-              aria-label={"Inspect " + title}
+              aria-label={m.browser_inspect({}, { locale }) + title}
               className="h-auto! min-w-0 gap-2 rounded-md py-1.5"
             />
           }
@@ -51,7 +56,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
           align="start"
           className="max-h-96 w-80 space-y-3 overflow-auto p-4"
         >
-          <Eyebrow>Browser annotation</Eyebrow>
+          <Eyebrow>{m.browser_browser_annotation({}, { locale })}</Eyebrow>
           {image ? (
             <img
               alt={annotation.page_title || title}
@@ -60,7 +65,9 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
               onError={() => setFailed(image)}
             />
           ) : (
-            <p className="text-meta text-muted-foreground">No image available</p>
+            <p className="text-meta text-muted-foreground">
+              {m.browser_no_image_available({}, { locale })}
+            </p>
           )}
           <AnnotationDetails annotation={annotation} title={title} onOpenTab={onOpenTab} />
         </PopoverContent>
@@ -69,7 +76,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
         <Button
           size="icon-xs"
           variant="quiet"
-          aria-label={"Remove " + title}
+          aria-label={m.browser_remove({}, { locale }) + title}
           onClick={() => onRemove(annotation.id)}
         >
           <X />
@@ -79,11 +86,14 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
   );
 }
 
-function annotationTitle(annotation: PendingBrowserAnnotation["annotation"]) {
+function annotationTitle(annotation: PendingBrowserAnnotation["annotation"], locale = getLocale()) {
   if (annotation.target_summary) return annotation.target_summary;
   const count = annotation.elements?.length ?? 0;
-  if (!count) return "Marked region";
-  return count + (count === 1 ? " element" : " elements");
+  if (!count) return m.browser_marked_region({}, { locale });
+  return (
+    count +
+    (count === 1 ? m.browser_element_2({}, { locale }) : m.browser_elements_2({}, { locale }))
+  );
 }
 
 function AnnotationDetails({
@@ -95,13 +105,19 @@ function AnnotationDetails({
   title: string;
   onOpenTab?: BrowserAnnotationChipProps["onOpenTab"];
 }) {
+  const locale = useLocale();
+
   const marks = (annotation.region_count ?? 0) + (annotation.stroke_count ?? 0);
   return (
     <>
       <p className="break-all text-meta">{annotation.page_url}</p>
       <p className="text-body font-medium">{title}</p>
       <p className="whitespace-pre-wrap break-words text-small-body">{annotation.comment}</p>
-      {marks > 0 && <p className="text-meta">Visual marks · {marks}</p>}
+      {marks > 0 && (
+        <p className="text-meta">
+          {m.browser_visual_marks({}, { locale })} {marks}
+        </p>
+      )}
       {annotation.style_changes?.map(change => (
         <p key={change.target_id + "-" + change.property} className="break-all font-mono text-meta">
           {change.property} · {change.before} → {change.after}
@@ -109,7 +125,7 @@ function AnnotationDetails({
       ))}
       {onOpenTab && (
         <Button size="sm" variant="ghost" onClick={() => onOpenTab(annotation.tab_id)}>
-          Open tab
+          {m.browser_open_tab({}, { locale })}
         </Button>
       )}
     </>

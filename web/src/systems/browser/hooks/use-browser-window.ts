@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -86,9 +88,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const screenshot = useMutation({
     mutationFn: () => browserApi.screenshot(scope, id),
     onSuccess: result => {
-      toast.success("Screenshot saved", {
+      toast.success(m.browser_screenshot_saved(), {
         description: result.screenshot_path,
-        action: { label: "Journal", onClick: props.onOpenJournal },
+        action: { label: m.browser_journal(), onClick: props.onOpenJournal },
       });
       invalidateBrowser();
     },
@@ -124,10 +126,10 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   }, [id]);
   const openPopup = (url: string) => {
     if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url)) return;
-    toast.info("Page requested a new tab", {
+    toast.info(m.browser_page_requested_a_new_tab(), {
       description: url,
       action: {
-        label: "Open",
+        label: m.browser_open(),
         onClick: () => {
           void browserApi
             .open(scope, {
@@ -141,7 +143,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
             })
             .then(result => {
               if ("tab_id" in result) props.onOpenTab(result.tab_id);
-              else toast.info("Chromium is installing.");
+              else toast.info(m.browser_chromium_is_installing());
               invalidateBrowser();
             })
             .catch(showError);
@@ -210,6 +212,8 @@ function useBrowserControl(
   annotating: boolean,
   refresh: () => void
 ) {
+  const locale = useLocale();
+
   const { readOnly = false, sessions, workspaceId, computerId, profile } = props;
   const scope = { workspaceId, computerId, profile };
   const client = useQueryClient();
@@ -217,7 +221,8 @@ function useBrowserControl(
   const [actor, setActor] = useState("");
   const owner = tab.control.owner;
   const driving = !readOnly && (owner === "human:operator" || Boolean(actor && owner === actor));
-  const agentName = sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
+  const agentName =
+    sessions?.find(s => "agent:" + s.id === owner)?.title || m.browser_agent({}, { locale });
   const controlPending = tab.control.draining || annotating || tab.control.annotating;
   const locked =
     readOnly || controlPending || (!driving && owner !== "unclaimed") || tab.control.devtools;
@@ -264,7 +269,7 @@ function useBrowserNavigation(
   const navigate = (input: string) => {
     const url = browserAddress(input, searchUrl);
     if (!url) {
-      toast.error("Enter an HTTP or HTTPS address.");
+      toast.error(m.browser_enter_an_http_or_https_address());
       return;
     }
     nav.mutate({ url });
