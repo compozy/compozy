@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -86,7 +85,7 @@ func (c *daemonClient) CurateProviderModel(
 ) (ProviderModelCurationRecord, error) {
 	trimmedProvider := strings.TrimSpace(providerID)
 	if trimmedProvider == "" {
-		return ProviderModelCurationRecord{}, fmt.Errorf("provider model provider_id is required")
+		return ProviderModelCurationRecord{}, cliErrorf("provider model provider_id is required")
 	}
 	path := providerModelsPath(trimmedProvider, "curate")
 	var response ProviderModelCurationRecord

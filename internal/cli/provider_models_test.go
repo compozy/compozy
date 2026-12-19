@@ -453,3 +453,63 @@ func TestProviderUsageRendering(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderModelsLanguage(t *testing.T) {
+	t.Run("Should distinguish model and source IDs from availability and effort", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		model := ProviderModelRecord{
+			ProviderID: "active", ModelID: "low", DefaultReasoningEffort: new(contract.ReasoningEffort("high")),
+			Sources:           []contract.ModelCatalogSourceRefPayload{{SourceID: "running"}},
+			AvailabilityState: "available_live", RefreshedAt: "2026-04-03T12:00:00Z",
+		}
+		bundle := providerModelListBundle(ProviderModelListRecord{Models: []ProviderModelRecord{model}})
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "low", "alto", "disponível (consulta atual)", "running", "03/04/2026"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("model list = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "available_live") || !strings.Contains(toon, model.RefreshedAt) {
+			t.Fatalf("model list TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize refresh guidance and leave provider diagnostics in machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		source := ProviderModelSourceStatusRecord{
+			SourceID: "config", ProviderID: "active", SourceKind: "config", RefreshState: "failed",
+			RowCount: 1234, FailureReason: "auth_required", LastError: "exit status 1",
+		}
+		bundle := providerModelStatusBundle(
+			ProviderModelStatusRecord{Sources: []ProviderModelSourceStatusRecord{source}},
+		)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Faça login para atualizar a lista de modelos.") ||
+			!strings.Contains(got, "1.234") || strings.Contains(got, source.LastError) {
+			t.Fatalf("human model status = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, source.LastError) || !strings.Contains(toon, "1234") {
+			t.Fatalf("status TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve the applied generation and lifecycle in machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerModelCurationBundle(&ProviderModelCurationRecord{
+			Apply: contract.SettingsApplyResponse{
+				Applied: true, Lifecycle: contract.SettingsApplyLifecycleLive, ActiveGeneration: 1234,
+			},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "aplicação imediata") || !strings.Contains(got, "1234") {
+			t.Fatalf("model change = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "live") || !strings.Contains(toon, "1234") {
+			t.Fatalf("model change TOON = %q, %v", toon, err)
+		}
+	})
+}
