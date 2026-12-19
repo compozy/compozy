@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/design_showcase";
 export const DESIGN_MD_BASE = "https://github.com/compozy/compozy/blob/main/DESIGN.md";
 
 export interface ShowcaseSection {
@@ -7,18 +8,62 @@ export interface ShowcaseSection {
 }
 
 export const SECTIONS: ShowcaseSection[] = [
-  { id: "foundations", label: "Foundations: Tokens", anchor: "#2-color-palette--roles" },
-  { id: "typography", label: "Foundations: Typography", anchor: "#3-typography-rules" },
-  { id: "buttons", label: "Buttons & Pills", anchor: "#buttons" },
-  { id: "inputs", label: "Inputs & Search", anchor: "#inputs" },
+  {
+    id: "foundations",
+    get label() {
+      return m.design_showcase_foundations_tokens();
+    },
+    anchor: "#2-color-palette--roles",
+  },
+  {
+    id: "typography",
+    get label() {
+      return m.design_showcase_foundations_typography();
+    },
+    anchor: "#3-typography-rules",
+  },
+  {
+    id: "buttons",
+    get label() {
+      return m.design_showcase_buttons_pills();
+    },
+    anchor: "#buttons",
+  },
+  {
+    id: "inputs",
+    get label() {
+      return m.design_showcase_inputs_search();
+    },
+    anchor: "#inputs",
+  },
   {
     id: "status",
-    label: "Status, Metric, MonoBadge",
+    get label() {
+      return m.design_showcase_status_metric_monobadge();
+    },
     anchor: "#status-indicators",
   },
-  { id: "feedback", label: "Feedback", anchor: "#empty-state" },
-  { id: "overlays", label: "Dialog, Sheet, Popover, Tooltip", anchor: "#4-component-stylings" },
-  { id: "code-chat", label: "Code & Chat", anchor: "#chat-components" },
+  {
+    id: "feedback",
+    get label() {
+      return m.design_showcase_feedback();
+    },
+    anchor: "#empty-state",
+  },
+  {
+    id: "overlays",
+    get label() {
+      return m.design_showcase_dialog_sheet_popover_tooltip_9();
+    },
+    anchor: "#4-component-stylings",
+  },
+  {
+    id: "code-chat",
+    get label() {
+      return m.design_showcase_code_chat();
+    },
+    anchor: "#chat-components",
+  },
   { id: "listing-row", label: "ListingRow", anchor: "#listing-row" },
 ];
 
