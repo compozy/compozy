@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_download";
+import type { Locale } from "@compozy/i18n";
 /** Download page copy: terminal install methods and the first-run steps per platform. */
 import {
   HOMEBREW_INSTALL_COMMAND,
@@ -13,18 +15,18 @@ export interface InstallMethod {
 }
 
 /** Official terminal install methods (ADR-014 §3; source builds live in the contributor guide). */
-export const INSTALL_METHODS: readonly InstallMethod[] = [
+export const installMethods = (locale: Locale): readonly InstallMethod[] => [
   {
     id: "Installer",
     command: VERIFIED_INSTALLER_COMMAND,
-    note: "macOS and Linux. Checks the release signature before it installs.",
+    note: m.site_download_installer_note({}, { locale }),
   },
   {
     id: "Homebrew",
     command: HOMEBREW_INSTALL_COMMAND,
-    note: "macOS and Linux. Homebrew owns the updates.",
+    note: m.site_download_brew_note({}, { locale }),
   },
-  { id: "npm", command: NPM_INSTALL_COMMAND, note: "npm owns the updates." },
+  { id: "npm", command: NPM_INSTALL_COMMAND, note: m.site_download_npm_note({}, { locale }) },
 ];
 
 export interface Step {
@@ -32,35 +34,40 @@ export interface Step {
   body: string;
 }
 
-const START: Step = {
-  title: "Start a session",
-  body: "Pick a project and the agent you already use. Your sign-in stays with that agent.",
-};
-const OPEN: Step = {
-  title: "Open the app and sign in",
-  body: "It starts the bundled runtime and asks you to sign in once with Google or GitHub. Local work continues offline after that.",
-};
+export function firstRunSteps(locale: Locale): Record<Platform, readonly Step[]> {
+  const START: Step = {
+    title: m.site_download_session({}, { locale }),
+    body: m.site_download_session_hint({}, { locale }),
+  };
+  const OPEN: Step = {
+    title: m.site_download_open({}, { locale }),
+    body: m.site_download_open_hint({}, { locale }),
+  };
 
-export const STEPS: Record<Platform, readonly Step[]> = {
-  macos: [
-    { title: "Drag it to Applications", body: "Open the notarized DMG and drag CompozyOS across." },
-    OPEN,
-    START,
-  ],
-  linux: [
-    {
-      title: "Run the AppImage",
-      body: "Or install the deb package. Verify either one against the release checksums.",
-    },
-    OPEN,
-    START,
-  ],
-  windows: [
-    {
-      title: "Run the installer",
-      body: "Open the signed Windows installer. It installs CompozyOS for your user account and registers the compozyos:// link handler.",
-    },
-    OPEN,
-    START,
-  ],
-};
+  return {
+    macos: [
+      {
+        title: m.site_download_mac({}, { locale }),
+        body: m.site_download_mac_hint({}, { locale }),
+      },
+      OPEN,
+      START,
+    ],
+    linux: [
+      {
+        title: m.site_download_linux({}, { locale }),
+        body: m.site_download_linux_hint({}, { locale }),
+      },
+      OPEN,
+      START,
+    ],
+    windows: [
+      {
+        title: m.site_download_windows({}, { locale }),
+        body: m.site_download_windows_hint({}, { locale }),
+      },
+      OPEN,
+      START,
+    ],
+  };
+}
