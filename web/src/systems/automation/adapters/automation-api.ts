@@ -23,6 +23,7 @@ import type {
   UpdateAutomationJobRequest,
   UpdateAutomationTriggerRequest,
 } from "../types";
+import { normalizeOptionalText, normalizeRunFilters } from "./automation-api-filters";
 import type { ProfileScopeParams } from "@/systems/profiles";
 
 export class AutomationApiError extends Error {
@@ -35,32 +36,12 @@ export class AutomationApiError extends Error {
   }
 }
 
-function normalizeOptionalText(value?: string | null): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const normalized = value.trim();
-  return normalized === "" ? undefined : normalized;
-}
-
 function requireProfileName(value: string): string {
   const profile = normalizeOptionalText(value);
   if (!profile) {
     throw new AutomationApiError(m.automation_automation_profile_is_required(), 400);
   }
   return profile;
-}
-
-function normalizeRunFilters(filters: AutomationRunHistoryFilter = {}): AutomationRunHistoryFilter {
-  return {
-    status: filters.status,
-    since: normalizeOptionalText(filters.since),
-    until: normalizeOptionalText(filters.until),
-    limit: filters.limit,
-    profile: normalizeOptionalText(filters.profile),
-    all_profiles: filters.all_profiles,
-  };
 }
 
 export async function listAutomationJobs(
