@@ -19,7 +19,7 @@ import {
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
-import type { BrowserLog, BrowserScope, BrowserTab } from "../types";
+import type { BrowserScope, BrowserTab } from "../types";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -36,7 +36,6 @@ export function BrowserTabDrawer({
   open,
   onClose,
   onOpenJournal,
-
   children,
 }: BrowserTabDrawerProps) {
   const [width, setWidth] = useState(420);
@@ -136,15 +135,6 @@ const levels = [
   { value: "error", label: "Errors" },
 ];
 
-function useLogFollow(last: BrowserLog["seq"] | undefined) {
-  const [follow, setFollow] = useState(false);
-  const tail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
-  }, [follow, last]);
-  return { follow, setFollow, tail };
-}
-
 function BrowserLogs({
   scope,
   tabId,
@@ -154,28 +144,24 @@ function BrowserLogs({
   tabId: string;
   kind: "console" | "network";
 }) {
-  const [level, setLevel] = useState("");
-  const [failed, setFailed] = useState(false);
-  const [after, setAfter] = useState("");
-  const logs = useBrowserLogs(scope, tabId, {
-    kind,
-    level,
-    failed_only: failed,
-    after_seq: after,
-    limit: 100,
-  });
+  const [filters, setFilters] = useState({ level: "", failed_only: false, after_seq: "" });
+  const [follow, setFollow] = useState(false);
+  const tail = useRef<HTMLDivElement>(null);
+  const logs = useBrowserLogs(scope, tabId, { kind, ...filters, limit: 100 });
   const entries = logs.data?.entries ?? [];
-  const { follow, setFollow, tail } = useLogFollow(entries.at(-1)?.seq);
+  const last = entries.at(-1)?.seq;
+  useEffect(() => {
+    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
+  }, [follow, last]);
   return (
     <div className="space-y-3">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-canvas py-1">
         {kind === "console" ? (
           <Select
             items={levels}
-            value={level}
+            value={filters.level}
             onValueChange={value => {
-              setLevel(value ?? "");
-              setAfter("");
+              setFilters({ ...filters, level: value ?? "", after_seq: "" });
             }}
           >
             <SelectTrigger size="sm" aria-label="Level">
@@ -192,10 +178,9 @@ function BrowserLogs({
         ) : (
           <label className="flex items-center gap-2 text-meta">
             <Switch
-              checked={failed}
+              checked={filters.failed_only}
               onCheckedChange={next => {
-                setFailed(next);
-                setAfter("");
+                setFilters({ ...filters, failed_only: next, after_seq: "" });
               }}
             />
             Failed only
@@ -242,8 +227,8 @@ function BrowserLogs({
         ))}
       </Timeline>
       <div ref={tail} />
-      {after && (
-        <Button size="sm" variant="ghost" onClick={() => setAfter("")}>
+      {filters.after_seq && (
+        <Button size="sm" variant="ghost" onClick={() => setFilters({ ...filters, after_seq: "" })}>
           Show earliest
         </Button>
       )}
@@ -251,7 +236,7 @@ function BrowserLogs({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setAfter(String(logs.data?.next_after_seq))}
+          onClick={() => setFilters({ ...filters, after_seq: String(logs.data?.next_after_seq) })}
         >
           Show newer
         </Button>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Button, Kbd, SearchInput, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 import { browserApi } from "../adapters/browser-api";
@@ -47,13 +47,7 @@ export function BrowserFindBar({
   tabId: string;
   onClose: () => void;
 }) {
-  const search = usePageSearch(scope, tabId);
-  return <BrowserFindView {...search} onClose={onClose} />;
-}
-
-function usePageSearch(scope: BrowserScope, tabId: string) {
   const [text, setText] = useState("");
-  const client = useQueryClient();
   const debounce = useRef<number | undefined>(undefined);
   const request = useRef<AbortController | null>(null);
   const { mutate, reset, data, isPending, error } = useMutation({
@@ -70,7 +64,8 @@ function usePageSearch(scope: BrowserScope, tabId: string) {
         throw new Error("Find unavailable.");
       return result.value;
     },
-    onSettled: () => void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) }),
+    onSettled: (_data, _error, _variables, _result, { client }) =>
+      void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) }),
   });
   useEffect(() => {
     if (!text) return;
@@ -85,16 +80,19 @@ function usePageSearch(scope: BrowserScope, tabId: string) {
     window.clearTimeout(debounce.current);
     mutate({ term: text, index: data ? parseInt(data, 10) - 1 + delta : 0 });
   };
-  return {
-    text,
-    result: error ? "Find unavailable" : data === "0/0" ? "No match" : data,
-    busy: isPending,
-    onChange: (value: string) => {
-      reset();
-      setText(value);
-    },
-    onMove: move,
-  };
+  return (
+    <BrowserFindView
+      text={text}
+      result={error ? "Find unavailable" : data === "0/0" ? "No match" : data}
+      busy={isPending}
+      onChange={value => {
+        reset();
+        setText(value);
+      }}
+      onMove={move}
+      onClose={onClose}
+    />
+  );
 }
 
 export function BrowserFindView({
