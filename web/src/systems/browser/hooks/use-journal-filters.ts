@@ -39,6 +39,7 @@ export function useJournalFilters(
         toast.success("Saved " + filename);
       },
       onError: error => toast.error(error.message),
+      onSettled: () => journal.exportJournal.reset(),
     });
   }
 

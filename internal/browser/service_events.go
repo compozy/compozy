@@ -244,6 +244,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
+				t.nav.retryURL = ""
 				t.info.Title = ""
 			}
 			t.queueMetadata()
@@ -256,6 +257,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
 			t.info.URL = t.values.Scrub(p.URL)
 			t.info.LoadError = nil
+			t.nav.retryURL = ""
 			t.queueMetadata()
 		}
 	}
@@ -276,9 +278,17 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	key := sid + "/" + p.RequestID
+	t.mu.Lock()
+	switch e.Method {
+	case frameLoading, frameStopped, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+		defer t.notifyNavigation()
+	case cdpNetworkLoadingFailed:
+		if key == t.nav.documentRequest {
+			defer t.notifyNavigation()
+		}
+	}
+	defer t.mu.Unlock()
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
@@ -332,16 +342,28 @@ func (t *liveTab) failEventWorker(life context.Context) {
 	defer m.mu.Unlock()
 	defer t.cancel()
 	if m.closed || m.tabs[t.id] != t || !t.ready {
+		// Open and runtime switches check driverStopped before publishing the tab.
 		return
 	}
+	m.retireFailedTabLocked(life, t)
+}
+
+// Reserve the failed tab before the worker exits. Cleanup can wait for the profile lease.
+func (m *Manager) retireFailedTabLocked(life context.Context, t *liveTab) {
+	t.ready = false
 	m.cleanup.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), 10*time.Second)
 		defer cancel()
+		m.mu.Lock()
+		if m.tabs[t.id] != t {
+			m.mu.Unlock()
+			return
+		}
 		var err error
 		if t.snapshot().Runtime == RuntimeDesktop {
-			err = m.desktopDetached(ctx, t)
+			err = m.desktopDetachedLocked(ctx, t)
 		} else {
-			err = m.closeTab(ctx, t, CloseCrashed)
+			err = m.closeTabLocked(ctx, t, CloseCrashed)
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "Cannot retire the failed browser tab.", fieldTabID, t.id, "error", err)

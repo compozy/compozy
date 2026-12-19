@@ -28,8 +28,7 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	if err := m.runtimeAccess(ctx, a); err != nil {
 		return result, err
 	}
-	state := m.cfg.Runtime.state
-	if _, err := state.profiles.profileRecord(ctx, a, OpenRequest{BrowserProfile: id}); err != nil {
+	if err := m.validateClearProfile(ctx, a, id); err != nil {
 		return result, err
 	}
 	tabs, blockers := m.profileTabs(a, id)
@@ -66,6 +65,24 @@ func (m *Manager) ProfileClear(ctx context.Context, a Actor, id string, preview 
 	detail.ClearResult = &result
 	detail.Err = err
 	return result, &detail
+}
+
+// A preview must not create the default profile in a new workspace.
+func (m *Manager) validateClearProfile(ctx context.Context, a Actor, id string) error {
+	if _, err := ValidateProfile("", id, false); err != nil {
+		return err
+	}
+	ws := WorkspaceStorageID(a.ProfileID, a.WorkspaceID)
+	rows, err := m.cfg.Runtime.state.store.Profiles(ctx, a.ProfileID, ws)
+	if err != nil {
+		return err
+	}
+	if id != profileDefault && !slices.ContainsFunc(rows, func(row ProfileRecord) bool {
+		return row.BrowserProfile == id
+	}) {
+		return failure(ErrorCodeInvalidRequest, "The browser profile does not exist.")
+	}
+	return nil
 }
 
 func (m *Manager) profileTabs(a Actor, id string) (map[string]bool, []string) {

@@ -1,12 +1,14 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
+import { browserQueries } from "../lib/query-options";
 import type { BrowserScope, BrowserTab } from "../types";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
+import { useBrowserTabs } from "./use-browser-tabs";
 import type { BrowserWindowOptions } from "./use-browser-window";
 
 interface WindowActions {
@@ -37,6 +39,31 @@ function blockerMessage(blocker: string) {
     default:
       return "Blocker code " + blocker + ".";
   }
+}
+
+export function useProfileActionScope(scope: BrowserScope, id: string, clear: boolean) {
+  const pages = useBrowserTabs(scope, !clear);
+  const preview = useQuery(browserQueries.clearPreview(scope, clear ? id : ""));
+  if (clear) {
+    const result = preview.data;
+    const count = result?.affected_tabs;
+    if (preview.isPending || preview.isFetching) return { count: 0 };
+    if (preview.isError || result?.id !== id || !count || count < 1 || !Number.isSafeInteger(count))
+      return {
+        count: 0,
+        error:
+          "Could not verify the affected tabs. Update CompozyOS on this computer before you clear browser data.",
+      };
+    return { count, error: result.blockers?.map(blockerMessage).join(" ") || undefined };
+  }
+  const count = pages.tabs.filter(page => page.browser_profile === id).length;
+  if (pages.isPending || pages.isFetching) return { count: 0 };
+  if (pages.isError || pages.hasNextPage || !count)
+    return {
+      count: 0,
+      error: "Could not verify the profile and its tabs. Close this dialog and try again.",
+    };
+  return { count };
 }
 
 function clearSummary(result: ClearResult) {

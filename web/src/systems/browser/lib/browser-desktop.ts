@@ -6,12 +6,12 @@ export function acceptsDesktopInput(
   annotationSessionId?: string
 ) {
   const { control, viewer } = tab;
-  if (control.draining || control.devtools) return false;
+  if (!interactive || control.owner.startsWith("agent:") || control.draining || control.devtools)
+    return false;
   if (tab.state !== undefined && tab.state !== "ready") return false;
   if (control.annotating) return Boolean(annotationSessionId && viewer?.driving);
-  if (!viewer) return interactive;
-  if (!viewer.can_drive) return false;
-  return viewer.driving || control.owner === "unclaimed" || control.owner.startsWith("agent:");
+  if (!viewer) return true;
+  return viewer.can_drive && (viewer.driving || control.owner === "unclaimed");
 }
 
 export interface BrowserDesktopBridge {

@@ -43,13 +43,14 @@ func canCloseTab(a Actor, owner string) bool {
 }
 
 // Call with Manager.mu held. Viewer permissions must never enter the shared snapshot.
-func (t *liveTab) viewLocked(a Actor) TabSnapshot {
+func (t *liveTab) viewLocked(ctx context.Context, a Actor) TabSnapshot {
 	out := t.snapshot()
 	if out.Origin != nil {
 		origin := *out.Origin
 		out.Origin = &origin
 	}
 	out.LastActivityAt = t.activity
+	out.MonitorPinned = t.watches.pinned()
 	out.State = "ready"
 	out.Viewer = &TabViewer{}
 	if !t.ready {
@@ -59,6 +60,9 @@ func (t *liveTab) viewLocked(a Actor) TabSnapshot {
 		}
 		out.Control.Draining = true
 		return out
+	}
+	if out.LoadError != nil && a.Kind == ActorHuman && a.IsOperator {
+		t.addLocalRetry(ctx, &out)
 	}
 	c := t.control
 	c.mu.Lock()
@@ -96,7 +100,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 			return view, nil
 		}
 		if !t.opening {
-			view := t.viewLocked(a)
+			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
 			return view, nil
 		}
@@ -150,6 +154,11 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 		m.mu.Unlock()
 		return missingTab()
 	}
+	return m.closeTabLocked(ctx, t, reason)
+}
+
+// The caller owns the current tab. closeTabLocked releases Manager.mu.
+func (m *Manager) closeTabLocked(ctx context.Context, t *liveTab, reason CloseReason) error {
 	t.ready = false
 	t.closing = true
 	var children []*liveTab

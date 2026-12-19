@@ -39,6 +39,7 @@ export interface StartTab {
   tone: StatusDotTone;
   profile?: string;
   canClose: boolean;
+  protection?: "Monitored" | "Background";
   idle?: boolean;
   private?: boolean;
   session?: string;
@@ -51,6 +52,13 @@ interface Actions {
   closing?: boolean;
 }
 
+function closeWarning(tab: StartTab) {
+  if (tab.protection === "Monitored") return "Closing this tab can interrupt a browser monitor.";
+  if (tab.protection === "Background") return "Closing this tab can interrupt background work.";
+  if (tab.group === "Agents driving" || tab.group === "Needs you")
+    return "This can interrupt an agent or a pending sign-in.";
+}
+
 export function BrowserStartTabs({
   tabs,
   limit,
@@ -60,8 +68,7 @@ export function BrowserStartTabs({
   const closable = tabs.filter(t => t.canClose);
   const idle = closable.filter(t => t.group === "Idle" && t.idle !== false);
   const confirm = (items: StartTab[]) => {
-    if (items.length === 1 && !["Agents driving", "Needs you"].includes(items[0]!.group))
-      void actions.onClose(items.map(t => t.id));
+    if (items.length === 1 && !closeWarning(items[0]!)) void actions.onClose(items.map(t => t.id));
     else setSelection(items);
   };
   const picked = closable.filter(item => selection.some(t => t.id === item.id));
@@ -113,9 +120,8 @@ export function BrowserStartTabs({
         }}
         title={picked.length === 1 ? "Close this tab?" : "Close " + picked.length + " tabs?"}
         description={
-          picked.some(t => t.group === "Agents driving" || t.group === "Needs you")
-            ? "This can interrupt an agent or a pending sign-in."
-            : "You will lose unsaved changes in these tabs."
+          [...new Set(picked.map(closeWarning).filter(Boolean))].join(" ") ||
+          "You will lose unsaved changes in these tabs."
         }
         confirmLabel={picked.length === 1 ? "Close tab" : "Close tabs"}
         cancelLabel="Cancel"

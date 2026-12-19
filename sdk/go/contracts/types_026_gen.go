@@ -36,8 +36,9 @@ type SubagentWorktreePayload struct {
 }
 
 type TabLoadError struct {
-	Code string `json:"code"`
-	URL  string `json:"url"`
+	Code     string `json:"code"`
+	URL      string `json:"url"`
+	RetryURL string `json:"retry_url,omitempty"`
 }
 
 type TabOrigin struct {

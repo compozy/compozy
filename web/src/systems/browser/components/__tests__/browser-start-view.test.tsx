@@ -158,6 +158,7 @@ function start(state = "installed", tabs = [tab], recentError?: Error) {
   const props: BrowserWindowAppProps = {
     mode: "start",
     workspaceId: "start-test",
+    sessions: [{ id: "one", title: "Build storefront" }],
     searchUrl: "https://search.example/?q=%s",
     defaultRuntime: "headless",
     defaultViewport: { mode: "fixed", width: 800, height: 600 },
@@ -212,6 +213,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Browser start controller", () => {
+  it.each([
+    { label: "Monitored", monitor_pinned: true, background: false, warning: /browser monitor/ },
+    { label: "Background", monitor_pinned: false, background: true, warning: /background work/ },
+  ])(
+    "confirms before closing an unclaimed $label tab",
+    async ({ label, monitor_pinned, background, warning }) => {
+      const { close } = start("installed", [
+        {
+          ...tab,
+          control: { ...tab.control, owner: "unclaimed" },
+          origin: { creator_kind: "agent", background },
+          monitor_pinned,
+        },
+      ]);
+      const row = await screen.findByRole("group", { name: "Storefront" });
+      expect(row).toHaveTextContent(label);
+      await userEvent.click(within(row).getByRole("button", { name: "Close tab" }));
+      const dialog = await screen.findByRole("dialog", { name: "Close this tab?" });
+      expect(dialog).toHaveTextContent(warning);
+      expect(close).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Close tab" }));
+      await waitFor(() =>
+        expect(close).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ workspaceId: "start-test" }),
+          tab.tab_id
+        )
+      );
+    }
+  );
   it("reopens a dormant tab by ID from its row and address suggestion", async () => {
     const user = userEvent.setup();
     const get = vi.spyOn(browserApi, "get").mockResolvedValue(tab);
@@ -269,6 +299,11 @@ describe("Browser start controller", () => {
         viewport: props.defaultViewport,
       })
     );
+  });
+  it("names the session that started a development server", async () => {
+    start("installed", []);
+    expect(await screen.findByText("Build storefront")).toBeVisible();
+    expect(screen.getByRole("button", { name: ":5173 · Vite" })).toBeVisible();
   });
   it("omits a live server and closes through the tab mutation", async () => {
     const { close, props } = start();

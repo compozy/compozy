@@ -208,6 +208,11 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 		r.mu.Unlock()
 		return r.guard(ctx, e)
 	case envelopeHumanInput:
+		// A late physical press must not advance the agent's epoch or cancel its commands.
+		if d.agentActive {
+			r.mu.Unlock()
+			return ErrStaleGuest
+		}
 		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
 			r.mu.Unlock()
 			return denied()

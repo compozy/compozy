@@ -21,6 +21,11 @@ const ProfileChoice = lazy(() =>
   }))
 );
 
+function idleStatus(protection: StartTab["protection"], lastActivity?: string) {
+  if (protection) return protection;
+  return lastActivity ? "Idle · " + formatRelativeTime(lastActivity) : "Idle";
+}
+
 function startTab(
   tab: BrowserTab,
   props: BrowserWindowAppProps,
@@ -34,6 +39,11 @@ function startTab(
   const deadline = request?.deadline_at;
   const agent = owner.startsWith("agent:");
   const driving = tab.viewer?.driving ?? owner === "human:operator";
+  const protection: StartTab["protection"] = tab.monitor_pinned
+    ? "Monitored"
+    : tab.origin?.background
+      ? "Background"
+      : undefined;
   const changing =
     tab.state === "closing"
       ? "Closing"
@@ -49,6 +59,7 @@ function startTab(
     icon: tab.favicon_url,
     profile,
     private: tab.browser_profile === "incognito",
+    protection,
     canClose: !props.readOnly && !changing && (tab.viewer?.can_close ?? true),
   };
   if (tab.state === "dormant")
@@ -59,7 +70,7 @@ function startTab(
     ...page,
     session,
     deadline,
-    idle,
+    idle: idle && !protection,
     group: login ? "Needs you" : agent ? "Agents driving" : driving ? "Yours" : "Idle",
     status:
       changing ??
@@ -70,9 +81,7 @@ function startTab(
           : driving
             ? "You are driving"
             : idle
-              ? tab.last_activity_at
-                ? "Idle · " + formatRelativeTime(tab.last_activity_at)
-                : "Idle"
+              ? idleStatus(protection, tab.last_activity_at)
               : "Another person is driving"),
     tone: login ? "attn" : agent ? "info" : driving ? "success" : "faint",
   };

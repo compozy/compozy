@@ -34,8 +34,49 @@ func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, _, id s
 	return browser.TabSnapshot{TabID: id}, nil
 }
 
+type clearProfileStub struct {
+	BrowserService
+	calls int
+}
+
+func (s *clearProfileStub) ProfileClear(
+	_ context.Context,
+	_ browser.Actor,
+	id string,
+	preview bool,
+) (browser.ProfileClearResult, error) {
+	s.calls++
+	return browser.ProfileClearResult{ID: id, AffectedTabs: 2, Cleared: !preview}, nil
+}
+
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview profile data on GET and clear it only on POST", func(t *testing.T) {
+		t.Parallel()
+		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
+		stub := new(clearProfileStub)
+		h.Browser = stub
+		router := gin.New()
+		const path = "/workspaces/:workspace_id/browser-profiles/:id/clear"
+		router.GET(path+"-preview", h.BrowserOperation("profile-clear"))
+		router.POST(path, h.BrowserOperation("profile-clear"))
+		const target = "/workspaces/ws/browser-profiles/work/clear"
+		for i, tc := range []struct {
+			method, path string
+			cleared      bool
+		}{
+			{http.MethodGet, target + "-preview", false},
+			{http.MethodPost, target, true},
+		} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			var result browser.ProfileClearResult
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
+				result.ID != "work" || result.Cleared != tc.cleared || result.AffectedTabs != 2 || stub.calls != i+1 {
+				t.Fatalf("%s %s returned %d, body %s, error %v", tc.method, tc.path, rec.Code, rec.Body, err)
+			}
+		}
+	})
 	t.Run("Should preserve the journal filters when the handler decodes the query", func(t *testing.T) {
 		t.Parallel()
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())

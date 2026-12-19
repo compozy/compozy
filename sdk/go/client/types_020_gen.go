@@ -61,6 +61,17 @@ type Profile struct {
 	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
 }
 
+// ProfileClearResult is a daemon API value.
+type ProfileClearResult struct {
+	ID           string   `json:"id"`
+	Deleted      bool     `json:"deleted"`
+	Cleared      bool     `json:"cleared"`
+	AffectedTabs int      `json:"affected_tabs"`
+	ClosedTabs   int      `json:"closed_tabs"`
+	Blockers     []string `json:"blockers"`
+	Partial      bool     `json:"partial"`
+}
+
 // ProfileCredentialRequirement is a daemon API value.
 type ProfileCredentialRequirement struct {
 	Provider        string `json:"provider"`
@@ -433,16 +444,4 @@ type ProviderSummaryPayload struct {
 	Default          bool                                      `json:"default"`
 	Enabled          bool                                      `json:"enabled"`
 	AuthStatus       ProviderAuthStatusPayload                 `json:"auth_status"`
-}
-
-// ProviderUsageAccount is a daemon API value.
-type ProviderUsageAccount struct {
-	Label string `json:"label"`
-	Plan  string `json:"plan"`
-}
-
-// ProviderUsageAmount is a daemon API value.
-type ProviderUsageAmount struct {
-	Value string `json:"value"`
-	Unit  string `json:"unit"`
 }

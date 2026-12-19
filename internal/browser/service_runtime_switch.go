@@ -50,6 +50,11 @@ func (m *Manager) SwitchRuntime(
 		return empty, err
 	}
 	op := &runtimeSwitch{manager: m, actor: a, profile: profile}
+	defer func() {
+		if op.source != nil {
+			m.cleanup.Done()
+		}
+	}()
 	result, err := tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
 	if len(result.MigratedTabs) == 0 {
 		return result, err
@@ -82,11 +87,20 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	for _, t := range tabs {
 		t.ready = false
 	}
+	// Shutdown must also wait for cleanup scheduled when the switch finishes.
+	m.cleanup.Add(1)
 	op.source = tabs
 	return nil
 }
 
+func stoppedSwitchTab() error {
+	return failure(ErrorCodeProfileRuntimeConflict, "The browser tab stopped during the runtime switch.")
+}
+
 func runtimeSwitchAllowed(t *liveTab) error {
+	if t.driverStopped() {
+		return stoppedSwitchTab()
+	}
 	if t.watches.pinned() {
 		return failure(ErrorCodeProfileRuntimeConflict, "Stop the monitor before you change the browser runtime.")
 	}
@@ -233,6 +247,9 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 			err = errors.Join(err, t.stop(ctx))
 		}
 		for _, t := range op.paused {
+			if t.driverStopped() {
+				continue
+			}
 			c := t.control
 			e := t.driver.Call(
 				ctx,
@@ -253,23 +270,34 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		m.mu.Lock()
 		for _, t := range op.source {
 			t.attaching = nil
-			t.ready = true
+			if t.driverStopped() {
+				m.retireFailedTabLocked(ctx, t)
+			} else {
+				t.ready = true
+			}
 		}
 		m.mu.Unlock()
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var err error
 	for i, t := range op.target {
 		old := op.source[i]
 		m.tickets.InvalidateTab(old.owner.ProfileID, old.owner.WorkspaceID, old.id)
 		t.lease = old.lease
-		t.ready = true
 		m.tabs[t.id] = t
 		m.replaceLogin(t)
+		// A worker can stop while the final cookie checkpoint commits.
+		if t.driverStopped() {
+			m.retireFailedTabLocked(ctx, t)
+			err = stoppedSwitchTab()
+			continue
+		}
+		t.ready = true
 		t.control.mu.Lock()
 		t.control.startIdle()
 		t.control.mu.Unlock()
 	}
-	return nil
+	return err
 }

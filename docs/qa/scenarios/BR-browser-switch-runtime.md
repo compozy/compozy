@@ -28,6 +28,7 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 8. Read the title and snapshot. Confirm that the Electron guest stays visible after the window manager saves its layout.
 9. On a desktop tab, open DevTools, navigate, then close DevTools. Trigger a console message and a file chooser.
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
+    - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
 12. Ask an agent to open a visible desktop tab. Take control of that tab as the operator.
 13. Disconnect the desktop relay. Restore connectivity. Confirm that all pages recover without an explicit runtime switch.
@@ -44,5 +45,6 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 21. Open the same unused local port in separate desktop and headless profiles.
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.
+24. Interrupt a tab's event stream during a switch. Confirm that only working drivers report `ready` after rollback or commit.
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.

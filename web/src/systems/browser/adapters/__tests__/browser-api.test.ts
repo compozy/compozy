@@ -30,6 +30,18 @@ describe("browserApi", () => {
     expect(url.searchParams.get("ticket")).toBe("one+use");
     expect(url.searchParams.get("profile")).toBe("testing");
   });
+  it("sends the search to the selected tab and preserves the match index", async () => {
+    const matches = { count: 4, active_index: 2, truncated: false };
+    const request = respond(matches);
+    const signal = new AbortController().signal;
+    const body = { query: "order", direction: "backward" };
+    await expect(browserApi.find(scope, "tab/2", body, signal)).resolves.toEqual(matches);
+    expect(request).toHaveBeenCalledWith(
+      api.computerApiBaseUrl("runner") +
+        "/api/workspaces/store%202/browsers/tab%2F2/find?profile=testing",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(body), signal })
+    );
+  });
   it("does not cache the same tab across accounts, workspaces or computers", () => {
     const key = browserKeys.tab(scope, "tab");
     for (const other of [
@@ -82,6 +94,34 @@ describe("browserApi", () => {
       status: 404,
       reason: "idle",
     });
+  });
+  it("reads the profile preview without sending the clear request", async () => {
+    const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
+      id: "work",
+      affected_tabs: 3,
+      closed_tabs: 0,
+      blockers: [],
+      cleared: false,
+      deleted: false,
+      partial: false,
+    };
+    const request = respond(preview);
+    const signal = new AbortController().signal;
+    await expect(browserApi.previewProfileClear(scope, "work", signal)).resolves.toEqual(preview);
+    const path =
+      api.computerApiBaseUrl("runner") + "/api/workspaces/store%202/browser-profiles/work/clear";
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      path + "-preview?profile=testing",
+      expect.objectContaining({ signal })
+    );
+    expect(request.mock.calls[0]?.[1]?.method ?? "GET").toBe("GET");
+    expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
+    request.mockResolvedValueOnce(Response.json({ ...preview, closed_tabs: 3, cleared: true }));
+    await browserApi.clearProfile(scope, "work");
+    expect(request).toHaveBeenLastCalledWith(
+      path + "?profile=testing",
+      expect.objectContaining({ method: "POST", body: "{}" })
+    );
   });
   it.each([
     { partial: false, closed_tabs: 0, blockers: ["login", "monitor"] },

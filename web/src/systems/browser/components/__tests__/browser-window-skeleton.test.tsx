@@ -7,6 +7,7 @@ import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
 import { BrowserWindowApp } from "../browser-window-app";
 import { BrowserPagePrompts } from "../browser-page-prompts";
+import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
@@ -788,6 +789,100 @@ it("lets the operator retry the same prompt after a temporary control conflict",
   await userEvent.click(confirm);
   expect(answer).toHaveBeenCalledTimes(2);
 });
+it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
+  const client = new QueryClient();
+  const key = browserKeys.tab(app, tab.tab_id);
+  const other = browserKeys.tab({ ...app, workspaceId: "other" }, tab.tab_id);
+  const current = {
+    ...tab,
+    runtime: "desktop",
+    viewer: { can_close: true, can_drive: true, driving: true },
+  };
+  client.setQueryData(key, current);
+  client.setQueryData(other, current);
+  const ticket = vi.spyOn(browserApi, "attachTicket").mockResolvedValue({
+    mode: "read",
+    ticket: "once",
+    expires_at: "2026-12-19T02:00:00Z",
+  });
+  const control = vi.spyOn(browserApi, "control");
+  const sockets: NativeSocket[] = [];
+  class NativeSocket {
+    onmessage?: (event: { data: string }) => void;
+    close = vi.fn();
+    constructor(readonly url: string) {
+      sockets.push(this);
+    }
+  }
+  vi.stubGlobal("WebSocket", NativeSocket);
+  const bridge = {
+    authorize: vi.fn(),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on: () => () => {},
+  };
+  const page = { notify: vi.fn(), download: vi.fn(), annotationEnded: vi.fn() };
+  const { rerender, unmount } = renderHook(
+    (visible: boolean) =>
+      useDesktopPage({
+        scope: app,
+        tab: current,
+        bridge,
+        interactive: true,
+        visible,
+        readOnly: false,
+        agentName: "Review",
+        onPopup: vi.fn(),
+      }),
+    {
+      initialProps: true,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <BrowserPageContext value={page}>{children}</BrowserPageContext>
+        </QueryClientProvider>
+      ),
+    }
+  );
+  await waitFor(() => expect(sockets).toHaveLength(1));
+  expect(ticket).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    "read",
+    expect.any(AbortSignal)
+  );
+  const socket = sockets[0]!;
+  expect(new URL(socket.url).searchParams.get("paused")).toBe("true");
+  for (const type of ["control", "navigation", "dialog", "file_chooser"]) {
+    client.setQueryData(key, current);
+    act(() => socket.onmessage?.({ data: JSON.stringify({ type }) }));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+    expect(client.getQueryData(key)).toEqual(current);
+  }
+  act(() =>
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "annotation_ended",
+        annotation_session_id: "annotation",
+        document_seq: 8,
+      }),
+    })
+  );
+  expect(page.annotationEnded).toHaveBeenCalledExactlyOnceWith("annotation", 8);
+  rerender(false);
+  expect(socket.close).toHaveBeenCalledOnce();
+  rerender(true);
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  client.setQueryData(key, current);
+  act(() => sockets[1]!.onmessage?.({ data: JSON.stringify({ type: "control" }) }));
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  unmount();
+  expect(sockets[1]!.close).toHaveBeenCalledOnce();
+  expect(control).not.toHaveBeenCalled();
+});
+
 it("binds a native file selection to its document and chooser", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const upload = vi.spyOn(browserApi, "uploads").mockResolvedValue({
@@ -948,7 +1043,20 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   expect(dismiss).not.toHaveBeenCalled();
 });
 
-it("names the profile and counts only its affected tabs before clearing data", async () => {
+const clearPreview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
+  id: "default",
+  affected_tabs: 4,
+  closed_tabs: 0,
+  blockers: [],
+  cleared: false,
+  deleted: false,
+  partial: false,
+};
+
+it("counts dormant tabs from the profile preview before clearing data", async () => {
+  const pending = createDeferred<typeof clearPreview>();
+  const preview = vi.spyOn(browserApi, "previewProfileClear").mockReturnValue(pending.promise);
+  const clear = vi.spyOn(browserApi, "clearProfile");
   vi.mocked(browserApi.list).mockResolvedValue({
     next_cursor: "",
     tabs: [tab, { ...tab, tab_id: "brw_2" }, { ...tab, tab_id: "brw_3", browser_profile: "other" }],
@@ -956,11 +1064,42 @@ it("names the profile and counts only its affected tabs before clearing data", a
   displayTab(tab);
   await userEvent.click(await screen.findByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
-  await screen.findByText(/closes 2 tabs in Default/);
+  expect(await screen.findByRole("button", { name: "Clear data" })).toBeDisabled();
+  expect(preview).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    "default",
+    expect.any(AbortSignal)
+  );
+  pending.resolve(clearPreview);
+  await screen.findByText(/closes 4 tabs in Default/);
   expect(screen.getByRole("button", { name: "Clear data" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(clear).not.toHaveBeenCalled();
 });
 
+it.each([
+  { status: 404, warning: /Update CompozyOS/ },
+  { status: 405, warning: /Update CompozyOS/ },
+  { status: 200, warning: /Stop the active browser monitor/ },
+])(
+  "blocks clearing on unsupported or blocked previews (HTTP $status)",
+  async ({ status, warning }) => {
+    const preview = vi.spyOn(browserApi, "previewProfileClear");
+    if (status !== 200)
+      preview.mockRejectedValue(new BrowserApiError("Unsupported", status, "not_implemented"));
+    else preview.mockResolvedValue({ ...clearPreview, blockers: ["monitor"] });
+    const clear = vi.spyOn(browserApi, "clearProfile");
+    displayTab(tab);
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Clear cookies and cache" }));
+    expect(await screen.findByText(warning)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear data" })).toBeDisabled();
+    expect(clear).not.toHaveBeenCalled();
+  }
+);
+
 it("shows every profile blocker and the daemon's partial counts after a failed clear", async () => {
+  vi.spyOn(browserApi, "previewProfileClear").mockResolvedValue(clearPreview);
   vi.mocked(browserApi.list).mockResolvedValue({ next_cursor: "", tabs: [tab] });
   const detail = {
     id: "default",

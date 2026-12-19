@@ -50,10 +50,18 @@ export async function renderFrame(
   }
 }
 
-function acceptsStreamInput(tab: BrowserTab, interactive: boolean, readOnly: boolean) {
+export function acceptsStreamInput(
+  tab: Pick<BrowserTab, "control" | "viewer">,
+  interactive: boolean,
+  readOnly: boolean
+) {
   const { control, viewer } = tab;
-  if (readOnly || control.draining || control.annotating || control.devtools) return false;
-  return interactive || (control.owner === "unclaimed" && viewer?.can_drive !== false);
+  if (!interactive || readOnly || viewer?.can_drive === false) return false;
+  if (control.draining || control.annotating || control.devtools) return false;
+  return (
+    control.owner === "unclaimed" ||
+    (control.owner.startsWith("human:") && viewer?.driving !== false)
+  );
 }
 
 export function useHeadlessBrowserSurface({
@@ -127,6 +135,7 @@ export function useHeadlessBrowserSurface({
         else if (typeof event.x === "number" && typeof event.y === "number")
           setCursor({ x: event.x, y: event.y });
         break;
+      case "navigation":
       case "file_chooser":
       case "dialog":
       case "login_request":
@@ -136,6 +145,7 @@ export function useHeadlessBrowserSurface({
       case "select_menu":
         if (interactive) setMenu(event);
         break;
+      case "annotation_ended":
       case "popup":
       case "download":
       case "clipboard":

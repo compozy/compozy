@@ -24,12 +24,15 @@ Integrated Browser · S5 · US-005 · E2E-004
 4. Open an incognito tab. Confirm screenshot saves and journal exports return `browser_incognito_persistence_denied`.
 5. Close the incognito tab. Check that its URL appears in neither recent URLs nor the journal.
 6. Open two tabs in the named profile and one in another profile.
-7. Preview **Clear cookies & cache**. Expect two affected tabs. Cancel and confirm all three tabs remain open.
+7. Preview **Clear cookies and cache**. Expect two affected tabs. Cancel and confirm all three tabs remain open.
 8. Start a login request. Check the blocker in the preview. Complete the request.
 9. Confirm the clear operation. Verify logout and two closed tabs. Check the other profile still has its account.
 10. Disconnect the desktop. Sign in again and clear the same headless profile before the desktop acknowledges the first purge.
 11. Confirm a new headless tab shows Guest. Check that the desktop partition remains unavailable until acknowledgment.
 
 12. Force a desktop purge failure. Verify the partial result and the number of closed tabs.
+13. Restore a profile with a hidden dormant tab. Verify that the clear preview counts that tab. Cancel the operation.
+14. Connect to a computer without preview support. Verify the update message, disabled **Clear data** button and unchanged cookies.
+15. Inspect the preview request. Verify one `GET` to `/browser-profiles/{id}/clear-preview` and no `POST` before confirmation.
 
 2026-12-19 · Local scope. A workspace, an OS profile and an incognito tab each retained isolation. Repeated clearing removed the account without a desktop.

@@ -6,7 +6,6 @@ import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
-import { saveBrowserFile } from "../../lib/browser-download";
 import type { BrowserJournalEntry } from "../../types";
 import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
@@ -14,7 +13,6 @@ import { BrowserJournalPage } from "../browser-journal-page";
 import { JournalCustomRange } from "../browser-journal-time";
 import { BrowserWorkspaceJournal } from "../browser-workspace-journal";
 
-vi.mock("../../lib/browser-download", () => ({ saveBrowserFile: vi.fn() }));
 function Toolbar() {
   return <>{useTopbarSlotValue()?.toolbar}</>;
 }
@@ -183,7 +181,13 @@ describe("BrowserWorkspaceJournal", () => {
     expect(await screen.findByText("Checkout opened")).toBeVisible();
   });
   it("keeps the actor and error filters independent for the list, counts and export", async () => {
-    const { list, facets, download, archive } = journal();
+    class ExportURL extends URL {
+      static createObjectURL = vi.fn(() => "blob:journal");
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal("URL", ExportURL);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { list, facets, download, archive, client } = journal();
     await screen.findByText("Checkout opened");
     await userEvent.click(screen.getByLabelText("Tab"));
     expect(await screen.findByRole("option", { name: /Archive.*Closed.*6/ })).toBeVisible();
@@ -228,7 +232,20 @@ describe("BrowserWorkspaceJournal", () => {
         "json-zip"
       )
     );
-    expect(saveBrowserFile).toHaveBeenCalledWith(archive, "browser-journal.zip");
+    expect(ExportURL.createObjectURL).toHaveBeenCalledWith(archive);
+    expect(click.mock.contexts[0]).toMatchObject({
+      download: "browser-journal.zip",
+      href: "blob:journal",
+    });
+    await waitFor(() => expect(ExportURL.revokeObjectURL).toHaveBeenCalledWith("blob:journal"));
+    await waitFor(() =>
+      expect(
+        client
+          .getMutationCache()
+          .getAll()
+          .some(mutation => mutation.state.data === archive)
+      ).toBe(false)
+    );
     await userEvent.click(errors);
     await waitFor(() =>
       expect(list).toHaveBeenCalledWith(

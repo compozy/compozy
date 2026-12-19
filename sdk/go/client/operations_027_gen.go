@@ -9,6 +9,87 @@ import (
 	"strings"
 )
 
+// ListProviderModelsByProvider List provider model catalog entries for one provider
+func (c *Client) ListProviderModelsByProvider(ctx context.Context, params ListProviderModelsByProviderParams) (*ProviderModelListResponse, error) {
+	path := "/api/model-catalog/providers/{provider_id}/models"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	query := url.Values{}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
+	if params.SourceID != nil {
+		query.Set("source_id", *params.SourceID)
+	}
+	if params.Refresh != nil {
+		query.Set("refresh", strconv.FormatBool(*params.Refresh))
+	}
+	if params.IncludeStale != nil {
+		query.Set("include_stale", strconv.FormatBool(*params.IncludeStale))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderModelListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProviderUsageParams carries the path, query, and header parameters.
+type ListProviderUsageParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ListProviderUsage Read cached provider usage (experimental) Experimental: pin the exact SDK version.
+func (c *Client) ListProviderUsage(ctx context.Context, params ListProviderUsageParams) (*ProviderUsageEnvelope, error) {
+	path := "/api/provider-usage"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderUsageEnvelope
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListProvidersParams carries the path, query, and header parameters.
+type ListProvidersParams struct {
+	Profile *string `url:"profile"`
+}
+
+// ListProviders List providers and declared auth status
+func (c *Client) ListProviders(ctx context.Context, params ListProvidersParams) (*ProviderListResponse, error) {
+	path := "/api/providers"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProviderListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListRemoteDevices List devices allowed on this computer
+func (c *Client) ListRemoteDevices(ctx context.Context) (*RemoteDevicesResponse, error) {
+	path := "/api/remote/devices"
+	var out RemoteDevicesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListRemovedBuiltinExtensions List permanently removed built-in extensions
 func (c *Client) ListRemovedBuiltinExtensions(ctx context.Context) (*ExtensionRemovedBuiltinsResponse, error) {
 	path := "/api/extensions/removed-builtins"
@@ -365,56 +446,4 @@ func (c *Client) ListSessionEvents(ctx context.Context, params ListSessionEvents
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListSessionFacetsParams carries the path, query, and header parameters.
-type ListSessionFacetsParams struct {
-	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
-	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
-	ExcludeAutomation         *bool     `url:"exclude_automation"`
-	WorkspaceID               *string   `url:"workspace_id"`
-	AllWorkspaces             *bool     `url:"all_workspaces"`
-	WorkspaceIds              *[]string `url:"workspace_ids"`
-	WorkspaceMatch            *string   `url:"workspace_match"`
-	Worktree                  *string   `url:"worktree"`
-	Agent                     *string   `url:"agent"`
-	AnnotationNamespace       *string   `url:"annotation_namespace"`
-	AnnotationKey             *string   `url:"annotation_key"`
-	Subagents                 *string   `url:"subagents"`
-	Children                  *string   `url:"children"`
-	Parent                    *string   `url:"parent"`
-	Root                      *string   `url:"root"`
-	ExcludeRoot               *string   `url:"exclude_root"`
-	Resumable                 *bool     `url:"resumable"`
-	State                     *string   `url:"state"`
-	Type                      *string   `url:"type"`
-	Archive                   *string   `url:"archive"`
-	Later                     *string   `url:"later"`
-	Pinned                    *string   `url:"pinned"`
-	Kind                      *[]string `url:"kind"`
-	KindMatch                 *string   `url:"kind_match"`
-	Agents                    *[]string `url:"agents"`
-	AgentsMatch               *string   `url:"agents_match"`
-	Model                     *[]string `url:"model"`
-	ModelMatch                *string   `url:"model_match"`
-	IncludeLabels             *bool     `url:"include_labels"`
-	Label                     *[]string `url:"label"`
-	ExcludeLabel              *[]string `url:"exclude_label"`
-	Unlabeled                 *bool     `url:"unlabeled"`
-	WithoutLabelGroup         *[]string `url:"without_label_group"`
-	LabelSortGroup            *string   `url:"label_sort_group"`
-	LabelSortOrder            *[]string `url:"label_sort_order"`
-	LabelCatalogRevision      *string   `url:"label_catalog_revision"`
-	LabelView                 *string   `url:"label_view"`
-	LabelGroupBy              *string   `url:"label_group_by"`
-	LabelBucket               *string   `url:"label_bucket"`
-	Folder                    *string   `url:"folder"`
-	Q                         *string   `url:"q"`
-	SearchFields              *string   `url:"search_fields"`
-	Attention                 *bool     `url:"attention"`
-	BoardColumn               *[]string `url:"board_column"`
-	Badge                     *string   `url:"badge"`
-	Sort                      *string   `url:"sort"`
-	Profile                   *string   `url:"profile"`
-	AllProfiles               *bool     `url:"all_profiles"`
 }

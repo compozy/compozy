@@ -1,4 +1,4 @@
-import { useBrowserTabs } from "../hooks/use-browser-tabs";
+import { useProfileActionScope } from "../hooks/use-browser-window-actions";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import {
   useBrowserPagePrompt,
@@ -355,22 +355,20 @@ export function ProfileActionDialog({
   tab: BrowserTab;
   view: BrowserWindowState;
 }) {
-  const pages = useBrowserTabs(app);
+  const clear = view.confirm === "clear";
+  const preview = useProfileActionScope(app, tab.browser_profile, clear);
   const profile = tab.browser_profile === "default" ? "Default" : view.chrome.profile;
-  const count = pages.tabs.filter(page => page.browser_profile === tab.browser_profile).length;
-  const unavailable = pages.isPending || pages.isError || pages.hasNextPage || !count || !profile;
   const action = view.profileAction;
-  const disabled = unavailable || pages.isFetching || view.locked || action.isPending;
+  const disabled =
+    !preview.count || !profile || Boolean(preview.error) || view.locked || action.isPending;
   const error = action.error
     ? action.error.message + " Some tabs may have changed. Check Browser before you retry."
-    : unavailable && !pages.isPending
-      ? "Could not verify the profile and its tabs. Close this dialog and try again."
-      : undefined;
+    : preview.error;
   return (
     <BrowserProfileConfirm
       profile={profile}
-      count={count}
-      clear={view.confirm === "clear"}
+      count={preview.count}
+      clear={clear}
       desktop={view.desktop}
       disabled={disabled}
       pending={action.isPending}
@@ -423,7 +421,9 @@ export function BrowserProfileConfirm({
         if (!open && !pending) onClose();
       }}
       title={clear ? "Clear browser data?" : "Switch all tabs in this browser profile?"}
-      description={count && profile ? description : "Checking which tabs use this profile…"}
+      description={
+        count && profile ? description : error ? undefined : "Checking which tabs use this profile…"
+      }
       note="Save changes on each page before you continue."
       noteTone="warning"
       tone={clear ? "destructive" : "warning"}

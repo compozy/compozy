@@ -6228,6 +6228,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview a browser profile clear */
+    get: operations["browserProfileClearPreview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch": {
     parameters: {
       query?: never;
@@ -18356,6 +18373,15 @@ export interface components {
       state: string;
       work_items?: number;
     };
+    ProfileClearResult: {
+      affected_tabs: number;
+      blockers: string[];
+      cleared: boolean;
+      closed_tabs: number;
+      deleted: boolean;
+      id: string;
+      partial: boolean;
+    };
     ProfileCredentialRequirement: {
       missing: boolean;
       provider: string;
@@ -23940,6 +23966,7 @@ export interface components {
         | "net::ERR_TOO_MANY_REDIRECTS"
         | "net::ERR_ABORTED"
         | "load_failed";
+      retry_url?: string;
       url: string;
     };
     TabOrigin: {
@@ -23962,6 +23989,7 @@ export interface components {
       last_activity_at?: string;
       load_error?: components["schemas"]["TabLoadError"] | null;
       loading?: boolean;
+      monitor_pinned?: boolean;
       /** Format: uint64 */
       navigation_id?: number;
       opener_tab_id?: string;
@@ -60793,8 +60821,6 @@ export interface operations {
   browserProfileClear: {
     parameters: {
       query?: {
-        /** @description Report the affected tabs without clearing the profile */
-        preview?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -60816,6 +60842,115 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrowserClearedProfile"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserProfileClearPreview: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileClearResult"];
         };
       };
       /** @description Browser operation failed */

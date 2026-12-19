@@ -2,7 +2,11 @@ import { createDeferred } from "@/test/event-recorder";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
-import { BrowserWireClient, type BrowserWireOptions } from "../browser-wire-client";
+import {
+  BrowserWireClient,
+  type BrowserWireEvent,
+  type BrowserWireOptions,
+} from "../browser-wire-client";
 
 vi.mock("@/lib/hosted-browser-auth", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/hosted-browser-auth")>()),
@@ -74,6 +78,17 @@ async function connect(options: Partial<BrowserWireOptions> = {}) {
   return { socket, ...callbacks };
 }
 describe("BrowserWireClient", () => {
+  it("forwards page notices in order while a read-only viewer pauses frames", async () => {
+    const { socket, onEvent } = await connect({ readOnly: true });
+    client.pause(true);
+    const notices: BrowserWireEvent[] = [
+      { type: "navigation" },
+      { type: "annotation_ended", annotation_session_id: "review", document_seq: 3 },
+      { type: "popup", url: "about:blank", tab_id: "child", opener_tab_id: "tab" },
+    ];
+    for (const notice of notices) socket?.receive(JSON.stringify(notice));
+    expect(onEvent.mock.calls).toEqual(notices.map(notice => [notice]));
+  });
   it("acknowledges probes and decoded frames in order, including decoder failures", async () => {
     const gate = createDeferred<void>();
     const onFrame = vi
@@ -163,6 +178,29 @@ describe("BrowserWireClient", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(onFrame).toHaveBeenCalledTimes(2);
     expect(socket?.messages).toEqual([{ type: "ack" }, input, { type: "ack" }]);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+  });
+  it("keeps a replacement dialog interactive after a stale answer without a new frame", async () => {
+    const { socket, onEvent, onStatus } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    const replacement = {
+      type: "dialog",
+      dialog: { type: "http_auth", dialog_id: "current", document_gen: 2 },
+    };
+    const error = { type: "error", code: "browser_stale_ref" };
+    socket?.receive(JSON.stringify(replacement));
+    socket?.receive(JSON.stringify(error));
+    expect(onEvent.mock.calls).toEqual([[replacement], [error]]);
+    expect(onStatus).toHaveBeenLastCalledWith("live");
+    const answer = {
+      type: "dialog" as const,
+      dialog_id: "current",
+      document_gen: 2,
+      accept: false,
+    };
+    expect(client.send(answer)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual(answer);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
   });
   it("keeps session identifiers out of stream errors", async () => {

@@ -125,7 +125,12 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return denied()
 		}
 	}
-	return s.handleInput(ctx, kind, msg)
+	err = s.handleInput(ctx, kind, msg)
+	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
+		// A replacement dialog can arrive while the previous answer is in transit.
+		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
+	}
+	return err
 }
 
 func (msg streamInput) isRelease(kind string) bool {
@@ -146,7 +151,8 @@ func (msg streamInput) passiveInput(kind string) bool {
 func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) error {
 	t := s.tab
 	before := t.control.Observe()
-	if before.Owner == Unclaimed && msg.passiveInput(kind) {
+	passive := msg.passiveInput(kind)
+	if before.Owner == Unclaimed && passive {
 		return nil
 	}
 	if kind == inputTakeControl && s.viewer.mode == AttachOperate {
@@ -159,7 +165,7 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 			return err
 		}
 	}
-	err := s.viewer.handle(ctx, kind, time.Now(), msg.isRelease(kind), func(ctx context.Context, epoch uint64) error {
+	err := s.viewer.handle(ctx, kind, time.Now(), passive, func(ctx context.Context, epoch uint64) error {
 		return s.dispatch(ctx, epoch, kind, msg)
 	})
 	if err == nil && kind == inputFrameCap {

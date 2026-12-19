@@ -114,6 +114,13 @@ export const browserApi = {
       signal,
     });
   },
+  find(scope: BrowserScope, tabId: string, body: Body<"browserFind">, signal?: AbortSignal) {
+    return json<Result<"browserFind", 200>>(scope, tab(tabId) + "/find", {
+      method: "POST",
+      body,
+      signal,
+    });
+  },
   evaluate(
     scope: BrowserScope,
     tabId: string,
@@ -160,6 +167,11 @@ export const browserApi = {
     return json<Result<"browserProfileCreate", 200>>(scope, "/browser-profiles", {
       method: "POST",
       body,
+      signal,
+    });
+  },
+  previewProfileClear(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return json<Result<"browserProfileClearPreview", 200>>(scope, profile(id) + "/clear-preview", {
       signal,
     });
   },

@@ -64,6 +64,8 @@ export type BrowserWireEvent =
       scale?: number;
     }
   | ({ type: "frame_meta" } & FrameMeta)
+  | { type: "navigation" }
+  | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
   | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
   | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
@@ -391,8 +393,12 @@ export class BrowserWireClient {
           this.meta = event;
           return;
         }
-        // A display error can arrive after the replacement frame. Keep that frame interactive.
-        if (event.type === "error" && (event.code !== "browser_display_failed" || !this.painted)) {
+        // Keep the replacement dialog or an already repainted display interactive.
+        if (
+          event.type === "error" &&
+          event.code !== "browser_stale_ref" &&
+          (event.code !== "browser_display_failed" || !this.painted)
+        ) {
           onStatus("degraded", browserStreamError(event.message || event.code));
         }
         onEvent(event);

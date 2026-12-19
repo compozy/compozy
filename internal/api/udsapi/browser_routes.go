@@ -31,6 +31,7 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/runtime", handlers.BrowserOperation("runtime"))
 	api.GET("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profiles"))
 	api.POST("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profile-create"))
+	api.GET("/workspaces/:workspace_id/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
 	api.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	api.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
 	api.GET("/browser/import-sources", handlers.BrowserOperation("import-sources"))

@@ -210,8 +210,9 @@ type TabID string
 
 // TabLoadError is a daemon API value.
 type TabLoadError struct {
-	Code string `json:"code"`
-	URL  string `json:"url"`
+	Code     string `json:"code"`
+	URL      string `json:"url"`
+	RetryURL string `json:"retry_url,omitempty"`
 }
 
 // TabOrigin is a daemon API value.
@@ -228,6 +229,7 @@ type TabPage struct {
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`

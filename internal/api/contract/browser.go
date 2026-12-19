@@ -61,6 +61,7 @@ type BrowserSwitchRuntimeResult struct {
 	Control browser.ControlState `json:"control"`
 	browser.SwitchRuntimeResult
 }
+type BrowserProfileClearPreview = browser.ProfileClearResult
 type BrowserClearedProfile struct {
 	ID           string   `json:"id"`
 	Deleted      bool     `json:"deleted"`
