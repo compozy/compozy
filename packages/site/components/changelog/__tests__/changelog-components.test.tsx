@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import ChangelogPage from "@/app/[locale]/changelog/page";
 import ChangelogReleaseError from "@/app/[locale]/changelog/[version]/error";
@@ -285,6 +286,30 @@ describe("changelog fallbacks", () => {
       "https://github.com/compozy/compozy/releases"
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Portuguese release error and recovery actions in the route language", () => {
+    const retry = vi.fn();
+    render(
+      <LocaleProvider locale="pt-BR">
+        <ChangelogReleaseError retry={retry} />
+      </LocaleProvider>
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Não foi possível carregar as notas de versão",
+      })
+    ).toBeDefined();
+    expect(screen.getByRole("link", { name: "Versões no GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/compozy/compozy/releases"
+    );
+    expect(screen.getByRole("link", { name: "Todas as versões" }).getAttribute("href")).toBe(
+      "/pt-BR/changelog"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 

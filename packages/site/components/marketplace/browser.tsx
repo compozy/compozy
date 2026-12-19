@@ -137,7 +137,7 @@ export function Browser({
             <RailItem
               key={item.id}
               label={item.label}
-              count={item.count.toLocaleString(locale)}
+              count={item.count}
               icon={CATEGORY_ICONS[item.id]}
               active={category === item.id}
               onSelect={() => onCategory(item.id)}

@@ -17,7 +17,7 @@ import {
   COMPARE_SOURCES,
   installSteps,
 } from "@/components/landing/content";
-import { LanguageContext } from "@/components/site/hooks/use-site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { SiteMotionProvider } from "@/components/site/motion-provider";
 import { InstallCommand } from "@/components/site/primitives";
 import {
@@ -85,9 +85,9 @@ function ctaHref(name: string) {
 describe("Hero", () => {
   it("links the translated hero to Portuguese routes and preserves the installer", () => {
     render(
-      <LanguageContext value="pt-BR">
+      <LocaleProvider locale="pt-BR">
         <Hero locale="pt-BR" />
-      </LanguageContext>
+      </LocaleProvider>
     );
     expect(
       screen.getByRole("heading", {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOG_CATEGORIES, blogEntries, blogEntry, featuredPost, postAuthor } from "@/lib/blog";
 import { topTopics, topicLabel } from "@/lib/blog-index";
 
-import { LanguageContext } from "@/components/site/hooks/use-site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { BlogIndex } from "../blog-index";
 import { IndexRow, PosterCard } from "../cards";
 import { ReadingLayout } from "../reading-layout";
@@ -60,7 +60,7 @@ describe("blog navigation", () => {
     const entries = blogEntries("pt-BR");
     const target = entries.find(entry => entry.tags.includes("remote-computers"))!;
     render(
-      <LanguageContext value="pt-BR">
+      <LocaleProvider locale="pt-BR">
         <BlogIndex
           entries={entries}
           categories={BLOG_CATEGORIES}
@@ -68,7 +68,7 @@ describe("blog navigation", () => {
           lead={blogEntry(lead)}
           author={postAuthor(lead)}
         />
-      </LanguageContext>
+      </LocaleProvider>
     );
     fireEvent.change(screen.getByRole("searchbox", { name: "Buscar artigos" }), {
       target: { value: "computadores remotos" },
