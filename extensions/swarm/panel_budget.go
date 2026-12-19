@@ -23,11 +23,8 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 		return tree, err
 	}
 	notice := panel.Text(contracts.PanelBlock{
-		ID: panelSizeNoticeID,
-		Text: locale.Text(
-			"Some Swarm details exceed the panel size limit.",
-			"Alguns detalhes do Swarm excedem o limite de tamanho do painel.",
-		),
+		ID:   panelSizeNoticeID,
+		Text: locale.text("swarm_size_limit"),
 	})
 	tree.Tabs = slices.Clone(tree.Tabs)
 	if stripWaitEvidence(tree.Tabs) {

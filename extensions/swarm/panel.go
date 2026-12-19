@@ -24,15 +24,6 @@ const (
 	panelHistoryNewer    = "history:newer"
 )
 
-type panelLanguage string
-
-func (locale panelLanguage) Text(english, portuguese string) string {
-	if locale == "pt-BR" {
-		return portuguese
-	}
-	return english
-}
-
 type panelReadInput struct {
 	locale panelLanguage
 	sdk.PanelReadRequest
@@ -174,7 +165,7 @@ func swarmPanelTabs(
 	roster *panelRoster, selection swarmPanelSelection,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
-	overview := panel.Tab(overviewTab, r.locale.Text("Overview", "Visão geral"), panelOverview(*r, attention)...)
+	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), panelOverview(*r, attention)...)
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
@@ -221,7 +212,7 @@ func panelHistory(
 	if offset > 0 {
 		options = append(
 			options,
-			contracts.PanelFilter{ID: panelHistoryNewer, Label: locale.Text("Newer swarms", "Swarms mais recentes")},
+			contracts.PanelFilter{ID: panelHistoryNewer, Label: locale.text("swarm_newer_swarms")},
 		)
 	}
 	var count int
@@ -229,7 +220,7 @@ func panelHistory(
 		if count == pageSize {
 			options = append(
 				options,
-				contracts.PanelFilter{ID: panelHistoryOlder, Label: locale.Text("Older swarms", "Swarms anteriores")},
+				contracts.PanelFilter{ID: panelHistoryOlder, Label: locale.text("swarm_older_swarms")},
 			)
 			break
 		}

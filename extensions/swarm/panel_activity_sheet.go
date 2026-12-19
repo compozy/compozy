@@ -35,25 +35,16 @@ func attachActivityMessages(
 	}
 	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
 	feed.Spans = []contracts.PanelSpan{{Type: panelSpanMention, Name: subject.From}}
-	feed.Title = locale.Text("Messages involving ", "Mensagens com ") + subject.From
+	feed.Title = locale.format("swarm_messages_involving", map[string]any{"member": subject.From})
 	if subject.To != "" {
 		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanMention, Name: subject.To})
-		feed.Title = locale.Text(
-			"Messages where ",
-			"Mensagens em que ",
-		) + subject.From + locale.Text(
-			" mentioned ",
-			" mencionou ",
-		) + subject.To
+		feed.Title = locale.format("swarm_messages_from", map[string]any{"from": subject.From, "to": subject.To})
 	}
 	feed.Spans = append(
 		feed.Spans,
-		contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: locale.Text("Messages", "Mensagens")},
+		contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: locale.text("swarm_messages")},
 	)
-	feed.Text = locale.Text(
-		"No messages recorded in the current replay window.",
-		"Nenhuma mensagem neste intervalo da reprodução.",
-	)
+	feed.Text = locale.text("swarm_no_replay_messages")
 	graph.Blocks = []contracts.PanelBlock{feed}
 	return nil
 }
