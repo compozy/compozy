@@ -115,7 +115,7 @@ func testPanelWaitBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reduced, err := limitSwarmPanel(tree, len(raw)-1, overviewTab)
+	reduced, err := limitSwarmPanel(tree, len(raw)-1, overviewTab, "en")
 	if err != nil {
 		t.Fatal(err)
 	}

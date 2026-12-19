@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/uilocale"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -24,7 +25,10 @@ const (
 	panelHistoryNewer    = "history:newer"
 )
 
+type panelLanguage = uilocale.Locale
+
 type panelReadInput struct {
+	locale panelLanguage
 	sdk.PanelReadRequest
 	SwarmID       string `json:"swarm_id,omitempty"`
 	messages      panelMessageQuery
@@ -71,7 +75,7 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 			slog.WarnContext(ctx, "Could not select Swarm history from the read-only store", "error", err)
 			id = input.SwarmID
 		}
-		return contracts.PanelSourceResult{Tree: new(readOnlyPanel(id))}, nil
+		return contracts.PanelSourceResult{Tree: new(readOnlyPanel(id, input.locale))}, nil
 	}
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
 		return contracts.PanelSourceResult{}, err
@@ -83,9 +87,10 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err
 }
 
-func readOnlyPanel(id string) contracts.Panel {
+func readOnlyPanel(id string, locale panelLanguage) contracts.Panel {
 	state := readOnlySwarmStatus(id)
-	return panel.New(panelHeader(state, 0, nil), panel.Text(contracts.PanelBlock{Text: readOnlySwarmNotice}))
+	state.locale = locale
+	return panel.New(panelHeader(state, 0, nil), panel.Text(contracts.PanelBlock{Text: readOnlyPanelText(locale)}))
 }
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
@@ -122,11 +127,12 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 func (refresh *panelRefresh) render(
 	ctx context.Context, c call, in panelReadInput, byteBudget int,
 ) (contracts.Panel, panelMessagePage, error) {
-	source, history, err := refresh.base(ctx, c, in.SessionID, in.SwarmID, in.historyOffset)
+	source, history, err := refresh.base(ctx, c, in.SessionID, in.SwarmID, in.historyOffset, in.locale)
 	if err != nil {
 		return contracts.Panel{}, panelMessagePage{}, err
 	}
 	r := source.status
+	r.locale = in.locale
 	id := r.SwarmID
 	attention := operatorAttention(r)
 	in = in.forSwarm(id)
@@ -153,7 +159,7 @@ func (refresh *panelRefresh) render(
 	}) {
 		tree.Focus = &contracts.PanelFocus{Tab: messagesTab, Ref: selection.ref}
 	}
-	tree, err = limitSwarmPanel(tree, byteBudget, cmp.Or(in.Tab, overviewTab))
+	tree, err = limitSwarmPanel(tree, byteBudget, cmp.Or(in.Tab, overviewTab), in.locale)
 	return tree, page, err
 }
 
@@ -162,7 +168,7 @@ func swarmPanelTabs(
 	roster *panelRoster, selection swarmPanelSelection,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
-	overview := panel.Tab(overviewTab, "Overview", panelOverview(*r, attention)...)
+	overview := panel.Tab(overviewTab, r.locale.Text("Overview", "Visão geral"), panelOverview(*r, attention)...)
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
@@ -170,7 +176,7 @@ func swarmPanelTabs(
 	if err != nil {
 		return nil, err
 	}
-	progress, err := panelProgressTab(ctx, db, r.SwarmID, selection.progressWindow)
+	progress, err := panelProgressTab(ctx, db, r.SwarmID, selection.progressWindow, r.locale)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +201,7 @@ func panelHistory(
 	db *swarmStore,
 	sessionID string,
 	offset int,
+	locale panelLanguage,
 ) (options []contracts.PanelFilter, err error) {
 	pageSize := db.limits().panelHistoryPage
 	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
@@ -206,12 +213,18 @@ func panelHistory(
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	if offset > 0 {
-		options = append(options, contracts.PanelFilter{ID: panelHistoryNewer, Label: "Newer swarms"})
+		options = append(
+			options,
+			contracts.PanelFilter{ID: panelHistoryNewer, Label: locale.Text("Newer swarms", "Swarms mais recentes")},
+		)
 	}
 	var count int
 	for rows.Next() {
 		if count == pageSize {
-			options = append(options, contracts.PanelFilter{ID: panelHistoryOlder, Label: "Older swarms"})
+			options = append(
+				options,
+				contracts.PanelFilter{ID: panelHistoryOlder, Label: locale.Text("Older swarms", "Swarms anteriores")},
+			)
 			break
 		}
 		var option contracts.PanelFilter
@@ -220,7 +233,11 @@ func panelHistory(
 			return nil, err
 		}
 		if len(finished) >= len("2006-01-02") {
-			option.Label += " · " + finished[:len("2006-01-02")]
+			date := finished[:len("2006-01-02")]
+			if locale == uilocale.Portuguese {
+				date = date[8:] + "/" + date[5:7] + "/" + date[:4]
+			}
+			option.Label += " · " + date
 		}
 		options = append(options, option)
 		count++

@@ -9,12 +9,12 @@ import (
 
 const waitingChainID = "waiting-chain"
 
-func waitEvidence(m memberSummary, cycle []string) []contracts.PanelBlock {
+func waitEvidence(m memberSummary, cycle []string, locale panelLanguage) []contracts.PanelBlock {
 	if m.blockedSeq == 0 || m.blockedAt == "" {
 		return nil
 	}
 	details := []contracts.PanelBlock{
-		waitMentions("wait-targets-"+m.Name, "Waiting on ", m.BlockedOn),
+		waitMentions("wait-targets-"+m.Name, locale.Text("Waiting on ", "Aguardando "), m.BlockedOn),
 		panel.Text(contracts.PanelBlock{
 			ID: "wait-report-" + m.Name,
 			Spans: []contracts.PanelSpan{
@@ -25,7 +25,14 @@ func waitEvidence(m memberSummary, cycle []string) []contracts.PanelBlock {
 		panel.Text(contracts.PanelBlock{ID: "wait-time-" + m.Name, Text: m.blockedAt}),
 	}
 	if len(cycle) > 0 {
-		details = append(details, waitMentions("wait-cycle-"+m.Name, "Circular reports involving ", cycle))
+		details = append(
+			details,
+			waitMentions(
+				"wait-cycle-"+m.Name,
+				locale.Text("Circular reports involving ", "Dependência circular entre "),
+				cycle,
+			),
+		)
 	}
 	return details
 }

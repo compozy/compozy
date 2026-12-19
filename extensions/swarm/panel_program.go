@@ -56,11 +56,11 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 
 func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpenRequest) (contracts.Panel, error) {
 	if c.db.readOnly {
-		return readOnlyPanel(req.Session.Annotation.Key), nil
+		return readOnlyPanel(req.Session.Annotation.Key, panelLanguage(req.Locale())), nil
 	}
 	view := &swarmPanelView{
 		scope:   c,
-		input:   panelReadInput{SessionID: req.Session.ID, Tab: overviewTab},
+		input:   panelReadInput{locale: panelLanguage(req.Locale()), SessionID: req.Session.ID, Tab: overviewTab},
 		updates: req.Updates,
 	}
 	tree, _, err := renderSwarmPanel(ctx, c, view.input)
