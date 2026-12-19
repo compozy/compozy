@@ -13,7 +13,6 @@ import {
   dateTimePickerSlotLabels,
   dateTimePickerSlots,
 } from "../../lib/date-time-picker";
-import { localeFormatter } from "../../lib/locale-formatter";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Calendar } from "../calendar";
@@ -53,20 +52,6 @@ export interface DateTimePickerProps {
   "data-testid"?: string;
 }
 
-const timeFormatter = localeFormatter(Intl.DateTimeFormat, { hour: "2-digit", minute: "2-digit" });
-const zonedFormatter = localeFormatter(Intl.DateTimeFormat, {
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZoneName: "short",
-});
-const valueFormatter = localeFormatter(Intl.DateTimeFormat, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 /**
  * Date and time in one popover: optional presets, a month calendar, and a
  * time list. Picking a day keeps the popover open for the time; picking a
@@ -102,10 +87,21 @@ export function DateTimePicker({
   const { open, month, setMonth, selectedSlotRef, openChange, pickDay, pickTime, pickPreset } =
     useDateTimePicker({ value, onValueChange, min, minuteStep, defaultTime, disabled });
   const slots = value ? dateTimePickerSlots(value, minuteStep, value) : [];
-  const slotLabels = dateTimePickerSlotLabels(slots, {
-    time: timeFormatter(locale),
-    zoned: zonedFormatter(locale),
-  });
+  // Intl captures the system time zone at construction. A new picker must read the current zone.
+  const formatters = React.useMemo(() => {
+    const clock = { hour: "2-digit", minute: "2-digit" } as const;
+    return {
+      time: new Intl.DateTimeFormat(locale, clock),
+      zoned: new Intl.DateTimeFormat(locale, { ...clock, timeZoneName: "shortOffset" }),
+      value: new Intl.DateTimeFormat(locale, {
+        ...clock,
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }),
+    };
+  }, [locale]);
+  const slotLabels = dateTimePickerSlotLabels(slots, formatters);
 
   return (
     <div
@@ -132,7 +128,7 @@ export function DateTimePicker({
         >
           <CalendarClock aria-hidden="true" className="text-subtle" />
           <span className={cn("truncate", value ? "text-fg" : "text-subtle")}>
-            {value ? (formatValue?.(value) ?? valueFormatter(locale).format(value)) : placeholder}
+            {value ? (formatValue?.(value) ?? formatters.value.format(value)) : placeholder}
           </span>
         </PopoverTrigger>
         <PopoverContent
