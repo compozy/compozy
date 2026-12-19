@@ -150,10 +150,12 @@ type TabViewer struct {
 	CanClose bool `json:"can_close"`
 }
 type TabLoadError struct {
-	Code string `json:"code"`
-	URL  string `json:"url"`
+	Code     string `json:"code"`
+	URL      string `json:"url"`
+	RetryURL string `json:"retry_url,omitempty"`
 }
 type TabSnapshot struct {
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
 	NavigationID        uint64        `json:"navigation_id,omitempty"`
 	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
 	State               TabState      `json:"state,omitempty"`

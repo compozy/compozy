@@ -50,6 +50,7 @@ func (t *liveTab) viewLocked(a Actor) TabSnapshot {
 		out.Origin = &origin
 	}
 	out.LastActivityAt = t.activity
+	out.MonitorPinned = t.watches.pinned()
 	out.State = "ready"
 	out.Viewer = &TabViewer{}
 	if !t.ready {

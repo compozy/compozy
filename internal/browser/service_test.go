@@ -999,6 +999,11 @@ func TestBrowserService(t *testing.T) {
 		events, release, err := m.SubscribeBrowser(ctx, spec)
 		requireOK(t, err)
 		defer release()
+		list, err := m.List(ctx, actor, ListRequest{})
+		requireOK(t, err)
+		if len(list.Tabs) != 1 || !list.Tabs[0].MonitorPinned {
+			t.Fatal("The tab list did not show the active monitor.")
+		}
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		if page.closed {
 			t.Fatal("The monitor lost its idle pin")
@@ -1026,6 +1031,11 @@ func TestBrowserService(t *testing.T) {
 		}
 		release()
 		release()
+		view, err := m.Get(ctx, actor, tab.TabID)
+		requireOK(t, err)
+		if view.MonitorPinned {
+			t.Fatal("The tab retained the released monitor.")
+		}
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
 		if !page.closed {
 			t.Fatal("The idle tab retained the monitor pin")
