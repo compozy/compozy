@@ -593,6 +593,37 @@ it("uses the snapshot for history and renders navigation failures inside the vie
 });
 
 it.each([
+  ["https://shop.example/order?id=42#items", false],
+  [undefined, true],
+] as const)(
+  "retries the full failed address or reloads when the retry URL is %s",
+  async (retry_url, reload) => {
+    const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
+      tab_id: tab.tab_id,
+      title: tab.title,
+      url: tab.url,
+      http_status: 200,
+      load_error: "",
+    });
+    displayTab({
+      ...tab,
+      load_error: {
+        code: "net::ERR_CONNECTION_REFUSED",
+        url: "https://shop.example/order",
+        retry_url,
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId: app.workspaceId }),
+      tab.tab_id,
+      expect.objectContaining({ url: retry_url ?? "", reload }),
+      expect.any(AbortSignal)
+    );
+  }
+);
+
+it.each([
   ["net::ERR_NAME_NOT_RESOLVED", /could not find this site/],
   ["net::ERR_CONNECTION_RESET", /connection closed/],
   ["net::ERR_INTERNET_DISCONNECTED", /browser is offline/],

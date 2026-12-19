@@ -10,7 +10,7 @@ import type {
   BrowserViewport,
   BrowserWindowAppProps,
 } from "../types";
-import { browserAddress } from "../lib/browser-address";
+import { browserAddress, browserLocation } from "../lib/browser-address";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import { useWindowActions } from "./use-browser-window-actions";
@@ -324,8 +324,10 @@ function useBrowserNavigation(
             ? undefined
             : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
     retryNavigation: () => {
-      if (tab.load_error?.url) navigate(tab.load_error.url);
-      else nav.mutate(nav.variables ?? { reload: true });
+      if (!tab.load_error) return nav.mutate(nav.variables ?? { reload: true });
+      // The journal address omits the query and fragment. Only the local operator gets a retry URL.
+      const url = browserLocation(tab.load_error.retry_url ?? "").href;
+      nav.mutate(url ? { url } : { reload: true });
     },
     nav,
     navigate,
