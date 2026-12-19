@@ -1,0 +1,307 @@
+---
+title: "Monitore novas issues do GitHub"
+description: "Configure a fonte Novas issues do GitHub em um agente sempre ativo, simule uma verificação, consulte o status e use um script aprovado se nenhuma extensão atender."
+---
+
+Um agente sempre ativo faz verificações no próprio horário. Uma **fonte de verificação** informa o que mudou fora do CompozyOS antes de qualquer chamada ao modelo. Se a fonte não tiver novidades, a verificação termina ali, sem turno do modelo, consumo de tokens ou avisos.
+
+Este guia configura a fonte integrada **Novas issues do GitHub** no agente `issue-watch`. Ao final, o agente consulta o GitHub de hora em hora e só se manifesta quando chega uma issue sem responsável.
+
+<OperatorNote label="Antes de começar">
+  Confira os requisitos.
+
+- O daemon precisa estar em execução. Registre um workspace com o remoto `origin` no GitHub. Consulte [Instalação](/docs/getting-started/installation).
+- O daemon precisa de acesso ao GitHub. Execute `gh auth login` no ambiente que inicia o daemon ou vincule um token com `compozy extension secrets set forge-github --env GITHUB_TOKEN`. Consulte [Configuração do provider do GitHub](/docs/worktrees/assisted-exit#github-provider-setup).
+- Use um agente sempre ativo chamado `issue-watch` com uma instância nesse workspace. Crie a instância com `compozy agent instance create issue-watch --workspace my-project`.
+
+Todos os daemons que leem esse agente precisam reconhecer fontes de verificação. Atualize o daemon antes de adicionar `context.sources`. Versões antigas rejeitam o arquivo.
+
+</OperatorNote>
+
+Os comandos usam o workspace `my-project`. Substitua o nome pelo do seu workspace.
+
+## Etapa 1 — Veja o que o agente pode consultar
+
+```bash
+compozy agent heartbeat sources issue-watch --workspace my-project
+```
+
+Saída esperada
+
+```text
+KIND	TITLE	FROM
+forge-github/issues	New GitHub issues	extension forge-github
+SCRIPT	EXECUTABLE	APPROVED
+(none)
+Scripts: enabled · Limits: 8 sources, 20 items per check
+```
+
+`forge-github/issues` vem da extensão integrada `forge-github`, que o daemon ativa na inicialização. A última linha mostra quantas fontes um agente pode declarar e quantos itens uma verificação pode receber. Ambos os limites vêm de `[agents.heartbeat.sources]` em [`config.toml`](/docs/configuration/config-toml).
+
+Se a tabela `KIND` não aparecer, a extensão está desativada no workspace. Consulte o estado com `compozy extension status forge-github -o json`.
+
+## Etapa 2 — Declare a fonte
+
+Crie um arquivo `HEARTBEAT.md` com o conteúdo a seguir.
+
+```markdown
+---
+version: 1
+preferences:
+  min_interval: "1h"
+  active_hours:
+    - timezone: "America/Sao_Paulo"
+      start: "08:00"
+      end: "22:00"
+context:
+  include: []
+  sources:
+    - id: new-issues
+      kind: forge-github/issues
+      with:
+        repo: my-org/my-repo
+        exclude_labels: [wontfix, duplicate]
+        assignee: none
+---
+
+For each new GitHub issue, look up sessions with `compozy__session_list` (q `#<number>`).
+Treat an issue as covered when it has an open linked pull request or a non-stopped
+session whose title names it. Propose each uncovered issue, titled "#<number> has no owner",
+citing its item key. Stay quiet for covered issues.
+```
+
+Veja a função de cada parte.
+
+| Parte                   | Significado                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `include: []`           | Exclui os dados integrados. Somente a fonte pode acionar a verificação deste agente.                                                 |
+| `id: new-issues`        | Nome local da fonte. Comece com uma letra e use letras minúsculas, dígitos e `-`.                                                    |
+| `kind`                  | Fonte a usar, no formato `<extension>/<kind>`.                                                                                       |
+| `with.repo`             | Repositório no formato `owner/repo`. Omita o campo para usar o remoto `origin` do GitHub configurado no workspace.                   |
+| `with.exclude_labels`   | Ignora issues que tenham qualquer um desses rótulos. `labels` faz o inverso e mantém apenas as issues com todos os rótulos da lista. |
+| `with.assignee`         | Mantém issues atribuídas a esse login do GitHub. Use o valor literal `none` para manter apenas issues sem responsável.               |
+| `with.exclude_assignee` | Ignora issues atribuídas a esse login do GitHub, mesmo se corresponderem a `with.assignee`.                                          |
+| Corpo                   | Orientações permanentes para a verificação. Só entram em ação quando a fonte retorna novidades.                                      |
+
+A comparação dos logins ignora maiúsculas e minúsculas. Todos os filtros configurados valem para consultas regulares e para a busca retroativa.
+
+Verifique o arquivo antes de salvá-lo.
+
+```bash
+compozy agent heartbeat validate issue-watch --workspace my-project --file HEARTBEAT.md
+```
+
+A saída esperada inclui os dados a seguir.
+
+```text
+Valid:          true
+```
+
+Erros geram um diagnóstico com linha e coluna. Por exemplo, `heartbeat_source_ref_invalid` indica uma entrada com `kind` e `script` ao mesmo tempo. `heartbeat_source_duplicate_id` indica duas entradas com o mesmo `id`.
+
+## Etapa 3 — Salve o arquivo
+
+A edição gerenciada evita sobrescrever alterações de outra pessoa. Consulte primeiro o digest atual.
+
+```bash
+compozy agent heartbeat inspect issue-watch --workspace my-project
+```
+
+Copie o valor de `Digest:`, que começa com `sha256:`, e passe-o para `write`.
+
+```bash
+compozy agent heartbeat write issue-watch --workspace my-project --file HEARTBEAT.md --if-match sha256:4be1...
+```
+
+A saída esperada inclui a seção `Heartbeat Revision` com o novo digest. Se o agente ainda não tiver um `HEARTBEAT.md`, `inspect` não mostra digest e você pode omitir `--if-match`. O erro `heartbeat_conflict` indica que o arquivo mudou desde a leitura. Execute `inspect` de novo.
+
+Você também pode editar esse arquivo na página **Verificações** do agente no app.
+
+## Etapa 4 — Simule a verificação sem consumir itens
+
+```bash
+compozy agent instance check issue-watch --workspace my-project --dry-run
+```
+
+Na primeira vez, espere a saída a seguir.
+
+```text
+Would run: no
+Sources:
+  new-issues  forge-github/issues  ok  0 items  (412 ms)
+Digest:
+```
+
+Esse resultado está correto. Na primeira verificação, a fonte registra a issue aberta mais recente e omite as anteriores para evitar uma enxurrada de avisos. `Would run: no` significa que não há novidades e o modelo não inicia um turno.
+
+Uma simulação consulta as novidades sem salvar dados. O cursor não avança e o status da fonte permanece igual. Repita a simulação quantas vezes quiser.
+
+Para ver itens reais durante o teste, adicione `backfill: "24h"` em `with`, salve e tente novamente. A primeira verificação passa a incluir as issues abertas criadas nas últimas 24 horas.
+
+```text
+Would run: yes
+Sources:
+  new-issues  forge-github/issues  ok  1 item  (512 ms)
+Digest:
+  source:new-issues:my-org/my-repo#1201  #1201 Terminal loses scrollback after resize
+```
+
+`Would run: yes` indica que uma verificação real enviaria esses itens ao modelo. A chave de cada item segue o formato `source:<id>:<owner>/<repo>#<number>`. Remova `backfill` ao terminar ou mantenha o campo para fazer uma busca retroativa inicial.
+
+## Etapa 5 — Ative as verificações
+
+```bash
+compozy agent instance checks on issue-watch --workspace my-project
+```
+
+Saída esperada
+
+```text
+Checks on for Issue Watch in my-project
+```
+
+A partir de agora, o agente verifica as fontes aproximadamente a cada hora dentro do período de atividade. No app, o botão **Testar agora** da página **Verificações** executa a mesma simulação da etapa 4. O resultado de cada fonte aparece acima dos itens. **Executar de verdade** inicia uma verificação real.
+
+## Etapa 6 — Consulte o status da fonte
+
+```bash
+compozy agent instance show issue-watch --workspace my-project
+```
+
+A saída inclui um bloco `Sources`.
+
+```text
+Sources
+  new-issues  forge-github/issues  ok  0 items  polled 15:00
+```
+
+Adicione `-o json` para consultar `instance.sources`, incluindo datas, horários e detalhes dos erros.
+
+| `status`             | Significado                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `pending_first_poll` | Fonte declarada, ainda sem verificação.                                                    |
+| `ok`                 | A última verificação funcionou. `last_item_count` indica quantos itens novos ela retornou. |
+| `failing`            | A última verificação falhou. `error.code` e `error.detail` indicam o motivo.               |
+| `unavailable`        | A extensão desse tipo de fonte está desativada no workspace. Isso não conta como falha.    |
+| `disabled`           | A fonte usa um script e os scripts estão desativados. Isso não conta como falha.           |
+| `unapproved`         | O script é novo ou mudou desde a aprovação. Ele não será executado.                        |
+
+A página **Verificações** mostra os mesmos dados em uma linha de **O que o agente consulta**. Por exemplo, “Novas issues do GitHub · my-org/my-repo · Verificado há 2 min”.
+
+Consulte a decisão de cada verificação.
+
+```bash
+compozy agent instance check-ins issue-watch --workspace my-project -o json
+```
+
+Nos períodos sem novidades, as verificações aparecem como ignoradas por `digest_empty` (sem novidades) ou `digest_unchanged` (mesmos itens da última vez). Nenhum desses casos inicia um turno do modelo.
+
+## Etapa 7 — Aja com base nos resultados
+
+Quando chega uma issue sem responsável, a verificação publica um relatório na sessão principal do agente. Ele inclui uma proposta intitulada “#1201 está sem responsável” e o link da issue em **De Novas issues do GitHub**. A proposta aguarda sua seleção. Ao selecioná-la, você envia o título como mensagem comum à sessão principal. A partir daí, o agente segue o próprio `AGENT.md`.
+
+Consulte os mesmos relatórios pela CLI.
+
+```bash
+compozy agent instance reports issue-watch --workspace my-project -o json
+```
+
+Cada proposta lista `item_keys` e `sources`. Cada entrada de fonte inclui `kind: "source"`, `source_id`, `source_ref` (`forge-github/issues`), `item_key` e a `url` da issue.
+
+## Use um script como alternativa
+
+Se nenhuma extensão cobrir o que você quer monitorar, indique um script da pasta `sources/` do agente como fonte. Você pode usar qualquer CLI, como `gh`, `curl` ou `jq`. O CompozyOS só executa o script depois que você aprova seu conteúdo exato.
+
+Crie `sources/new-issues` ao lado do `AGENT.md` do agente e torne o arquivo executável (`chmod +x sources/new-issues`).
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+req=$(cat)
+last=$(jq -r '.state.max_number // empty' <<<"$req")
+max=$(jq -r .limits.max_items <<<"$req")
+gh issue list -R my-org/my-repo --state open --limit 100 --json number,title,url \
+  | jq --arg last "$last" --argjson max "$max" '
+      sort_by(.number) as $all
+      | if $last == "" then
+          {items: [], state: {max_number: ($all | map(.number) | max // 0)}}
+        else
+          ($all | map(select(.number > ($last | tonumber)))) as $new
+          | ($new[:$max]) as $batch
+          | {items: ($batch | map({key: (.number | tostring), title: .title, url: .url})),
+             more: (($new | length) > $max),
+             state: {max_number: ([$batch[].number, ($last | tonumber)] | max)}}
+        end'
+```
+
+O script lê uma solicitação JSON em stdin com `source_id`, `params` (os valores de `with`), o `state` salvo, `limits`, `workspace`, `now` e `dry_run`. Ele imprime um objeto JSON com `items`, um novo `state` opcional e `more` quando restam itens para a próxima verificação. `{"items":[]}` significa que não há novidades. Nunca retorne mais de `limits.max_items` itens. Nunca avance `state` além dos itens retornados.
+
+Indique o script no lugar do tipo de fonte.
+
+```yaml
+context:
+  include: []
+  sources:
+    - id: new-issues
+      script: new-issues
+```
+
+O script ainda não será executado. Consulte a lista.
+
+```bash
+compozy agent heartbeat sources issue-watch --workspace my-project
+```
+
+```text
+SCRIPT	EXECUTABLE	APPROVED
+new-issues	true	false
+```
+
+Leia o script e depois aprove-o.
+
+```bash
+compozy agent heartbeat sources approve issue-watch new-issues --workspace my-project
+```
+
+Saída esperada
+
+```text
+Script new-issues (issue-watch)
+  sha256:7f3a91c0...
+  12 lines, last modified 2026-11-03 14:58
+Approve this exact file to run on check-ins? [y/N] y
+Approved new-issues (sha256:7f3a91c0...)
+```
+
+A aprovação vale para o conteúdo exato do arquivo. Qualquer edição posterior, feita por você ou por um agente, devolve a fonte ao estado `unapproved` até nova aprovação. Em scripts ou jobs de CI, informe o hash revisado e dispense a confirmação interativa com `--sha256 sha256:7f3a91c0... --yes`. Um hash diferente gera `source_script_changed`. Só você pode aprovar. Em uma sessão de agente, o comando falha com `source_approval_operator_only`. Para revogar a aprovação, execute `compozy agent heartbeat sources revoke issue-watch new-issues --workspace my-project --yes`.
+
+No app, a linha de um script sem aprovação na página **Verificações** mostra “Aguardando sua aprovação” e o hash abreviado. Na visualização editável do operador, o botão **Aprovar** autoriza o hash atual do catálogo. Abra o arquivo e revise o conteúdo antes de aprovar.
+
+O sistema aceita apenas arquivos comuns como scripts. Durante a descoberta e a aprovação, rejeita pipes nomeados, sockets e dispositivos.
+
+Os scripts usam o workspace como diretório de trabalho e recebem um ambiente mínimo com `PATH`, `HOME`, `LANG`, `TMPDIR`, `USER`, `COMPOZY_SOURCE_ID`, `COMPOZY_AGENT` e os nomes listados em `[agents.heartbeat.sources].env_allow`. Eles nunca recebem o ambiente de uma sessão.
+
+## Se algo der errado
+
+| Sintoma                                                                                                               | Causa                                                                                               | Correção                                                                         |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `failing` com `source_credential_absent`                                                                              | O daemon está sem acesso ao GitHub.                                                                 | Execute `gh auth login` na conta do usuário do daemon ou vincule `GITHUB_TOKEN`. |
+| `failing` com `source_credential_expired`                                                                             | O GitHub rejeitou o token.                                                                          | Entre novamente ou atualize o token vinculado.                                   |
+| `failing` com `source_rate_limited`                                                                                   | O GitHub atingiu o limite de solicitações.                                                          | Aguarde. A próxima verificação continua do mesmo ponto sem perder issues.        |
+| `failing` com `source_params_invalid`                                                                                 | Um valor de `with` é inválido ou falta um remoto `origin` do GitHub quando `with.repo` foi omitido. | Corrija o campo indicado em `error.detail`.                                      |
+| `unavailable` com `source_kind_unavailable`                                                                           | A extensão está desativada neste workspace.                                                         | Ative a extensão e tente novamente.                                              |
+| `unapproved` com `source_script_unapproved`                                                                           | O script é novo ou foi alterado.                                                                    | Revise o script e execute `compozy agent heartbeat sources approve`.             |
+| `failing` com `source_script_missing` ou `source_script_not_executable`                                               | O arquivo está ausente ou sem permissão de execução.                                                | Crie o arquivo em `sources/` e use `chmod +x`.                                   |
+| `failing` com `source_output_invalid`                                                                                 | O script imprimiu JSON inválido ou itens demais.                                                    | Siga o contrato de saída e use `more` para paginar.                              |
+| Uma verificação real informa `Not started: a source check is already running for issue-watch (source_poll_in_flight)` | Já há uma verificação consultando as fontes.                                                        | Aguarde a conclusão. Não houve execução duplicada.                               |
+
+A falha de uma fonte nunca bloqueia as outras fontes do agente. Após três falhas consecutivas (`failure_threshold`), a verificação avisa o agente uma vez para que você receba um relatório do problema.
+
+## Próximas etapas
+
+- [Heartbeat do agente → Fontes de verificação](/docs/agents/heartbeat#check-in-sources) apresenta o contrato completo dos scripts.
+- [Desenvolva extensões → Fonte Novas issues do GitHub](/docs/extensions/develop#new-github-issues-source) explica cada parâmetro e campo de item de `forge-github/issues`.
+- [Desenvolva extensões](/docs/extensions/develop) mostra como distribuir seu próprio tipo de fonte.
+- [`config.toml`](/docs/configuration/config-toml) apresenta os limites de `[agents.heartbeat.sources]`.
+
+A fonte do GitHub lê no máximo uma página de issues por consulta, das mais antigas às mais recentes. Seu estado opaco registra o progresso na página. O marcador de avanço só passa pelas issues entregues ou filtradas. Uma página pode exigir vários lotes. `more` mantém as próximas verificações no intervalo mínimo até o processamento de todos os itens pendentes.
