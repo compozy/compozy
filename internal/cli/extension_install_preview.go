@@ -55,7 +55,7 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 	var output strings.Builder
 	name := cmp.Or(strings.TrimSpace(preview.Name), humanLabel("Extension"))
 	if _, err := fmt.Fprintf(&output, humanLabel("%s will:\n"), name); err != nil {
-		return fmt.Errorf("cli: format extension install preview: %w", err)
+		return wrapCLIError("cli: format extension install preview", err)
 	}
 	for _, profile := range preview.DeclaredProfiles {
 		action := humanLabel("bind profile ")
@@ -63,7 +63,7 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 			action = humanLabel("create profile ")
 		}
 		if _, err := fmt.Fprintf(&output, "  • %s%s", action, profile.Name); err != nil {
-			return fmt.Errorf("cli: format extension install preview profile: %w", err)
+			return wrapCLIError("cli: format extension install preview profile", err)
 		}
 		if len(profile.Credentials) > 0 {
 			credentials := make([]string, 0, len(profile.Credentials))
@@ -71,11 +71,11 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 				credentials = append(credentials, requirement.Provider+" "+requirement.Slot)
 			}
 			if _, err := fmt.Fprintf(&output, humanLabel(" (needs %s)"), strings.Join(credentials, ", ")); err != nil {
-				return fmt.Errorf("cli: format extension install preview credentials: %w", err)
+				return wrapCLIError("cli: format extension install preview credentials", err)
 			}
 		}
 		if err := output.WriteByte('\n'); err != nil {
-			return fmt.Errorf("cli: format extension install preview line: %w", err)
+			return wrapCLIError("cli: format extension install preview line", err)
 		}
 	}
 	for _, placement := range preview.Placements {
@@ -90,11 +90,11 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 			placement.Resource,
 			target,
 		); err != nil {
-			return fmt.Errorf("cli: format extension install preview placement: %w", err)
+			return wrapCLIError("cli: format extension install preview placement", err)
 		}
 	}
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), output.String()); err != nil {
-		return fmt.Errorf("cli: write extension install preview: %w", err)
+		return wrapCLIError("cli: write extension install preview", err)
 	}
 	return nil
 }

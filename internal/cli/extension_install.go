@@ -27,13 +27,13 @@ func installExtension(
 		return client.InstallExtension(ctx, request)
 	}
 	if request.Enable {
-		return ExtensionRecord{}, errors.New("cli: extension install --enable requires a running daemon")
+		return ExtensionRecord{}, cliErrorf("cli: extension install --enable requires a running daemon")
 	}
 	if request.Profile != "" || request.WorkspaceID != "" || request.Scope == workspaceFlagName {
-		return ExtensionRecord{}, errors.New("cli: scoped extension installation requires a running daemon")
+		return ExtensionRecord{}, cliErrorf("cli: scoped extension installation requires a running daemon")
 	}
 	if request.Source != contract.InstallExtensionSourceLocalPath {
-		return ExtensionRecord{}, errors.New("cli: extension install from a published source requires a running daemon")
+		return ExtensionRecord{}, cliErrorf("cli: extension install from a published source requires a running daemon")
 	}
 	prepared, err := prepareExtensionInstall(request.Ref)
 	if err != nil {
@@ -43,7 +43,7 @@ func installExtension(
 		return ExtensionRecord{}, err
 	}
 	if len(request.Inputs) > 0 || len(prepared.Manifest.Inputs) > 0 {
-		return ExtensionRecord{}, errors.New("cli: extension install with manifest inputs requires a running daemon")
+		return ExtensionRecord{}, cliErrorf("cli: extension install with manifest inputs requires a running daemon")
 	}
 
 	return withLocalExtensionRegistry(
@@ -193,7 +193,7 @@ func runExtensionInstallAttempts[T any](
 ) (T, error) {
 	var zero T
 	if len(attempts) == 0 {
-		return zero, errors.New("cli: extension install plan has no attempts")
+		return zero, cliErrorf("cli: extension install plan has no attempts")
 	}
 	for index, request := range attempts {
 		value, err := run(request)
@@ -204,7 +204,7 @@ func runExtensionInstallAttempts[T any](
 			return zero, err
 		}
 	}
-	return zero, errors.New("cli: extension install plan exhausted")
+	return zero, cliErrorf("cli: extension install plan exhausted")
 }
 
 func extensionInstallFallbackAllowed(err error) bool {

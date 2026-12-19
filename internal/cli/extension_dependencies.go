@@ -47,7 +47,7 @@ func (f *extensionDependencyFlags) apply(plan extensionInstallPlan) error {
 	for _, raw := range f.allowUnverified {
 		name := strings.TrimSpace(raw)
 		if name == "" {
-			return fmt.Errorf("cli: --%s requires a dependency name", extensionAllowUnverifiedDepFlagName)
+			return cliErrorf("cli: --%s requires a dependency name", extensionAllowUnverifiedDepFlagName)
 		}
 		item := consent[name]
 		item.AllowUnverified = true
@@ -218,7 +218,7 @@ func writeExtensionDependencyPreview(cmd *cobra.Command, dependencies []contract
 		)
 	}
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), output.String()); err != nil {
-		return fmt.Errorf("cli: write extension dependency preview: %w", err)
+		return wrapCLIError("cli: write extension dependency preview", err)
 	}
 	return nil
 }

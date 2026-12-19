@@ -183,3 +183,26 @@ func TestParseExtensionInstallPlan(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionInstallSourceLanguage(t *testing.T) {
+	t.Run("Should preserve local paths and the original error when an extension is missing", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active")
+		_, err := parseExtensionInstallPlan(path, "", "", false)
+		assertErrorContains(t, err, "does not exist")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "caminho de instalação da extensão") ||
+			!strings.Contains(got, "active") || !strings.HasSuffix(got, "não existe") {
+			t.Fatalf("human path refusal = %q", got)
+		}
+	})
+	t.Run("Should keep GitHub references and syntax in repository guidance", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateGitHubExtensionRef("queued")
+		assertErrorContains(t, err, "must use owner/repo format")
+		if got, ok := renderHumanExecutionError(err); !ok ||
+			!strings.Contains(got, "formato owner/repo para o repositório do GitHub \"queued\"") {
+			t.Fatalf("human repository refusal = %q", got)
+		}
+	})
+}
