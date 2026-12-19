@@ -22,7 +22,7 @@ function generatedCLITopLevelPages(): string[] {
 }
 
 function inventory(root: string): string[] {
-  return readdirSync(root, { recursive: true })
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
     .filter(path => path.endsWith(".mdx") || path.endsWith("meta.json"))
     .sort();
 }

@@ -171,7 +171,9 @@ async function generate(
     addGeneratedComment: true,
     frontmatter: (title, description, context) => {
       const label = pt
-        ? referenceLabel(context.type === "tag" ? context.tag.name : tagSlug(title))
+        ? referenceLabel(
+            context.type === "tag" && context.tag.name ? context.tag.name : tagSlug(title)
+          )
         : title;
       const frontmatter: Record<string, unknown> = {
         title: label,
