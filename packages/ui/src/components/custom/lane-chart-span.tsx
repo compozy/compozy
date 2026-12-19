@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
@@ -34,6 +36,14 @@ export interface LaneChartInspection {
   label: string;
   detail: string;
 }
+
+const TONE_LABELS = {
+  done: m.ui_content_tone_done,
+  running: m.ui_content_tone_running,
+  waiting: m.ui_content_tone_waiting,
+  attention: m.ui_content_tone_attention,
+  failed: m.ui_content_tone_failed,
+} satisfies Record<LaneChartSpanTone, () => string>;
 
 const LANE_SPAN_INK: Record<LaneChartSpanTone, string> = {
   done: "text-fg-2",
@@ -109,9 +119,14 @@ export function LaneChartSpanBar({
   inspected,
   onInspect,
 }: LaneChartSpanBarProps) {
+  const locale = useLocale();
   const open = span.open === true;
-  const title = span.label ?? span.tone;
-  const timeRange = `${formatLaneClock(fromMs)} to ${open ? "now" : formatLaneClock(toMs)}`;
+  const title = span.label ?? TONE_LABELS[span.tone]({}, { locale });
+  const endTime = open ? m.ui_content_now_2({}, { locale }) : formatLaneClock(toMs, locale);
+  const timeRange = m.ui_content_time_range(
+    { fullFrom: formatLaneClock(fromMs, locale), fullTo: endTime },
+    { locale }
+  );
   const detail = span.note || title;
   const box = barBox(open, a, b, totalBreaks);
   const glyph = SPAN_GLYPH[span.tone];

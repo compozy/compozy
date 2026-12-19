@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 /**
  * Shared helpers for `ComponentBlock` node renderers: tone maps, safe URLs, initials, and value
  * formatting. Number formats come from the chart engine so blocks and charts agree.
@@ -80,15 +82,22 @@ export function initials(name: string): string {
 /** Formats a block value: strings pass through, numbers use the named `format`. */
 export function formatBlockValue(
   value: string | number | null | undefined,
-  format?: string
+  format?: string,
+  locale = getLocale()
 ): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;
   if (!isFiniteNumber(value)) return "—";
-  return formatNumber(value, format ?? "number");
+  return formatNumber(value, format ?? "number", false, locale);
 }
 
 /** Text for an "N more" disclosure. */
-export function moreLabel(count: number): string {
-  return `${count.toLocaleString("en-US")} more`;
+export function moreLabel(count: number, locale = getLocale()): string {
+  return m.ui_content_more({ count: count.toLocaleString(locale) }, { locale });
+}
+
+export function notShownLabel(count: number, locale = getLocale()) {
+  return count === 1
+    ? m.ui_content_1_more_not_shown({}, { locale })
+    : m.ui_content_more_not_shown({ count: count.toLocaleString(locale) }, { locale });
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Overlays for `TrendChart`: the limit reference line, the hairline hover guide with ringed
  * points, direct end-of-line labels, and the clamped tooltip (popover, or a dark tag for
@@ -142,6 +144,7 @@ function SparkTag({ active, flip, xPercent, leadY, head, lead, fmt, tipRef }: Tr
 }
 
 export function TrendTooltip(props: TrendTooltipProps) {
+  const locale = useLocale();
   const { tagged, active, flip, xPercent, head, rows, lead, limit, fmt, tipRef } = props;
   if (tagged) return <SparkTag {...props} />;
   const over =
@@ -189,7 +192,9 @@ export function TrendTooltip(props: TrendTooltipProps) {
             ))}
             {over !== null && limit ? (
               <li className="mt-0.5 flex items-center justify-between gap-3 border-t border-line-soft pt-1 text-transcript-caption font-medium text-warning">
-                <span>Over {limit.label.toLowerCase()}</span>
+                <span>
+                  {m.ui_content_over({}, { locale })} {limit.label.toLowerCase()}
+                </span>
                 <span className="tabular-nums">+{fmt(over)}</span>
               </li>
             ) : null}

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/ui_content";
 import { Component, type ReactNode } from "react";
 
 import { TriangleAlert } from "../../../icons";
@@ -36,7 +37,7 @@ export class ComponentBlockBoundary extends Component<Props, State> {
           icon={<TriangleAlert aria-hidden="true" />}
           tone="warning"
         >
-          Could not show this component.
+          {m.ui_content_could_not_show_this_component()}
         </Marker>
       )
     );

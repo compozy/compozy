@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `breakdown` node: a whole split into parts, ported from AffectUI `compact-breakdown-clean.tsx`
  * and the `project-card-clean.tsx` ring arc. A stacked bar (`variant="bar"`) or a segmented
@@ -172,6 +174,7 @@ export function BreakdownNodeView({
   format,
   variant = "bar",
 }: BreakdownNode["props"]) {
+  const locale = useLocale();
   const [active, setActive] = useState<string | null>(null);
   const parts = normalizeParts(items);
   if (parts.length === 0) return null;
@@ -182,7 +185,7 @@ export function BreakdownNodeView({
   const ranked = [...parts].sort((a, b) => b.value - a.value);
   const activePart = active ? (parts.find(part => part.key === active) ?? null) : null;
   const activeShare = activePart ? (activePart.value / denom) * 100 : null;
-  const fmt = (value: number) => formatNumber(value, format ?? "number");
+  const fmt = (value: number) => formatNumber(value, format ?? "number", false, locale);
   const arcs = variant === "ring" ? ringArcs(parts, denom) : [];
 
   return (
@@ -208,7 +211,7 @@ export function BreakdownNodeView({
                 <span className="shrink-0 text-subtle">· {formatSharePercent(activeShare)}</span>
               </>
             ) : (
-              <span className="truncate">Total</span>
+              <span className="truncate">{m.ui_content_total({}, { locale })}</span>
             )}
           </p>
         </div>

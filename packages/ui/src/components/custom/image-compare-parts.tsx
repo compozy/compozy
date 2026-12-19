@@ -23,6 +23,7 @@ export function ImageCompareSideMeta({
   dimensions: string | null;
   showDimensions: boolean;
 }) {
+  const locale = useLocale();
   const secondary = showDimensions && dimensions ? dimensions : side.caption;
   return (
     <div
@@ -44,7 +45,7 @@ export function ImageCompareSideMeta({
               }
             >
               <time data-slot="time" dateTime={side.timestamp}>
-                {formatMediaClockTime(side.timestamp)}
+                {formatMediaClockTime(side.timestamp, locale)}
               </time>
             </TooltipTrigger>
             <TooltipContent>

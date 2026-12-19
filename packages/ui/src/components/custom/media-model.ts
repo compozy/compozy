@@ -1,3 +1,5 @@
+import { localeFormatter } from "../../lib/locale-formatter";
+import { getLocale } from "@compozy/i18n";
 import type { CSSProperties } from "react";
 
 /** Lifecycle of one image in `MediaStrip` or `ImageCompare`. `ready` is the default. */
@@ -21,15 +23,18 @@ export function formatMediaDimensions(width?: number, height?: number): string |
   return `${width} × ${height}`;
 }
 
-const MEDIA_CLOCK_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+const MEDIA_CLOCK_FORMATTER = localeFormatter(
+  locale =>
+    new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+);
 
 /** An ISO timestamp as a compact 24-hour clock (`12:44`) for dense strips and headers. */
-export function formatMediaClockTime(iso: string): string {
+export function formatMediaClockTime(iso: string, locale = getLocale()): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
-  return MEDIA_CLOCK_FORMATTER.format(new Date(ms));
+  return MEDIA_CLOCK_FORMATTER(locale).format(new Date(ms));
 }

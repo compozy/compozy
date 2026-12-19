@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `table` node (AffectUI `data-table-clean.tsx` port): typed columns, a `highlight` row wash,
  * an optional totals row, an in-place "N more" disclosure, and the host "Copy as spreadsheet"
@@ -9,7 +11,7 @@ import { Check, ChevronDown, Copy } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../table";
 import { formatNumber, isFiniteNumber } from "../../chart/chart-format";
-import { moreLabel } from "../block-utils";
+import { moreLabel, notShownLabel } from "../block-utils";
 import { useCopyFeedback } from "../hooks/use-copy-feedback";
 import type {
   TableCell as TableCellValue,
@@ -95,6 +97,7 @@ function columnMaxima(
 }
 
 export function TableNodeView({ columns, rows, totals, highlight, overflow }: TableNode["props"]) {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const { copied, copy } = useCopyFeedback(1800);
   if (columns.length === 0) return null;
@@ -198,7 +201,9 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
               onClick={() => setExpanded(prev => !prev)}
               type="button"
             >
-              <span className="tabular-nums">{expanded ? "Show less" : moreLabel(hidden)}</span>
+              <span className="tabular-nums">
+                {expanded ? m.ui_content_show_less({}, { locale }) : moreLabel(hidden, locale)}
+              </span>
               <ChevronDown
                 aria-hidden="true"
                 className={cn("size-3.5 text-faint", expanded && "rotate-180")}
@@ -206,7 +211,9 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
             </button>
           ) : (
             <span className="text-transcript-caption text-subtle tabular-nums">
-              {rows.length.toLocaleString("en-US")} {rows.length === 1 ? "row" : "rows"}
+              {rows.length === 1
+                ? m.ui_content_1_row({}, { locale })
+                : m.ui_content_rows({ count: rows.length.toLocaleString(locale) }, { locale })}
             </span>
           )}
           {truncated > 0 ? (
@@ -214,7 +221,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
               className="text-transcript-caption text-subtle tabular-nums"
               data-slot="table-truncated"
             >
-              {moreLabel(truncated)} not shown
+              {notShownLabel(truncated, locale)}
             </span>
           ) : null}
         </div>
@@ -233,7 +240,11 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
           ) : (
             <Copy aria-hidden="true" className="size-3.5 text-subtle" />
           )}
-          <span>{copied ? "Copied as spreadsheet" : "Copy as spreadsheet"}</span>
+          <span>
+            {copied
+              ? m.ui_content_copied_as_spreadsheet({}, { locale })
+              : m.ui_content_copy_as_spreadsheet({}, { locale })}
+          </span>
         </button>
       </div>
     </div>
