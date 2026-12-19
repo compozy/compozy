@@ -181,8 +181,8 @@ type journalTargetKey struct{}
 // Only a resolved accessibility node can supply a target. A selector, the
 // field value and the input payload never supply its name.
 func (t *liveTab) captureJournalTarget(ctx context.Context, node NodeRef) {
-	entry, _ := ctx.Value(journalTargetKey{}).(*JournalEntry)
-	if entry == nil || node.BackendNodeID == 0 {
+	entry, ok := ctx.Value(journalTargetKey{}).(*JournalEntry)
+	if !ok || entry == nil || node.BackendNodeID == 0 {
 		return
 	}
 	info := t.snapshot()
@@ -200,7 +200,7 @@ func (t *liveTab) captureJournalTarget(ctx context.Context, node NodeRef) {
 		return
 	}
 	for _, property := range target.Properties {
-		if property.Name == "protected" && property.Value.text() == "true" {
+		if property.Name == "protected" && property.Value.text() == cdpTrue {
 			return
 		}
 	}
