@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -160,6 +162,7 @@ function useTerminalWindowMutations(input: {
   terminalSelector: (terminalId: string) => { profile: string };
   invalidateTerminalReads: () => Promise<void>;
 }) {
+  const locale = useLocale();
   const {
     windowId,
     workspaceId,
@@ -201,7 +204,10 @@ function useTerminalWindowMutations(input: {
     // The terminal-limit dialog frees a slot without closing its launcher.
     // Normal window close is owned by the shell's terminal close guard.
     onSuccess: invalidateTerminalReads,
-    onError: error => toast.error(formatTerminalMutationError(error, "Failed to close terminal")),
+    onError: error =>
+      toast.error(
+        formatTerminalMutationError(error, m.shell_apps_failed_to_close_terminal({}, { locale }))
+      ),
   });
   const stop = useMutation({
     mutationFn: (terminalId: string) =>
@@ -216,12 +222,18 @@ function useTerminalWindowMutations(input: {
           )
         : signalTerminal(workspaceId, terminalId, "TERM", terminalSelector(terminalId)),
     onSuccess: invalidateTerminalReads,
-    onError: error => toast.error(formatTerminalMutationError(error, "Failed to stop command")),
+    onError: error =>
+      toast.error(
+        formatTerminalMutationError(error, m.shell_apps_failed_to_stop_command({}, { locale }))
+      ),
   });
   const answer = useTerminalInputAnswer(workspaceId, {
     computerId,
     onSuccess: invalidateTerminalReads,
-    onError: error => toast.error(formatTerminalMutationError(error, "Failed to answer")),
+    onError: error =>
+      toast.error(
+        formatTerminalMutationError(error, m.shell_apps_failed_to_answer({}, { locale }))
+      ),
   });
   const reject = useMutation({
     mutationFn: (request: TerminalInputRequest) =>
@@ -243,7 +255,10 @@ function useTerminalWindowMutations(input: {
             { profile: request.profile_name }
           ),
     onSuccess: invalidateTerminalReads,
-    onError: error => toast.error(formatTerminalMutationError(error, "Failed to decline")),
+    onError: error =>
+      toast.error(
+        formatTerminalMutationError(error, m.shell_apps_failed_to_decline({}, { locale }))
+      ),
   });
   const wait = useMutation({
     mutationFn: (terminalId: string) =>
@@ -259,7 +274,12 @@ function useTerminalWindowMutations(input: {
         : waitTerminal(workspaceId, terminalId, { until: "exit" }, terminalSelector(terminalId)),
     onSuccess: invalidateTerminalReads,
     onError: error =>
-      toast.error(formatTerminalMutationError(error, "Failed to wait for the command")),
+      toast.error(
+        formatTerminalMutationError(
+          error,
+          m.shell_apps_failed_to_wait_for_the_command({}, { locale })
+        )
+      ),
   });
   const stopRecording = useMutation({
     mutationFn: (terminalId: string) =>
@@ -280,7 +300,10 @@ function useTerminalWindowMutations(input: {
       );
       await invalidateTerminalReads();
     },
-    onError: error => toast.error(formatTerminalMutationError(error, "Failed to stop recording")),
+    onError: error =>
+      toast.error(
+        formatTerminalMutationError(error, m.shell_apps_failed_to_stop_recording({}, { locale }))
+      ),
   });
 
   return { answer, close, create, reject, stop, stopRecording, wait };

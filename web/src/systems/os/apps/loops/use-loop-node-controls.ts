@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -96,6 +98,7 @@ export function useLoopNodeControls(
   runId: string,
   context: LoopNodeControlsContext
 ) {
+  const locale = useLocale();
   const [request, setRequest] = useState<LoopNodeVerbRequest | null>(null);
   const [answer, setAnswer] = useState<LoopControlAnswer | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -156,7 +159,10 @@ export function useLoopNodeControls(
       setError(undefined);
       return;
     }
-    const message = failure instanceof Error ? failure.message : "The request did not go through";
+    const message =
+      failure instanceof Error
+        ? failure.message
+        : m.shell_apps_the_request_did_not_go_through({}, { locale });
     toast.error(message);
     setAnswer(undefined);
     setError(message);
@@ -185,7 +191,10 @@ export function useLoopNodeControls(
       setTimetravelRefusal(resolved);
       return;
     }
-    const message = failure instanceof Error ? failure.message : "The request did not go through";
+    const message =
+      failure instanceof Error
+        ? failure.message
+        : m.shell_apps_the_request_did_not_go_through({}, { locale });
     toast.error(message);
     setTimetravelRefusal(null);
   };
@@ -214,7 +223,7 @@ export function useLoopNodeControls(
           reason: trimmedReason === "" ? undefined : trimmedReason,
         },
       });
-      toast.success(`${node.nodeId} output amended`);
+      toast.success(m.shell_apps_output_amended({ nodeId: node.nodeId }, { locale }));
       closeTimetravel();
     } catch (failure) {
       if (failure instanceof LoopInputValidationError) {
@@ -245,7 +254,12 @@ export function useLoopNodeControls(
           reason: trimmedReason === "" ? undefined : trimmedReason,
         },
       });
-      toast.success(`Generation ${result.generation} opened from ${node.nodeId}`);
+      toast.success(
+        m.shell_apps_generation_opened_from(
+          { generation: result.generation, nodeId: node.nodeId },
+          { locale }
+        )
+      );
       closeTimetravel();
     } catch (failure) {
       handleTimetravelFailure(failure, node);
@@ -265,7 +279,10 @@ export function useLoopNodeControls(
       case "pause":
         pauseNode.mutate(
           { ...target, data: { mode: mode ?? "drain", ...reasonBody } },
-          { onSuccess: onSuccess(`${node.nodeId} paused`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_paused_2({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "resume":
@@ -273,7 +290,10 @@ export function useLoopNodeControls(
       case "resume-immediate":
         resumeNode.mutate(
           { ...target, data: { mode: mode ?? "plain" } },
-          { onSuccess: onSuccess(`${node.nodeId} resumed`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_resumed({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "resume-wait": {
@@ -285,16 +305,22 @@ export function useLoopNodeControls(
         } catch (parseError) {
           setAnswer(undefined);
           setError(
-            `That payload isn't valid JSON: ${
-              parseError instanceof Error ? parseError.message : "unparseable"
-            }`
+            m.shell_apps_that_payload_isnt_valid_json(
+              {
+                value:
+                  parseError instanceof Error
+                    ? parseError.message
+                    : m.shell_apps_unparseable({}, { locale }),
+              },
+              { locale }
+            )
           );
           return;
         }
         const itemIndex = loopNodeWaitResumeItemIndex(node);
         if (itemIndex === undefined) {
           setAnswer(undefined);
-          setError("This wait is no longer open.");
+          setError(m.shell_apps_this_wait_is_no_longer_open({}, { locale }));
           return;
         }
         resumeNode.mutate(
@@ -302,14 +328,20 @@ export function useLoopNodeControls(
             ...target,
             data: { mode: "plain", item_index: itemIndex, payload: parsed },
           },
-          { onSuccess: onSuccess(`${node.nodeId} resumed`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_resumed({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       }
       case "cancel":
         cancelNode.mutate(
           { ...target, data: reasonBody },
-          { onSuccess: onSuccess(`${node.nodeId} canceled`), onError }
+          {
+            onSuccess: onSuccess(m.shell_apps_canceled({ nodeId: node.nodeId }, { locale })),
+            onError,
+          }
         );
         return;
       case "requeue":
@@ -317,7 +349,7 @@ export function useLoopNodeControls(
           { ...target, data: reasonBody },
           {
             onSuccess: () => {
-              toast.success(`${node.nodeId} requeued`);
+              toast.success(m.shell_apps_requeued({ nodeId: node.nodeId }, { locale }));
               closeDialog();
               setQuarantineNodeId(null);
             },

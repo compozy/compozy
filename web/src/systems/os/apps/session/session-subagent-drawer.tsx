@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
@@ -57,6 +59,7 @@ function SubagentDrawerSelection({
   onClose: () => void;
   returnFocus: HTMLElement | null;
 }) {
+  const locale = useLocale();
   const roster = useSessionSubagents(
     selected?.workspaceId ?? "",
     selected?.subagent.parent_session_id ?? "",
@@ -88,7 +91,7 @@ function SubagentDrawerSelection({
             <SubagentRowTrail subagent={subagent} glyph />
           </span>
         ) : (
-          "Subagent"
+          m.shell_apps_subagent({}, { locale })
         )
       }
       actions={
@@ -99,7 +102,7 @@ function SubagentDrawerSelection({
                 <Button
                   variant="quiet"
                   size="icon-sm"
-                  aria-label="Open as session"
+                  aria-label={m.shell_apps_open_as_session({}, { locale })}
                   onClick={event => {
                     onClose();
                     navigation.openSession(target, { newWindow: event.metaKey || event.ctrlKey });
@@ -109,7 +112,7 @@ function SubagentDrawerSelection({
                 </Button>
               }
             />
-            <TooltipContent>Open as session</TooltipContent>
+            <TooltipContent>{m.shell_apps_open_as_session({}, { locale })}</TooltipContent>
           </Tooltip>
         ) : null
       }

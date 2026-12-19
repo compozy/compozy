@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "@compozy/ui";
 
@@ -20,6 +22,7 @@ const RECENT_RUNS_LIMIT = 5;
 
 /** View-model for the Loop detail route: definition, 30d aggregate, recent runs, bindings, nav. */
 export function useLoopDetail(name: string) {
+  const locale = useLocale();
   const { scope, workspaceId, search } = useLoopWindowScope();
   const navigate = useNavigate();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
@@ -45,7 +48,11 @@ export function useLoopDetail(name: string) {
           await createLoop.mutateAsync({ workspaceId, data: { fork_from_name: name } });
         } catch (error) {
           if (!(error instanceof LoopsApiError && error.status === 409)) {
-            toast.error(error instanceof Error ? error.message : "Failed to fork loop.");
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : m.shell_apps_failed_to_fork_loop({}, { locale })
+            );
             return;
           }
         }
@@ -58,7 +65,7 @@ export function useLoopDetail(name: string) {
       }
       try {
         await deleteLoop.mutateAsync({ workspaceId, name });
-        toast.success(`Deleted loop ${name}`);
+        toast.success(m.shell_apps_deleted_loop({ name }, { locale }));
         void navigate({ to: "/loops", replace: true });
       } catch {
         // The mutation retains the primary error for the confirmation dialog.

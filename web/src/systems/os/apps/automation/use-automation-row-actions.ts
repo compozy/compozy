@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -36,6 +38,7 @@ export function useAutomationRowActions({
   findEntity,
   openEdit,
 }: AutomationRowActionsInput) {
+  const locale = useLocale();
   const pendingStore = useStore(automationPendingLogic);
   const pendingIds = useSelector(pendingStore, snapshot => snapshot.context.pendingIds);
   const [deleteTarget, setDeleteTarget] = useState<AutomationView | null>(null);
@@ -55,14 +58,22 @@ export function useAutomationRowActions({
 
   const toggleEnabled = (view: AutomationView, enabled: boolean) => {
     if (view.retiredNote) return;
-    const verb = enabled ? "on" : "off";
+
     requestAction(`toggle:${viewKey(view)}`, async () => {
       try {
         const mutation = view.kind === "job" ? updateJob : updateTrigger;
         await mutation.mutateAsync({ data: { enabled }, id: view.id, profile: view.profileName });
-        toast.success(`Turned ${verb} ${view.name}.`);
+        toast.success(
+          enabled
+            ? m.shell_apps_turned_on({ name: view.name }, { locale })
+            : m.shell_apps_turned_off({ name: view.name }, { locale })
+        );
       } catch {
-        toast.error(`Couldn't turn ${verb} ${view.name}. Try again.`);
+        toast.error(
+          enabled
+            ? m.shell_apps_couldnt_turn_on_try_again({ name: view.name }, { locale })
+            : m.shell_apps_couldnt_turn_off_try_again({ name: view.name }, { locale })
+        );
       }
     });
   };
@@ -72,9 +83,11 @@ export function useAutomationRowActions({
     requestAction(`run:${viewKey(view)}`, async () => {
       try {
         const run = await runJob.mutateAsync({ id: view.id, profile: view.profileName });
-        toast.success(`Queued run ${run.id}.`);
+        toast.success(m.shell_apps_queued_run({ id: run.id }, { locale }));
       } catch (error) {
-        toast.error(errorMessage(error, `Couldn't start ${view.name}. Try again.`));
+        toast.error(
+          errorMessage(error, m.shell_apps_couldnt_start_try_again({ name: view.name }, { locale }))
+        );
       }
     });
   };
@@ -90,7 +103,7 @@ export function useAutomationRowActions({
     if (!view) return;
     const mutation = view.kind === "job" ? deleteJob : deleteTrigger;
     await mutation.mutateAsync({ id: view.id, profile: view.profileName });
-    toast.success(`Deleted ${view.name}.`);
+    toast.success(m.shell_apps_deleted({ name: view.name }, { locale }));
     setDeleteTarget(null);
   };
 

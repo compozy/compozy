@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { useNavigate } from "@tanstack/react-router";
 import { Pill, formatRelativeTime, useTopbarSlot } from "@compozy/ui";
 import { LoopRunControls, LoopRunOverflowMenu, LoopStatusMark } from "@/systems/loops";
@@ -18,9 +20,12 @@ export function useLoopRunTopbar(
   { page, dialogs }: ReturnType<typeof useLoopRunDetail>,
   { runId, openLoops, openRuns, navigate, bindingSearch }: LoopRunTopbarNavigation
 ) {
+  const locale = useLocale();
   const loopName = page.run?.loop_name;
   // The run id stays in About; the crumb names the run by when it started.
-  const runLabel = page.run ? `Run from ${formatRelativeTime(page.run.created_at)}` : undefined;
+  const runLabel = page.run
+    ? m.shell_apps_run_from({ relativeTime: formatRelativeTime(page.run.created_at) }, { locale })
+    : undefined;
   useTopbarSlot({
     ...loopRunsTrail({
       level: "run",
@@ -46,7 +51,7 @@ export function useLoopRunTopbar(
         <LoopStatusMark status={page.run.status} data-testid="loop-run-status-pill" />
         {page.run.historical ? (
           <Pill data-testid="loop-run-history-pill" size="xs" tone="neutral">
-            History
+            {m.shell_apps_history({}, { locale })}
           </Pill>
         ) : null}
       </span>

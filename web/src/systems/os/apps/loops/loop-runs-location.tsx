@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useDeferredValue, ViewTransition, type ReactNode } from "react";
 import { Activity, AlertCircle } from "@compozy/ui/icons";
 
@@ -66,6 +68,7 @@ export function LoopRunsLocation({ search }: { search: LoopRunsRouteSearch }) {
 }
 
 function LoopRunsToolbar({ route, search }: { route: LoopRunsRoute; search: LoopRunsRouteSearch }) {
+  const locale = useLocale();
   const { allProjects, inventoryState, outcome, setInventoryState, setOriginFilter, setOutcome } =
     route;
   return (
@@ -74,11 +77,19 @@ function LoopRunsToolbar({ route, search }: { route: LoopRunsRoute; search: Loop
         {/* Steps read one project's inventory; All projects lists runs only. */}
         {allProjects ? null : (
           <PillGroup<"runs" | "nodes">
-            aria-label="Runs view"
+            aria-label={m.shell_apps_runs_view({}, { locale })}
             data-testid="loop-runs-view-switch"
             items={[
-              { value: "runs", label: "Runs", testId: "loop-runs-view-runs" },
-              { value: "nodes", label: "Steps", testId: "loop-runs-view-nodes" },
+              {
+                value: "runs",
+                label: m.shell_apps_runs({}, { locale }),
+                testId: "loop-runs-view-runs",
+              },
+              {
+                value: "nodes",
+                label: m.shell_apps_steps({}, { locale }),
+                testId: "loop-runs-view-nodes",
+              },
             ]}
             onChange={next =>
               setInventoryState(next === "runs" ? undefined : LOOP_NODE_INVENTORY_STATES[0])
@@ -114,20 +125,23 @@ function LoopRunsInventoryPane({
   state: NonNullable<LoopRunsRoute["inventoryState"]>;
   nowMs: number;
 }) {
+  const locale = useLocale();
   const { inventory } = route;
   if (inventory.isError) {
     return (
       <RunsState
         action={
           <Button onClick={inventory.refetch} size="sm" type="button" variant="secondary">
-            Try again
+            {m.shell_apps_try_again({}, { locale })}
           </Button>
         }
-        description={inventory.error?.message ?? "The step list could not be loaded."}
+        description={
+          inventory.error?.message ?? m.shell_apps_the_step_list_could_not_be_loaded({}, { locale })
+        }
         icon={AlertCircle}
         role="alert"
         testId="loop-runs-inventory-error"
-        title="Couldn't load steps"
+        title={m.shell_apps_couldnt_load_steps({}, { locale })}
       />
     );
   }

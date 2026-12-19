@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useCurrentWindowLiveDataEnabled } from "../../hooks/use-window-live-data-enabled";
@@ -192,7 +193,10 @@ function siblingRunOptions(
   const options: LoopRunDiffRunOption[] = [];
   for (const entry of runs ?? []) {
     if (entry.id === runId) continue;
-    options.push({ id: entry.id, label: `${entry.id} · generation ${entry.generation}` });
+    options.push({
+      id: entry.id,
+      label: m.shell_apps_generation({ id: entry.id, generation: entry.generation }),
+    });
   }
   return options;
 }

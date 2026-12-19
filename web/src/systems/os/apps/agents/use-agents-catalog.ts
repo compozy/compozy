@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -42,13 +44,6 @@ import {
 import { useOpenTarget } from "../../hooks/use-open-target";
 
 const SEARCH_DEBOUNCE_MS = 200;
-
-const FOCUS_ITEMS: readonly { value: AgentTeamFocus; label: string }[] = [
-  { value: "all", label: "Everyone" },
-  { value: "needs-you", label: "Needs you" },
-  { value: "working", label: "Working" },
-  { value: "paused", label: "Paused" },
-];
 
 const CHIP_FIELDS = ["project", "model", "owner"] as const;
 
@@ -156,7 +151,14 @@ function useOpenAgentCreate() {
     openDialog(options?.alwaysOn ? { place: AGENT_PLACE_LATER } : undefined);
 }
 
-function focusItemsFor(members: readonly AgentTeamMember[]) {
+function useFocusItems(members: readonly AgentTeamMember[]) {
+  const locale = useLocale();
+  const FOCUS_ITEMS: readonly { value: AgentTeamFocus; label: string }[] = [
+    { value: "all", label: m.shell_apps_everyone({}, { locale }) },
+    { value: "needs-you", label: m.shell_apps_needs_you({}, { locale }) },
+    { value: "working", label: m.shell_apps_working({}, { locale }) },
+    { value: "paused", label: m.shell_apps_paused({}, { locale }) },
+  ];
   return FOCUS_ITEMS.flatMap(item => {
     if (item.value === "all") return [item];
     const count = members.filter(member => matchesAgentFocus(member, item.value)).length;
@@ -227,7 +229,7 @@ function useAgentsFleetPage(search: AgentsFleetSearch = {}) {
     matchesAgentFilters(member, queryInput.draftValue, chips, workspaces)
   );
   const shown = matched.filter(member => matchesAgentFocus(member, focus));
-  const focusItems = focusItemsFor(members);
+  const focusItems = useFocusItems(members);
   const providers = providerOptionsOf(members);
 
   const unfiltered = !hasActiveAgentFleetFilters(search) && queryInput.draftValue === "";

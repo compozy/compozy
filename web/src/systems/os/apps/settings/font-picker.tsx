@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -52,6 +54,7 @@ export function FontPicker({
   defaultOpen = false,
   "data-testid": testId,
 }: FontPickerProps) {
+  const locale = useLocale();
   const [open, setOpen] = useState(defaultOpen);
   const [search, setSearch] = useState("");
   const [installed, setInstalled] = useState<InstalledFonts | null>(null);
@@ -114,19 +117,21 @@ export function FontPicker({
           </span>
         </CommandSelectTrigger>
         <CommandSelectShell
-          inputPlaceholder="Search fonts…"
+          inputPlaceholder={m.shell_apps_search_fonts({}, { locale })}
           inputProps={{ value: search, onValueChange: setSearch }}
-          commandProps={{ label: `Search ${label.toLowerCase()} fonts` }}
+          commandProps={{
+            label: m.shell_apps_search_fonts_2({ label: label.toLowerCase() }, { locale }),
+          }}
         >
           <CommandList>
-            <CommandEmpty>No fonts found.</CommandEmpty>
+            <CommandEmpty>{m.shell_apps_no_fonts_found({}, { locale })}</CommandEmpty>
             <CommandSelectGroup>
-              {renderItem("", `Default · ${fontLabel("", role)}`)}
+              {renderItem("", m.shell_apps_default({ fontLabel: fontLabel("", role) }, { locale }))}
               {catalog.map(entry => renderItem(entry.family, entry.label))}
               {orphan ? renderItem(value, value) : null}
             </CommandSelectGroup>
             {installedFamilies.length > 0 ? (
-              <CommandSelectGroup heading="Installed">
+              <CommandSelectGroup heading={m.shell_apps_installed({}, { locale })}>
                 {installedFamilies.map(family => renderItem(family, family))}
               </CommandSelectGroup>
             ) : null}
@@ -141,7 +146,7 @@ export function FontPicker({
           data-testid={testId ? `${testId}-reset` : undefined}
           onClick={() => onChange("")}
         >
-          Use default
+          {m.shell_apps_use_default({}, { locale })}
         </Button>
       ) : null}
     </div>

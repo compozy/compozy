@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { createAtom } from "@xstate/store";
 import { useAtom } from "@xstate/store-react";
 import { use, useCallback } from "react";
@@ -38,6 +40,7 @@ export function useSessionWindowPanels({
   workspaceId: string;
   computerId: ComputerId;
 }) {
+  const locale = useLocale();
   const shell = use(OsShellContext);
   const desktopProfile = use(DeskProfileContext);
   const remote = isRemoteComputerId(computerId);
@@ -75,8 +78,11 @@ export function useSessionWindowPanels({
           current: differentProfile ? null : attachment,
           unavailableMessage: differentProfile
             ? session.profile_name
-              ? `Switch to the ${session.profile_name} profile to open this panel.`
-              : "Switch to the session's profile to open this panel."
+              ? m.shell_apps_switch_to_the_profile_to_open_this_panel(
+                  { profile_name: session.profile_name },
+                  { locale }
+                )
+              : m.shell_apps_switch_to_the_sessions_profile_to_open_this({}, { locale })
             : undefined,
           readCurrent: getCurrentAttachment,
           recover: recoverAttachment,

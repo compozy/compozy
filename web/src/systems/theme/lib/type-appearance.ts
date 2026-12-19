@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/theme";
 /**
  * Appearance text size and letter spacing (`[shell.appearance]` `text_size` /
@@ -23,36 +24,28 @@ export const DEFAULT_TYPE_APPEARANCE: TypeAppearance = { size: "default", spacin
 
 export interface TypeStep<T extends string> {
   value: T;
-  label: string;
+  label: (locale: Locale) => string;
 }
 
 export const TEXT_SIZE_STEPS: readonly (TypeStep<TextSize> & { scale: string })[] = [
   {
     value: "small",
-    get label() {
-      return m.theme_small();
-    },
+    label: locale => m.theme_small({}, { locale }),
     scale: "0.95",
   },
   {
     value: "default",
-    get label() {
-      return m.theme_default();
-    },
+    label: locale => m.theme_default({}, { locale }),
     scale: "1",
   },
   {
     value: "large",
-    get label() {
-      return m.theme_large();
-    },
+    label: locale => m.theme_large({}, { locale }),
     scale: "1.075",
   },
   {
     value: "larger",
-    get label() {
-      return m.theme_larger();
-    },
+    label: locale => m.theme_larger({}, { locale }),
     scale: "1.15",
   },
 ];
@@ -60,30 +53,22 @@ export const TEXT_SIZE_STEPS: readonly (TypeStep<TextSize> & { scale: string })[
 export const LETTER_SPACING_STEPS: readonly (TypeStep<LetterSpacing> & { tracking: string })[] = [
   {
     value: "tight",
-    get label() {
-      return m.theme_tight();
-    },
+    label: locale => m.theme_tight({}, { locale }),
     tracking: "-0.02em",
   },
   {
     value: "default",
-    get label() {
-      return m.theme_default();
-    },
+    label: locale => m.theme_default({}, { locale }),
     tracking: "-0.01em",
   },
   {
     value: "relaxed",
-    get label() {
-      return m.theme_relaxed();
-    },
+    label: locale => m.theme_relaxed({}, { locale }),
     tracking: "0em",
   },
   {
     value: "wide",
-    get label() {
-      return m.theme_wide();
-    },
+    label: locale => m.theme_wide({}, { locale }),
     tracking: "0.01em",
   },
 ];

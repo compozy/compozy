@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { useSessionWindowViewState } from "@/systems/session";
 
@@ -25,8 +27,6 @@ void Promise.allSettled([preloadSessionWindowModules()]);
  * visible session look deleted.
  */
 
-const PROJECT_UNAVAILABLE = "This session's project isn't available right now";
-
 export function SessionWindow({ windowId }: { windowId: string }) {
   const { view } = useSessionWindowViewState();
   // On Kanban the board owns the window body; it shows the window's session in its drawer
@@ -47,6 +47,7 @@ export function SessionWindow({ windowId }: { windowId: string }) {
  * hosts mount, resolution and notices included.
  */
 export function SessionWindowSession({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const {
     agentName,
     computerId,
@@ -72,7 +73,11 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
     return <SessionWindowEmpty windowId={windowId} />;
   }
   if (crossesWorkspace) {
-    return <SessionWindowNotice title="This session is outside the current project" />;
+    return (
+      <SessionWindowNotice
+        title={m.shell_apps_this_session_is_outside_the_current_project({}, { locale })}
+      />
+    );
   }
   if (foreign.status === "found") {
     return (
@@ -104,11 +109,19 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
   }
   if (foreign.status === "error") {
     return (
-      <SessionWindowNotice title="Couldn't open this session" detail={foreign.error.message} />
+      <SessionWindowNotice
+        title={m.shell_apps_couldnt_open_this_session({}, { locale })}
+        detail={foreign.error.message}
+      />
     );
   }
   if (workspaceId === null) {
-    return <SessionWindowNotice title={PROJECT_UNAVAILABLE} detail={error?.message} />;
+    return (
+      <SessionWindowNotice
+        title={m.shell_apps_this_sessions_project_isnt_available_right_now({}, { locale })}
+        detail={error?.message}
+      />
+    );
   }
 
   return (

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useTopbarSlot } from "@compozy/ui";
 
 import {
@@ -10,6 +12,7 @@ import { useSessionWindowSidebar } from "../use-session-window-sidebar";
 import { useSessionWindowSize } from "./use-session-window-size";
 
 export function useEmptySessionPane(windowId: string) {
+  const locale = useLocale();
   const launcher = useOsAppLauncher();
   const sidebar = useSessionWindowSidebar({ windowId });
   const view = useSessionWindowViewState();
@@ -20,7 +23,7 @@ export function useEmptySessionPane(windowId: string) {
   const railWidth = bodyWidth === null ? savedRailWidth : Math.min(savedRailWidth, bodyWidth / 2);
 
   useTopbarSlot({
-    crumb: <span className="text-muted-foreground">Sessions</span>,
+    crumb: <span className="text-muted-foreground">{m.shell_apps_sessions({}, { locale })}</span>,
     start: (
       <SessionListHeadStart
         onManageComputers={manageComputers}

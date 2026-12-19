@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "@xstate/store-react";
@@ -30,19 +32,15 @@ import {
   useWindowDataWorkspace,
 } from "@/systems/workspace";
 
-const UNAVAILABLE_OFF =
-  "Automations are turned off. Turn on automations in Settings, then restart CompozyOS.";
-const UNAVAILABLE_TRANSIENT =
-  "CompozyOS couldn't load your automations right now. Try again in a moment.";
-
 /** Runtime-off or daemon 503: the one reason automations can't be read or operated. */
 export function automationUnavailableMessage(
   runtime: SettingsAutomationSection["runtime"] | null,
   ...errors: (Error | null | undefined)[]
 ): string | null {
-  if (runtime && !runtime.available) return UNAVAILABLE_OFF;
+  if (runtime && !runtime.available)
+    return m.shell_apps_automations_are_turned_off_turn_on_automations_in();
   if (errors.some(error => error instanceof AutomationApiError && error.status === 503)) {
-    return UNAVAILABLE_TRANSIENT;
+    return m.shell_apps_compozy_os_couldnt_load_your_automations_right_now();
   }
   return null;
 }
@@ -69,6 +67,7 @@ export function useAutomationCreateSeed(
   },
   openCreate: (seed: AutomationEditorSeed) => void
 ): () => void {
+  const locale = useLocale();
   const navigate = useNavigate();
   const strip = () =>
     void navigate({
@@ -88,7 +87,11 @@ export function useAutomationCreateSeed(
       seed,
       workspaceResolved: context.resolved,
       open: openCreate,
-      refuse: () => notifyUser({ message: "Pick a project to automate a Loop.", tone: "info" }),
+      refuse: () =>
+        notifyUser({
+          message: m.shell_apps_pick_a_project_to_automate_a_loop({}, { locale }),
+          tone: "info",
+        }),
       strip,
     });
   });
