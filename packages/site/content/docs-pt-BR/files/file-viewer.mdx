@@ -15,20 +15,20 @@ Os caminhos usam a raiz da sessão. O app Arquivos abre nessa raiz, que correspo
 
 ## Como cada arquivo aparece
 
-| Arquivo | O que você vê |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Texto de até 1 MB | O arquivo inteiro, com destaque de sintaxe conforme a linguagem. |
-| Texto acima de 1 MB | O primeiro 1 MB com **Mostrando os primeiros 1 MB de 14,2 MB**. |
-| Imagem de até 5 MB | Uma prévia centralizada com dimensões e tamanho, como “1280 × 720 · 245 KB”. |
-| Imagem acima de 5 MB | **Imagem grande demais para a prévia** e o tamanho. |
-| Binário | **Arquivo binário** · “2,3 MB · Sem prévia”. |
-| Confidencial (`.env`, chaves, credenciais) | **Arquivo confidencial** · “O conteúdo fica oculto até você exibi-lo.” com **Mostrar conteúdo**. |
-| Caminho inexistente | **Arquivo não encontrado** com **Atualizar árvore**. |
-| Caminho fora do projeto ou da worktree | **Fora deste projeto** com o caminho original. |
-| Pasta | **Não é um arquivo**. |
-| Link simbólico para `.git` ou outro local protegido | **Não é possível exibir este arquivo** · “O caminho leva a um local protegido.” |
-| Worktree removida | **Esta worktree não está mais no disco**. |
-| Falha de leitura | **Não foi possível ler este arquivo** e o motivo. |
+| Arquivo                                             | O que você vê                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Texto de até 1 MB                                   | O arquivo inteiro, com destaque de sintaxe conforme a linguagem.                                 |
+| Texto acima de 1 MB                                 | O primeiro 1 MB com **Mostrando os primeiros 1 MB de 14,2 MB**.                                  |
+| Imagem de até 5 MB                                  | Uma prévia centralizada com dimensões e tamanho, como “1280 × 720 · 245 KB”.                     |
+| Imagem acima de 5 MB                                | **Imagem grande demais para a prévia** e o tamanho.                                              |
+| Binário                                             | **Arquivo binário** · “2,3 MB · Sem prévia”.                                                     |
+| Confidencial (`.env`, chaves, credenciais)          | **Arquivo confidencial** · “O conteúdo fica oculto até você exibi-lo.” com **Mostrar conteúdo**. |
+| Caminho inexistente                                 | **Arquivo não encontrado** com **Atualizar árvore**.                                             |
+| Caminho fora do projeto ou da worktree              | **Fora deste projeto** com o caminho original.                                                   |
+| Pasta                                               | **Não é um arquivo**.                                                                            |
+| Link simbólico para `.git` ou outro local protegido | **Não é possível exibir este arquivo** · “O caminho leva a um local protegido.”                  |
+| Worktree removida                                   | **Esta worktree não está mais no disco**.                                                        |
+| Falha de leitura                                    | **Não foi possível ler este arquivo** e o motivo.                                                |
 
 **Mostrar conteúdo** revela um arquivo nesta visualização. O texto revelado não fica em cache. Ao reabrir o arquivo, você precisa confirmar de novo. Links simbólicos que permanecem dentro da raiz abrem o destino. Um link para um arquivo confidencial exige a mesma confirmação que o arquivo.
 

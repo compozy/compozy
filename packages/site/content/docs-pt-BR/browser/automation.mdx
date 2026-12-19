@@ -31,14 +31,14 @@ O Diário do navegador do workspace continua disponível em `/browser/journal` d
 
 Use `--workspace` e `--computer` para selecionar o destino. Use `-o json` para obter uma saída estruturada. Defina `TAB_ID` com um ID da lista antes de executar comandos em uma página aberta.
 
-| Tarefa | CLI |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Localizar uma página | `compozy browser list --limit 20` |
-| Inspecionar o controle, as caixas de diálogo e os seletores de arquivos | `compozy browser get "$TAB_ID"` |
-| Visitar outra página | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
-| Assumir o controle | `compozy browser control take "$TAB_ID"` |
-| Liberar o controle | `compozy browser control release "$TAB_ID"` |
-| Inspecionar erros | `compozy browser journal list --tab "$TAB_ID" --kind error` |
+| Tarefa                                                                  | CLI                                                                                          |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Localizar uma página                                                    | `compozy browser list --limit 20`                                                            |
+| Inspecionar o controle, as caixas de diálogo e os seletores de arquivos | `compozy browser get "$TAB_ID"`                                                              |
+| Visitar outra página                                                    | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
+| Assumir o controle                                                      | `compozy browser control take "$TAB_ID"`                                                     |
+| Liberar o controle                                                      | `compozy browser control release "$TAB_ID"`                                                  |
+| Inspecionar erros                                                       | `compozy browser journal list --tab "$TAB_ID" --kind error`                                  |
 
 Use `set_appearance` para alterar o fator de zoom, o esquema de cores ou ambos em uma única aba. Com o fator `1.25`, a área de visualização fica em 125%. O intervalo permitido vai de 0,25 a 5. O esquema de cores pode ser `light`, `dark` ou `system`. As configurações omitidas mantêm os valores atuais.
 
@@ -55,16 +55,16 @@ As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Coma
 
 Consulte o [registro de ferramentas](/docs/tools) para identificar os parâmetros de entrada e as permissões disponíveis.
 
-| Tarefa | Ferramentas canônicas |
-| ------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Inspecionar o mecanismo, os servidores e os perfis do navegador | `compozy__browser_status`, `compozy__browser_profiles` |
-| Localizar uma página aberta | `compozy__browser_list`, `compozy__browser_get` |
-| Abrir e fechar uma aba | `compozy__browser_open`, `compozy__browser_close` |
-| Navegar e interagir | `compozy__browser_navigate`, `compozy__browser_act` |
-| Inspecionar uma página ou aguardar uma condição | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
-| Salvar um PNG ou ler o diário | `compozy__browser_save_screenshot`, `compozy__browser_journal` |
-| Solicitar controle, trocar de runtime ou solicitar login | `compozy__browser_control`, `compozy__browser_request_login` |
-| Avaliar JavaScript com aprovação por padrão | `compozy__browser_evaluate` |
+| Tarefa                                                          | Ferramentas canônicas                                                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Inspecionar o mecanismo, os servidores e os perfis do navegador | `compozy__browser_status`, `compozy__browser_profiles`                        |
+| Localizar uma página aberta                                     | `compozy__browser_list`, `compozy__browser_get`                               |
+| Abrir e fechar uma aba                                          | `compozy__browser_open`, `compozy__browser_close`                             |
+| Navegar e interagir                                             | `compozy__browser_navigate`, `compozy__browser_act`                           |
+| Inspecionar uma página ou aguardar uma condição                 | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
+| Salvar um PNG ou ler o diário                                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
+| Solicitar controle, trocar de runtime ou solicitar login        | `compozy__browser_control`, `compozy__browser_request_login`                  |
+| Avaliar JavaScript com aprovação por padrão                     | `compozy__browser_evaluate`                                                   |
 
 Interrompa a entrada ao receber `browser_control_lost` ou `browser_control_human`. Confira quem tem o controle antes de retomar. Para enviar arquivos, obtenha o `chooser_id` atual com `compozy__browser_get`. Os caminhos usados pelo agente devem permanecer nas raízes autorizadas do workspace.
 
@@ -108,10 +108,10 @@ Use `browser.navigated`, `browser.console_error`, `browser.control_taken` e `bro
 
 Declare cada método no manifesto da [extensão](/docs/extensions). O CompozyOS determina a área de consentimento a partir desses métodos.
 
-| Área de consentimento | Métodos |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browser.read` | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
-| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login` |
+| Área de consentimento | Métodos                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browser.read`        | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
+| `browser.write`       | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login`                                       |
 
 Um método não declarado retorna `capability_denied` (JSON-RPC `-32001`). Extensões não podem avaliar JavaScript, mudar o controle ou o runtime, gerenciar perfis do navegador ou políticas do Vault nem resolver solicitações de login.
 

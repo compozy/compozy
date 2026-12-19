@@ -18,34 +18,34 @@ max_fps = 10
 
 As configurações de perfil e de workspace podem substituir estas chaves de `[browser]`. As alterações entram em vigor sem reiniciar o daemon.
 
-| Chave | Padrão | Comportamento |
-| ------------------------ | -------------- | ------------------------------------------------------------------------------------------- |
-| `enabled` | `true` | Ativa o navegador integrado. |
-| `default_runtime` | `"auto"` | Usa o runtime ativo ou escolhe um para quem fez a chamada. Use `"headless"` para solicitar o Chromium. |
-| `max_tabs_per_workspace` | `16` | Aceita de 1 a 32 abas, até o limite do daemon. |
-| `idle_tab_timeout` | `"30m"` | Fecha abas autônomas ociosas sem visualizadores, monitores ou solicitações de login pendentes. |
-| `idle_browser_timeout` | `"5m"` | Encerra o Chromium quando a última aba é fechada. |
-| `default_viewport` | `"fill"` | Use `fill`, `preset:<id>` ou dimensões como `1280x800`. |
-| `default_zoom` | `1.0` | Defina um fator de zoom entre 0,25 e 5,0. |
-| `default_appearance` | `"system"` | Use `system`, `light` ou `dark`. |
-| `search_engine` | `"duckduckgo"` | Escolha `duckduckgo`, `google`, `bing`, `brave`, `kagi` ou `custom`. |
-| `custom_search_url` | `""` | Inclua `%s` para o texto da pesquisa ao selecionar `custom`. |
-| `terminal_open` | `false` | Define `BROWSER` nos terminais integrados para usar o wrapper do CompozyOS. |
-| `link_target` | `"app"` | Escolha `app` ou `system` para abrir links. |
-| `journal_retention_days` | `30` | Remove registros antigos do diário e artefatos do navegador sem referências após esse período. |
+| Chave                    | Padrão         | Comportamento                                                                                          |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------ |
+| `enabled`                | `true`         | Ativa o navegador integrado.                                                                           |
+| `default_runtime`        | `"auto"`       | Usa o runtime ativo ou escolhe um para quem fez a chamada. Use `"headless"` para solicitar o Chromium. |
+| `max_tabs_per_workspace` | `16`           | Aceita de 1 a 32 abas, até o limite do daemon.                                                         |
+| `idle_tab_timeout`       | `"30m"`        | Fecha abas autônomas ociosas sem visualizadores, monitores ou solicitações de login pendentes.         |
+| `idle_browser_timeout`   | `"5m"`         | Encerra o Chromium quando a última aba é fechada.                                                      |
+| `default_viewport`       | `"fill"`       | Use `fill`, `preset:<id>` ou dimensões como `1280x800`.                                                |
+| `default_zoom`           | `1.0`          | Defina um fator de zoom entre 0,25 e 5,0.                                                              |
+| `default_appearance`     | `"system"`     | Use `system`, `light` ou `dark`.                                                                       |
+| `search_engine`          | `"duckduckgo"` | Escolha `duckduckgo`, `google`, `bing`, `brave`, `kagi` ou `custom`.                                   |
+| `custom_search_url`      | `""`           | Inclua `%s` para o texto da pesquisa ao selecionar `custom`.                                           |
+| `terminal_open`          | `false`        | Define `BROWSER` nos terminais integrados para usar o wrapper do CompozyOS.                            |
+| `link_target`            | `"app"`        | Escolha `app` ou `system` para abrir links.                                                            |
+| `journal_retention_days` | `30`           | Remove registros antigos do diário e artefatos do navegador sem referências após esse período.         |
 
 ## Configurações do daemon
 
 Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon. Configurações específicas do perfil e do workspace e gravações de agentes não podem alterá-las.
 
-| Chave | Padrão | Comportamento |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
-| `executable_path` | `""` | Especifique um binário do Chromium para evitar o download automático. |
-| `sandbox` | `true` | Executa o Chromium com a sandbox. |
-| `max_tabs_daemon` | `32` | Limita o total de abas de todos os workspaces a um valor entre 1 e 64. |
-| `max_browser_processes` | `8` | Permite de 1 a 16 processos persistentes do Chromium. |
-| `vault_allowed_origins` | `[]` | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `false` | Permite que o operador autorize a importação de cookies em hosts com um adaptador de importação. |
+| Chave                   | Padrão  | Comportamento                                                                                                      |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `executable_path`       | `""`    | Especifique um binário do Chromium para evitar o download automático.                                              |
+| `sandbox`               | `true`  | Executa o Chromium com a sandbox.                                                                                  |
+| `max_tabs_daemon`       | `32`    | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
+| `max_browser_processes` | `8`     | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
+| `vault_allowed_origins` | `[]`    | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
+| `cookie_import_enabled` | `false` | Permite que o operador autorize a importação de cookies em hosts com um adaptador de importação.                   |
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
@@ -55,11 +55,11 @@ A importação de cookies vem desativada por padrão. Hosts com a importação d
 
 Todas as configurações de `[browser.remote]` exigem o escopo do daemon. Cada visualizador remoto tem limites próprios. Uma conexão remota lenta não reduz a qualidade da transmissão para um visualizador local.
 
-| Chave | Padrão | Comportamento |
-| ------------- | ------- | ------------------------------------------- |
-| `enabled` | `true` | Permite transmitir o navegador remotamente. |
-| `max_fps` | `15` | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
-| `max_quality` | `60` | Limita a qualidade JPEG a um valor entre 10 e 90. |
-| `max_width` | `1440` | Limita a largura do quadro a um valor entre 320 e 2.560 pixels. |
+| Chave         | Padrão | Comportamento                                                     |
+| ------------- | ------ | ----------------------------------------------------------------- |
+| `enabled`     | `true` | Permite transmitir o navegador remotamente.                       |
+| `max_fps`     | `15`   | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
+| `max_quality` | `60`   | Limita a qualidade JPEG a um valor entre 10 e 90.                 |
+| `max_width`   | `1440` | Limita a largura do quadro a um valor entre 320 e 2.560 pixels.   |
 
 O escopo `browsers:read` permite a visualização. O envio de comandos e a confirmação de login exigem `browsers:operate`. A administração dos perfis do navegador e as alterações nas políticas do Vault exigem `remote:admin`. As sessões existentes mantêm as permissões recebidas. Novas concessões dependem do suporte do host, das permissões do dispositivo e do limite `remote.max_scopes` definido pelo operador. Se receber `remote_scope_denied`, confira os três antes de se reconectar.

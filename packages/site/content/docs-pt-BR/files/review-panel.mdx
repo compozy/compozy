@@ -21,10 +21,10 @@ O painel começa com 45% da largura da janela. Você pode ajustar a largura entr
 
 ### Escopos
 
-| Escopo | Comparação |
-| --------------- | ------------------------------------------------------------------------------------------------------ |
-| **Branch** | Do ancestral comum com a branch base até a árvore de trabalho, incluindo arquivos sem commit e não rastreados. |
-| **Sem commit** | De `HEAD` até a árvore de trabalho, incluindo arquivos não rastreados. |
+| Escopo         | Comparação                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Branch**     | Do ancestral comum com a branch base até a árvore de trabalho, incluindo arquivos sem commit e não rastreados. |
+| **Sem commit** | De `HEAD` até a árvore de trabalho, incluindo arquivos não rastreados.                                         |
 
 Se o Git não encontrar uma base para a raiz, só a opção **Sem commit** estará disponível.
 
@@ -56,11 +56,11 @@ O CompozyOS compara cada patch com o resumo de origem. Se a branch avançar ou u
 
 ### Outros estados
 
-| Estado | O que você vê |
-| -------------------------------- | ------------------------------------------------------------------------------- |
-| Nenhuma alteração no escopo | **Nenhuma alteração em relação a main** ou **Nenhuma alteração sem commit** |
+| Estado                          | O que você vê                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Nenhuma alteração no escopo     | **Nenhuma alteração em relação a main** ou **Nenhuma alteração sem commit**                        |
 | A raiz não é um repositório Git | **Esta pasta não é um repositório Git** · “Alterações requer o Git. Arquivos continua disponível.” |
-| Falha na leitura do resumo | **Não foi possível ler as alterações** com **Tentar novamente** |
-| Falha no patch de um arquivo | **Não foi possível carregar este diff** com **Tentar novamente** nesse arquivo |
+| Falha na leitura do resumo      | **Não foi possível ler as alterações** com **Tentar novamente**                                    |
+| Falha no patch de um arquivo    | **Não foi possível carregar este diff** com **Tentar novamente** nesse arquivo                     |
 
 **Abrir em Arquivos** abre o arquivo no [app Arquivos](/docs/files/files-app) do projeto, em uma aba ao lado da sessão. O app usa a raiz da sessão e mostra a primeira linha alterada do arquivo.

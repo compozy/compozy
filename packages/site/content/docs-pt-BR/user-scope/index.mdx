@@ -11,13 +11,13 @@ O **escopo do usuário** reúne esse trabalho. Cada perfil tem seu próprio esco
 
 ## O que funciona no escopo do usuário
 
-| Disponível em Usuário | Indisponível em Usuário |
-| ----------------------------------------------------------------- | --------------------------------------------- |
-| Criação, envio de prompts, retomada e derivação de sessões, sessões filhas e Goals | Worktrees |
-| Execuções e solicitações de Loops | Configurações e remoção de workspaces |
-| Terminais e seus históricos | Camadas de configuração do workspace e do perfil no workspace |
-| Tarefas e automações sem projeto de destino | |
-| Heartbeat e soul das sessões de usuário | |
+| Disponível em Usuário                                                              | Indisponível em Usuário                                       |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Criação, envio de prompts, retomada e derivação de sessões, sessões filhas e Goals | Worktrees                                                     |
+| Execuções e solicitações de Loops                                                  | Configurações e remoção de workspaces                         |
+| Terminais e seus históricos                                                        | Camadas de configuração do workspace e do perfil no workspace |
+| Tarefas e automações sem projeto de destino                                        |                                                               |
+| Heartbeat e soul das sessões de usuário                                            |                                                               |
 
 O trabalho do usuário lê as configurações integradas, do marketplace, do usuário, do perfil e do próprio agente. As sobreposições de projeto nunca se aplicam, mesmo que o diretório de trabalho contenha um projeto.
 
@@ -31,20 +31,23 @@ work_dir = "~"
 O diretório de trabalho padrão é a pasta pessoal. Uma sobreposição de perfil pode definir uma pasta diferente para cada perfil. Após a expansão de `~`, o valor precisa indicar uma pasta existente por caminho absoluto. Caso contrário, as novas execuções falham com `user_scope_work_dir_invalid`. Os itens existentes continuam na lista. As alterações valem a partir da próxima inicialização. Consulte [`[user_scope]`](/docs/configuration/config-toml#userscope).
 
 <OperatorNote>
-  O diretório de trabalho é o ponto inicial da execução. Ele não isola os arquivos. As ferramentas do provider podem ler e gravar em qualquer local acessível à sua conta do sistema operacional. O acesso a um projeto registrado pelas interfaces do CompozyOS continua sujeito ao [modo de permissão](/docs/sessions/permissions#cross-workspace-access) da sessão.
+  O diretório de trabalho é o ponto inicial da execução. Ele não isola os arquivos. As ferramentas
+  do provider podem ler e gravar em qualquer local acessível à sua conta do sistema operacional. O
+  acesso a um projeto registrado pelas interfaces do CompozyOS continua sujeito ao [modo de
+  permissão](/docs/sessions/permissions#cross-workspace-access) da sessão.
 </OperatorNote>
 
 ## Como indicar o escopo do usuário com `@user`
 
 `@user` é o nome explícito do escopo do usuário. Use-o onde for possível indicar um workspace.
 
-| Interface | Forma |
-| -------------- | ---------------------------------------------------- |
-| CLI | `--workspace @user` ou `compozy session new --user` |
-| Caminhos HTTP/UDS | `/api/workspaces/@user/...` |
-| Consulta HTTP/UDS | `workspace_id=@user` ou `workspace=@user` |
-| Ferramentas nativas | `"workspace": "@user"` |
-| Criação de sessão | `{"scope": "user"}` em `POST /api/sessions` |
+| Interface           | Forma                                               |
+| ------------------- | --------------------------------------------------- |
+| CLI                 | `--workspace @user` ou `compozy session new --user` |
+| Caminhos HTTP/UDS   | `/api/workspaces/@user/...`                         |
+| Consulta HTTP/UDS   | `workspace_id=@user` ou `workspace=@user`           |
+| Ferramentas nativas | `"workspace": "@user"`                              |
+| Criação de sessão   | `{"scope": "user"}` em `POST /api/sessions`         |
 
 `@user` sempre indica o escopo do usuário do perfil em uso. Um workspace vazio nunca indica Usuário. Nas respostas, os itens do usuário têm `workspace_id` vazio ou ausente. As sessões também incluem `"scope": "user"`. Tarefas e automações aceitam `user`, `@user` ou `global` como escopo de entrada. As linhas continuam a informar `"scope": "global"` para esse mesmo escopo. A criação fixa o escopo. Atualizações não podem alterá-lo.
 
@@ -54,14 +57,14 @@ Usuário é um escopo próprio. A sessão de usuário pertence ao escopo do usu�
 
 ## Erros
 
-| Código | Quando ocorre |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| `session_create_scope_conflict` | A solicitação enviou `scope: "user"` junto com um campo de workspace, caminho ou worktree. |
-| `user_scope_worktree_unsupported` | Uma rota ou um parâmetro de worktree usou `@user`. |
-| `user_scope_unsupported` | A solicitação enviou `@user` para uma rota exclusiva de projetos. |
-| `user_scope_work_dir_invalid` | `[user_scope] work_dir` está ausente, indica um caminho relativo ou não aponta para uma pasta. |
-| `workspace_home_forbidden` | Você tentou registrar a pasta pessoal ou `COMPOZY_HOME` como projeto. |
-| `workspace_name_reserved` | O nome do novo projeto é `user`, é `global` ou começa com `@`. |
+| Código                            | Quando ocorre                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `session_create_scope_conflict`   | A solicitação enviou `scope: "user"` junto com um campo de workspace, caminho ou worktree.     |
+| `user_scope_worktree_unsupported` | Uma rota ou um parâmetro de worktree usou `@user`.                                             |
+| `user_scope_unsupported`          | A solicitação enviou `@user` para uma rota exclusiva de projetos.                              |
+| `user_scope_work_dir_invalid`     | `[user_scope] work_dir` está ausente, indica um caminho relativo ou não aponta para uma pasta. |
+| `workspace_home_forbidden`        | Você tentou registrar a pasta pessoal ou `COMPOZY_HOME` como projeto.                          |
+| `workspace_name_reserved`         | O nome do novo projeto é `user`, é `global` ou começa com `@`.                                 |
 
 ## Atualização da v0.3
 

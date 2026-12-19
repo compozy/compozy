@@ -10,7 +10,9 @@ Em geral, os agentes permanecem no projeto ou no escopo do usuário e no perfil 
 Reserve cerca de dez minutos.
 
 <OperatorNote>
-  Conceda esse acesso apenas a agentes em que você confia para todo o seu trabalho. Em caso de injeção de prompt, o agente pode ler e alterar todos os projetos. As aprovações de ferramentas continuam em vigor. Escolha o modo `permissions` com cuidado.
+  Conceda esse acesso apenas a agentes em que você confia para todo o seu trabalho. Em caso de
+  injeção de prompt, o agente pode ler e alterar todos os projetos. As aprovações de ferramentas
+  continuam em vigor. Escolha o modo `permissions` com cuidado.
 </OperatorNote>
 
 ## Antes de começar
@@ -111,19 +113,19 @@ compozy logs --workspace @user --type workspace.access_granted --session <sessio
 
 ## O que a permissão permite
 
-| Ação | Agente comum | Agente com acesso irrestrito |
-| ---------------------------------------------------------------- | -------------------------------- | -------------------------------- |
-| Trabalhar no próprio projeto ou escopo do usuário | Permitido | Permitido |
-| Acessar outro projeto ou o escopo do usuário a partir de um projeto | Depende do modo de permissão e do consentimento | Permitido com auditoria |
-| Ler outro perfil (`profile=`, `all_profiles=true`) | Depende do modo de permissão e do consentimento | Permitido com auditoria |
-| Alterar trabalho em outro perfil | Negado | Permitido com auditoria |
-| Ler dados agregados de Todos os projetos | Depende do modo de permissão e do consentimento | Permitido com auditoria |
-| Gravar por uma rota de Todos os projetos | `agent_scope_denied` | Permitido com auditoria |
-| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Só no próprio projeto | Permitido com auditoria |
-| Desktop de Todos os projetos e desktops de outros perfis | Negado | Negado |
-| Presença e confirmações de recebimento e leitura de notificações | Negado | Negado |
-| Definir ou ampliar `workspace_access` | `workspace_access_operator_only` | `workspace_access_operator_only` |
-| Ferramentas de risco | Conforme `permissions` | Conforme `permissions` |
+| Ação                                                                        | Agente comum                                    | Agente com acesso irrestrito     |
+| --------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------- |
+| Trabalhar no próprio projeto ou escopo do usuário                           | Permitido                                       | Permitido                        |
+| Acessar outro projeto ou o escopo do usuário a partir de um projeto         | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
+| Ler outro perfil (`profile=`, `all_profiles=true`)                          | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
+| Alterar trabalho em outro perfil                                            | Negado                                          | Permitido com auditoria          |
+| Ler dados agregados de Todos os projetos                                    | Depende do modo de permissão e do consentimento | Permitido com auditoria          |
+| Gravar por uma rota de Todos os projetos                                    | `agent_scope_denied`                            | Permitido com auditoria          |
+| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Só no próprio projeto                           | Permitido com auditoria          |
+| Desktop de Todos os projetos e desktops de outros perfis                    | Negado                                          | Negado                           |
+| Presença e confirmações de recebimento e leitura de notificações            | Negado                                          | Negado                           |
+| Definir ou ampliar `workspace_access`                                       | `workspace_access_operator_only`                | `workspace_access_operator_only` |
+| Ferramentas de risco                                                        | Conforme `permissions`                          | Conforme `permissions`           |
 
 O trabalho que o agente cria em um perfil pertence a esse perfil. Os hooks de `tool.pre_call` continuam a executar primeiro. Eles podem negar ou restringir uma chamada autorizada.
 

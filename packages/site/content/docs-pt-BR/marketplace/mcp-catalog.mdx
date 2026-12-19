@@ -15,25 +15,25 @@ Consulte o catálogo ativo do daemon antes de instalar. Esta página descreve os
 
 ## Entradas empacotadas
 
-| Entrada | Distribuição | Escopo e restrições padrão |
-| --------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Context7 | Pacote npm com versão fixa `@upstash/context7-mcp@3.2.3` | Escopo global. A chave de API é opcional. |
-| GitHub | Imagem Docker oficial `v1.8.0` com digest fixo | Escopo do workspace. Usa o modo `--read-only` do GitHub. |
-| Linear | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Notion | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Sentry | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| PostgreSQL (Yaw Labs) | Pacote npm com versão fixa `@yawlabs/postgres-mcp@0.7.0` | Escopo do workspace. O servidor mantido pela Yaw Labs permite apenas leitura por padrão. |
-| Supabase | Streamable HTTP hospedado | Escopo do workspace. Exige uma referência de projeto e fixa `read_only=true`. |
-| Brave Search | Pacote npm com versão fixa `@brave/brave-search-mcp-server@2.1.0` | Escopo do workspace. Exige uma chave da API do Brave. |
-| Playwright | Pacote npm com versão fixa `@playwright/mcp@0.0.78` | Escopo do workspace. Inicia com `--headless`. |
-| Stripe | Streamable HTTP hospedado | Escopo do workspace. Consulte clientes, pagamentos, faturas e assinaturas. As permissões do provedor continuam a reger as movimentações financeiras. |
-| PostHog | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Airtable | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| GitLab | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Atlassian | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Grafana | Pacote uvx com versão fixa `mcp-grafana==1.0.0` | Escopo do workspace. Exige uma URL do Grafana e um token de conta de serviço. Inicia com `--disable-write`. |
-| Cal.com | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
-| Cloudflare Code Mode | Streamable HTTP hospedado | Escopo do workspace. A descoberta e o registro OAuth são automáticos. |
+| Entrada               | Distribuição                                                      | Escopo e restrições padrão                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Context7              | Pacote npm com versão fixa `@upstash/context7-mcp@3.2.3`          | Escopo global. A chave de API é opcional.                                                                                                            |
+| GitHub                | Imagem Docker oficial `v1.8.0` com digest fixo                    | Escopo do workspace. Usa o modo `--read-only` do GitHub.                                                                                             |
+| Linear                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Notion                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Sentry                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| PostgreSQL (Yaw Labs) | Pacote npm com versão fixa `@yawlabs/postgres-mcp@0.7.0`          | Escopo do workspace. O servidor mantido pela Yaw Labs permite apenas leitura por padrão.                                                             |
+| Supabase              | Streamable HTTP hospedado                                         | Escopo do workspace. Exige uma referência de projeto e fixa `read_only=true`.                                                                        |
+| Brave Search          | Pacote npm com versão fixa `@brave/brave-search-mcp-server@2.1.0` | Escopo do workspace. Exige uma chave da API do Brave.                                                                                                |
+| Playwright            | Pacote npm com versão fixa `@playwright/mcp@0.0.78`               | Escopo do workspace. Inicia com `--headless`.                                                                                                        |
+| Stripe                | Streamable HTTP hospedado                                         | Escopo do workspace. Consulte clientes, pagamentos, faturas e assinaturas. As permissões do provedor continuam a reger as movimentações financeiras. |
+| PostHog               | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Airtable              | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| GitLab                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Atlassian             | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Grafana               | Pacote uvx com versão fixa `mcp-grafana==1.0.0`                   | Escopo do workspace. Exige uma URL do Grafana e um token de conta de serviço. Inicia com `--disable-write`.                                          |
+| Cal.com               | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Cloudflare Code Mode  | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
 
 As distribuições locais usam versões exatas para impedir que uma atualização do catálogo selecione outro pacote sem aviso. A distribuição Docker também fixa o digest verificado da imagem. Nas integrações hospedadas, a versão do pacote identifica a configuração publicada. O provedor controla a versão do serviço em execução.
 

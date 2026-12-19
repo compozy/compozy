@@ -39,14 +39,14 @@ O comando `sources add` também aceita o caminho absoluto de uma pasta ou a URL 
 
 A [referência da API do Marketplace](/docs/api/marketplace) documenta as mesmas operações por HTTP e UDS.
 
-| Operação | Comportamento |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `GET /api/marketplace/sources` | Lista todas as fontes na ordem do daemon, inclusive as predefinidas desativadas. |
+| Operação                                     | Comportamento                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `GET /api/marketplace/sources`               | Lista todas as fontes na ordem do daemon, inclusive as predefinidas desativadas.      |
 | `POST /api/marketplace/sources?dry_run=true` | Inspeciona `{ "ref": "example/team-plugins", "name": "team" }` sem registrar a fonte. |
-| `POST /api/marketplace/sources` | Valida e salva a fonte e depois atualiza os pacotes dela. |
-| `PATCH /api/marketplace/sources/team` | Envie `{ "enabled": false }` ou `{ "enabled": true }`. |
-| `DELETE /api/marketplace/sources/team` | Remove uma fonte personalizada. |
-| `POST /api/marketplace/sources/team/refresh` | Retorna o estado atual, inclusive o estado degradado se a obtenção falhar. |
+| `POST /api/marketplace/sources`              | Valida e salva a fonte e depois atualiza os pacotes dela.                             |
+| `PATCH /api/marketplace/sources/team`        | Envie `{ "enabled": false }` ou `{ "enabled": true }`.                                |
+| `DELETE /api/marketplace/sources/team`       | Remove uma fonte personalizada.                                                       |
+| `POST /api/marketplace/sources/team/refresh` | Retorna o estado atual, inclusive o estado degradado se a obtenção falhar.            |
 
 Cada fonte inclui `stability: experimental` e um array `diagnostics`. Uma fonte com estado `degraded` mantém a última lista obtida com sucesso. O daemon não consulta fontes desativadas nem as mostra no catálogo. Uma fonte que ainda não passou por leitura informa `never`. O comando `compozy marketplace refresh` informa o estado de todas as fontes. Ele retorna o código 1 apenas se todas as tentativas falharem.
 
@@ -174,13 +174,13 @@ Use este corpo com `POST /api/extensions`. Inclua `"enable": true` para ativar a
 
 O daemon guarda uma cópia do pacote listado no cache do próprio diretório base e verifica o digest na leitura. Na atualização, remove pacotes sem referências, dos mais antigos para os mais novos, para respeitar o limite de 1 GiB. As entradas atuais do catálogo e os registros de procedência das instalações mantêm os pacotes fixados. Publicações em andamento terminam antes da leitura desses vínculos. Se apenas os pacotes fixados ultrapassarem o limite, a atualização informará o erro de capacidade e preservará os pacotes. A instalação usa os bytes em cache mesmo se a fonte mudar ou ficar indisponível. Blobs ausentes ou corrompidos aparecem no catálogo com `install_blocker: package_unavailable`. O daemon pode obter o blob de novo e só prossegue se o digest ainda corresponder.
 
-| Resposta | Próxima etapa |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `404 marketplace_source_not_found` | Escolha uma fonte registrada no catálogo atual. |
-| `409 extension_source_changed` | Atualize o catálogo, examine o novo pacote e aprove o novo digest. |
-| `503 source_unreachable` | Restabeleça o acesso à fonte e tente instalar o pacote aprovado de novo. |
-| `422 extension_checksum_unverified` | Revise o pacote não verificado e dê consentimento explícito. |
-| `422 extension_unverified_policy_blocked` | Revise a política de confiança de extensões do daemon. |
+| Resposta                                  | Próxima etapa                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| `404 marketplace_source_not_found`        | Escolha uma fonte registrada no catálogo atual.                          |
+| `409 extension_source_changed`            | Atualize o catálogo, examine o novo pacote e aprove o novo digest.       |
+| `503 source_unreachable`                  | Restabeleça o acesso à fonte e tente instalar o pacote aprovado de novo. |
+| `422 extension_checksum_unverified`       | Revise o pacote não verificado e dê consentimento explícito.             |
+| `422 extension_unverified_policy_blocked` | Revise a política de confiança de extensões do daemon.                   |
 
 As atualizações selecionam o pacote atual pela origem da instalação e comparam os digests, mesmo quando a versão não mudou. Elas preservam o comportamento de entrada, publicação, vinculação e reversão. Consulte a fonte registrada, a revisão resolvida, o formato e o digest com `compozy extension provenance <installed-name> -o json`.
 

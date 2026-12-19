@@ -5,11 +5,11 @@ description: "Consulte dados persistentes dos comandos, entenda a saída tempor�
 
 O CompozyOS divide o histórico do terminal em três classes de dados.
 
-| Dados | Padrão | Duração |
-| ------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------- |
-| Dados dos comandos | Sempre ativo | Até a exclusão do workspace |
-| Saída ao vivo, histórico de rolagem e trecho final limitado da saída | Temporários e limitados | Até o encerramento do terminal ou do runtime do daemon |
-| Gravação integral | Desativada. Ative por terminal ou com `[terminal].recording` | Até o fim do período de retenção configurado ou a exclusão do workspace |
+| Dados                                                                | Padrão                                                       | Duração                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Dados dos comandos                                                   | Sempre ativo                                                 | Até a exclusão do workspace                                             |
+| Saída ao vivo, histórico de rolagem e trecho final limitado da saída | Temporários e limitados                                      | Até o encerramento do terminal ou do runtime do daemon                  |
+| Gravação integral                                                    | Desativada. Ative por terminal ou com `[terminal].recording` | Até o fim do período de retenção configurado ou a exclusão do workspace |
 
 O diário cria uma linha a cada limite de comando detectado em um terminal do CompozyOS. Ele registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, tamanho da saída, truncamento e método de detecção. Enquanto estiver em execução, o daemon poderá incluir um trecho final tipado e limitado da saída nos resultados recentes. Essa projeção não fica armazenada e desaparece ao reiniciar. Entradas ocultas contribuem apenas com o número de caracteres, nunca com os bytes. Os valores `exact` e `marker` indicam limites autenticados. O valor de protocolo `idle` indica uma aproximação, que a interface identifica como estimativa. O trecho final ao vivo fornece contexto para diagnóstico e não permite a reprodução integral.
 

@@ -6,7 +6,9 @@ description: "Explore o catálogo de extensões, examine uma entrada e instale o
 Abra o Marketplace para navegar pelo catálogo de extensões e plugins agrupados por categoria. Uma extensão pode oferecer servidores MCP, skills, ferramentas, perfis e outros recursos. A lista de conteúdo mostra o que você vai adicionar. Use a busca para filtrar o catálogo. As entradas instaladas continuam identificadas na lista. Clique na contagem de extensões instaladas para abrir [Instaladas](/docs/marketplace/installed) e gerenciar as extensões locais.
 
 <OperatorNote>
-  Inicie o daemon antes de usar o Marketplace no app, pela CLI ou pela API. O [catálogo](/marketplace) público é um retrato do momento do build. O daemon gerencia o catálogo ativo e o estado das instalações.
+  Inicie o daemon antes de usar o Marketplace no app, pela CLI ou pela API. O
+  [catálogo](/marketplace) público é um retrato do momento do build. O daemon gerencia o catálogo
+  ativo e o estado das instalações.
 </OperatorNote>
 
 ## Explore e examine o catálogo
@@ -46,11 +48,11 @@ Cada linha oferece uma ação. **Adicionar** instala e ativa a entrada de uma s�
 
 Depois da adição, a linha mostra o que a extensão instalada ainda exige.
 
-| Linha | Significado |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| **Configurar** | Falta um valor obrigatório ou um servidor MCP aguarda login. Configurar abre essa etapa. |
-| **Tudo pronto** | Não há pendências. |
-| **Ativar** | A extensão está instalada e desativada. |
+| Linha           | Significado                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| **Configurar**  | Falta um valor obrigatório ou um servidor MCP aguarda login. Configurar abre essa etapa. |
+| **Tudo pronto** | Não há pendências.                                                                       |
+| **Ativar**      | A extensão está instalada e desativada.                                                  |
 
 Se a instalação funcionar e a ativação falhar, a extensão continuará instalada. A linha mostrará “Não foi possível ativar” com **Tentar novamente**. Uma notificação exibirá `Added <name> but couldn't turn it on`. Tente de novo ou ative a extensão depois em [Instaladas](/docs/marketplace/installed).
 
