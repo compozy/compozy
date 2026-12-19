@@ -86,6 +86,17 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func browserOperationUnavailable(c *gin.Context, op string) bool {
+	switch op {
+	case "journal-facets", "recent-visits", "downloads", "download-dismiss":
+		c.JSON(http.StatusNotImplemented, browser.Error{
+			Code: "not_implemented", Message: "The daemon does not support this browser operation yet.",
+		})
+		return true
+	}
+	return false
+}
+
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if h.Browser == nil {
@@ -97,11 +108,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
-		switch op {
-		case "journal-facets", "recent-visits", "downloads", "download-dismiss":
-			c.JSON(http.StatusNotImplemented, gin.H{
-				errorCodeKey: "not_implemented", "message": "The daemon does not support this browser operation yet.",
-			})
+		if browserOperationUnavailable(c, op) {
 			return
 		}
 		ctx := c.Request.Context()

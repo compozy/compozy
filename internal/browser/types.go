@@ -127,6 +127,16 @@ type TabState string
 type ActionOutcome string
 type CloseReason string
 
+const (
+	CloseByUser         CloseReason = "closed_by_user"
+	CloseByAgent        CloseReason = "closed_by_agent"
+	CloseIdle           CloseReason = "idle"
+	CloseLoopCanceled   CloseReason = "loop_cancelled" //nolint:misspell // Browser wire spelling.
+	CloseProfileCleared CloseReason = "profile_cleared"
+	CloseRuntimeSwitch  CloseReason = "runtime_switch"
+	CloseCrashed        CloseReason = "crashed"
+)
+
 type TabOrigin struct {
 	CreatorKind ActorKind `json:"creator_kind"`
 	Background  bool      `json:"background"`
