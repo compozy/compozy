@@ -3,13 +3,16 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -151,4 +154,127 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 		sources = append(sources, source)
 	}
 	return sources, nil
+}
+
+type browserDesktopPage struct {
+	*desktoprelay.Driver
+	session *browserRelaySession
+	binding *browserRelayBinding
+	epoch   atomic.Uint64
+	writer  atomic.Value
+}
+
+var _ browser.PageDriver = (*browserDesktopPage)(nil)
+
+func (p *browserDesktopPage) Close(ctx context.Context) error {
+	p.session.forget(p.binding)
+	return errors.Join(p.Driver.Close(ctx), p.session.refreshPolicy(ctx))
+}
+
+func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {
+	if err := p.Driver.FenceTakeover(ctx, epoch); err != nil {
+		return err
+	}
+	p.epoch.Store(epoch)
+	return p.syncWriter(ctx)
+}
+
+func (p *browserDesktopPage) syncWriter(ctx context.Context) error {
+	writer := p.binding.tab.Writer
+	if writer == nil {
+		return nil
+	}
+	kind := writer()
+	if previous := p.writer.Load(); previous == kind {
+		return nil
+	}
+	if err := p.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
+		return err
+	}
+	p.writer.Store(kind)
+	return nil
+}
+
+func (p *browserDesktopPage) Call(
+	ctx context.Context,
+	sid string,
+	epoch uint64,
+	method string,
+	params, result any,
+) error {
+	if epoch > 0 {
+		if err := p.syncWriter(ctx); err != nil {
+			return err
+		}
+	}
+	if epoch == 0 && method == "Runtime.evaluate" {
+		epoch = p.epoch.Load()
+	}
+	return p.Driver.Call(ctx, sid, epoch, method, params, result)
+}
+
+// The socket reader must never wait for a control transfer. Its acknowledgement
+// travels on the same socket. Coalesce size and state bursts per binding.
+func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.tabs[e.TabID]
+	if b == nil || b.generation != e.DriverGen {
+		return
+	}
+	for i, old := range s.queued {
+		if old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
+			s.queued[i] = e
+			return
+		}
+	}
+	s.queued = append(s.queued, e)
+	select {
+	case s.notices <- struct{}{}:
+	default:
+	}
+}
+
+func (s *browserRelaySession) handleNotices(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.notices:
+			s.mu.Lock()
+			batch := s.queued
+			s.queued = nil
+			s.mu.Unlock()
+			for _, e := range batch {
+				b := s.binding(e.TabID, e.DriverGen)
+				if b == nil {
+					continue
+				}
+				if err := s.applyNotice(ctx, b, e); err != nil {
+					slog.WarnContext(ctx, "Cannot apply a desktop browser event.", "tab_id", e.TabID, "event", e.Type)
+				}
+			}
+		}
+	}
+}
+
+func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
+	switch e.Type {
+	case "viewer_size":
+		if b.tab.ViewerSize != nil {
+			return b.tab.ViewerSize(ctx, e.Width, e.Height)
+		}
+		return nil
+	case "load_failed":
+		if b.tab.LoadFailed != nil {
+			b.tab.LoadFailed(e.URL, e.Code)
+		}
+		return nil
+	case "detached":
+		if e.Reason != "crashed" {
+			return nil
+		}
+		e.Type = e.Reason
+	}
+	return b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
 }

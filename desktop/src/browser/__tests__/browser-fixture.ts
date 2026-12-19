@@ -46,7 +46,7 @@ type Ask = (
 type Intercept = (details: Request, reply: (decision: { cancel: boolean }) => void) => void;
 
 export function electronFixture() {
-  const partition = {
+  const partition = Object.assign(new EventEmitter(), {
     setDevicePermissionHandler: vi.fn<(handler: () => boolean) => void>(),
     setPermissionCheckHandler: vi.fn<(handler: Check) => void>(),
     setPermissionRequestHandler: vi.fn<(handler: Ask) => void>(),
@@ -55,7 +55,7 @@ export function electronFixture() {
     clearCache: vi.fn(async () => {}),
     clearAuthCache: vi.fn(async () => {}),
     closeAllConnections: vi.fn(async () => {}),
-  };
+  });
   const session = partition as unknown as Session;
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
   const product = Object.assign(new EventEmitter(), {
@@ -80,15 +80,19 @@ export function electronFixture() {
     mainFrame: { origin: site },
     hostWebContents: product,
     ipc: new EventEmitter(),
+    isFocused: vi.fn(() => true),
     getURL: vi.fn(() => site + "/home"),
     isDestroyed: vi.fn(() => false),
     isDevToolsOpened: vi.fn(() => false),
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
     reloadIgnoringCache: vi.fn(),
+    setZoomFactor: vi.fn(),
     send: vi.fn(),
     setWindowOpenHandler:
-      vi.fn<(handler: (request: { url: string }) => { action: string }) => void>(),
+      vi.fn<
+        (handler: (request: { url: string; disposition?: string }) => { action: string }) => void
+      >(),
     debugger: Object.assign(new EventEmitter(), {
       attach: vi.fn(),
       detach: vi.fn(),

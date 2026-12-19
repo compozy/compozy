@@ -16,6 +16,7 @@ interface Envelope extends Command, NavigationPolicy {
   partition: string;
   allow?: boolean;
   active?: boolean;
+  human?: boolean;
   purges?: { purge_id: string; partition: string }[];
 }
 
@@ -72,24 +73,24 @@ export class CdpRelay {
       try {
         const lines = (this.#line + chunk).split("\n");
         this.#line = lines.pop() ?? "";
-        if (Buffer.byteLength(this.#line) > maxFrame) return this.close();
+        if (Buffer.byteLength(this.#line) > maxFrame) return this.close(true);
         for (const line of lines) {
-          if (Buffer.byteLength(line) > maxFrame) return this.close();
+          if (Buffer.byteLength(line) > maxFrame) return this.close(true);
           this.#receive(JSON.parse(line));
         }
       } catch {
-        this.close();
+        this.close(true);
       }
     });
-    stream.once("error", () => this.close());
-    stream.once("end", () => this.close());
-    stream.once("close", () => this.close());
+    stream.once("error", () => this.close(true));
+    stream.once("end", () => this.close(true));
+    stream.once("close", () => this.close(true));
   }
 
   #send(frame: Record<string, unknown>): void {
     if (this.#closed) return;
     const line = JSON.stringify(frame) + "\n";
-    if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close();
+    if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close(true);
     this.#stream.write(line);
   }
 
@@ -144,6 +145,13 @@ export class CdpRelay {
     return guest.contents;
   }
 
+  async setDisplay(window: BrowserWindow, tab: string, fill: boolean, zoom: number) {
+    const guest = this.#guests.get(tab);
+    if (!guest || guest.window !== window || guest.contents.isDestroyed())
+      throw new Error("Browser guest unavailable.");
+    await guest.driver.setDisplay(fill, zoom);
+  }
+
   permits(grant: AttachGrant): boolean {
     return (
       !this.#closed &&
@@ -158,6 +166,16 @@ export class CdpRelay {
     this.#grants.delete(tab_id);
     const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
     const emit = (type: string, data?: Record<string, unknown>) => {
+      if (type === "shortcut") {
+        if (
+          this.guestForWindow(window, tab_id) === contents &&
+          !window.isDestroyed() &&
+          this.#product.mainFrame.origin === this.#origin &&
+          contents.isFocused()
+        )
+          this.#product.send("browser:shortcut", { tab_id, key: data?.key, meta: data?.meta });
+        return;
+      }
       if (type === "detached") this.#guests.delete(tab_id);
       if (type === "devtools" && !window.isDestroyed()) {
         window.webContents.send("browser:devtools", { tab_id, open: data?.open });
@@ -205,9 +223,10 @@ export class CdpRelay {
       });
       const driver = new GuestDriver(contents, emit);
       this.#guests.set(tab_id, { driver, grant, contents, window });
-      contents.once("destroyed", () => driver.close());
+      contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
-        driver.close();
+        if (this.#guests.get(tab_id)?.driver !== driver) return;
+        driver.close("crashed");
         const recover = this.#crashes.get(tab_id) ?? webviewCrashRecovery();
         this.#crashes.set(tab_id, recover);
         const decision = recover(Date.now());
@@ -262,7 +281,12 @@ export class CdpRelay {
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
         return;
       case "release":
-        if (this.#opens.get(frame.tab_id) === frame.driver_gen) this.#opens.delete(frame.tab_id);
+        if (this.#opens.get(frame.tab_id) === frame.driver_gen) {
+          this.#opens.delete(frame.tab_id);
+          this.#crashes.delete(frame.tab_id);
+          if (!this.#product.isDestroyed())
+            this.#product.send("browser:release", { tab_id: frame.tab_id });
+        }
         if (this.#grants.get(frame.tab_id)?.driver_gen === frame.driver_gen)
           this.#grants.delete(frame.tab_id);
         break;
@@ -283,9 +307,9 @@ export class CdpRelay {
         guest.contents.reloadIgnoringCache();
         break;
       case "pointer":
-      case "viewer_size":
       case "turn":
-        if (frame.type === "turn") guest.driver.setAgentActive(frame.active === true);
+        if (frame.type === "turn")
+          guest.driver.setAgentActive(frame.active === true, frame.human === true);
         if (!guest.window.isDestroyed())
           guest.window.webContents.send("browser:" + frame.type, {
             tab_id: frame.tab_id,
@@ -329,15 +353,23 @@ export class CdpRelay {
     }
   }
 
-  close(): void {
+  close(disconnected = false): void {
     if (this.#closed) return;
     this.#closed = true;
     for (const pending of this.#pending.values())
       pending.reject(new Error("Browser relay disconnected."));
     this.#pending.clear();
     this.#grants.clear();
+    if (
+      disconnected &&
+      !this.#product.isDestroyed() &&
+      this.#product.mainFrame.origin === this.#origin
+    ) {
+      for (const tab_id of this.#opens.keys())
+        this.#product.send("browser:disconnected", { tab_id });
+    }
     this.#opens.clear();
-    for (const guest of this.#guests.values()) guest.driver.close();
+    for (const guest of this.#guests.values()) guest.driver.close("disconnected");
     this.#guests.clear();
     this.#stream.destroy();
   }

@@ -24,10 +24,10 @@ export function ElectronBrowserHost(props: ElectronBrowserHostProps) {
 }
 function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
   const { interactive, agentName, tab } = props;
-  const { host, cursor, turn, failure, setFailure, retry } = useDesktopPage(props);
+  const { host, cursor, turn, failure, retry } = useDesktopPage(props);
   return (
     <div className="relative size-full overflow-hidden">
-      <div ref={host} className="size-full" inert={!interactive} />
+      <div ref={host} data-scroll-owner="" className="size-full" inert={!interactive} />
       {turn && cursor && (
         <AgentBrowserCursor point={cursor} viewport={tab.viewport} label={agentName} />
       )}
@@ -37,13 +37,7 @@ function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopB
           className="absolute inset-0 flex items-center justify-center gap-2 bg-canvas"
         >
           <Pill tone="warning">{failure}</Pill>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setFailure("");
-              retry(value => value + 1);
-            }}
-          >
+          <Button variant="secondary" onClick={retry}>
             Retry
           </Button>
         </div>
