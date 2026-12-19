@@ -29,6 +29,8 @@ Integrated Browser · S3 · US-011 · E2E-007
 6. Open a free page. Move the pointer, then press once. Only the press can take control.
 7. Repeat with **Take control** while an agent drives. Verify the page receives keyboard focus.
 8. Connect a viewer with read access. Verify that clicks and shortcuts cannot change the page.
+   Select **All profiles** while the agent moves the cursor. Verify that the cursor still shows the session title.
+   Verify that Browser reads no session catalog. Return to the original profile.
 9. Use both themes and two split panes. Check shortcut routing and focus after Escape.
 10. Fail one tab refresh. Verify that the page, scroll position and address draft survive recovery.
 11. Take control of a free page. Select **More**, then **Release control**. Verify that the tab has no driver.
@@ -49,5 +51,7 @@ Integrated Browser · S3 · US-011 · E2E-007
 26. Return to the native tab. Verify the paused viewer reconnects without changing the owner, `can_drive` or `driving`.
 27. Leave the unpinned tab visible past the idle timeout. Verify it stays open.
 28. Hide the tab with no other viewers attached. Verify the idle sweep closes it with reason `idle`.
+29. On a free native tab, press a key as the agent claims control, before its first command.
+30. When the agent wins, verify that its next action succeeds without a reload or another control request.
 
 2026-12-19 · Local scope. The operator took and released control. TestFenceTakeover covered stale input. No concurrent agent drag.

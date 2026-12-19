@@ -67,15 +67,17 @@ export function useBrowserWindowController(windowId: string) {
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const [annotationTab, setAnnotationTab] = useState<string>();
   const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
+  // Even in All profiles, the tab GET uses the window's concrete destination profile.
   const tabSessions = useTabSessions(
     scope,
-    view.mode === "tab" && !aggregate ? view.tabId : undefined
+    aggregate,
+    view.mode === "tab" ? view.tabId : undefined
   );
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
     workspace,
     profile,
     computerId,
-    view.mode === "tab" && Boolean(annotationTab) && annotationTab === view.tabId
+    !aggregate && view.mode === "tab" && Boolean(annotationTab) && annotationTab === view.tabId
   );
   const staticWindows = useDesktop(state => {
     const ids: Record<string, string> = {};
@@ -172,7 +174,7 @@ function useServerSessions(scope: BrowserScope, enabled: boolean) {
   return useScopedSessions(scope, ids);
 }
 
-function useTabSessions(scope: BrowserScope, tabId = "") {
+function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "") {
   // The page and sign-in banner own these reads. Observe only their session references.
   const control = useQuery({
     ...browserQueries.tab(scope, tabId),
@@ -180,7 +182,7 @@ function useTabSessions(scope: BrowserScope, tabId = "") {
     subscribed: Boolean(tabId),
     select: tab => tab.control,
   }).data;
-  const requestId = control?.login_req_id ?? "";
+  const requestId = readOnly ? "" : (control?.login_req_id ?? "");
   const requester = useQuery({
     ...browserQueries.login(scope, tabId, requestId),
     enabled: false,

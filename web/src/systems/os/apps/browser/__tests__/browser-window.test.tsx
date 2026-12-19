@@ -30,6 +30,7 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
+  aggregate: false,
   choose: vi.fn(),
   jump: vi.fn(),
   create: vi.fn(),
@@ -73,7 +74,7 @@ vi.mock("@/systems/session", async importOriginal => ({
 }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ destination: "work", aggregate: false }),
+  useProfileReadScope: () => ({ destination: "work", aggregate: harness.aggregate }),
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
@@ -146,6 +147,7 @@ function mount(
 
 afterEach(() => {
   harness.hasProject = true;
+  harness.aggregate = false;
   harness.filters = {};
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
@@ -210,6 +212,33 @@ describe("Browser window", () => {
       client.setQueryData(loginKey, { status: "completed", session_id: "requester" });
     });
     await waitFor(() => expect(current().tabSessions).toEqual([]));
+    expect(harness.catalog).not.toHaveBeenCalledWith(true);
+    expect(get).not.toHaveBeenCalled();
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("keeps the cursor title scoped to the read-only tab in All profiles", async () => {
+    harness.aggregate = true;
+    const client = new QueryClient();
+    const get = vi.spyOn(browserApi, "get");
+    const login = vi.spyOn(browserApi, "getLogin");
+    cacheSession(client, "driver");
+    cacheSession(client, "requester");
+    cacheSession(client, "outside", "ws_b");
+    const tabKey = browserKeys.tab(scope, page.tab_id);
+    const control = { ...page.control, owner: "agent:driver", login_req_id: "request" };
+    client.setQueryData(tabKey, { ...page, control });
+    client.setQueryData(browserKeys.login(scope, page.tab_id, "request"), {
+      status: "pending",
+      session_id: "requester",
+    });
+    const props = mount("/browser/brw_1", client);
+    expect(props.readOnly).toBe(true);
+    expect(props.tabSessions).toEqual([{ id: "driver", title: "Build driver" }]);
+    act(() => {
+      client.setQueryData(tabKey, { ...page, control: { ...control, owner: "agent:outside" } });
+    });
+    await waitFor(() => expect(harness.app.mock.calls.at(-1)?.[0].tabSessions).toEqual([]));
     expect(harness.catalog).not.toHaveBeenCalledWith(true);
     expect(get).not.toHaveBeenCalled();
     expect(login).not.toHaveBeenCalled();

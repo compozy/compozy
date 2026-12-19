@@ -43,6 +43,11 @@ overlaps: BR-browser-restore-window
 25. Close the last window while the tab connects or switches runtimes. Verify that the window stays open.
 26. Retry when the tab is ready. Verify that the page and the window close together.
 27. Start a runtime switch after the initial GET returns `ready`. Send the DELETE during the switch.
-28. Verify that a 409 keeps the window open. Simulate a 404 from DELETE and check the next GET.
+28. Verify that a 409 keeps the window open. Retry after migration and verify that the tab closes.
+    Repeat the switch. Simulate a 404 from DELETE and check the next GET.
 29. If the tab is switching or ready, verify the window stays open. Only an explicit retry sends another DELETE.
 30. Repeat with a tab that another user closed. Verify that a second 404 from GET permits window closure.
+31. Close an unclaimed native tab. Press a key during cookie export and force the export to fail.
+32. Verify that the window stays open and the page receives no queued key.
+33. Without a reload, run **Find** and close the search bar. Press a button on the page.
+34. Verify that the search succeeds and the page registers exactly one press.
