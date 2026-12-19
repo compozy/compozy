@@ -66,6 +66,40 @@ func seedTaskArchiveTestDB(t *testing.T) (compozyconfig.HomePaths, commandDeps) 
 	return homePaths, deps
 }
 
+func TestTasksArchiveExportLanguage(t *testing.T) {
+	t.Run("Should localize receipt counts but preserve the destination and TOON values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			count   int64
+			human   string
+			machine string
+		}{
+			{1, "1 registro exportado para active.jsonl", "1"},
+			{1234, "1.234 registros exportados para active.jsonl", "1234"},
+		} {
+			bundle := tasksArchiveExportBundle(tasksArchiveExportReceipt{Path: "active.jsonl", TotalRecords: tc.count})
+			if got, err := bundle.human(); err != nil || got != tc.human {
+				t.Fatalf("human receipt = %q, %v", got, err)
+			}
+			if got, err := bundle.toon(); err != nil || !strings.Contains(got, tc.machine) {
+				t.Fatalf("TOON receipt = %q, %v", got, err)
+			}
+		}
+	})
+	t.Run("Should keep the overwrite flag and path in the refusal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active.jsonl")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "tasks-archive", "export", "--out", path)
+		assertErrorContains(t, err, path+" exists; pass --force to overwrite")
+		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, path+" já existe. Use --force") {
+			t.Fatalf("human refusal = %q", got)
+		}
+	})
+}
+
 // IT-019/IT-020/IT-021: offline JSONL export, filtering, 0600 mode, redaction, and --force guard.
 func TestTasksArchiveExportCommand(t *testing.T) {
 	t.Parallel()

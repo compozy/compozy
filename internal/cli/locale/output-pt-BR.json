@@ -2830,5 +2830,21 @@
     "%s has 1 work item using %s — %s": "O perfil %s tem 1 item de trabalho que usa %s — %s",
     "%s has %s work items using %s — %s": "O perfil %s tem %s itens de trabalho que usam %s — %s",
     "credential": "credencial",
-    "saved": "salvo"
+    "saved": "salvo",
+    "cli: --out is required": "cli: informe --out",
+    "cli: --profile and --all-profiles cannot be used together": "cli: não combine --profile com --all-profiles",
+    "%s exists; pass --force to overwrite": "%s já existe. Use --force para substituir o arquivo",
+    "cli: read profile flag": "cli: falha ao ler a opção de perfil",
+    "cli: profile %q not found": "cli: perfil %q não encontrado",
+    "cli: create archive export file": "cli: falha ao criar o arquivo de exportação das tarefas arquivadas",
+    "cli: sync archive export file": "cli: falha ao sincronizar o arquivo de exportação das tarefas arquivadas",
+    "cli: close archive export file": "cli: falha ao fechar o arquivo de exportação das tarefas arquivadas",
+    "cli: create temp archive export file": "cli: falha ao criar o arquivo temporário de exportação das tarefas arquivadas",
+    "cli: sync temp archive export file": "cli: falha ao sincronizar o arquivo temporário de exportação das tarefas arquivadas",
+    "cli: close temp archive export file": "cli: falha ao fechar o arquivo temporário de exportação das tarefas arquivadas",
+    "cli: publish archive export file": "cli: falha ao publicar o arquivo de exportação das tarefas arquivadas",
+    "cli: resolve archive profile %q": "cli: falha ao identificar o perfil %q das tarefas arquivadas",
+    "cli: resolve archive workspace %q": "cli: falha ao identificar o workspace %q das tarefas arquivadas",
+    "Exported 1 record to %s": "1 registro exportado para %s",
+    "Exported %s records to %s": "%s registros exportados para %s"
 }
