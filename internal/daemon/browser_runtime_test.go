@@ -163,7 +163,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatal("The relay did not apply the workspace policy before attachment.")
 		}
 		open := next("open_tab")
-		if open.TabID != tab.ID || open.ProductWCID != 17 || open.DriverGen == 0 {
+		if open.TabID != tab.ID || open.WorkspaceID != tab.WorkspaceID || open.ProductWCID != 17 ||
+			open.DriverGen == 0 {
 			t.Fatal("The relay lost the product binding.")
 		}
 		open.Type = "authorize_tab_req"
@@ -183,6 +184,45 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		page := <-result
 		if page.err != nil || page.driver.Runtime() != browser.RuntimeDesktop {
 			t.Fatalf("Attach error = %v", page.err)
+		}
+		pending := tab
+		pending.ID = "pending"
+		attach, abort := context.WithCancel(ctx)
+		defer abort()
+		workers.Go(func() { driver, err := desktop.Open(attach, pending); result <- opened{driver, err} })
+		second := next("open_tab")
+		abort()
+		release := next("release")
+		if release.TabID != pending.ID || release.DriverGen != second.DriverGen {
+			t.Fatalf("Released the wrong guest: %+v", release)
+		}
+		if canceled := <-result; !errors.Is(canceled.err, context.Canceled) {
+			t.Fatalf("Canceled attach returned %v", canceled.err)
+		}
+		for _, stale := range []desktoprelay.Envelope{
+			{Type: "cdp_event", TabID: pending.ID, DriverGen: second.DriverGen},
+			{Type: "cdp_event", TabID: tab.ID, DriverGen: second.DriverGen},
+			{Type: "attached", TabID: pending.ID, DriverGen: second.DriverGen, GuestWCID: 92},
+		} {
+			if err := output.Encode(stale); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := make(chan error, 1)
+		workers.Go(func() {
+			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
+			read <- page.driver.Call(ctx, "", 0, "Runtime.evaluate", params, nil)
+		})
+		call := next("cdp_call")
+		if call.TabID != tab.ID || call.ExpectedEpoch != 1 || call.Method != "Runtime.evaluate" {
+			t.Fatalf("Unfenced desktop page read: %+v", call)
+		}
+		call.Type = "cdp_reply"
+		if err := output.Encode(call); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-read; err != nil {
+			t.Fatal(err)
 		}
 		revision.Store(2)
 		updated := make(chan error, 1)

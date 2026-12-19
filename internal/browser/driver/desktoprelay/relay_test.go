@@ -87,6 +87,26 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {
+		t.Parallel()
+		frame, err := json.Marshal(Envelope{Type: "cdp_call", Binding: &browser.FocusedReceiverBinding{
+			FrameID: "child", Origin: "https://form.invalid", DocumentGen: 1, BackendNodeID: 42,
+		}})
+		must(t, err)
+		var guest struct {
+			Binding struct {
+				FrameID       string `json:"frame_id"`
+				Origin        string `json:"origin"`
+				DocumentGen   uint64 `json:"document_gen"`
+				BackendNodeID int64  `json:"backend_node_id"`
+			} `json:"binding"`
+		}
+		must(t, json.Unmarshal(frame, &guest))
+		b := guest.Binding
+		if b.FrameID != "child" || b.Origin != "https://form.invalid" || b.DocumentGen != 1 || b.BackendNodeID != 42 {
+			t.Fatalf("guest receiver = %+v", b)
+		}
+	})
 	t.Run("Should allow replacement only from the same registered client", func(t *testing.T) {
 		t.Parallel()
 		h := &Hub{}
@@ -150,8 +170,12 @@ func TestRelay(t *testing.T) {
 		if send(t, r, e) == nil {
 			t.Fatal("nonce replay")
 		}
-		if send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}) == nil {
-			t.Fatal("stale detach")
+		if err := send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}); !errors.Is(err, ErrStaleGuest) {
+			t.Fatalf("stale detach returned %v", err)
+		}
+		wrongGuest := Envelope{Type: "cdp_event", TabID: "a", DriverGen: 3, GuestWCID: 10}
+		if err := send(t, r, wrongGuest); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			t.Fatalf("mismatched guest returned %v", err)
 		}
 	})
 	t.Run("Should multiplex calls and retain web request guards during DevTools", func(t *testing.T) {

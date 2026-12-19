@@ -277,16 +277,10 @@ func (d *browserDesktop) Serve(
 	for reader.Scan() {
 		line := reader.Bytes()
 		var frame struct {
-			Type  string `json:"type"`
-			TabID string `json:"tab_id"`
-			Gen   uint64 `json:"driver_gen"`
+			Type string `json:"type"`
 		}
 		if err := json.Unmarshal(line, &frame); err != nil {
 			return err
-		}
-		// A release can cross a final detach or a reply to a canceled request.
-		if frame.Type == "detached" && s.binding(frame.TabID, frame.Gen) == nil {
-			continue
 		}
 		if frame.Type == "nav_guard_req" {
 			if err := s.refreshPolicy(ctx); err != nil {
@@ -294,7 +288,8 @@ func (d *browserDesktop) Serve(
 			}
 		}
 		if err := s.relay.Handle(ctx, line); err != nil {
-			if frame.Type == "cdp_reply" && errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			if errors.Is(err, desktoprelay.ErrStaleGuest) ||
+				frame.Type == "cdp_reply" && errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
 				continue
 			}
 			return err
@@ -403,7 +398,13 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 }
 
 func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding) (*desktoprelay.Driver, error) {
-	if err := s.refreshPolicy(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// The socket bounds each write. A caller cancellation must not interrupt
+	// a shared NDJSON frame or close the transport for other tabs.
+	transport := context.WithoutCancel(ctx)
+	if err := s.refreshPolicy(transport); err != nil {
 		return nil, err
 	}
 	binding := desktoprelay.TabBinding{
@@ -419,6 +420,7 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 		desktoprelay.Envelope{
 			Type:        "open_tab",
 			TabID:       b.tab.ID,
+			WorkspaceID: b.tab.WorkspaceID,
 			ProductWCID: s.cfg.ProductWCID,
 			DriverGen:   b.generation,
 		},
@@ -426,12 +428,18 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	if err != nil {
 		return nil, err
 	}
-	if err = s.socket.Send(ctx, append(line, '\n')); err != nil {
+	if err = s.socket.Send(transport, append(line, '\n')); err != nil {
 		return nil, errors.Join(err, s.relay.Close())
 	}
 	select {
 	case <-ctx.Done():
-		return nil, errors.Join(relayUnavailable(), s.relay.Close())
+		s.forget(b)
+		return nil, errors.Join(
+			relayUnavailable(),
+			ctx.Err(),
+			s.relay.Release(transport, binding),
+			s.refreshPolicy(transport),
+		)
 	case <-s.socket.done:
 		return nil, relayUnavailable()
 	case <-b.attached:

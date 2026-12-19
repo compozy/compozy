@@ -170,9 +170,13 @@ func TestBrowserConfigScopes(t *testing.T) {
 			if err != nil || policy.Denial != ConfigPathTrustForbidden {
 				t.Fatalf("agent write policy = %+v, error = %v", policy, err)
 			}
+			want := lifecycle.RestartRequired
+			if tc.key == "executable_path" || tc.key == "sandbox" {
+				want = lifecycle.Live
+			}
 			rule, err := lifecycle.ClassifyPath("browser." + tc.key)
-			if err != nil || rule.Lifecycle != lifecycle.Live {
-				t.Fatalf("browser lifecycle = %+v, error = %v", rule, err)
+			if err != nil || rule.Lifecycle != want {
+				t.Fatalf("browser lifecycle = %+v, error = %v, want %s", rule, err, want)
 			}
 		})
 	}

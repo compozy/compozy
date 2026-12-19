@@ -205,13 +205,20 @@ export function installWebviewGate(
       clearTimeout(timer);
       picks.delete(tab);
       guest.removeListener("destroyed", cancel);
-      guest.removeListener("did-start-navigation", cancel);
+      guest.removeListener("did-start-navigation", onNavigation);
       stop();
+    };
+    const onNavigation = (event: Electron.WebContentsDidStartNavigationEventParams) => {
+      if (!event.isMainFrame || event.isSameDocument) return;
+      cancel();
+      if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin) {
+        product.send("browser:pick_cancelled", { tab_id: tab, annotation_session_id: annotation });
+      }
     };
     const timer = setTimeout(cancel, 15 * 60_000);
     picks.set(tab, cancel);
     guest.once("destroyed", cancel);
-    guest.once("did-start-navigation", cancel);
+    guest.on("did-start-navigation", onNavigation);
   });
   product.on("will-attach-webview", (event, preferences, params) => {
     const relay = relays.get(product);

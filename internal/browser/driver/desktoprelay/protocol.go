@@ -14,10 +14,12 @@ import (
 const MaxFrameBytes = 64 << 20
 
 var ErrOversize = errors.New("desktop CDP message exceeds 64 MiB")
+var ErrStaleGuest = errors.New("the desktop guest is no longer active")
 
 type Envelope struct {
 	Type            string                          `json:"type"`
 	TabID           string                          `json:"tab_id,omitempty"`
+	WorkspaceID     string                          `json:"workspace_id,omitempty"`
 	Partition       string                          `json:"partition,omitempty"`
 	DriverGen       uint64                          `json:"driver_gen,omitempty"`
 	GuestWCID       int64                           `json:"guest_wc_id,omitempty"`
@@ -156,16 +158,35 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, e)
+	case "nav_guard_req", "human_input", "detached", "cdp_reply", "cdp_event", "devtools",
+		"fence_drained", "shown", "load_failed":
+		return r.handleGuest(ctx, e)
+	default:
+		return reject(browser.ErrorCodeInvalidRequest)
 	}
-	return r.handleGuest(ctx, e)
+}
+
+func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
+	// Compact input and drain messages carry an epoch instead of a generation.
+	if e.TabID == "" || e.DriverGen == 0 && e.Type != "human_input" && e.Type != "fence_drained" {
+		return nil, denied()
+	}
+	d := r.drivers[e.TabID]
+	if d == nil || e.DriverGen != 0 && e.DriverGen != d.generation {
+		return nil, ErrStaleGuest
+	}
+	if e.GuestWCID != 0 && d.guest != e.GuestWCID {
+		return nil, denied()
+	}
+	return d, nil
 }
 
 func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	r.mu.Lock()
-	d := r.drivers[e.TabID]
-	if d == nil || !d.matchesGuest(e) {
+	d, err := r.guestLocked(e)
+	if err != nil {
 		r.mu.Unlock()
-		return denied()
+		return err
 	}
 	e.DriverGen = d.generation
 	switch e.Type {
@@ -191,7 +212,7 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 		}
 		return r.send(ctx, Envelope{Type: "fence_drain", TabID: e.TabID, DriverGen: e.DriverGen, Epoch: epoch})
 	}
-	err := d.handleLocked(e)
+	err = d.handleLocked(e)
 	r.mu.Unlock()
 	if err != nil {
 		return err
@@ -254,10 +275,4 @@ func (d *Driver) handleLocked(e Envelope) error {
 		return reject(browser.ErrorCodeInvalidRequest)
 	}
 	return nil
-}
-
-func (d *Driver) matchesGuest(e Envelope) bool {
-	// The compact human_input and fence_drained frames carry the epoch in place of driver_gen.
-	compact := e.DriverGen == 0 && (e.Type == "human_input" || e.Type == "fence_drained")
-	return (compact || e.DriverGen == d.generation) && (e.GuestWCID == 0 || d.guest == e.GuestWCID)
 }

@@ -32,8 +32,16 @@ type release struct {
 }
 
 func isMutation(method string) bool {
-	return strings.HasPrefix(method, "Input.") || method == "Page.navigate" || method == "Runtime.evaluate" ||
-		method == "DOM.setFileInputFiles"
+	switch method {
+	case "Runtime.evaluate", "Runtime.callFunctionOn",
+		"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
+		"Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
+		"Page.handleJavaScriptDialog", "Page.setWebLifecycleState",
+		"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia":
+		return true
+	default:
+		return strings.HasPrefix(method, "Input.")
+	}
 }
 
 func (s *Session) DriverGeneration() uint64 {

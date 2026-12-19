@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type { WebContents } from "electron";
 import { expect, it, vi } from "vitest";
 
-import { GuestDriver } from "../guest-driver";
+import { type Command, GuestDriver } from "../guest-driver";
 
 function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unknown>) {
   const contents = Object.assign(new EventEmitter(), {
@@ -30,6 +30,19 @@ const command = {
   method: "Input.dispatchKeyEvent",
   params: { type: "keyDown", code: "ShiftLeft" },
 };
+
+it("accepts a page observation with the current relay epoch after a takeover", async () => {
+  const send = vi.fn().mockResolvedValue({ result: { value: "Title" } });
+  const { driver, emit } = makeGuest(send);
+  await driver.drain(2);
+  const params = { expression: "document.title", silent: true, returnByValue: true };
+  await driver.call({ ...command, method: "Runtime.evaluate", expected_epoch: 2, params });
+  expect(send).toHaveBeenCalledExactlyOnceWith("Runtime.evaluate", params, undefined);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    result: { result: { value: "Title" } },
+  });
+});
 
 it("releases held keys before fence acknowledgement and rejects stale commands", async () => {
   const events: string[] = [];
@@ -89,20 +102,14 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
 });
 
-const binding = {
-  FrameID: "child",
-  Origin: "https://form.invalid",
-  DocumentGen: 1,
-  BackendNodeID: 42,
-};
-const fill = {
-  ...command,
-  method: "Input.insertText",
-  params: { text: "example" },
-  cdp_session_id: "sub",
-  binding,
-};
-const child = { id: "child", securityOrigin: binding.Origin, loaderId: "v1" };
+// Go desktoprelay.Envelope with a browser.FocusedReceiverBinding.
+const fill: Command & { binding: NonNullable<Command["binding"]> } = JSON.parse(`{
+  "type":"cdp_call","tab_id":"tab","driver_gen":1,"request_id":"r","cdp_session_id":"sub",
+  "method":"Input.insertText","params":{"text":"example"},"expected_epoch":1,
+  "binding":{"frame_id":"child","origin":"https://form.invalid","backend_node_id":42,"document_gen":1}
+}`);
+const { binding } = fill;
+const child = { id: "child", securityOrigin: binding.origin, loaderId: "v1" };
 
 function focusedGuest(
   options: { focused?: boolean; node?: number; beforeDescribe?: () => void } = {}
@@ -163,12 +170,12 @@ it("fills the focused receiver in its own session and releases the remote object
 });
 
 it.each([
-  { ...binding, FrameID: "" },
-  { ...binding, Origin: "" },
-  { ...binding, BackendNodeID: 0 },
-  { ...binding, FrameID: "missing" },
-  { ...binding, Origin: "https://different.invalid" },
-  { ...binding, DocumentGen: 2 },
+  { ...binding, frame_id: "" },
+  { ...binding, origin: "" },
+  { ...binding, backend_node_id: 0 },
+  { ...binding, frame_id: "missing" },
+  { ...binding, origin: "https://different.invalid" },
+  { ...binding, document_gen: 2 },
 ])("does not insert text into a stale or invalid receiver %j", async receiver => {
   const { driver, emit, send } = focusedGuest();
   await driver.call({ ...fill, binding: receiver });

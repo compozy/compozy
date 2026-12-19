@@ -11,6 +11,7 @@ import type { AttachGrant } from "./webview-gate";
 
 interface Envelope extends Command, NavigationPolicy {
   product_wc_id: number;
+  workspace_id?: string;
   attach_nonce: string;
   partition: string;
   allow?: boolean;
@@ -260,6 +261,11 @@ export class CdpRelay {
       case "pending_partition_purges":
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
         return;
+      case "release":
+        if (this.#opens.get(frame.tab_id) === frame.driver_gen) this.#opens.delete(frame.tab_id);
+        if (this.#grants.get(frame.tab_id)?.driver_gen === frame.driver_gen)
+          this.#grants.delete(frame.tab_id);
+        break;
     }
     const guest = this.#guests.get(frame.tab_id);
     if (!guest || guest.grant.driver_gen !== frame.driver_gen) return;

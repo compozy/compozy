@@ -160,7 +160,12 @@ func TestFenceTakeover(t *testing.T) {
 		if err := <-fence; err != nil {
 			t.Fatal(err)
 		}
-		for _, method := range []string{"Input.insertText", "Page.navigate", "Runtime.evaluate", "DOM.setFileInputFiles"} {
+		for _, method := range []string{
+			"Input.insertText", "Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
+			"Page.handleJavaScriptDialog", "Page.setWebLifecycleState", "Runtime.evaluate", "Runtime.callFunctionOn",
+			"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
+			"Emulation.setDeviceMetricsOverride", "Emulation.setEmulatedMedia",
+		} {
 			if err := c.Call(ctx, "page", 1, method, nil, nil); !errors.Is(err, ErrControlLost) {
 				t.Fatalf("%s: %v", method, err)
 			}
@@ -176,8 +181,8 @@ func TestFenceTakeover(t *testing.T) {
 		c, p := newPeer(t, MaxFrameSize)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		done := async(func() error { return c.Call(ctx, "a", 1, "Runtime.evaluate", nil, nil) })
-		m := p.next(t, "Runtime.evaluate")
+		done := async(func() error { return c.Call(ctx, "a", 1, "Runtime.callFunctionOn", nil, nil) })
+		m := p.next(t, "Runtime.callFunctionOn")
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)

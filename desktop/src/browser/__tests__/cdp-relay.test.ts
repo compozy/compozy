@@ -68,6 +68,16 @@ it.each([
   await expect(f.authorize(overrides)).rejects.toThrow("Browser attach denied");
 });
 
+it("revokes an unconsumed grant only when the released generation matches", async () => {
+  const f = fixture();
+  f.receive(open);
+  const approved = await f.authorize();
+  f.receive({ ...identity, type: "release", driver_gen: grant.driver_gen + 1 });
+  expect(f.relay.permits(approved)).toBe(true);
+  f.receive({ ...identity, type: "release" });
+  expect(f.relay.permits(approved)).toBe(false);
+});
+
 it("consumes the exact grant once and restricts the guest to its host window and partition", async () => {
   const f = fixture();
   const approved = await f.authorize();

@@ -347,33 +347,49 @@ describe("guest picks", () => {
     expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
   });
 
-  it.each([
-    "stop",
-    "guest navigation",
-    "product navigation",
-    "timeout",
-    "guest closed",
-    "product closed",
-  ])("cancels and removes pick listeners on %s", async reason => {
+  it("keeps picking until the main document changes and notifies the product once", async () => {
     const f = await attachedGate();
-    vi.useFakeTimers();
-    try {
-      f.pick(f.event, approved.tab_id, "prior");
-      f.pick(f.event, approved.tab_id, "pick");
-      expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
-      if (reason === "stop") f.pick(f.event, approved.tab_id, null);
-      if (reason === "guest navigation") f.guest.emit("did-start-navigation");
-      if (reason === "product navigation") f.navigate();
-      if (reason === "timeout") await vi.advanceTimersByTimeAsync(15 * 60_000);
-      if (reason === "guest closed") f.guest.close();
-      if (reason === "product closed") f.product.emit("destroyed");
-      expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
-      f.guest.ipc.emit("browser:pick", { sender: f.guest, senderFrame: f.guest.mainFrame }, point);
-      expect(f.product.send).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    f.pick(f.event, approved.tab_id, "pick");
+    f.guest.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
+    expect(f.product.send).not.toHaveBeenCalled();
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+    expect(f.guest.send).toHaveBeenLastCalledWith("browser:pick-mode", null);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:pick_cancelled", {
+      tab_id: approved.tab_id,
+      annotation_session_id: "pick",
+    });
   });
+
+  it.each(["stop", "product navigation", "timeout", "guest closed", "product closed"])(
+    "cancels and removes pick listeners on %s",
+    async reason => {
+      const f = await attachedGate();
+      vi.useFakeTimers();
+      try {
+        f.pick(f.event, approved.tab_id, "prior");
+        f.pick(f.event, approved.tab_id, "pick");
+        expect(f.guest.ipc.listenerCount("browser:pick")).toBe(1);
+        if (reason === "stop") f.pick(f.event, approved.tab_id, null);
+        if (reason === "product navigation") f.navigate();
+        if (reason === "timeout") await vi.advanceTimersByTimeAsync(15 * 60_000);
+        if (reason === "guest closed") f.guest.close();
+        if (reason === "product closed") f.product.emit("destroyed");
+        expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+        f.guest.ipc.emit(
+          "browser:pick",
+          { sender: f.guest, senderFrame: f.guest.mainFrame },
+          point
+        );
+        expect(f.product.send).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 });
 
 it("drops late picks after a frame replacement and after a product origin change", async () => {
