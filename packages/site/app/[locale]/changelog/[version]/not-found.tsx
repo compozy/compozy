@@ -1,5 +1,6 @@
 /** A version the changelog does not list, set like the site's 404 inside the changelog shell. */
 "use client";
+import * as changelog from "@compozy/i18n/messages/site_changelog";
 import * as m from "@compozy/i18n/messages/site_error";
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
@@ -22,7 +23,9 @@ export default function ChangelogReleaseNotFound() {
       </div>
       <div className="mt-10 flex flex-wrap gap-3">
         <PrimaryCta href="/changelog">{m.site_error_browse({}, { locale })}</PrimaryCta>
-        <SecondaryCta href={`${COMPOZY_REPOSITORY.url}/releases`}>GitHub Releases</SecondaryCta>
+        <SecondaryCta href={`${COMPOZY_REPOSITORY.url}/releases`}>
+          {changelog.site_changelog_github_releases({}, { locale })}
+        </SecondaryCta>
       </div>
     </section>
   );

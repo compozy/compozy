@@ -1,4 +1,5 @@
 import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
@@ -16,8 +17,8 @@ export interface RenderDocsOGInput {
   path: string;
 }
 
-const VARIANT_LABELS: Record<DocsOGVariant, { eyebrow: string; chip: string }> = {
-  docs: { eyebrow: "COMPOZYOS DOCS", chip: "COMPOZYOS" },
+const VARIANT_CHIPS: Record<DocsOGVariant, string> = {
+  docs: "COMPOZYOS",
 };
 
 const canvasStyle: CSSProperties = {
@@ -61,7 +62,6 @@ export async function renderDocsOG({
   path,
 }: RenderDocsOGInput): Promise<ImageResponse> {
   const fonts = await loadOGFonts();
-  const labels = VARIANT_LABELS[variant];
   const safeTitle = truncate(title, 120);
   const safeDescription = truncate(description, 165);
 
@@ -80,7 +80,7 @@ export async function renderDocsOG({
         <LogoLockup height={42} letteringFill={COLORS.textPrimary} />
         <div style={metaStyle}>
           <span style={{ color: COLORS.brandText, textTransform: "uppercase" }}>
-            {locale === "en" ? labels.eyebrow : "DOCUMENTAÇÃO DO COMPOZYOS"}
+            {m.site_meta_og_docs({}, { locale })}
           </span>
           <span
             style={{ width: "48px", height: "2px", borderRadius: "2px", backgroundImage: BEAM }}
@@ -147,8 +147,8 @@ export async function renderDocsOG({
             alignItems: "center",
           }}
         >
-          <Chip>{locale === "en" ? "DOCS" : "DOCUMENTAÇÃO"}</Chip>
-          <Chip brand>{labels.chip}</Chip>
+          <Chip>{m.site_meta_og_docs_chip({}, { locale })}</Chip>
+          <Chip brand>{VARIANT_CHIPS[variant]}</Chip>
         </div>
       </div>
     </div>,

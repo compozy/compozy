@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/site_meta";
 import { siteLocale } from "@/lib/site-route";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const extension = localizedBundle(findExtension((await params).name), locale);
   return createPageMetadata({
     locale,
-    title: `${extension.displayName} — Marketplace`,
+    title: m.site_meta_marketplace_entry({ name: extension.displayName }, { locale }),
     description: bundledExtensionDescription(extension.description, locale),
     path: extension.path,
   });
