@@ -23,8 +23,16 @@ function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
-  if (error instanceof BrowserApiError && error.code === "browser_tab_not_found" && tab.data)
-    return <ClosedTab app={app} tab={tab.data} reason={error.message} />;
+  if (error instanceof BrowserApiError && error.code === "browser_tab_not_found") {
+    if (tab.data) return <ClosedTab app={app} tab={tab.data} reason={error.message} />;
+    return (
+      <BrowserViewportState
+        state="closed"
+        description={error.message}
+        onBrowser={app.onOpenStart}
+      />
+    );
+  }
   if (!tab.data || denied)
     return (
       <BrowserViewportState

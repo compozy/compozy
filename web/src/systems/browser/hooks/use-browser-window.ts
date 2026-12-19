@@ -373,6 +373,7 @@ export function useBrowserShortcuts(
     const key = event.key.toLowerCase();
     const chrome = view.chrome;
     if (key === "escape") {
+      if (event.target === addressRef.current) return;
       if (view.find) view.setFind(false);
       else if (view.editor.session && !view.editor.busy) view.editor.cancel();
       else if (view.device) view.setDevice(false);

@@ -147,7 +147,13 @@ function BrowserLogs({
   const [filters, setFilters] = useState({ level: "", failed_only: false, after_seq: "" });
   const [follow, setFollow] = useState(false);
   const tail = useRef<HTMLDivElement>(null);
-  const logs = useBrowserLogs(scope, tabId, { kind, ...filters, limit: 100 });
+  // Follow the entire ring for this log kind. A paged read can miss the newest entry.
+  const logs = useBrowserLogs(scope, tabId, {
+    kind,
+    ...filters,
+    after_seq: follow ? "" : filters.after_seq,
+    limit: follow ? 200 : 100,
+  });
   const entries = logs.data?.entries ?? [];
   const last = entries.at(-1)?.seq;
   useEffect(() => {
@@ -178,6 +184,7 @@ function BrowserLogs({
         ) : (
           <label className="flex items-center gap-2 text-meta">
             <Switch
+              aria-label="Failed only"
               checked={filters.failed_only}
               onCheckedChange={next => {
                 setFilters({ ...filters, failed_only: next, after_seq: "" });
@@ -187,7 +194,7 @@ function BrowserLogs({
           </label>
         )}
         <label className="flex items-center gap-2 text-meta">
-          <Switch checked={follow} onCheckedChange={setFollow} />
+          <Switch aria-label="Follow" checked={follow} onCheckedChange={setFollow} />
           Follow
         </label>
       </div>
@@ -227,12 +234,12 @@ function BrowserLogs({
         ))}
       </Timeline>
       <div ref={tail} />
-      {filters.after_seq && (
+      {!follow && filters.after_seq && (
         <Button size="sm" variant="ghost" onClick={() => setFilters({ ...filters, after_seq: "" })}>
           Show earliest
         </Button>
       )}
-      {entries.length === 100 && logs.data?.next_after_seq && (
+      {!follow && entries.length === 100 && logs.data?.next_after_seq && (
         <Button
           variant="ghost"
           size="sm"
