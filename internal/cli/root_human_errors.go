@@ -40,6 +40,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderUpdateExecutionError,
 		renderLocalDatabaseExecutionError,
 		renderExtensionInputExecutionError,
+		renderExtensionManifestExecutionError,
 		renderExtensionAPIExecutionError,
 		renderCLIContextError,
 	}

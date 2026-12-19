@@ -57,7 +57,7 @@ func extensionSkippedDiagnosticsHuman(items []contract.DiagnosticItem) string {
 			component = strings.TrimSpace(value)
 		}
 		rows = append(rows, []string{
-			component,
+			humanExtensionComponentKind(component),
 			extensionDiagnosticNameFromScope(scope),
 			extensionDiagnosticReason(item, scope),
 		})
@@ -99,7 +99,7 @@ func extensionDiagnosticReason(item contract.DiagnosticItem, scope string) strin
 		prefix := fmt.Sprintf("skill %q: ", name)
 		message = strings.TrimPrefix(message, prefix)
 	}
-	return message
+	return OutputHuman.extensionErrorText(message)
 }
 
 func extensionInstallSuccessBundle(item *ExtensionRecord, report *extensionpkg.ValidationReport) outputBundle {
@@ -178,7 +178,7 @@ func extensionUpdatesSuccessBundle(
 func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) string {
 	ingested := make([][]string, 0, len(report.WouldIngest))
 	for _, item := range report.WouldIngest {
-		ingested = append(ingested, []string{item.Kind, item.Name, item.Detail})
+		ingested = append(ingested, []string{humanExtensionComponentKind(item.Kind), item.Name, item.Detail})
 	}
 	skipped := make([][]string, 0, len(report.Issues))
 	for _, issue := range report.Issues {
@@ -186,9 +186,9 @@ func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) 
 			continue
 		}
 		skipped = append(skipped, []string{
-			extensionDiagnosticComponentFromScope(issue.Scope),
+			humanExtensionComponentKind(extensionDiagnosticComponentFromScope(issue.Scope)),
 			extensionDiagnosticNameFromScope(issue.Scope),
-			issue.Message,
+			humanExtensionIssue(issue.Field, issue.Message),
 		})
 	}
 	blocks := []string{
@@ -202,6 +202,15 @@ func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) 
 		)
 	}
 	return renderHumanBlocks(blocks...)
+}
+
+func humanExtensionComponentKind(kind string) string {
+	switch kind {
+	case extensionMCPServerKind, extensionSkillKind, "manifest":
+		return humanState("extension_component.", kind)
+	default:
+		return kind
+	}
 }
 
 func extensionDiagnosticComponentFromScope(scope string) string {

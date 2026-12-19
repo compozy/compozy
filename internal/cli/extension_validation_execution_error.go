@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -108,4 +109,53 @@ func renderExtensionAPIExecutionError(err error) (string, bool) {
 		}
 	}
 	return prefix + OutputHuman.extensionErrorText(operation.Error()), true
+}
+
+func renderExtensionManifestExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	prefix := humanLabel(humanErrorPrefix)
+	if invalid, ok := errors.AsType[*extensionpkg.ManifestValidationError](err); ok && invalid.Error() == err.Error() {
+		return prefix + humanExtensionIssue(invalid.Field, invalid.Error()), true
+	}
+	if missing, ok := errors.AsType[*extensionpkg.ManifestNotFoundError](err); ok && missing.Error() == err.Error() {
+		message := fmt.Sprintf(humanLabel("extension: manifest not found in %q"), missing.Dir)
+		if len(missing.Paths) > 0 {
+			message += fmt.Sprintf(humanLabel(" (tried %s)"), strings.Join(missing.Paths, ", "))
+		}
+		return prefix + message, true
+	}
+	incompatible, ok := errors.AsType[*extensionpkg.ManifestCompatibilityError](err)
+	if !ok || incompatible.Error() != err.Error() {
+		return "", false
+	}
+	label := "extension: incompatible manifest: current daemon version %q does not satisfy min_compozy_version %q"
+	return prefix + fmt.Sprintf(humanLabel(label), incompatible.CurrentVersion, incompatible.MinVersion), true
+}
+
+// Validation reports store the original diagnostic alongside a separate field name.
+// Match only the manifest's own prefix and leave quoted data and unknown details intact.
+func humanExtensionIssue(field, message string) string {
+	if !usePortuguese() {
+		return message
+	}
+	const fieldLabel = "extension: invalid manifest field %q"
+	detail, ok := strings.CutPrefix(message, fmt.Sprintf(fieldLabel, field))
+	if !ok {
+		return OutputHuman.extensionErrorText(message)
+	}
+	title := fmt.Sprintf(humanLabel(fieldLabel), field)
+	if rest, hasValue := strings.CutPrefix(detail, " (value "); hasValue {
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil || !strings.HasPrefix(rest[len(quoted):], ")") {
+			return message
+		}
+		title += fmt.Sprintf(humanLabel(" (value %s)"), quoted)
+		detail = rest[len(quoted)+1:]
+	}
+	if reason, found := strings.CutPrefix(detail, ": "); found {
+		return title + ": " + OutputHuman.extensionErrorText(reason)
+	}
+	return title + detail
 }

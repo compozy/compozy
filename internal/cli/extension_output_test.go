@@ -999,3 +999,49 @@ func TestExtensionDevLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionManifestLanguage(t *testing.T) {
+	t.Run("Should preserve quoted values and field names in typed and reported manifest failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		invalid := &extensionpkg.ManifestValidationError{
+			Field: "resources.tools.active", Value: "active\") queued", Message: "unknown field",
+		}
+		report := &extensionpkg.ValidationReport{Issues: []extensionpkg.ValidationIssue{{
+			Path: "extension.toml", Line: 15, Column: 4, Field: invalid.Field, Message: invalid.Error(),
+			Severity: extensionpkg.IssueSeverityError,
+		}}}
+		bundle := extensionValidationBundle(report)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "extension.toml:15:4") {
+			t.Fatalf("human manifest report = %q, %v", got, err)
+		}
+		failure, ok := renderHumanExecutionError(invalid)
+		if !ok || report.Issues[0].Message != invalid.Error() {
+			t.Fatalf("manifest failure = %q, machine report = %#v", failure, report.Issues)
+		}
+		for _, text := range []string{got, failure} {
+			if !strings.Contains(text, "resources.tools.active") || !strings.Contains(text, "campo desconhecido") ||
+				!strings.Contains(text, fmt.Sprintf("%q", invalid.Value)) {
+				t.Fatalf("localized manifest issue = %q", text)
+			}
+		}
+	})
+	t.Run("Should keep third-party validation details intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := &extensionpkg.ValidationReport{Format: string(extensionpkg.FormatAgentPlugin),
+			Issues: []extensionpkg.ValidationIssue{
+				{
+					Path:     "plugin.json",
+					Message:  "plugin.json must be a regular file",
+					Severity: extensionpkg.IssueSeverityError,
+				},
+				{Path: "third-party", Message: "active", Severity: extensionpkg.IssueSeverityError},
+			},
+		}
+		got, err := extensionValidationBundle(report).human()
+		if err != nil || !strings.Contains(got, "plugin.json deve ser um arquivo regular") ||
+			!strings.Contains(got, "third-party:  active") {
+			t.Fatalf("portable report = %q, %v", got, err)
+		}
+	})
+}

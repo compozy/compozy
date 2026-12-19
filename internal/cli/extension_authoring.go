@@ -114,7 +114,7 @@ func newExtensionValidateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if validationHasErrors(report.Issues) {
-				return errors.New("cli: extension bundle validation failed")
+				return cliErrorf("cli: extension bundle validation failed")
 			}
 			return nil
 		},
@@ -132,7 +132,7 @@ func resolveLocalValidationDirectory(sourceDir string) (string, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return sourceDir, nil
 		}
-		return "", fmt.Errorf("cli: read extension generations: %w", err)
+		return "", wrapCLIError("cli: read extension generations", err)
 	}
 	generations := make([]string, 0)
 	for _, entry := range entries {
@@ -147,16 +147,16 @@ func resolveLocalValidationDirectory(sourceDir string) (string, error) {
 	case 1:
 		return generations[0], nil
 	default:
-		return "", errors.New("cli: multiple bundle generations found; pass the generation directory to validate")
+		return "", cliErrorf("cli: multiple bundle generations found; pass the generation directory to validate")
 	}
 }
 
 func optionalDirectoryArg(_ *cobra.Command, args []string) error {
 	if len(args) > 1 {
-		return errors.New("cli: accepts at most one directory")
+		return cliErrorf("cli: accepts at most one directory")
 	}
 	if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
-		return errors.New("cli: directory must not be blank")
+		return cliErrorf("cli: directory must not be blank")
 	}
 	return nil
 }
@@ -167,7 +167,7 @@ func extensionAuthoringDirectory(deps commandDeps, args []string) (string, error
 	}
 	directory, err := deps.getwd()
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve current directory: %w", err)
+		return "", wrapCLIError("cli: resolve current directory", err)
 	}
 	return directory, nil
 }
@@ -252,7 +252,7 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 		}
 		rows = append(rows, keyValue{
 			Label: humanLabel(strings.ToUpper(string(issue.Severity))) + " " + location,
-			Value: issue.Message,
+			Value: humanExtensionIssue(issue.Field, issue.Message),
 		})
 	}
 	bundle := singleExtensionAuthoringBundle(
@@ -287,7 +287,10 @@ func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) str
 	if len(report.WouldIngest) > 0 {
 		rows := make([][]string, 0, len(report.WouldIngest))
 		for _, item := range report.WouldIngest {
-			rows = append(rows, []string{item.Kind, item.Name, item.Transport, item.Detail})
+			rows = append(
+				rows,
+				[]string{humanExtensionComponentKind(item.Kind), item.Name, item.Transport, item.Detail},
+			)
 		}
 		blocks = append(
 			blocks,
@@ -310,7 +313,7 @@ func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) str
 			"%s %s:  %s",
 			humanLabel(strings.ToUpper(string(issue.Severity))),
 			scope,
-			strings.TrimSpace(issue.Message),
+			humanExtensionIssue(issue.Field, strings.TrimSpace(issue.Message)),
 		))
 	}
 	return renderHumanBlocks(blocks...)
