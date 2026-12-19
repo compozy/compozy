@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver"
@@ -268,6 +267,7 @@ func (d *Driver) handleLocked(e Envelope) error {
 		for sub := range d.events {
 			if driver.DiscardTelemetry(e.Method, len(sub), cap(sub)) {
 				d.droppedTelemetry++
+				driver.LogTelemetryDrop("desktop", d.droppedTelemetry)
 				continue
 			}
 			select {
@@ -306,7 +306,7 @@ func (d *Driver) failNavigationLocked(e Envelope) error {
 	for id, p := range d.requests {
 		if p.navigationURL == e.URL {
 			delete(d.requests, id)
-			p.done <- reply{err: &browser.DesktopNavigationError{Code: "net_" + strconv.Itoa(-e.Code)}}
+			p.done <- reply{err: browser.NewDesktopNavigationError(e.Code)}
 		}
 	}
 	return nil

@@ -17,25 +17,24 @@ function site(raw: string): string | null {
   return url && ["http:", "https:"].includes(url.protocol) ? url.origin : null;
 }
 
-export function guestPermission(
+const permissionActions = new Map([
+  ["clipboard-sanitized-write", "copy text"],
+  ["fullscreen", "enter full screen"],
+  ["pointerLock", "use pointer lock"],
+  ["media", "use your camera and microphone"],
+  ["geolocation", "access your location"],
+  ["clipboard-read", "read the clipboard"],
+]);
+
+function guestPermissionAction(
   permission: string,
   requesting: string,
   embedding: string,
   main: boolean
 ) {
-  if (!main || !site(requesting) || site(requesting) !== site(embedding)) return "deny";
-  if (
-    [
-      "clipboard-sanitized-write",
-      "fullscreen",
-      "pointerLock",
-      "media",
-      "geolocation",
-      "clipboard-read",
-    ].includes(permission)
-  )
-    return "prompt";
-  return "deny";
+  const origin = site(requesting);
+  if (!main || !origin || origin !== site(embedding)) return undefined;
+  return permissionActions.get(permission);
 }
 
 export class PartitionGrants {
@@ -130,9 +129,9 @@ export class BrowserSession {
       const top = wc.getURL();
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
-      const decision = guestPermission(permission, origin, top, details.isMainFrame);
+      const action = guestPermissionAction(permission, origin, top, details.isMainFrame);
       return (
-        decision === "prompt" &&
+        action !== undefined &&
         (permission !== "fullscreen" || wc.isFocused()) &&
         grants.permits(JSON.stringify([site(top), permission]))
       );
@@ -142,12 +141,16 @@ export class BrowserSession {
       if (!guest || this.#purging || guest.window.isDestroyed() || !guest.window.isVisible())
         return reply(false);
       const top = wc.getURL();
-      const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
-      if (decision !== "prompt" || (permission === "fullscreen" && !wc.isFocused()))
-        return reply(false);
+      const action = guestPermissionAction(
+        permission,
+        details.requestingUrl,
+        top,
+        details.isMainFrame
+      );
+      if (!action || (permission === "fullscreen" && !wc.isFocused())) return reply(false);
       const key = JSON.stringify([site(top), permission]);
       void grants
-        .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
+        .request(key, () => guest.prompt(`Allow ${site(top)} to ${action}?`))
         .then(
           ok =>
             reply(

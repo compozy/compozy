@@ -207,7 +207,11 @@ it("forwards permitted popups and denies a permission dialog if its window close
   expect(await f.request("media")).toBe(false);
   expect(answer).toHaveBeenLastCalledWith(
     f.browserWindow,
-    expect.objectContaining({ defaultId: 0, cancelId: 0 })
+    expect.objectContaining({
+      message: `Allow ${site} to use your camera and microphone?`,
+      defaultId: 0,
+      cancelId: 0,
+    })
   );
   answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
   expect(await f.request("media")).toBe(true);
