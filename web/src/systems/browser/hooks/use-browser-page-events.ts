@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type RefObject 
 import { toast } from "@compozy/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
-import { browserAddress } from "../lib/browser-address";
+import { BrowserApiError } from "../adapters/browser-http";
+import { browserAddress, browserLocation } from "../lib/browser-address";
 import { saveBrowserFile } from "../lib/browser-download";
 import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
@@ -20,8 +21,9 @@ interface BrowserPageEventsProps {
   onPopup: (url: string) => void;
   onReveal?: () => Promise<void>;
 }
+type PopupNotice = { kind: "popup"; url: string; tabId?: string };
 type PageNotice =
-  | { kind: "popup"; url: string }
+  | PopupNotice
   | { kind: "clipboard"; text: string }
   | { kind: "pdf"; name: string; open: () => void };
 interface DownloadRow {
@@ -51,6 +53,7 @@ export function useBrowserPageFocus(take: () => Promise<boolean>, guestId?: stri
 }
 
 export function useBrowserPageEvents({
+  tabId,
   canvas,
   readOnly,
   interactive,
@@ -59,9 +62,16 @@ export function useBrowserPageEvents({
 }: BrowserPageEventsProps) {
   const inbox = useContext(BrowserPageContext);
   const [pdf, setPdf] = useState<{ id: string; name: string }>();
+  function receivePopup(event: Extract<BrowserWireEvent, { type: "popup" }>) {
+    const child = "tab_id" in event ? event.tab_id : undefined;
+    const opener = "opener_tab_id" in event ? event.opener_tab_id : undefined;
+    if (child === undefined && opener === undefined) return onPopup(event.url);
+    if (opener !== tabId || typeof child !== "string" || !child || child === tabId) return;
+    inbox?.notify({ kind: "popup", tabId: child, url: event.url });
+  }
   function onPageEvent(event: BrowserWireEvent) {
     if (redacted || readOnly) return;
-    if (event.type === "popup") onPopup(event.url);
+    if (event.type === "popup") return receivePopup(event);
     if (event.type === "clipboard" && interactive && event.text)
       inbox?.notify({ kind: "clipboard", text: event.text });
     if (event.type !== "download") return;
@@ -82,12 +92,32 @@ export function useBrowserPageEvents({
   return { onPageEvent, pdf, closePdf: () => setPdf(undefined) };
 }
 
+function enqueueNotice(notices: PageNotice[], notice: PageNotice) {
+  // Each registered child needs its own decision, even when two popups have the same URL.
+  if (notice.kind === "popup" && notice.tabId) {
+    if (notices.some(item => item.kind === "popup" && item.tabId === notice.tabId)) return notices;
+    return [...notices, notice];
+  }
+  const rest = notices.filter(
+    item => item.kind !== notice.kind || (item.kind === "popup" && item.tabId)
+  );
+  return [...rest, notice];
+}
+
+function popupPrompt(url: string) {
+  const { host } = browserLocation(url);
+  return host
+    ? "This page wants to open a new tab at " + host
+    : "This page wants to open a new tab.";
+}
+
 export function useBrowserPageInbox(
   app: BrowserWindowAppProps & { visible?: boolean },
   tab: BrowserTab,
   interactive: boolean
 ) {
-  const { open } = useBrowserTabs(app, false);
+  const client = useQueryClient();
+  const { open, close } = useBrowserTabs(app, false);
   const blocked = Boolean(app.readOnly || tab.vault_tainted);
   const downloads = useDownloads(app, tab, blocked);
   const [inbox, setInbox] = useState<{ page: string; notices: PageNotice[] }>({
@@ -111,8 +141,7 @@ export function useBrowserPageInbox(
     }
     setInbox(previous => {
       if (previous.page !== page) return previous;
-      const rest = previous.notices.filter(item => item.kind !== notice.kind);
-      return { page, notices: [...rest, notice] };
+      return { page, notices: enqueueNotice(previous.notices, notice) };
     });
   }
   const item = inbox.notices[0];
@@ -123,13 +152,37 @@ export function useBrowserPageInbox(
     }));
     setCopyFailed(false);
     open.reset();
+    close.reset();
   }
   function openPopup(value: string) {
     const url = /^https?:\/\//i.test(value) && browserAddress(value);
     if (url) notify({ kind: "popup", url });
   }
-  function allowPopup(url: string) {
-    if (blocked || !interactive || open.isPending) return;
+  const popupPending = open.isPending || close.isPending || !interactive || blocked;
+  function finishChild() {
+    void client.invalidateQueries({ queryKey: browserKeys.tabs(app) });
+    dismiss();
+  }
+  function blockPopup({ tabId }: PopupNotice) {
+    if (popupPending) return;
+    if (!tabId) return dismiss();
+    close.mutate(tabId, {
+      onSuccess: result => {
+        if (result.closed && result.tab_id === tabId) finishChild();
+      },
+      onError: error => {
+        if (error instanceof BrowserApiError && error.code === "browser_tab_not_found")
+          finishChild();
+      },
+    });
+  }
+  function allowPopup({ tabId, url }: PopupNotice) {
+    if (popupPending) return;
+    if (tabId) {
+      finishChild();
+      app.onOpenTab(tabId);
+      return;
+    }
     open.mutate(
       {
         url,
@@ -152,16 +205,22 @@ export function useBrowserPageInbox(
   function currentNotice() {
     if (!item || blocked || inbox.page !== page) return;
     switch (item.kind) {
-      case "popup":
+      case "popup": {
+        const closeFailed =
+          close.variables === item.tabId &&
+          (close.isError ||
+            (close.data && (!close.data.closed || close.data.tab_id !== item.tabId)));
         return {
-          text:
-            open.error?.message ?? "This page wants to open a new tab at " + new URL(item.url).host,
+          text: closeFailed
+            ? "Could not close the popup. Try again."
+            : (open.error?.message ?? popupPrompt(item.url)),
           label: "Allow",
-          pending: open.isPending || !interactive,
-          action: () => allowPopup(item.url),
+          pending: popupPending,
+          action: () => allowPopup(item),
           dismissLabel: "Block",
-          dismiss,
+          dismiss: () => blockPopup(item),
         };
+      }
       case "pdf":
         return {
           text: "PDF ready · " + item.name,

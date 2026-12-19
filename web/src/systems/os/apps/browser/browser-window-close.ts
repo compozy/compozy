@@ -103,12 +103,13 @@ async function closePage(
         ? saved
         : await browserApi.get(scope, id, AbortSignal.timeout(15000));
     if (!current()) return false;
-    if (!tab.viewer?.can_close || tab.state === "closing") return true;
+    // A transition temporarily clears all viewer permissions, including can_close.
     if (tab.state === "switching" || tab.state === "attaching") {
       refresh();
       closeFailure(new Error("The tab is not ready. Try again when it finishes moving."));
       return false;
     }
+    if (!tab.viewer?.can_close || tab.state === "closing") return true;
     const reason = keepOpenReason(tab);
     if (reason && !override) {
       const stillHidden = () =>

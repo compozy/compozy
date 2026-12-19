@@ -395,6 +395,27 @@ function closeSetup(windows: OsWindow[]) {
 }
 
 describe("Browser window close guard", () => {
+  it.each(["switching", "attaching"] as const)(
+    "retains the last window while the page is %s and closes it after a retry",
+    async state => {
+      const windows = [browserView("first")];
+      const { get, close, guard, closeViewOnly } = closeSetup(windows);
+      get.mockResolvedValueOnce({
+        ...page,
+        state,
+        viewer: { can_close: false, can_drive: false, driving: false },
+      });
+      const notice = vi.spyOn(toast, "error");
+      await expect(guard(windows, () => true)).resolves.toBe(false);
+      expect(notice).toHaveBeenCalledOnce();
+      expect(notice.mock.calls[0]?.[1]?.action).toBeUndefined();
+      expect(closeViewOnly).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+      await expect(guard(windows, () => true)).resolves.toBe(true);
+      expect(close).toHaveBeenCalledExactlyOnceWith(scope, page.tab_id, expect.any(AbortSignal));
+    }
+  );
+
   it.each([403, 404])("removes only the window after a %i preflight", async status => {
     const windows = [browserView("first")];
     const { get, close, guard } = closeSetup(windows);

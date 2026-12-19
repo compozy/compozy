@@ -40,3 +40,5 @@ overlaps: BR-browser-restore-window
 22. Return 401 or 500 for the tab GET or DELETE. Verify that the window stays open.
 23. Select **Close window only**. Verify that the window closes without another DELETE.
 24. Repeat with a 409 response. Verify that the window stays open and the notice has no close action.
+25. Close the last window while the tab connects or switches runtimes. Verify that the window stays open.
+26. Retry when the tab is ready. Verify that the page and the window close together.
