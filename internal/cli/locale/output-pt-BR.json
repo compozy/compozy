@@ -5048,5 +5048,16 @@
     "unknown shorthand flag: %s in -%s": "flag abreviada desconhecida: %s em -%s",
     "cli: stop daemon for uninstall": "cli: falha ao parar o daemon para a desinstalação",
     "cli: purge CompozyOS home %q": "cli: falha ao excluir os dados da pasta inicial do CompozyOS %q",
-    "cli: remove runtime artifact %q": "cli: falha ao remover o arquivo de runtime %q"
+    "cli: remove runtime artifact %q": "cli: falha ao remover o arquivo de runtime %q",
+    "cli: --seconds applies only to cpu, mutex and block": "cli: use --seconds apenas com cpu, mutex ou block",
+    "cli: daemon client does not support profiling": "cli: o cliente do daemon não oferece suporte à captura de perfis de runtime",
+    "cli: create profile file": "cli: falha ao criar o arquivo de perfil de runtime",
+    "cli: save profile": "cli: falha ao salvar o perfil de runtime",
+    "cli: profiling requires a local Unix socket connection": "cli: a captura de perfis exige uma conexão local por socket Unix",
+    "Profile saved to ": "Perfil de runtime salvo em ",
+    "profiling: invalid capture: unknown profile kind %q": "captura inválida: tipo de perfil desconhecido %q",
+    "profiling: invalid capture: seconds must be between 1 and %d": "captura inválida: informe um valor de 1 a %d em --seconds",
+    "seconds requires an integer from 1 to 120 and a cpu, mutex or block profile": "use um valor inteiro de 1 a 120 em seconds e um perfil cpu, mutex ou block",
+    "profiling: capture already active": "já há uma captura de perfil em andamento",
+    "profiling: write %s: ": "falha ao gravar o perfil %s: "
 }

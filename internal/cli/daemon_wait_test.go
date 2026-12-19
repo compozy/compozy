@@ -1334,3 +1334,34 @@ func TestDaemonProfileCommand(t *testing.T) {
 		}
 	})
 }
+
+func TestDaemonProfileLanguage(t *testing.T) {
+	t.Run("Should preserve profile bytes and the destination path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := []byte{0x1f, 0x8b, 0x00}
+		client := &profileTestClient{capture: func(_ context.Context, _ string, _ int, dst io.Writer) error {
+			_, err := dst.Write(raw)
+			return err
+		}}
+		path := filepath.Join(t.TempDir(), "running.pprof")
+		got, _, err := executeRootCommand(t, newTestDeps(t, client), "daemon", "profile", "heap", "--file", path)
+		if err != nil || strings.TrimSpace(got) != "Perfil de runtime salvo em "+path {
+			t.Fatalf("capture = %q, err = %v", got, err)
+		}
+		body, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(body, raw) {
+			t.Fatalf("profile = %v, err = %v", body, err)
+		}
+	})
+
+	t.Run("Should retain the invalid kind and the original validation error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &profileTestClient{}),
+			"daemon", "profile", "running", "--file", filepath.Join(t.TempDir(), "capture.pprof"))
+		assertErrorContains(t, err, `unknown profile kind "running"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `tipo de perfil desconhecido "running"`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
