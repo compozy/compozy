@@ -37,7 +37,7 @@
         "compozy-web#build": {
             "dependsOn": ["//#codegen-check", "typecheck", "^build"],
             "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/catalog/icons/**"],
-            "outputs": ["dist/**"],
+            "outputs": ["dist/**", ".artifacts/i18n-bundle.json"],
             "env": ["VITE_COMPOZY_API_URL"]
         },
         "compozy-web#typecheck": {
@@ -100,9 +100,10 @@
             "outputs": ["storybook-static/**"]
         },
         "@compozy/site#generate:openapi": {
-            "dependsOn": ["@compozy/i18n#build"],
             "inputs": [
                 "scripts/generate-openapi.ts",
+                "lib/reference-locales.ts",
+                "content/reference-pt-BR/*.json",
                 "lib/openapi.ts",
                 "lib/docs-navigation.ts",
                 "lib/api-reference-build.ts",
@@ -116,14 +117,19 @@
                 "content/docs/api/*.mdx",
                 "!content/docs/api/index.mdx",
                 "content/docs/api/meta.json",
-                "lib/api-reference-data.json"
+                "lib/api-reference-data.json",
+                "content/docs-pt-BR/api/*.mdx",
+                "!content/docs-pt-BR/api/index.mdx",
+                "content/docs-pt-BR/api/meta.json",
+                "lib/api-reference-data.pt-BR.json"
             ]
         },
         "@compozy/site#generate:sdk": {
-            "dependsOn": ["@compozy/i18n#build"],
             "cache": false,
             "inputs": [
                 "scripts/generate-sdk-reference.ts",
+                "lib/reference-locales.ts",
+                "content/reference-pt-BR/*.json",
                 "lib/sdk-reference-build.ts",
                 "lib/sdk-reference-model.ts",
                 "$TURBO_ROOT$/openapi/compozy.json",
@@ -141,7 +147,15 @@
                 "!content/docs/sdk/events.mdx",
                 "!content/docs/sdk/errors.mdx",
                 "content/docs/sdk/meta.json",
-                "lib/sdk-reference-data.json"
+                "lib/sdk-reference-data.json",
+                "content/docs-pt-BR/sdk/*.mdx",
+                "!content/docs-pt-BR/sdk/index.mdx",
+                "!content/docs-pt-BR/sdk/client.mdx",
+                "!content/docs-pt-BR/sdk/prompt.mdx",
+                "!content/docs-pt-BR/sdk/events.mdx",
+                "!content/docs-pt-BR/sdk/errors.mdx",
+                "content/docs-pt-BR/sdk/meta.json",
+                "lib/sdk-reference-data.pt-BR.json"
             ]
         },
         "@compozy/site#generate:install": {
@@ -159,7 +173,12 @@
                 "!content/docs/api/support.mdx",
                 "!content/docs/sdk/meta.json",
                 "!lib/sdk-reference-data.json",
-                "!lib/api-reference-data.json"
+                "!lib/api-reference-data.json",
+                "!content/docs-pt-BR/api/meta.json",
+                "!content/docs-pt-BR/api/support.mdx",
+                "!content/docs-pt-BR/sdk/meta.json",
+                "!lib/sdk-reference-data.pt-BR.json",
+                "!lib/api-reference-data.pt-BR.json"
             ],
             "outputs": [".velite/**"]
         },
@@ -191,6 +210,14 @@
                 "$TURBO_DEFAULT$",
                 "!content/docs/api/meta.json",
                 "!content/docs/api/support.mdx",
+                "!content/docs/sdk/meta.json",
+                "!lib/sdk-reference-data.json",
+                "!lib/api-reference-data.json",
+                "!content/docs-pt-BR/api/meta.json",
+                "!content/docs-pt-BR/api/support.mdx",
+                "!content/docs-pt-BR/sdk/meta.json",
+                "!lib/sdk-reference-data.pt-BR.json",
+                "!lib/api-reference-data.pt-BR.json",
                 "$TURBO_ROOT$/docs/_memory/glossary.md",
                 "$TURBO_ROOT$/internal/api/core/errors.go",
                 "$TURBO_ROOT$/internal/api/httpapi/*routes.go",
