@@ -2146,7 +2146,7 @@
     "write": "gravação",
     "allowed": "permitida",
     "denied": "negada",
-    "ok": "sucesso",
+    "check_result.ok": "sucesso",
     "check_result.reported": "relatório gerado",
     "check_result.quiet": "sem novidades",
     "check_result.coalesced": "agrupada",

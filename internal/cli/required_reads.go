@@ -109,7 +109,7 @@ func readAuditText(a agentinstance.ReadAudit, calls []agentinstance.CheckInToolC
 			c.Seq,
 			c.ToolID,
 			humanLabel(c.Access),
-			humanLabel(c.Outcome),
+			humanCheckResult(c.Outcome),
 			humanLabel(c.Decision),
 			c.DenyReason,
 			c.ErrorCode,
