@@ -128,7 +128,7 @@ export function LoopEditorInspector({
             {String(raw.id)}
           </span>
           <Pill size="xs" tone="neutral" mono>
-            {node.data.nodeClass ?? "node"}
+            {node.data.nodeClass ?? m.loops_node({}, { locale })}
           </Pill>
         </div>
         <p className="mt-1.5 wrap-anywhere font-mono text-mono-id text-subtle">

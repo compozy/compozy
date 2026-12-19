@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -381,6 +382,48 @@ describe("LoopEditor", () => {
     expect(
       within(screen.getByTestId("loop-editor-inspector")).getByTestId("loop-inspector-name")
     ).toHaveTextContent("implement");
+  });
+
+  it("Should translate the unknown node badge while preserving the draft and DSL overrides", async () => {
+    const previous = getLocalePreference();
+    const detail = structuredClone(deliveryDetail);
+    const graph = detail.definition.graph as unknown as PatchedDefinition["graph"];
+    const collect = graph.nodes.find(node => node.id === "collect")!;
+    collect.class = "custom-class";
+    const prompt = "Run git status --short in {{ .inputs.slug }}";
+    try {
+      renderEditor("quality-gate-demo", [detailHandler(detail)]);
+      await waitFor(() => expect(screen.getAllByTestId("loop-editor-node")).toHaveLength(8));
+      fireEvent.click(nodeCard("execute_task"));
+      fireEvent.change(await screen.findByTestId("loop-field-prompt"), {
+        target: { value: prompt },
+      });
+      fireEvent.click(screen.getByText("model · allowed_tools · max_turns"));
+      fireEvent.change(await screen.findByTestId("loop-field-model"), {
+        target: { value: "test-model" },
+      });
+
+      fireEvent.click(nodeCard("collect"));
+      const inspector = within(screen.getByTestId("loop-editor-inspector"));
+      expect(await inspector.findByText("node")).toBeInTheDocument();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(inspector.getByText("nó")).toBeInTheDocument();
+      expect(inspector.getByText("custom-class")).toBeInTheDocument();
+      expect(inspector.getByTestId("loop-field-id")).toHaveValue("collect");
+
+      fireEvent.click(nodeCard("execute_task"));
+      expect(await screen.findByTestId("loop-field-prompt")).toHaveValue(prompt);
+      fireEvent.click(screen.getByText("model · allowed_tools · max_turns"));
+      const model = await screen.findByTestId("loop-field-model");
+      expect(model).toHaveAccessibleName("model");
+      expect(model).toHaveValue("test-model");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should show the inherited loop environment only on agent-executing node cards", async () => {
