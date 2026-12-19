@@ -38,5 +38,6 @@
     "native_cloud_error_device_not_found": "Device not found.",
     "native_cloud_error_control_invalid_request": "Invalid request.",
     "native_cloud_error_control_unauthorized": "Authentication required.",
-    "native_cloud_error_account_admin_required": "Only a device trusted for admin can do this."
+    "native_cloud_error_account_admin_required": "Only a device trusted for admin can do this.",
+    "native_cloud_error_admin_resource_changed": "This resource changed. Refresh the account and confirm again."
 }

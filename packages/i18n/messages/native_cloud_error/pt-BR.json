@@ -38,5 +38,6 @@
     "native_cloud_error_device_not_found": "Dispositivo não encontrado.",
     "native_cloud_error_control_invalid_request": "Solicitação inválida.",
     "native_cloud_error_control_unauthorized": "É necessário entrar.",
-    "native_cloud_error_account_admin_required": "Esta ação exige um dispositivo autorizado para administração."
+    "native_cloud_error_account_admin_required": "Esta ação exige um dispositivo autorizado para administração.",
+    "native_cloud_error_admin_resource_changed": "Este recurso mudou. Atualize a conta e confirme novamente."
 }

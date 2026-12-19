@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const adminPath = "/admin"
@@ -105,7 +106,9 @@ func (c *console) authorize(next http.Handler) http.Handler {
 			}); err != nil {
 				c.config.Logger.WarnContext(ctx, "Could not record Cloud admin access denial")
 			}
-			http.Error(w, "Admin access denied.", http.StatusForbidden)
+			locale := uilocale.FromRequest(r)
+			w.Header().Set("Content-Language", locale.Tag())
+			http.Error(w, locale.Text("native_admin_denied"), http.StatusForbidden)
 			return
 		}
 
@@ -123,6 +126,7 @@ func operator(r *http.Request) string {
 }
 
 type page struct {
+	Locale                    uilocale.Locale
 	Title, Error, Query, Back string
 	Overview                  *overviewView
 	Account                   *accountView
@@ -132,11 +136,23 @@ type page struct {
 	Event                     *store.AdminEvent
 }
 
-func (c *console) render(w http.ResponseWriter, status int, data page) {
+func (p page) Value(raw string) string {
+	return p.Locale.TextOr("native_admin_value_"+raw, raw)
+}
+
+func (p page) HostedRoutes() string {
+	return p.Locale.Number(int64(p.Account.Profile.CloudRoutesMax))
+}
+
+func (c *console) render(w http.ResponseWriter, r *http.Request, status int, data page) {
+	data.Locale = uilocale.FromRequest(r)
+	w.Header().Set("Content-Language", data.Locale.Tag())
+	data.Title = data.Locale.Text(data.Title)
+
 	var body bytes.Buffer
 	if err := c.view.Execute(&body, data); err != nil {
 		c.config.Logger.Error("Could not render Cloud admin page", "error", err)
-		http.Error(w, "Compozy Cloud is temporarily unavailable.", http.StatusServiceUnavailable)
+		http.Error(w, data.Locale.Text("native_cloud_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -146,45 +162,56 @@ func (c *console) render(w http.ResponseWriter, status int, data page) {
 	}
 }
 
-func (c *console) fail(w http.ResponseWriter, err error) {
+func (c *console) fail(w http.ResponseWriter, r *http.Request, err error) {
+	locale := uilocale.FromRequest(r)
 	if failure, ok := errors.AsType[*control.Error](err); ok {
-		c.render(w, failure.Status, page{Title: "Action unavailable", Error: failure.Message})
+		code := failure.Code
+		if code == "invalid_request" || code == "unauthorized" {
+			code = "control_" + code
+		}
+		message := locale.TextOr("native_cloud_error_"+code, failure.Message)
+		c.render(w, r, failure.Status, page{Title: "native_admin_unavailable", Error: message})
 		return
 	}
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrAuthNotFound):
-		c.render(w, http.StatusNotFound, page{Title: "Resource not found"})
+		c.render(w, r, http.StatusNotFound, page{Title: "native_admin_not_found"})
 	case errors.Is(err, remoteproto.ErrGatePolicyInvalid), errors.Is(err, billing.ErrComplimentaryEnd):
-		c.render(w, http.StatusBadRequest, page{
-			Title: "Invalid date or policy", Error: "Choose a future end time in UTC.",
+		c.render(w, r, http.StatusBadRequest, page{
+			Title: "native_admin_invalid_policy", Error: locale.Text("native_admin_choose_end"),
 		})
 	default:
-		c.render(w, http.StatusServiceUnavailable, page{Title: "Compozy Cloud is temporarily unavailable."})
+		c.render(w, r, http.StatusServiceUnavailable, page{Title: "native_cloud_unavailable"})
 	}
 }
 
-func timestamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+func timestamp(locale uilocale.Locale, t time.Time) string {
+	if locale == uilocale.Portuguese {
+		return t.UTC().Format("02/01/2006 15:04 UTC")
+	}
+	return t.UTC().Format("2006-01-02 15:04 UTC")
+}
 
-func optionalTime(t *time.Time) string {
+func optionalTime(locale uilocale.Locale, t *time.Time) string {
 	if t == nil {
 		return "—"
 	}
-	return timestamp(*t)
+	return timestamp(locale, *t)
 }
 
 func (c *console) search(w http.ResponseWriter, r *http.Request) {
 	term := strings.TrimSpace(r.URL.Query().Get("q"))
 	if term == "" || len(term) > 254 {
 		c.render(
-			w,
+			w, r,
 			http.StatusBadRequest,
-			page{Title: "Search", Error: "Enter an account, email, Stripe customer or hostname."},
+			page{Title: "native_admin_search", Error: uilocale.FromRequest(r).Text("native_admin_search_error")},
 		)
 		return
 	}
 	found, err := c.db.SearchAdminAccounts(r.Context(), term)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
 	var tunnel *store.AdminTunnel
@@ -193,40 +220,40 @@ func (c *console) search(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		tunnel = &target
 	case !errors.Is(err, store.ErrNotFound):
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
-	c.render(w, http.StatusOK, page{Title: "Search", Query: term, Lookup: found, Tunnel: tunnel})
+	c.render(w, r, http.StatusOK, page{Title: "native_admin_search", Query: term, Lookup: found, Tunnel: tunnel})
 }
 
 func (c *console) account(w http.ResponseWriter, r *http.Request) {
 	content, err := c.db.AdminAccountData(r.Context(), r.PathValue("id"), 50)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
 	var data accountView
 	if err := json.Unmarshal(content, &data); err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
-	c.render(w, http.StatusOK, page{Title: "Account", Account: &data})
+	c.render(w, r, http.StatusOK, page{Title: "native_admin_account", Account: &data})
 }
 
 func (c *console) receipt(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		c.fail(w, store.ErrNotFound)
+		c.fail(w, r, store.ErrNotFound)
 		return
 	}
 	event, err := c.db.AdminSecurityEvent(r.Context(), id)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, r, err)
 		return
 	}
-	data := page{Title: "Security event", Event: &event, Back: adminPath}
+	data := page{Title: "native_admin_security_event", Event: &event, Back: adminPath}
 	if event.AccountID != "" {
 		data.Back = "/admin/accounts/" + event.AccountID
 	}
-	c.render(w, http.StatusOK, data)
+	c.render(w, r, http.StatusOK, data)
 }
