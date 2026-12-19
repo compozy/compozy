@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Alert,
   AlertTitle,
@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
   TooltipContent,
   VirtualList,
+  cn,
   useVirtualList,
   type MenuTreeNode,
   type StatusDotTone,
@@ -27,7 +28,7 @@ import { ChevronDown, ChevronRight, Ellipsis, X } from "@compozy/ui/icons";
 import { copyBrowserAddress, browserLocation } from "../lib/browser-address";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
-const groups = ["Needs you", "Agents driving", "Yours", "Idle"] as const;
+const groups = ["Needs you", "Agents driving", "Yours", "Idle", "Dormant"] as const;
 export interface StartTab {
   id: string;
   title: string;
@@ -196,6 +197,8 @@ function TabRow({
   onJournal,
   closing,
 }: Actions & { tab: StartTab; close: () => void }) {
+  const statusId = useId();
+  const dormant = tab.group === "Dormant";
   const open = () => onOpenTab(tab.id);
   const nodes: MenuTreeNode[] = [
     { kind: "item", id: "open", label: "Open", onSelect: open },
@@ -250,9 +253,12 @@ function TabRow({
                 size="sm"
                 variant="ghost"
                 className="h-auto max-w-full truncate p-0 after:absolute after:inset-0 hover:bg-transparent"
+                aria-describedby={statusId}
                 onClick={open}
               >
-                <span className="truncate">{tab.title}</span>
+                <span className={cn("truncate", dormant && "text-muted-foreground")}>
+                  {tab.title}
+                </span>
               </Button>
             </ListingRow.Title>
             {tab.profile && <Pill size="xs">{tab.profile}</Pill>}
@@ -260,7 +266,9 @@ function TabRow({
           <ListingRow.Description className="flex items-center gap-2 text-meta">
             <span className="truncate">{browserLocation(tab.url).path}</span>
             <StatusDot tone={tab.tone} size="sm" />
-            <span className="truncate">{tab.status}</span>
+            <span id={statusId} className={dormant ? "shrink-0 text-muted-foreground" : "truncate"}>
+              {tab.status}
+            </span>
           </ListingRow.Description>
         </ListingRow.Main>
         <ListingRow.Trail className="relative flex gap-1 opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100">

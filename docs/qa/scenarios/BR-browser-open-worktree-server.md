@@ -29,5 +29,8 @@ Integrated Browser · S8 · US-004 · E2E-003
 9. Select an open tab by title. Close it from the row. Check that Recent excludes open addresses.
 10. Change the search engine, runtime, viewport, and zoom in Settings. Verify each preference in a new tab.
 11. Restore the original settings.
+12. Ask an agent to open a persistent background tab. Record its ID and restart the test daemon.
+13. Find the muted **Dormant** label in **Open tabs** and in the matching address suggestion.
+14. Select the suggestion. Verify that the page resumes with the same tab ID and no duplicate.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.
