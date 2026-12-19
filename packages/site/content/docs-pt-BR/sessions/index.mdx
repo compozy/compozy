@@ -1,0 +1,537 @@
+---
+title: Sessões
+description: A unidade persistente do runtime que o CompozyOS cria, conecta, audita e controla.
+---
+
+Uma sessão é a unidade lógica persistente que o CompozyOS gerencia. A criação devolve a sessão em `active` e sem vínculo. Um único ID estável de sessão do CompozyOS reúne o projeto ou o escopo do usuário, a política de permissões, o armazenamento de eventos e o registro de conexão. Ainda não há processo ACP. O primeiro prompt vincula uma configuração do runtime do provider e inicia o ACP.
+
+Durante a execução, o sistema grava os eventos da sessão em `events.db`. Esse banco continua sendo o registro persistente após a parada. Leia os eventos com [`compozy session events`](/docs/cli/session/events) e [`compozy session history`](/docs/cli/session/history). O agente gerencia a própria janela de contexto. O CompozyOS nunca resume o histórico de uma sessão. Apenas uma reversão da conversa solicitada por você arquiva eventos. Consulte [Compactação de contexto](/docs/sessions/compaction) para saber o que o CompozyOS observa e limita.
+
+Use os [checkpoints da sessão](/docs/sessions/checkpoints) para descartar um ou mais prompts na mesma sessão. Em um checkout Git isolado, você pode visualizar e restaurar os arquivos afetados.
+
+As referências do Vault no escopo da sessão usam `vault:sessions/<session_id>/<name>`. São registros criptografados comuns do Vault filtrados pelo prefixo da sessão. O inspetor de sessões exibe apenas os metadados dessas referências, sem dados sensíveis.
+
+## Como começar sem um projeto
+
+Execute `compozy session new --user --agent general` para começar no escopo do usuário do seu perfil. A opção `--workspace @user` seleciona o mesmo escopo, inclusive nas ferramentas nativas de sessão. As sessões desse escopo usam `[user_scope] work_dir` (seu diretório pessoal por padrão) sem registrar um projeto. Elas aceitam prompts, retomada, forks e sessões filhas. O escopo do usuário não oferece worktrees.
+
+Clientes HTTP e UDS podem enviar `scope: "user"` para `POST /api/sessions`. Omita os campos de workspace, caminho, diretório de trabalho atual e worktree. As respostas da sessão identificam esse escopo com `scope: "user"` e `workspace_id` vazio. Para ler apenas sessões do escopo do usuário no perfil selecionado, use `workspace_id=@user`. Leituras autorizadas de operadores podem incluir `all_profiles=true` para abranger todos os perfis. Omitir o filtro de workspace não seleciona o escopo do usuário.
+
+Sessões desse escopo carregam as configurações do usuário e do perfil, sem as do projeto. A política de permissões da sessão controla o acesso aos projetos registrados. As ferramentas de arquivos do próprio provider podem alcançar outros diretórios. O diretório de trabalho não isola o sistema de arquivos. Consulte o passo a passo em [Escopo do usuário](/docs/user-scope).
+
+## Diagramas no chat
+
+O chat da sessão exibe blocos Markdown completos com o identificador `mermaid` como diagramas no tema claro ou escuro atual. **Ver código-fonte** abre o código Mermaid original. A ação de copiar usa esse código. Durante a transmissão da mensagem ou se o diagrama não puder ser exibido, o código permanece em um bloco que você pode ler e copiar. O texto após o fechamento do bloco continua como Markdown normal.
+
+Os diagramas usam segurança estrita e rótulos HTML desativados. São imagens isoladas, sem interatividade de SVG. Links e callbacks ficam inativos. O renderizador só é carregado quando um bloco Mermaid completo precisa dele. Mensagens comuns e blocos ainda em transmissão não carregam o Mermaid.
+
+## Como anexar arquivos a prompts
+
+Envie um arquivo com [`compozy session attachments upload <session-id> <file>`](/docs/cli/session/attachments/upload) `-o json`. A resposta contém um ID opaco `att_...` e os metadados do anexo. Requisições de prompt por HTTP e UDS enviam esses metadados como `PromptAttachmentRef` em `attachments`. A ferramenta nativa `compozy__session_prompt` aceita o ID `att_...` ou um caminho de arquivo sob a raiz identificada do workspace ou um dos diretórios configurados em `additional_dirs`. Os bytes do anexo permanecem no armazenamento restrito ao workspace e à sessão. O sistema só os abre se o agente ACP vinculado anunciar o recurso negociado para aquele tipo de anexo.
+
+O armazenamento v1 aceita PNG, JPEG, WebP, PDF, Markdown e texto simples. Por padrão, cada arquivo pode ter até 10 MiB e cada prompt aceita até 10 arquivos. O CompozyOS ignora o `Content-Type` enviado pelo cliente e identifica o tipo MIME pelos bytes do arquivo. Para texto UTF-8 válido, nomes terminados em `.md`, `.markdown` ou `.mdown` indicam Markdown. Nos demais casos, o CompozyOS usa texto simples. Os bytes das imagens permanecem intactos, inclusive os metadados EXIF. Imagens exigem entrada de imagem por ACP. PDFs exigem contexto incorporado. Na ausência desse recurso, Markdown e texto simples usam blocos de texto.
+
+Os eventos de mensagem do usuário armazenam os metadados dos anexos de forma persistente. Assim, as leituras da transcrição e dos eventos exibem a referência sem incorporar o conteúdo do arquivo. Arquivar ou limpar a conversa mantém os arquivos na mesma sessão. [`compozy session remove`](/docs/cli/session/remove) remove os anexos da sessão e [`compozy workspace remove`](/docs/cli/workspace/remove) remove a árvore completa de anexos do workspace. Pacotes de suporte nunca incluem bytes nem caminhos de anexos.
+
+Use esta seção para supervisionar uma execução ou investigar por que começou, qual estado atingiu, quais eventos ficaram salvos, se aceita conexões e quais permissões se aplicam ao agente em atividade. Para escolher uma definição de agente, comece por Agentes. Para problemas no próprio daemon ou no banco de dados, identifique a sessão afetada e consulte Operações.
+
+<OperatorNote>
+  Consulte esta seção para conhecer as regras operacionais de uma sessão em execução. Elas explicam
+  a inicialização, o vínculo do runtime pelo prompt, o armazenamento, a reprodução e a aplicação das
+  aprovações durante o trabalho do agente.
+</OperatorNote>
+
+## Revisão de arquivos e alterações da sessão
+
+A janela de sessão de um projeto tem um **Painel de revisão** à direita. Abra ou feche o painel pelo cabeçalho da sessão. A aba **Alterações** mostra as mudanças em relação à branch base ou somente as edições sem commit. A aba **Arquivos** mostra a árvore do projeto e um visualizador somente para leitura. As duas leem o worktree da sessão, quando existe, ou a pasta do projeto. O controle de contexto no editor abre e fecha a barra lateral de contexto. Abrir o painel de revisão fecha a barra lateral de contexto e vice-versa. Em qualquer sessão, o ícone no início do cabeçalho mostra ou oculta a lista de sessões, esteja ela aberta ou fechada.
+
+Caminhos de arquivos nas mensagens do assistente funcionam como links. Um clique abre o arquivo no visualizador, na linha indicada. No app desktop, use Cmd + clique (macOS) ou Ctrl + clique para abri-lo no último aplicativo usado em [Abrir em](/docs/files/open-in). Sessões no escopo do usuário não têm projeto e, portanto, não têm painel de revisão. Leia as mesmas alterações com [`compozy session changes`](/docs/cli/session/changes). Consulte [Arquivos e alterações](/docs/files) e a referência do [Painel de revisão](/docs/files/review-panel).
+
+## Como navegar pelo catálogo de sessões
+
+`compozy session list -o json` retorna uma página com contagem gerenciada pelo daemon. Filtre por workspace, agente exato, estado, tipo de sessão, possibilidade de retomada ou busca textual. Escolha a ordenação `recent`, `last_activity` ou `manual`. Acrescente `--include-health` apenas quando precisar da projeção de integridade baseada em metadados. Por exemplo, `--type user --state active --sort last_activity` retorna sessões ativas criadas pelo operador em ordem de atividade mais recente do runtime. A resposta agrupa as linhas em `sessions` e informa os valores exatos de `total`, `limit` aplicado, `has_more` e `next_cursor` em `page`.
+
+Use `--kind`, `--agents` e `--model` para localizar sessões por tipo, agente e modelo. O seletor de modelo usa `provider/model`. Por exemplo, `--model 'codex/*'` inclui todos os modelos do Codex. Repita uma flag para aceitar qualquer um dos valores dela. A sessão precisa atender a todos os filtros definidos. Para excluir valores, use a flag correspondente `--kind-match`, `--agents-match` ou `--model-match` com `is_not`. Em Todos os projetos, `--workspace-ids` e `--workspace-match` funcionam da mesma forma. Para filtrar por agente, escolha entre `--agent` e `--agents`. Consulte a [referência da lista de sessões](/docs/cli/session/list).
+
+Por padrão, a lista omite sessões arquivadas. Use `--archived` para retornar apenas as arquivadas ou `--include-archived` para incluir as arquivadas e as não arquivadas. Arquivar muda a visibilidade no catálogo, preserva o estado do runtime e mantém o registro completo da sessão.
+
+Para ver uma sessão arquivada com suas antecessoras na hierarquia, execute `compozy session list --archived --include-ancestors --ancestor-scope thread -o json`. As sessões superiores dentro do projeto e do perfil selecionados aparecem em `ancestors`, mesmo quando o arquivo ou outros filtros as ocultam em `sessions`. A contagem da página e o cursor se referem a `sessions`.
+
+A lista também omite por padrão as sessões em Mais tarde. Use `--later` para retornar apenas essas sessões ou `--include-later` para incluí-las.
+
+A lista inclui sessões fixadas por padrão. Use `--pinned only` ou `--pinned exclude` para separá-las junto com as sessões que as acompanham. Combine `--sort pinned` com `--pinned only` para listá-las na ordem de Fixadas.
+
+## Como etiquetar uma conversa
+
+Use uma etiqueta como **Release** para localizar trabalho em vários projetos e no escopo do usuário. Cada perfil de cada computador tem um catálogo próprio. Em **Configurações → Etiquetas**, crie etiquetas avulsas ou organize-as em grupos. Escolha **Única** para um grupo como Prioridade, em que Alta substitui Urgente. Escolha **Múltipla** para um grupo como Área, em que Web e API podem coexistir.
+
+Em **Opções de visualização → Agrupar por**, escolha um grupo nomeado. Uma conversa com Web e API aparece uma vez em cada seção. Cada seção a conta uma única vez. Apenas conversas sem etiqueta de Área aparecem em **Sem Área**. Você pode selecionar cada cópia separadamente. Ao selecionar as duas, uma ação em lote se aplica à conversa uma única vez.
+
+Atribua etiquetas à sessão de nível superior. As filhas seguem essas etiquetas mesmo quando só uma delas corresponde à busca. Fixar uma filha mantém a sessão responsável pelas etiquetas. Aninhar uma conversa em outra suspende temporariamente a seleção da conversa interna. Separe-a para restaurar essa seleção, inclusive as etiquetas renomeadas ou arquivadas nesse período.
+
+No diretório do projeto, defina `SESSION_ID` com o ID da sessão de nível superior. Este exemplo usa `jq` para obter o ID da nova etiqueta.
+
+```sh
+label=$(compozy session label create Release -o json | jq -r '.label.id')
+compozy session labels update "$SESSION_ID" --add "$label"
+compozy session list --label "$label" --label-view threads --limit 1 -o json
+```
+
+Se Release já existir, localize o ID com `compozy session label list`. Use `compozy session list --include-labels -o json` para identificar o `label_root_id` de uma filha. Com `--label-view threads`, uma página de tamanho um pode conter várias sessões correspondentes. O total conta conversas. Ancestrais fora do filtro fornecem contexto sem ocupar posições na página.
+
+Ao combinar páginas de etiquetas de vários computadores com `--sort last_activity`, compare `label_last_activity_at` em cada linha ou, na visualização por conversa, na sessão responsável. Ela pode aparecer em `ancestors` se apenas uma filha corresponder ao filtro. Essa data impede que uma alteração de nome após o fim de um turno coloque a conversa à frente de outra mais recente.
+
+Repita `--label` para aceitar qualquer valor selecionado dentro de cada grupo. Selecionar Web e API junto com Alta encontra conversas de prioridade Alta em qualquer uma dessas áreas. Etiquetas avulsas formam um conjunto próprio. Use `--exclude-label` para excluir um valor, `--without-label-group` para localizar conversas sem determinado grupo ou `--unlabeled` para localizar conversas sem nenhuma etiqueta.
+
+Arquivar uma etiqueta a mantém nas conversas existentes. Você pode removê-la, filtrar por ela ou restaurá-la para voltar a atribuí-la. Excluir um grupo move suas etiquetas para Sem grupo. Se a mudança para Única descartar uma seleção, resolva os conflitos antes, inclusive em trabalhos arquivados ou aninhados.
+
+Uma substituição recebe a seleção da origem. Um fork ou uma continuação independente de nível superior começa sem etiquetas. Cópias em outro perfil ou computador também começam sem etiquetas. Consulte [comandos de sessão](/docs/cli/session) e [colunas de etiquetas](/docs/sessions/board#label-columns).
+
+## Sessões fixadas
+
+Fixe uma sessão para mantê-la no topo da lista. Use **Fixar no topo** na linha, pelo botão de alfinete ao lado de `…` ou pelo menu da linha. A sessão vai para **Fixadas**, acima de todos os grupos de projeto e pastas, com as sessões filhas aninhadas em todos os níveis. Em Todos os projetos, Fixadas reúne as sessões fixadas de todos os projetos. Enquanto a sessão estiver fixada, as filhas saem dos respectivos grupos e pastas. Assim, nada aparece duas vezes e as contagens dos grupos e pastas não incluem as filhas. Um fork ou uma continuação da própria sessão fixada cria um trabalho de nível superior e permanece no lugar, assim como uma filha iniciada em outro projeto. Uma sessão fixada arquivada ou em Mais tarde mantém a fixação, mas deixa de agrupar outras sessões até voltar. Quando todas as sessões de um projeto estão fixadas, o projeto sai da lista até você desafixar alguma. **Desafixar** devolve a sessão e suas filhas ao grupo e à pasta nas posições anteriores. Fixar nunca altera a sessão mãe, a pasta nem a posição manual. Quando as filhas vêm antes da mãe na ordenação, a página Ativas ainda as exibe sob a mãe se ela corresponder aos mesmos filtros.
+
+Uma nova sessão fixada aparece no topo. Arraste-a para cima ou para baixo em Fixadas ou use **Mover para cima** e **Mover para baixo** no menu **Mover**. A ordem escolhida permanece após recarregar e em todas as janelas. A reordenação funciona quando a lista mostra um único projeto e perfil. Durante a busca, fica desativada.
+
+```bash
+compozy session pin sess-123
+compozy session pin sess-456 --workspace @user
+compozy session unpin sess-123
+compozy session reorder sess-456 sess-123 --pinned  # put sess-456 above sess-123 in Pinned
+compozy session list --pinned only --sort pinned    # what is pinned, in your Pinned order
+compozy session list --pinned exclude               # everything else
+```
+
+- A fixação persiste após a parada da sessão, a reinicialização do daemon, o arquivamento ou o envio para Mais tarde.
+- Você pode fixar e reordenar a sessão principal de um agente sempre ativo. A rotação transfere a fixação, a ordem, as etiquetas e a pasta para a nova sessão principal.
+- [Arquivar a instância](/docs/agents/heartbeat#archive-and-restore-an-instance) remove a fixação. Restaurar a instância mantém a sessão principal desafixada.
+- Subagentes acompanham a sessão mãe. Fixe a mãe para manter os subagentes junto dela.
+- Fixar uma sessão na subárvore de outra já fixada a mantém sob a fixação externa. Ela ganha uma posição própria em Fixadas quando você desafixa a sessão externa.
+- O quadro Kanban ignora as fixações.
+
+Clientes HTTP usam `POST` e `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`. Para reordenar as sessões fixadas, use `PUT /api/workspaces/{workspace_id}/session-order/sessions` com `{"pinned": true, "session_ids": [...]}`. Os agentes usam `compozy__session_pin` e `compozy__session_unpin` com `session_id` e o campo opcional `workspace`. Para o escopo do usuário, use `@user`.
+
+Se a rotação da sessão principal ocorrer antes da operação, ambas as ações de fixação retornam `409 session_superseded`. Use `details.current_main_session_id` do erro HTTP ou UDS para tentar de novo na sessão principal atual.
+
+## Mais tarde
+
+A sessão principal de um agente sempre ativo permanece disponível. Mais tarde retorna `409 session_later_instance_main` antes de parar a sessão principal, as filhas ou os monitores. Use `compozy agent instance pause <agent-or-id>` para pausar o trabalho autônomo.
+
+Mova uma sessão para Mais tarde se quiser voltar a ela sem arquivá-la. Mais tarde para tudo que depende da sessão. Isso inclui o turno ativo, o runtime, os monitores, os temporizadores, as reativações pendentes, os processos e terminais iniciados pela sessão e as sessões filhas. As filhas também vão para Mais tarde. O histórico, a transcrição, os anexos e o vínculo com o worktree permanecem. Nada é excluído.
+
+```bash
+compozy session later sess-123 --reason "revisit after the billing spec" --return-at 2026-11-03
+compozy session resume-later sess-123            # Back from Later, without starting it
+compozy session resume-later sess-123 --with-children
+compozy session list --later                     # what is in Later
+```
+
+- `--reason` adiciona uma nota opcional ao cartão de Mais tarde. A nota aceita Markdown (negrito, itálico, tachado, código em linha, listas e links), com várias linhas e até 1.000 caracteres no código-fonte Markdown. Texto simples também é Markdown válido. Por isso, os motivos antigos de uma linha continuam iguais. As linhas da lista e as notificações mostram a nota em uma única linha de texto simples. Na Web, a caixa de diálogo Mover para Mais tarde oferece um editor com formatação (Cmd/Ctrl+Enter confirma) e um calendário para escolher a data de retorno, com sugestões como Amanhã e Próxima segunda-feira.
+- `--return-at` é opcional. Aceita um horário RFC 3339, uma data `YYYY-MM-DD` (meia-noite local) ou uma duração como `72h`. Nesse momento, a sessão sai de Mais tarde, aparece em **Requer atenção** como “De volta de Mais tarde” e você recebe uma notificação. O daemon verifica os horários de retorno ao iniciar. Se o horário passar com o daemon desligado, o retorno ocorre na próxima inicialização. Um horário no passado dispara o retorno imediato.
+- Sessões em Mais tarde saem das colunas do Kanban e da lista principal. Na Web, elas aparecem na visualização Mais tarde da lista de sessões (ícone de marcador ao lado de Arquivadas) e na barra Mais tarde na base do quadro, tanto por projeto quanto em Todos os projetos.
+- Enviar um prompt pela Web ou pela CLI traz de volta e retoma uma sessão em Mais tarde. Uma mensagem de outra sessão entra na fila. A sessão permanece em Mais tarde, seu cartão mostra as mensagens pendentes e o remetente recebe o resultado `later`. As mensagens na fila são entregues quando você retoma a sessão.
+- A ação De volta de Mais tarde devolve a sessão ao fluxo normal, ainda parada. As filhas permanecem em Mais tarde, a menos que você as inclua com `--with-children`.
+- Arquivar uma sessão em Mais tarde a remove dessa seção.
+
+Os agentes usam `compozy__session_later` e `compozy__session_resume_later`. Clientes HTTP usam `POST /api/workspaces/{workspace_id}/sessions/{session_id}/later` e `.../resume-later`.
+
+## Marcar como vista
+
+Se você já examinou uma sessão em **Requer atenção** e não há mais nada a fazer, marque-a como vista. Na Web, escolha **Marcar como vista** no menu da linha da sessão ou do cartão Kanban. Você também pode usar o botão no cabeçalho da sessão.
+
+```bash
+compozy session mark-seen sess-123
+```
+
+- A ação dispensa o aviso de um turno encerrado antes da hora (“Parou antes da entrega”), de um retorno de Mais tarde ou de uma falha em uma sessão parada. A sessão sai de Requer atenção e permanece fora após recarregar a página ou reiniciar o daemon.
+- A ação confirma uma única ocorrência e mantém os avisos da sessão ativos. A próxima parada antecipada, volta de Mais tarde ou falha faz Requer atenção reaparecer.
+- Quando uma sessão aguarda uma decisão de permissão, resposta a uma pergunta, login ou parada, resolva a pendência antes de marcá-la como vista. Essas sessões ocultam o controle. A CLI, a API e os agentes recebem o erro `attention_requires_action`.
+- Se surgir uma ocorrência mais recente enquanto você marca a sessão, ela permanece em Requer atenção e a solicitação falha com `attention_changed` (os agentes recebem `tool_conflict`). Examine a nova ocorrência e marque a sessão novamente.
+- Marcar uma sessão como vista não reativa a sessão que a criou.
+
+Os agentes usam `compozy__session_mark_seen`. Clientes HTTP usam `POST /api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen`. As respostas de sessão incluem `attention_dismissible: true` quando é possível marcar o aviso atual de Requer atenção como visto.
+
+Use `--cursor` para continuar com os mesmos filtros e a mesma ordem. O sistema rejeita cursores de outro workspace ou consulta para preservar os limites do catálogo. Consulte todas as flags na referência gerada de [`compozy session list`](/docs/cli/session/list).
+
+## Onde uma nova sessão é aberta
+
+Na interface Web, uma nova sessão reutiliza uma janela de Sessão existente. Isso vale para todas as formas de iniciar uma sessão, incluindo o dock, **Sessão > Nova sessão**, a paleta de comandos e seu atalho, o botão **+** em uma lista de sessões ou pasta, a barra lateral de uma janela de Sessão, a página de um agente e um prompt enviado pela paleta de comandos.
+
+1. Se a janela em foco for uma janela de Sessão, a nova sessão substitui a conversa nessa janela e ela mantém o foco.
+2. Caso contrário, o CompozyOS escolhe uma janela de Sessão na área de trabalho atual. Dá preferência a uma que exiba a lista de sessões vazia e depois à usada mais recentemente. A aba fica ativa e a janela mantém a posição na barra de abas ou na divisão da tela.
+3. Se a área de trabalho atual não tiver uma janela de Sessão, uma nova janela será aberta.
+
+O sistema nunca reutiliza janelas de Sessão fixadas ou em outras áreas de trabalho. A conversa anterior continua em execução e mantém o rascunho não enviado. Selecione-a novamente na barra lateral de sessões da janela. Se uma sessão já tiver uma janela própria, ela recebe o foco. Ao criar um fork ou continuar uma sessão, escolha **Nova janela** para manter as duas conversas lado a lado na tela.
+
+## Como trocar de agente pelo editor de mensagens
+
+A linha de controles do editor começa com o seletor de agente antes do seletor de modelo. Ele lista os agentes sob demanda. Agentes sempre ativos têm instâncias próprias e ficam fora da lista.
+
+1. Escolha outro agente. Por exemplo, troque o agente de especificação quando quiser iniciar a implementação. A nota “Envie para trocar de agente” aparece no lugar do seletor de modelo.
+2. Digite a mensagem e envie.
+
+O CompozyOS continua a conversa com o agente selecionado, como na ação **Continuar com outro agente**, e envia seu texto como primeira mensagem. Se você preparou um trecho do terminal, ele acompanha a mensagem. A conversa mantém a posição na janela e na lista de sessões. O novo agente usa o modelo padrão dele. Abra **Conversa anterior** para ver as mensagens de agentes anteriores. Para desistir antes de enviar, selecione **Cancelar** ou escolha novamente o agente atual.
+
+Em um computador remoto, o seletor lista os agentes do perfil da sessão naquele computador. A nova sessão usa o mesmo computador. A ação **Continuar com outro agente** no menu da sessão também usa aquele computador e perfil. Use o menu para escolher um modelo ou uma rota. Em computadores remotos com versões antigas, a troca cria uma sessão separada e mantém a origem na lista.
+
+Aguarde o fim do turno atual antes de trocar. Espere a conclusão de monitores ativos, mensagens na fila ou em Mais tarde, sessões filhas e subagentes em execução. Aguarde também as respostas de outras sessões. Se outra sessão aguardar uma resposta desta, deixe-a responder primeiro. Se a origem continuar aberta em uma janela, selecione **Abrir a atual** para continuar a conversa. Excluir a sessão atual restaura a antecessora imediata. A conversa anterior mantém os anexos. Use a sessão atual para arquivar a conversa ou movê-la para Mais tarde. As filhas existentes a acompanham na lista de sessões.
+
+O seletor fica disponível em sessões de usuário em execução, exceto na sessão principal de um agente sempre ativo. Envie primeiro o texto. Anexe arquivos na nova sessão.
+
+Se a nova sessão iniciar e a primeira mensagem falhar, a mensagem de erro oferece **Abrir nova sessão**. Abra a sessão por ali para evitar outro envio.
+
+## Como redimensionar a barra lateral de sessões
+
+Arraste a borda entre a barra lateral de sessões e a conversa para dar mais espaço a títulos longos. A largura fica entre 200 e 480 pixels e nunca ultrapassa metade da janela. Pelo teclado, use **Tab** para focar a borda e pressione a seta **Esquerda** ou **Direita**. Clique duas vezes na borda para restaurar a largura padrão. Arrastar além da largura mínima fecha a barra lateral. Cada janela de Sessão mantém sua própria largura após recarregar.
+
+## Como ver as sessões por computador
+
+Quando houver um computador remoto habilitado, use o seletor de computador ao lado de **Lista e Kanban**. Escolha **Todos os computadores**, **Este computador** ou um computador remoto. Cada janela mantém o escopo após recarregar. Novas janelas começam em **Todos os computadores**.
+
+Com **Todos os computadores** selecionado, abra **Opções de visualização** e escolha uma disposição em **Computadores**.
+
+- **Separados** é o padrão. Cada computador tem uma seção própria. A opção **Agrupar por** se aplica dentro de cada seção.
+- **Juntos** usa uma lista compartilhada. Ao agrupar por projeto, cada grupo exibe o nome do computador.
+
+Uma janela limitada a um computador mostra diretamente as sessões dele e o usa como padrão de **Executar em** para novas sessões. Seções remotas mostram todos os perfis do computador correspondente. Quando você foca um projeto, a lista identifica o mesmo repositório Git em outros computadores.
+
+**Fixadas** é uma seção única para todos os computadores no escopo. Cada sessão remota fixada mostra o nome do computador. As seções **Mais tarde** e **Arquivadas** seguem a disposição de computadores da lista ativa. A linha **Fora da contagem** identifica os computadores que não forneceram uma contagem.
+
+## Como organizar sessões em pastas
+
+Agrupe sessões em pastas nomeadas e escolha a ordem. Uma pasta de sessões pertence a um computador, projeto e perfil. Uma pasta de projetos pertence a um computador e perfil. O computador responsável pela pasta armazena a ordem e os itens que pertencem a ela.
+
+Quando vários computadores estiverem visíveis, use o **+** do projeto para criar uma pasta de sessões. Para criar uma pasta de projetos, use o **+** da seção do computador em **Agrupar por → Projeto** com um único perfil. Ações em pastas de um computador remoto exigem conexão ativa e o escopo `sessions:operate`. As sessões permanecem no computador que as executa.
+
+1. Abra o menu **+** do projeto e selecione **Nova pasta**.
+2. Digite o nome da pasta.
+3. Abra o menu de contexto da sessão e selecione **Mover para pasta** ou arraste a sessão até o cabeçalho da pasta.
+4. Para reordenar as sessões, selecione **Opções de visualização → Ordenar por → Manual**.
+5. Arraste as sessões para reordená-las. Pelo teclado, abra o menu da linha com **Shift+F10**. Selecione **Mover para cima** ou **Mover para baixo**.
+
+Clique com o botão direito no cabeçalho da pasta para iniciar uma **Nova sessão na pasta**, renomear, mover ou excluir a pasta. Excluir a pasta devolve as sessões à lista sem excluir nenhuma.
+
+Para organizar várias sessões de uma vez, selecione-as pelas caixas de seleção ou use **⌘**/**Ctrl** + clique. Arraste uma das linhas selecionadas até uma pasta ou de volta para a lista. Outra opção é abrir **…** na barra de seleção e escolher **Mover para pasta**. O submenu mostra suas pastas, **Sem pasta** se alguma sessão selecionada estiver em uma pasta e **Nova pasta…** para nomear uma pasta e mover a seleção para ela. Essa operação move todas as sessões selecionadas de uma vez ou nenhuma. Em caso de recusa, a seleção permanece para você tentar novamente. Sessões que já estão no destino mantêm a posição. Na ordenação **Manual**, as movidas aparecem no topo do destino na mesma ordem da tela. Sessões filhas acompanham a mãe. Uma filha selecionada só muda de lugar se a mãe também estiver selecionada. Para mover sessões para uma pasta, selecione itens do mesmo computador, projeto e perfil.
+
+### Pastas em Todos os projetos e Todos os perfis
+
+As pastas de sessões e a ordem Manual se aplicam a um projeto e perfil de um computador. Se a lista mostrar vários, use **Agrupar por** em **Opções de visualização**. Cada grupo com um só projeto e perfil mantém suas pastas, a ordem Manual e a possibilidade de arrastar itens. Em Todos os perfis, um grupo de projeto se divide por perfil. Em Todos os projetos, um grupo de perfil se divide por projeto. Cada cabeçalho de grupo tem um **+** após a contagem de sessões para criar uma **Nova sessão** ou **Nova pasta** no projeto e perfil do grupo. Se o grupo abranger vários perfis ou projetos, **Nova pasta** solicita a escolha de um deles. Você pode selecionar sessões de grupos diferentes. Parar, Arquivar e Excluir atuam em cada sessão no respectivo computador e perfil.
+
+A lista sem agrupamento em Todos os projetos ou Todos os perfis não define um único responsável pelas pastas. Por isso, **Nova pasta** fica desativada com o motivo visível e a ordem **Manual** exibe uma nota até você agrupar a lista.
+
+### Como agrupar projetos em pastas
+
+Em **Todos os projetos**, com **Agrupar por → Projeto**, as pastas também podem conter projetos inteiros. Escolha **Nova pasta** na barra de ferramentas para criar uma pasta na raiz. Arraste o cabeçalho de um projeto até ela ou clique nele com o botão direito e escolha **Mover para pasta**. Use a barra de ferramentas quando a janela mostrar um computador. Para reordenar projetos no mesmo computador, arraste um cabeçalho entre os demais. Para tirar um projeto da pasta, arraste-o para a lista abaixo das pastas ou escolha **Remover da pasta**. Arraste os cabeçalhos das pastas para reordená-las. Uma pasta de projetos tem um único nível e contém apenas projetos. O **+** do projeto continua iniciando sessões nele e uma pasta de projetos nunca fica dentro de um projeto. Excluir uma pasta de projetos devolve os projetos à lista sem alterar projetos nem sessões. As pastas de projetos e sua ordem pertencem ao perfil. Em **Todos os perfis**, **Nova pasta** fica desativada com o motivo visível. Projetos que você nunca moveu permanecem em ordem alfabética depois dos que você posicionou.
+
+A lista agrupada por projeto mostra apenas projetos com sessões na visualização atual. Uma pasta em que todos os projetos estão vazios também fica oculta. Para ver todos os projetos registrados, abra **Agrupar por** e marque **Mostrar projetos vazios**. Cada janela memoriza a escolha. O grupo de um projeto vazio exibe `No sessions in <project> yet.`.
+
+```bash
+compozy workspace folder create "Clients" -o json
+# {"id":"wfold-…","name":"Clients","position":0,"workspace_count":0,…}
+compozy workspace move checkout-api --folder wfold-…
+compozy workspace reorder web-app checkout-api   # pin the root order
+compozy workspace folder list -o json             # {"folders":[…],"placements":[…]}
+```
+
+Agentes com a permissão `workspace_access: unrestricted` usam `compozy__workspace_folder_list`, `compozy__workspace_folder_create`, `compozy__workspace_folder_rename`, `compozy__workspace_folder_delete`, `compozy__workspace_folder_reorder`, `compozy__workspace_move` e `compozy__workspace_reorder`. O identificador `@user` representa o grupo do escopo do usuário.
+
+### Totais de sessões
+
+Uma linha abaixo da lista conta as sessões ativas no escopo que requerem atenção, estão trabalhando ou estão ociosas. Por exemplo, `1 needs you · 3 working · 8 idle`. Cada computador conta todo o seu escopo, inclusive sessões em outras páginas. O rodapé soma as contagens dos computadores que respondem.
+
+A expansão de pastas e conversas é uma preferência de visualização individual. Cada janela de sessão mantém o estado da própria barra lateral de sessões, inclusive se está aberta e quais pastas e conversas estão recolhidas. Uma nova janela começa com a última barra lateral usada. A barra lateral de cada janela mantém o estado após recarregar. **⌘B** mostra ou oculta a barra da janela em foco.
+
+Agentes e scripts podem usar as mesmas operações.
+
+```bash
+compozy session folder create "Release" -o json
+# {"id":"sfold-…","name":"Release","position":0,"session_count":0,…}
+compozy session move sess_1234 --folder sfold-…
+compozy session reorder sess_b sess_a          # pin the root order
+compozy session list --sort manual -o json      # folders first, each row has folder_id
+```
+
+As ferramentas nativas reproduzem as operações da CLI com `compozy__session_folder_list`, `compozy__session_folder_create`, `compozy__session_folder_rename`, `compozy__session_folder_delete`, `compozy__session_folder_reorder`, `compozy__session_move` e `compozy__session_reorder`. Sessões de subagentes sempre permanecem sob a sessão mãe e não podem ser movidas sozinhas. Ao desarquivar sessões, elas mantêm a pasta.
+
+## Como aninhar uma sessão em outra
+
+Uma sessão iniciada sem sessão mãe pode se tornar filha de outra. Assim, o trabalho que o agente começou por conta própria fica sob a sessão à qual pertence. Há três maneiras de fazer isso.
+
+- Escolha **Mover para baixo de…** no menu da linha da sessão (botão `…` ou clique com o botão direito). O seletor busca sessões do projeto por título ou agente. Use as setas e Enter para escolher a nova sessão mãe.
+- Com uma janela de sessão em foco, digite `move` ou `parent` na paleta de comandos. Escolha **Mover para baixo de outra sessão…** para abrir o mesmo seletor para essa sessão.
+- Na barra lateral, arraste uma sessão de nível superior para o meio da linha de outra sessão. Fora da ordenação **Manual**, qualquer ponto da linha serve. A linha fica destacada quando você pode soltar a sessão.
+
+A confirmação oferece a opção **Desfazer**. Use **Mover para o nível superior** no menu da sessão aninhada ou no seletor **Mover para baixo de…** para devolvê-la ao nível superior. Para trocar a sessão mãe de uma sessão aninhada, primeiro mova a sessão para o nível superior e depois para a nova mãe.
+
+O daemon verifica cada requisição. As duas sessões devem ser de usuário, estar no mesmo projeto e perfil e estar fora do arquivo. A nova mãe não pode estar em Mais tarde nem ser a própria sessão ou uma de suas descendentes. O seletor lista apenas sessões que atendem a esses requisitos. Subagentes e workers criados por spawn mantêm seu vínculo de origem. Para um worker desse tipo já parado, assuma a sessão primeiro. Só muda o vínculo com a mãe. As filhas acompanham a sessão, que mantém seu runtime, permissões e limites de criação.
+
+Continuações e forks não podem ser movidos para dentro de outra sessão. O vínculo com a sessão mãe registra a origem, exibida no indicador de origem e no divisor. Aninhar essas sessões substituiria o registro. Elas permanecem no nível superior, e o seletor explica a restrição sem listar sessões mãe.
+
+```bash
+compozy session reparent sess_child --parent sess_parent   # nest
+compozy session reparent sess_child --top-level            # undo
+```
+
+Agentes usam `compozy__session_reparent` com `parent_session_id` ou `top_level: true`. Uma recusa retorna HTTP 409 com um código de erro `session_reparent_*` que identifica a regra.
+
+## Como assumir uma sessão criada por outro agente
+
+Uma sessão criada por outro agente via spawn é um worker sob controle. Ela tem um limite de tempo, para quando a sessão mãe para e mantém as permissões reduzidas que a mãe concedeu. O menu da linha oferece menos ações que o das suas sessões. Para continuar o trabalho pessoalmente, pare a sessão se estiver em execução e escolha **Assumir sessão** no menu da linha. Ela se torna uma sessão comum de nível superior com as ações **Renomear**, **Continuar com outro agente**, **Fork**, pastas e as demais opções do menu. Deixam de valer o prazo, a parada automática com a mãe e a redução de permissões. Sessões de subagentes permanecem com a mãe.
+
+```bash
+compozy session reparent sess_worker --top-level   # take over a stopped spawned worker
+```
+
+Você também pode retomar diretamente um worker que parou devido à parada da sessão mãe. Envie um prompt e ele continuará em execução mesmo sem a mãe.
+
+## Como mover uma sessão para outro perfil
+
+Uma sessão pertence sempre ao perfil em que foi criada. Se você iniciar uma sessão no perfil errado, **Mover para perfil** no menu da linha a copia para outro perfil e arquiva a original. Escolha o perfil no submenu e confirme. A cópia é um fork com o mesmo agente, título e conversa. Ela pertence ao perfil de destino e usa os agentes, as credenciais e as configurações dele. A original fica arquivada no perfil de origem com seu histórico. O uso anterior de tokens continua contabilizado ali.
+
+Se a sessão tiver um worktree, ele também muda de perfil. O daemon remove o checkout original, preserva a branch e todos os commits e faz um novo checkout da branch em um worktree do perfil de destino. A cópia usa esse novo worktree.
+
+A operação é recusada nos casos abaixo. A caixa de diálogo informa o motivo.
+
+- A sessão está em execução. Pare-a primeiro.
+- Há descendentes em execução ou descendentes não arquivados fora do conjunto de subagentes arquivados com a original. Pare-os e arquive-os primeiro.
+- A sessão está arquivada, aninhada em outra sessão ou pertence a um subagente ou worker criado por spawn. Se estiver aninhada, mova-a para o nível superior primeiro.
+- O worktree tem alterações sem commit, ainda é usado por outra sessão não arquivada, está com o checkout desvinculado ou pertence a uma execução de tarefa.
+- A sessão mudou de worktree durante o início da operação. Tente novamente.
+- A sessão continuou a conversa por meio de uma troca de agente que substituiu uma sessão anterior.
+
+Se uma etapa falhar após o arquivamento da original, o daemon desfaz a mudança. Libera o novo checkout, volta a fazer checkout da branch no perfil original, desarquiva a sessão original e a vincula ao worktree. Se a recuperação não terminar, o erro informa o que falta. A sessão e a branch nunca são excluídas. O daemon tenta a reversão de novo na próxima tentativa de mover a sessão ou ao iniciar. Se o daemon parar durante a mudança, resolve a operação ao reiniciar. Se a cópia já existir, conclui a mudança. Caso contrário, desfaz a operação e deixa a original desarquivada e vinculada a um checkout da sua branch.
+
+Os subagentes parados que fazem parte do conjunto de arquivamento da sessão original são arquivados com ela. Descendentes arquivados e parados permanecem no perfil de origem com o vínculo apontando para a original arquivada. A recusa `session_move_to_profile_has_children` conta apenas descendentes que ainda precisam ser parados ou arquivados.
+
+Ao desarquivar a sessão original registrada após uma mudança concluída, o sistema remove os vínculos da original e de seus subagentes com o checkout liberado. Assim, eles podem retomar o trabalho no diretório do workspace. O desarquivamento comum mantém o vínculo com o worktree sem consultar o Git, mesmo se o checkout estiver ausente. Nesse caso, vincule ou desvincule explicitamente o worktree antes de retomar. Uma mudança pendente precisa terminar antes do desarquivamento. Subagentes com checkout próprio o mantêm. Se a mudança falhar, o sistema restaura os vínculos herdados da família com o checkout substituto na origem. Outras sessões arquivadas que compartilhavam o worktree movido mantêm o histórico e perdem esse checkout. Vincule-as a outro worktree após desarquivá-las.
+
+```bash
+compozy session move-to-profile sess_1234 work -o json
+# {"session":{"id":"sess-…","profile_name":"work",…},"original":{"id":"sess_1234",…},
+#  "worktree_id":"wt_…","branch":"feat/…"}
+```
+
+Agentes usam `compozy__session_move_to_profile` com `session_id` e `target_profile`. Um agente não pode mover a própria sessão. A gravação no perfil de destino segue as mesmas regras de qualquer gravação entre perfis. Uma recusa retorna HTTP 409 com um código de erro `session_move_to_profile_*` que identifica a regra. O comando `compozy session move` apenas coloca uma sessão em uma pasta.
+
+## Como continuar em outro computador
+
+Transfira um trabalho em andamento para outro computador vinculado, por exemplo de um notebook para uma máquina de desenvolvimento. **Continuar em outro computador** transfere a sessão, a conversa e o código. A branch, os commits ainda sem push e as alterações dentro e fora da área de stage chegam ao destino sem um push para nenhum remoto. O agente continua em um novo turno no outro computador. A cópia na origem fica disponível somente para leitura e indica o novo local.
+
+Você precisa do [Compozy Pro](/docs/computers) e de pelo menos dois [computadores vinculados](/docs/computers/controller). Ambos devem usar uma versão do CompozyOS compatível com a transferência de sessões. O destino deve estar conectado e permitir a execução de agentes (**Executar agentes aqui**). O destino confirma a identidade da origem com o Compozy Cloud. Por isso, os dois computadores precisam estar conectados à mesma conta.
+
+Antes da transferência, aguarde a conclusão do objetivo ativo da sessão ou da execução de Loop na fila ou em andamento.
+
+### Como mover uma sessão
+
+1. Abra o menu da sessão e escolha **Mover** ▸ **Continuar em outro computador…**. A paleta de comandos oferece a mesma ação para a sessão em foco.
+2. Se a caixa de diálogo solicitar, selecione **Vincular este computador**. Ela verifica os destinos após o vínculo. Se a operação falhar, leia o erro. Selecione **Abrir Computadores** para acessar as configurações.
+3. Escolha o computador de destino. Cada linha mostra o status e o caminho do projeto. Se o projeto não existir, a linha exibe **Ainda sem projeto**. Computadores offline não podem ser selecionados. Se um computador não puder receber a sessão, a linha informa o motivo.
+4. Confira **Perfil em \{computer\}**. O padrão é o perfil responsável pelo projeto nesse computador ou, na ausência dele, o perfil ativo. Escolha outro perfil se necessário.
+5. Leia **O que será movido**, **O que para antes da cópia** e as notas abaixo.
+6. Se quiser, escreva uma mensagem em **Adicionar uma mensagem para o agente**. Ela será o primeiro prompt no outro computador.
+7. Selecione **Mover para \{computer\}**.
+
+A caixa de diálogo mostra cada etapa, desde a parada dos processos até a cópia, a preparação, a configuração do projeto e o início no outro computador. Você pode fechar a caixa de diálogo sem interromper a transferência. Quando a sessão ficar ativa no destino, a janela muda para ela. Um divisor **Sessão movida · \{source\} → \{target\}** separa a conversa anterior do primeiro turno do agente no destino. O turno começa com um aviso ao agente sobre o que foi transferido e o que ficou na origem.
+
+Só é possível mover suas próprias sessões de usuário de nível superior. Sessões de subagentes, workers criados por spawn, conversas paralelas, sessões principais de agentes sempre ativos e sessões de automação ficam de fora. Um navegador que acessa o computador por uma rota hospedada pode consultar o status da transferência. Ele não pode iniciá-la, confirmá-la ou cancelá-la.
+
+Se houver mensagens na fila, deixe a caixa de diálogo aberta. Ela repete a consulta enquanto a fila esvazia. Assim que as mensagens forem enviadas, você poderá revisar o destino.
+
+Se houver sessões filhas impedindo a mudança, a caixa de diálogo lista todas elas, inclusive as aninhadas. Escolha **Fechar conversa paralela**, **Parar subagente** ou **Parar sessão** e confirme cada ação. Se a origem não conseguir confirmar uma parada, selecione **Tentar parar novamente**. A caixa de diálogo repete a consulta após cada ação. Antes de iniciar a mudança, revise os processos restantes, inclusive terminais que as filhas paradas deixaram em execução. As filhas paradas mantêm o worktree na origem.
+
+Um clone superficial pode ser movido quando os computadores compartilham um commit em cada ramificação do histórico que o Git truncou. Se o destino não conseguir obter os commits ausentes, confira o acesso dele ao remoto. Se os computadores ainda não compartilharem o histórico, execute `git fetch --unshallow origin` na origem. Selecione **Tentar novamente** para atualizar a lista sem iniciar a transferência.
+
+### O que vai para o destino e o que fica na origem
+
+| O que é transferido                                                                      | O que não é transferido                                                      |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A conversa até o limite de `session.move.max_transcript_bytes`                           | Arquivos ignorados, como `.env` e `node_modules`                             |
+| A branch e os commits que ainda não tiveram push                                         | Processos e terminais em execução. Eles param antes da cópia.                |
+| Alterações dentro e fora da área de stage, inclusive arquivos novos que o Git não ignora | Subagentes e conversas paralelas. Conclua ou pare o trabalho deles primeiro. |
+| Título, agente, configurações de permissão e a pasta, quando ela existe no destino       | Estado da sessão do próprio provider. O agente reinicia com a conversa.      |
+| Monitores de pull request, recriados no destino                                          | Outros monitores. O sistema os cancela e avisa o agente.                     |
+
+Os bytes de cada arquivo novo ou alterado, dentro ou fora da área de stage, permanecem iguais no destino. A lista de cópia da inicialização e o comando de configuração do projeto recriam os arquivos ignorados no destino. A sessão mantém o provider e o modelo se estiverem disponíveis. Caso contrário, usa o padrão do destino. A caixa de diálogo e o aviso de chegada informam a mudança.
+
+### Notas antes da confirmação
+
+A caixa de diálogo mostra estas notas apenas quando se aplicam.
+
+- **Arquivos ignorados.** Remover o worktree antigo exclui os arquivos ignorados nele. A caixa de diálogo mostra a quantidade e o tamanho dos itens ignorados. A contagem exclui pastas da raiz que a configuração do projeto recria, como `node_modules` (`session.move.ignored_regenerable`).
+- **Novo nome de branch.** Quando a raiz do projeto no destino já usa a branch, a sessão continua em uma branch derivada, como `fix/coupon-before-tax-moved-3f2a`.
+- **Ainda sem projeto.** Se o projeto não existir no destino, o botão exibe **Adicionar projeto e mover**. O destino clona `origin` em `session.move.clone_root`. Só é possível clonar origens `https` e `ssh`.
+- **Liberar e mover.** Se o worktree que essa sessão manteve no destino ocupar a branch, a caixa de diálogo lista os arquivos desse worktree que não participaram da transferência. Eles são excluídos após o sucesso da operação. Em caso de falha, o worktree permanece.
+- **Turno em execução.** Quando há um turno em andamento, a sessão é movida depois dele. A linha de status exibe **Será movida para \{computer\} após este turno**. Se você enviar uma mensagem antes do fim do turno, a transferência é cancelada e a sessão permanece na origem.
+
+### Processos que param
+
+A caixa de diálogo lista os processos e terminais da sessão que vão parar antes da cópia. Nada para antes da confirmação. Os processos não reiniciam sozinhos em nenhum dos computadores.
+
+Se a lista mudar antes do início da cópia, por exemplo porque o agente iniciou um monitor de testes, nada para. A linha de status exibe **Revise a transferência para \{computer\}**. Escolha **Revisar**, confira a nova lista com os itens novos em destaque e selecione **Parar e mover** ou **Cancelar transferência**. Se você não responder dentro do prazo de `session.move.phase_timeout`, o sistema cancela a transferência.
+
+### Após a transferência
+
+Na origem, a sessão fica arquivada e disponível somente para leitura. No lugar do editor aparece **Esta sessão foi movida para \{computer\}.** com as opções **Abrir em \{computer\}** e **Fork**. Se a sessão mudar novamente de computador, **Abrir em** acompanha a sessão até o computador atual.
+
+O sistema remove o worktree antigo quando os arquivos correspondem aos enviados e nenhuma outra sessão o utiliza. A branch, a raiz do projeto e os commits nunca mudam. Caso contrário, o worktree permanece e o aviso mostra o motivo junto de **Remover worktree**. Essa ação exibe o caminho, o tamanho, os arquivos que o destino não recebeu e os itens ignorados que também serão excluídos. Se o worktree mudar durante a leitura da lista, a caixa de diálogo mostra a nova lista e pede outra confirmação. A origem mantém a cópia enviada por `session.move.retention` (14 dias por padrão).
+
+Para trazer a sessão de volta, abra-a no destino e mova-a para **Este computador**. Se o worktree mantido aqui ocupar a branch, a caixa de diálogo oferece **Liberar e mover**.
+
+A ação **Fork** em uma cópia movida cria uma sessão separada no computador de origem. A sessão no outro computador continua em execução e as duas podem seguir caminhos diferentes. A caixa de diálogo informa a origem do código usado no fork. Ela pode ser as alterações na hora da transferência, o worktree atual se houver mudanças posteriores ou, se nenhum dos dois estiver disponível, apenas o último commit da branch.
+
+### Quando a transferência falha
+
+Até a origem efetivar a transferência, você pode cancelá-la e qualquer falha a interrompe. A sessão permanece na origem com todas as alterações e volta a aceitar gravações. A transcrição mostra a falha como **Falha ao mover para \{computer\} por \{reason\}**. O sistema lista os processos que parou na transferência e não os reinicia.
+
+Após a efetivação, a transferência sempre termina no destino e o sistema recusa o cancelamento. Se o destino estiver offline, a origem exibe **Aguardando \{computer\} iniciar a sessão** até a reconexão.
+
+O computador que executa a transferência é aquele com que seu app se comunica. Se ele ficar indisponível antes da efetivação, a origem cancela a transferência quando o próprio prazo expira. Depois da efetivação, qualquer um dos seus computadores pode concluir a operação. O comando `compozy session move-to-computer list --open` mostra as transferências em aberto em todos os computadores acessíveis, com `controller: none` para aquelas que perderam o controlador.
+
+Recusas comuns
+
+| Código                          | Significado                                                                |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| `move_requires_linked_computer` | O computador precisa estar vinculado à sua conta.                          |
+| `move_requires_pro`             | Continuar em outro computador faz parte do Compozy Pro.                    |
+| `move_target_runs_no_agents`    | O destino não executa agentes. Ative **Executar agentes aqui** no destino. |
+| `move_session_busy_interaction` | Responda primeiro à pergunta pendente.                                     |
+| `move_queued_input`             | Limpe ou envie primeiro as mensagens na fila da sessão.                    |
+| `move_live_descendants`         | Feche as conversas paralelas e pare os subagentes ou as sessões filhas.    |
+| `move_shallow_repository`       | Obtenha o histórico Git ausente no computador de origem.                   |
+| `move_project_not_found`        | O destino ainda não tem o projeto. Use **Adicionar projeto e mover**.      |
+| `move_policy_unsupported`       | O destino não consegue aplicar uma configuração de permissão do workspace. |
+| `move_branch_diverged`          | A branch é diferente nos dois computadores. Reconcilie-a primeiro.         |
+| `move_bundle_too_large`         | As alterações ultrapassam `session.move.max_bundle_bytes`.                 |
+| `move_source_key_unavailable`   | O destino não conseguiu confirmar a identidade da origem. Tente novamente. |
+| `move_committed`                | A transferência já foi efetivada e não pode ser cancelada.                 |
+| `session_moved`                 | A sessão mudou de computador. Envie as mensagens no novo computador.       |
+| `session_move_in_progress`      | A sessão está em transferência. Aguarde a conclusão.                       |
+
+O sistema usa o nome para associar diretórios extras registrados no projeto (`--add-dir`) aos mesmos diretórios no destino. Se faltar um diretório extra correspondente no destino, a transferência continua. Um aviso identifica o diretório ignorado e a permissão correspondente não é aplicada no destino.
+
+### Como permitir que o agente sugira uma transferência
+
+Um agente pode sugerir uma transferência, mas só você pode iniciá-la. O agente chama `compozy__session_computer_move_propose` com o computador, o motivo e o prompt de continuação. Acima do editor aparece o cartão **\{agent\} sugere mover para \{computer\}**. Selecione **Mover para \{computer\}** para revisar as mesmas verificações da caixa de diálogo ou escolha **Dispensar**. Uma sugestão mais recente substitui o cartão anterior. Enviar uma mensagem enquanto o cartão estiver aberto dispensa a sugestão.
+
+### Pela CLI, pela API e pelas ferramentas nativas
+
+```bash
+compozy session move-to-computer sess_1234 --to devbox
+compozy session move-to-computer sess_1234 --computer devbox --to local --message "Run the e2e suite"
+compozy session move-to-computer status mv_01JF8Q2Z7K4T --json
+compozy session move-to-computer list --open
+compozy session move-to-computer cancel mv_01JF8Q2Z7K4T
+compozy session move-to-computer confirm mv_01JF8Q2Z7K4T
+compozy session move-to-computer dismiss mvr_01JF8Q1A
+compozy session release-checkout sess_1234 --preview
+```
+
+A CLI exibe os dados da verificação inicial e pede confirmação uma vez. A opção `--yes` pula as perguntas, `--no-wait` retorna assim que a transferência é aceita e `--add-project` clona o projeto no destino. Os códigos de saída são `0` para transferência concluída ou aceita com `--no-wait`, `1` para falha após o início, `2` para recusa na verificação inicial e `3` para cancelamento. O comando `compozy session describe --json` mostra a última transferência em `computer_move` com `phase`, `source`, `target` e `worktree.disposition`.
+
+HTTP e UDS expõem as mesmas operações por `POST /api/session-moves/preflight`, `POST /api/session-moves`, `GET /api/session-moves/{move_id}`, `GET /api/session-moves?state=open`, `POST /api/session-moves/{move_id}/confirm`, `POST /api/session-moves/{move_id}/cancel` e `POST /api/session-moves/requests/{request_id}/dismiss`. No computador que mantém um worktree, também oferecem `GET /api/sessions/{id}/release-checkout/preview` e `POST /api/sessions/{id}/release-checkout`. O protocolo entre computadores para transferir sessões é experimental e pode mudar entre versões.
+
+As ferramentas nativas pertencem ao conjunto `sessions`. A ferramenta `compozy__session_computer_move_status` consulta uma transferência ou todas as transferências em aberto. A ferramenta `compozy__session_computer_move_propose` registra a sugestão do agente. Só você pode iniciar, confirmar ou cancelar uma transferência e liberar o worktree (`compozy__session_computer_move_start`, `_confirm`, `_cancel`, `_release_checkout`). Se um agente solicitar essas ações, receberá `move_operator_only`.
+
+O daemon emite `session.move.requested`, `session.move.progress`, `session.move.committed`, `session.moved`, `session.move.failed` e `session.move.writers_changed`. As configurações de limites e prazos ficam em [`[session.move]`](/docs/configuration/config-toml#sessionmove).
+
+## Como copiar o ID ou título de uma sessão
+
+Abra o menu **…** da linha ou clique nela com o botão direito. Escolha **Copiar ID da sessão** (o ID `sess-…` usado pela CLI e pelas ferramentas nativas) ou **Copiar título**.
+
+## Como localizar sessões que requerem atenção
+
+O daemon define uma única ordem de prioridade para os indicadores de sessão. Os valores `waiting-for-auth`, `waiting-for-input`, `failed` e `needs-attention` indicam que a sessão requer atenção. Uma falha na confirmação da parada mantém a sessão em estado não terminal com `attention: "stop_verification_failed"` até uma nova tentativa confirmar a parada. O valor `done` indica que um turno terminou sem que um cliente do operador estivesse visivelmente focado na sessão e que o resultado ainda não foi visto. Iniciar um turno ou entrar em um estado terminal do ciclo de vida tem prioridade sobre `done`. Ler uma sessão pela CLI ou API nunca remove o indicador. O valor `waiting` indica que o turno terminou, mas a sessão ainda aguarda trabalho que iniciou. Pode ser uma sessão filha, uma resposta esperada, uma execução de Loop ou uma concessão de tarefa (`waiting_on: "sessions"`). Caso contrário, ela aguarda um [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). A espera nunca gera uma notificação de conclusão. O indicador `done` aparece quando a última pendência termina. O [quadro de sessões](/docs/sessions/board) distribui os indicadores entre Requer atenção, Em andamento, Em revisão e Concluídas.
+
+Uma sessão filha pode terminar normalmente quando a sessão que a criou tem um monitor ativo que inclui `idle` (incluído por padrão) ou acompanha a resposta daquele turno. O resultado ainda não visto recebe `done`. A linha e o cabeçalho não oferecem **Marcar como vista**. Se a filha terminar um turno sem responder à criadora nem entregar um pull request vinculado, poderá receber `needs-attention` com `attention: "ended_early"`. Isso ocorre se não houver trabalho em aberto nem interação pendente e a criadora não usar nenhuma das duas formas de acompanhamento. A linha e a dica de **Marcar como vista** no cabeçalho explicam que a sessão parou antes da entrega. A mãe recebe uma única reativação com a resposta final da filha, mesmo que tenha desativado reativações por conclusão. Se um monitor acompanhar o estado `needs-attention` da filha, ele será o único canal de reativação para esse alerta. Uma entrada pendente na filha adia o alerta, mesmo se ele já estiver na fila da mãe. Uma pausa mantém o alerta pendente. A mãe ainda pode receber alertas de outras filhas. Se você cancelar a última entrada antes da execução, a supervisão reavalia o turno original. A mãe recebe um aviso se o turno ainda exigir atenção. O aviso pede à mãe para revisar a resposta, sem pressupor uma entrega de código ou PR. O sistema descarta um aviso na fila se a filha iniciar outro turno ou se a ocorrência de parada antecipada for removida ou substituída. Apenas visualizar a filha não cancela o alerta da mãe. A marca persiste após a liberação do runtime e reinicializações do daemon. O próximo prompt da filha remove a marca. Subagentes e sessões de nível superior nunca recebem essa marca. Um pull request aberto durante o turno conta como entrega, inclusive em uma branch recém-criada no mesmo turno. Também conta uma resposta após a última mensagem da criadora consumida naquele turno, inclusive uma mensagem de acompanhamento sem `notify_on_complete`. Respostas de turnos anteriores não cobrem uma nova mensagem sem resposta. Se a busca do pull request falhar por motivo temporário, como o tempo limite do serviço de hospedagem, o turno fica sem marca. Um repositório sem remoto compatível é tratado como se não tivesse pull request.
+
+Use `compozy session list --attention` para ver sessões que requerem atenção ou `--badge done` para ver as concluídas com resultados ainda não vistos. A opção `--all-workspaces` remove o filtro de workspace. A opção `--summary` retorna os totais exatos de sessões que requerem atenção e das concluídas por workspace. Os resultados que requerem atenção usam `attention_changed_at` para manter a ordem da ocorrência mais recente para a mais antiga. As referências geradas de [`compozy session list`](/docs/cli/session/list) e da [API de sessões](/docs/api/sessions) especificam as flags, os caminhos e os esquemas de resposta.
+
+Perguntas e pedidos de permissão são registros persistentes de interação. Liste as interações que admitem ação com [`compozy session interactions <session-id>`](/docs/cli/session/interactions) ou `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions`. Antes de enviar a resposta, o sistema limita o tamanho de títulos, opções e resoluções e remove dados sensíveis. Registros pendentes persistem após a reinicialização do daemon. Quando o turno do provider já não existe, a requisição retorna como órfã e mantém o mesmo ID de interação para resolução explícita.
+
+Os resultados distinguem resoluções em execução das posteriores à reinicialização. Uma decisão de permissão em execução informa `applied` e uma resposta de esclarecimento informa `answered`. Resolver um pedido órfão retorna `resolved-after-restart`. Repetir a operação retorna `already-resolved` com a decisão ou resposta original que prevaleceu. O resultado `queue-full` mantém a interação pendente e permite outra tentativa com segurança. O status estruturado da sessão retorna o indicador oficial e a mesma projeção limitada das interações.
+
+Clientes visíveis do operador mantêm uma concessão individual por `POST /api/workspaces/{workspace_id}/sessions/{session_id}/presence`. Com uma concessão ativa, o sistema considera o turno visto ao terminar. Ele permanece em `idle` em vez de passar para `done`. Cada cliente só renova e libera seu próprio `lease_id` opaco. Concessões abandonadas expiram em 15 segundos. A presença e os resumos de atenção são exclusivos do operador e rejeitam a identidade de agente com `403 agent_scope_denied`. Leituras de catálogo entre workspaces seguem o [modo de permissão](/docs/sessions/permissions#cross-workspace-access) do agente ou uma concessão irrestrita. Sem autorização, retornam `403 agent_scope_denied`. A consulta de interações aceita uma identidade de agente validada apenas para o workspace desse agente.
+
+Clientes de navegador podem assinar uma vez `GET /api/sessions/catalog-stream?all_workspaces=true` ou usar `workspace_id=<id>` para um único workspace. É obrigatório indicar exatamente um escopo. O servidor aplica o mesmo escopo aos eventos reproduzidos e aos eventos ao vivo. Assim, quem assina um workspace não recebe sessões de outro. Cada evento `session_catalog_changed` identifica uma sessão `upserted` ou `deleted` e inclui o `workspace_id` oficial. O evento sinaliza a necessidade de atualização, sem detalhar as mudanças na linha. Reconcilie a página do catálogo com contagem após cada evento. O campo `Last-Event-ID` retoma a transmissão a partir de um número de sequência não negativo no escopo selecionado.
+
+A rota do catálogo também aceita uma atualização de conexão para WebSocket. Cada mensagem de texto contém um quadro SSE completo com o mesmo nome de evento, dados JSON e ID. Clientes de navegador usam esse transporte para o catálogo de sessões, `/api/worktrees/catalog-stream`, `/api/logs/stream`, `/api/provider-usage/stream`, `/api/terminals/catalog-stream` e `/api/workspaces/{workspace_id}/terminals/stream`. Assim, mesmo com várias abas, há conexões HTTP/1.1 disponíveis para navegação e comandos. As rotas SSE originais continuam disponíveis. Para retomar, use `last_event_id=<id>` ao atualizar a conexão. Se presente, `Last-Event-ID` tem prioridade. Os IDs do catálogo de sessões são sequências. Os IDs dos logs e do catálogo de terminais são os valores completos dos respectivos quadros. Mantenha os mesmos filtros e o mesmo escopo de perfil e workspace ao reconectar. Obtenha um novo ticket de uso único para cada atualização de conexão por rota hospedada. Reconexões do catálogo de worktrees exigem uma nova consulta ao catálogo porque esses eventos de reativação não mantêm cursor.
+
+O mesmo fluxo emite `session_attention_changed` após a confirmação de uma mudança de indicador. Os dados incluem os indicadores anterior e novo, a nova classe de atenção, `workspace_id` e o horário oficial da transição. Extensões podem observar o hook correspondente `session.attention.changed`, exclusivamente assíncrono. Uma falha no observador não reverte o estado da sessão.
+
+A ordem de leitura acompanha o ciclo de vida. Comece pelo ciclo de vida para entender os estados e a classificação das paradas. Consulte os eventos para acessar o registro persistente. Depois, veja a conexão para retomada e as permissões para responder às dúvidas mais comuns dos operadores. Posso voltar a esta sessão em execução? Por que o CompozyOS pediu permissão antes de agir?
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/sessions/lifecycle"
+    label="Ciclo de vida"
+    title="Criar, ativar, parar e classificar sessões"
+    description="Consulte a máquina de estados, o comportamento de parada, os limites de tempo e o que o CompozyOS salva ao longo da sessão."
+    meta="Modelo de estados"
+  />
+  <RouteRow
+    href="/docs/sessions/mentions"
+    label="Menções"
+    title="Mencionar arquivos, pastas e sessões"
+    description="Digite @ no editor, escolha um arquivo, pasta ou sessão, envie os mesmos tokens pela CLI ou por outro agente e confira o que o agente recebeu."
+    meta="Envio de prompts"
+  />
+  <RouteRow
+    href="/docs/sessions/subagents"
+    label="Subagentes"
+    title="Delegar uma tarefa a outro agente, provider ou modelo"
+    description="Veja como um agente delega tarefas, acompanhe o cartão do subagente, leia a resposta e inspecione ou cancele subagentes pelo terminal."
+    meta="Delegação"
+  />
+  <RouteRow
+    href="/docs/sessions/health"
+    label="Integridade"
+    title="Presença, conexão e critérios para reativar sessões"
+    description="Entenda a integridade baseada em metadados, seus limites em relação às concessões de execução de tarefas e ao HEARTBEAT.md e as operações de integridade, status e inspeção da CLI e da API."
+    meta="Atividade"
+  />
+  <RouteRow
+    href="/docs/sessions/resume"
+    label="Retomada"
+    title="Conectar a sessões em execução e reproduzir o trabalho salvo"
+    description="Entenda a conexão explícita para retomada, o resumo determinístico, os marcadores da transcrição e a reconstrução por reprodução."
+    meta="Recuperação"
+  />
+  <RouteRow
+    href="/docs/sessions/compaction"
+    label="Compactação"
+    title="Reconstruções com limites e compactação de contexto pelo agente"
+    description="Entenda como as sessões reconstruídas reproduzem uma transcrição limitada, como o CompozyOS observa a compactação nativa do agente e como solicitar Compactar agora."
+    meta="Contexto"
+  />
+  <RouteRow
+    href="/docs/sessions/events"
+    label="Eventos"
+    title="Consultar, transmitir e salvar eventos da sessão"
+    description="Consulte o catálogo de eventos, o comportamento do SSE, o armazenamento SQLite e a diferença entre fluxos persistentes e fluxos de prompts."
+    meta="Observabilidade"
+  />
+  <RouteRow
+    href="/docs/sessions/permissions"
+    label="Permissões"
+    title="Modos estáticos, limites do workspace e fluxo de aprovação"
+    description="Entenda o que `deny-all`, `approve-reads` e `approve-all` permitem e como funcionam as aprovações interativas."
+    meta="Governança"
+  />
+  <RouteRow
+    href="/docs/configuration/vault"
+    label="Vault"
+    title="Metadados de segredos no escopo da sessão"
+    description="Consulte esta página quando uma sessão precisar de referências criptografadas somente para gravação, como `vault:sessions/<session_id>/<name>`."
+    meta="Segredos"
+  />
+</RouteList>
+
+## Custos por turno
+
+`compozy session usage <session-id> --turns -o json` mostra o custo de cada turno. Quando um agente informa o custo acumulado da sessão, o CompozyOS subtrai o valor informado anteriormente antes de somar o custo aos totais da sessão e do dia. Se o valor diminuir, a contribuição é zero. O valor bruto passa a ser a referência do próximo turno. Essa referência persiste após a reinicialização do CompozyOS ou a liberação de um runtime ocioso. Adaptadores que informam valores por turno mantêm as cobranças relatadas.
+
+Uma queda omite o custo daquele turno, o que subestima o total em no máximo um turno por queda. Se o primeiro valor após a reinicialização for igual ou superior ao total anterior, o sistema não consegue distingui-lo de uma continuação. Isso também pode subestimar o custo. Os números refletem a atividade informada e não equivalem a uma fatura.
+
+A atualização recalcula os custos históricos pelos registros completos de cada sessão. Se faltarem evidências necessárias ou elas estiverem incompletas, o custo passa a ser desconhecido. Tokens, contagens de turnos e horários são preservados.
