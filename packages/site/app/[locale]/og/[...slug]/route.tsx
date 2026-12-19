@@ -1,6 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import { docsFor } from "@/lib/localized-source";
-import { siteLocale } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 import { notFound } from "next/navigation";
 import { allPosts } from "@/lib/blog";
 import { renderBlogOG } from "@/lib/og/templates/blog";
@@ -61,7 +61,7 @@ function resolveDoc(rest: string[], locale: Locale): ResolvedDoc | null {
     variant,
     title: page.data.title,
     description: page.data.description,
-    path: ["docs", ...rest].join("/"),
+    path: [...(locale === "en" ? [] : [locale]), "docs", ...rest].join("/"),
   };
 }
 

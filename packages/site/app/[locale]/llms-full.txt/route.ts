@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, siteLocales, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { siteLocales, type SitePageProps } from "@/lib/site-locale";
 import { getLLMText } from "@/lib/get-llm-text";
 import { docsFor } from "@/lib/localized-source";
 import { loadChangelogReleases } from "@/lib/changelog/github-client";

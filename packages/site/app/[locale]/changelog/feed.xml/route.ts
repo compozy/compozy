@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
 import { loadChangelogReleases } from "@/lib/changelog/github-client";
 import { CHANGELOG_REVALIDATE_SECONDS } from "@/lib/changelog/types";
 import { absoluteUrl, siteConfig } from "@/lib/site-config";

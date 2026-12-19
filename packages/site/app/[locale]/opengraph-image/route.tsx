@@ -1,5 +1,6 @@
 import { renderLandingOG } from "@/lib/og/templates/landing";
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 
 export const dynamic = "force-static";
 export function generateStaticParams() {

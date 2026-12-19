@@ -17,6 +17,7 @@ import {
   pluginDisplayName,
   pluginSearchCommand,
 } from "@/lib/marketplace-plugins";
+import { apiSearchData } from "@/lib/api-reference-markdown";
 import { sdkSearchData } from "@/lib/sdk-reference-markdown";
 import { docsFor } from "@/lib/localized-source";
 
@@ -25,6 +26,7 @@ type SearchPage = {
   data: {
     title: string;
     description?: string;
+    _exports?: { rawSource?: unknown };
     structuredData: AdvancedIndex["structuredData"];
   };
 };
@@ -117,13 +119,17 @@ function buildDocIndexes(pages: SearchPage[], locale: Locale): AdvancedIndex[] {
   const shell = locale === "pt-BR" ? getDocsShell(locale) : undefined;
   return sortedByURL(pages).map(page => {
     const place = shell?.byUrl.get(page.url);
+    const rawSource = page.data._exports?.rawSource;
     const tag = shell
       ? (place?.section?.label ?? m.site_meta_docs({}, { locale }))
       : docsGroupForUrl(page.url);
     return {
       title: page.data.title,
       description: page.data.description,
-      structuredData: sdkSearchData(page.url, page.data.structuredData, locale),
+      structuredData:
+        page.url.startsWith("/docs/api/") && typeof rawSource === "string"
+          ? apiSearchData(rawSource, page.data.structuredData, locale)
+          : sdkSearchData(page.url, page.data.structuredData, locale),
       id: page.url,
       url: page.url,
       breadcrumbs: shell

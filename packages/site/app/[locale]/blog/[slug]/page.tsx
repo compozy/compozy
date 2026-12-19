@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, sitePath } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { sitePath } from "@/lib/site-locale";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { categoryLabel } from "@/components/blog/format";

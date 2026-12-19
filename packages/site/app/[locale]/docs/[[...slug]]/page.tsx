@@ -30,7 +30,8 @@ import {
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site_meta";
 import { docsFor } from "@/lib/localized-source";
-import { siteLocale, sitePath } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { sitePath } from "@/lib/site-locale";
 import { cn } from "@compozy/ui";
 import { getMDXComponents } from "@/mdx-components";
 

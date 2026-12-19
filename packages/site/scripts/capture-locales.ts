@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
 import { localeNames, locales, type Locale } from "@compozy/i18n";
 import { sitePath } from "../lib/site-locale";
+import { marketplacePlugins, marketplacePluginPath } from "../lib/marketplace-plugins";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, "../../.tmp/site-screenshots");
@@ -25,6 +26,8 @@ const paths = [
   "/changelog/",
   "/marketplace/",
   "/marketplace/herdr-bridge/",
+  "/marketplace/github/",
+  marketplacePluginPath(marketplacePlugins[0]!) + "/",
   "/marketplace/bundled/spec-cycle/",
   "/docs/",
   "/docs/getting-started/installation/",
@@ -49,11 +52,21 @@ async function capture(page: Page, locale: Locale, width: number) {
     await visit(page, path, locale);
     await save(path.replaceAll("/", "-").slice(1, -1) || "home");
     if (path === "/docs/") {
-      await page.keyboard.press("Control+k");
+      await page
+        .getByRole("banner")
+        .getByRole("button", {
+          name: locale === "en" ? /^Search the docs/ : /^Pesquisar na documentação/,
+        })
+        .first()
+        .click();
       const search = page.getByRole("dialog").getByRole("combobox");
       await search.fill(locale === "en" ? "session" : "sessão");
       await page.getByRole("option").first().waitFor();
       await save("search");
+    }
+    if (path === "/docs/cli/session/resume/") {
+      const label = locale === "en" ? "Copy to clipboard" : "Copiar para a área de transferência";
+      await page.getByRole("button", { name: label, exact: true }).first().waitFor();
     }
     if (path === "/changelog/") {
       const release = await page
@@ -67,6 +80,18 @@ async function capture(page: Page, locale: Locale, width: number) {
       }
     }
   }
+  const missing = await page.goto((locale === "en" ? "" : "/" + locale) + "/does-not-exist/");
+  // A streamed not-found page can send 200 before the route boundary renders.
+  if (missing?.status() !== 404) {
+    if (missing?.status() !== 200) throw new Error("Unexpected response for a missing page.");
+    await page
+      .locator('meta[name="robots"][content*="noindex"]')
+      .first()
+      .waitFor({ state: "attached" });
+  }
+  await page.locator(`html[lang="${locale}"] main h1`).waitFor();
+  await page.getByText("404", { exact: true }).waitFor();
+  await save("missing");
   await visit(page, "/pricing/?view=all#plans", locale);
   await page
     .getByRole("button", { name: locale === "en" ? "Change language" : "Mudar idioma" })
@@ -121,7 +146,8 @@ async function main() {
             baseURL,
             viewport,
             colorScheme: "dark",
-            locale,
+            // The URL must control the HTML and shared components even after hydration.
+            locale: locale === "en" ? "pt-BR" : "en-US",
             reducedMotion: "reduce",
           });
           page.setDefaultTimeout(15000);

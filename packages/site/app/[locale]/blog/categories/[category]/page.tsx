@@ -1,5 +1,5 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BlogPage } from "@/components/blog/blog-page";

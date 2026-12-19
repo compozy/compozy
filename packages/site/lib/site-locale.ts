@@ -2,10 +2,6 @@ import { baseLocale, isLocale, locales, type Locale } from "@compozy/i18n";
 
 export const siteLocales = locales;
 
-export function siteLocale(segment?: string): Locale {
-  return isLocale(segment) ? segment : baseLocale;
-}
-
 export function basePath(href: string): string {
   const segment = href.split(/[/?#]/, 2)[1];
   if (!isLocale(segment)) return href;

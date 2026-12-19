@@ -1,4 +1,4 @@
-import { siteLocale } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 import { docsFor } from "@/lib/localized-source";
 import { type NextRequest, NextResponse } from "next/server";
 import { notFound } from "next/navigation";

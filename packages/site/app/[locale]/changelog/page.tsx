@@ -1,4 +1,5 @@
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 import { connection } from "next/server";
 import { Suspense } from "react";
 

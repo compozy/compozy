@@ -66,7 +66,7 @@ export function resultGroups(
   if (intro.length > 0)
     groups.push({
       key: "intro",
-      heading: m.docs_search_intro({ count: intro.length }, { locale }),
+      heading: m.docs_search_intro({ count: intro.length.toLocaleString(locale) }, { locale }),
       rows: intro.slice(0, LIMIT).map(rowOf),
     });
   // With a section picked, only that section's hits show. The hits of the previous answer stay in
@@ -76,7 +76,7 @@ export function resultGroups(
     if (matched.length === 0) continue;
     groups.push({
       key: tab.id,
-      heading: `${tab.label} · ${matched.length}`,
+      heading: `${tab.label} · ${matched.length.toLocaleString(locale)}`,
       rows: matched.slice(0, LIMIT).map(rowOf),
     });
   }

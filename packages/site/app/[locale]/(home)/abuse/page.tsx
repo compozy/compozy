@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { abuseReport } from "@/components/legal/abuse-content";
 import { LegalPage } from "@/components/legal/legal-page";
 import { createPageMetadata } from "@/lib/site-config";
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 
 export async function generateMetadata({ params }: SitePageProps): Promise<Metadata> {
   const locale = siteLocale((await params).locale);

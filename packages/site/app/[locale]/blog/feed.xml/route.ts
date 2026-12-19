@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site";
-import { siteLocale, siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
 import { allPosts } from "@/lib/blog";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
 

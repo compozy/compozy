@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 import {
   AlwaysOn,
   Automations,

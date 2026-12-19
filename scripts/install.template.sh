@@ -19,7 +19,7 @@ if [ "${COMPOZY_SKIP_BOOTSTRAP:-}" != "" ] && [ "${COMPOZY_SKIP_BOOTSTRAP:-}" !=
 fi
 
 # Respect the caller's message locale without changing the environment of child commands.
-case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+case "${COMPOZY_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in
   pt|pt[_-]*|pt.*|pt@*|PT|PT[_-]*|PT.*|PT@*) installer_language=pt-BR ;;
   *) installer_language=en ;;
 esac
@@ -41,6 +41,7 @@ Opções:
   -h, --help            Mostra esta ajuda.
 
 Variáveis de ambiente:
+  COMPOZY_LANG              Define o idioma das mensagens (en ou pt-BR).
   COMPOZY_VERSION           Equivale a --version.
   COMPOZY_INSTALL_DIR       Equivale a --dir.
   COMPOZY_SKIP_BOOTSTRAP=1  Equivale a --skip-bootstrap.
@@ -67,6 +68,7 @@ Options:
   -h, --help            Show this help.
 
 Environment:
+  COMPOZY_LANG              Select the message language (en or pt-BR).
   COMPOZY_VERSION           Same as --version.
   COMPOZY_INSTALL_DIR       Same as --dir.
   COMPOZY_SKIP_BOOTSTRAP=1  Same as --skip-bootstrap.

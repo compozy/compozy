@@ -1,4 +1,5 @@
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 import { BlogPage } from "@/components/blog/blog-page";
 import { blogMetadata } from "./metadata";
 

@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { type SitePageProps } from "@/lib/site-locale";
 import type { Metadata } from "next";
 import { DownloadPage } from "@/components/download/download-page";
 import { formatDate } from "@/lib/changelog/timeline";

@@ -1,7 +1,8 @@
 import "../global.css";
 import * as m from "@compozy/i18n/messages/site";
 import { SiteLocale } from "@/components/site/site-locale";
-import { siteLocales, siteLocale, sitePath } from "@/lib/site-locale";
+import { baseLocale, isLocale } from "@compozy/i18n";
+import { siteLocales, sitePath } from "@/lib/site-locale";
 import { pageAlternates } from "@/lib/site-config";
 
 import { Figtree, Geist_Mono } from "next/font/google";
@@ -43,14 +44,16 @@ interface LanguageProps {
   params: Promise<{ locale: string }>;
 }
 
-export const dynamicParams = false;
+function pageLanguage(segment: string) {
+  return isLocale(segment) ? segment : baseLocale;
+}
 
 export function generateStaticParams() {
   return siteLocales.map(locale => ({ locale }));
 }
 
 export async function generateMetadata({ params }: LanguageProps): Promise<Metadata> {
-  const locale = siteLocale((await params).locale);
+  const locale = pageLanguage((await params).locale);
   const description = m.site_description({}, { locale });
   const heroImage = sitePath("/opengraph-image", locale);
   return {
@@ -107,7 +110,7 @@ export default async function RootLayout({
   children,
   params,
 }: LanguageProps & { children: ReactNode }) {
-  const locale = siteLocale((await params).locale);
+  const locale = pageLanguage((await params).locale);
   return (
     <html
       lang={locale}

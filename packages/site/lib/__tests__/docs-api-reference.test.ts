@@ -12,6 +12,7 @@ import { portugueseDocument, referenceLabel } from "../reference-locales";
 import { applyApiTagSplits } from "../api-tag-splits";
 import { API_TAG_ICONS, DOCS_ICONS } from "../docs-icons";
 import { API_SECTIONS } from "../docs-navigation";
+import { apiSearchData } from "../api-reference-markdown";
 import { apiOperationCount, apiOperations, operationAnchor } from "../api-reference";
 import {
   apiOperationKey,
@@ -49,6 +50,16 @@ function collectUsedTags(doc: OpenAPIDocument): string[] {
 }
 
 describe("api reference", () => {
+  it("indexes localized operation names under the same endpoint fragments", () => {
+    const source = '<OpenAPIPage operations={[{"path":"/api/sessions","method":"get"}]} />';
+    const index = { headings: [], contents: [] };
+    const en = apiSearchData(source, index, "en");
+    const pt = apiSearchData(source, index, "pt-BR");
+    expect(pt.headings[0]?.id).toBe("op-get-api-sessions");
+    expect(pt.headings[0]?.id).toEqual(en.headings[0]?.id);
+    expect(pt.headings[0]?.content).not.toBe(en.headings[0]?.content);
+    expect(pt.contents).toEqual([{ heading: "op-get-api-sessions", content: "GET /api/sessions" }]);
+  });
   it("translates all public operation summaries and keeps examples and endpoint anchors stable", () => {
     const source = loadOpenAPI();
     const translated = portugueseDocument(source);

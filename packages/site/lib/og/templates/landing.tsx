@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/site_landing";
 import type { Locale } from "@compozy/i18n";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
@@ -5,9 +6,6 @@ import { loadOGFonts } from "../fonts";
 import { LogoLockup, SymbolGlyph } from "../logo";
 import { BEAM, COLORS, FONTS, SIZE, GLOW } from "../tokens";
 
-const HEADLINE = "The autonomous control plane for your agents.";
-const SUBHEAD =
-  "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.";
 const EYEBROW = "COMPOZYOS";
 
 const FOOTER_RAIL = [
@@ -105,7 +103,7 @@ export async function renderLandingOG(locale: Locale = "en"): Promise<ImageRespo
             fontWeight: 400,
           }}
         >
-          {locale === "en" ? HEADLINE : "O plano de controle autônomo para seus agentes."}
+          {m.site_landing_headline({}, { locale })}
         </div>
         <div
           style={{
@@ -117,9 +115,7 @@ export async function renderLandingOG(locale: Locale = "en"): Promise<ImageRespo
             fontWeight: 400,
           }}
         >
-          {locale === "en"
-            ? SUBHEAD
-            : "Acompanhe e conduza cada sessão do Claude Code, Codex e Cursor. Agentes sempre ativos verificam o trabalho por conta própria. Você só intervém quando precisam de ajuda."}
+          {m.site_landing_subhead({}, { locale })}
         </div>
       </div>
 

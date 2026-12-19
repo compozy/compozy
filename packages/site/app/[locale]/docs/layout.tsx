@@ -9,7 +9,7 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { getDocsShell } from "@/lib/docs-shell";
 import { normalizeDocsUrl } from "@/lib/docs-navigation";
 import { docsFor } from "@/lib/localized-source";
-import { siteLocale } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 
 /**
  * The docs shell: header with section tabs, the sidebar frame around the page, the search palette

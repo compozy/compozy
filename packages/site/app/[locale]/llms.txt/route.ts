@@ -1,6 +1,7 @@
 import { getDocsShell } from "@/lib/docs-shell";
 import * as m from "@compozy/i18n/messages/site_meta";
-import { siteLocale, siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
+import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
 import { allPosts } from "@/lib/blog";
 import { loadChangelogReleases } from "@/lib/changelog/github-client";
 import { DOCS_GROUP_BY_FOLDER, DOCS_ROOT_GROUP, docsGroupForUrl } from "@/lib/docs-navigation";

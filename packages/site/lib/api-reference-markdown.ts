@@ -12,12 +12,33 @@ import {
   type ApiFieldFacts,
   type ApiOperationFacts,
 } from "@/lib/api-reference-build";
-import { apiOperations } from "@/lib/api-reference";
+import type { AdvancedIndex } from "fumadocs-core/search/server";
+import { apiOperations, operationAnchor } from "@/lib/api-reference";
 
 const OPERATIONS: Record<Locale, Record<string, ApiOperationFacts>> = {
   en: data as Record<string, ApiOperationFacts>,
   "pt-BR": pt as Record<string, ApiOperationFacts>,
 };
+
+// Index real endpoint anchors and summaries without loading the OpenAPI document in the search route.
+export function apiSearchData(
+  rawSource: string,
+  data: AdvancedIndex["structuredData"],
+  locale: Locale
+): AdvancedIndex["structuredData"] {
+  const operations = apiOperations(rawSource);
+  if (!operations.length) return data;
+  const headings = [...data.headings];
+  const contents = [...data.contents];
+  for (const { method, path } of operations) {
+    const operation = OPERATIONS[locale][apiOperationKey(method, path)];
+    if (!operation) throw new Error(`${method} ${path} is missing from api-reference-data.json`);
+    const id = operationAnchor(method, path);
+    headings.push({ id, content: operation.summary });
+    contents.push({ heading: id, content: `${operation.method} ${operation.path}` });
+  }
+  return { headings, contents };
+}
 
 function fieldLine(field: ApiFieldFacts, locale: Locale): string {
   const facts = [

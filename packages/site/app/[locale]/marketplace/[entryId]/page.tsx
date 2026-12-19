@@ -1,6 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import { localizedEntry } from "@/lib/marketplace-locales";
-import { siteLocale } from "@/lib/site-locale";
+import { siteLocale } from "@/lib/site-route";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
