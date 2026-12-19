@@ -1,0 +1,270 @@
+---
+title: "Resolução de workspaces"
+description: "Saiba como o CompozyOS registra raízes de workspaces, determina o workspace ativo e encontra recursos de runtime locais do projeto."
+---
+
+Um workspace é uma raiz de projeto registrada com identidade estável. O CompozyOS salva o registro no banco global. O sistema de arquivos continua sendo a referência para o estado atual. Ao iniciar uma sessão, o CompozyOS resolve um snapshot do workspace. Ele contém a raiz canônica, raízes adicionais opcionais, o `workspace_id` persistente, a configuração efetiva, os agentes visíveis e os diretórios de skills visíveis.
+
+A identidade persistente vem de `<workspace>/.compozy/workspace.toml`.
+
+```toml
+workspace_id = "01HXJ9YR4Q..."
+created_at   = "2026-05-04T14:30:00Z"
+realpath_at_creation = "/Users/you/dev/checkout-api"
+```
+
+O ULID acompanha o diretório. Mover o diretório do workspace com `mv` preserva a identidade.
+
+Para transportar o projeto, copie o diretório com a pasta `.compozy/` e registre o caminho novo. Os agentes, as skills, a identidade e a sobreposição de configuração acompanham a cópia.
+
+<OperatorNote>
+  `compozy workspace add` registra um diretório existente sem criá-lo nem assumir seu controle.
+  `compozy workspace remove` mantém os arquivos do projeto no disco. O comando remove o registro, o
+  histórico salvo das sessões paradas e os registros de tokens OAuth do MCP daquele workspace.
+  Também remove os respectivos valores criptografados do Vault. As credenciais globais e de outros
+  workspaces permanecem intactas. Pare ou remova primeiro as sessões ativas.
+</OperatorNote>
+
+A pasta pessoal do operador (`$HOME`) e `COMPOZY_HOME` ficam fora dos workspaces. O daemon não as registra na inicialização. O registro explícito ou automático dessas pastas retorna `workspace_home_forbidden`. Use o [escopo do usuário](/docs/user-scope) para trabalho sem projeto. Na primeira configuração, você pode pular a seleção de pastas de projeto e começar nesse escopo. Os nomes de projeto não podem ser `user`, `global` ou começar com `@` (`workspace_name_reserved`). Registre uma raiz de projeto quando precisar de nome estável, agentes, skills ou configuração próprios.
+
+## O que o sistema armazena
+
+O CompozyOS salva os registros de workspaces no banco do catálogo global em `~/.compozy/compozy.db`. A tabela `workspaces` contém os campos a seguir.
+
+| Campo                      | Significado                                                              |
+| -------------------------- | ------------------------------------------------------------------------ |
+| `id`                       | ID estável com o prefixo `ws_`. As sessões usam esse ID como referência. |
+| `root_dir`                 | Caminho absoluto canônico da raiz após a resolução de links simbólicos.  |
+| `add_dirs`                 | Lista JSON das raízes adicionais canônicas.                              |
+| `name`                     | Nome único e legível para consultas pela CLI e pela API.                 |
+| `default_agent`            | Substituição opcional do agente padrão do workspace.                     |
+| `created_at`, `updated_at` | Datas e horários de criação e atualização do registro.                   |
+
+O ID é aleatório e estável. O nome padrão vem do último componente do caminho da raiz. Se outro workspace já tiver o mesmo nome, o CompozyOS acrescenta um sufixo numérico, como em `repo-2`.
+
+Em HTTP ou UDS, use `GET /api/workspaces/{id}?registration_only=true` para consultar o registro. A resposta contém um objeto `workspace` com o ID, o diretório raiz e os campos do registro. Omita o parâmetro para incluir sessões do perfil selecionado, agentes, skills e providers configurados.
+
+## Estrutura típica de `.compozy/`
+
+```text
+my-repo/
+  .env
+  .compozy/
+    config.toml
+    mcp.json
+    agents/
+      reviewer/
+        AGENT.md
+        mcp.json
+    skills/
+      repo-map/
+        SKILL.md
+        mcp.json
+        references/
+          architecture.md
+```
+
+| Caminho                                                   | Quem usa                        | Comportamento                                                                                               |
+| --------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `<workspace>/.compozy/config.toml`                        | Carregador de configuração      | Sobrepõe os padrões integrados e a configuração global para essa raiz de workspace.                         |
+| `<workspace>/.compozy/mcp.json`                           | Carregador de configuração      | Adiciona ou substitui servidores MCP de nível superior após a aplicação do TOML do workspace.               |
+| `<workspace>/.compozy/agents/<name>/AGENT.md`             | Resolvedor                      | Torna o agente visível para sessões do workspace.                                                           |
+| `<workspace>/.compozy/agents/<name>/mcp.json`             | Carregador de agentes           | Substitui servidores MCP de mesmo nome declarados diretamente na definição do agente.                       |
+| `<workspace>/.compozy/skills/<group>/.../<name>/SKILL.md` | Resolvedor e registro de skills | Torna uma skill visível. Os grupos opcionais preservam a identidade definida no frontmatter.                |
+| `<workspace>/.compozy/skills/<group>/.../<name>/mcp.json` | Registro de skills              | Substitui servidores MCP de mesmo nome declarados no diretório dessa skill.                                 |
+| `<workspace>/.compozy/workspace.toml`                     | Identidade do workspace         | ULID estável do workspace.                                                                                  |
+| `<workspace>/.compozy/compozy.db`                         | Banco do catálogo do workspace  | Catálogo específico do workspace.                                                                           |
+| `<workspace>/.env`                                        | Carregador de configuração      | Opcional. O sistema carrega o arquivo antes de resolver `COMPOZY_HOME` para a configuração desse workspace. |
+
+O resolvedor registra diretamente o snapshot da configuração, dos sidecars MCP e das definições de agentes e skills. Configurações cujo prazo de compatibilidade terminou na v0.6.1 falham na validação. O sistema preserva o `config.toml` do workspace. Comentários já arquivados continuam inativos. Se o arquivo ainda precisar da migração de arquivamento sem perda de dados, execute primeiro a v0.6.0. Resolva as gravações pendentes antes da atualização. Consulte [Configurações descontinuadas arquivadas](/docs/configuration/config-toml#archived-retired-settings).
+
+## Entradas da resolução
+
+O CompozyOS aceita três formas de referência a um workspace.
+
+| Entrada           | Exemplo                                | Consulta                                                                          |
+| ----------------- | -------------------------------------- | --------------------------------------------------------------------------------- |
+| ID do workspace   | `ws_8f33a913d23c4fd1`                  | Busca pela chave primária.                                                        |
+| Nome do workspace | `checkout-api`                         | Busca pelo nome único.                                                            |
+| Caminho absoluto  | `/Users/you/src/checkout-api/internal` | Busca pelo caminho canônico da raiz registrada mais próxima que contém o caminho. |
+
+Solicitações de criação ou resolução de workspace pela API e `compozy session new --cwd` rejeitam caminhos relativos. O resolvedor também exige um diretório existente.
+
+### Ordem de seleção do contexto na CLI
+
+Todos os comandos de CLI com escopo de workspace usam a mesma ordem de precedência.
+
+1. Uma referência posicional ao workspace, se o comando aceitar.
+2. `--workspace <id|name|path>`.
+3. `COMPOZY_WORKSPACE`.
+4. A identidade validada com `COMPOZY_SESSION_ID` e `COMPOZY_AGENT`.
+5. A descoberta pelo diretório de trabalho atual.
+
+`--workspace` é uma substituição opcional. A saída estruturada em JSON, JSONL e TOON inclui `resolution_source` para que o agente identifique o nível que determinou a escolha. Credenciais de sessão parciais, desatualizadas, globais ou sem workspace levam à descoberta pelo diretório atual. Se nenhum nível resolver a seleção, o comando retorna um erro determinístico. Ele identifica as tentativas e orienta a registrar o diretório ou informar uma substituição.
+
+A descoberta pelo diretório atual ou por caminho escolhe a raiz registrada mais próxima que contém o caminho. Um workspace aninhado registrado tem prioridade sobre o pai. A comparação de caminhos canônicos evita confundir diretórios vizinhos com prefixos iguais e preserva a resolução de links simbólicos. Os diretórios adicionais ampliam apenas a descoberta de agentes e skills. Eles não determinam o workspace do diretório atual.
+
+## Registre um workspace
+
+Use `compozy workspace add` para incluir o diretório em `compozy workspace list` e atribuir um nome estável a ele.
+
+```bash
+compozy workspace add /Users/you/src/checkout-api --name checkout-api
+```
+
+A CLI resolve uma raiz relativa como `.` ou `../checkout-api` a partir do diretório atual. Solicitações diretas de registro por HTTP e UDS ainda exigem um `root_dir` absoluto. O daemon determina o caminho canônico e aplica a restrição da pasta pessoal a todos os solicitantes.
+
+Adicione um agente padrão local se o projeto precisar iniciar um agente diferente do padrão global.
+
+```bash
+compozy workspace add /Users/you/src/checkout-api \
+  --name checkout-api \
+  --default-agent reviewer
+```
+
+O comando grava um registro e resolve o workspace imediatamente. Se a raiz estiver ausente, for um arquivo ou contiver configurações ou definições de agente inválidas, o sistema desfaz o registro. A pasta pessoal do operador é reservada a recursos do usuário e não aceita registro como workspace. Use uma pasta de projeto dentro dela.
+
+## Registro automático
+
+O CompozyOS também pode registrar um workspace sob demanda.
+
+```bash
+compozy session new --cwd /Users/you/src/checkout-api --agent reviewer
+```
+
+Quando `--cwd` indica um caminho fora dos workspaces registrados, `ResolveOrRegister` determina o caminho canônico, cria o registro e resolve o novo workspace antes de iniciar a sessão. Um caminho dentro de um workspace registrado usa a raiz mais próxima que o contém e nunca gera um registro aninhado.
+
+Se você executar `compozy session new` sem `--workspace` ou `--cwd`, a CLI usa a ordem de seleção compartilhada. O diretório atual é o último nível. O sistema registra automaticamente diretórios de projeto ainda sem registro. Um subdiretório de projeto registrado usa o workspace mais próximo que o contém.
+
+Use `--workspace` para substituir o workspace detectado por um registro existente identificado por ID, nome ou caminho.
+
+```bash
+compozy session new --workspace checkout-api --agent reviewer
+```
+
+`--workspace` e `--cwd` são mutuamente exclusivos. O contrato de criação de sessões por HTTP e UDS segue a mesma regra. Envie apenas um dos campos `workspace` ou `workspace_path`.
+
+## Sequência de resolução
+
+Considere a configuração a seguir.
+
+```text
+~/.compozy/
+  config.toml
+  agents/
+    general/AGENT.md
+    reviewer/AGENT.md
+  skills/
+    repo-map/SKILL.md
+
+/Users/you/src/checkout-api/
+  .compozy/
+    config.toml
+    agents/
+      reviewer/AGENT.md
+    skills/
+      repo-map/SKILL.md
+      payment-rules/SKILL.md
+```
+
+Execute este comando.
+
+```bash
+compozy session new --workspace checkout-api --agent reviewer
+```
+
+O sistema segue estas etapas.
+
+1. Procura `checkout-api` entre os nomes de workspaces registrados.
+2. Verifica o `root_dir` salvo com `os.Stat`.
+3. Determina novamente o caminho canônico da raiz com `EvalSymlinks`. Se o destino canônico mudou, o CompozyOS atualiza o `root_dir` salvo.
+4. Carrega primeiro os padrões integrados e, em seguida, `~/.compozy/config.toml`, `~/.compozy/mcp.json`, `<workspace>/.compozy/config.toml` e `<workspace>/.compozy/mcp.json`, nessa ordem.
+5. Procura agentes em `<workspace>/.compozy/agents/`, depois nas raízes adicionais e, por fim, em `$COMPOZY_HOME/agents/` para todo o usuário. Os agentes do usuário continuam visíveis em todos os workspaces.
+6. Resolve as skills básicas a partir das integradas e das skills de usuário em `$COMPOZY_HOME/skills/`. Depois, considera as raízes adicionais e `<workspace>/.compozy/skills/`. As skills do usuário continuam visíveis em todos os workspaces.
+7. Se o agente selecionado tiver `skills/`, aplica esse diretório local por último sobre o conjunto básico.
+8. Para agentes e skills com nomes iguais, vale a primeira ocorrência ou a sobreposição de maior prioridade. Assim, `reviewer` e `repo-map` do workspace substituem os globais.
+9. Inicia a sessão com `cwd` definido como a raiz do workspace e com o prompt resolvido do agente.
+
+<Mermaid
+  chart={`flowchart TD
+Input[referência do workspace] --> Kind{ID, nome ou caminho?}
+Kind -->|ID| ByID[ler workspaces.id]
+Kind -->|nome| ByName[ler workspaces.name]
+Kind -->|caminho absoluto| ByPath[buscar caminho canônico]
+ByID --> Root[verificar root_dir e obter o caminho canônico]
+ByName --> Root
+ByPath --> Root
+Root --> Snapshot[snapshot da configuração, MCP, agentes e skills]
+Snapshot --> Cache{é possível reutilizar o cache?}
+Cache -->|sim| Cached[retornar ResolvedWorkspace do cache]
+Cache -->|não| Build[carregar configuração e recursos]
+Build --> Result[ResolvedWorkspace]
+Cached --> Result`}
+  caption="O resolvedor usa a linha do banco como registro estável e reconstrói o snapshot do runtime a partir do sistema de arquivos quando os arquivos monitorados mudam."
+/>
+
+## Cache e atualização
+
+O sistema guarda os snapshots resolvidos em memória pelo ID do workspace. Só reutiliza um snapshot se todos os arquivos monitorados e os campos salvos do workspace continuarem iguais.
+
+O resolvedor monitora os caminhos a seguir.
+
+| Caminho monitorado                                  | Motivo                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------ |
+| `~/.compozy/config.toml`                            | Alterações de configuração global podem afetar todos os workspaces.      |
+| `~/.compozy/mcp.json`                               | Sidecars MCP globais de nível superior podem afetar todos os workspaces. |
+| `<workspace>/.compozy/config.toml`                  | Sobreposição de configuração do workspace.                               |
+| `<workspace>/.compozy/mcp.json`                     | Sidecar MCP de nível superior do workspace.                              |
+| Cada `AGENT.md` encontrado e o `mcp.json` adjacente | Disponibilidade e configurações de inicialização dos agentes.            |
+| Cada `SKILL.md` encontrado e o `mcp.json` adjacente | Visibilidade das skills do workspace e sidecars MCP.                     |
+| Diretórios de agentes e skills                      | Adições e remoções.                                                      |
+
+As entradas do cache expiram após 10 minutos de inatividade. O resolvedor também oferece o método interno `Invalidate(workspaceID)`, usado na atualização e remoção de registros. A CLI ainda não oferece uma flag pública `--force-refresh`.
+
+## Erros esperados
+
+| Caso                                       | Resultado                                                                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| ID, nome ou caminho desconhecido           | `workspace not found`, status HTTP `404`. Erros de detecção da CLI também indicam os níveis consultados e como corrigir o registro. |
+| A raiz registrada deixou de existir        | `workspace root directory no longer exists`, status HTTP `410`.                                                                     |
+| A raiz existe, mas é um arquivo            | Erro de validação. O resolvedor retorna HTTP `500`. Falhas na validação de caminho da API retornam `400`.                           |
+| Nome duplicado                             | `workspace name already in use`, status HTTP `409`.                                                                                 |
+| Caminho canônico duplicado                 | `workspace path already registered`, status HTTP `409`.                                                                             |
+| Pasta pessoal do operador                  | `operator home directory cannot be registered as a workspace`, erro de validação.                                                   |
+| Ainda há sessões no workspace              | `workspace has sessions`, status HTTP `409` ao remover o registro. Os dados de registro, sessões e credenciais permanecem intactos. |
+| Configuração ou arquivo de agente inválido | A resolução falha. Uma nova inclusão ou um registro automático não mantém o registro.                                               |
+
+## Isolamento e acesso entre workspaces
+
+O workspace resolvido também define o escopo de origem de uma sessão de agente. Sessões, tarefas, sessões filhas, chamadas de ferramentas nativas e comandos de coordenação usam esse workspace. Uma solicitação pode indicar explicitamente outro workspace registrado. O daemon avalia esse acesso por uma única política.
+
+Uma worktree nunca cria outro escopo de propriedade. Seu registro e seus caminhos de execução mantêm o `workspace_id` do workspace pai e acrescentam um `worktree_id`. A configuração, os agentes e as skills continuam vindo do workspace. Consulte [Worktrees](/docs/worktrees) para entender o ciclo de vida e a seleção de checkouts Git aninhados.
+
+Usuário é um escopo independente. Uma sessão de usuário que acessa um projeto e uma sessão de projeto que acessa Usuário também cruzam esse limite. Acessar o mesmo workspace em outro perfil também conta como mudança de escopo.
+
+A política consulta o modo de permissão da sessão. A exceção ocorre quando o operador concede [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents), que permite e registra cada acesso entre escopos. `approve-all` permite o acesso sem perguntar. `deny-all` sempre bloqueia e nunca pergunta. `approve-reads` pede confirmação na interface de ferramentas nativas e bloqueia o acesso nas demais. Ao negar uma solicitação, a orientação indica `permissions.mode` para que o agente informe o que você precisa alterar. [Permissões](/docs/sessions/permissions#cross-workspace-access) documenta as regras completas, as opções de confirmação e as respostas válidas para a sessão.
+
+Seu acesso permanece igual. Comandos do operador, consultas agregadas de [Todos os projetos](/docs/all-projects) como `GET /api/sessions?all_workspaces=true` e o catálogo de workspaces alcançam todos os workspaces registrados e o escopo do usuário. No app web, um link direto para uma sessão de outro workspace pede confirmação antes da troca. O CompozyOS resolve apenas o ID e o nome do workspace responsável e mostra a confirmação. Só após a confirmação ele muda o workspace ativo e as janelas. Cancelar mantém o contexto atual. Um link para uma sessão inexistente continua mostrando o estado de item não encontrado.
+
+### O que esse limite cobre hoje
+
+O limite restringe as solicitações dos agentes nas interfaces de runtime descritas acima. A cada avaliação da política, o sistema tenta acrescentar um registro de auditoria. Esse mecanismo não isola o processo do agente.
+
+Estas limitações são conhecidas e aceitas na versão atual.
+
+- Um agente com acesso ao shell pode editar arquivos de configuração no disco, inclusive o modo `permissions`. Isso afeta toda a configuração de permissões, inclusive fora dos workspaces. O histórico de eventos permite identificar essas alterações.
+- Enquanto a sessão estiver ativa, você não pode listar ou revogar uma resposta válida para toda a sessão sobre acesso entre workspaces. A resposta expira quando a sessão para.
+- As consultas globais do operador continuam disponíveis na interface local de loopback. Isso inclui os catálogos de sessões e workspaces e a consulta ao responsável pela sessão usada na confirmação de links diretos.
+
+Defina `deny-all` para sessões que nunca devem sair do próprio workspace. Consulte o histórico de eventos para identificar os acessos reais entre escopos.
+
+## Páginas relacionadas
+
+- [Sobreposições de configuração](/docs/workspaces/config-overlays) explica as regras de combinação de TOML e MCP do workspace.
+- [Workspaces com várias raízes](/docs/workspaces/multi-root) mostra como `--add-dir` afeta a descoberta.
+- [Worktrees](/docs/worktrees) explica os checkouts Git vinculados a um mesmo workspace.
+- [Definições de agentes](/docs/agents/definitions) documenta o parser atual de `AGENT.md`.
+- [Visão geral das skills](/docs/skills) explica a precedência das skills depois da resolução do workspace.
+- [Permissões](/docs/sessions/permissions#cross-workspace-access) documenta os modos de permissão que controlam as solicitações entre workspaces.
+
+A CLI valida a identidade de um solicitante gerenciado com a sessão dele. Para essa consulta, usa `GET /api/sessions/{id}?skip_mcp_summary=true`. O daemon verifica o perfil selecionado e omite o resumo opcional do MCP.

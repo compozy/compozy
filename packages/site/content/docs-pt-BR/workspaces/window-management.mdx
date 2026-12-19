@@ -1,0 +1,277 @@
+---
+title: "Gerenciamento de janelas"
+description: "Desktops virtuais persistentes com barras de abas e divisões, layouts com controle de revisão, clientes conectados, migração de layouts da v0.7 e recuperação."
+---
+
+O CompozyOS mantém uma única topologia de janelas por workspace. Cada desktop virtual persistente tem uma barra de abas. Uma aba contém uma janela ou várias janelas lado a lado. Cada cliente adapta a mesma topologia à área disponível. O daemon valida as abas, as árvores de divisões, os pesos, o histórico e as revisões.
+
+<OperatorNote>
+  O gerenciamento de janelas faz parte do estado do workspace. Excluir um workspace remove sua
+  topologia. O navegador guarda localmente apenas o identificador estável do cliente.
+</OperatorNote>
+
+## Topologia e apresentação
+
+Cada janela pertence a uma única aba e cada aba a um único desktop. Uma aba contém uma janela ou uma árvore de divisões horizontais e verticais com uma janela em cada extremidade. Pesos relativos determinam o espaço das divisões. Assim, dois navegadores com áreas de exibição diferentes mostram a mesma disposição. Uma janela pode estar aberta ou fechada. Ela não tem posição, tamanho, estado minimizado ou zoom próprios. Permanece visível enquanto a aba está ativa.
+
+O desktop ativo, a aba ativa e a janela em foco são locais de cada cliente. Dois navegadores no mesmo workspace mantêm abas ativas independentes. Comandos de apresentação, como trocar de desktop ou dar foco a uma janela, exigem o `client_id` explícito de um cliente conectado. Assim, um operador não redireciona a tela de outro sem indicar o destino. Cada cliente tem uma revisão de apresentação independente e crescente. Esses comandos preservam a revisão da topologia e o histórico de layouts e não emitem hooks de extensão.
+
+## Operações com controle de revisão
+
+Consulte a topologia atual antes de alterá-la.
+
+```bash
+compozy layout get --workspace <workspace-id> -o json
+```
+
+Toda alteração persistente pela CLI exige `--revision`. Cada comando bem-sucedido incrementa uma vez a revisão do workspace e grava o snapshot normalizado e o evento em uma operação atômica. Comandos de layout ou topologia acrescentam uma entrada ao histórico. Navegação de rotas e ativação de abas mantêm o histórico intacto. Prévias, validações, recusas e operações sem efeito não gravam dados.
+
+```bash
+compozy desktop create --workspace <workspace-id> --revision <revision> --name Build
+compozy window open --workspace <workspace-id> --revision <revision> --app loops \
+  --pathname /loops --search-json '{}'
+compozy window navigate --workspace <workspace-id> --revision <revision> --id <window-id> \
+  --pathname /loops/runs/<run-id> --search-json '{}'
+```
+
+Ao carregar snapshots de desktop com as antigas janelas `tasks` ou `scheduler`, o sistema as converte em `session` sem reescrever o histórico. Os IDs de app `jobs` e `triggers` também estão obsoletos. O app `automations` substituiu ambos na v0.4.0 (`--app automations --pathname /automations/jobs/<job-id>`). HTTP, UDS, CLI e ferramentas nativas rejeitam IDs de app sem registro antes de qualquer alteração. A resposta inclui `window_manager_invalid_command` (HTTP 422, “unregistered window app”). Consulte [Atualização da v0.3](/docs/automation#upgrading-from-v03) e [Guia de migração da v0.9.0](/docs/migration#loop-substrate-0-9-0).
+
+Se receber `window_manager_revision_conflict`, consulte a topologia novamente e recalcule a ação desejada. Evite reutilizar IDs de nós ou pesos desatualizados sem verificar.
+
+A `route` persistente da janela contém um caminho absoluto interno e um objeto JSON canônico com o estado da busca. Assim, detalhes e filtros voltam após recarregar a página ou reiniciar o daemon e permanecem sincronizados entre clientes. Adicione `--client` a `compozy window navigate` apenas para ativar e dar foco ao cliente indicado na mesma operação.
+
+## Abas
+
+Por padrão, cada janela nova abre em uma aba logo após a aba ativa (`new_window_policy = "tab"`). Defina `new_window_policy = "beside_focus"` para abri-la em uma divisão à direita da janela em foco. A posição explícita tem prioridade sobre essa regra. `--stack-target <window-id>` abre uma aba logo após a aba da janela indicada. `--tiled` cria uma divisão ao lado da janela em foco no cliente. Escolha o lado com `--edge left|right|top|bottom` (`insert_edge` na API). O padrão é à direita.
+
+A barra de abas no topo da área de trabalho lista todas as abas do desktop ativo. Cada aba mostra o ícone e o título da janela principal, a última que recebeu foco. Uma aba dividida mostra até três ícones e a quantidade de janelas. As abas encolhem até mostrar apenas ícones. Depois, a barra oferece rolagem e uma lista das abas que ficaram de fora. Abas fixadas ficam à esquerda e mostram apenas ícones. A barra ocupa uma única parada da tecla Tab. Use as setas esquerda e direita para percorrer as abas. Home e End levam à primeira e à última. Clique com o botão do meio para fechar uma aba.
+
+Arraste uma aba ao longo da barra para mudar sua posição. Para abrir o menu, clique com o botão direito ou dê foco à aba e pressione Shift+F10. O menu omite ações indisponíveis. Por exemplo, **Reabrir aba fechada** só aparece após fechar uma aba. A última aba não oferece **Fechar abas à direita**.
+
+| Item                                                                                                    | Ação                                                                                              |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Fixar aba** / **Desafixar aba**                                                                       | Fixa ou solta a aba inteira à esquerda da barra.                                                  |
+| **Mover para a esquerda**, **Mover para a direita**                                                     | Move uma posição dentro do grupo de abas fixadas ou não fixadas.                                  |
+| **Dividir com ▸**                                                                                       | Coloca as janelas de outra aba ao lado das janelas desta aba.                                     |
+| **Organizar ▸**                                                                                         | Oferece **Principal e pilha**, **Colunas**, **Grade** e **Equilibrar tamanhos** para uma divisão. |
+| **Mover para o desktop ▸**                                                                              | Move a aba inteira e suas divisões para outro desktop. Você permanece no desktop atual.           |
+| **Fechar aba**                                                                                          | Fecha a aba. Para uma aba fixada com uma única janela, desafixe-a primeiro.                       |
+| **Fechar outras abas**, **Fechar abas à direita**, **Fechar abas à esquerda**, **Fechar todas as abas** | Fecha somente abas sem fixação.                                                                   |
+| **Reabrir aba fechada**                                                                                 | Restaura a última aba ou janela fechada no local original.                                        |
+
+Pela linha de comando
+
+```bash
+compozy window activate <window-id> --workspace <workspace-id> --revision <revision> --client <client-id>
+compozy window reorder <window-id> --workspace <workspace-id> --revision <revision> --index 0
+compozy window pin <window-id> --workspace <workspace-id> --revision <revision>
+compozy window close --workspace <workspace-id> --revision <revision> --id <window-id> --scope right
+compozy window reopen --workspace <workspace-id> --revision <revision>
+```
+
+`window close --scope` aceita `tab` (padrão, uma janela), `group` (todas as janelas da aba, mesmo fixada), `others`, `right`, `left` e `all` (apenas abas sem fixação). Para fechar a última janela de uma aba fixada, desafixe a aba primeiro. Fechar a última aba deixa o desktop vazio. O CompozyOS nunca cria uma Nova aba automaticamente. Um desktop vazio mostra **Este desktop está vazio** e **Escolha um destino**. A opção escolhida se torna a primeira aba. Você pode criar uma Nova aba com ⌘T, com o `+` da barra ou com `window.tab.new`. Ela permanece aberta até você fechá-la, inclusive após reinicializações. Na primeira vez que esta versão carrega seus desktops, ela remove a Nova aba criada pela v0.7.4 e versões anteriores em cada desktop vazio. Isso ocorre uma única vez.
+
+## Divisões
+
+Arraste uma aba para baixo, da barra para a área de conteúdo. A metade da janela mais próxima do ponteiro fica destacada. Solte para colocar ali as janelas da aba. Perto da borda externa da área de conteúdo, o destaque ocupa toda a borda da aba para criar uma janela com altura ou largura total. Arraste uma janela pelo cabeçalho sobre outra da mesma aba para movê-la para aquele lado. Para trocar as duas de lugar, mantenha Shift (`swap_modifier`) pressionado ao soltar. Esc cancela a operação e restaura a barra.
+
+Para trocar sem o ponteiro, dê foco a uma janela de uma divisão e use **Janela › Trocar ▸**. Escolha **Esquerda**, **Direita**, **Acima** ou **Abaixo**. Na paleta, use **Trocar à esquerda**, **Trocar à direita**, **Trocar acima** ou **Trocar abaixo**. A janela em foco troca de posição com a vizinha mais próxima na direção indicada e mantém o foco. Se não houver janela naquela direção, nada muda. A troca nunca passa de uma borda à outra. **Desfazer layout** restaura as duas posições. Os quatro comandos vêm sem atalhos. Defina-os em Configurações → Atalhos.
+
+A linha entre duas janelas é um divisor. Arraste-o ou dê foco a ele e use as setas para ajustar as janelas dos dois lados. Cada toque altera 2%, ou 10% com Shift. Clique duas vezes para igualar os tamanhos. Cada app mantém seu tamanho mínimo. O divisor para nesse limite e o sistema omite destinos que deixariam a janela menor. Quando a divisão não cabe, o app mostra uma janela por vez com um seletor.
+
+Cada janela de uma divisão mantém o cabeçalho com o app, os seletores, **Mover para nova aba** e **Fechar janela**. **Mover para nova aba** retira a janela da divisão e cria uma aba logo depois da original. Você também pode escolher **Janela › Mover para nova aba** ou arrastar o cabeçalho até a barra de abas. Não há opções de maximizar, minimizar ou aplicar zoom.
+
+Na linha de comando, `window move` cria e desfaz divisões e move janelas.
+
+```bash
+# Put window B to the right of window A, in A's tab.
+compozy window move --workspace <workspace-id> --revision <revision> --id <window-b> \
+  --desktop <desktop-id> --target <window-a> --placement right
+# Put window B along the whole left edge of a tab.
+compozy window move --workspace <workspace-id> --revision <revision> --id <window-b> \
+  --desktop <desktop-id> --tab <tab-id> --placement left
+# Take window B out of its split into its own tab.
+compozy window move --workspace <workspace-id> --revision <revision> --id <window-b> \
+  --desktop <desktop-id> --placement tab
+# Move a whole tab to another desktop.
+compozy window move --workspace <workspace-id> --revision <revision> --id <window-id> \
+  --desktop <other-desktop-id> --group
+compozy layout resize --workspace <workspace-id> --revision <revision> --split <node-id> \
+  --boundary 0 --delta 0.15
+compozy layout balance --workspace <workspace-id> --revision <revision> --tab <tab-id>
+```
+
+As posições aceitas são `tab` (padrão), `left`, `right`, `top`, `bottom`, `before` (equivale a `left`), `after` (equivale a `right`) e `center` (equivale a `tab` ao lado de `--target`). `compozy window swap` troca duas janelas da mesma aba.
+
+`compozy layout arrange --arrangement` aceita `horizontal`, `vertical`, `grid` ou `main_stack` e reúne as janelas indicadas em uma aba dividida no lugar da primeira. Principal e pilha coloca a primeira janela na coluna principal e empilha as demais na vertical ao lado. **Janela › Organizar** e **Organizar ▸** na aba reúnem a janela em foco, as demais da mesma aba e a janela principal de cada outra aba do desktop. As opções são **Principal e pilha** (a janela em foco fica na coluna principal), **Colunas** (lado a lado), **Grade** (até quatro) e **Equilibrar tamanhos** (divisões iguais na aba).
+
+## Atalhos
+
+| ID do atalho                                             | Padrão                              | Ação                                                  |
+| -------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------- |
+| `window.tab.new`                                         | ⌘T, ⌥T                              | Nova aba                                              |
+| `window.tab.next`, `window.tab.previous`                 | ⌃Tab, ⌃⇧Tab, ⌃⌥L, ⌃⌥H               | Próxima aba ou aba anterior                           |
+| `window.tab.jump.1`–`8`, `window.tab.last`               | ⌘1–⌘8, ⌘9                           | Ir para uma aba                                       |
+| `window.tab.reopen`                                      | ⌘⇧T                                 | Reabrir aba fechada                                   |
+| `window.close`                                           | ⌘W, ⌥W                              | Fechar janela                                         |
+| `window.split.right`, `window.split.down`                | ⌥;, ⌥⇧;                             | Dividir à direita ou abaixo com um painel de Nova aba |
+| `window.tile.left`, `right`, `top`, `bottom`             | ⌃⌥←, ⌃⌥→. Acima e abaixo sem atalho | Mover a janela em foco para a borda indicada da aba   |
+| `window.unsplit`                                         | Sem atalho                          | Mover para nova aba                                   |
+| `window.swap.left`, `right`, `up`, `down`                | Sem atalho                          | Trocar a janela em foco com a vizinha                 |
+| `window.tab.move_left`, `window.tab.move_right`          | Sem atalho                          | Mover aba para a esquerda ou direita                  |
+| `window.focus.left`, `right`, `up`, `down`               | ⌥H/L/K/J, ⌃ + seta                  | Dar foco à janela vizinha                             |
+| `window.focus.last`                                      | ⌥O, ⌃⌥O                             | Dar foco à última janela                              |
+| `layout.balance`                                         | ⌃⌥B                                 | Equilibrar tamanhos                                   |
+| `layout.arrange.main-stack`, `columns`, `grid`, `two-up` | Sem atalho                          | Aplicar disposições predefinidas                      |
+| `layout.undo`, `layout.redo`                             | ⌘Z, ⌘⇧Z                             | Desfazer ou refazer uma alteração de layout           |
+
+Mude os atalhos em Configurações → Atalhos ou em `[window_manager.shortcuts]`. Consulte [Atalhos](/docs/configuration/shortcuts).
+
+## Abra apps pelo dock
+
+Clique em um ícone no dock esquerdo para ir à janela aberta do app. Se não houver uma, o app abre em uma nova aba. Sessões leva à sessão mais recente. Para abrir outra janela do app, mantenha uma tecla modificadora pressionada.
+
+| Gesto               | O que abre                                    |
+| ------------------- | --------------------------------------------- |
+| Clique              | A janela aberta ou uma nova aba               |
+| Option (⌥) + clique | Uma nova janela ao lado da janela em foco     |
+| Shift (⇧) + clique  | Um novo desktop com a janela em uma única aba |
+
+Clique com o botão direito em um ícone ou dê foco a ele e pressione Shift+F10. As opções são **Abrir em nova aba**, **Abrir em divisão**, **Abrir em novo desktop** e, se o app já tiver uma janela, **Ir para a aba**. Para Sessões, essas opções abrem a lista de sessões para você selecionar uma ou iniciar outra. Enter e Espaço sobre um ícone em foco equivalem a um clique simples.
+
+## Atualização de layouts da v0.6
+
+O CompozyOS v0.7.0 removeu janelas flutuantes, minimização, zoom, encaixes independentes e abas dentro de um painel. Ao abrir pela primeira vez um workspace salvo por uma versão anterior, o sistema converte o layout uma única vez.
+
+- Janelas organizadas em mosaico mantêm as divisões e viram abas. As abas de um mesmo painel ficam adjacentes e a ativa permanece na posição original.
+- Janelas flutuantes e minimizadas viram abas depois das janelas em mosaico.
+- Janelas encaixadas lado a lado formam uma aba dividida quando estão alinhadas. Caso contrário, cada uma vira uma aba.
+- Uma janela com zoom volta ao desktop de origem em uma aba própria.
+- A conversão descarta posições e tamanhos das janelas flutuantes, molduras de grupos e estados de minimização e zoom. Também descarta os locais de retorno de janelas minimizadas ou com zoom e o agrupamento de várias abas em um painel. Janelas dentro de divisões perdem a fixação. Uma janela fixada que vira aba própria continua fixada. Os desktops criados pelo zoom e o histórico de desfazer e refazer são descartados. Todas as janelas, rotas, históricos de navegação e desktops de trabalho permanecem disponíveis.
+
+Depois da conversão, o sino de notificações mostra **Suas janelas agora são abas** e a quantidade de janelas flutuantes e minimizadas convertidas. Uma notificação temporária aparece uma vez. Marcar como lida em uma janela limpa o aviso em todas. Se a conversão falhar, o app mostra **Não foi possível converter seu layout em abas**. O sistema preserva o layout anterior e inicia o desktop vazio. **Tentar novamente** repete a conversão. **Dispensar** oculta o aviso e mantém o layout salvo. Se você alterar o layout após a falha, o sistema bloqueia a repetição simples para evitar substituir seu trabalho sem aviso. A notificação explica a situação e oferece **Substituir layout atual**. Essa ação pede confirmação antes de fechar as abas e janelas abertas desde a atualização e restaurar o layout anterior em abas. `compozy layout migration retry --replace` faz o mesmo pela linha de comando.
+
+Scripts e agentes têm acesso ao mesmo status.
+
+```bash
+compozy layout migration status --workspace <workspace-id> -o json
+compozy layout migration ack --workspace <workspace-id>
+compozy layout migration retry --workspace <workspace-id>            # refused if the layout changed
+compozy layout migration retry --workspace <workspace-id> --replace  # replace the current layout
+```
+
+`status` informa `state` (`none`, `migrated` ou `failed`), `from_version`, `acknowledged` e um `summary` com `desktops`, `tabs`, `windows`, `floating_to_tabs`, `minimized_to_tabs`, `islands_merged`, `pins_dropped` e `zoom_desktops_merged`. Em caso de falha, a resposta inclui `error`. Seu campo `code` contém o código de diagnóstico do conversor ou `migration.conversion_failed`. A resposta também inclui `failure_revision`, a revisão do layout gravada no momento da falha, apenas se for diferente de 0. A atualização com falha grava o desktop alternativo na revisão 0. Por isso, o campo costuma estar ausente. A ausência equivale a 0. `error` só aparece em falhas. Uma nova tentativa bem-sucedida limpa os dois campos. `superseded_backups` conta as cópias anteriores preservadas para o perfil, conforme a observação abaixo. O campo fica ausente se não houver cópias. `compozy layout get` e `compozy__layout_get` incluem o status como `migration` até a confirmação de leitura.
+
+<OperatorNote>
+  Evite voltar à v0.6 após a atualização. A v0.6 não consegue ler o layout convertido e o substitui por um desktop padrão. O layout original da v0.6 continua salvo no estado do workspace, mas a v0.6 não o restaura. Uma nova atualização converte o layout usado na v0.6, mesmo se a primeira conversão tiver falhado. Todos os dados salvos são preservados. Se a cópia salva for diferente, o sistema separa a cópia anterior sem alterá-la na mesma operação de gravação. **Tentar novamente**, **Dispensar** e `compozy layout migration retry [--replace]` agem sobre a cópia mais recente. O destino da cópia anterior depende da conversão de origem. O sistema remove cópias de conversões bem-sucedidas na primeira inicialização da v0.8.0. Cópias de conversões com falha permanecem até a exclusão do workspace ou perfil. O sistema mantém apenas uma cópia de um mesmo layout separado várias vezes. Se alguma dessas conversões falhar, a cópia permanece classificada como falha e um sucesso posterior não reativa a expiração. Se a cópia extra ultrapassar a cota do workspace, todos os layouts e cópias permanecem intactos. A consulta de layout retorna `window_manager_unavailable` com o diagnóstico `snapshot_key_quota` e o CompozyOS continua atendendo aos demais workspaces.
+
+O sistema preserva layouts salvos por uma versão mais recente do CompozyOS, no formato 7 ou superior. A consulta ao layout desse workspace retorna `window_manager_unavailable` até você executar novamente a versão mais recente. O CompozyOS inicia, registra o workspace ignorado (`window_manager.partition_reconciliation_skipped`) e atende aos demais. O mesmo vale quando a cota impede a atualização de um layout. O sistema repete a tentativa a cada carregamento e mantém os dados intactos enquanto a cota estiver excedida. A resposta inclui `window_manager_unavailable` e o diagnóstico `snapshot_key_quota`. Duas operações de limpeza percorrem todos os layouts salvos. Elas processam os layouts utilizáveis, mas não terminam enquanto houver algum que o sistema não consiga ler ou gravar. A exclusão de uma sessão funciona e limpa a seleção em todos os layouts utilizáveis, mantendo a aba Sessões aberta. O daemon tenta atualizar os layouts restantes em segundo plano e registra `session: retained deletion tombstone for window reconciliation retry`. A remoção de um workspace exclui primeiro os layouts dele, qualquer que seja o estado. Depois, limpa os demais layouts utilizáveis. Se encontrar um layout inutilizável em outro workspace, retorna um erro interno (HTTP 500) que identifica esse layout. Repita a operação quando o layout voltar a funcionar para concluir a remoção.
+
+</OperatorNote>
+
+## Desktops persistentes
+
+```bash
+compozy desktop list --workspace <workspace-id> -o json
+compozy desktop clients register --workspace <workspace-id> --client <stable-client-id>
+compozy desktop switch --workspace <workspace-id> --revision <revision> \
+  --client <stable-client-id> --id <desktop-id>
+compozy desktop delete --workspace <workspace-id> --revision <revision> --id <desktop-id> \
+  --destination <desktop-id>
+```
+
+O sistema impede a exclusão do último desktop. Se o desktop tiver abas, indique outro desktop como destino. A transferência das abas e a exclusão ocorrem em uma única transação. Se o desktop contiver apenas abas vazias de Nova aba, ele conta como vazio. A exclusão dispensa `--destination` e descarta essas abas sem transferi-las.
+
+### Desktops no shell web
+
+A barra superior mostra um ponto por desktop. Um indicador mais largo marca o desktop ativo. Um ponto âmbar indica outro desktop que precisa da sua atenção. Clique em um ponto para mudar de desktop ou use as setas para navegar entre eles. Os atalhos de `desktop.switch.1` a `9` e os de próximo e anterior continuam disponíveis. Com mais de sete desktops, a barra mostra cinco em torno do ativo. O controle de cada extremidade abre a visão geral na posição dos desktops ocultos.
+
+Clique com o botão direito em um ponto ou dê foco a ele e pressione Shift+F10 ou a tecla de menu. As opções são **Renomear**, **Mover para a esquerda**, **Mover para a direita**, **Fechar desktop** e **Novo desktop**. O primeiro desktop omite a opção de mover para a esquerda e o último omite a de mover para a direita. Se só restar um desktop, a opção de fechar fica oculta. Renomear e Fechar desktop abrem a visão geral no cartão correspondente. Digite o nome novo ou escolha o destino das abas e confirme. Se houver apenas abas vazias de Nova aba, basta confirmar o fechamento sem indicar um destino.
+
+**Todos os desktops** na barra superior ou **Janela › Todos os desktops** abre a visão geral sobre a área de trabalho. Cada cartão mostra o layout, o nome, a contagem de abas, as quatro primeiras abas e a quantidade restante. Clique no layout para mudar de desktop ou em uma aba para ir até ela. As duas ações fecham a visão geral. Use o lápis para renomear o desktop. O menu de contexto oferece **Mover para a esquerda**, **Mover para a direita** e **Mover uma aba ▸**. Arraste o cartão para mudar a ordem dos desktops. A lixeira permite fechar o desktop no próprio cartão. Se houver abas, escolha primeiro o desktop que vai recebê-las. Depois, aparece a opção de confirmar. Pressione Esc para cancelar o fechamento e novamente para fechar a visão geral.
+
+Para mover uma aba para outro desktop, arraste-a da barra até o ponto correspondente. Durante o movimento, os pontos crescem e mostram os nomes dos destinos. A aba leva todas as janelas da divisão. Se o desktop estiver oculto, mantenha a aba sobre o controle da extremidade. A visão geral abre para você soltar a aba em um cartão. Você também pode arrastar uma linha de aba entre cartões na visão geral. Ao perder a última aba, o desktop fica vazio.
+
+### Botão Voltar, teclado e reconexões
+
+Sempre que você abre ou dá foco a uma janela pelo dock, pela paleta, por um menu, aba ou atalho, o navegador registra uma entrada no histórico. Voltar retorna à janela anterior. A navegação ocorre entre janelas do projeto atual. Após uma troca de projeto, Voltar abre a página da entrada no projeto em uso, como ao recarregar aquele endereço.
+
+Ao mudar o foco, o teclado acompanha a janela escolhida. O foco vai para o último campo em que você digitou ali ou para a própria janela. Ele permanece onde está enquanto um diálogo, a paleta ou um menu o controla. Um clique mantém o foco que definiu.
+
+Quando a CLI, um agente ou outro cliente envia `compozy window focus --client <id>`, a janela em foco do cliente indicado muda e a barra de endereço é atualizada. O comando preserva o histórico de navegação e o foco do teclado no campo em edição.
+
+Quando o daemon reinicia, um cliente web ou desktop aberto se reconecta ao desktop anterior e dá foco à mesma janela, se ambos ainda existirem. Caso contrário, abre o desktop padrão.
+
+## Layouts declarativos e recuperação
+
+Configurações → Layouts aceita zero como espaçamento entre janelas divididas e como valor independente de cada margem externa. Se a gravação falhar, o app preserva o rascunho e permite repetir ou descartar a operação. O resultado distingue configurações aplicadas daquelas salvas que ainda exigem uma ação. Também exibe avisos da aplicação. Se a gravação em disco funcionar, mas a aplicação falhar, uma nova tentativa aplica o layout pendente. Descartar preserva a configuração já salva no disco.
+
+`PATCH /api/settings/window-manager` mantém os campos da seção e acrescenta um comprovante `apply` com `applied`, `next_action`, `warnings` e `partial_failures`. Uma resposta HTTP bem-sucedida, por si só, não garante que a configuração esteja ativa. Envie `preserve_shortcuts: true` com um `config` que contenha apenas o comportamento para preservar atomicamente os mapas de atalhos locais e globais. Os campos explícitos `shortcuts` ou `global_shortcuts` no nível superior ainda substituem os mapas. Omitir a flag mantém a substituição da configuração inteira. As Configurações preservam os mapas para impedir que um rascunho de espaçamento sobrescreva um atalho editado separadamente.
+
+Use comandos semânticos para as operações habituais. Para recuperação direta, use um documento de layout validado.
+
+```bash
+compozy layout export --workspace <workspace-id> -o json > layout.json
+compozy layout validate --workspace <workspace-id> --file layout.json -o json
+compozy layout apply --workspace <workspace-id> --revision <revision> --file layout.json -o json
+```
+
+Um documento de layout tem a forma `{version: 6, workspace_id, desktops, windows, overrides}`. Ele contém o snapshot sem revisão, histórico, itens fechados ou marcas de tempo. A exportação sempre grava a versão 6 e omite o histórico. Todos os leitores aceitam documentos das versões 4 e 5, inclusive `layout apply`, `layout validate`, `layout-profile put`, `window_layouts` de extensões e perfis salvos. A conversão segue as regras da [atualização de layouts](#upgrading-from-v06-layouts). Na inicialização, o sistema regrava os perfis salvos na versão 6 uma única vez. A validação nunca grava dados. A aplicação valida o documento completo, vincula-o ao workspace solicitado, preserva as rotas atuais dos IDs de janela mantidos e substitui a topologia atomicamente. Extensões podem fornecer recursos declarativos `window_layout`. Localize-os com `compozy__resources_list` e organize-os por `resource_id`. Nas Configurações, o editor representa um perfil como desktops, abas e divisões dentro das abas. O editor lista e salva os perfis por `/api/workspaces/{workspace_id}/window-manager/layout-profiles`. A resposta reúne perfis globais e perfis do workspace selecionado e rejeita gravações entre workspaces. Os recursos não podem executar código nem receber eventos de ponteiro.
+
+### Apps descontinuados em layouts salvos
+
+Um layout salvo pode mencionar um app removido do CompozyOS. Ao carregar a topologia de janelas de um workspace, o daemon remove as janelas de apps sem registro. A remoção inclui o histórico de desfazer e refazer e os itens fechados recentemente. Depois, o daemon normaliza os desktops afetados, converte a rota salva `/settings/memory` de janelas de Configurações em `/settings` e salva o resultado uma vez. Após a gravação, registra `windowmanager.snapshot_reconciled` com `workspace_id`, `profile_id` e `dropped_apps` em ordem, com os IDs dos apps removidos. Também registra o número de `rewritten_routes` e a nova `revision`. Os IDs e a contagem de rotas abrangem janelas atuais, histórico de desfazer e refazer e itens fechados recentemente. O próximo carregamento mantém o resultado.
+
+Recursos declarativos `window_layout` seguem a mesma regra. O daemon regrava os recursos salvos uma vez na inicialização, retira as janelas removidas das posições participantes e registra `window_manager.layout_reconciled` com `resource_id`. As listas de layouts sempre mostram a forma reconciliada. Um documento enviado a `compozy layout apply` usa `version` 6. O sistema ainda aceita e converte documentos das versões 4 e 5.
+
+## Desktops de Todos os projetos e Usuário
+
+Além de uma topologia por projeto, cada perfil tem dois desktops reservados.
+
+| Partição | Quando aparece                                                                 | Como acessar                                                                           | Quem pode alterar                                                                  |
+| -------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `global` | O globo da barra superior está ativo ([Todos os projetos](/docs/all-projects)) | `/api/workspaces/global/window-manager`, `workspace: "global"` nas ferramentas nativas | Apenas você. O sistema recusa todos os agentes, inclusive os de acesso irrestrito. |
+| `user`   | **Usuário** está em foco ([Escopo do usuário](/docs/user-scope))               | `--workspace @user`, `workspace: "@user"`                                              | Você e os agentes do mesmo perfil com acesso irrestrito.                           |
+
+A janela registra os dados que mostra em `route.search.workspace`. O valor pode ser o ID de um projeto, `@user` ou nenhum valor. Um valor salvo sempre tem prioridade. Sem ele, uma janela em `global` mostra todos os projetos, uma janela no desktop de um projeto mostra aquele projeto e uma janela em `user` mostra Usuário. Em `global`, abrir, navegar, reabrir e aplicar layout só aceitam `@user` ou um projeto registrado como valor explícito. Outros valores retornam `window_binding_invalid`. Layouts salvos sempre carregam, mesmo se um projeto salvo já tiver sido removido.
+
+Quando uma sessão é excluída, todos os desktops de todos os perfis removem suas referências. As janelas passam à visualização vazia de sessões. O item sai das janelas fechadas e dos históricos de navegação e de desfazer. Quando um projeto é removido, as janelas vinculadas a ele voltam à lista do app. O vínculo não pode ser restaurado.
+
+## Acesso de agentes e transportes
+
+O conjunto `compozy__window_manager`, carregado sob demanda, registra 33 ferramentas para desktops, janelas e layouts. São 28 atuais e 5 descontinuadas, listadas abaixo. Elas têm revisões estruturadas, diagnósticos, controles de capacidade e classificações de risco. Consulte `compozy__tool_info` antes de chamar uma ferramenta. `compozy__window_move` cria divisões com `placement` definido como `left`, `right`, `top` ou `bottom` e um `target_window_id` ou `target_tab_id`. Também desfaz divisões (`placement: "tab"`) e move janelas ou abas inteiras (`move_group`) entre desktops. `compozy__window_reorder`, `compozy__window_activate` e `compozy__window_pin` atuam na aba da janela. `compozy__layout_balance` aceita `tab_id` ou `split_id`. As alternativas da CLI estão em [`compozy desktop`](/docs/cli/desktop), [`compozy window`](/docs/cli/window) e [`compozy layout`](/docs/cli/layout).
+
+HTTP e UDS expõem as mesmas rotas sob `/api/workspaces/{workspace_id}/window-manager`, incluindo `GET` e `POST …/migration` para o status da atualização do layout. Consulte os schemas de solicitação e resposta na [API de workspaces](/docs/api/workspaces). Os resultados dos comandos informam `changes` com `tab_ids`, `tab_split` e `tab_unsplit`. O fluxo WebSocket aceita um `client_id` registrado opcional. Um fluxo vinculado delimita a visualização do cliente no snapshot inicial. Depois, envia apenas frames de apresentação mais recentes para esse ID, junto com eventos de topologia por revisão do workspace. Um fluxo sem vínculo recebe apenas a topologia. Após uma desconexão por consumo lento, reconecte-se e substitua o estado local a partir do próximo limite de sincronização. Após a reinicialização do daemon, registre novamente o mesmo ID estável do cliente antes de reconectar.
+
+Use `compozy layout watch --workspace <workspace-id> --client <stable-client-id> -o jsonl` para o fluxo vinculado na CLI. Omita `--client` se precisar apenas das revisões da topologia.
+
+Operações concluídas emitem os hooks assíncronos `window_manager.layout.applied`, `window_manager.desktop.created`, `window_manager.desktop.deleted`, `window_manager.window.moved`, `window_manager.window.opened`, `window_manager.window.closed`, `window_manager.tab.split` (uma aba passou de uma janela para várias), `window_manager.tab.unsplit` (a aba voltou a ter uma janela ou fechou) e `window_manager.tab.activated`. Prévias com o ponteiro, navegação, mudanças de foco, alternância de abas por cliente e trocas de desktop não emitem hooks de extensão.
+
+## Recursos descontinuados na v0.7.0
+
+Essas interfaces continuam funcionando até a v0.8.0 para que scripts, agentes e configurações anteriores possam carregar. A v0.8.0 as remove. Comandos, IDs e campos descontinuados retornam uma entrada `deprecations` com `code`, `surface`, `replacement`, `removal_release: "v0.8.0"` e `message`. A CLI exibe uma linha `warning:` em stderr. Chaves descontinuadas de `config.toml` emitem um aviso uma vez ao carregar a configuração. Atalhos descontinuados aparecem como obsoletos nos logs e como **descontinuados** nas Configurações. `compozy hooks list` avisa sobre hooks de eventos descontinuados. Os campos da API de Configurações e de resultados que agora ficam sempre vazios não geram avisos na resposta. O documento OpenAPI os marca como obsoletos.
+
+| Recurso descontinuado                                                                                                                                                                         | Até a v0.8.0                                                                        | Substituição                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `compozy window float`, `compozy__window_float`                                                                                                                                               | Sem efeito                                                                          | `window move --placement tab`                                                                                                 |
+| `compozy window zoom`, `compozy__window_zoom`                                                                                                                                                 | Sem efeito                                                                          | `window move --placement tab`                                                                                                 |
+| `compozy window resize`, `compozy__window_resize`                                                                                                                                             | Sem efeito                                                                          | `layout resize`                                                                                                               |
+| `compozy layout frame-resize`, `compozy__layout_frame_resize`                                                                                                                                 | Sem efeito                                                                          | `layout resize`                                                                                                               |
+| `compozy window group`, `compozy__window_group`                                                                                                                                               | Coloca cada janela em uma aba após o destino                                        | `window move --placement tab`                                                                                                 |
+| IDs de comando `window.stack.reorder`, `window.stack.set_active`                                                                                                                              | Aliases                                                                             | `window.tab.reorder`, `window.tab.activate`                                                                                   |
+| `window open --floating`, `--rect`, `--restore`                                                                                                                                               | Abre uma aba, ignora o segundo parâmetro e ativa a aba da janela, respectivamente   | `window open`, `window activate`                                                                                              |
+| `window close --minimize`                                                                                                                                                                     | Sem efeito. A janela permanece aberta                                               | `window close`                                                                                                                |
+| `window move --placement floating`, `--rect`                                                                                                                                                  | Trata o primeiro como `--placement tab` e ignora o segundo                          | `--placement tab`                                                                                                             |
+| `layout arrange --arrangement stack`, `--frame`, `--group`, `--keep-frames`                                                                                                                   | Abre abas adjacentes e ignora os demais parâmetros                                  | `layout arrange`                                                                                                              |
+| `layout balance --group`                                                                                                                                                                      | Alias de `--tab`                                                                    | `layout balance --tab`                                                                                                        |
+| `window group --insert-index` (`insert_index`)                                                                                                                                                | Ignorado sem aviso próprio. O comando informa apenas a entrada `window.stack.group` | `window move --placement tab`, a substituição indicada na entrada. Depois, use `window reorder --index` para posicionar a aba |
+| `window.move` com `placement` vazio ou ausente por HTTP/UDS ou `compozy__window_move`                                                                                                         | Tratado como `tab` com o aviso de descontinuação `window.move.placement=empty`      | `"placement": "tab"`                                                                                                          |
+| IDs da paleta `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.merge_all`, `window.tab.detach`, `window.resize`, `layout.frame_resize`, `window.stack.group`               | Chamadas sem efeito com aviso de descontinuação. Ausentes da lista                  | O comando atual da ação, se houver                                                                                            |
+| Campos da API de Configurações (`GET`/`PATCH /api/settings/window-manager`) `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap`, `bindings` e `new_window_policy: "floating"` | Retornam valores fixos e são ignorados ao salvar                                    | Omita os campos                                                                                                               |
+| `compozy__window_list` `include_minimized`                                                                                                                                                    | Ignorado                                                                            | —                                                                                                                             |
+| Hook `window_manager.stack.activated`                                                                                                                                                         | Dispara com `tab.activated`                                                         | `window_manager.tab.activated`                                                                                                |
+| Hooks `window_manager.stack.grouped`, `stack.ungrouped`                                                                                                                                       | Carregam sem disparar. `compozy hooks list` emite um aviso                          | `window_manager.tab.split`, `tab.unsplit`                                                                                     |
+| Configuração `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.*`, `bindings.*` e `new_window_policy = "floating"`                                                           | Ignorada com aviso. O sistema carrega `floating` como `tab`                         | Remova a chave                                                                                                                |
+| IDs de atalhos `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.tile.top-left`, `top-right`, `bottom-left`, `bottom-right`, `window.merge_all`, `window.tab.detach`        | Carregam sem efeito. As Configurações os marcam como **descontinuados**             | Remova o vínculo                                                                                                              |
+
+Os resultados que contêm a topologia, como snapshots, desktops, janelas e documentos de layout, agora usam o formato da versão 6. Esses resultados já não têm uma representação na versão 5.

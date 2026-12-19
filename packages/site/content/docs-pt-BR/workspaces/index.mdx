@@ -1,0 +1,66 @@
+---
+title: "Workspaces"
+description: "Saiba como o CompozyOS determina as raízes dos workspaces, aplica camadas de configuração e conecta raízes adicionais para monorepos e agentes compartilhados entre projetos."
+---
+
+Um workspace é a raiz registrada de um projeto. O CompozyOS usa essa raiz como referência para agentes, skills e configurações específicas do workspace. As sessões herdam o contexto do workspace. A resolução é determinística e a raiz registrada tem prioridade sobre os padrões globais.
+
+Consulte esta seção quando um computador executar vários projetos ou um agente precisar de instruções específicas de um projeto. Ela também explica como conectar diretórios a um monorepo sem copiar arquivos para a raiz principal. Para o CompozyOS, o workspace registrado tem identidade própria, independente do diretório atual do shell. Sessões, sobreposições e raízes adicionais se vinculam a essa identidade.
+
+Essa identidade também delimita o acesso. Uma sessão de agente trabalha no workspace em que começou. O runtime decide sobre o acesso a outro workspace pelo modo de permissão da sessão, sem configuração separada. Como operador, seus comandos, consultas e links diretos alcançam todos os workspaces registrados. Consulte [Isolamento e acesso entre workspaces](/docs/workspaces/resolver#isolation-and-cross-workspace-access).
+
+<OperatorNote>
+  Se o CompozyOS abrir o projeto errado ou não encontrar recursos locais, comece pela página de
+  resolução. Consulte as sobreposições quando o workspace precisar de providers ou servidores MCP
+  próprios. Use várias raízes apenas quando o workspace realmente abranger vários diretórios.
+  Registre sempre a raiz correta.
+</OperatorNote>
+
+## Arquive ou remova um projeto
+
+Arquive o projeto para retirá-lo da navegação e preservar seu estado. Use o menu de contexto no seletor ou **Configurações → Geral → Projetos**. Para desarquivá-lo, abra **Arquivados** nas Configurações. O arquivamento preserva o ID, o histórico de sessões paradas, desktops, layouts, worktrees, configurações e arquivos. Os projetos arquivados saem do seletor, da alternância entre projetos, da barra lateral e das consultas agregadas padrão de Todos os projetos. As consultas explícitas ao histórico continuam disponíveis.
+
+```bash
+compozy workspace archive my-project
+compozy workspace list --archived
+compozy workspace unarchive my-project
+```
+
+O arquivamento retorna `workspace_busy` com uma lista `blockers` se houver sessões que ainda não pararam ou Loops sem estado final, inclusive pausados ou em espera. A mesma regra vale para automações ativas que pertençam ao projeto ou o tenham como destino. Pare as sessões e os Loops indicados e desative as automações antes de tentar novamente. Para iniciar ou retomar sessões, executar Loops ou ativar automações, desarquive o projeto primeiro. O desarquivamento não tem pré-requisitos. Se a pasta estiver indisponível, o seletor e as Configurações ainda mostram o projeto com o aviso “Pasta não encontrada”. Você pode selecioná-lo para ler o histórico, arquivá-lo ou removê-lo. Novas sessões retornam `workspace_root_missing` até a pasta voltar. Restaurar a pasta remove o aviso e preserva o ID e o histórico. Só a remoção explícita exclui os dados mantidos.
+
+HTTP e UDS expõem `POST /api/workspaces/{id}/archive`, `POST /api/workspaces/{id}/unarchive` e `GET /api/workspaces?archived=true`, que lista apenas projetos arquivados. As ferramentas nativas são `compozy__workspace_archive`, `compozy__workspace_unarchive` e `compozy__workspace_list` com `archived: true`.
+
+**Remover projeto** exclui o registro e o histórico das sessões paradas e desfaz os vínculos de janelas. Adicionar a mesma pasta novamente gera outro ID. Os arquivos no disco permanecem intactos. Se o projeto estiver ativo, a confirmação oferece **Arquivar em vez de remover**. Sessões ativas continuam impedindo a remoção. A migração do banco para arquivamento adiciona um campo de data e hora anulável e preserva os registros existentes.
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/workspaces/resolver"
+    label="Resolução"
+    title="Resolução de workspaces"
+    description="Saiba como o CompozyOS registra as raízes e determina o workspace ativo ao iniciar a sessão."
+    meta="Resolução"
+  />
+  <RouteRow
+    href="/docs/workspaces/config-overlays"
+    label="Sobreposições"
+    title="Sobreposições de configuração do workspace"
+    description="Veja como `<workspace>/.compozy/config.toml` e `mcp.json` complementam a configuração global."
+    meta="Camadas"
+  />
+  <RouteRow
+    href="/docs/workspaces/multi-root"
+    label="Várias raízes"
+    title="Workspaces com várias raízes"
+    description="Use diretórios adicionais em uma mesma sessão para monorepos ou bibliotecas de agentes compartilhadas."
+    meta="Topologia"
+  />
+  <RouteRow
+    href="/docs/worktrees"
+    label="Worktrees"
+    title="Checkouts Git aninhados"
+    description="Execute sessões, tarefas e Loops em checkouts vinculados a este workspace."
+    meta="Execução"
+  />
+</RouteList>
