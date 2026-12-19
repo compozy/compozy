@@ -3876,6 +3876,49 @@ func TestSessionResumeReturnsSessionRecord(t *testing.T) {
 	}
 }
 
+func TestSessionAttachmentLanguage(t *testing.T) {
+	t.Run("Should keep the attachment name and machine dimensions intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionAttachmentBundle(SessionAttachmentRecord{
+			Name: "active", Kind: contract.PromptAttachmentKindImage, Bytes: 1536, Width: 1280, Height: 1024,
+			CreatedAt: fixedTestNow,
+		})
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "imagem", "1.536", "1.280", "1.024", fixedTestNow.UTC().Format("02/01/2006")} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in attachment %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "image") || !strings.Contains(toon, "1280") ||
+			!strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("TOON attachment = %q, %v", toon, err)
+		}
+	})
+
+	t.Run("Should retain the read and close causes in a localized upload error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("failed")
+		joined := errors.Join(
+			wrapSessionAttachmentReadError("file", cause),
+			wrapSessionAttachmentFileCloseError("file", io.EOF),
+		)
+		err := cleanupSessionAttachmentUpload("file", nil, joined, nil)
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "ler o anexo \"file\" da sessão: failed") ||
+			!strings.Contains(message, "fechar o anexo \"file\" da sessão: EOF") ||
+			!strings.Contains(
+				err.Error(),
+				"read session attachment",
+			) || !errors.Is(err, cause) || !errors.Is(err, io.EOF) {
+			t.Fatalf("upload error = %q, %v", message, err)
+		}
+	})
+}
+
 func TestSessionAttachmentsUploadRendersAttachmentPayload(t *testing.T) {
 	t.Parallel()
 

@@ -113,14 +113,14 @@ func wrapCLIError(label string, cause error, values ...any) error {
 	return &cliContextError{label: label, cause: cause, values: values}
 }
 
-func (e *cliContextError) Error() string { return e.text(e.label) }
+func (e *cliContextError) Error() string { return e.text(e.label, error.Error) }
 
-func (e *cliContextError) text(label string) string {
+func (e *cliContextError) text(label string, renderCause func(error) string) string {
 	if len(e.values) > 0 {
 		label = fmt.Sprintf(label, e.values...)
 	}
 	if e.cause != nil {
-		return label + ": " + e.cause.Error()
+		return label + ": " + renderCause(e.cause)
 	}
 	return label
 }
@@ -128,14 +128,44 @@ func (e *cliContextError) text(label string) string {
 func (e *cliContextError) Unwrap() error { return e.cause }
 
 func renderCLIContextError(err error) (string, bool) {
-	if !usePortuguese() {
+	if err == nil || !usePortuguese() {
 		return "", false
 	}
+	message := humanCLIErrorText(err)
+	if message == err.Error() {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + message, true
+}
+
+// A failed upload can report both the original failure and cleanup failures.
+// Keep provider messages and wrappers with their own formatting intact.
+func humanCLIErrorText(err error) string {
 	contextErr, ok := errors.AsType[*cliContextError](err)
-	if !ok || contextErr.Error() != err.Error() {
-		return "", false
+	if !ok {
+		return err.Error()
 	}
-	return humanLabel(humanErrorPrefix) + contextErr.text(humanLabel(contextErr.label)), true
+	if contextErr.Error() == err.Error() {
+		return contextErr.text(humanLabel(contextErr.label), humanCLIErrorText)
+	}
+	joined, ok := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err)
+	if !ok {
+		return err.Error()
+	}
+	parts := joined.Unwrap()
+	if original := errors.Join(parts...); original == nil || original.Error() != err.Error() {
+		return err.Error()
+	}
+	lines := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != nil {
+			lines = append(lines, humanCLIErrorText(part))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func humanNumber(value int64) string {

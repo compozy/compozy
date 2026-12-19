@@ -10,12 +10,12 @@ func sessionAttachmentBundle(info SessionAttachmentRecord) outputBundle {
 				{Label: "ID", Value: stringOrDash(info.ID)},
 				{Label: cliNameValue, Value: stringOrDash(info.Name)},
 				{Label: "MIME Type", Value: stringOrDash(info.MIMEType)},
-				{Label: "Bytes", Value: fmt.Sprint(info.Bytes)},
+				{Label: "Bytes", Value: humanNumber(info.Bytes)},
 				{Label: "SHA-256", Value: stringOrDash(info.SHA256)},
-				{Label: cliKindValue, Value: stringOrDash(info.Kind)},
-				{Label: "Width", Value: fmt.Sprint(info.Width)},
-				{Label: "Height", Value: fmt.Sprint(info.Height)},
-				{Label: "Created At", Value: stringOrDash(formatTime(info.CreatedAt))},
+				{Label: cliKindValue, Value: stringOrDash(humanLabel(info.Kind))},
+				{Label: "Width", Value: OutputHuman.count(info.Width)},
+				{Label: "Height", Value: OutputHuman.count(info.Height)},
+				{Label: "Created At", Value: stringOrDash(humanTime(info.CreatedAt))},
 			}), nil
 		},
 		toon: func() (string, error) {
