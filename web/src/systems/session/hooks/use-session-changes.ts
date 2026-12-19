@@ -66,9 +66,7 @@ export interface SessionChangesModel {
 
 class StalePatchError extends Error {
   constructor(path: string) {
-    const locale = useLocale();
-
-    super(m.session_actions_changes_moved_for_path({ path }, { locale }));
+    super(m.session_actions_changes_moved_for_path({ path }));
     this.name = "StalePatchError";
   }
 }
