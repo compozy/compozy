@@ -954,6 +954,57 @@ func TestHeartbeatScriptApprovalRuntime(t *testing.T) {
 	})
 }
 
+func TestHeartbeatSourceLanguage(t *testing.T) {
+	t.Run("Should localize catalog limits and preserve script names and fingerprints", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		script := contract.HeartbeatSourceScriptPayload{
+			Name: "active", SHA256: "sha256:abc", LineCount: 1, LastModified: new(fixedTestNow), Executable: true,
+		}
+		catalog := contract.HeartbeatSourceCatalogPayload{
+			ScriptsEnabled: true, Scripts: []contract.HeartbeatSourceScriptPayload{script},
+			Limits: contract.HeartbeatSourceLimitsPayload{MaxPerAgent: 1, MaxItems: 1000},
+		}
+		text, err := heartbeatSourceCatalogText(catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "APROVADO", "sim", "não", "1 fonte, 1.000 itens por verificação"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %q", want, text)
+			}
+		}
+		if got := heartbeatScriptApprovalText(
+			script.Name,
+			script.SHA256,
+			false,
+		); got != "Script active aprovado (sha256:abc)\n" {
+			t.Fatalf("approval = %q", got)
+		}
+	})
+
+	t.Run("Should accept Portuguese confirmation only with the matching human prompt", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newRootCommand(newTestDeps(t, &stubClient{}))
+		if err := cmd.ParseFlags(nil); err != nil {
+			t.Fatal(err)
+		}
+		var stderr strings.Builder
+		cmd.SetErr(&stderr)
+		cmd.SetIn(strings.NewReader("S\n"))
+		ok, err := confirmHeartbeatAuthority(cmd, contract.HeartbeatAuthorityPayload{Digest: "active"}, false)
+		if err != nil || !ok || !strings.Contains(stderr.String(), "Aprovar estas permissões de check-in? [s/N]") ||
+			!strings.Contains(stderr.String(), "active") {
+			t.Fatalf("approval = %t, %v, %q", ok, err, stderr.String())
+		}
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSON)); err != nil {
+			t.Fatal(err)
+		}
+		if heartbeatApprovalAnswer(cmd, "s") || !heartbeatApprovalAnswer(cmd, "y") {
+			t.Fatal("machine confirmation changed")
+		}
+	})
+}
+
 func TestHeartbeatSourceCatalogOutput(t *testing.T) {
 	t.Parallel()
 	// Invariant: the operator can discover available kinds, empty scripts, limits and missing-agent errors.

@@ -282,6 +282,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderTerminalExecutionError,
 		renderSessionExecutionError,
 		renderSessionPanelExecutionError,
+		renderHeartbeatExecutionError,
 		renderToolApprovalExecutionError,
 		renderCLIContextError,
 	}

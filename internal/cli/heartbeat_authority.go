@@ -4,16 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
-	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/spf13/cobra"
 )
 
@@ -73,12 +70,16 @@ func confirmHeartbeatAuthority(
 	if yes {
 		return true, nil
 	}
-	fmt.Fprint(cmd.ErrOrStderr(), "Approve these check-in permissions? [y/N] ")
+	prompt := commandLabel(cmd, "Approve these check-in permissions? [y/N] ")
+	if localizedCommand(cmd) && cmd.Name() == authorityRevokeAction {
+		prompt = humanLabel("Revoke these check-in permissions? [y/N] ")
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), prompt)
 	answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil {
 		return false, err
 	}
-	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
+	return heartbeatApprovalAnswer(cmd, answer), nil
 }
 func newAgentHeartbeatAuthorityCommand(deps commandDeps) *cobra.Command {
 	parent := &cobra.Command{Use: "authority", Short: "Review and approve check-in authority"}
@@ -91,7 +92,7 @@ func newAgentHeartbeatAuthorityCommand(deps commandDeps) *cobra.Command {
 			Args:  exactOneNonBlankArg(),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if action != configShowKey && agentIdentityEnvironmentPresent(deps) {
-					return source.Failure(
+					return heartbeatFailure(
 						"heartbeat_authority_operator_only",
 						"only the operator can approve or revoke check-in authority",
 					)
@@ -102,7 +103,7 @@ func newAgentHeartbeatAuthorityCommand(deps commandDeps) *cobra.Command {
 				}
 				authorityClient, ok := client.(heartbeatAuthorityClient)
 				if !ok {
-					return errors.New("check-in authority client unavailable")
+					return cliErrorf("check-in authority client unavailable")
 				}
 				query, err := agentQueryFromCommand(cmd, deps, client)
 				if err != nil {
@@ -119,13 +120,13 @@ func newAgentHeartbeatAuthorityCommand(deps commandDeps) *cobra.Command {
 					}})
 				}
 				if hash != "" && hash != authority.Digest {
-					return source.Failure(
+					return heartbeatFailure(
 						"heartbeat_authority_changed",
 						"check-in authority changed; review the current block",
 					)
 				}
 				if action == loopApproveKey && yes && hash == "" {
-					return errors.New("--yes requires --sha256 for authority approval")
+					return cliErrorf("--yes requires --sha256 for authority approval")
 				}
 				confirmed, err := confirmHeartbeatAuthority(cmd, authority, yes)
 				if err != nil {
@@ -176,7 +177,7 @@ func reviewHeartbeatWriteAuthority(
 	}
 	authorityClient, ok := client.(heartbeatAuthorityClient)
 	if !ok {
-		return "", errors.New("check-in authority client unavailable")
+		return "", cliErrorf("check-in authority client unavailable")
 	}
 	current, err := authorityClient.HeartbeatAuthority(cmd.Context(), agent, query)
 	if err != nil {
@@ -194,7 +195,7 @@ func reviewHeartbeatWriteAuthority(
 	}
 	if agentIdentityEnvironmentPresent(deps) {
 		if approve {
-			return "", source.Failure(
+			return "", heartbeatFailure(
 				"heartbeat_authority_operator_only",
 				"only the operator can approve check-in authority",
 			)
