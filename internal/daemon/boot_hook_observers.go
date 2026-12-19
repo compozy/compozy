@@ -6,6 +6,9 @@ func (d *Daemon) initializeHookObservers(
 	state *bootState,
 ) ([]hookspkg.HookDecl, map[string]hookspkg.Executor) {
 	state.lifecycleObservers = newSessionLifecycleFanout()
+	if state.browser != nil {
+		state.lifecycleObservers.Add(browserLifecycleObserver{controls: state.browser.Manager})
+	}
 	if state.observer != nil {
 		state.lifecycleObservers.Add(state.observer)
 	}

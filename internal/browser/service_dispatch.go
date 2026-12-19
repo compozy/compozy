@@ -71,6 +71,9 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	if m.liveConfig().Disabled {
+		return nil, browserDisabled()
+	}
 	switch op {
 	case opOpen,
 		opClose,

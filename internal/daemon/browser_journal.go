@@ -19,7 +19,7 @@ import (
 
 type browserJournal struct {
 	pool        *workspacedb.Pool
-	days        int
+	days        func() int
 	prunePurges func(context.Context, int64) error
 	lastPurge   time.Time
 	mu          sync.Mutex
@@ -221,8 +221,9 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 	prunePurges := j.prunePurges != nil && now.Sub(j.lastPurge) >= time.Hour
 	j.mu.Unlock()
 	var result error
-	if prunePurges && j.days > 0 {
-		result = j.prunePurges(ctx, now.UTC().AddDate(0, 0, -j.days).UnixMilli())
+	days := j.days()
+	if prunePurges && days > 0 {
+		result = j.prunePurges(ctx, now.UTC().AddDate(0, 0, -days).UnixMilli())
 		if result == nil {
 			j.mu.Lock()
 			j.lastPurge = now
@@ -233,7 +234,7 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(result, err)
 		}
-		if err := j.prune(ctx, scope, now); err != nil {
+		if err := j.prune(ctx, scope, now, days); err != nil {
 			result = errors.Join(result, err)
 			continue
 		}
@@ -246,9 +247,9 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 	return result
 }
 
-func (j *browserJournal) prune(ctx context.Context, s journal.Scope, now time.Time) error {
+func (j *browserJournal) prune(ctx context.Context, s journal.Scope, now time.Time, days int) error {
 	w := &journalWorkspace{pool: j.pool}
-	p := journal.Pruner{Retention: journal.SQLite{Workspace: w}, Days: j.days}
+	p := journal.Pruner{Retention: journal.SQLite{Workspace: w}, Days: days}
 	if err := p.Prune(ctx, s, now); err != nil {
 		return err
 	}

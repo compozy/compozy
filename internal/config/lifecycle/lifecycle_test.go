@@ -14,10 +14,10 @@ func TestClassifyPath(t *testing.T) {
 		wantErr       bool
 	}{
 		{
-			name:          "Should defer changes to browser remote stream limits until daemon restart",
+			name:          "Should apply browser remote stream limits to new viewers",
 			path:          "browser.remote.max_width",
-			wantLifecycle: RestartRequired,
-			wantDiffClass: DiffClassRestartRequired,
+			wantLifecycle: Live,
+			wantDiffClass: DiffClassLive,
 		},
 		{
 			name:          "Should apply the default browser runtime to new tabs",

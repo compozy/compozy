@@ -18,7 +18,7 @@ func (s *bootState) configureLogin(cfg *browser.ServiceConfig) {
 	cfg.Login = browser.LoginConfig{Attention: bridge, ClearAttention: bridge.clear, Waker: bridge}
 	if db, ok := s.registry.(extensionDBSource); ok {
 		v := browserVault{db: db, state: s}
-		cfg.Login.Policy = browser.VaultPolicy{Store: v, AllowedOrigins: s.cfg.Browser.VaultAllowedOrigins}
+		cfg.Login.Policy = browser.VaultPolicy{Store: v}
 		cfg.Login.Reader = v
 		cfg.Login.RestoreValue = v.restore
 		cfg.Login.ListPolicies = v.list

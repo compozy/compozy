@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +97,46 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use live runtime defaults and limits without changing an open tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		live := m.liveConfig()
+		live.DefaultRuntime = RuntimeAuto
+		live.DefaultViewport = "960x600"
+		var current atomic.Pointer[LiveConfig]
+		current.Store(new(live))
+		m.cfg.LiveConfig = func() LiveConfig { return *current.Load() }
+		first, err := m.Open(ctx, a, OpenRequest{Reveal: true, Ephemeral: true})
+		requireOK(t, err)
+		if first.Runtime != RuntimeDesktop || first.Viewport.Width != 960 {
+			t.Fatalf("initial tab = %+v", first)
+		}
+		live.DefaultRuntime = RuntimeHeadless
+		live.DefaultViewport = "1280x800"
+		live.WorkspaceTabs = 2
+		current.Store(new(live))
+		second, err := m.Open(ctx, a, OpenRequest{Reveal: true, Ephemeral: true})
+		requireOK(t, err)
+		if second.Runtime != RuntimeHeadless || second.Viewport.Width != 1280 {
+			t.Fatalf("new tab = %+v", second)
+		}
+		unchanged, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		if unchanged.Runtime != first.Runtime || unchanged.Viewport != first.Viewport {
+			t.Fatal("a settings update changed an open tab")
+		}
+		_, err = m.Open(ctx, a, OpenRequest{})
+		requireCode(t, err, ErrorCodeTabLimitReached)
+		live.Disabled = true
+		current.Store(new(live))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireCode(t, err, ErrorCodeDisabled)
+		live.Disabled = false
+		current.Store(new(live))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+	})
 	t.Run("Should checkpoint the last tab and preserve a newer persistent jar", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
@@ -303,6 +344,24 @@ func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destin
 
 func TestRuntimeImportSelection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject discovery and consent when the export adapter cannot import cookies", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		enabled := false
+		m.cfg.Runtime.Importer = importer.New(&runtimeTestExport{}, nil, func() bool { return enabled })
+		_, err := m.ListImportSources(ctx, a)
+		requireCode(t, err, ErrorCodeCookieImportDisabled)
+		enabled = true
+		_, err = m.ListImportSources(ctx, a)
+		requireCode(t, err, ErrorCodeImportUnavailable)
+		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
+		_, err = m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
+		requireCode(t, err, ErrorCodeImportUnavailable)
+		if HTTPStatus(ErrorCodeImportUnavailable) != 503 {
+			t.Fatal("Cookie import must report service unavailability.")
+		}
+	})
 	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)

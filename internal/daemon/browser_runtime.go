@@ -36,8 +36,9 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	r.Default = browser.RuntimeKind(s.cfg.Browser.DefaultRuntime)
 	r.Remote = func(ctx context.Context) bool { _, ok := remotehost.PrincipalFromContext(ctx); return ok }
 	if r.Importer == nil {
-		enabled := s.cfg.Browser.CookieImportEnabled
-		r.Importer = importer.New(browserSourceMetadata{}, nil, func() bool { return enabled })
+		r.Importer = importer.New(browserSourceMetadata{}, nil, func() bool {
+			return s.browserConfig().CookieImportEnabled
+		})
 	}
 	db, ok := s.registry.(*globaldb.GlobalDB)
 	if !ok {

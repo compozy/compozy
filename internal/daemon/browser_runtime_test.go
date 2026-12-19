@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,11 +14,100 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
 
+type browserReleaseRecorder struct {
+	turn    browser.Actor
+	stopped string
+}
+
+func (r *browserReleaseRecorder) TurnSettled(_ context.Context, owner browser.Actor) error {
+	r.turn = owner
+	return nil
+}
+
+func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) error {
+	r.stopped = id
+	return nil
+}
+
+func TestBrowserControlLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
+		t.Parallel()
+		controls := &browserReleaseRecorder{}
+		observer := browserLifecycleObserver{controls: controls}
+		sessions := &fakeSessionManager{}
+		sessions.AddTurnEndNotifier(observer.turnEnded)
+		run := session.PromptRunIdentity{
+			SessionID: "agent", ProfileID: "profile", WorkspaceID: "workspace", RunID: "run", Generation: 3,
+		}
+		sessions.turnEndNotifier(t.Context(), run)
+		want := browser.Actor{
+			Kind: browser.ActorAgent, ID: run.SessionID, ProfileID: run.ProfileID, WorkspaceID: run.WorkspaceID,
+			RunID: run.RunID, RunGeneration: 3,
+		}
+		if controls.turn != want {
+			t.Fatalf("settled owner = %+v, want %+v", controls.turn, want)
+		}
+		newSessionLifecycleFanout(observer).OnSessionStopped(t.Context(), &session.Session{ID: run.SessionID})
+		if controls.stopped != run.SessionID {
+			t.Fatalf("stopped session = %q", controls.stopped)
+		}
+	})
+}
+
 func TestBrowserRuntimeStorage(t *testing.T) {
 	t.Parallel()
+	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {
+		t.Parallel()
+		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
+		previous.Browser.Enabled = false
+		runtime := &browserRuntime{}
+		settings := &runtime.settings
+		settings.download = headless.NewInstaller(t.TempDir(), "")
+		settings.active.Store(settings.prepare(previous.Browser))
+		before := settings.launchConfig()
+		state := &bootState{cfg: previous, browser: runtime}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
+		path, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := previous
+		next.Browser.Enabled = true
+		next.Browser.Sandbox = false
+		next.Browser.ExecutablePath = path
+		next.Browser.MaxBrowserProcesses = 2
+		next.Browser.MaxTabsPerWorkspace = 3
+		next.Browser.DefaultRuntime = "headless"
+		next.Browser.DefaultViewport = "1280x800"
+		next.Browser.IdleTabTimeout = time.Minute
+		next.Browser.IdleBrowserTimeout = 2 * time.Minute
+		next.Browser.JournalRetentionDays = 7
+		next.Browser.CookieImportEnabled = true
+		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig failed: %v", failures)
+		}
+		cfg := settings.liveConfig()
+		if cfg.Disabled || cfg.DefaultRuntime != browser.RuntimeHeadless || cfg.DefaultViewport != "1280x800" ||
+			cfg.WorkspaceTabs != 3 || cfg.IdleTimeout != time.Minute {
+			t.Fatalf("live settings = %+v", cfg)
+		}
+		launch := settings.launchConfig()
+		if before.DisableSandbox || !launch.DisableSandbox || launch.MaxBrowserProcesses != 2 ||
+			launch.IdleBrowserTimeout != 2*time.Minute || launch.Installer.Status().ExecutablePath != path ||
+			launch.Installer != cfg.Installer || launch.Installer == before.Installer {
+			t.Fatalf("launch settings = %+v", launch)
+		}
+		if got := state.browserConfig(); got.JournalRetentionDays != 7 || !got.CookieImportEnabled {
+			t.Fatal("the journal or importer retained its startup configuration")
+		}
+	})
 	t.Run("Should authenticate the checkpoint scope and reject a different encryption key", func(t *testing.T) {
 		t.Parallel()
 		makeCipher := func() browser.CookieCipher {

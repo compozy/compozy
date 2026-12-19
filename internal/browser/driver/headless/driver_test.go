@@ -254,6 +254,7 @@ func TestPoolAcquire(t *testing.T) {
 	t.Run("Should reserve a process slot without blocking other profiles during launch", func(t *testing.T) {
 		t.Parallel()
 		p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})
+		cfg := p.launchConfig()
 		t.Cleanup(func() {
 			if err := p.Close(); err != nil {
 				t.Error(err)
@@ -273,13 +274,13 @@ func TestPoolAcquire(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		result := make(chan error, 1)
-		go func() { _, err := p.acquire(ctx, Profile{ProfileID: "a"}, ""); result <- err }()
+		go func() { _, err := p.acquire(ctx, Profile{ProfileID: "a"}, "", cfg); result <- err }()
 		select {
 		case <-started:
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		_, err := p.acquire(ctx, Profile{ProfileID: "b"}, "")
+		_, err := p.acquire(ctx, Profile{ProfileID: "b"}, "", cfg)
 		close(release)
 		if got := <-result; !errors.Is(got, context.Canceled) || !errors.Is(err, ErrProcessLimitReached) {
 			t.Fatalf("launch = %v, second profile = %v", got, err)

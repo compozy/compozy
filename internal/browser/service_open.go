@@ -38,7 +38,8 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 			return old, nil
 		}
 	}
-	if len(m.tabs) >= m.cfg.MaxTabs || count >= m.cfg.WorkspaceTabs {
+	cfg := m.liveConfig()
+	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
 		return nil, failure(ErrorCodeTabLimitReached, "Close a browser tab before you open another tab.")
 	}
 	m.tabs[t.id] = t
@@ -155,7 +156,13 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	if err != nil {
 		return err
 	}
-	r.Viewport, err = m.cfg.Media.initialViewport(r.Viewport)
+	cfg := m.liveConfig()
+	if r.Runtime == "" {
+		r.Runtime = cfg.DefaultRuntime
+	}
+	media := m.cfg.Media
+	media.DefaultViewport = cfg.DefaultViewport
+	r.Viewport, err = media.initialViewport(r.Viewport)
 	if err != nil {
 		return err
 	}

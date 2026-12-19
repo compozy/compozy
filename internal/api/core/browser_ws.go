@@ -25,6 +25,14 @@ func (h *BaseHandlers) browserOriginAllowed(r *http.Request) bool {
 	return h.terminalRequestAllowed(r)
 }
 
+func (h *BaseHandlers) browserRemoteLimits(ctx context.Context) (config.BrowserRemoteConfig, error) {
+	active, err := h.activeConfig(ctx)
+	if err != nil {
+		return config.BrowserRemoteConfig{}, err
+	}
+	return active.Browser.Remote, nil
+}
+
 func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	if !h.browserOriginAllowed(c.Request) {
 		c.AbortWithStatus(http.StatusForbidden)
@@ -41,6 +49,14 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	}
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
+	var remoteLimits config.BrowserRemoteConfig
+	if _, remote := remotehost.PrincipalFromContext(ctx); remote {
+		remoteLimits, err = h.browserRemoteLimits(ctx)
+		if err != nil {
+			browserError(c, err)
+			return
+		}
+	}
 	window := wire.NewFrameWindow(cancel)
 	stream, err := h.Browser.Attach(ctx, actor, c.Param("tab_id"), c.Query("ticket"), window)
 	if err != nil {
@@ -58,7 +74,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 			MaxFPS:     browser.DefaultStreamFPS,
 			MaxQuality: browser.DefaultStreamQuality,
 		},
-		h.Config.Browser.Remote,
+		remoteLimits,
 		func(int, string) { cancel() },
 	)
 	if err != nil || limits.MaxFPS <= 0 || limits.MaxQuality <= 0 {

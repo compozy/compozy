@@ -81,7 +81,7 @@ func importError(err error) error {
 		importer.ErrInvalidSource:
 		return invalidAction()
 	case importer.ErrUnavailable:
-		return failure(ErrorCodeHostSetupRequired, "Select an available browser export.")
+		return failure(ErrorCodeImportUnavailable, "Cookie import is unavailable on this host.")
 	default:
 		return failure(ErrorCode(code), "The browser cannot import this selection.")
 	}

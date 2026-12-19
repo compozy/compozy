@@ -27,6 +27,7 @@ const (
 	ErrorCodeProfileLimitReached        ErrorCode = "browser_profile_limit_reached"
 	ErrorCodeIncognitoPersistenceDenied ErrorCode = "browser_incognito_persistence_denied"
 	ErrorCodeCookieImportDisabled       ErrorCode = "browser_cookie_import_disabled"
+	ErrorCodeImportUnavailable          ErrorCode = "browser_import_unavailable"
 	ErrorCodeImportSourceRunning        ErrorCode = "browser_import_source_running"
 	ErrorCodeImportNeedsFullDiskAccess  ErrorCode = "browser_import_needs_full_disk_access"
 	ErrorCodeImportKeychainDenied       ErrorCode = "browser_import_keychain_denied"
@@ -81,7 +82,7 @@ func HTTPStatus(code ErrorCode) int {
 		return 409
 	case ErrorCodeEngineInstalling:
 		return 202
-	case ErrorCodeHostSetupRequired:
+	case ErrorCodeHostSetupRequired, ErrorCodeImportUnavailable:
 		return 503
 	case ErrorCodeUnsupportedPlatform:
 		return 422

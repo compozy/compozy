@@ -23,8 +23,9 @@ const browserSystemActorID = "daemon"
 
 type browserRuntime struct {
 	*browser.Manager
-	cancel  context.CancelFunc
-	stopped chan struct{}
+	settings browserSettings
+	cancel   context.CancelFunc
+	stopped  chan struct{}
 }
 
 func (s *bootState) browserService() core.BrowserService {
@@ -36,16 +37,15 @@ func (s *bootState) browserService() core.BrowserService {
 
 func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCleanup, db *workspacedb.Pool) error {
 	cfg := s.cfg.Browser
-	if !cfg.Enabled {
-		return nil
-	}
-	installer := headless.NewInstaller("", cfg.ExecutablePath)
+	// Keep the service registered while disabled so a live enable can admit tabs.
+	b := &browserRuntime{stopped: make(chan struct{})}
+	installer := headless.NewInstaller("", "")
+	b.settings.download = installer
+	b.settings.active.Store(b.settings.prepare(cfg))
 	pool := headless.NewPool(headless.Config{
-		Installer:           installer,
-		ProfileRoot:         filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
-		MaxBrowserProcesses: cfg.MaxBrowserProcesses,
-		IdleBrowserTimeout:  cfg.IdleBrowserTimeout,
-		DisableSandbox:      !cfg.Sandbox,
+		Installer:    installer,
+		LaunchConfig: b.settings.launchConfig,
+		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
 		return errors.Join(err, pool.Close(), installer.Close())
@@ -69,23 +69,21 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
-	journal := &browserJournal{pool: db, days: cfg.JournalRetentionDays}
+	journal := &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }}
 	if registry, ok := s.registry.(extensionDBSource); ok {
 		journal.prunePurges = browserPurges{db: registry.DB()}.repo().PruneAcknowledged
 	}
 	options := browser.ServiceConfig{
-		Pool:          pool,
-		Installer:     installer,
-		Database:      db.Open,
-		Guard:         browser.NavGuard{Origins: origins},
-		MaxTabs:       cfg.MaxTabsDaemon,
-		WorkspaceTabs: cfg.MaxTabsPerWorkspace,
-		IdleTimeout:   cfg.IdleTabTimeout,
-		Authorize:     s.authorizeBrowser,
-		Processes:     browserProcesses{s},
-		Journal:       journal,
-		PreNavigate:   s.browserPreNavigate,
-		Observe:       s.browserObservation,
+		LiveConfig:  b.settings.liveConfig,
+		Pool:        pool,
+		Installer:   installer,
+		Database:    db.Open,
+		Guard:       browser.NavGuard{Origins: origins},
+		Authorize:   s.authorizeBrowser,
+		Processes:   browserProcesses{s},
+		Journal:     journal,
+		PreNavigate: s.browserPreNavigate,
+		Observe:     s.browserObservation,
 	}
 	options.Runtime.Cipher = newBrowserCookieCipher(d.homePaths.HomeDir)
 	s.configureRuntime(&options)
@@ -93,18 +91,19 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	s.configureLogin(&options)
 	mgr := browser.NewService(options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	b := &browserRuntime{Manager: mgr, cancel: cancel, stopped: make(chan struct{})}
+	b.Manager, b.cancel = mgr, cancel
 	s.browser = b
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
-		ticker := time.NewTicker(max(time.Second, min(10*time.Second, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout)))
+		ticker := time.NewTicker(b.settings.sweepInterval())
 		defer ticker.Stop()
 		for {
 			select {
 			case <-worker.Done():
 				return
 			case now := <-ticker.C:
+				ticker.Reset(b.settings.sweepInterval())
 				if err := mgr.Sweep(worker, now); err != nil && worker.Err() == nil {
 					s.logger.WarnContext(worker, "Cannot close idle browsers", "error", err)
 				}

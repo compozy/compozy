@@ -48,10 +48,14 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 | `max_tabs_daemon`       | `32`    | Limit all workspaces together to 1–64 tabs.                                                             |
 | `max_browser_processes` | `8`     | Allow 1–16 persistent Chromium processes.                                                               |
 | `vault_allowed_origins` | `[]`    | Optionally narrow the origins in each [Vault policy](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `true`  | Permit operator consent for supported import sources. Set `false` to disable import.                    |
+| `cookie_import_enabled` | `false` | Allow operator consent for cookie import on hosts with an import adapter.                               |
 
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
+
+Cookie import is off by default. Disabled hosts return `browser_cookie_import_disabled` (HTTP 403).
+The bundled host can list source metadata but cannot import cookies.
+If you enable import without an adapter, the host returns `browser_import_unavailable` (HTTP 503) before consent.
 
 ## Remote Computers
 

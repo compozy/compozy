@@ -24,6 +24,7 @@ type Profile struct {
 }
 
 type Config struct {
+	LaunchConfig        func() LaunchConfig
 	Installer           *Installer
 	ProfileRoot         string
 	MaxBrowserProcesses int
@@ -129,11 +130,12 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 		return nil, errors.New("missing Chromium profile scope or absolute profile root")
 	}
 	key := profile.key()
-	path, err := p.cfg.Installer.Ensure(ctx)
+	cfg := p.launchConfig()
+	path, err := cfg.Installer.Ensure(ctx)
 	if err != nil {
 		return nil, err
 	}
-	proc, err := p.acquire(ctx, key, path)
+	proc, err := p.acquire(ctx, key, path, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +147,7 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 	return driver, nil
 }
 
-func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process, error) {
+func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg LaunchConfig) (*process, error) {
 	for {
 		p.mu.Lock()
 		if p.closed {
@@ -184,7 +186,7 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 		if p.processes[private] != nil || p.starting[private] != nil {
 			count--
 		}
-		if !key.Ephemeral && count >= p.cfg.MaxBrowserProcesses {
+		if !key.Ephemeral && count >= cfg.MaxBrowserProcesses {
 			p.mu.Unlock()
 			return nil, ErrProcessLimitReached
 		}
@@ -192,7 +194,7 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 		p.starting[key] = done
 		p.mu.Unlock()
 
-		proc, err := p.start(ctx, key, path)
+		proc, err := p.start(ctx, key, path, cfg.DisableSandbox)
 		p.mu.Lock()
 		delete(p.starting, key)
 		if err == nil && !p.closed {
@@ -211,7 +213,7 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 	}
 }
 
-func (p *Pool) start(ctx context.Context, key Profile, path string) (*process, error) {
+func (p *Pool) start(ctx context.Context, key Profile, path string, disableSandbox bool) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
 		temp, err := os.MkdirTemp("", "compozy-chromium-")
@@ -220,7 +222,7 @@ func (p *Pool) start(ctx context.Context, key Profile, path string) (*process, e
 		}
 		dir = temp
 	}
-	proc, err := p.launch(ctx, path, dir, p.cfg.DisableSandbox)
+	proc, err := p.launch(ctx, path, dir, disableSandbox)
 	if err != nil {
 		if key.Ephemeral {
 			err = errors.Join(err, os.RemoveAll(dir))
@@ -263,11 +265,12 @@ func (p *Pool) CloseIdleProcess(profile Profile) error {
 }
 
 func (p *Pool) ReapIdle(now time.Time) error {
+	idleTimeout := p.launchConfig().IdleBrowserTimeout
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var err error
 	for key, proc := range p.processes {
-		if proc.refs == 0 && now.Sub(proc.idle) >= p.cfg.IdleBrowserTimeout {
+		if proc.refs == 0 && now.Sub(proc.idle) >= idleTimeout {
 			delete(p.processes, key)
 			err = errors.Join(err, proc.stop())
 		}

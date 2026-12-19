@@ -20,7 +20,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		SearchEngine:         "duckduckgo",
 		LinkTarget:           "app",
 		JournalRetentionDays: 30,
-		CookieImportEnabled:  true,
+		CookieImportEnabled:  false,
 		VaultAllowedOrigins:  []string{},
 		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,
@@ -42,7 +42,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			global: "max_tabs_daemon = 1",
 			want: BrowserConfig{
 				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
+				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
@@ -63,7 +63,7 @@ max_tabs_per_workspace = 4`,
 max_tabs_per_workspace = 32`,
 			want: BrowserConfig{
 				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
+				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: false, ExecutablePath: "/bin/chrome", Sandbox: false, DefaultRuntime: "headless",
 				MaxTabsPerWorkspace: 12, MaxTabsDaemon: 12, MaxBrowserProcesses: 16,
@@ -170,13 +170,9 @@ func TestBrowserConfigScopes(t *testing.T) {
 			if err != nil || policy.Denial != ConfigPathTrustForbidden {
 				t.Fatalf("agent write policy = %+v, error = %v", policy, err)
 			}
-			want := lifecycle.RestartRequired
-			if tc.key == "executable_path" || tc.key == "sandbox" {
-				want = lifecycle.Live
-			}
 			rule, err := lifecycle.ClassifyPath("browser." + tc.key)
-			if err != nil || rule.Lifecycle != want {
-				t.Fatalf("browser lifecycle = %+v, error = %v, want %s", rule, err, want)
+			if err != nil || rule.Lifecycle != lifecycle.Live {
+				t.Fatalf("browser lifecycle = %+v, error = %v", rule, err)
 			}
 		})
 	}
