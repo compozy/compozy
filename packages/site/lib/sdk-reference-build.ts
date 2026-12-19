@@ -2,6 +2,7 @@
  * Builds the SDK reference from the OpenAPI document, the SDK samples, and the two clients' sources.
  * Pure: `scripts/generate-sdk-reference.ts` does the file IO, tests feed the same inputs.
  */
+import type { Locale } from "@compozy/i18n";
 import type { SDKSampleManifest } from "@/lib/sdk-samples";
 import {
   countOf,
@@ -346,11 +347,16 @@ function yamlString(value: string): string {
 }
 
 /** The generated stub: frontmatter and one `<SdkResource>`, as API stubs hold `<APIPage>`. */
-export function renderResourceStub(resource: SdkResource): string {
+export function renderResourceStub(resource: SdkResource, locale: Locale = "en"): string {
+  const count = resource.ops.length;
+  const description =
+    locale === "pt-BR"
+      ? `${countOf(count, "método")} no recurso ${resource.title}.`
+      : `${countOf(count, "method")} on the ${resource.title} resource.`;
   return [
     "---",
     `title: ${yamlString(resource.title)}`,
-    `description: ${yamlString(`${countOf(resource.ops.length, "method")} on the ${resource.title} resource.`)}`,
+    `description: ${yamlString(description)}`,
     `_generated: ${SDK_GENERATED_MARKER}`,
     "---",
     "",
@@ -361,15 +367,15 @@ export function renderResourceStub(resource: SdkResource): string {
   ].join("\n");
 }
 
-export function renderSdkMeta(reference: SdkReference): string {
+export function renderSdkMeta(reference: SdkReference, locale: Locale = "en"): string {
   const meta = {
-    title: "SDK Reference",
+    title: locale === "pt-BR" ? "Referência do SDK" : "SDK Reference",
     icon: "Boxes",
     pages: [
       "index",
-      "---Client---",
+      locale === "pt-BR" ? "---Cliente---" : "---Client---",
       ...SDK_GUIDE_PAGES,
-      "---Resources---",
+      locale === "pt-BR" ? "---Recursos---" : "---Resources---",
       ...reference.resources.map(resource => resource.slug),
     ],
   };

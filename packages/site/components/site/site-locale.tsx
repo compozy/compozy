@@ -1,8 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { LanguageContext, useSiteLocale } from "./hooks/use-site-locale";
-import { isLocale, localeNames, locales, type Locale } from "@compozy/i18n";
+import { useSiteLocale } from "./hooks/use-site-locale";
+import { isLocale, localeNames, locales } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site";
 import {
   Button,
@@ -14,10 +13,6 @@ import {
 } from "@compozy/ui";
 import { Languages } from "lucide-react";
 import { sitePath } from "@/lib/site-locale";
-
-export function SiteLocale({ value, children }: { value: Locale; children: ReactNode }) {
-  return <LanguageContext value={value}>{children}</LanguageContext>;
-}
 
 export function SiteLanguageSwitch() {
   const locale = useSiteLocale();

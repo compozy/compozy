@@ -147,7 +147,7 @@ func registerSessionReadRoutes(reads gin.IRouter, handlers *Handlers) {
         .filter(
           route =>
             !(
-              doc.path.startsWith("docs/migration/") &&
+              /^docs(?:-pt-BR)?\/migration\//.test(doc.path) &&
               (retiredMemoryRoutes.test(route) ||
                 route === retiredGatewayBindingRoute ||
                 retiredTaskRoutes.test(route))

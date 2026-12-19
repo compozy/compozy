@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 import { resetGithubStarCount } from "@/components/site/hooks/use-github-star-count";
-import { SiteLocale } from "@/components/site/site-locale";
+import { LocaleProvider } from "@compozy/i18n/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { CopyIconButton } from "@compozy/ui";
 import SiteLink from "@/components/site/site-link";
 import { SiteHeader } from "@/components/site/site-header";
 import { siteConfig } from "@/lib/site-config";
@@ -54,15 +56,37 @@ describe("SiteHeader", () => {
   it("keeps the active route, accessibility labels and destinations in Portuguese", () => {
     mocks.pathname = "/pt-BR/pricing/";
     render(
-      <SiteLocale value="pt-BR">
+      <LocaleProvider locale="pt-BR">
         <SiteHeader />
-      </SiteLocale>
+      </LocaleProvider>
     );
     const nav = screen.getByRole("navigation", { name: "Site" });
     const link = within(nav).getByRole("link", { name: "Preços" });
     expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
     expect(link.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("button", { name: "Mudar idioma" })).toBeDefined();
+  });
+
+  it("renders an English URL and shared controls with a Portuguese device preference", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      mocks.pathname = "/pricing/";
+      const page = render(
+        <LocaleProvider locale="en">
+          <SiteHeader />
+          <CopyIconButton value="compozy session list" />
+        </LocaleProvider>
+      );
+      expect(screen.getByRole("link", { name: "Pricing" }).getAttribute("aria-current")).toBe(
+        "page"
+      );
+      expect(screen.getByRole("button", { name: "Copy to clipboard" })).toBeDefined();
+      expect(getLocalePreference()).toBe("pt-BR");
+      page.unmount();
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   afterEach(() => {
@@ -79,15 +103,15 @@ describe("SiteHeader", () => {
       vi.stubEnv("__NEXT_TRAILING_SLASH", flag);
       const href = "/docs/sessions/?q=codex#flags";
       const { rerender } = render(
-        <SiteLocale value="pt-BR">
+        <LocaleProvider locale="pt-BR">
           <SiteLink href={href}>Sessões</SiteLink>
-        </SiteLocale>
+        </LocaleProvider>
       );
       expect(screen.getByRole("link").getAttribute("href")).toBe("/pt-BR" + expected);
       rerender(
-        <SiteLocale value="en">
+        <LocaleProvider locale="en">
           <SiteLink href={href}>Sessions</SiteLink>
-        </SiteLocale>
+        </LocaleProvider>
       );
       expect(screen.getByRole("link").getAttribute("href")).toBe(expected);
     }

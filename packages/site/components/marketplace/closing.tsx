@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/site_marketplace_sources";
+import type { Locale } from "@compozy/i18n";
 /** After the catalog: how it reaches the agents, where else it can come from, and how to publish. */
 import { Pill, cn } from "@compozy/ui";
 import { CheckCircle2, Eye, FolderGit2, GitPullRequest, Search } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import marketplace from "@/components/marketplace/assets/app-marketplace.jpg";
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";
@@ -21,35 +23,36 @@ import { siteConfig } from "@/lib/site-config";
 
 const CONTRIBUTION_GUIDE_URL = `${siteConfig.repoUrl}/tree/main/catalog`;
 
-const STEPS: ReadonlyArray<readonly [Icon, string, string]> = [
-  [Search, "Find it in the app", "The same catalog, by category, in the Marketplace window."],
+const steps = (locale: Locale): ReadonlyArray<readonly [Icon, string, string]> => [
+  [
+    Search,
+    m.site_marketplace_sources_find({}, { locale }),
+    m.site_marketplace_sources_catalog({}, { locale }),
+  ],
   [
     Eye,
-    "See what it brings",
-    "Each entry shows what it contains, where it comes from, and how far to trust it.",
+    m.site_marketplace_sources_what({}, { locale }),
+    m.site_marketplace_sources_details({}, { locale }),
   ],
   [
     CheckCircle2,
-    "Add it once",
-    "Installed entries stay marked in place, with one view to manage them all.",
+    m.site_marketplace_sources_once({}, { locale }),
+    m.site_marketplace_sources_manage({}, { locale }),
   ],
 ];
 
-export function FromTheApp() {
+export function FromTheApp({ locale = "en" }: { locale?: Locale }) {
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div className={cn(CONTAINER, "py-28")}>
         <Reveal className="text-center">
-          <H2 size="md">Add it from the app</H2>
+          <H2 size="md">{m.site_marketplace_sources_add({}, { locale })}</H2>
         </Reveal>
         <Reveal delay={0.08} className="mt-14">
-          <Shot
-            src={marketplace.src}
-            alt="The Marketplace in the CompozyOS app, by category, with one-step Add"
-          />
+          <Shot src={marketplace.src} alt={m.site_marketplace_sources_shot({}, { locale })} />
         </Reveal>
         <ul className="m-0 mt-14 grid list-none gap-10 p-0 md:grid-cols-3">
-          {STEPS.map(([Glyph, title, body]) => (
+          {steps(locale).map(([Glyph, title, body]) => (
             <li key={title}>
               <Glyph aria-hidden className="size-5 text-brand-strong" />
               <p className="m-0 mt-4 text-[18px] font-medium text-fg">{title}</p>
@@ -68,30 +71,40 @@ interface SourceRow {
   href?: string;
 }
 
-const SOURCES: SourceRow[] = [
-  { name: "CompozyOS plugins", body: "Curated app plugins, on by default." },
-  { name: "Claude plugins", body: "Anthropic's official plugins, on by default." },
-  { name: "Codex plugins", body: "OpenAI's plugin marketplace, off until you turn it on." },
-];
-
-/** The draft's copy per bundled extension; names and links come from the bundled loader. */
-const INCLUDED_COPY: Record<string, string> = {
-  "spec-cycle": "Spec authoring and agent-led delivery in isolated worktrees.",
-  "open-design": "Design interfaces, sites, slides, and prototypes built with your own components.",
-};
-
-const INCLUDED: SourceRow[] = [
-  ...bundledExtensions.map(extension => ({
-    name: extension.displayName,
-    body: INCLUDED_COPY[extension.name] ?? extension.description,
-    href: extension.path,
-  })),
+const sources = (locale: Locale): SourceRow[] => [
   {
-    name: "CompozyOS skill",
-    body: "Lets your agents operate sessions, Loops, tasks, and desktops.",
+    name: m.site_marketplace_sources_compozy({}, { locale }),
+    body: m.site_marketplace_sources_curated({}, { locale }),
+  },
+  {
+    name: m.site_marketplace_sources_claude({}, { locale }),
+    body: m.site_marketplace_sources_anthropic({}, { locale }),
+  },
+  {
+    name: m.site_marketplace_sources_codex({}, { locale }),
+    body: m.site_marketplace_sources_openai({}, { locale }),
   },
 ];
 
+/** The draft's copy per bundled extension; names and links come from the bundled loader. */
+function included(locale: Locale): SourceRow[] {
+  const INCLUDED_COPY: Record<string, string> = {
+    "spec-cycle": m.site_marketplace_sources_spec({}, { locale }),
+    "open-design": m.site_marketplace_sources_design({}, { locale }),
+  };
+
+  return [
+    ...bundledExtensions.map(extension => ({
+      name: extension.displayName,
+      body: INCLUDED_COPY[extension.name] ?? extension.description,
+      href: extension.path,
+    })),
+    {
+      name: m.site_marketplace_sources_skill({}, { locale }),
+      body: m.site_marketplace_sources_operate({}, { locale }),
+    },
+  ];
+}
 function Rows({ rows }: { rows: readonly SourceRow[] }) {
   return (
     <ul className="m-0 mt-8 list-none p-0">
@@ -116,23 +129,22 @@ function Rows({ rows }: { rows: readonly SourceRow[] }) {
   );
 }
 
-export function SourcesAndIncluded() {
+export function SourcesAndIncluded({ locale = "en" }: { locale?: Locale }) {
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div className={cn(CONTAINER, "grid gap-16 py-28 lg:grid-cols-2 lg:gap-20")}>
         <Reveal>
-          <H3>Where the catalog comes from</H3>
-          <Rows rows={SOURCES} />
+          <H3>{m.site_marketplace_sources_sources({}, { locale })}</H3>
+          <Rows rows={sources(locale)} />
           <div className="mt-8">
             <p className="m-0 flex items-center gap-2.5 text-[16px] font-medium text-fg">
-              <FolderGit2 aria-hidden className="size-4 text-subtle" /> Or add your own
+              <FolderGit2 aria-hidden className="size-4 text-subtle" />{" "}
+              {m.site_marketplace_sources_own({}, { locale })}
               <Pill size="xs" form="hollow">
                 Experimental
               </Pill>
             </p>
-            <Muted className="mt-1.5 mb-4">
-              Any GitHub repository, HTTPS Git repository, or local folder with a marketplace file.
-            </Muted>
+            <Muted className="mt-1.5 mb-4">{m.site_marketplace_sources_repo({}, { locale })}</Muted>
             <InstallCommand
               command="compozy marketplace sources add example/team-plugins --name team"
               className="flex h-auto min-h-[52px] w-full justify-between rounded-[16px] py-2 [&_code]:flex-1 [&_code]:whitespace-normal [&_code]:[overflow-wrap:anywhere]"
@@ -140,16 +152,16 @@ export function SourcesAndIncluded() {
           </div>
         </Reveal>
         <Reveal delay={0.1}>
-          <H3>Included with CompozyOS</H3>
-          <Rows rows={INCLUDED} />
-          <Muted className="mt-6">Nothing to install. Updating CompozyOS updates these.</Muted>
+          <H3>{m.site_marketplace_sources_included({}, { locale })}</H3>
+          <Rows rows={included(locale)} />
+          <Muted className="mt-6">{m.site_marketplace_sources_nothing({}, { locale })}</Muted>
         </Reveal>
       </div>
     </section>
   );
 }
 
-export function Publish() {
+export function Publish({ locale = "en" }: { locale?: Locale }) {
   return (
     <section className={cn("border-t", HAIRLINE)}>
       <div
@@ -159,13 +171,11 @@ export function Publish() {
         )}
       >
         <div className="max-w-[640px]">
-          <H2 size="sm">Publish yours</H2>
-          <Lead className="mt-4">
-            Package it, validate it, and open a pull request against the catalog.
-          </Lead>
+          <H2 size="sm">{m.site_marketplace_sources_publish({}, { locale })}</H2>
+          <Lead className="mt-4">{m.site_marketplace_sources_validate({}, { locale })}</Lead>
         </div>
         <SecondaryCta icon={GitPullRequest} href={CONTRIBUTION_GUIDE_URL}>
-          Read the contribution guide
+          {m.site_marketplace_sources_guide({}, { locale })}
         </SecondaryCta>
       </div>
     </section>

@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
@@ -8,6 +9,7 @@ import { Chip } from "./chip";
 export type DocsOGVariant = "docs";
 
 export interface RenderDocsOGInput {
+  locale?: Locale;
   variant: DocsOGVariant;
   title: string;
   description?: string;
@@ -52,6 +54,7 @@ const titleStyle: CSSProperties = {
 };
 
 export async function renderDocsOG({
+  locale = "en",
   variant,
   title,
   description,
@@ -77,7 +80,7 @@ export async function renderDocsOG({
         <LogoLockup height={42} letteringFill={COLORS.textPrimary} />
         <div style={metaStyle}>
           <span style={{ color: COLORS.brandText, textTransform: "uppercase" }}>
-            {labels.eyebrow}
+            {locale === "en" ? labels.eyebrow : "DOCUMENTAÇÃO DO COMPOZYOS"}
           </span>
           <span
             style={{ width: "48px", height: "2px", borderRadius: "2px", backgroundImage: BEAM }}
@@ -144,7 +147,7 @@ export async function renderDocsOG({
             alignItems: "center",
           }}
         >
-          <Chip>DOCS</Chip>
+          <Chip>{locale === "en" ? "DOCS" : "DOCUMENTAÇÃO"}</Chip>
           <Chip brand>{labels.chip}</Chip>
         </div>
       </div>

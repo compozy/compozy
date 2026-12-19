@@ -1,12 +1,11 @@
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
 import { LogoLockup, SymbolGlyph } from "../logo";
 import { BEAM, COLORS, FONTS, SIZE, GLOW } from "../tokens";
 
-const HEADLINE = "The autonomous control plane for your agents.";
-const SUBHEAD =
-  "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.";
 const EYEBROW = "COMPOZYOS";
 
 const FOOTER_RAIL = [
@@ -59,7 +58,7 @@ const footerRailItemStyle: CSSProperties = {
   fontWeight: 500,
 };
 
-export async function renderLandingOG(): Promise<ImageResponse> {
+export async function renderLandingOG(locale: Locale = "en"): Promise<ImageResponse> {
   const fonts = await loadOGFonts();
 
   return new ImageResponse(
@@ -97,14 +96,14 @@ export async function renderLandingOG(): Promise<ImageResponse> {
         <div
           style={{
             fontFamily: FONTS.display,
-            fontSize: "80px",
+            fontSize: locale === "en" ? "80px" : "72px",
             lineHeight: 0.96,
             letterSpacing: "-0.03em",
             color: COLORS.textPrimary,
             fontWeight: 400,
           }}
         >
-          {HEADLINE}
+          {m.site_landing_headline({}, { locale })}
         </div>
         <div
           style={{
@@ -116,7 +115,7 @@ export async function renderLandingOG(): Promise<ImageResponse> {
             fontWeight: 400,
           }}
         >
-          {SUBHEAD}
+          {m.site_landing_subhead({}, { locale })}
         </div>
       </div>
 
@@ -141,7 +140,13 @@ export async function renderLandingOG(): Promise<ImageResponse> {
               textTransform: entry.lowercase ? "lowercase" : "uppercase",
             }}
           >
-            {entry.label}
+            {locale === "en"
+              ? entry.label
+              : [
+                  "SISTEMA OPERACIONAL PARA AGENTES DE IA",
+                  "compozy.com",
+                  "MANTENHA SEUS AGENTES EM EXECUÇÃO",
+                ][idx]}
           </div>
         ))}
       </div>

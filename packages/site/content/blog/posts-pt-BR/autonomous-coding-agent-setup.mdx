@@ -1,0 +1,190 @@
+---
+title: "Como definir uma tarefa de coding agent que você consiga revisar"
+description: "Descreva uma tarefa com critérios de aceitação concretos, permissões por etapa e um registro de revisão. Acompanhe um bug de paginação do prompt às evidências."
+date: 2026-09-11
+updated: 2026-09-11
+category: runtime
+tags:
+  - coding-agents
+  - code-review
+  - permissions
+  - developer-workflow
+author: pedronauck
+cover: ../covers/autonomous-coding-agent-setup.webp
+---
+
+“Corrija a paginação” parece uma tarefa pequena. Um agente pode alterar uma consulta, adicionar um teste que passa e entregar um resumo cheio de confiança. Você abre a aplicação, seleciona um filtro, clica em Avançar e encontra na segunda página registros que excluiu explicitamente.
+
+O patch pode implementar exatamente o comportamento descrito pelo teste. O que faltou foi um acordo sobre a experiência que o usuário deveria ter. Um modelo mais capaz talvez consiga deduzir esse acordo. O revisor não deveria ter de deduzi-lo pela segunda vez ao ler o diff final.
+
+Uma boa descrição de tarefa para um coding agent define quando o trabalho termina, pede evidências desse resultado e dá contexto suficiente para o revisor rejeitar uma solução plausível, porém incompleta. A seguir, você verá um fluxo que pode adaptar ao seu repositório e os controles do CompozyOS que dão suporte a ele. O exemplo de paginação é ilustrativo. Ele não descreve um bug relatado no CompozyOS nem uma execução medida de um agente.
+
+## Escreva o exemplo de aceitação antes das instruções
+
+Comece com uma situação que outra pessoa consiga reproduzir. No nosso exemplo, uma lista de issues tem um filtro de status e paginação. Ao selecionar Fechadas e ir para a segunda página, o usuário encontra issues abertas. A navegação deve preservar o filtro selecionado, inclusive quando alguém abre diretamente a URL da segunda página.
+
+Essa última condição muda a tarefa. Um patch que mantém `status` no estado local do componente pode funcionar durante uma sessão do navegador e ainda devolver resultados incorretos em uma URL compartilhada. Incluir a navegação direta na descrição mostra a quem implementa e a quem revisa onde o comportamento deve residir. O estado da rota precisa descrever o conjunto de resultados solicitado.
+
+Você pode definir esse requisito sem escolher um roteador ou uma biblioteca de estado. Descreva o comportamento e peça ao agente que localize o componente responsável no repositório. Especificar a implementação cedo demais pode levar o agente a tentar comprovar o projeto que você sugeriu e deixar o problema original sem solução.
+
+Use a descrição abaixo como ponto de partida. Antes de enviá-la, substitua os caminhos e o cenário ilustrativos por fatos que você verificou no projeto.
+
+```text
+Task: Preserve the issue status filter across pagination.
+
+Problem
+At /issues?status=closed, clicking Next loses the status filter.
+A person expecting closed issues sees open issues on page two.
+
+Expected behavior
+1. Select Closed and click Next: the URL and results remain filtered.
+2. Open that page-two URL directly: it returns the same filtered page.
+3. Use Back, then Forward: the selected filter matches the URL/results.
+4. Select a filter with no results: show the existing empty state.
+5. Change the filter while on page two: use the repository's existing
+   rule for resetting or retaining the page; identify that rule first.
+
+Scope
+Inspect the issue-list route, query construction, and pagination control.
+Likely files: src/routes/issues.tsx and src/issues/query.ts.
+These paths are starting points, not an instruction to ignore callers.
+Preserve unrelated working-tree changes. Do not add a dependency,
+change the API, or redesign the list to resolve this bug.
+
+First response
+Locate the owner of filter/page state and the existing test suite.
+Explain how the filter is lost, with file references.
+If the reported failure is absent, show the reproduction result.
+Do not make edits during this diagnosis phase.
+
+Implementation and verification
+After the diagnosis is accepted, make the smallest coherent fix.
+Add coverage for the behavior in its existing owning suite.
+Run the repository's required checks and the browser scenario above.
+If a required check cannot run, report it as unverified with the cause.
+
+Delivery
+Return the changed behavior, changed files, verification commands and
+results, the revision checked, remaining uncertainty, and a link/path
+to the evidence. Do not commit, push, merge, or publish this task.
+```
+
+Uma descrição desse tamanho vale a pena quando o comportamento envolve uma URL, um componente e uma consulta de dados. Para corrigir um erro de digitação em uma linha, use uma descrição bem mais curta. Ajuste o tamanho das instruções à quantidade de decisões que o agente teria de adivinhar.
+
+Ao comparar ferramentas, entregue a mesma tarefa a cada candidata. O [guia de comparação de coding agents](/blog/cursor-vs-claude-code/) acrescenta pontos de partida isolados e uma planilha que contabiliza a revisão e as correções humanas.
+
+## Use o primeiro checkpoint para o diagnóstico
+
+Antes de editar, peça ao agente que acompanhe uma requisição com falha pela aplicação. Por onde o filtro entra? Qual valor o botão Avançar preserva? O que chega ao carregador de dados? Um diagnóstico útil pode identificar que o link de paginação cria uma nova query string contendo apenas `page` e descarta o valor existente de `status`.
+
+“O código de paginação precisa de refatoração” é uma explicação fraca. Ela omite a condição da falha. O revisor fica sem saber se a refatoração proposta resolve o problema relatado. Peça a explicação mais curta que conecte a ação ao resultado incorreto.
+
+Nesse checkpoint, o agente também deve encontrar a suíte de testes existente. No exemplo, um teste da função de consulta de issues pode confirmar que o status recebido vira um parâmetro da requisição. Esse teste não demonstra que o controle de paginação forneceu o status. O contrato de navegação precisa de cobertura na camada responsável por navegar.
+
+Evite exigir por padrão um novo arquivo de teste end-to-end. Talvez já exista uma suíte de integração de rotas que exercite exatamente essa interação. Use-a e depois percorra a aplicação real para confirmar a experiência. Duas verificações de afirmações diferentes ajudam. Vários testes da mesma chamada interna costumam acrescentar pouco.
+
+## Defina as permissões na configuração
+
+A instrução “não edite” ajuda o modelo a entender a etapa. A política do runtime determina quais operações sob seu controle são permitidas. No CompozyOS, você pode criar um agente de diagnóstico reutilizável em `.compozy/agents/change-investigator/AGENT.md`.
+
+```markdown
+---
+name: change-investigator
+permissions: approve-reads
+---
+
+Investigate the requested behavior before proposing a change.
+Cite the relevant files and explain a concrete failure condition.
+Identify the existing verification suite and any reproduction gaps.
+Do not edit files during diagnosis. Request a decision if the task
+requires authority that the current session does not have.
+```
+
+O exemplo usa o provider configurado. Ele pressupõe um daemon instalado e um provider autenticado. O [guia de instalação](/docs/getting-started/installation) explica essa preparação. Na raiz do repositório, crie uma sessão e envie a tarefa de diagnóstico.
+
+```bash
+compozy session new --cwd "$PWD" --agent change-investigator --name pagination-diagnosis
+compozy session prompt sess_1234 \
+  "Diagnose why the issue status filter is lost on pagination. Read the task brief and relevant source; return the cause and owning test suite without editing."
+```
+
+Substitua `sess_1234` pelo ID de sessão retornado. Inclua a descrição real da tarefa no prompt ou em um arquivo do repositório que o agente possa ler. Criar a sessão aloca o registro dela. O primeiro prompt inicia o trabalho do provider.
+
+Antes de depender dessa política, observe um detalhe. Com `approve-reads`, o CompozyOS permite a leitura direta de arquivos pelo ACP e bloqueia a escrita direta e a criação de terminais. O ACP tem um fluxo separado para solicitações de permissão. Nesse fluxo, as leituras reconhecidas são permitidas e outros pedidos elegíveis podem solicitar uma decisão. **Uma operação direta bloqueada continua bloqueada mesmo que você pretenda aprová-la depois.** A [implementação das permissões](https://github.com/compozy/compozy/blob/9a792f51a72009645eb063c6a33a4eb0efc66b3a/internal/acp/permission.go#L152) mostra esse comportamento.
+
+Quando houver uma solicitação pendente, examine-a antes de decidir.
+
+```bash
+compozy session interactions sess_1234 -o json
+compozy session approve sess_1234 \
+  --request-id req_1234 \
+  --turn-id turn_1234 \
+  --decision allow-once
+```
+
+Use os IDs e a opção de decisão oferecidos na solicitação. A autorização vale para a ação identificada no pedido. O patch final precisa de revisão própria. Nesses fluxos do ACP, `deny-all` rejeita as ações sem perguntar e `approve-all` permite automaticamente as ações elegíveis. As ferramentas nativas e o acesso entre workspaces têm regras próprias no [guia de permissões](/docs/sessions/permissions). Escolha o modo de implementação de forma deliberada. Uma política de diagnóstico pode impedir as edições necessárias.
+
+Por exemplo, depois de aceitar o diagnóstico, crie um agente de implementação separado com a política adequada. Entregue a ele a descrição da tarefa e o diagnóstico. Reutilizar o workspace preserva os arquivos. A nova sessão ainda precisa do contexto da tarefa. Com `approve-all`, a regra “não publique” continua sendo uma instrução da tarefa. Ela não garante um bloqueio técnico para todo executável que o provider possa iniciar.
+
+Uma worktree do Git ajuda a separar o patch das outras mudanças em desenvolvimento. O ambiente local padrão ainda executa os processos no host. Se precisar de outra camada de isolamento, use recursos do sistema operacional ou um contêiner. Consulte a [política de acesso entre workspaces](/docs/sessions/permissions#cross-workspace-access) antes de supor que um modo de permissão restringe todo o trabalho a um repositório.
+
+## Revise a rota que escapou ao teste
+
+Suponha que o agente informe que o teste da consulta de issues passou. Todas as verificações ilustrativas abaixo poderiam passar mesmo com o usuário recebendo a página errada.
+
+```text
+Query helper receives status=closed -> sends status=closed: PASS
+Pagination link includes page=2: PASS
+Rendered issue row shows the supplied title: PASS
+```
+
+Uma ação no navegador revela a ligação que faltou.
+
+```text
+Before clicking Next: /issues?status=closed&page=1
+After clicking Next:  /issues?page=2
+Expected:            /issues?status=closed&page=2
+```
+
+Agora o revisor pode explicar a rejeição com precisão. A implementação descarta uma restrição escolhida pelo usuário durante a navegação. “Precisa de mais testes” deixaria o agente procurando o problema. “Preserve o filtro na URL da segunda página e teste a navegação direta até ela” indica o defeito e como demonstrar a correção.
+
+Execute o cenário na revisão que realmente contém a alteração. Se o agente fizer outra edição relevante após o teste no navegador, a verificação anterior deixa de comprovar o comportamento final. Por outro lado, uma mudança de texto sem relação com o comportamento dispensa a repetição da suíte inteira. A evidência é útil quando você sabe exatamente quais entradas foram verificadas.
+
+## Peça um registro de aceitação que você possa questionar
+
+Se a sessão terminar antes de gerar esse registro, examine o trabalho preservado antes de iniciar outra sessão com permissão de escrita. O [guia de recuperação de sessões](/blog/defining-agent-sessions-compozyos/) mostra como distinguir um processo encerrado, um patch preservado e uma verificação inacabada.
+
+A mensagem final deve permitir que outro desenvolvedor continue a revisão sem reconstruir toda a conversa do agente. O formato abaixo é reutilizável. Os resultados estão em branco de propósito.
+
+```text
+Task: Preserve issue filters across pagination
+Revision / working-tree reference: [exact revision and diff]
+
+Behavior changed:
+[What a person now observes, including direct navigation]
+
+Evidence:
+- Owning regression suite: [command, result, checked revision]
+- Required repository checks: [commands, results]
+- Browser scenario: [steps, observed URLs/results, evidence path]
+
+Review:
+- Scope stayed within: [files/modules]
+- Unverified: [specific claim, or none]
+- Remaining work: [concrete action, or none]
+- Acceptance decision: [pending / accepted / rejected, with reason]
+```
+
+Mantenha o estado “pendente” até alguém avaliar as evidências. Escrever um comando de teste na mensagem não informa seu resultado. Uma captura da primeira página não comprova o funcionamento da paginação. Uma sessão ociosa não significa que o patch foi aceito.
+
+Se o trabalho fizer parte de uma **execução de tarefa** do CompozyOS, o runtime pode associar a decisão de revisão a essa execução. O trabalho de uma sessão comum não gera automaticamente uma revisão de execução de tarefa. Para uma execução existente que já atingiu um estado final, um operador pode solicitar e inspecionar uma revisão.
+
+```bash
+compozy task review request run_1234 --policy on_success \
+  --reason "Check filter preservation against the acceptance brief"
+compozy task review list --run run_1234 -o json
+```
+
+Uma rejeição na revisão da execução pode enfileirar uma continuação vinculada. A [referência da etapa de revisão](/docs/autonomy/review-gate) documenta o envio, o vínculo do revisor e a idempotência. Descreva na decisão o comportamento que falta para dar à continuação um objetivo preciso.
+
+O critério de conclusão dessa tarefa é simples. A URL filtrada da segunda página funciona, a verificação de regressão da camada responsável cobre o caso e as evidências correspondem ao patch em revisão. Você pode abrir a URL e examinar o resultado diretamente.

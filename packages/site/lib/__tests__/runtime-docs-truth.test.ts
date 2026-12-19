@@ -21,12 +21,7 @@ function listManualDocs(dir: string): ManualDoc[] {
   for (const entry of readdirSync(dir)) {
     const fullPath = resolve(dir, entry);
     const relPath = relative(contentRoot, fullPath);
-    if (
-      relPath === "docs/cli" ||
-      relPath.startsWith("docs/cli/") ||
-      relPath === "docs/api" ||
-      relPath.startsWith("docs/api/")
-    ) {
+    if (/^docs(?:-pt-BR)?\/(?:cli|api)(?:\/|$)/.test(relPath)) {
       continue;
     }
 
@@ -68,9 +63,9 @@ function manualContent(): string {
 }
 
 function activeRuntimeDocs(): ManualDoc[] {
-  return listAllDocs(resolve(contentRoot, "docs")).filter(
-    doc => !doc.path.startsWith("docs/migration/")
-  );
+  return ["docs", "docs-pt-BR"]
+    .flatMap(root => listAllDocs(resolve(contentRoot, root)))
+    .filter(doc => !/^docs(?:-pt-BR)?\/migration\//.test(doc.path));
 }
 
 function activeRuntimeContent(): string {

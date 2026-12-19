@@ -179,6 +179,9 @@ describe("download offer", () => {
   ] as const)("offers %o the release's real file", (choice, cta, fileName) => {
     const offer = offerFor(ready, choice);
     expect(offer.cta).toBe(cta);
+    const pt = offerFor(ready, choice, "pt-BR");
+    expect(pt.cta).toMatch(/^Baixar para /);
+    expect(pt.item).toEqual(offer.item);
     expect(offer.item.fileName).toBe(fileName);
     expect(offer.item.href).toBe(assetUrl("v0.5.5", fileName));
     expect(offer.item.size).toBe(fileName.length * 1048576);

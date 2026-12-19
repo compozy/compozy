@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_ui";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The section tree: only the current section's folders, with a lit marker on the page being read. */
 import { cn } from "@compozy/ui";
@@ -91,6 +93,7 @@ function FolderRow(props: {
   active: boolean;
   onToggle: () => void;
 }) {
+  const locale = useSiteLocale();
   const { node, open, active, depth } = props;
   const tone = active || (open && depth === 0) ? "text-fg" : "text-fg/75 hover:text-fg";
   const label = (
@@ -124,7 +127,10 @@ function FolderRow(props: {
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`${open ? "Collapse" : "Expand"} ${shortLabel(node.name)}`}
+        aria-label={(open ? m.docs_ui_collapse : m.docs_ui_expand)(
+          { name: shortLabel(node.name) },
+          { locale }
+        )}
         onClick={props.onToggle}
         className={cn(
           "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] bg-transparent",
@@ -201,9 +207,14 @@ export function DocsSidebar({
   toggled: Record<string, boolean>;
   onToggle: (key: string, open: boolean) => void;
 }) {
+  const locale = useSiteLocale();
   const nav = useRevealCurrent<HTMLElement>(activeUrl, groups.map(group => group.id).join(" "));
   return (
-    <nav ref={nav} aria-label="Docs navigation" className="flex flex-col gap-7">
+    <nav
+      ref={nav}
+      aria-label={m.docs_ui_navigation({}, { locale })}
+      className="flex flex-col gap-7"
+    >
       {groups.map(group => (
         <div key={group.id}>
           <p className="m-0 mb-2 flex items-baseline justify-between px-2 text-[13px] text-subtle">

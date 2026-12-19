@@ -8,9 +8,11 @@ import type { OperationObject } from "fumadocs-openapi";
 import type { OpenAPIPageProps_Preloaded } from "fumadocs-openapi/ui";
 import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
 import { generateSDKCodeSamples, withSDKCodeSamples, type SDKSampleManifest } from "../sdk-samples";
+import { portugueseDocument, referenceLabel } from "../reference-locales";
 import { applyApiTagSplits } from "../api-tag-splits";
 import { API_TAG_ICONS, DOCS_ICONS } from "../docs-icons";
 import { API_SECTIONS } from "../docs-navigation";
+import { apiSearchData } from "../api-reference-markdown";
 import { apiOperationCount, apiOperations, operationAnchor } from "../api-reference";
 import {
   apiOperationKey,
@@ -48,6 +50,34 @@ function collectUsedTags(doc: OpenAPIDocument): string[] {
 }
 
 describe("api reference", () => {
+  it("indexes localized operation names under the same endpoint fragments", () => {
+    const source = '<OpenAPIPage operations={[{"path":"/api/sessions","method":"get"}]} />';
+    const index = { headings: [], contents: [] };
+    const en = apiSearchData(source, index, "en");
+    const pt = apiSearchData(source, index, "pt-BR");
+    expect(pt.headings[0]?.id).toBe("op-get-api-sessions");
+    expect(pt.headings[0]?.id).toEqual(en.headings[0]?.id);
+    expect(pt.headings[0]?.content).not.toBe(en.headings[0]?.content);
+    expect(pt.contents).toEqual([{ heading: "op-get-api-sessions", content: "GET /api/sessions" }]);
+  });
+  it("translates all public operation summaries and keeps examples and endpoint anchors stable", () => {
+    const source = loadOpenAPI();
+    const translated = portugueseDocument(source);
+    const en = buildApiOperationFacts(source);
+    const pt = buildApiOperationFacts(translated);
+    expect(Object.keys(pt)).toEqual(Object.keys(en));
+    for (const [key, operation] of Object.entries(en)) {
+      if (operation.summary) expect(pt[key]?.summary).not.toEqual(operation.summary);
+    }
+    for (const tag of collectUsedTags(translated)) expect(referenceLabel(tag)).toBeTruthy();
+    const example = { summary: "List sessions", description: "Session id" };
+    expect(portugueseDocument({ example, ...example })).toEqual({
+      example,
+      summary: "Listar sessões",
+      description: "ID da sessão",
+    });
+    expect(() => portugueseDocument({ summary: "Untranslated new operation" })).toThrow("pt-BR");
+  });
   it("Should partition every used tag into exactly one navigation section", () => {
     const usedTags = collectUsedTags(loadOpenAPI()).map(tagSlug);
     const sectionByTag = new Map<string, string[]>();

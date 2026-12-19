@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { GET as feedGET } from "@/app/blog/feed.xml/route";
+import { GET as feedGET } from "@/app/[locale]/blog/feed.xml/route";
 import {
   generateStaticParams as generateLLMMarkdownStaticParams,
   GET as llmsMarkdownGET,
-} from "@/app/llms.mdx/[[...slug]]/route";
-import { GET as llmsGET } from "@/app/llms.txt/route";
+} from "@/app/[locale]/llms.mdx/[[...slug]]/route";
+import { GET as llmsGET } from "@/app/[locale]/llms.txt/route";
 import {
   generateStaticParams as generateOGStaticParams,
   GET as ogGET,
-} from "@/app/og/[...slug]/route";
+} from "@/app/[locale]/og/[...slug]/route";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
@@ -167,6 +167,9 @@ describe("public route metadata", () => {
       absoluteUrl("/changelog/"),
       absoluteUrl("/changelog/feed.xml"),
       absoluteUrl("/changelog/v0.3.0-beta.1/"),
+      absoluteUrl("/pt-BR/changelog/"),
+      absoluteUrl("/pt-BR/changelog/feed.xml"),
+      absoluteUrl("/pt-BR/changelog/v0.3.0-beta.1/"),
     ]);
     for (const category of BLOG_CATEGORIES) {
       expect(urls.includes(absoluteUrl(`/blog/categories/${category}/`)), category).toBe(
@@ -194,7 +197,9 @@ describe("public route metadata", () => {
   });
 
   it("publishes llms.txt with one canonical heading per public section", async () => {
-    const response = await llmsGET();
+    const response = await llmsGET(new Request("https://compozy.com/llms.txt"), {
+      params: Promise.resolve({ locale: "en" }),
+    });
     const body = await response.text();
     const headings = body.match(/^#{1,2} .+$/gm) ?? [];
 
@@ -206,13 +211,13 @@ describe("public route metadata", () => {
 
   it("serves Markdown only from the current docs tree", async () => {
     expect(generateLLMMarkdownStaticParams()).toEqual([
-      { slug: ["docs", "how-to-use-these-docs"] },
-      { slug: ["docs", "use-cases", "prepare-a-project-workspace"] },
-      { slug: ["docs", "loops", "reference", "grammar"] },
+      { locale: "en", slug: ["docs", "how-to-use-these-docs"] },
+      { locale: "en", slug: ["docs", "use-cases", "prepare-a-project-workspace"] },
+      { locale: "en", slug: ["docs", "loops", "reference", "grammar"] },
     ]);
 
     const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
-      params: Promise.resolve({ slug: ["docs", "how-to-use-these-docs"] }),
+      params: Promise.resolve({ locale: "en", slug: ["docs", "how-to-use-these-docs"] }),
     });
     expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
     await expect(response.text()).resolves.toContain("# How to use these docs");
@@ -230,7 +235,7 @@ describe("public route metadata", () => {
     mockedDocs.runtimePages.push(...pages);
     try {
       const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
-        params: Promise.resolve({ slug: ["docs", ...slug] }),
+        params: Promise.resolve({ locale: "en", slug: ["docs", ...slug] }),
       });
       return await response.text();
     } finally {
@@ -364,13 +369,17 @@ describe("public route metadata", () => {
     ];
     mockedDocs.runtimePages.push(...pages);
     try {
-      const index = await (await llmsGET()).text();
+      const index = await (
+        await llmsGET(new Request("https://compozy.com/llms.txt"), {
+          params: Promise.resolve({ locale: "en" }),
+        })
+      ).text();
       const reference = index.slice(index.indexOf("## Reference"));
       expect(reference).toContain(`[SDK Reference](${absoluteUrl("/docs/sdk")})`);
       expect(reference).toContain(`[Sessions](${absoluteUrl("/docs/sdk/sessions")})`);
 
       const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
-        params: Promise.resolve({ slug: ["docs", "sdk", "sessions"] }),
+        params: Promise.resolve({ locale: "en", slug: ["docs", "sdk", "sessions"] }),
       });
       const markdown = await response.text();
       expect(markdown).not.toContain("<SdkResource");
@@ -386,16 +395,20 @@ describe("public route metadata", () => {
   it("serves Open Graph images only from current public trees", async () => {
     expect(generateOGStaticParams()).toEqual(
       expect.arrayContaining([
-        { slug: ["docs", "how-to-use-these-docs", "image.png"] },
-        { slug: ["docs", "loops", "reference", "grammar", "image.png"] },
+        { locale: "en", slug: ["docs", "how-to-use-these-docs", "image.png"] },
+        { locale: "en", slug: ["docs", "loops", "reference", "grammar", "image.png"] },
       ])
     );
 
     const response = await ogGET(new Request("https://compozy.com/og/docs/image.png"), {
-      params: Promise.resolve({ slug: ["docs", "how-to-use-these-docs", "image.png"] }),
+      params: Promise.resolve({
+        locale: "en",
+        slug: ["docs", "how-to-use-these-docs", "image.png"],
+      }),
     });
     await expect(response.text()).resolves.toBe("docs-og");
     expect(mockedOG.renderDocs).toHaveBeenCalledWith({
+      locale: "en",
       variant: "docs",
       title: "How to use these docs",
       description: "Runtime docs overview.",
@@ -412,7 +425,9 @@ describe("public route metadata", () => {
   });
 
   it("publishes a parseable RSS feed with canonical post links", async () => {
-    const response = feedGET();
+    const response = await feedGET(new Request("https://compozy.com/blog/feed.xml"), {
+      params: Promise.resolve({ locale: "en" }),
+    });
     const xml = await response.text();
     const document = parseXml(xml);
     const posts = allPosts();
@@ -439,7 +454,9 @@ describe("public route metadata", () => {
   });
 
   it("publishes RSS channel and item metadata aligned with generated posts", async () => {
-    const response = feedGET();
+    const response = await feedGET(new Request("https://compozy.com/blog/feed.xml"), {
+      params: Promise.resolve({ locale: "en" }),
+    });
     const xml = await response.text();
     const document = parseXml(xml);
     const posts = allPosts();

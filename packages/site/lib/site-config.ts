@@ -1,3 +1,7 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site";
+import { basePath, sitePath } from "./site-locale";
+
 export const siteConfig = {
   name: "CompozyOS",
   url: "https://compozy.com",
@@ -8,9 +12,9 @@ export const siteConfig = {
   repoBranch: "main",
 } as const;
 
-export function docsSourceUrl(relativePath: string): string {
+export function docsSourceUrl(relativePath: string, locale: Locale = "en"): string {
   const branch = siteConfig.repoBranch;
-  return `${siteConfig.repoUrl}/blob/${branch}/packages/site/content/docs/${relativePath}`;
+  return `${siteConfig.repoUrl}/blob/${branch}/packages/site/content/docs${locale === "en" ? "" : "-pt-BR"}/${relativePath}`;
 }
 
 export function absoluteUrl(path = "/") {
@@ -26,12 +30,20 @@ export function canonicalPath(path = "/") {
   return `${path}/`;
 }
 
+export function pageAlternates(path: string, locale: Locale) {
+  const canonical = canonicalPath(basePath(path));
+  return {
+    canonical: sitePath(canonical, locale),
+    languages: { en: canonical, "pt-BR": sitePath(canonical, "pt-BR"), "x-default": canonical },
+  };
+}
+
 function resolveOGImagePath(path: string): string {
   if (!path || path === "/") return "/opengraph-image";
   const trimmed = path.replace(/^\//, "").replace(/\/$/, "");
   if (!trimmed) return "/opengraph-image";
   const [head] = trimmed.split("/");
-  if (head === "docs" || head === "blog") {
+  if (head === "docs" || (head === "blog" && /^blog\/[^/]+$/.test(trimmed))) {
     return `/og/${trimmed}/image.png`;
   }
   return "/opengraph-image";
@@ -43,7 +55,9 @@ export function createPageMetadata({
   path,
   image,
   keywords,
+  locale = "en",
 }: {
+  locale?: Locale;
   title: string;
   description?: string;
   path: string;
@@ -55,10 +69,10 @@ export function createPageMetadata({
   };
   keywords?: readonly string[];
 }) {
-  const canonical = canonicalPath(path);
-  const resolvedDescription = description ?? siteConfig.description;
+  const alternates = pageAlternates(path, locale);
+  const resolvedDescription = description ?? m.site_description({}, { locale });
   const socialImage = {
-    url: image?.url ?? resolveOGImagePath(path),
+    url: image?.url ?? sitePath(resolveOGImagePath(basePath(path)), locale),
     width: image?.width ?? 1200,
     height: image?.height ?? 630,
     alt: image?.alt ?? `${title} | ${siteConfig.name}`,
@@ -68,13 +82,13 @@ export function createPageMetadata({
     title,
     description: resolvedDescription,
     keywords: keywords && keywords.length > 0 ? Array.from(keywords) : undefined,
-    alternates: {
-      canonical,
-    },
+    alternates,
     openGraph: {
       title,
       description: resolvedDescription,
-      url: absoluteUrl(canonical),
+      url: absoluteUrl(alternates.canonical),
+      locale: locale === "en" ? "en_US" : "pt_BR",
+      alternateLocale: locale === "en" ? "pt_BR" : "en_US",
       siteName: siteConfig.name,
       images: [socialImage],
     },

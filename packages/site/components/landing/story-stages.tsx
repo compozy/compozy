@@ -1,8 +1,10 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_landing_examples";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The scroll-pinned stages of the story: the pile of terminals becoming one board, and the always-on beats. */
 import { AgentAvatar, cn } from "@compozy/ui";
-import { m, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
+import { m as motion, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
 import { useState } from "react";
 
 import Image from "next/image";
@@ -11,10 +13,10 @@ import { ASSET } from "@/components/landing/assets";
 import { useProblemStage } from "@/components/landing/hooks/use-problem-stage";
 import { useStage } from "@/components/landing/hooks/use-stage";
 import {
-  BEATS,
+  beatsFor,
   FACES,
   PANES,
-  PILE_LINE,
+  pileLine,
   STAGE_WINDOW,
   beatSizes,
   type Pane,
@@ -41,16 +43,17 @@ function FlyingPane({
   const scale = useScrollTransform(progress, [start, 0.54], [1, 0.42]);
   const opacity = useScrollTransform(progress, [0.46, 0.56], [1, 0]);
   return (
-    <m.div
+    <motion.div
       style={{ x, y, rotate, scale, opacity }}
       className="absolute top-1/2 left-1/2 -mt-20 -ml-[clamp(170px,12.5vw,240px)] w-[clamp(340px,25vw,480px)]"
     >
       <TerminalPane pane={pane} />
-    </m.div>
+    </motion.div>
   );
 }
 
 export function ProblemStage() {
+  const locale = useSiteLocale();
   const {
     ref,
     progress,
@@ -77,42 +80,42 @@ export function ProblemStage() {
           style={{ opacity: orderOpacity }}
           className={cn("inset-0 size-full", STAGE_FADE)}
         />
-        <m.p
+        <motion.p
           style={{ opacity: beforeOpacity }}
           className="absolute top-[72px] left-1/2 z-10 m-0 -translate-x-1/2 rounded-pill border border-site-light-150 bg-site-dark-700 px-4 py-1.5 font-mono text-[13px] text-fg backdrop-blur-md"
         >
-          Before
-        </m.p>
-        <m.p
+          {m.site_landing_examples_before({}, { locale })}
+        </motion.p>
+        <motion.p
           style={{ opacity: afterOpacity }}
           className="absolute top-[72px] left-1/2 z-10 m-0 -translate-x-1/2 rounded-pill border border-site-light-150 bg-site-dark-700 px-4 py-1.5 font-mono text-[13px] text-brand-strong backdrop-blur-md"
         >
-          After
-        </m.p>
+          {m.site_landing_examples_after({}, { locale })}
+        </motion.p>
         {PANES.map((pane, index) => (
           <FlyingPane key={pane.id} pane={pane} index={index} progress={progress} />
         ))}
-        <m.div
+        <motion.div
           style={{ opacity: boardOpacity, scale: boardScale }}
           className="relative w-[min(1500px,84vw,calc(76vh*1.6))]"
         >
           <ProductWindow>
             <Image
               src={ASSET.board}
-              alt="One sessions board sorted by who owns the next step"
+              alt={m.site_landing_examples_board_alt({}, { locale })}
               fill
               sizes="(min-width: 1024px) 84vw, 100vw"
               draggable={false}
               className="object-cover"
             />
           </ProductWindow>
-        </m.div>
-        <m.p
+        </motion.div>
+        <motion.p
           style={{ opacity: lineOpacity, y: lineY }}
           className="absolute inset-x-0 bottom-9 m-0 text-center font-display text-[34px] tracking-[-0.02em] text-fg [text-shadow:0_2px_30px_#000] md:text-[44px]"
         >
-          {PILE_LINE}
-        </m.p>
+          {pileLine(locale)}
+        </motion.p>
       </div>
     </div>
   );
@@ -122,7 +125,7 @@ export function Faces() {
   return (
     <div className="flex flex-wrap gap-2.5">
       {FACES.map((seed, index) => (
-        <m.span
+        <motion.span
           key={seed}
           // A flex box, so the site's taller body line-height adds no strut under the avatar.
           className="flex"
@@ -139,13 +142,15 @@ export function Faces() {
             state={index % 5 === 4 ? "needs-you" : "working"}
             surfaceClassName="ring-[#0a0a0a]"
           />
-        </m.span>
+        </motion.span>
       ))}
     </div>
   );
 }
 
+const beats = { en: beatsFor("en"), "pt-BR": beatsFor("pt-BR") };
 export function AlwaysOnStage() {
+  const BEATS = beats[useSiteLocale()];
   const { ref, progress } = useStage();
   const [active, setActive] = useState(0);
   useMotionValueEvent(progress, "change", value =>
@@ -193,7 +198,7 @@ export function AlwaysOnStage() {
                     </div>
                   </div>
                   {on ? (
-                    <m.span
+                    <motion.span
                       aria-hidden
                       style={{ scaleX: bar }}
                       className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[linear-gradient(90deg,#1f87fc,#1df0d7)]"

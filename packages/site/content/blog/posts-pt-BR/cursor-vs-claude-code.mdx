@@ -1,0 +1,151 @@
+---
+title: "Como comparar coding agents no seu repositório"
+description: "Compare Cursor, Claude Code e outros coding agents no seu repositório. Use a mesma revisão inicial, uma tarefa reutilizável e uma planilha para avaliar a correção e o tempo de revisão."
+date: 2026-09-11
+updated: 2026-09-11
+cover: ../covers/cursor-vs-claude-code.webp
+category: engineering
+tags:
+  - coding-agents
+  - evaluation
+  - developer-workflow
+  - git
+author: pedronauck
+---
+
+Um agente termina uma alteração em quatro minutos. Outro leva doze. Qual dos dois poupou mais trabalho?
+
+Você só vai saber quando alguém revisar os dois patches. A tentativa mais rápida pode ter removido uma validação importante, adicionado uma dependência desnecessária ou passado apenas no teste que o próprio agente escreveu. A tentativa mais lenta pode estar pronta para o merge. Cronometrar só a conversa encerra a medição antes do fim da parte mais cara.
+
+Se você está escolhendo entre Cursor, Claude Code ou outro coding agent, avalie o trabalho que realmente delegaria na próxima semana. Este guia oferece um ensaio reproduzível, um [modelo de tarefa reutilizável](/blog-examples/agent-evaluation/evaluation-brief.md) e uma [planilha de avaliação em branco](/blog-examples/agent-evaluation/scorecard.csv). Ele mede a correção da alteração, a atenção humana necessária e o trabalho que ficou fora do escopo.
+
+O resultado da comparação depende do seu ensaio. A preparação do Git foi conferida em um repositório descartável. Nenhum modelo foi executado para produzir este artigo. Registre o resultado do seu teste na planilha.
+
+## Escolha uma tarefa com critérios claros de falha
+
+“Melhore o código do projeto” é um pedido ruim para um ensaio. Uma grande limpeza pode impressionar e, mesmo assim, gerar pouco consenso sobre o que seria um bom resultado. Use um problema delimitado e observável. Pode ser uma entrada aceita por engano, uma tela que nunca termina de carregar ou um comando que retorna o código de saída errado. Prefira um item real do backlog em uma parte do código que você conhece.
+
+Antes de iniciar um agente, descreva como reproduzir o problema, qual comportamento você espera e quais requisitos de compatibilidade deve preservar. Especifique o módulo permitido e a verificação responsável pelo comportamento. Essa preparação permite avaliar o resultado mesmo que o agente apresente uma explicação convincente para outra tarefa.
+
+O exemplo abaixo ilustra o _formato_ de uma tarefa. Ele não descreve um repositório específico.
+
+```text
+The page-size parser accepts 0 and negative integers.
+It should accept integers from 1 through 100, inclusive.
+Reject other inputs using the existing validation error type.
+An omitted value must keep the existing default of 20.
+
+Work in the parser and its existing unit-test file.
+Do not change dependencies or the public command syntax.
+Use the repository's canonical parser test command.
+```
+
+A descrição delimita tanto o que deve mudar quanto o que deve permanecer. Uma implementação que corrige entradas negativas e altera o valor padrão viola um requisito explícito. Mesmo se a implementação aceitar apenas inteiros, ainda é preciso avaliar como ela trata strings vazias, espaços em branco e valores enviados por quem realmente chama o código.
+
+Mostre os critérios de aceitação a todos os candidatos. Você pode reservar exemplos independentes para a revisão. Evite acrescentar requisitos depois de ler os patches. Um teste surpresa deve revelar um erro no comportamento especificado, sem favorecer uma interpretação privada da tarefa.
+
+No primeiro piloto, escolha tarefas de tipos diferentes. Inclua uma correção de bug, um recurso pequeno em um módulo conhecido e uma explicação sobre código desconhecido. Mantenha os resultados separados. Uma boa explicação, sozinha, não garante que a mesma configuração faça alterações seguras.
+
+## Fixe a revisão do repositório antes de comparar as tentativas
+
+O segundo agente precisa começar sem acesso direto à solução do primeiro. Identifique a revisão inicial uma vez e crie uma worktree para cada tentativa. Execute os comandos a seguir no repositório que deseja avaliar. O diretório temporário deve conter apenas as cópias do ensaio.
+
+```bash
+baseline=$(git rev-parse --verify HEAD)
+trial_dir=$(mktemp -d "${TMPDIR:-/tmp}/coding-agent-trial.XXXXXX")
+
+git worktree add --detach "$trial_dir/candidate-a" "$baseline"
+git worktree add --detach "$trial_dir/candidate-b" "$baseline"
+
+git -C "$trial_dir/candidate-a" rev-parse HEAD
+git -C "$trial_dir/candidate-b" rev-parse HEAD
+```
+
+Os dois IDs de commit exibidos devem ser iguais ao da revisão inicial registrada. Worktrees com HEAD destacado são úteis para tentativas descartáveis porque dispensam nomes de branches de avaliação. Elas contêm a versão registrada no commit. Trate à parte as correções locais sem commit e as configurações ignoradas pelo Git no diretório original. A [referência de worktrees do Git](https://git-scm.com/docs/git-worktree) explica esse comportamento.
+
+Execute a preparação normal do projeto e as verificações específicas nos dois diretórios antes do ensaio. Registre as falhas existentes. Se uma tentativa começar com as dependências instaladas e a outra passar dez minutos baixando pacotes, decida se a instalação faz parte da experiência avaliada. As duas escolhas são razoáveis quando ficam registradas. Misturá-las sem aviso distorce a comparação.
+
+Preserve os diretórios das tentativas concluídas até salvar os patches e as evidências. Para repetir uma tentativa, crie outro diretório a partir da revisão inicial. Reutilizar uma tentativa já corrigida dificulta saber o que o agente seguinte recebeu.
+
+## Separe o isolamento dos arquivos do isolamento do runtime
+
+Uma worktree dá a cada tentativa seus próprios arquivos e índice. Os processos continuam na mesma máquina. O Git compartilha o armazenamento de objetos e várias configurações do repositório. Processos comuns ainda podem acessar outros recursos do host. Uma worktree não oferece o isolamento de um sandbox.
+
+Essa distinção importa quando a tarefa inicia uma aplicação. As duas cópias podem usar por padrão o mesmo banco de dados, porta, perfil do navegador ou conta de provider. Os terminais podem mostrar diretórios de trabalho diferentes enquanto as aplicações alteram o mesmo estado.
+
+Antes do ensaio, registre os recursos relevantes.
+
+| Recurso               | O que manter igual ou separar                                                    |
+| --------------------- | -------------------------------------------------------------------------------- |
+| Arquivos-fonte        | Mesma revisão inicial e uma worktree diferente por tentativa                     |
+| Conversa com o agente | Uma sessão nova com a mesma tarefa e as mesmas instruções do repositório         |
+| Estado da aplicação   | Um diretório de dados separado ou banco descartável se a aplicação gravar estado |
+| Portas e sockets      | Valores diferentes ou tentativas em sequência                                    |
+| Credenciais e rede    | Mesmo acesso autorizado, com registro de qualquer diferença                      |
+| Artefatos da revisão  | Logs, patches originais e notas do revisor separados                             |
+
+Se você quer avaliar o raciocínio do agente, reduza as diferenças na configuração ao redor dele. Se quer avaliar a experiência completa do produto, registre também o esforço de configuração e aprovação. O ambiente de desktop, o modelo e o serviço de execução contribuem de formas diferentes. Identifique a combinação que você testou.
+
+## Dê o mesmo contrato às duas tentativas
+
+Se o pedido ainda estiver vago, use o [exemplo de tarefa de paginação](/blog/autonomous-coding-agent-setup/) para estabelecer critérios de aceitação observáveis antes de apresentar a tarefa aos candidatos.
+
+Baixe o [modelo de avaliação](/blog-examples/agent-evaluation/evaluation-brief.md), preencha os campos e guarde uma cópia inalterada com os resultados. Registre a versão do agente, o modelo escolhido, a política de permissões em vigor, as ferramentas e o limite de tempo. Se a interface selecionar o modelo automaticamente e ocultar a escolha final, registre esse campo como desconhecido.
+
+Configurações com nomes parecidos em produtos diferentes podem ter efeitos distintos. O rótulo de uma permissão não comprova que os agentes têm o mesmo acesso. Registre o que cada tentativa conseguiu ler, gravar, executar e acessar pela rede. Uma diferença de configuração pode explicar o resultado mesmo que os dois agentes funcionem corretamente.
+
+Defina uma regra de intervenção antes de começar. Por exemplo, permita um único esclarecimento que repita um requisito existente e copie todas as mensagens adicionais para as notas. Se você mesmo depurar o patch do candidato A e deixar o candidato B sem ajuda, os resultados incluirão quantidades diferentes de trabalho humano. A ajuda pode valer a pena. Contabilize esse tempo.
+
+Defina também uma regra de parada. Ao atingir o limite de tempo, receber a resposta final ou bloquear uma chamada de ferramenta, identifique o resultado original. Salve esse estado antes de sugerir correções. Uma recuperação bem-sucedida com assistência pode apagar as evidências da falha inicial.
+
+## Revise a correção antes de atribuir uma nota
+
+Comece pelos critérios de aceitação e examine o diff. Execute as verificações oficiais do projeto e salve a saída. Quando um agente disser que os testes passaram, confirme o resultado e guarde as evidências.
+
+Uma revisão prática pode seguir esta sequência.
+
+1. Quando possível, reproduza a falha original na revisão inicial.
+2. Teste o comportamento exigido no resultado final do candidato, sem alterar os arquivos.
+3. Examine o patch e os pontos de chamada afetados para identificar problemas de compatibilidade.
+4. Confirme que a alteração respeitou o escopo e preservou o rigor dos testes.
+5. Registre separadamente cada correção e o tempo necessário.
+
+Executar os testes relevantes e ler o patch responde a perguntas diferentes. Um teste pode deixar passar uma alteração não solicitada em outro arquivo. Uma implementação plausível pode falhar em um caso limite que uma verificação independente detecta. A confiança do candidato não substitui nenhuma dessas atividades.
+
+Se a tarefa pede uma explicação, examine os arquivos citados e cada afirmação específica. Conte como erro um ponto de entrada inventado ou uma relação de dependência incorreta. Um mapa bem apresentado do repositório com informações falsas cria trabalho para a próxima pessoa que confiar nele.
+
+Para uma tarefa de coleta de evidências, o [coletor de informações do repositório em Python](/blog/git-repository-briefing-python/) apresenta uma entrada delimitada. Você pode inspecioná-la antes de avaliar a interpretação do agente.
+
+Mantenha as tentativas bloqueadas visíveis. Use rótulos distintos para “falha de autenticação”, “serviço necessário indisponível” e “implementação incorreta”. Falhas de infraestrutura afetam a utilidade da ferramenta. Misturá-las com defeitos do código dificulta a próxima decisão.
+
+Se houver uma interrupção, registre o que sobreviveu antes de decidir como continuar. O [guia de recuperação de sessões](/blog/defining-agent-sessions-compozyos/) separa a conversa preservada, as edições no workspace e o estado do processo. Use os comandos do CompozyOS quando esse for o ambiente do ensaio.
+
+## Conte os minutos de trabalho humano
+
+A planilha separa o tempo decorrido do agente do tempo que as pessoas dedicam a intervenções, revisão e correções. O primeiro mede a espera. O segundo mede a atenção que poderia ir para outras tarefas. Os dois intervalos podem se sobrepor. Somá-los daria uma medida incorreta do tempo até a entrega.
+
+Registre as seguintes medidas para cada tentativa.
+
+| Medida                    | Regra de registro                                                       |
+| ------------------------- | ----------------------------------------------------------------------- |
+| Correção                  | Aprovada, parcial, reprovada ou bloqueada segundo os critérios escritos |
+| Tempo decorrido do agente | Minutos entre o envio do prompt e o ponto de parada combinado           |
+| Intervenção humana        | Ajuda ativa durante a execução                                          |
+| Revisão humana            | Tempo gasto para verificar o resultado original                         |
+| Correção humana           | Tempo para corrigir ou orientar correções após a revisão                |
+| Violações de escopo       | Alterações indesejadas específicas e os caminhos dos arquivos           |
+| Custo                     | Valor, moeda e fonte ou indicação de custo desconhecido                 |
+
+O custo pode ficar como desconhecido se a interface mostrar apenas o uso total da assinatura da conta. Deixe o valor ausente em vez de registrar zero. Só atribua uma fração exata do preço mensal a uma tarefa se puder explicar o rateio.
+
+Evite uma nota ponderada para o agente no primeiro piloto. Um tempo curto de revisão não deve compensar uma implementação errada. Primeiro determine se cada candidato produziu um resultado aceitável. Depois, compare a atenção e a espera necessárias para chegar a esse resultado.
+
+## Tome uma decisão que as evidências sustentem
+
+Uma tentativa ajuda a encontrar problemas de configuração e falhas óbvias. Ela diz pouco sobre a superioridade geral de um produto. Repita tarefas representativas em sessões novas, alterne a ordem dos candidatos e guarde todos os resultados. Repetir muitas vezes a mesma tarefa fácil ainda revela pouco sobre o restante do backlog.
+
+Ao apresentar os resultados, informe o total de tentativas, os tipos de tarefa, as configurações e o tratamento das execuções bloqueadas. Mantenha as linhas individuais acessíveis mesmo ao apresentar um resumo. Uma média pode esconder um candidato que termina rápido na maioria das vezes e, ocasionalmente, exige uma reescrita completa.
+
+Pode fazer sentido usar uma configuração para explorar o repositório e outra para pequenas correções em um módulo bem testado. Outra decisão válida é manter a ferramenta atual porque a alternativa aumenta o trabalho de revisão. Você pode escolher por tipo de tarefa, sem precisar declarar um vencedor geral.
+
+Encerre o ensaio com a descrição preenchida, os patches originais, a saída das verificações e uma planilha que mostre os dados desconhecidos. Assim, na comparação seguinte, você poderá reutilizar o método desde o início.

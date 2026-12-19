@@ -1,15 +1,17 @@
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 /** Closing: the side-by-side comparison, install, and the final call to action. */
 import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { Download, Star } from "@compozy/ui/icons";
 
 import {
-  COMPARE_CHECKED_ON,
+  comparisonDate,
   COMPARE_COLUMNS,
-  COMPARE_ROWS,
+  comparisonRows,
   COMPARE_SOURCES,
   HREF,
   INSTALL_COMMAND,
-  INSTALL_STEPS,
+  installSteps,
   OFFICIAL_INSTALL_METHODS,
 } from "@/components/landing/content";
 import { FinalScene } from "@/components/landing/final-scene";
@@ -29,20 +31,20 @@ import {
 } from "@/components/site/primitives";
 import { siteConfig } from "@/lib/site-config";
 
-export function Comparison() {
+export function Comparison({ locale = "en" }: { locale?: Locale }) {
+  const rows = comparisonRows(locale);
   return (
     <section id="comparison" className="relative bg-[#f4f4f1] py-24 text-[#0a0a0a] md:py-44">
       <div className={CONTAINER}>
         <div className="max-w-[860px]">
           <p className="m-0 mb-6 inline-flex rounded-pill border border-site-dark-150 px-3.5 py-1.5 font-mono text-[12.5px]">
-            Side by side
+            {m.site_landing_side({}, { locale })}
           </p>
           <h2 className="m-0 font-display text-[38px]/[1.06] font-normal tracking-[-0.03em] md:text-[80px]/[1]">
-            Every piece, side by side.
+            {m.site_landing_compare({}, { locale })}
           </h2>
           <p className="m-0 mt-6 text-[18px]/[1.5] text-site-dark-600 md:text-[21px]/[1.45]">
-            Synara, T3 Code, Hermes, and OpenClaw each prove demand for part of the system.
-            CompozyOS ships those parts in one product.
+            {m.site_landing_comparison_body({}, { locale })}
           </p>
         </div>
         <div className="mt-14 overflow-x-auto md:mt-20">
@@ -55,13 +57,13 @@ export function Comparison() {
                 </th>
                 {COMPARE_COLUMNS.map(column => (
                   <th key={column} className="px-4 pb-5 text-center font-normal text-site-dark-550">
-                    {column}
+                    {column === "DIY stack" ? m.site_landing_stack({}, { locale }) : column}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {COMPARE_ROWS.map((row, index) => (
+              {rows.map((row, index) => (
                 <tr
                   key={row.label}
                   className="border-t border-site-dark-100 transition-colors hover:bg-site-dark-030"
@@ -70,7 +72,7 @@ export function Comparison() {
                   <td
                     className={cn(
                       "bg-[#2448e6] px-4 text-center text-white",
-                      index === COMPARE_ROWS.length - 1 && "rounded-b-[16px]"
+                      index === rows.length - 1 && "rounded-b-[16px]"
                     )}
                   >
                     {row.compozy === "check" ? (
@@ -83,7 +85,7 @@ export function Comparison() {
                   </td>
                   {COMPARE_COLUMNS.map(column => (
                     <td
-                      key={column}
+                      key={column === "DIY stack" ? m.site_landing_stack({}, { locale }) : column}
                       className="px-4 text-center font-mono text-[12.5px] text-site-dark-600"
                     >
                       {row.competitors[column]}
@@ -95,11 +97,10 @@ export function Comparison() {
           </table>
         </div>
         <p className="m-0 mt-10 max-w-[760px] text-[16px]/[1.5] text-site-dark-700">
-          Why it holds: one runtime, one state model. Sessions, agents, approvals, and remote
-          computers are core objects, so nothing has to be glued together.
+          {m.site_landing_why({}, { locale })}
         </p>
         <p className="m-0 mt-3 text-[13px] text-site-dark-600">
-          Checked against the public documentation of{" "}
+          {m.site_landing_checked({}, { locale })}{" "}
           {Object.entries(COMPARE_SOURCES).map(([name, href], index, all) => (
             <span key={name}>
               <a
@@ -110,10 +111,14 @@ export function Comparison() {
               >
                 {name}
               </a>
-              {index < all.length - 2 ? ", " : index === all.length - 2 ? " and " : ""}
+              {index < all.length - 2
+                ? ", "
+                : index === all.length - 2
+                  ? m.site_landing_and({}, { locale })
+                  : ""}
             </span>
           ))}{" "}
-          on {COMPARE_CHECKED_ON}.
+          {m.site_landing_on({}, { locale })} {comparisonDate(locale)}.
         </p>
       </div>
     </section>
@@ -122,23 +127,19 @@ export function Comparison() {
 
 const TAB = "h-11 rounded-[12px] px-4 text-[14.5px] after:hidden data-[active]:bg-site-light-100";
 
-export function Install() {
+export function Install({ locale = "en" }: { locale?: Locale }) {
   return (
     <section id="install" className="relative py-24 md:py-44">
       <div className={cn(CONTAINER, "grid gap-14 lg:grid-cols-[1fr_1.15fr] lg:gap-20")}>
         <div>
           <Reveal>
-            <LandingEyebrow>Getting started</LandingEyebrow>
+            <LandingEyebrow>{m.site_landing_getting_started({}, { locale })}</LandingEyebrow>
           </Reveal>
           <H2>
-            <ScrollWords text="Install CompozyOS. Start one session." />
+            <ScrollWords text={m.site_landing_install({}, { locale })} />
           </H2>
           <Reveal>
-            <Lead>
-              Download the desktop app, or install the runtime with the verified installer,
-              Homebrew, or npm. Sign in once with Google or GitHub; local work continues offline
-              after that.
-            </Lead>
+            <Lead>{m.site_landing_install_body({}, { locale })}</Lead>
           </Reveal>
         </div>
         <Reveal>
@@ -148,7 +149,7 @@ export function Install() {
                 <TabsList className="flex-wrap gap-1 border-b-0 group-data-horizontal/tabs:h-auto">
                   {["Desktop", ...OFFICIAL_INSTALL_METHODS.map(method => method.id)].map(id => (
                     <TabsTrigger key={id} value={id} className={TAB}>
-                      {id}
+                      {id === "Installer" ? m.site_landing_installer({}, { locale }) : id}
                     </TabsTrigger>
                   ))}
                 </TabsList>
@@ -158,9 +159,11 @@ export function Install() {
                 className="flex min-h-[132px] flex-wrap items-center gap-6 p-7"
               >
                 <PrimaryCta icon={Download} href={HREF.download}>
-                  Download for macOS
+                  {m.site_landing_download_mac({}, { locale })}
                 </PrimaryCta>
-                <TextLink href={HREF.download}>All platforms and checksums</TextLink>
+                <TextLink href={HREF.download}>
+                  {m.site_landing_platforms_link({}, { locale })}
+                </TextLink>
               </TabsContent>
               {OFFICIAL_INSTALL_METHODS.map(method => (
                 <TabsContent key={method.id} value={method.id} className="min-h-[132px] p-7">
@@ -169,7 +172,7 @@ export function Install() {
               ))}
             </Tabs>
             <ol className="m-0 list-none border-t border-site-light-100 p-0">
-              {INSTALL_STEPS.map((step, index) => (
+              {installSteps(locale).map((step, index) => (
                 <li
                   key={step.command}
                   className={cn("flex gap-4 p-7", index > 0 && "border-t border-site-light-100")}
@@ -199,25 +202,24 @@ export function Install() {
   );
 }
 
-export function FinalCta() {
+export function FinalCta({ locale = "en" }: { locale?: Locale }) {
   return (
     <FinalScene>
       <div className={cn(CONTAINER, "relative")}>
         <div className="max-w-[860px]">
           <H2 size="xl">
-            <ScrollWords text="Keep every agent running." />
+            <ScrollWords text={m.site_landing_keep({}, { locale })} />
           </H2>
           <Reveal>
             <Lead className="max-w-[580px] text-fg/80">
-              See every session, let always-on agents watch your projects, and step in only when one
-              needs you.
+              {m.site_landing_keep_body({}, { locale })}
             </Lead>
             <div className="mt-10 flex flex-wrap gap-3">
               <PrimaryCta icon={Download} href={HREF.download}>
-                Download CompozyOS
+                {m.site_landing_download({}, { locale })}
               </PrimaryCta>
               <SecondaryCta icon={Star} href={siteConfig.repoUrl}>
-                Star on GitHub
+                {m.site_landing_star({}, { locale })}
               </SecondaryCta>
             </div>
             <InstallCommand command={INSTALL_COMMAND} className="mt-4" />

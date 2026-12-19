@@ -42,10 +42,10 @@ import {
 } from "@/components/marketplace/marketplace-browse";
 import BundledExtensionPage, {
   generateStaticParams as generateBundledExtensionParams,
-} from "@/app/marketplace/bundled/[name]/page";
+} from "@/app/[locale]/marketplace/bundled/[name]/page";
 import MarketplaceEntryPage, {
   generateStaticParams as generateMarketplaceEntryParams,
-} from "@/app/marketplace/[entryId]/page";
+} from "@/app/[locale]/marketplace/[entryId]/page";
 import presetsFeed from "../../../../catalog/v3/marketplaces.json";
 import { bundledExtensions, parseBundledSkillFrontmatter } from "../marketplace-bundled";
 import {
@@ -74,6 +74,7 @@ import { pluginSnapshotSchema } from "../marketplace-plugins-schema";
 import {
   categoriesWithEntries,
   marketplaceCards,
+  marketplaceCardsFor,
   matchesCard,
   relatedCards,
   sortCards,
@@ -84,6 +85,26 @@ import {
 // Invariant: only the current extension feed reaches rendering, with validated identity, inputs and icons.
 // Owner: site catalog boundary. Canonical suite: marketplace-catalog.test.tsx.
 describe("marketplace catalog", () => {
+  it("localizes only official catalog prose and keeps installation identifiers", async () => {
+    const cards = marketplaceCardsFor("pt-BR");
+    for (const card of marketplaceCards) {
+      const translated = cards.find(item => item.id === card.id)!;
+      expect(translated.href).toBe(card.href);
+      const official = card.kind === "extension" && findEntry(card.id)?.tier === "official";
+      if (official) expect(translated.description).not.toBe(card.description);
+      else expect(translated).toEqual(card);
+    }
+    expect(cards.some(card => card.id === "github" && matchesCard(card, "repositórios"))).toBe(
+      true
+    );
+    render(
+      await MarketplaceEntryPage({
+        params: Promise.resolve({ locale: "pt-BR", entryId: "github" }),
+      })
+    );
+    expect(screen.getByText("Token de acesso pessoal do GitHub")).toBeDefined();
+    expect(screen.getByText(installCommand(findEntry("github")!))).toBeDefined();
+  });
   const feed = () => ({
     manifest_version: 3,
     generated_at: "2026-09-12T10:00:00Z",

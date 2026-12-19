@@ -1,13 +1,11 @@
-import type { Locale } from "@compozy/i18n";
+import { baseLocale, isLocale, locales, type Locale } from "@compozy/i18n";
 
-export const siteLocales = ["en", "pt-BR"] as const satisfies readonly Locale[];
-
-export function siteLocale(segment?: string): Locale {
-  return segment === "pt-BR" ? segment : "en";
-}
+export const siteLocales = locales;
 
 export function basePath(href: string): string {
-  const path = href.replace(/^\/pt-BR(?=\/|[?#]|$)/, "");
+  const segment = href.split(/[/?#]/, 2)[1];
+  if (!isLocale(segment)) return href;
+  const path = href.slice(segment.length + 1);
   return !path || /^[?#]/.test(path) ? "/" + path : path;
 }
 
@@ -19,5 +17,7 @@ export function sitePath(href: string, locale: Locale): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const path = basePath(href);
   if (!PUBLIC_ROUTE.test(path)) return href;
-  return locale === "en" ? path : `/${locale}${path}`;
+  return locale === baseLocale ? path : `/${locale}${path}`;
 }
+
+export type SitePageProps = { params: Promise<{ locale: string }> };

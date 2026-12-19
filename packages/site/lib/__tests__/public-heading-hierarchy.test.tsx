@@ -1,17 +1,17 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ErrorPage from "@/app/error";
-import HomePage from "@/app/(home)/page";
-import PricingPage from "@/app/(home)/pricing/page";
-import NotFound from "@/app/not-found";
-import BlogIndexPage from "@/app/blog/page";
-import BlogPostPage from "@/app/blog/[slug]/page";
-import CategoryArchivePage from "@/app/blog/categories/[category]/page";
-import ChangelogPage from "@/app/changelog/page";
-import PrivacyPage from "@/app/legal/privacy/page";
-import RefundsPage from "@/app/legal/refunds/page";
-import TermsPage from "@/app/legal/terms/page";
+import ErrorPage from "@/app/[locale]/error";
+import HomePage from "@/app/[locale]/(home)/page";
+import PricingPage from "@/app/[locale]/(home)/pricing/page";
+import NotFound from "@/app/[locale]/not-found";
+import BlogIndexPage from "@/app/[locale]/blog/page";
+import BlogPostPage from "@/app/[locale]/blog/[slug]/page";
+import CategoryArchivePage from "@/app/[locale]/blog/categories/[category]/page";
+import ChangelogPage from "@/app/[locale]/changelog/page";
+import PrivacyPage from "@/app/[locale]/legal/privacy/page";
+import RefundsPage from "@/app/[locale]/legal/refunds/page";
+import TermsPage from "@/app/[locale]/legal/terms/page";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
 
 vi.mock("next/link", () => ({
@@ -69,7 +69,7 @@ function expectNoSkippedHeadingLevels(): void {
 
 describe("public heading hierarchy", () => {
   it("keeps the landing page to one primary heading", async () => {
-    render(await HomePage());
+    render(await HomePage({ params: Promise.resolve({ locale: "en" }) }));
 
     // The h1 is the locked hero headline (COPY.md §2 Hero Lock). Section h2 copy is owned by
     // components/landing/__tests__/landing.test.tsx; this suite owns the hierarchy itself,
@@ -80,7 +80,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps blog index and category archive pages to one primary heading", async () => {
-    render(await BlogIndexPage());
+    render(await BlogIndexPage({ params: Promise.resolve({ locale: "en" }) }));
     // The approved blog draft titles the front page and every category view "Blog".
     expectSingleH1("Blog");
     cleanup();
@@ -102,7 +102,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps changelog and fallback pages to one primary heading", async () => {
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Changelog");
     cleanup();
 
@@ -114,23 +114,23 @@ describe("public heading hierarchy", () => {
     expectSingleH1("The site hit a recoverable boundary.");
   });
 
-  it("keeps pricing and legal pages to one primary heading without skipped levels", () => {
+  it("keeps pricing and legal pages to one primary heading without skipped levels", async () => {
     render(<PricingPage />);
     expectSingleH1("Free on your computer. Pro across all of them.");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<TermsPage />);
+    render(await TermsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Terms of Service");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<PrivacyPage />);
+    render(await PrivacyPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Privacy Policy");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<RefundsPage />);
+    render(await RefundsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Refund Policy");
     expectNoSkippedHeadingLevels();
   });

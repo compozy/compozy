@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 export const SIZE = { width: 1200, height: 630 } as const;
 
 // v1.2 redesign values (Satori takes literal colours): the #0a0a0a site surface, the shared
@@ -35,12 +36,12 @@ export function truncate(value: string | undefined, max: number): string {
   return `${value.slice(0, max - 3).trimEnd()}...`;
 }
 
-export function formatBlogDate(iso: string | undefined): string {
+export function formatBlogDate(iso: string | undefined, locale: Locale = "en"): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date
-    .toLocaleDateString("en-US", {
+    .toLocaleDateString(locale, {
       month: "short",
       day: "2-digit",
       year: "numeric",
