@@ -250,7 +250,7 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 		return exitCode
 	}
-	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", humanLabel("error: "), err); writeErr != nil {
+	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", humanLabel(humanErrorPrefix), err); writeErr != nil {
 		return exitCode
 	}
 	return exitCode
@@ -292,7 +292,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 	if title == "" {
 		title = diagnosticspkg.Redact(err.Error())
 	}
-	lines := []string{humanLabel("error: ") + title}
+	lines := []string{humanLabel(humanErrorPrefix) + title}
 	if detail := strings.TrimSpace(item.Message); detail != "" && detail != title {
 		lines = append(lines, "  "+detail)
 	}

@@ -3,15 +3,22 @@ package cli
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
-const cliPortuguese = "pt-BR"
+const (
+	cliPortuguese    = "pt-BR"
+	humanErrorPrefix = "error: "
+)
 
 //go:embed locale/pt-BR.json
 var portugueseSource []byte
@@ -42,6 +49,32 @@ func humanLabel(source string) string {
 		}
 	}
 	return source
+}
+
+func humanNumber(value int64) string {
+	if usePortuguese() {
+		return uilocale.Portuguese.Number(value)
+	}
+	return strconv.FormatInt(value, 10)
+}
+
+func humanBytes(value int64) string {
+	label := "%s bytes"
+	if value == 1 && usePortuguese() {
+		label = "%s byte"
+	}
+	return fmt.Sprintf(humanLabel(label), humanNumber(value))
+}
+
+func humanTimestamp(value time.Time) string {
+	if usePortuguese() {
+		return value.Format("02/01/2006 15:04:05 -07:00")
+	}
+	return value.Format(time.RFC3339)
+}
+
+func humanBool(value bool) string {
+	return humanLabel(strconv.FormatBool(value))
 }
 
 func humanTableLabels(title string, headers []string) (string, []string) {

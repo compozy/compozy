@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
 )
 
@@ -252,6 +253,37 @@ func TestResultOutputFormatErrors(t *testing.T) {
 }
 
 func TestHumanOutputLanguage(t *testing.T) {
+	t.Run("Should localize terminal notices without rewriting names, command data or JSON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		command, output := newOutputTestCommand(t, OutputJSON)
+		command.SetContext(t.Context())
+		fixed := time.Date(2026, time.August, 25, 12, 30, 0, 0, time.UTC)
+		bundle := terminalListBundle(command, []contract.TerminalInfoPayload{{
+			ID: "term-test", Title: "running", State: contract.TerminalStateRunning,
+			CreatedAt: fixed.Add(-2 * time.Minute),
+		}}, func() time.Time { return fixed })
+		rendered, err := bundle.human()
+		if err != nil || !strings.Contains(rendered, "term-test\trunning\tem execução\thá 2m") {
+			t.Fatalf("terminal list = %q, %v", rendered, err)
+		}
+		if err := writeCommandOutput(command, bundle); err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			Terminals []contract.TerminalInfoPayload
+		}
+		if err := json.Unmarshal(output.Bytes(), &data); err != nil || len(data.Terminals) != 1 ||
+			data.Terminals[0].State != contract.TerminalStateRunning || data.Terminals[0].Title != "running" {
+			t.Fatalf("terminal JSON = %q, %v", output, err)
+		}
+		for count, want := range map[int]string{1: "1 byte", 1234: "1.234 bytes"} {
+			got, err := terminalAnsweredInputBundle("input-a", count, false).human()
+			if err != nil || got != "Entrada enviada ("+want+")." {
+				t.Fatalf("input result = %q, %v", got, err)
+			}
+		}
+	})
+
 	t.Run("Should translate headers and keep names and machine output intact", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", "en")
 		bundle := agentListBundle([]AgentRecord{{Name: "Session", Provider: "Model"}})
