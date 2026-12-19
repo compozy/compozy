@@ -134,7 +134,7 @@ func tabDownloads(
 		return nil, err
 	}
 	names, err := f.Readdirnames(-1)
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err := errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
 	var older []workspacedb.BrowserArtifact
@@ -191,7 +191,7 @@ func (t *liveTab) downloadNotices(ctx context.Context) ([]mediaNotice, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
-	if err = errors.Join(err, root.Close()); err != nil {
+	if err := errors.Join(err, root.Close()); err != nil {
 		return nil, err
 	}
 	t.mu.Lock()

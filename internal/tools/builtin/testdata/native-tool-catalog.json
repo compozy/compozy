@@ -932,7 +932,7 @@
     "read_only": false,
     "destructive": false,
     "open_world": true,
-    "input_schema_digest": "de5f07655fcecc1538483840677521a8f59c7071a1a32c276a03251ea07ed67c",
+    "input_schema_digest": "62e99b488bfc26df7c77098a23e23b519cf2a64bb42d5cddf30d5808302b56d2",
     "output_schema_digest": "324ee842c2c4ba387a5671c51564681b0a4404f5ad46416f02caac7e43e3bdb0",
     "result_contract": "single",
     "single_result_reason": "minimal"

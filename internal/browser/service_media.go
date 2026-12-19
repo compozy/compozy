@@ -49,7 +49,6 @@ type tabMedia struct {
 	lastInput                  time.Time
 	lastInputEpoch             uint64
 	navigations                int
-	popups                     uint64
 }
 
 type mediaChooser struct {
@@ -186,14 +185,6 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 
 func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
-	case "Target.attachedToTarget":
-		var p pageEvent
-		if json.Unmarshal(e.Params, &p) == nil && p.TargetInfo.Type == targetPage {
-			t.mu.Lock()
-			t.media.popups++
-			t.mu.Unlock()
-		}
-		return false, nil
 	case cdpFetchRequestPaused:
 		return t.mediaResponse(ctx, e)
 	case cdpPageFrameNavigated,
@@ -334,10 +325,13 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
-	if c := t.media.chooser; c != nil &&
-		(main || c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) && (e.Method == cdpPageFrameNavigated || e.Method == cdpFrameDetached) ||
-			c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
-		t.clearChooserLocked()
+	if c := t.media.chooser; c != nil {
+		frameChanged := c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) &&
+			(e.Method == cdpPageFrameNavigated || e.Method == cdpFrameDetached)
+		sessionClosed := c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID
+		if main || frameChanged || sessionClosed {
+			t.clearChooserLocked()
+		}
 	}
 	if main {
 		t.media.document++

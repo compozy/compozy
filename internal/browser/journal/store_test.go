@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -167,7 +168,10 @@ func TestJournalStore(t *testing.T) {
 			{ID: "v", ProfileID: "p", TabID: "tab", CreatedAt: stamp + 1},
 			{ID: "d", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "100X1"},
 			{ID: "c", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "other"},
-			{ID: "b", ProfileID: "p", TabID: "tab", CreatedAt: stamp, TabTitle: "100%_Match", Kind: "act", Outcome: "failed", ErrorCode: "stale_ref"},
+			{
+				ID: "b", ProfileID: "p", TabID: "tab", CreatedAt: stamp, TabTitle: "100%_Match",
+				Kind: "act", Summary: "Could not click.", Outcome: "failed", ErrorCode: "stale_ref",
+			},
 			{ID: "a", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "100%_match", Kind: "error"},
 		} {
 			row.ActorKind = "agent"
@@ -184,7 +188,42 @@ func TestJournalStore(t *testing.T) {
 		if err != nil || len(facets.Tabs) != 1 || facets.Tabs[0].Count != 4 || len(facets.Actors) != 1 {
 			t.Fatal(facets, err)
 		}
-		req.Q = "100%_match"
+		if !slices.Equal(facets.Outcomes, []browser.JournalFacet{
+			{Value: "failed", Label: "failed", Count: 2},
+			{Value: "ok", Label: "ok", Count: 2},
+		}) {
+			t.Fatal(facets.Outcomes)
+		}
+		req.Outcome = "failed"
+		facets, err = repo.Facets(ctx, store.Scope, req)
+		if err != nil || len(facets.Outcomes) != 1 || facets.Outcomes[0].Value != "failed" ||
+			facets.Outcomes[0].Count != 2 || len(facets.Tabs) != 1 || facets.Tabs[0].Count != 2 {
+			t.Fatal(facets, err)
+		}
+		failed, err := store.List(ctx, req)
+		if err != nil || len(failed.Entries) != 1 || failed.Entries[0].ID != "b" || failed.NextCursor == "" {
+			t.Fatal(failed, err)
+		}
+		var buf bytes.Buffer
+		export := browser.JournalExportRequest{JournalListRequest: req, Format: "json-zip"}
+		if err := store.Export(ctx, "default", export, &buf); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := fs.ReadFile(archive, "journal.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var exported []Entry
+		if err := json.Unmarshal(doc, &exported); err != nil || len(exported) != 2 ||
+			exported[0].ID != "b" || exported[0].Kind != "act" || exported[0].Outcome != "failed" ||
+			exported[1].ID != "a" || exported[1].Kind != "error" || exported[1].Outcome != "failed" {
+			t.Fatal(exported, err)
+		}
+		req.Outcome, req.Q = "", "100%_match"
 		page, err := store.List(ctx, req)
 		if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "b" ||
 			page.Entries[0].ErrorCode != "stale_ref" ||
@@ -196,9 +235,17 @@ func TestJournalStore(t *testing.T) {
 		if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "a" || page.Entries[0].Outcome != "failed" {
 			t.Fatal(page, err)
 		}
-		req.Q = "other"
+		req.Outcome = "failed"
+		if _, err = store.List(ctx, req); err == nil {
+			t.Fatal("cursor crossed outcomes")
+		}
+		req.Outcome, req.Q = "", "other"
 		if _, err = store.List(ctx, req); err == nil {
 			t.Fatal("cursor crossed searches")
+		}
+		req.Cursor, req.Outcome = "", "error"
+		if _, err = store.List(ctx, req); err == nil {
+			t.Fatal("accepted an event kind as an outcome")
 		}
 	})
 	t.Run("Should list committed visits from this profile and exclude passive rows", func(t *testing.T) {
@@ -252,7 +299,7 @@ func TestJournalStore(t *testing.T) {
 		dst := exportWriter{t.Context(), io.Discard, &budget}
 		if err := writeEntry(
 			dst,
-			exportedEntry{Entry: Entry{Summary: strings.Repeat("x", 1024)}},
+			exportedEntry{Summary: strings.Repeat("x", 1024)},
 			false,
 			true,
 		); !errors.Is(
@@ -286,10 +333,7 @@ func TestJournalStore(t *testing.T) {
 		}
 		for _, format := range []string{"markdown-zip", "json-zip"} {
 			var buf bytes.Buffer
-			req := browser.JournalExportRequest{
-				Format:             format,
-				JournalListRequest: browser.JournalListRequest{Limit: 1},
-			}
+			req := browser.JournalExportRequest{Format: format, Limit: 1}
 			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
 				t.Fatal(err)
 			}

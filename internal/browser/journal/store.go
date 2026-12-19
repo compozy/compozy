@@ -58,12 +58,18 @@ func journalFilter(req browser.JournalListRequest) (Filter, error) {
 		SessionID: req.SessionID,
 		Kind:      req.Kind,
 		ActorKind: req.ActorKind,
+		Outcome:   req.Outcome,
 		Q:         strings.ToLower(strings.TrimSpace(req.Q)),
 		Since:     req.Since.UTC(),
 		Until:     req.Until.UTC(),
 	}
 	switch f.ActorKind {
 	case "", browser.ActorAgent, browser.ActorHuman, browser.ActorSystem, browser.ActorApp, browser.ActorExtension:
+	default:
+		return Filter{}, invalid()
+	}
+	switch f.Outcome {
+	case "", "ok", "failed", "interrupted", "applied_unrecorded":
 	default:
 		return Filter{}, invalid()
 	}

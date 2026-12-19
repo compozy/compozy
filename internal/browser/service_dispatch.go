@@ -125,32 +125,25 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.engineResult(ctx, a, op)
 	case opDownloads, opDownloadDismiss:
 		return m.manageDownloads(ctx, a, id, op, raw)
-	case opRecentVisits:
-		if err := decodeInput(raw, &struct{}{}); err != nil {
-			return nil, err
-		}
-		return m.recentVisits(ctx, a)
+	case "journal-list", "journal-export", opJournalFacets, opRecentVisits:
+		return m.executeJournal(ctx, a, op, id, raw)
 	case "servers":
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
 		}{servers}, err
-	case "journal-list", opJournalFacets:
+	default:
+		return m.executeWorkspace(ctx, a, op, id, raw)
+	}
+}
 
-		var r JournalListRequest
-		if err := decodeInput(raw, &r); err != nil {
+func (m *Manager) executeJournal(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	switch op {
+	case opRecentVisits:
+		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
 		}
-		if id != "" {
-			r.TabID = id
-		}
-		if op == opJournalFacets {
-			if err := m.journalAccess(ctx, a, r.TabID); err != nil {
-				return nil, err
-			}
-			return m.cfg.Journal.Facets(ctx, a, r)
-		}
-		return m.ListJournal(ctx, a, r)
+		return m.recentVisits(ctx, a)
 	case "journal-export":
 		var r JournalExportRequest
 		if err := decodeInput(raw, &r); err != nil {
@@ -160,9 +153,21 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 			r.TabID = id
 		}
 		return m.ExportJournal(ctx, a, r)
-	default:
-		return m.executeWorkspace(ctx, a, op, id, raw)
 	}
+	var r JournalListRequest
+	if err := decodeInput(raw, &r); err != nil {
+		return nil, err
+	}
+	if id != "" {
+		r.TabID = id
+	}
+	if op == opJournalFacets {
+		if err := m.journalAccess(ctx, a, r.TabID); err != nil {
+			return nil, err
+		}
+		return m.cfg.Journal.Facets(ctx, a, r)
+	}
+	return m.ListJournal(ctx, a, r)
 }
 
 func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
@@ -322,7 +327,6 @@ func AllowsApp(op string) bool {
 		"servers",
 		"uploads",
 		mediaDownload,
-		opDownloads, opDownloadDismiss, opJournalFacets, opRecentVisits,
 		"pdf",
 		"journal-list",
 		"journal-export":
@@ -358,28 +362,17 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 }
 
 // Suppress duplicate navigation records while the API owns the navigation.
-// A popup created by an action requires the operator's attention.
 func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
-	var popups uint64
-	if t != nil {
-		t.mu.Lock()
-		popups = t.media.popups
-		if op == opNavigate {
-			t.media.navigations++
-		}
-		t.mu.Unlock()
+	if t == nil || op != opNavigate {
+		return m.execute(ctx, a, op, id, raw)
 	}
-	out, err := m.execute(ctx, a, op, id, raw)
-	if t != nil {
+	t.mu.Lock()
+	t.media.navigations++
+	t.mu.Unlock()
+	defer func() {
 		t.mu.Lock()
-		if op == opNavigate {
-			t.media.navigations--
-		}
-		if action, ok := out.(ActResult); ok && t.media.popups != popups {
-			action.HumanActionRequired = true
-			out = action
-		}
+		t.media.navigations--
 		t.mu.Unlock()
-	}
-	return out, err
+	}()
+	return m.execute(ctx, a, op, id, raw)
 }

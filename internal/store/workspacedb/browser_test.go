@@ -44,7 +44,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 6 || status.AppliedCount != 6 {
+		if err != nil || status.Version != 7 || status.AppliedCount != 7 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -56,6 +56,54 @@ func TestBrowserStorage(t *testing.T) {
 			ID: "default", ProfileID: "owner", Name: "Default", PartitionHash: "1234567890abcdef1234",
 		}); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should preserve version six rows and leave new browser fields null", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		options := Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()}
+		path, err := workspaceDatabasePath(options.HomeDir, options.WorkspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+			stepper, err := store.NewMigrationStepper(ctx, db, MigrationStream())
+			if err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 6); err != nil {
+				return err
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO browser_tabs
+				(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at)
+				VALUES ('tab','owner','default','human','operator','{}',1,1)`); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO browser_journal_entries
+				(id,tab_id,profile_id,actor_kind,actor_id,kind,url,summary,created_at)
+				VALUES ('entry','tab','owner','human','operator','error','https://shop.test','Failed.',2)`)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := previous.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db := openWorkspaceTestDB(ctx, t, options)
+		q := sqlcgen.New(db.DB())
+		tab, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "tab"})
+		if err != nil || tab.CreatorKind != "human" || tab.CreatorID != "operator" || tab.Background.Valid {
+			t.Fatalf("tab after upgrade = %+v, error = %v", tab, err)
+		}
+		entry, err := q.GetBrowserJournalEntry(
+			ctx,
+			sqlcgen.GetBrowserJournalEntryParams{ProfileID: "owner", ID: "entry"},
+		)
+		if err != nil || entry.TabID != tab.ID || entry.Kind != "error" || entry.Summary != "Failed." ||
+			entry.TabTitle.Valid || entry.ActorLabel.Valid || entry.Outcome.Valid || entry.ErrorCode.Valid {
+			t.Fatalf("journal entry after upgrade = %+v, error = %v", entry, err)
 		}
 	})
 

@@ -83,6 +83,29 @@ func browserToolMutates(id toolspkg.ToolID) bool {
 	}
 }
 
+// Native tools preserve domain errors through ToolError. Keep false flags in
+// the structured result, including on clients that omit zero-valued fields.
+func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
+	failure := browserToolFailure(err, phase, browserToolMutates(id))
+	refusal := toolspkg.NewToolError(toolspkg.ErrorCode(failure.Code), id, failure.Message, failure)
+	refusal.HTTPStatus = browser.HTTPStatus(failure.Code)
+	refusal.PublicMessage = failure.Message
+	refusal.Retryable = *failure.Retryable
+	details := map[string]any{
+		"phase":                     failure.Phase,
+		"retryable":                 refusal.Retryable,
+		"effect_may_have_committed": *failure.EffectMayHaveCommitted,
+	}
+	partial, encodeErr := structuredResult(details, string(failure.Code))
+	if encodeErr != nil {
+		return errors.Join(refusal, encodeErr)
+	}
+	if err := json.Unmarshal(partial.Structured, &refusal.RemoteDetails); err != nil {
+		return errors.Join(refusal, err)
+	}
+	return refusal.WithPartialResult(partial)
+}
+
 func (n *daemonNativeTools) browserCall(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -91,7 +114,7 @@ func (n *daemonNativeTools) browserCall(
 	phase := "validate"
 	defer func() {
 		if err != nil {
-			err = browserToolFailure(err, phase, browserToolMutates(req.ToolID))
+			err = browserNativeError(req.ToolID, phase, err)
 		}
 	}()
 	var empty toolspkg.ToolResult
