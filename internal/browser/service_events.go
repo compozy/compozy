@@ -91,7 +91,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {
 	switch e.Method {
 	case "Page.windowOpen":
-		if e.SessionID == "" && t.snapshot().Runtime == RuntimeHeadless {
+		if e.SessionID == "" {
 			t.expectPopup()
 		}
 		return nil

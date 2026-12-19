@@ -465,7 +465,7 @@ func TestBrowserInteractions(t *testing.T) {
 			}
 			return len(list.Tabs) == 2 && child != "" && tab.snapshot().Title == "Connected", err
 		}))
-		if action.PopupTabID != child || action.HumanActionRequired {
+		if action.PopupTabID != child || !action.HumanActionRequired {
 			t.Fatalf("Popup action = %+v, want child %s", action, child)
 		}
 		requireOK(t, m.Close(ctx, a, view.TabID))

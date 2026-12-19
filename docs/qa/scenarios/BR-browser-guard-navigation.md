@@ -35,7 +35,7 @@ Integrated Browser · S10 · US-017 · IT-017
 14. Open an unreachable address. Check the error and retry in the same tab. Confirm a successful load removes the error.
 15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.
 16. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
-17. Open a popup with an agent click. Check that `popup_tab_id` identifies the child without a human action request.
+17. Open a popup with an agent click. Confirm `popup_tab_id` identifies the child and `human_action_required` is true.
 18. Let the popup close itself. Read the child. Expect HTTP 404 with `closed_by_page` and no operator notification.
 19. Stop a completed load. Expect HTTP 200. Repeat after a new navigation. Expect HTTP 409 with `browser_stale_ref`.
 20. Compare failures on both runtimes. Confirm that the same refused connection gives `net::ERR_CONNECTION_REFUSED` on each runtime.
