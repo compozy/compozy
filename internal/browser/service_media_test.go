@@ -67,9 +67,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatal(first)
 		}
 		actor := Actor{Kind: ActorHuman}
-		answer := DialogAnswer{
-			DialogResponse: DialogResponse{DialogID: first.DialogID, DocumentGen: first.DocumentGen, Accept: true},
-		}
+		answer := DialogAnswer{DialogID: first.DialogID, DocumentGen: first.DocumentGen, Accept: true}
 		requireOK(t, tab.answerDialog(ctx, actor, 1, answer))
 		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
 		second := open()
@@ -140,7 +138,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 				ctx,
 				Actor{Kind: ActorHuman},
 				1,
-				DialogAnswer{DialogResponse: DialogResponse{Accept: true}},
+				DialogAnswer{Accept: true},
 			),
 		)
 		if !released {
@@ -414,17 +412,17 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireOK(t, err)
 			input, err := json.Marshal(
 				MediaPreview{
-					AnnotationIdentity: AnnotationIdentity{Session: s.ID},
-					TargetID:           "other",
-					Property:           "color",
-					Value:              "red",
+					Session:  s.ID,
+					TargetID: "other",
+					Property: "color",
+					Value:    "red",
 				},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
 			requireCode(t, err, ErrorCodeStaleRef)
 			input, err = json.Marshal(
-				MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"},
+				MediaCommit{Session: s.ID, TargetSession: "session"},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)

@@ -313,9 +313,9 @@ func (m *Manager) CommitAnnotation(
 		return AnnotationRecord{}, err
 	}
 	request := MediaCommit{
-		AnnotationIdentity: AnnotationIdentity{Session: sid},
-		TargetSession:      r.SessionID,
-		Comment:            r.Comment,
+		Session:       sid,
+		TargetSession: r.SessionID,
+		Comment:       r.Comment,
 	}
 	for _, target := range r.Elements {
 		request.TargetIDs = append(request.TargetIDs, s.targetID(target))

@@ -135,16 +135,6 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
-		switch op {
-		case "journal-list", "journal-export", "journal-facets":
-			// Reject this filter until the journal store applies it before pagination.
-			if c.Query(journalOutcomeKey) != "" {
-				c.JSON(http.StatusNotImplemented, browser.Error{
-					Code: "not_implemented", Message: "The journal does not support the outcome filter yet.",
-				})
-				return
-			}
-		}
 		ctx := c.Request.Context()
 		id := c.Param("tab_id")
 		if id == "" {

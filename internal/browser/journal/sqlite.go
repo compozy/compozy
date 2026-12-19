@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -32,7 +33,8 @@ const effectiveOutcome = `coalesce(outcome,CASE WHEN kind='error' THEN 'failed' 
 func predicates(scope Scope, f Filter) ([]string, []any) {
 	where := []string{
 		"profile_id = ?",
-		`NOT EXISTS (SELECT 1 FROM browser_tabs t WHERE t.id=j.tab_id AND t.profile_id=j.profile_id AND t.browser_profile='incognito')`,
+		`NOT EXISTS (SELECT 1 FROM browser_tabs t WHERE t.id=j.tab_id
+ AND t.profile_id=j.profile_id AND t.browser_profile='incognito')`,
 	}
 	args := []any{scope.ProfileID}
 	for _, field := range []struct{ predicate, value string }{
@@ -59,7 +61,8 @@ func predicates(scope Scope, f Filter) ([]string, []any) {
 	if f.Q != "" {
 		where = append(
 			where,
-			`(instr(lower(summary),?)>0 OR instr(lower(url),?)>0 OR instr(lower(tab_title),?)>0 OR instr(lower(actor_label),?)>0)`,
+			`(instr(lower(summary),?)>0 OR instr(lower(url),?)>0
+ OR instr(lower(tab_title),?)>0 OR instr(lower(actor_label),?)>0)`,
 		)
 		args = append(args, f.Q, f.Q, f.Q, f.Q)
 	}
@@ -76,6 +79,7 @@ func (s SQLite) Facets(
 		Sessions: []browser.JournalFacet{},
 		Kinds:    []browser.JournalFacet{},
 		Actors:   []browser.JournalFacet{},
+		Outcomes: []browser.JournalFacet{},
 	}
 	f, err := journalFilter(req)
 	if err != nil || scope.ProfileID == "" {
@@ -86,15 +90,21 @@ func (s SQLite) Facets(
 		return out, err
 	}
 	where, args := predicates(scope, f)
-	query := `WITH filtered AS (
+	const source = `WITH filtered AS (
  SELECT tab_id,tab_title,url,session_id,kind,actor_kind,actor_label,` + effectiveOutcome + ` AS result
- FROM browser_journal_entries j WHERE ` + strings.Join(where, " AND ") + `)
- SELECT 'tab',tab_id,coalesce(max(nullif(tab_title,'')),max(nullif(url,'')),tab_id),count(*) FROM filtered GROUP BY tab_id
+ FROM browser_journal_entries j`
+	var query strings.Builder
+	query.WriteString(store.AppendWhere(source, where))
+	query.WriteString(`)
+ SELECT 'tab',tab_id,coalesce(max(nullif(tab_title,'')),max(nullif(url,'')),tab_id),count(*)
+ FROM filtered GROUP BY tab_id
  UNION ALL SELECT 'session',session_id,session_id,count(*) FROM filtered WHERE session_id<>'' GROUP BY session_id
  UNION ALL SELECT 'kind',kind,kind,count(*) FROM filtered GROUP BY kind
- UNION ALL SELECT 'actor',actor_kind,coalesce(max(nullif(actor_label,'')),actor_kind),count(*) FROM filtered GROUP BY actor_kind
- ORDER BY 1,4 DESC,2`
-	rows, err := db.QueryContext(ctx, query, args...)
+ UNION ALL SELECT 'actor',actor_kind,coalesce(max(nullif(actor_label,'')),actor_kind),count(*)
+ FROM filtered GROUP BY actor_kind
+ UNION ALL SELECT 'outcome',result,result,count(*) FROM filtered GROUP BY result
+ ORDER BY 1,4 DESC,2`)
+	rows, err := db.QueryContext(ctx, query.String(), args...)
 	if err != nil {
 		return out, err
 	}
@@ -114,6 +124,8 @@ func (s SQLite) Facets(
 			out.Kinds = append(out.Kinds, item)
 		case "actor":
 			out.Actors = append(out.Actors, item)
+		case "outcome":
+			out.Outcomes = append(out.Outcomes, item)
 		}
 	}
 	return out, rows.Err()
@@ -126,18 +138,18 @@ func (s SQLite) Scan(ctx context.Context, scope Scope, f Filter, before Position
 	if err != nil {
 		return nil, err
 	}
-	var query strings.Builder
-	query.WriteString(
-		`SELECT id,tab_id,profile_id,actor_kind,actor_id,coalesce(session_id,''),coalesce(loop_run_id,''),kind,url,
- summary,coalesce(detail_json,''),coalesce(artifact_id,''),duration_ms,created_at,coalesce(tab_title,''),coalesce(actor_label,''),
- coalesce(error_code,''),` + effectiveOutcome + ` FROM browser_journal_entries j WHERE `,
-	)
+	const source = `SELECT id,tab_id,profile_id,actor_kind,actor_id,coalesce(session_id,''),coalesce(loop_run_id,''),
+ kind,url,
+ summary,coalesce(detail_json,''),coalesce(artifact_id,''),duration_ms,created_at,
+ coalesce(tab_title,''),coalesce(actor_label,''),coalesce(error_code,''),` + effectiveOutcome + `
+ FROM browser_journal_entries j`
 	where, args := predicates(scope, f)
 	if before.ID != "" {
 		where = append(where, "(created_at,id) < (?,?)")
 		args = append(args, before.CreatedAt, before.ID)
 	}
-	query.WriteString(strings.Join(where, " AND "))
+	var query strings.Builder
+	query.WriteString(store.AppendWhere(source, where))
 	query.WriteString(" ORDER BY created_at DESC,id DESC LIMIT ?")
 	rows, err := db.QueryContext(ctx, query.String(), append(args, limit)...)
 	if err != nil {

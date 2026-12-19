@@ -22,6 +22,21 @@ import (
 
 type browserMediaFixture struct{ core.BrowserService }
 
+func (browserMediaFixture) GetArtifact(
+	_ context.Context, actor browser.Actor, id string,
+) (browser.ArtifactHandle, error) {
+	if actor.WorkspaceID != "ws" || id != "bart_capture" {
+		return browser.ArtifactHandle{}, &browser.Error{Code: browser.ErrorCodePermissionDenied}
+	}
+	var imageData bytes.Buffer
+	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 800, 400))); err != nil {
+		return browser.ArtifactHandle{}, err
+	}
+	return browser.ArtifactHandle{
+		MIMEType: "image/png", Bytes: int64(imageData.Len()), Body: io.NopCloser(&imageData),
+	}, nil
+}
+
 func (browserMediaFixture) Upload(
 	_ context.Context,
 	_ browser.Actor,
@@ -45,6 +60,19 @@ func (browserMediaFixture) Upload(
 	return browser.ActResult{TabID: tab, Action: "upload", OK: true}, nil
 }
 
+func (f browserMediaFixture) UploadForDocument(
+	ctx context.Context,
+	actor browser.Actor,
+	tab, chooser string,
+	generation uint64,
+	next func() (browser.UploadFile, error),
+) (browser.ActResult, error) {
+	if generation != 7 {
+		return browser.ActResult{}, &browser.Error{Code: browser.ErrorCodeStaleRef}
+	}
+	return f.Upload(ctx, actor, tab, chooser, next)
+}
+
 func (browserMediaFixture) Download(context.Context, browser.Actor, string, string) (browser.ArtifactHandle, error) {
 	return browser.ArtifactHandle{Filename: "test.html", Bytes: 4, Body: io.NopCloser(strings.NewReader("test"))}, nil
 }
@@ -62,6 +90,33 @@ func (browserMediaFixture) PDF(_ context.Context, _ browser.Actor, tab, id strin
 }
 
 func TestBrowserMediaRoutes(t *testing.T) {
+	t.Run("Should resize authorized artifact images only when the HTTP request specifies a width", func(t *testing.T) {
+		t.Parallel()
+		url := browserHTTP(t, browserMediaFixture{}) + "/api/workspaces/ws/browser-artifacts/bart_capture"
+		client := http.Client{Timeout: 5 * time.Second}
+		for _, tc := range []struct {
+			query string
+			width int
+		}{{"", 800}, {"?w=320", 320}, {"?w=480", 480}, {"?w=321", 0}, {"?w=bad", 0}} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url+tc.query, nil)
+			browserCheck(t, err)
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			data, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if tc.width == 0 {
+				if resp.StatusCode != http.StatusBadRequest || !bytes.Contains(data, []byte("invalid_request")) {
+					t.Fatalf("%s returned %d, expected invalid_request", tc.query, resp.StatusCode)
+				}
+				continue
+			}
+			cfg, err := png.DecodeConfig(bytes.NewReader(data))
+			browserCheck(t, err)
+			if resp.StatusCode != http.StatusOK || cfg.Width != tc.width || cfg.Height != tc.width/2 {
+				t.Fatalf("%s returned %d with %dx%d", tc.query, resp.StatusCode, cfg.Width, cfg.Height)
+			}
+		}
+	})
 	t.Run("Should limit thumbnail widths and preserve small PNG dimensions", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -104,16 +159,29 @@ func TestBrowserMediaRoutes(t *testing.T) {
 		_, err = file.Write(make([]byte, 5<<20))
 		browserCheck(t, err)
 		browserCheck(t, writer.Close())
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/uploads", &buf)
-		browserCheck(t, err)
-		req.Header.Set("Content-Type", writer.FormDataContentType())
 		client := http.Client{Timeout: 10 * time.Second}
-		resp, err := client.Do(req)
-		browserCheck(t, err)
-		data, err := io.ReadAll(resp.Body)
-		browserCheck(t, errors.Join(err, resp.Body.Close()))
-		if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"ok":true`)) {
-			t.Fatalf("upload = %d %s", resp.StatusCode, data)
+		for _, tc := range []struct {
+			query  string
+			status int
+			want   string
+		}{
+			{"", http.StatusOK, `"ok":true`},
+			{"?document_gen=7", http.StatusOK, `"ok":true`},
+			{"?document_gen=6", http.StatusConflict, "browser_stale_ref"},
+			{"?document_gen=0", http.StatusBadRequest, "invalid_request"},
+		} {
+			req, err := http.NewRequestWithContext(
+				t.Context(), http.MethodPost, base+"/uploads"+tc.query, bytes.NewReader(buf.Bytes()),
+			)
+			browserCheck(t, err)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			data, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != tc.status || !bytes.Contains(data, []byte(tc.want)) {
+				t.Fatalf("upload %s = %d %s", tc.query, resp.StatusCode, data)
+			}
 		}
 	})
 	t.Run("Should sandbox verified documents and force binary download handling", func(t *testing.T) {
