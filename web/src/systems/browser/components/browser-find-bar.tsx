@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, SearchInput } from "@compozy/ui";
@@ -15,6 +17,8 @@ export function BrowserFindBar({
   tabId: string;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const [text, setText] = useState("");
   const client = useQueryClient();
   const find = useMutation({
@@ -38,7 +42,7 @@ export function BrowserFindBar({
   return (
     <div className="absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop">
       <SearchInput
-        aria-label="Find on page"
+        aria-label={m.browser_find_on_page({}, { locale })}
         autoFocus
         value={text}
         onChange={value => {
@@ -51,12 +55,16 @@ export function BrowserFindBar({
         }}
       />
       <span role="status" className="text-meta text-muted-foreground">
-        {find.error ? "Find unavailable" : find.data?.value === false ? "No match" : ""}
+        {find.error
+          ? m.browser_find_unavailable({}, { locale })
+          : find.data?.value === false
+            ? m.browser_no_match({}, { locale })
+            : ""}
       </span>
       <Button
         variant="quiet"
         size="icon-sm"
-        aria-label="Previous match"
+        aria-label={m.browser_previous_match({}, { locale })}
         disabled={disabled}
         onClick={() => find.mutate(true)}
       >
@@ -65,13 +73,18 @@ export function BrowserFindBar({
       <Button
         variant="quiet"
         size="icon-sm"
-        aria-label="Next match"
+        aria-label={m.browser_next_match({}, { locale })}
         disabled={disabled}
         onClick={() => find.mutate(false)}
       >
         <ChevronDown />
       </Button>
-      <Button variant="quiet" size="icon-sm" aria-label="Close find bar" onClick={onClose}>
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        aria-label={m.browser_close_find_bar({}, { locale })}
+        onClick={onClose}
+      >
         <X />
       </Button>
     </div>

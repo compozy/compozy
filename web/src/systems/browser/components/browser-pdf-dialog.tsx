@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Dialog, DialogContent, DialogTitle, FilePdfPreview, Spinner } from "@compozy/ui";
 import { createPdfWorker } from "@compozy/ui/lib/pdf-worker";
 import { useBrowserPdf } from "../hooks/use-browser-pdf";
@@ -12,6 +14,8 @@ interface BrowserPdfDialogProps {
 }
 
 export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdfDialogProps) {
+  const locale = useLocale();
+
   const { data: preview, isPending, isError } = useBrowserPdf(scope, tabId, document.id);
   return (
     <Dialog
@@ -29,14 +33,14 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
               variant="outline"
               onClick={() => saveBrowserFile(preview, document.name)}
             >
-              Save
+              {m.browser_save({}, { locale })}
             </Button>
           )}
         </div>
         {isPending && <Spinner className="m-auto" />}
         {isError && (
           <p role="alert" className="m-auto text-small-body text-muted-foreground">
-            The PDF could not load. Open it again from the page.
+            {m.browser_the_pdf_could_not_load_open_it_again({}, { locale })}
           </p>
         )}
         {preview && (
@@ -46,7 +50,7 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
             workerFactory={createPdfWorker}
             fallback={
               <p role="alert" className="m-auto text-small-body text-muted-foreground">
-                The PDF preview failed. Save the file to open it in another app.
+                {m.browser_the_pdf_preview_failed_save_the_file_to({}, { locale })}
               </p>
             }
           />

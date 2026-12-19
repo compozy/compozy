@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -31,21 +34,41 @@ export interface BrowserWorkspaceJournalProps extends BrowserScope {
   tabId?: string;
   onOpenTab?: (id: string) => void;
 }
+function journalKindLabel(kind: string, locale = getLocale()) {
+  switch (kind) {
+    case "navigate":
+      return m.browser_navigation({}, { locale });
+    case "act":
+      return m.browser_action({}, { locale });
+    case "control":
+      return m.browser_control_change({}, { locale });
+    case "save_screenshot":
+      return m.browser_screenshot({}, { locale });
+    case "request-login":
+      return m.browser_login_request({}, { locale });
+    case "error":
+      return m.browser_errors({}, { locale });
+    default:
+      return kind;
+  }
+}
 function JournalKind({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const locale = useLocale();
+
   return (
     <NativeSelect
       size="sm"
-      aria-label="Event kind"
+      aria-label={m.browser_event_kind({}, { locale })}
       value={value}
       onChange={event => onChange(event.target.value)}
     >
-      <option value="">All events</option>
-      <option value="navigate">Navigation</option>
-      <option value="act">Action</option>
-      <option value="control">Control change</option>
-      <option value="save_screenshot">Screenshot</option>
-      <option value="request-login">Login request</option>
-      <option value="error">Errors</option>
+      <option value="">{m.browser_all_events({}, { locale })}</option>
+      <option value="navigate">{m.browser_navigation({}, { locale })}</option>
+      <option value="act">{m.browser_action({}, { locale })}</option>
+      <option value="control">{m.browser_control_change({}, { locale })}</option>
+      <option value="save_screenshot">{m.browser_screenshot({}, { locale })}</option>
+      <option value="request-login">{m.browser_login_request({}, { locale })}</option>
+      <option value="error">{m.browser_errors({}, { locale })}</option>
     </NativeSelect>
   );
 }
@@ -58,14 +81,16 @@ function JournalTabFilter({
   value: string;
   onChange: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   const tabs = useBrowserTabs(scope);
   const journal = useBrowserJournal(scope, { limit: 200 });
   const choices = new Map<string, string>();
   for (const tab of tabs.tabs)
-    choices.set(tab.tab_id, (tab.title || tab.url || tab.tab_id) + " · Live");
+    choices.set(tab.tab_id, (tab.title || tab.url || tab.tab_id) + m.browser_live({}, { locale }));
   for (const row of journal.entries) {
     if (!row.tab_id || choices.has(row.tab_id)) continue;
-    const suffix = tabs.isSuccess && !tabs.hasNextPage ? " · Closed" : "";
+    const suffix = tabs.isSuccess && !tabs.hasNextPage ? m.browser_closed({}, { locale }) : "";
     choices.set(row.tab_id, (row.url || row.tab_id) + suffix);
   }
   if (value && !choices.has(value)) choices.set(value, value);
@@ -73,11 +98,11 @@ function JournalTabFilter({
     <NativeSelect
       size="sm"
       className="max-w-52"
-      aria-label="Tab"
+      aria-label={m.browser_tab({}, { locale })}
       value={value}
       onChange={e => onChange(e.target.value)}
     >
-      <option value="">All tabs</option>
+      <option value="">{m.browser_all_tabs({}, { locale })}</option>
       {Array.from(choices, ([id, label]) => (
         <option key={id} value={id}>
           {label}
@@ -91,6 +116,8 @@ function iso(raw: string) {
   return Number.isFinite(date.valueOf()) ? date.toISOString() : undefined;
 }
 export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
+  const locale = useLocale();
+
   const [filter, setFilter] = useState({
     tab_id: props.tabId ?? "",
     session_id: "",
@@ -103,7 +130,7 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
   const invalid = Boolean(filter.since && filter.until && filter.since > filter.until);
   useTopbarSlot({
     glyph: <History />,
-    crumb: "Browser Journal",
+    crumb: m.browser_browser_journal({}, { locale }),
     toolbar: (
       <div className="flex w-full items-center gap-2 overflow-x-auto">
         <JournalTabFilter
@@ -112,12 +139,12 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
           onChange={next => update("tab_id", next)}
         />
         <NativeSelect
-          aria-label="Session"
+          aria-label={m.browser_session({}, { locale })}
           size="sm"
           value={filter.session_id}
           onChange={e => update("session_id", e.target.value)}
         >
-          <option value="">All sessions</option>
+          <option value="">{m.browser_all_sessions({}, { locale })}</option>
           {props.sessions?.map(session => (
             <option key={session.id} value={session.id}>
               {session.title}
@@ -126,14 +153,14 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
         </NativeSelect>
         <JournalKind value={filter.kind} onChange={value => update("kind", value)} />
         <Input
-          aria-label="Since"
+          aria-label={m.browser_since({}, { locale })}
           type="datetime-local"
           className="w-48"
           value={filter.since}
           onChange={e => update("since", e.target.value)}
         />
         <Input
-          aria-label="Until"
+          aria-label={m.browser_until({}, { locale })}
           type="datetime-local"
           className="w-48"
           value={filter.until}
@@ -144,7 +171,7 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
           variant="ghost"
           onClick={() => setFilter({ tab_id: "", session_id: "", kind: "", since: "", until: "" })}
         >
-          Reset
+          {m.browser_reset({}, { locale })}
         </Button>
       </div>
     ),
@@ -152,7 +179,7 @@ export function BrowserWorkspaceJournal(props: BrowserWorkspaceJournalProps) {
   if (invalid)
     return (
       <p className="p-4 text-small-body text-destructive" role="alert">
-        The end must follow the start.
+        {m.browser_the_end_must_follow_the_start({}, { locale })}
       </p>
     );
   return (
@@ -178,15 +205,21 @@ export function BrowserJournalResults({
   readOnly?: boolean;
   onFilterTab?: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   const journal = useBrowserJournal(scope, filters);
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState<"markdown-zip" | "json-zip">("markdown-zip");
   const query = search.trim().toLowerCase();
   const entries = query
     ? journal.entries.filter(entry =>
-        [entry.summary, entry.url, entry.tab_id, entry.kind].some(text =>
-          text?.toLowerCase().includes(query)
-        )
+        [
+          entry.summary,
+          entry.url,
+          entry.tab_id,
+          entry.kind,
+          journalKindLabel(entry.kind, locale),
+        ].some(text => text?.toLowerCase().includes(query))
       )
     : journal.entries;
   const download = () =>
@@ -198,8 +231,8 @@ export function BrowserJournalResults({
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <SearchInput
-          aria-label="Search loaded entries"
-          placeholder="Search loaded entries"
+          aria-label={m.browser_search_loaded_entries({}, { locale })}
+          placeholder={m.browser_search_loaded_entries({}, { locale })}
           value={search}
           onChange={setSearch}
         />
@@ -209,20 +242,20 @@ export function BrowserJournalResults({
           onClick={() => void journal.refetch()}
           disabled={journal.isFetching}
         >
-          Refresh
+          {m.browser_refresh({}, { locale })}
         </Button>
         {!readOnly && (
           <>
             <NativeSelect
               size="sm"
-              aria-label="Export format"
+              aria-label={m.browser_export_format({}, { locale })}
               value={format}
               onChange={event =>
                 setFormat(event.target.value === "json-zip" ? "json-zip" : "markdown-zip")
               }
             >
-              <option value="markdown-zip">Markdown ZIP</option>
-              <option value="json-zip">JSON ZIP</option>
+              <option value="markdown-zip">{m.browser_markdown_zip({}, { locale })}</option>
+              <option value="json-zip">{m.browser_json_zip({}, { locale })}</option>
             </NativeSelect>
             <Button
               size="sm"
@@ -233,14 +266,14 @@ export function BrowserJournalResults({
               onClick={download}
             >
               <Download />
-              Export ZIP
+              {m.browser_export_zip({}, { locale })}
             </Button>
           </>
         )}
       </div>
       {query && (
         <p className="text-meta text-muted-foreground">
-          Search covers loaded entries. Clear the search to export all filtered entries.
+          {m.browser_search_covers_loaded_entries_clear_the_search_to({}, { locale })}
         </p>
       )}
       {journal.error && (
@@ -260,7 +293,7 @@ export function BrowserJournalResults({
           disabled={journal.isFetching}
           onClick={() => void journal.fetchNextPage()}
         >
-          Load older entries
+          {m.browser_load_older_entries({}, { locale })}
         </Button>
       )}
     </>
@@ -276,6 +309,8 @@ function JournalTimeline({
   scope: BrowserScope;
   onFilterTab?: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   const list = useVirtualList({
     items: entries,
     getKey: entry => entry.id,
@@ -285,26 +320,26 @@ function JournalTimeline({
     return (
       <Empty
         icon={SearchX}
-        title="No matching entries"
-        description="Change a filter or choose another tab."
+        title={m.browser_no_matching_entries({}, { locale })}
+        description={m.browser_change_a_filter_or_choose_another_tab({}, { locale })}
       />
     );
   const render = (entry: BrowserJournalEntry) => (
     <TimelineEvent
       key={entry.id}
       tone={entry.kind === "error" ? "destructive" : "neutral"}
-      title={entry.summary || entry.kind}
-      time={new Date(entry.created_at).toLocaleString()}
+      title={entry.summary || (locale === "en" ? entry.kind : journalKindLabel(entry.kind, locale))}
+      time={new Date(entry.created_at).toLocaleString(locale)}
       description={
         <span className="block truncate text-meta">
-          {entry.kind} · {entry.url}
+          {locale === "en" ? entry.kind : journalKindLabel(entry.kind, locale)} · {entry.url}
         </span>
       }
       className="pb-2"
     >
       {onFilterTab && entry.tab_id && (
         <Button variant="ghost" size="sm" onClick={() => onFilterTab(entry.tab_id)}>
-          Filter by tab
+          {m.browser_filter_by_tab({}, { locale })}
         </Button>
       )}
       {entry.artifact_id && <BrowserJournalArtifact scope={scope} id={entry.artifact_id} />}

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/browser";
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
@@ -191,7 +192,8 @@ export class BrowserWireClient {
               onStatus("live");
             }
           } catch {
-            if (!signal.aborted) onStatus("degraded", "The last frame could not be displayed.");
+            if (!signal.aborted)
+              onStatus("degraded", m.browser_the_last_frame_could_not_be_displayed());
           } finally {
             outstanding--;
             if (!signal.aborted) this.send({ type: "ack" });
@@ -211,7 +213,7 @@ export class BrowserWireClient {
         }
         onEvent(event);
       } catch {
-        onStatus("degraded", "The browser sent an invalid message.");
+        onStatus("degraded", m.browser_the_browser_sent_an_invalid_message());
       }
     };
   }

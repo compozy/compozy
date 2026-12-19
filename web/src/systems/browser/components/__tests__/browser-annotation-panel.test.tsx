@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 import { Button } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -252,4 +254,25 @@ describe("BrowserAnnotationPanel", () => {
     expect(marks.Strokes.map(s => s.Segments.length)).toEqual([100, 100, 6]);
     expect(marks.Strokes[1]?.Start).toEqual(marks.Strokes[0]?.Segments.at(-1)?.End);
   });
+});
+
+it("Should keep an annotation draft and the target session across language changes", async () => {
+  const previous = getLocalePreference();
+  try {
+    const { cancel, commit } = await panel();
+    const comment = screen.getByPlaceholderText("Describe the change");
+    fireEvent.change(comment, { target: { value: "Keep this text" } });
+    localeAct(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByPlaceholderText("Descreva a alteração")).toBe(comment);
+    expect(comment).toHaveValue("Keep this text");
+    expect(screen.getByLabelText("Sessão de destino")).toHaveValue("first");
+    expect(cancel).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  } finally {
+    localeAct(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

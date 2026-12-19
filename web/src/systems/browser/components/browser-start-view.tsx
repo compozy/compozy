@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -26,6 +28,8 @@ import type { BrowserWindowAppProps, BrowserStatus, BrowserTab } from "../types"
 import { HostSetup } from "./engine-status";
 
 export function BrowserStartView(props: BrowserWindowAppProps) {
+  const locale = useLocale();
+
   const [profile, setProfile] = useState("default");
   const engine = useBrowserEngine(props);
   const tabs = useBrowserTabs(props);
@@ -33,7 +37,7 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
   const open = (input: string) => {
     const url = browserAddress(input, props.searchUrl);
     if (!url) {
-      toast.error("Enter an HTTP or HTTPS address.");
+      toast.error(m.browser_enter_an_http_or_https_address());
       return;
     }
     if (props.readOnly || tabs.open.isPending) return;
@@ -56,12 +60,12 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
   };
   useTopbarSlot({
     glyph: <Globe />,
-    crumb: "Browser",
+    crumb: m.browser_browser({}, { locale }),
     count: tabs.isPending ? undefined : tabs.tabs.length,
     actions: (
       <Button size="sm" variant="ghost" onClick={props.onOpenSettings}>
         <Settings />
-        Browser settings
+        {m.browser_browser_settings({}, { locale })}
       </Button>
     ),
     toolbar: (
@@ -74,12 +78,12 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
       >
         <NativeSelect
           size="sm"
-          aria-label="Browser profile"
+          aria-label={m.browser_browser_profile({}, { locale })}
           value={profile}
           onChange={event => setProfile(event.target.value)}
           disabled={props.readOnly}
         >
-          <option value="default">Default</option>
+          <option value="default">{m.browser_default({}, { locale })}</option>
           {profiles.profiles.map(
             p =>
               p.id !== "default" &&
@@ -89,7 +93,7 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
                 </option>
               )
           )}
-          <option value="incognito">Incognito</option>
+          <option value="incognito">{m.browser_incognito({}, { locale })}</option>
         </NativeSelect>
         <InputGroup className="min-w-40 flex-1 bg-sunken">
           <InputGroupAddon>
@@ -97,15 +101,15 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
           </InputGroupAddon>
           <InputGroupInput
             name="address"
-            aria-label="Address"
-            placeholder="Search or enter an address"
+            aria-label={m.browser_address({}, { locale })}
+            placeholder={m.browser_search_or_enter_an_address({}, { locale })}
             defaultValue={props.initialUrl}
             disabled={props.readOnly}
           />
         </InputGroup>
         <Button type="submit" size="sm" disabled={props.readOnly || tabs.open.isPending}>
           <ArrowRight />
-          Open
+          {m.browser_open({}, { locale })}
         </Button>
       </form>
     ),
@@ -121,12 +125,12 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
       <div className="mx-auto grid w-full max-w-6xl gap-8 p-6 @3xl:grid-cols-[1.2fr_1fr] @3xl:p-10">
         <section className="min-w-0">
           <ListGroup
-            label="Live browser tabs"
+            label={m.browser_live_browser_tabs({}, { locale })}
             count={tabs.tabs.length}
             actions={
               <Button size="sm" variant="ghost" onClick={props.onOpenJournal}>
                 <History />
-                Workspace Journal
+                {m.browser_workspace_journal({}, { locale })}
               </Button>
             }
           >
@@ -141,7 +145,7 @@ export function BrowserStartView(props: BrowserWindowAppProps) {
                 disabled={tabs.isFetchingNextPage}
                 onClick={() => void tabs.fetchNextPage()}
               >
-                More tabs
+                {m.browser_more_tabs({}, { locale })}
               </Button>
             )}
           </ListGroup>
@@ -160,16 +164,22 @@ function LiveTabs({
   error: Error | null;
   onOpenTab: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   if (error)
     return (
-      <Empty icon={AlertCircle} title="Couldn’t load browser tabs" description={error.message} />
+      <Empty
+        icon={AlertCircle}
+        title={m.browser_couldnt_load_browser_tabs({}, { locale })}
+        description={error.message}
+      />
     );
   if (!tabs.length)
     return (
       <Empty
         icon={Globe}
-        title="No live browser tabs"
-        description="Enter an address or open a dev server."
+        title={m.browser_no_live_browser_tabs({}, { locale })}
+        description={m.browser_enter_an_address_or_open_a_dev_server({}, { locale })}
       />
     );
   return tabs.map(tab => (
@@ -183,13 +193,15 @@ function LiveTabs({
         <ListingRow.Meta>
           <Pill tone={tab.control.login_req_id ? "attn" : "neutral"} form="plain">
             <Pill.Dot />
-            {tab.control.login_req_id ? "Needs you" : "Live"}
+            {tab.control.login_req_id
+              ? m.browser_needs_you({}, { locale })
+              : m.browser_live_2({}, { locale })}
           </Pill>
           {tab.browser_profile} · {tab.runtime}
         </ListingRow.Meta>
       </ListingRow.Main>
       <Button variant="secondary" size="sm" onClick={() => onOpenTab(tab.tab_id)}>
-        View tab
+        {m.browser_view_tab({}, { locale })}
       </Button>
     </ListingRow>
   ));
@@ -205,22 +217,31 @@ function EngineNotice({
   install?: () => void;
   busy: boolean;
 }) {
+  const locale = useLocale();
+
   if (error instanceof BrowserApiError && error.code === "browser_host_setup_required")
     return <HostSetup cause={error.message} command={error.remediation || undefined} />;
   if (error)
-    return <Empty icon={AlertCircle} title="Browser unavailable" description={error.message} />;
+    return (
+      <Empty
+        icon={AlertCircle}
+        title={m.browser_browser_unavailable({}, { locale })}
+        description={error.message}
+      />
+    );
   if (engine?.state === "installing") {
     const value = engine.bytes_total ? (engine.bytes_downloaded * 100) / engine.bytes_total : null;
     return (
       <div role="status" className="mx-auto max-w-md space-y-3 p-5">
-        Installing Chromium
+        {m.browser_installing_chromium({}, { locale })}
         {engine.bytes_total > 0 && (
           <p className="text-meta tabular-nums">
-            {Math.round(engine.bytes_downloaded / 1048576)} MB of{" "}
-            {Math.ceil(engine.bytes_total / 1048576)} MB
+            {Math.round(engine.bytes_downloaded / 1048576).toLocaleString(locale)}{" "}
+            {m.browser_mb_of({}, { locale })}{" "}
+            {Math.ceil(engine.bytes_total / 1048576).toLocaleString(locale)} MB
           </p>
         )}
-        <Progress aria-label="Installing Chromium" value={value} />
+        <Progress aria-label={m.browser_installing_chromium({}, { locale })} value={value} />
       </div>
     );
   }
@@ -228,11 +249,11 @@ function EngineNotice({
     return (
       <div role="status" className="flex items-center gap-2 p-4">
         <Spinner />
-        Opening Browser…
+        {m.browser_opening_browser({}, { locale })}
       </div>
     );
   if (install && engine?.state === "failed")
-    return <Button onClick={install}>Retry installation</Button>;
+    return <Button onClick={install}>{m.browser_retry_installation({}, { locale })}</Button>;
   return null;
 }
 function QuickLinks({
@@ -242,6 +263,8 @@ function QuickLinks({
   scope: BrowserWindowAppProps;
   open: (url: string) => void;
 }) {
+  const locale = useLocale();
+
   const servers = useBrowserDevServers(scope);
   const recent = useBrowserJournal(scope, { limit: 30 });
   const urls = new Set<string>();
@@ -252,7 +275,10 @@ function QuickLinks({
   const links = Array.from(urls);
   return (
     <section className="min-w-0 space-y-6">
-      <ListGroup label="Dev servers" count={servers.data?.servers?.length ?? 0}>
+      <ListGroup
+        label={m.browser_dev_servers_2({}, { locale })}
+        count={servers.data?.servers?.length ?? 0}
+      >
         {servers.data?.servers?.map(server => (
           <QuickLink
             key={server.url}
@@ -266,10 +292,10 @@ function QuickLinks({
           pending={servers.isPending}
           error={servers.error}
           empty={!servers.data?.servers?.length}
-          label="dev servers"
+          label={m.browser_dev_servers({}, { locale })}
         />
       </ListGroup>
-      <ListGroup label="Recent URLs">
+      <ListGroup label={m.browser_recent_urls_2({}, { locale })}>
         {links.map(url => (
           <QuickLink key={url} url={url} disabled={scope.readOnly} open={open} />
         ))}
@@ -277,7 +303,7 @@ function QuickLinks({
           pending={recent.isPending}
           error={recent.error}
           empty={!links.length}
-          label="recent URLs"
+          label={m.browser_recent_urls({}, { locale })}
         />
       </ListGroup>
     </section>
@@ -294,12 +320,16 @@ function EmptyLinks({
   empty: boolean;
   label: string;
 }) {
+  const locale = useLocale();
+
   if (pending) return <Spinner />;
   if (!empty) return null;
   return (
     <Empty
       icon={History}
-      title={(error ? "Couldn’t load " : "No ") + label}
+      title={
+        (error ? m.browser_couldnt_load({}, { locale }) : m.browser_no({}, { locale })) + label
+      }
       description={error?.message}
     />
   );
@@ -315,6 +345,8 @@ function QuickLink({
   disabled?: boolean;
   open: (url: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <ListingRow interactive={false}>
       <ListingRow.Icon>
@@ -325,7 +357,7 @@ function QuickLink({
         {label && <ListingRow.Description>{url}</ListingRow.Description>}
       </ListingRow.Main>
       <Button size="sm" disabled={disabled} variant="ghost" onClick={() => open(url)}>
-        Open
+        {m.browser_open({}, { locale })}
       </Button>
     </ListingRow>
   );

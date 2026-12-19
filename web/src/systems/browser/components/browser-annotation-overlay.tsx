@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type PointerEvent } from "react";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import type { BrowserViewport } from "../types";
@@ -11,6 +13,8 @@ export function BrowserAnnotationOverlay({
   editor: BrowserAnnotationEditor;
   viewport: BrowserViewport;
 }) {
+  const locale = useLocale();
+
   const [mark, setMark] = useState<BrowserMark>();
   const { tool, marks, setMarks, targets, setTargets } = editor;
   const point = (event: PointerEvent<SVGSVGElement>) =>
@@ -18,7 +22,7 @@ export function BrowserAnnotationOverlay({
   const visible = mark ? [...marks, mark] : marks;
   return (
     <svg
-      aria-label="Visual annotation"
+      aria-label={m.browser_visual_annotation({}, { locale })}
       role="img"
       className="absolute inset-0 z-10 size-full touch-none cursor-crosshair text-info"
       viewBox={`0 0 ${viewport.width} ${viewport.height}`}

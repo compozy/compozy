@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty } from "@compozy/ui";
 import { Globe } from "@compozy/ui/icons";
 import type { BrowserWindowAppProps } from "../types";
@@ -17,19 +19,25 @@ export function BrowserWindowApp(props: BrowserWindowAppProps) {
 }
 
 function TabBody({ app, id }: { app: BrowserWindowAppProps; id: string }) {
+  const locale = useLocale();
+
   const tab = useBrowserTab(app, id);
   if (tab.isPending) return <BrowserWindowSkeleton />;
   if (tab.error || !tab.data)
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3">
-        <Empty icon={Globe} title="Browser tab unavailable" description={tab.error?.message} />
+        <Empty
+          icon={Globe}
+          title={m.browser_browser_tab_unavailable({}, { locale })}
+          description={tab.error?.message}
+        />
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => void tab.refetch()}>
-            Retry
+            {m.browser_retry({}, { locale })}
           </Button>
           {app.onOpenStart && (
             <Button variant="ghost" onClick={app.onOpenStart}>
-              Browser home
+              {m.browser_browser_home({}, { locale })}
             </Button>
           )}
         </div>

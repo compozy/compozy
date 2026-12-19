@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Button, Checkbox, Eyebrow, Input, NativeSelect, Pill, Textarea } from "@compozy/ui";
 import { Eraser, MousePointerClick, Pencil, Square, SlidersHorizontal, X } from "@compozy/ui/icons";
@@ -8,33 +11,36 @@ import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
 
-const tools = [
-  ["select", "Select", MousePointerClick],
-  ["marquee", "Marquee", Square],
-  ["draw", "Draw", Pencil],
-  ["erase", "Erase", Eraser],
-] as const;
-const properties = {
-  "font-family": "Font",
-  "font-size": "Size",
-  "font-weight": "Weight",
-  "line-height": "Line height",
-  color: "Text color",
-  "background-color": "Background",
-  opacity: "Opacity",
-  "border-radius": "Radius",
-  width: "Width",
-  height: "Height",
-  padding: "Padding",
-  margin: "Margin",
-  gap: "Gap",
-  "text-align": "Align",
-};
+const toolsForLocale = (locale = getLocale()) =>
+  [
+    ["select", m.browser_select({}, { locale }), MousePointerClick],
+    ["marquee", m.browser_marquee({}, { locale }), Square],
+    ["draw", m.browser_draw({}, { locale }), Pencil],
+    ["erase", m.browser_erase({}, { locale }), Eraser],
+  ] as const;
+const propertiesForLocale = (locale = getLocale()) => ({
+  "font-family": m.browser_font({}, { locale }),
+  "font-size": m.browser_size({}, { locale }),
+  "font-weight": m.browser_weight({}, { locale }),
+  "line-height": m.browser_line_height({}, { locale }),
+  color: m.browser_text_color({}, { locale }),
+  "background-color": m.browser_background({}, { locale }),
+  opacity: m.browser_opacity({}, { locale }),
+  "border-radius": m.browser_radius({}, { locale }),
+  width: m.browser_width({}, { locale }),
+  height: m.browser_height({}, { locale }),
+  padding: m.browser_padding({}, { locale }),
+  margin: m.browser_margin({}, { locale }),
+  gap: m.browser_gap({}, { locale }),
+  "text-align": m.browser_align({}, { locale }),
+});
 interface PanelProps {
   editor: BrowserAnnotationEditor;
 }
 
 export function BrowserAnnotationPanel({ editor }: PanelProps) {
+  const locale = useLocale();
+
   const voice = useBrowserDictation(editor);
   const panel = useBrowserAnnotationKeys(editor, voice.dictation.phase === "idle");
   const [expanded, setExpanded] = useState(false);
@@ -55,11 +61,11 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
     <aside
       ref={panel}
       tabIndex={-1}
-      aria-label="Annotation tools"
+      aria-label={m.browser_annotation_tools({}, { locale })}
       className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
-        {tools.map(([key, label, Icon]) => (
+        {toolsForLocale(locale).map(([key, label, Icon]) => (
           <Button
             size="sm"
             variant="ghost"
@@ -76,7 +82,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
           size="icon-sm"
           variant="quiet"
           className="ml-auto"
-          aria-label="Cancel annotation"
+          aria-label={m.browser_cancel_annotation({}, { locale })}
           disabled={busy}
           onClick={editor.cancel}
         >
@@ -86,10 +92,16 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
       <div className="flex min-h-0 flex-col rounded-lg border border-line bg-popover shadow-overlay">
         <div className="min-h-0 space-y-3 overflow-y-auto p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Eyebrow>Browser annotation</Eyebrow>
+            <Eyebrow>{m.browser_browser_annotation({}, { locale })}</Eyebrow>
             <Pill>
-              {targets.length} {targets.length === 1 ? "element" : "elements"} · {marks.length}{" "}
-              {marks.length === 1 ? "mark" : "marks"}
+              {targets.length}{" "}
+              {targets.length === 1
+                ? m.browser_element({}, { locale })
+                : m.browser_elements({}, { locale })}{" "}
+              · {marks.length}{" "}
+              {marks.length === 1
+                ? m.browser_mark({}, { locale })
+                : m.browser_marks({}, { locale })}
             </Pill>
           </div>
           {targets.map(({ element }) => (
@@ -104,7 +116,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
                 size="icon-xs"
                 variant="quiet"
                 disabled={busy}
-                aria-label={"Remove " + element.selector}
+                aria-label={m.browser_remove({}, { locale }) + element.selector}
                 onClick={() =>
                   editor.setTargets(items =>
                     items.filter(t => t.element.target_id !== element.target_id)
@@ -116,8 +128,8 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             </div>
           ))}
           <Textarea
-            aria-label="Comment"
-            placeholder="Describe the change"
+            aria-label={m.browser_comment({}, { locale })}
+            placeholder={m.browser_describe_the_change({}, { locale })}
             disabled={busy}
             maxLength={8000}
             value={comment}
@@ -126,12 +138,12 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               size="sm"
-              aria-label="Target session"
+              aria-label={m.browser_target_session({}, { locale })}
               value={target}
               disabled={busy}
               onChange={event => setTarget(event.target.value)}
             >
-              <option value="">Choose session</option>
+              <option value="">{m.browser_choose_session({}, { locale })}</option>
               {sessions.map(s => (
                 <option key={s.id} value={s.id}>
                   {s.title}
@@ -146,7 +158,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
               onClick={() => setExpanded(!expanded)}
             >
               <SlidersHorizontal />
-              Live styles
+              {m.browser_live_styles({}, { locale })}
             </Button>
             <AnnotationVoice editor={editor} voice={voice} />
           </div>
@@ -163,7 +175,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
                 checked={editor.confirmed}
                 onCheckedChange={v => editor.setConfirmed(v === true)}
               />
-              Save this private image in the session
+              {m.browser_save_this_private_image_in_the_session({}, { locale })}
             </label>
           )}
         </div>
@@ -173,14 +185,16 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             disabled={!canCommit || voice.dictation.phase !== "idle"}
             onClick={() => editor.submit(false)}
           >
-            {target === "__new__" ? "Start session with annotation" : "Attach to session"}
+            {target === "__new__"
+              ? m.browser_start_session_with_annotation({}, { locale })
+              : m.browser_attach_to_session({}, { locale })}
           </Button>
           {editor.canSend && (
             <Button
               disabled={!canCommit || voice.dictation.phase !== "idle"}
               onClick={() => editor.submit(true)}
             >
-              Send
+              {m.browser_send({}, { locale })}
             </Button>
           )}
         </div>
@@ -190,6 +204,8 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
 }
 
 function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
+  const locale = useLocale();
+
   const element = editor.targets[0]?.element;
   if (!element) return null;
   const inherited = new Map(
@@ -200,19 +216,19 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
   );
   return (
     <div className="grid grid-cols-2 gap-2">
-      {Object.entries(properties).map(([property, label]) => {
+      {Object.entries(propertiesForLocale(locale)).map(([property, label]) => {
         const previous = editor.styles[element.target_id + "-" + property];
         return (
           <label key={property} className="text-meta text-muted-foreground">
             {label}
-            {previous !== undefined && " · Modified"}
+            {previous !== undefined && m.browser_modified({}, { locale })}
             <Input
               aria-label={label}
               className="mt-1"
               maxLength={4000}
               key={previous ?? "original"}
               defaultValue={previous}
-              placeholder={inherited.get(property) || "Inherited"}
+              placeholder={inherited.get(property) || m.browser_inherited({}, { locale })}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) onApply();
               }}
@@ -228,7 +244,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
                 variant="ghost"
                 size="sm"
                 disabled={editor.busy}
-                aria-label={"Reset " + label}
+                aria-label={m.browser_reset_2({}, { locale }) + label}
                 onClick={() =>
                   editor.preview({
                     targetId: element.target_id,
@@ -237,7 +253,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
                   })
                 }
               >
-                Reset
+                {m.browser_reset({}, { locale })}
               </Button>
             )}
           </label>

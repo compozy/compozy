@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -24,9 +27,11 @@ import { ElectronBrowserHost } from "./electron-browser-host";
 type WindowProps = { app: BrowserWindowAppProps; tab: BrowserTab };
 type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
+  const locale = useLocale();
+
   const view = useBrowserWindow(app, tab);
   useTopbarSlot({
-    tabLabel: tab.title || "Browser",
+    tabLabel: tab.title || m.browser_browser({}, { locale }),
     toolbar: <BrowserChromeBar {...view.chrome} />,
   });
   return (
@@ -44,7 +49,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
             disabled={view.locked}
             onClick={view.retryNavigation}
           >
-            Retry
+            {m.browser_retry({}, { locale })}
           </Button>
         </div>
       )}
@@ -64,18 +69,24 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
 }
 
 function BrowserTabStatus({ app, tab, view }: ControlProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-2">
-      {app.readOnly && <Pill>Read-only</Pill>}
+      {app.readOnly && <Pill>{m.browser_read_only({}, { locale })}</Pill>}
       {tab.vault_tainted && (
         <Button size="sm" variant="ghost" onClick={app.onOpenVault}>
           <ShieldCheck />
-          Vault protected
+          {m.browser_vault_protected({}, { locale })}
         </Button>
       )}
-      {tab.control.devtools && <Pill tone="info">DevTools open · Automation paused</Pill>}
+      {tab.control.devtools && (
+        <Pill tone="info">{m.browser_devtools_open_automation_paused({}, { locale })}</Pill>
+      )}
       {view.remote && <Pill tone="info">{app.computerId}</Pill>}
-      <Pill form="plain">{view.desktop ? "Desktop" : "Headless"}</Pill>
+      <Pill form="plain">
+        {view.desktop ? m.browser_desktop({}, { locale }) : m.browser_headless({}, { locale })}
+      </Pill>
       {view.chrome.loading && <Spinner />}
     </div>
   );
@@ -121,6 +132,8 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
 }
 
 function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
+  const locale = useLocale();
+
   return (
     <Dialog
       open={Boolean(view.confirm)}
@@ -132,18 +145,18 @@ function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
         <DialogHeader>
           <DialogTitle>
             {view.confirm === "clear"
-              ? "Clear cookies and cache?"
-              : "Switch runtime for this profile?"}
+              ? m.browser_clear_cookies_and_cache({}, { locale })
+              : m.browser_switch_runtime_for_this_profile({}, { locale })}
           </DialogTitle>
         </DialogHeader>
         <p className="text-small-body">
           {view.confirm === "clear"
-            ? "This signs you out of sites in this profile."
-            : "All tabs in this profile will reload. Unsaved page changes may be lost."}
+            ? m.browser_this_signs_you_out_of_sites_in_this({}, { locale })
+            : m.browser_all_tabs_in_this_profile_will_reload_unsaved({}, { locale })}
         </p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => view.setConfirm(undefined)}>
-            Cancel
+            {m.browser_cancel({}, { locale })}
           </Button>
           <Button
             disabled={view.profileAction.isPending || view.locked}
@@ -151,7 +164,9 @@ function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
               if (view.confirm) view.profileAction.mutate(view.confirm);
             }}
           >
-            {view.confirm === "clear" ? "Clear data" : "Switch runtime"}
+            {view.confirm === "clear"
+              ? m.browser_clear_data({}, { locale })
+              : m.browser_switch_runtime({}, { locale })}
           </Button>
         </div>
       </DialogContent>
@@ -160,6 +175,8 @@ function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
 }
 
 function ControlBanner({ app, tab, view }: ControlProps) {
+  const locale = useLocale();
+
   const login = useBrowserLoginRequests(
     app,
     tab.control.login_req_id && !app.readOnly ? [tab] : []
@@ -175,13 +192,13 @@ function ControlBanner({ app, tab, view }: ControlProps) {
         <>
           <Lock className="size-4 text-attn" />
           <span className="max-w-sm truncate" title={request.reason}>
-            {request.reason || "Sign in to continue"}
+            {request.reason || m.browser_sign_in_to_continue({}, { locale })}
           </span>
         </>
       ) : null}
       <Pill tone={agent ? "info" : "neutral"} form="plain">
         <Pill.Dot />
-        {controlLabel(tab, view)}
+        {controlLabel(tab, view, locale)}
       </Pill>
       <BrowserTabStatus app={app} tab={tab} view={view} />
       {!app.readOnly && (
@@ -199,7 +216,9 @@ function ControlBanner({ app, tab, view }: ControlProps) {
             disabled={view.controlPending || view.control.isPending}
             onClick={() => view.control.mutate(view.driving ? "release" : "take")}
           >
-            {view.driving ? "Release control" : "Take control"}
+            {view.driving
+              ? m.browser_release_control({}, { locale })
+              : m.browser_take_control({}, { locale })}
           </Button>
         </div>
       )}
@@ -207,11 +226,14 @@ function ControlBanner({ app, tab, view }: ControlProps) {
   );
 }
 
-function controlLabel(tab: BrowserTab, view: BrowserWindowState) {
-  if (tab.control.draining) return "Transferring control…";
-  if (view.driving) return "You are driving";
-  if (tab.control.owner.startsWith("agent:")) return view.agentName + " is driving";
-  return tab.control.owner === "unclaimed" ? "No one is driving" : "Another operator is driving";
+function controlLabel(tab: BrowserTab, view: BrowserWindowState, locale = getLocale()) {
+  if (tab.control.draining) return m.browser_transferring_control({}, { locale });
+  if (view.driving) return m.browser_you_are_driving({}, { locale });
+  if (tab.control.owner.startsWith("agent:"))
+    return view.agentName + m.browser_is_driving({}, { locale });
+  return tab.control.owner === "unclaimed"
+    ? m.browser_no_one_is_driving({}, { locale })
+    : m.browser_another_operator_is_driving({}, { locale });
 }
 
 function SignInActions({
@@ -223,6 +245,8 @@ function SignInActions({
   requestId: string;
   mutation: ReturnType<typeof useBrowserLoginRequests>["resolve"];
 }) {
+  const locale = useLocale();
+
   const resolve = (outcome: "completed" | "canceled") => {
     mutation.mutate(
       { tabId, requestId, outcome },
@@ -232,7 +256,7 @@ function SignInActions({
   return (
     <>
       <Button size="sm" disabled={mutation.isPending} onClick={() => resolve("completed")}>
-        Done signing in
+        {m.browser_done_signing_in({}, { locale })}
       </Button>
       <Button
         size="sm"
@@ -240,7 +264,7 @@ function SignInActions({
         disabled={mutation.isPending}
         onClick={() => resolve("canceled")}
       >
-        Cancel
+        {m.browser_cancel({}, { locale })}
       </Button>
     </>
   );
