@@ -33,6 +33,7 @@ import {
 } from "@/lib/required-reads-identity";
 
 import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
+import { checkInToolTitle } from "../../lib/check-in-extension-labels";
 import type { RequiredReadSpec } from "../../types";
 
 const CUSTOM_TOOL_VALUE = "__custom__";
@@ -62,6 +63,10 @@ function ScheduleReadToolField({
   const locale = useLocale();
 
   const knownTool = readTools.find(item => item.tool_id === read.tool);
+  function toolLabel(tool: AgentToolChoice) {
+    const title = checkInToolTitle(tool, locale);
+    return tool.server ? `${tool.server} · ${title}` : title;
+  }
   if (readTools.length === 0) {
     return (
       <Input
@@ -91,16 +96,14 @@ function ScheduleReadToolField({
         <SelectTrigger className="h-8 bg-canvas text-small-body">
           <SelectValue>
             {knownTool
-              ? knownTool.server
-                ? `${knownTool.server} · ${knownTool.title}`
-                : knownTool.title
+              ? toolLabel(knownTool)
               : m.agent_editors_custom_tool_selector({}, { locale })}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {readTools.map(tool => (
             <SelectItem key={tool.tool_id} value={tool.tool_id}>
-              {tool.server ? `${tool.server} · ${tool.title}` : tool.title}
+              {toolLabel(tool)}
             </SelectItem>
           ))}
           <SelectItem value={CUSTOM_TOOL_VALUE}>

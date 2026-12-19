@@ -45,6 +45,7 @@ import {
   type SourceParamField,
 } from "../../lib/agent-check-in-source-draft";
 import { checkInSourceTitle, type CheckInSource } from "../../lib/agent-check-in-sources";
+import { checkInSourceField } from "../../lib/check-in-extension-labels";
 import type { AgentHeartbeatSourceCatalog } from "../../types";
 import { TokenListField } from "../token-list-field";
 
@@ -286,7 +287,7 @@ function DraftFields({
         <ParamField
           draft={draft}
           error={errors[`param:${field.key}`]}
-          field={field}
+          field={checkInSourceField(kind, field, locale)}
           key={field.key}
           onChange={value =>
             setDraft({ ...draft, params: { ...draft.params, [field.key]: value } })

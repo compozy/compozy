@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -9,6 +10,7 @@ import {
   approveAgentHeartbeatScript,
 } from "../adapters/agent-heartbeat-api";
 import type { ScriptApprovalItem } from "../lib/agent-script-approvals";
+import { checkInSourceCatalogView } from "../lib/check-in-extension-labels";
 import { agentKeys } from "../lib/query-keys";
 import { agentHeartbeatSourcesOptions } from "../lib/query-options";
 
@@ -20,8 +22,10 @@ export function useHeartbeatSourceCatalogQuery(
   enabled: boolean,
   computerId?: ComputerId
 ) {
+  const locale = useLocale();
   return useQuery({
     ...agentHeartbeatSourcesOptions(name, workspace, profile, computerId),
+    select: catalog => checkInSourceCatalogView(catalog, locale),
     enabled: enabled && name !== "",
   });
 }

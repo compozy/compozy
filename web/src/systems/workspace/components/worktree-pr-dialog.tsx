@@ -21,7 +21,7 @@ import {
   Textarea,
 } from "@compozy/ui";
 
-import type { WorktreeExitLadder } from "../lib/worktree-exit-ladder";
+import { forgeActionLabel, type WorktreeExitLadder } from "../lib/worktree-exit-ladder";
 import type { WorktreeExitPlanPayload } from "../types";
 import { toWorktreePrDialogModel } from "../lib/worktree-pr-rows";
 import {
@@ -67,7 +67,7 @@ export function WorktreePrDialog({
   const locale = useLocale();
 
   const fieldId = useId();
-  const model = toWorktreePrDialogModel(ladder);
+  const model = toWorktreePrDialogModel(ladder, locale);
   const [title, setTitle] = useState(prefill?.title ?? "");
   const [body, setBody] = useState(prefill?.body ?? "");
 
@@ -82,7 +82,9 @@ export function WorktreePrDialog({
           { request_noun: requestNoun, pr_number: prNumber },
           { locale }
         )
-      : (ladder.forge?.open_action_label ?? m.workspace_open_in_browser({}, { locale }));
+      : ladder.forge
+        ? forgeActionLabel(ladder.forge.provider, "open_pr", ladder.forge.open_action_label, locale)
+        : m.workspace_open_in_browser({}, { locale });
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>

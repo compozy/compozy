@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { toast } from "@compozy/ui";
 import { marketplaceCatalogUnreachable } from "../lib/catalog-unreachable";
-import { installedDisplayName } from "../lib/marketplace-installed-view";
+import { installedDescription, installedDisplayName } from "../lib/marketplace-installed-view";
 import type {
   MarketplaceCatalogListing,
   MarketplaceCatalogResponse,
@@ -160,18 +160,23 @@ export function useMarketplacePage(query = "", liveDataEnabled = true) {
 
 /** Installed search never depends on fetching every catalog page. */
 export function useMarketplaceInstalledPage(query = "", liveDataEnabled = true) {
+  const locale = useLocale();
   const inventory = useExtensionInventory(liveDataEnabled);
-  const needle = query.trim().normalize("NFC").toLocaleLowerCase();
+  const needle = query.trim().normalize("NFC").toLocaleLowerCase(locale);
   const items = inventory.data
-    .filter(item =>
-      [
-        item.extension.name,
-        item.extension.description,
-        item.listing?.name,
-        item.listing?.description,
-      ].some(value => value?.normalize("NFC").toLocaleLowerCase().includes(needle))
+    .filter(
+      item =>
+        !needle ||
+        [
+          item.extension.name,
+          item.extension.description,
+          item.listing?.name,
+          installedDescription(item, locale),
+        ].some(value => value?.normalize("NFC").toLocaleLowerCase(locale).includes(needle))
     )
-    .sort((left, right) => installedDisplayName(left).localeCompare(installedDisplayName(right)));
+    .sort((left, right) =>
+      installedDisplayName(left).localeCompare(installedDisplayName(right), locale)
+    );
   return {
     ...inventory,
     items,

@@ -29,6 +29,7 @@ import type { useMarketplaceInstalledPage } from "../hooks/use-marketplace-page"
 import {
   formatExtensionContents,
   installedDetailSearch,
+  installedDescription,
   installedDisplayName,
   installedEntryId,
   installedExtensionKey,
@@ -235,7 +236,7 @@ function MarketplaceInstalledBody({
             query={query}
             contents={formatExtensionContents(item.extension.contents, locale)}
             data-testid={`marketplace-installed-card-${item.extension.name}`}
-            description={item.listing?.description ?? item.extension.description}
+            description={installedDescription(item, locale)}
             entry={installedLogoEntry(item)}
             flashing={actions.isItemFlashing(item)}
             key={installedExtensionKey(item)}

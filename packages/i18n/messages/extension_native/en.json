@@ -1,0 +1,21 @@
+{
+    "extension_native_forge_github_open_pr": "Open PR",
+    "extension_native_forge_github_view_pr": "View PR",
+    "extension_native_forge_github_issues": "New GitHub issues",
+    "extension_native_forge_github_issues_description": "Open issues created since the last check, with linked open pull requests.",
+    "extension_native_forge_github_issues_repo": "Repo",
+    "extension_native_forge_github_issues_labels": "Labels",
+    "extension_native_forge_github_issues_exclude_labels": "Exclude labels",
+    "extension_native_forge_github_issues_assignee": "Assignee",
+    "extension_native_forge_github_issues_assignee_description": "GitHub login to match, or none for unassigned issues.",
+    "extension_native_forge_github_issues_exclude_assignee": "Exclude assignee",
+    "extension_native_forge_github_issues_exclude_assignee_description": "Skip issues assigned to this GitHub login.",
+    "extension_native_forge_github_issues_backfill": "Backfill",
+    "extension_native_open_design_lint_artifact": "Lint design artifact",
+    "extension_native_spec_cycle_attach": "Attach spec folder",
+    "extension_native_spec_cycle_panel_read": "Read Spec Cycle panel",
+    "extension_native_forge_github_description": "First-party GitHub pull request provider and check-in source for new issues.",
+    "extension_native_open_design_description": "Design interfaces, sites, slides, and visual documents as workspace HTML or as prototypes built with the project's own component library, with curated design guidance and OpenDesign-derived lints.",
+    "extension_native_spec_cycle_description": "Spec authoring and agent-led delivery in isolated worktrees.",
+    "extension_native_swarm_description": "Coordinate named member sessions around one objective."
+}
