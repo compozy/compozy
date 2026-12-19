@@ -1,9 +1,10 @@
 ## Integrated Browser UX overhaul (`.compozy/tasks/browser-ux-overhaul/plan.md`; S1–S6) — 2026-12-19
 
-- **Compatibility and storage (SD-013 Regime 1, lossless).** Workspace migration `00007_schema.sql` adds six nullable columns.
+- **Compatibility and storage (SD-013 Regime 1, lossless).** Workspace migrations `00007_schema.sql` and `00008_schema.sql` add seven nullable columns.
   `browser_tabs.background` marks tabs that open without focus. `browser_artifacts.dismissed_at` records a dismissed download.
   `browser_journal_entries` adds `tab_title`, `actor_label`, `outcome` and `error_code`.
-  No row is rewritten. An old tab reads as a foreground human tab. An old `kind=error` entry counts as `outcome=failed`.
+  `browser_tabs.last_url_failed` marks a saved address from a failed load. A dormant listing then omits its query and fragment for other viewers.
+  No row is rewritten. An old tab reads as a foreground human tab with no failed load. An old `kind=error` entry counts as `outcome=failed`.
 - **Workspace isolation.** Unchanged. Each new read uses the existing workspace, profile and tab authorization.
   Incognito tabs still write no history, journal or artifacts. "Open streamed" for an HTTP auth challenge opens a new incognito headless tab.
 - **CLI, native tools and APIs (Regime 2, additive).** `load_error.code` names 12 `net::ERR_*` codes plus `load_failed`.
