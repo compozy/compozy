@@ -180,6 +180,29 @@ describe("BrowserWireClient", () => {
     expect(socket?.messages).toEqual([{ type: "ack" }, input, { type: "ack" }]);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
   });
+  it("keeps a replacement dialog interactive after a stale answer without a new frame", async () => {
+    const { socket, onEvent, onStatus } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    const replacement = {
+      type: "dialog",
+      dialog: { type: "http_auth", dialog_id: "current", document_gen: 2 },
+    };
+    const error = { type: "error", code: "browser_stale_ref" };
+    socket?.receive(JSON.stringify(replacement));
+    socket?.receive(JSON.stringify(error));
+    expect(onEvent.mock.calls).toEqual([[replacement], [error]]);
+    expect(onStatus).toHaveBeenLastCalledWith("live");
+    const answer = {
+      type: "dialog" as const,
+      dialog_id: "current",
+      document_gen: 2,
+      accept: false,
+    };
+    expect(client.send(answer)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual(answer);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+  });
   it("keeps session identifiers out of stream errors", async () => {
     const { socket, onStatus } = await connect();
     socket?.receive(

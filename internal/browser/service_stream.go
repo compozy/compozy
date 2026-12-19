@@ -125,7 +125,12 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return denied()
 		}
 	}
-	return s.handleInput(ctx, kind, msg)
+	err = s.handleInput(ctx, kind, msg)
+	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
+		// A replacement dialog can arrive while the previous answer is in transit.
+		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
+	}
+	return err
 }
 
 func (msg streamInput) isRelease(kind string) bool {
