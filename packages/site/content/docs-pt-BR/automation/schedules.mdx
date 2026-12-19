@@ -1,0 +1,465 @@
+---
+title: "Automações agendadas (jobs)"
+description: "Defina jobs do CompozyOS com cron, intervalo ou execução única. Monitore execuções, resultados recentes e novas tentativas."
+---
+
+Uma automação agendada aparece na interface web em **Início → Por agendamento**. O nome canônico na CLI, na API, nas ferramentas nativas e no `config.toml` é **job**. Esta página usa esse nome. Para criar seu primeiro job passo a passo, consulte [Execute um agente todas as manhãs](/docs/automation/run-an-agent-every-morning).
+
+Os jobs iniciam trabalho sem exigir a presença de um operador. Cada job responde a três perguntas.
+
+- Qual agente ou Loop deve ser executado?
+- Que entrada o destino deve receber?
+- Quando o CompozyOS deve despachar a execução?
+
+Os jobs podem vir da configuração TOML, de definições fornecidas por pacotes ou do armazenamento dinâmico criado pela CLI ou API. O CompozyOS mantém os jobs gerenciados de configurações e pacotes em sincronia com suas origens. Durante a execução, só é possível substituir o estado de ativação. A API de automação permite criar, atualizar e excluir jobs dinâmicos.
+
+<OperatorNote>
+  O cron dá prioridade ao fuso IANA de `schedule.timezone`. Na ausência dele, o CompozyOS usa `automation.timezone`, se definido, e depois o fuso do CompozyOS em `defaults.timezone`. Novas configurações de usuário registram em `defaults.timezone` o fuso IANA detectado no host ou `UTC` se a detecção falhar. Configurações existentes sem essas duas chaves continuam usando `UTC`. O limite global padrão de concorrência das automações é de `5` jobs ativos.
+</OperatorNote>
+
+Escolha o fuso IANA local em **Configurações → Geral → Fuso horário** ou com `compozy config set defaults.timezone America/Sao_Paulo`. Os agendamentos herdam esse fuso. Para usar outro fuso nos agendamentos, defina-o em **Configurações → Automação → Fuso horário dos agendamentos** ou com `compozy config set automation.timezone <zone>`. Escreva o cron na hora local. Uma diferença fixa em relação a UTC deixa de funcionar quando o horário de verão muda essa diferença. Revise os agendamentos existentes antes de mudar o fuso compartilhado. Depois, reinicie o CompozyOS para aplicar a mudança. Os cursores de cron são recalculados no novo fuso. Agendamentos por intervalo ou horário absoluto mantêm os horários. Um disparo já adiado mantém a identidade original e ocorre uma vez antes da retomada pelo novo cursor de cron. A atualização de versão por si só preserva os cursores e as compensações pendentes.
+
+## Navegue pelo catálogo de jobs
+
+O comando `compozy automation jobs -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `jobs` e informa o `total` exato, o `limit` aplicado, `has_more` e `next_cursor` em `page`.
+
+A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota HTTP aceita o mesmo parâmetro de consulta `target` e `compozy__automation_jobs_list` o aceita como entrada. Definições `job.task` anteriores à v0.9.0 continuam listadas como desativadas (`retired_target`) e nunca disparam. Novas gravações de `job.task` são recusadas com `automation_target_retired`.
+
+Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation jobs`](/docs/cli/automation/jobs).
+
+Cada job na lista e o job individual retornado por `get` incluem a execução mais recente em `last_run` (`id`, `status`, `started_at`, `ended_at` e, para um disparo ignorado, `skip_reason`). O campo fica ausente se o job nunca foi executado. A tabela para leitura mostra o resultado na coluna **Last Run**, como `failed 7h ago`. Um disparo ignorado aparece como `skipped` ou, se o CompozyOS estava desligado no início, `missed`. Consulte [Confira se uma automação funcionou](/docs/automation#check-whether-an-automation-worked).
+
+## Fluxo de execução
+
+<Mermaid
+  chart={`flowchart TD
+  Config["Job de configuração, de pacote ou dinâmico"] --> Scheduler["Agendador"]
+  Scheduler --> Cursor["Estado persistente do agendador"]
+  Cursor --> Dispatch["Despachante de automações"]
+  Manual["Comando de disparo manual"] --> Dispatch
+  Dispatch --> FireLimit["Verificações de limite de disparos e concorrência"]
+  FireLimit --> Run["Linha de automation_runs"]
+  Run --> Agent["Sessão de agente, evento de instância ou Loop delegado"]
+  Agent --> Status["completed, failed, canceled ou delegated"]
+  Status --> Retry{"retry.strategy == backoff e a execução falhou?"}
+  Retry -- sim --> Dispatch
+  Retry -- não --> History["Histórico de execuções"]`}
+  caption="Jobs agendados, disparos manuais, histórico de execuções e novas tentativas compartilham o mesmo fluxo de despacho."
+/>
+
+## Campos de um job
+
+| Campo | Obrigatório | Significado |
+| ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name` | Sim | Nome do job para exibição. |
+| `scope` | Sim | `global` ou `workspace`. |
+| `workspace` / `workspace_id` | Apenas jobs de workspace | O TOML usa `workspace`. Os payloads da API e os jobs armazenados usam `workspace_id`. Jobs globais devem deixar esse campo vazio. |
+| `target_kind` | Não | `agent`, `agent_instance` ou `loop`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`. |
+| `agent` / `agent_name` | Destinos de agente | O TOML usa `agent`. Os payloads da API usam `agent_name`. Para um agente, o nome sem espaços nas extremidades deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
+| `prompt` | Destinos de agente | Obrigatório para `agent` e opcional para `agent_instance`. Omita para Loops. |
+| `loop_target` | Destinos de Loop | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas e um `input_command` opcional executado no disparo. Jobs agendados recusam `input_mapping`. |
+| `schedule` | Sim | Um dos modos `cron`, `every` ou `at`. Agendamentos recorrentes podem definir a política de compensação e a tolerância a atrasos. |
+| `enabled` | Não | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador. |
+| `retry` | Não | O padrão é `{ strategy = "none" }`. |
+| `fire_limit` | Não | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar. |
+
+## Agende uma verificação de um agente sempre ativo
+
+Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.
+
+```bash
+compozy automation jobs create --name morning-calendar --scope global \\
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
+  --timezone America/Sao_Paulo --delivery-mode report_always \\
+  --prompt 'Summarize today’s meetings and flag conflicts.'
+compozy automation jobs list --target agent_instance --agent assistant --json
+```
+
+Cada disparo coloca uma verificação somente leitura na fila. Ela é executada separadamente das fontes de contexto e dos demais eventos. O modo padrão `check` pode permanecer em silêncio. Use `report_always` para receber um resumo informativo mesmo sem itens correspondentes. O job respeita a configuração de [Heartbeat](/docs/agents/heartbeat) por padrão. Use `--ignore-quiet-window` apenas se o job também precisar ser executado fora dos dias e horários ativos.
+
+Use `--expires-at` com um horário RFC3339 posterior à criação e a qualquer disparo único. No prazo indicado, o CompozyOS desativa o job e ignora os eventos pendentes já expirados. Um disparo manual passa a retornar HTTP 409 com `automation_job_expired`. Use `jobs update <id> --clear-expires-at` para remover o prazo de um job dinâmico. Use `--clear-timezone` para voltar a herdar o fuso compartilhado.
+
+Uma execução concluída confirma a entrega. A lista mostra o resultado da verificação em `last_read_status`. HTTP, UDS e ferramentas nativas aplicam `target=agent_instance` e o `agent_name` exato antes da paginação. Cada instância aceita 100 verificações agendadas pendentes. Uma fila cheia recusa o próximo evento com `instance_event_queue_full`. Após três tentativas sem sucesso, o CompozyOS consome o evento e registra uma falha.
+
+### Exija evidências de uma leitura agendada
+
+[Confira a prévia da leitura](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) antes de adicionar a regra a um job `agent_instance`. Repita `--require-read` para cada recurso. Dê um ID único a cada regra.
+
+```bash
+compozy automation jobs update <job-id> \
+  --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true'
+```
+
+Para um job de `config.toml`, adicione esta tabela sob a entrada `[[automation.jobs]]` correspondente.
+
+```toml
+[[automation.jobs.required_reads]]
+id = "thread"
+tool = "mcp__mail__get_thread"
+expected_args = { threadId = "A" }
+require_complete = true
+```
+
+Use um ID exato de ferramenta ou um seletor de servidor como `mcp__mail__*`. Só uma leitura autorizada e bem-sucedida atende à regra. Por padrão, a cobertura deve ser completa. Defina `require_complete = false` apenas quando um resultado parcial for suficiente. Consulte `last_read_status` para cada job em separado. Uma leitura incompleta gera um relatório de falha em vez de afirmar que não há resultados.
+
+Uma atualização substitui a lista inteira de regras. Omita a lista para mantê-la. Para remover todas as regras, use `--clear-require-reads` ou envie `"required_reads": []` por HTTP, UDS ou pela ferramenta nativa de atualização.
+
+## Escolha um agente ou Loop como destino
+
+Defina `target_kind` como `agent` para iniciar uma sessão de agente ou `loop` para iniciar diretamente um Loop publicado. Para Loops, omita `agent_name` e `prompt`. Agendamentos `job.task` salvos antes da v0.9.0 continuam listados como desativados (`retired_target`) e nunca disparam. Novas gravações de `job.task` falham com `automation_target_retired`.
+
+O campo `loop_target.workspace_id` sempre identifica o workspace ao qual o Loop pertence. Para um job de workspace, o valor deve coincidir com o `workspace_id` do job. Um job global também informa o workspace de destino explicitamente. O Loop selecionado precisa aceitar início por automação.
+
+Jobs agendados fornecem valores estáticos determinísticos em `loop_target.inputs`. Eles não podem usar `input_mapping` porque um disparo por horário não tem envelope de ativação para mapear.
+
+Quando o trabalho depender dos itens na fila no momento do disparo, defina `loop_target.input_command`. A cada disparo, o daemon executa o comando e usa a saída como entradas do Loop. Assim, um job atende a uma fila de trabalho inteira sem exigir um job por item.
+
+```bash
+compozy automation jobs create \
+  --name overnight-spec \
+  --scope workspace \
+  --workspace /path/to/workspace \
+  --schedule "every:24h" \
+  --loop overnight \
+  --loop-input channel=nightly \
+  --loop-input-command 'compozy/scripts/next-spec.sh'
+```
+
+### Comando de entrada no momento do disparo
+
+O campo `loop_target.input_command` contém um comando de shell em texto. O daemon o executa com `sh -c` no diretório raiz do workspace do Loop, com tempo limite de 60 segundos. O ambiente mínimo (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, `TMP`, `TEMP`, `USER`, `SHELL`) recebe também `COMPOZY_AUTOMATION_ID`, `COMPOZY_AUTOMATION_RUN_ID`, `COMPOZY_LOOP_NAME` e `COMPOZY_WORKSPACE_ID`. Como o comando usa `sh -c`, ele só funciona em Unix. Em hosts Windows, a resolução do comando de entrada falha no momento do disparo.
+
+O comando imprime uma entrada por linha no formato `key=value`.
+
+```text
+slug=catalog-mutability
+review_round=2
+```
+
+- Linhas vazias são ignoradas. Para uma chave repetida, vale o último valor. Antes de iniciar o Loop, o sistema converte cada valor conforme o tipo declarado da entrada. O tipo `number` produz um número. O tipo `boolean` produz um booleano e só aceita os literais JSON `true` e `false`. As entradas `string`, `file`, `agent` e `ref` mantêm o texto bruto. O comando não pode fornecer entradas de runtime. Declare-as estaticamente no destino do Loop. Se um valor for inválido, o disparo falhará e o erro da execução informará a chave e o tipo declarado. O Loop não iniciará.
+- O sistema combina o resultado do comando com `loop_target.inputs`. Em caso de conflito de chave, prevalece o comando.
+- O código de saída `0` com pelo menos uma entrada inicia o Loop com as entradas combinadas.
+- O código de saída `0` com saída vazia ou apenas espaços registra o disparo como ignorado. A execução termina como `canceled`, os metadados incluem `reason: "no inputs"` e o sistema não cria uma execução de Loop. Filtre o histórico com `--status canceled` e leia o motivo para confirmar que não houve trabalho naquela noite.
+- Um código de saída diferente de zero, tempo limite excedido, stdout acima de 1 MiB ou uma linha fora do formato `key=value` faz o disparo falhar. A execução registra um trecho limitado de stderr do comando. O sistema não cria uma execução de Loop e aplica a política de novas tentativas do job.
+
+Cada execução registra as evidências nos metadados `loop_input_source`, `loop_inputs`, `loop_input_keys` e, em caso de falha, `loop_input_error`. O comando `compozy automation runs get` mostra o ID da execução de Loop resultante em `loop_run_id` e o motivo de um disparo ignorado. Assim, o histórico identifica o que o disparo preparou e o que ocorreu.
+
+O comando descobre o trabalho antes da execução do Loop. O daemon resolve as entradas antes de verificar a admissão no Loop. Assim, uma recusa de admissão pela política de concorrência, por exemplo, só ocorre depois de o comando já ter produzido efeitos. Mantenha o comando idempotente e sem efeitos colaterais. Ele deve apenas localizar e imprimir o trabalho na fila. Nunca deve mover, reivindicar nem excluir itens. O Loop assume o trabalho após o início.
+
+O operador configura `loop_target.input_command`. O CompozyOS o executa como comando de shell com as permissões do usuário do daemon, sem sandbox. Trate um job com comando de entrada como um script que você instala no host. Só operadores de confiança devem poder criar ou atualizar jobs dinâmicos. O sistema nunca interpola valores do runtime no comando. O próprio script deve descobrir os itens da fila sem depender de dados de prompts ou eventos.
+
+```bash
+curl -sS -X POST http://localhost:2123/api/automation/jobs \
+  -H "Content-Type: application/json" \
+  --data '{
+    "name": "weekday-release-readiness",
+    "scope": "workspace",
+    "workspace_id": "ws_123",
+    "target_kind": "loop",
+    "schedule": { "mode": "cron", "expr": "0 9 * * 1-5" },
+    "loop_target": {
+      "workspace_id": "ws_123",
+      "loop_name": "release-readiness",
+      "inputs": { "channel": "stable" }
+    },
+    "enabled": true
+  }'
+```
+
+Os agentes podem enviar o mesmo payload por `compozy__automation_jobs_create`. HTTP e UDS usam o mesmo contrato de solicitação. A CLI cria os dois tipos de destino. Use `--agent` com `--prompt` ou `--loop` com valores repetíveis de `--loop-input`. Um job global também exige `--loop-workspace` para o daemon localizar o workspace ao qual o Loop pertence.
+
+```bash
+compozy automation jobs create \
+  --name weekday-release-readiness \
+  --scope global \
+  --schedule "0 9 * * 1-5" \
+  --loop release-readiness \
+  --loop-workspace /path/to/workspace \
+  --loop-input channel=stable
+```
+
+O comando de atualização muda campos comuns do job e preserva a variante de destino. Entre os campos de destino de Loop, ele só pode definir ou limpar o comando de entrada com `--loop-input-command`. Use a ferramenta nativa, HTTP ou UDS para trocar o destino entre agente e Loop ou alterar outros campos de destino do Loop.
+
+## Proteção do ciclo de vida do daemon
+
+A criação e a atualização de jobs dinâmicos recusam instruções em forma de comando que reiniciem, parem ou encerrem à força o daemon do CompozyOS. A proteção examina prompts de agentes antes da gravação do job, inclusive em payloads de atualização e definições aplicadas por recursos. Ela identifica comandos diretos `compozy daemon restart|stop`, sinais de processo destinados a `compozy` e comandos de ciclo de vida de `systemctl`, `launchctl` ou `service` direcionados ao CompozyOS.
+
+A recusa informa uma classe estável, `compozy_daemon`, `process_signal` ou `service_manager`. O mesmo erro chega à CLI, a HTTP e UDS e a `compozy__automation_jobs_create|update`. Não há exceções. Remova o comando de ciclo de vida do daemon e tente gravar de novo. Campos para leitura continuam aceitando texto comum. Por exemplo, `Review compozy daemon restart behavior` é um nome válido de job.
+
+## Modos de agendamento
+
+Cada modo aceita apenas os campos de que precisa. Incluir campos de outro modo gera erro de validação.
+
+| Modo | Campo obrigatório | Formato | Quando usar |
+| ------- | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `cron` | `expr` | Cron padrão de cinco campos, na ordem minuto, hora, dia do mês, mês e dia da semana | Execuções pelo calendário, como revisões em dias úteis ou limpeza noturna |
+| `every` | `interval` | Duração positiva de Go, como `15m`, `1h` ou `2h30m` | Trabalho em intervalos fixos, como consultas periódicas ou verificações de integridade |
+| `at` | `time` | Horário RFC3339, como `2026-04-17T15:00:00Z` | Execução única futura |
+
+Expressões cron usam cinco campos. O CompozyOS não aceita um campo de segundos.
+
+```text
+# minute hour day-of-month month day-of-week
+0 9 * * 1-5
+```
+
+O agendador ignora um job de execução única `at` se o horário já tiver passado no momento do registro. Após o disparo de um job `at`, o CompozyOS remove o registro dele do agendador.
+
+## Estado persistente do agendador
+
+O CompozyOS mantém um cursor persistente por job agendado. O cursor registra os horários do próximo e do último disparo agendado, o ID do último disparo, a política de compensação e as contagens de disparos perdidos. Quando chega a hora, o CompozyOS avança o cursor e reserva a execução antes de entregar o trabalho ao agente. Se o daemon parar após o avanço do cursor, a reinicialização retoma do próximo ponto sem repetir o disparo já reservado.
+
+A política de compensação define o que o CompozyOS faz quando o cursor aponta para um ou mais horários que passaram durante a indisponibilidade do daemon.
+
+| Política | Comportamento ao iniciar |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `skip_missed` | Executa o último disparo perdido dentro da tolerância. Fora dela, registra o disparo ignorado como cancelado e avança para o próximo horário futuro. |
+| `coalesce` | Faz um disparo de compensação para o horário perdido mais recente e segue a partir desse ponto. |
+| `replay` | Executa cada disparo perdido em ordem cronológica até atualizar o cursor. |
+| `run_once_on_catchup` | Executa o último disparo perdido uma única vez e avança para o próximo horário futuro. |
+
+Omita `catch_up_policy` para usar o padrão correspondente ao destino. Jobs agendados que não apontam para Loops usam `skip_missed` por padrão. Em jobs com destino de Loop, o padrão depende da definição. Loops com um nó `watch-source` usam `coalesce`. Assim, após uma reinicialização, o sistema faz uma observação nova em vez de repetir todas as consultas perdidas. Os demais jobs com destino de Loop usam `skip_missed` por padrão.
+
+O campo `misfire_grace_seconds` se aplica a `skip_missed`. Um valor positivo define o atraso máximo que ainda permite executar um disparo perdido. Omitir o campo ou usar zero aplica a tolerância de um segundo do daemon para variações do agendador. O campo só é válido para agendamentos recorrentes `cron` e `every`.
+
+Quando `compozy automation jobs update --schedule` troca um agendamento recorrente por outro, o CompozyOS preserva os valores atuais de `catch_up_policy` e `misfire_grace_seconds`, salvo se você fornecer as flags correspondentes. Uma flag de confiabilidade explícita prevalece sobre o valor anterior. Mudar para um agendamento único `at` remove os campos exclusivos de recorrência.
+
+Se o mesmo job ainda tiver uma execução em `scheduled` ou `running` no horário seguinte, o CompozyOS registrará a nova ocorrência como `canceled` com o motivo `self_overlap` nos metadados. O cursor avançará e o próximo ciclo será avaliado normalmente. Um disparo `skip_missed` fora da tolerância usa o motivo `misfire_grace_exceeded`. Os dois motivos ficam visíveis no histórico.
+
+Na inicialização, execuções inacabadas com sessões ausentes ou paradas recebem o status `failed`, `error: "orphaned_after_restart"` e um horário de término. O histórico permanece disponível. Essas execuções recuperadas deixam de bloquear novos disparos do mesmo job. Execuções com sessões ativas continuam bloqueando. Para encerrar uma execução travada cuja sessão esteja ausente ou parada, use `compozy automation runs cancel <run-id>`. Se a leitura dos metadados da sessão falhar, o daemon registra um aviso, preserva essa execução e continua a recuperar as demais. O cancelamento recusa sessões ativas e admissões sem sessão. Pare as execuções ativas primeiro pelo ciclo de vida correspondente.
+
+Jobs com destino de Loop passam a `delegated` após o início do Loop. A política de concorrência do próprio Loop controla possíveis sobreposições posteriores.
+
+Quando o início de um Loop por compensação é aceito, `loop_run.start_metadata` inclui o ID da execução da automação, o horário agendado, o indicador e a política de compensação e o horário original previsto. Se a política de concorrência `forbid` impedir o início, o CompozyOS registra a execução recusada com metadados estruturados da falha de compensação. Ele ainda avança o cursor do agendador para evitar repetições indefinidas do mesmo disparo.
+
+Quando a política de concorrência do Loop evita um novo início e reutiliza uma execução já aceita, a automação também recebe `delegated` e mantém o ID da execução reutilizada. Os metadados incluem `loop_suppressed: true` e registram o total persistente de inícios suprimidos em `loop_suppressed_count`. Assim, hooks e histórico distinguem uma admissão reutilizada de uma execução nova de Loop.
+
+Consulte o estado do agendador pelas seguintes interfaces.
+
+- Use `compozy automation jobs get <job-id>` para obter `next_run`, `last_scheduled_at`, `last_fire_id`, `catch_up_policy` e `misfire_count` do job.
+- Consulte `compozy status -o json` no caminho `.automation.scheduled_jobs`.
+- No payload HTTP do job, `job.scheduler` reflete o cursor persistente do agendador.
+
+### Cron
+
+```toml
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "weekday-review"
+agent = "reviewer"
+prompt = "Review the current worktree and write a risk report."
+schedule = { mode = "cron", expr = "0 9 * * 1-5" }
+```
+
+Crie o mesmo job dinâmico pela CLI.
+
+```bash
+compozy automation jobs create \
+  --name weekday-review \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --schedule "0 9 * * 1-5" \
+  --catch-up-policy run_once_on_catchup \
+  --misfire-grace-seconds 120 \
+  --agent reviewer \
+  --prompt "Review the current worktree and write a risk report."
+```
+
+### Intervalo fixo (every)
+
+```toml
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "half-hour-health-check"
+agent = "operator"
+prompt = "Check repository health signals and report anything that needs attention."
+schedule = { mode = "every", interval = "30m" }
+```
+
+Agendamentos por intervalo usam o prefixo `every:` na CLI.
+
+```bash
+compozy automation jobs create \
+  --name half-hour-health-check \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --schedule every:30m \
+  --agent operator \
+  --prompt "Check repository health signals and report anything that needs attention."
+```
+
+### Horário único (at)
+
+```toml
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "release-readiness-check"
+agent = "release"
+prompt = "Run the release readiness checklist and summarize blockers."
+schedule = { mode = "at", time = "2026-04-17T15:00:00Z" }
+```
+
+A CLI usa o prefixo `at:` nos agendamentos únicos. Ela aceita RFC3339 e converte os horários locais `YYYY-MM-DDTHH:MM` ou `YYYY-MM-DDTHH:MM:SS` para UTC.
+
+```bash
+compozy automation jobs create \
+  --name release-readiness-check \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --schedule at:2026-04-17T15:00:00Z \
+  --agent release \
+  --prompt "Run the release readiness checklist and summarize blockers."
+```
+
+## Política de novas tentativas
+
+O CompozyOS só tenta de novo depois que uma execução persistida chega a `failed`. Erros de validação, recusas por concorrência ou limite de disparos, execuções canceladas e execuções delegadas a Loops não geram novas tentativas.
+
+| Campo | `none` | `backoff` |
+| ------------- | ------------------------ | ----------------------------- |
+| `strategy` | `none` | `backoff` |
+| `max_retries` | Deve ser `0` ou ficar ausente | Inteiro positivo obrigatório |
+| `base_delay` | Deve ficar vazio ou ausente | Duração positiva de Go obrigatória |
+
+A estratégia `backoff` aplica uma espera exponencial. Começa com `base_delay`, depois o dobro, o quádruplo e assim por diante até atingir `max_retries`. O utilitário interno usa `max_retries = 3` e `base_delay = "2s"` como padrões da política de espera progressiva. Na configuração, você define os campos explicitamente.
+
+```toml
+retry = { strategy = "backoff", max_retries = 3, base_delay = "2s" }
+```
+
+Pela CLI
+
+```bash
+compozy automation jobs create \
+  --name daily-code-review \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --schedule "0 9 * * 1-5" \
+  --agent reviewer \
+  --prompt "Review the changed files and write a concise risk report." \
+  --retry backoff:3:2s
+```
+
+Use `--retry none` para desativar explicitamente as novas tentativas.
+
+Na inicialização do agente, `backoff` permite repetir tentativas após falhas tipadas de inicialização do ACP, saída do processo, handshake e protocolo antes que o provedor aceite a sessão. Isso inclui falhas do processo na criação, falhas na preparação do pacote e erros de `session/new` anteriores à aceitação. Os valores configurados de `max_retries` e `base_delay` valem inclusive para falhas repetidas na configuração de inicialização. A opção `none` nunca repete a inicialização. Falhas de autenticação, cancelamento explícito e falhas após o aceite da sessão pelo provedor encerram a execução. O mesmo vale para erros sem classificação de inicialização do ACP, inclusive de validação da definição do agente. Falhas intermediárias com nova tentativa não deixam sessões com falha na barra lateral. O disparo mantém a identidade da execução e o contador de tentativas. Ao esgotar as tentativas, o sistema preserva a última sessão com falha e os diagnósticos. Se a limpeza da sessão não conseguir liberar o controle, a execução falhará sem outra tentativa.
+
+## Limites de disparos
+
+O limite de disparos restringe quantas vezes um job pode iniciar trabalho em uma janela móvel. Ele protege o daemon de disparos excessivos por engano e de ciclos de novas tentativas.
+
+```toml
+fire_limit = { max = 1, window = "24h" }
+```
+
+Ao definir um limite de disparos, informe os dois campos.
+
+| Campo | Formato |
+| -------- | -------------------------------------------------- |
+| `max` | Inteiro positivo |
+| `window` | Duração positiva de Go, como `1h`, `12h` ou `24h` |
+
+O limite padrão é de `12` disparos por `1h`. Você pode alterar esse padrão para todas as definições de automação.
+
+```toml
+[automation]
+default_fire_limit = { max = 6, window = "1h" }
+```
+
+## Exemplo de revisão diária de código
+
+Este job de workspace pede ao agente `reviewer` que examine o repositório todo dia útil às 09:00 no fuso `America/Sao_Paulo`. Ele permite uma execução por dia e repete tentativas com espera exponencial após falhas.
+
+```toml
+[automation]
+enabled = true
+timezone = "America/Sao_Paulo"
+max_concurrent_jobs = 5
+default_fire_limit = { max = 12, window = "1h" }
+
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "daily-code-review"
+agent = "reviewer"
+prompt = "Review the changed files and write a concise risk report."
+schedule = { mode = "cron", expr = "0 9 * * 1-5" }
+retry = { strategy = "backoff", max_retries = 3, base_delay = "2s" }
+fire_limit = { max = 1, window = "24h" }
+```
+
+Execute o job sob demanda sem aguardar o próximo disparo agendado.
+
+```bash
+compozy automation jobs trigger <job-id>
+```
+
+## Monitore as execuções
+
+Cada despacho aceito grava uma linha em `automation_runs`. A lista mostra primeiro as execuções mais recentes. Execuções agendadas incluem um `fire_id` estável e o horário `scheduled_at` para o operador relacionar o histórico ao cursor do agendador. As falhas de entrega ficam registradas em `delivery_error` e `delivery_error_at`. Elas não revertem nem reescrevem o estado do cursor.
+
+| Status | Significado |
+| ----------- | --------------------------------------------------------------- |
+| `scheduled` | O CompozyOS aceitou o despacho e criou um registro de execução. |
+| `running` | Uma sessão está processando o prompt. |
+| `delegated` | O job iniciou um Loop em vez de uma sessão direta de agente. |
+| `completed` | A sessão do agente terminou com sucesso. |
+| `failed` | A execução falhou. A política de espera progressiva pode gerar outra tentativa. |
+| `canceled` | Um hook anterior ao disparo cancelou a execução ou o encerramento do daemon cancelou o trabalho. |
+
+Liste as execuções recentes.
+
+```bash
+compozy automation runs --job-id <job-id> --last 20
+```
+
+Consulte uma execução.
+
+```bash
+compozy automation runs get <run-id>
+```
+
+Consulte o histórico de um job.
+
+```bash
+compozy automation jobs history <job-id> --last 20
+```
+
+A API HTTP oferece o mesmo histórico.
+
+```bash
+curl -sS "http://localhost:2123/api/automation/jobs/<job-id>/runs?limit=20"
+```
+
+Respostas de jobs registrados no agendador incluem metadados como `next_run`. O campo `last_run` sempre corresponde à primeira execução de `…/runs?limit=1`.
+
+A interface web mostra os mesmos status como Agendada, Em execução, Transferida (`delegated`), Concluída, Falhou e Cancelada. Ela usa **Ignorada** para `self_overlap` e **Perdida** para `misfire_grace_exceeded`.
+
+## Páginas relacionadas
+
+<RouteList>
+  <RouteRow
+    href="/docs/automation/events"
+    label="Automações"
+    title="Automações por evento (gatilhos)"
+    description="Execute agentes ou Loops quando o CompozyOS receber eventos do runtime."
+    meta="Quando algo acontece"
+  />
+  <RouteRow
+    href="/docs/automation/webhooks"
+    label="Automações"
+    title="Automações por link (webhooks)"
+    description="Receba chamadas HTTP assinadas de outros apps."
+    meta="Quando outro app chama um link"
+  />
+  <RouteRow
+    href="/docs/cli/automation/jobs/create"
+    label="CLI"
+    title="automation jobs create"
+    description="Crie um job agendado dinâmico pela linha de comando."
+    meta="Referência"
+  />
+</RouteList>

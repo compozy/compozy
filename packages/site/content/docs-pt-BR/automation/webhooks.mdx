@@ -1,0 +1,280 @@
+---
+title: "Automações por link (webhooks)"
+description: "Configure gatilhos de webhook assinados no CompozyOS para integrações com CI, deploy e eventos externos."
+---
+
+Uma automação por link aparece na interface web em **Início → Quando outro app chama um link**. Ela é um gatilho com `event = "webhook"` e aparece na visualização **Por evento** da janela Automações. A interface web cria automações por link no escopo Global. A CLI, a API e o `config.toml` também permitem limitar o escopo a um workspace, como mostram as rotas abaixo.
+
+Webhooks recebem eventos externos para automações. Eles aceitam solicitações HTTP assinadas e as normalizam em envelopes de ativação `webhook`. Em seguida, disparam todos os gatilhos de webhook ativos que correspondem ao endpoint, ao escopo, ao workspace e aos filtros.
+
+A CLI não tem um grupo separado para webhooks. Configure-os como gatilhos com `event = "webhook"`.
+
+<OperatorNote>
+  As rotas de entrega de webhooks aceitam apenas HTTP. As rotas de gerenciamento de automações aceitam HTTP e UDS, mas as chamadas externas de webhook precisam usar a API HTTP.
+</OperatorNote>
+
+## Rotas
+
+Os caminhos dos endpoints de webhook incluem o slug do endpoint e o ID do webhook no mesmo segmento.
+
+```text
+<endpoint_slug>--<webhook_id>
+```
+
+O ID do webhook começa com `wbh_`.
+
+| Escopo | Rota |
+| --------- | ---------------------------------------------------------------------------- |
+| Global | `POST /api/webhooks/global/<endpoint_slug>--<webhook_id>` |
+| Workspace | `POST /api/webhooks/workspaces/<workspace_id>/<endpoint_slug>--<webhook_id>` |
+
+O CompozyOS retorna um objeto de resultado com o número de gatilhos correspondentes e as execuções criadas pela entrega.
+
+```json
+{
+  "result": {
+    "matched": 1,
+    "runs": [
+      {
+        "id": "run_...",
+        "trigger_id": "trg_...",
+        "status": "scheduled"
+      }
+    ]
+  }
+}
+```
+
+## Configure um gatilho de webhook
+
+Os gatilhos de webhook definidos na configuração precisam de um slug de endpoint e de `webhook_secret_ref`. Use `env:NAME` para variáveis de ambiente gerenciadas pelo operador ou uma referência `vault:automation/...` para o armazenamento criptografado de segredos do CompozyOS. O CompozyOS só resolve o segredo ao validar solicitações de webhook assinadas. Antes de ativar o gatilho, armazene os valores gerenciados pelo CompozyOS com `compozy vault put`, pela página do Vault ou pela API somente para gravação.
+
+```toml
+[[automation.triggers]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "deploy-webhook"
+event = "webhook"
+endpoint_slug = "deploy"
+webhook_secret_ref = "env:COMPOZY_DEPLOY_WEBHOOK_SECRET"
+agent = "deployer"
+prompt = "Validate deployment {{ index .Data \"sha\" }} on {{ index .Data \"branch\" }}."
+filter = { "data.action" = "deploy", "data.branch" = "main" }
+retry = { strategy = "backoff", max_retries = 2, base_delay = "5s" }
+fire_limit = { max = 6, window = "1h" }
+```
+
+Você pode criar gatilhos de webhook dinâmicos pela CLI passando o segredo diretamente. A API permite apenas gravar o segredo. O CompozyOS o usa para validar assinaturas. Os endpoints de leitura nunca devolvem o valor.
+
+```bash
+compozy automation triggers create \
+  --name deploy-webhook \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --event webhook \
+  --endpoint-slug deploy \
+  --webhook-secret "$COMPOZY_DEPLOY_WEBHOOK_SECRET" \
+  --agent deployer \
+  --prompt 'Validate deployment {{ index .Data "sha" }} on {{ index .Data "branch" }}.' \
+  --filter data.action=deploy,data.branch=main \
+  --retry backoff:2:5s
+```
+
+Consulte o gatilho para obter o caminho do webhook.
+
+```bash
+compozy automation triggers get <trigger-id>
+```
+
+## Publique a URL de entrega
+
+Quando o computador anuncia um endereço HTTPS, as consultas ao gatilho incluem um objeto `ingress`. O campo `url` contém a URL de entrega completa. O campo `reachability` indica se o estado é `live`, `unconfirmed`, `off` ou `reconfirmation_required`. A presença de uma URL não comprova que a entrega esteja ativa.
+
+Confirme o gatilho para o endpoint público atual pela API HTTP do operador ou por UDS.
+
+```http
+POST /api/ingress/bindings
+Content-Type: application/json
+
+{
+  "subject_kind": "webhook_trigger",
+  "subject_id": "<trigger-id>",
+  "confirmed": true
+}
+```
+
+O daemon determina se o gatilho é global ou pertence a um workspace. Quem faz a chamada não pode escolher nem substituir esse escopo. Se o endereço público mudar, a geração do endpoint mudará e o gatilho informará `reconfirmation_required` até uma nova confirmação. Remova uma confirmação com `DELETE /api/ingress/bindings/webhook_trigger/<trigger-id>`.
+
+<OperatorNote>
+  Use uma rota hospedada ou direcione o túnel HTTPS ao listener de loopback do túnel. Defina `remote.ingress.public_url` com o endereço base público. Configure novas tentativas no remetente, pois o daemon só recebe entregas quando está online.
+</OperatorNote>
+
+## Autenticação
+
+Toda solicitação de webhook deve incluir os cabeçalhos a seguir.
+
+| Cabeçalho | Obrigatório | Significado |
+| ------------------------------- | -------- | ------------------------------------------------------------------------------------------- |
+| `X-Compozy-Webhook-Timestamp` | Sim | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade. |
+| `X-Compozy-Webhook-Signature` | Sim | `sha256=` seguido do digest HMAC-SHA256. |
+| `X-Compozy-Webhook-Delivery-ID` | Sim | Chave de idempotência. O sistema recusa repetições enquanto o ID da entrega estiver no período de validade. |
+
+O período de validade é de `5m`. O sistema recusa solicitações antigas demais, com horário muito à frente ou assinadas com o segredo incorreto.
+
+A assinatura usa a mensagem a seguir.
+
+```text
+<unix_timestamp>.<raw_request_body>
+```
+
+Use segundos Unix no cabeçalho de horário, salvo se a integração exigir RFC3339. Ao receber um horário RFC3339, o CompozyOS o converte para segundos Unix e usa esse valor para validar a assinatura.
+
+## Formato do payload
+
+O corpo da solicitação tem limite de `1MiB`.
+
+Se o corpo for um objeto JSON, o CompozyOS disponibiliza os campos em `.Data` para filtros e templates de prompt. Se o objeto JSON ainda não incluir `payload`, o CompozyOS também adiciona o corpo bruto da solicitação em `.Data.payload`.
+
+O CompozyOS inclui os metadados do webhook em todas as entregas.
+
+| Chave de dados | Significado |
+| --------------- | ---------------------------------------------------- |
+| `endpoint` | Segmento completo do endpoint. |
+| `endpoint_slug` | Slug legível do endpoint. |
+| `webhook_id` | ID estável do webhook. |
+| `delivery_id` | ID de entrega do remetente, também registrado nos metadados da execução. |
+| `timestamp` | Horário da entrega após a conversão. |
+
+Se o corpo estiver vazio ou não for um objeto JSON, o CompozyOS disponibiliza o corpo bruto em `.Data.payload` junto aos campos de metadados.
+
+## Envie uma solicitação assinada
+
+Este exemplo envia um payload de deploy a um webhook de workspace. Ele usa `openssl` para calcular a assinatura HMAC.
+
+```bash
+body='{"action":"deploy","branch":"main","repository":"checkout-api","sha":"abc123"}'
+timestamp="$(date -u +%s)"
+signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+
+curl -sS -X POST "http://localhost:2123/api/webhooks/workspaces/ws_123/deploy--wbh_abc123" \
+  -H "Content-Type: application/json" \
+  -H "X-Compozy-Webhook-Timestamp: $timestamp" \
+  -H "X-Compozy-Webhook-Signature: $signature" \
+  -H "X-Compozy-Webhook-Delivery-ID: deploy-$timestamp" \
+  --data "$body"
+```
+
+Com o gatilho acima, o CompozyOS só dispara a automação quando os dois filtros correspondem.
+
+- `data.action = deploy`
+- `data.branch = main`
+
+## Exemplo de revisão de deploy pelo CI
+
+Esta etapa do GitHub Actions notifica o CompozyOS quando o deploy chega ao ponto em que um agente deve validar a solicitação.
+
+```yaml
+name: Notify CompozyOS deployment automation
+
+on:
+  workflow_dispatch:
+
+jobs:
+  notify-compozy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send signed deployment webhook
+        env:
+          COMPOZY_WEBHOOK_URL: ${{ secrets.COMPOZY_WEBHOOK_URL }}
+          COMPOZY_WEBHOOK_SECRET: ${{ secrets.COMPOZY_WEBHOOK_SECRET }}
+          BRANCH: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          body=$(jq -nc \
+            --arg action deploy \
+            --arg branch "$BRANCH" \
+            --arg repository "$REPOSITORY" \
+            --arg sha "$SHA" \
+            '{action:$action, branch:$branch, repository:$repository, sha:$sha}')
+
+          timestamp=$(date -u +%s)
+          signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+
+          curl -sS -X POST "$COMPOZY_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Compozy-Webhook-Timestamp: $timestamp" \
+            -H "X-Compozy-Webhook-Signature: $signature" \
+            -H "X-Compozy-Webhook-Delivery-ID: deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --data "$body"
+```
+
+Armazene a URL completa do webhook em `COMPOZY_WEBHOOK_URL`, como no exemplo.
+
+```text
+https://hooks.example.com/api/webhooks/workspaces/ws_123/deploy--wbh_abc123
+```
+
+## Erros
+
+| Status | Quando o CompozyOS retorna esse erro |
+| ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `400` | Formato de endpoint inválido, cabeçalhos obrigatórios ausentes, corpo acima do limite ou segredo de webhook sem configuração. |
+| `401` | Horário expirado ou futuro ou assinatura de webhook inválida. |
+| `404` | Nenhum gatilho registrado corresponde à rota. |
+| `409` | Gatilho desativado, ID de entrega repetido, limite de disparos, registro duplicado ou conflito com uma definição somente leitura. |
+| `429` | A entrega excedeu o limite de solicitações por endpoint e origem do transporte. Respeite `Retry-After` antes de tentar de novo. |
+| `503` | O gerenciador de automações não está em execução. |
+
+## Monitore as entregas
+
+Liste as execuções com falha iniciadas por webhooks.
+
+```bash
+compozy automation runs --status failed --last 20
+```
+
+Consulte uma execução.
+
+```bash
+compozy automation runs get <run-id>
+```
+
+Se souber qual gatilho de webhook está associado ao endpoint, consulte o histórico dele.
+
+```bash
+compozy automation triggers history <trigger-id> --last 20
+```
+
+## Páginas relacionadas
+
+<RouteList>
+  <RouteRow
+    href="/docs/automation/events"
+    label="Automações"
+    title="Automações por evento (gatilhos)"
+    description="Filtre envelopes de eventos e preencha templates de prompt."
+    meta="Quando algo acontece"
+  />
+  <RouteRow
+    href="/docs/automation/schedules"
+    label="Automações"
+    title="Automações agendadas (jobs)"
+    description="Execute agentes com cron, intervalo fixo ou agendamento único."
+    meta="Por agendamento"
+  />
+  <RouteRow
+    href="/docs/cli/automation/triggers/create"
+    label="CLI"
+    title="automation triggers create"
+    description="Crie o gatilho de webhook responsável pelo endpoint."
+    meta="Referência"
+  />
+  <RouteRow
+    href="/docs/configuration/vault"
+    label="Vault"
+    title="Segredos criptografados de webhooks"
+    description="Gerencie os metadados de `vault:automation/...` com dados sensíveis ocultos e os valores secretos disponíveis apenas para gravação."
+    meta="Segredos"
+  />
+</RouteList>

@@ -1,0 +1,291 @@
+---
+title: "Automações por evento (gatilhos)"
+description: "Configure gatilhos de automação do CompozyOS para eventos do runtime, com condições, templates de mensagens, mapeamento de entradas de Loops e resultados da última execução."
+---
+
+Na interface web, uma automação por evento aparece em **Início → Quando algo acontece** ou, para webhooks, **Quando outro app chama um link**. O nome canônico na CLI, na API, nas ferramentas nativas e no `config.toml` é **trigger**, que chamamos de gatilho nesta página. Para criar o primeiro passo a passo, consulte [Reaja a falhas de sessão](/docs/automation/react-when-a-session-fails).
+
+Os gatilhos iniciam um agente ou Loop em resposta a eventos. Use-os quando a próxima execução depender de algo que aconteceu no CompozyOS, como o fim de uma sessão ou a chegada de um webhook.
+
+Um gatilho não se vincula a um job pelo ID. Ele tem definição própria de automação com evento, filtros, destino, política de novas tentativas e limite de disparos. Quando chega um evento correspondente, o CompozyOS usa o mesmo mecanismo de despacho e modelo de histórico dos jobs agendados.
+
+Os gatilhos podem vir da configuração TOML, de definições fornecidas por pacotes ou do armazenamento dinâmico. Gatilhos de configuração e de pacotes são gerenciados pela origem da definição. Operadores e agentes só podem substituir o estado de ativação. Para gatilhos dinâmicos, a CLI, as ferramentas nativas, HTTP e UDS permitem criar, atualizar e excluir a definição inteira.
+
+<OperatorNote>
+  Use um job quando a entrada for o tempo e um gatilho quando a entrada for um envelope de evento. Use um gatilho de webhook quando um sistema externo precisar criar esse envelope.
+</OperatorNote>
+
+## Navegue pelo catálogo de gatilhos
+
+O comando `compozy automation triggers -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, evento de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `triggers`. Ela informa em `page` o `total` exato, o `limit` aplicado, `has_more` e `next_cursor`.
+
+A flag `--target agent|loop|agent_instance` filtra pela ação do gatilho. A opção `--target task` é aceita por paridade com os jobs, mas não encontra gatilhos porque só automações agendadas criam tarefas.
+
+Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation triggers`](/docs/cli/automation/triggers).
+
+Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos jobs. Se nunca houve execução, o campo fica ausente. Na tabela para leitura, ele aparece na coluna **Last Run**.
+
+## Campos de um gatilho
+
+| Campo | Obrigatório | Significado |
+| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name` | Sim | Nome do gatilho para exibição. |
+| `scope` | Sim | `global` ou `workspace`. |
+| `workspace` / `workspace_id` | Apenas gatilhos do workspace | O TOML usa `workspace`. Os payloads da API e os gatilhos armazenados usam `workspace_id`. |
+| `target_kind` | Não | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`. |
+| `event` | Sim | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`. |
+| `agent` / `agent_name` | Destinos de agente | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
+| `prompt` | Destinos de agente | Template de Go `text/template` processado com o envelope de ativação. Deixe em branco para destinos de Loop. |
+| `loop_target` | Destinos de Loop | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento. |
+| `filter` | Não | Condições de correspondência exata nos campos do envelope. |
+| `enabled` | Não | O padrão é `true` para definições lidas da configuração. |
+| `retry` | Não | Mesma política de novas tentativas dos jobs. O padrão é `none`. |
+| `fire_limit` | Não | Mesmo limite de disparos em janela móvel dos jobs. O padrão é `12/1h`, salvo alteração. |
+| `endpoint_slug` | Gatilhos de webhook | Trecho legível do endpoint do webhook. |
+| `webhook_secret_ref` | Gatilhos de webhook | Referência `env:NAME` ou `vault:automation/...` ao segredo de assinatura do webhook. |
+
+## Envie um evento à verificação de um agente sempre ativo
+
+O destino experimental `agent_instance` identifica um agente sempre ativo existente por `agent_name` e `target_instance_scope`. O escopo precisa coincidir com o do gatilho, ou seja, o próprio `workspace_id` ou `global` para um gatilho global. Jobs agendados não aceitam esse destino.
+
+```bash
+compozy automation triggers create --name deploy-failed --event webhook \
+  --target-instance triage --workspace compozy \
+  --prompt "Tell me which deploy failed and why it matters."
+```
+
+As interfaces de criação por HTTP, UDS e ferramentas nativas aceitam `target_kind: "agent_instance"` com `agent_name`, `target_instance_scope`, `prompt` e os campos comuns dos gatilhos. O TOML usa o mesmo tipo de destino. Um nome de workspace em `target_instance_scope` é resolvido com o workspace do gatilho.
+
+A entrega registra o evento e conclui a execução da automação sem iniciar um turno da sessão principal. A verificação somente leitura segue o prompt do operador e trata os valores do evento após a substituição como dados não confiáveis. As propostas exibem os IDs do evento, do gatilho e da execução. Cabe ao operador escolher uma proposta. Para trabalho imediato sem supervisão, use o destino comum `agent`.
+
+Eventos em rajada são agrupados de acordo com o intervalo mínimo entre verificações. Eventos recebidos durante pausas e horários de silêncio ficam pendentes. O sistema mantém os 200 mais recentes e conta os anteriores omitidos. Cada verificação lê até 20 eventos e 8 KiB, com limite de 2 KiB por resumo. Verificações bem-sucedidas consomem apenas o lote admitido. Verificações canceladas ou com falha o preservam. O sistema coleta eventos mesmo com `context.include: []`. A execução identifica verificações desativadas ou sem suporte. Se a instância não existir, a execução falhará com `trigger_target_instance_not_found` e o gatilho continuará ativo.
+
+## Use um Loop como destino de um evento
+
+Defina `target_kind` como `loop` e omita `agent_name` e `prompt`. O workspace de destino segue a mesma regra dos jobs. Um gatilho de workspace deve usar o próprio `workspace_id`. Um gatilho global precisa indicar o workspace ao qual o Loop pertence. O Loop selecionado deve aceitar o tipo de início de automação do gatilho.
+
+O campo `loop_target.inputs` fornece valores estáticos. O campo `loop_target.input_mapping` pode derivar entradas adicionais do envelope de ativação com a gramática de templates de vínculo de início do Loop. A cada disparo, `loop_target.input_command` executa um comando de shell no workspace de destino antes de iniciar o Loop. A saída `key=value` tem precedência sobre as entradas estáticas. Consulte o contrato do comando e o comportamento em caso de omissão ou falha em [Agendamentos](./schedules#fire-time-input-command).
+
+```json
+{
+  "name": "review-deployment",
+  "scope": "workspace",
+  "workspace_id": "ws_123",
+  "target_kind": "loop",
+  "event": "webhook",
+  "loop_target": {
+    "workspace_id": "ws_123",
+    "loop_name": "deployment-review",
+    "inputs": { "environment": "production" },
+    "input_mapping": {
+      "title": "{{ .trigger.payload.title }}"
+    }
+  },
+  "enabled": true
+}
+```
+
+Os agentes enviam esse formato por `compozy__automation_triggers_create`. HTTP e UDS usam o mesmo contrato de solicitação. A CLI cria destinos de Loop com `--loop`, valores repetíveis de `--loop-input` e templates repetíveis de `--loop-input-mapping`. Um gatilho global também exige `--loop-workspace`.
+
+```bash
+compozy automation triggers create \
+  --name review-deployment \
+  --scope global \
+  --event webhook \
+  --loop deployment-review \
+  --loop-workspace /path/to/workspace \
+  --loop-input environment=production \
+  --loop-input-mapping 'title={{ .trigger.payload.title }}'
+```
+
+O comando de atualização muda campos comuns do gatilho e preserva a variante de destino. Para trocar o destino de um gatilho existente entre agente e Loop, use a ferramenta nativa, HTTP ou UDS.
+
+## Tipos de evento
+
+O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite os eventos internos a seguir.
+
+| Evento | Origem | Uso comum |
+| ---------------------------- | --------------------------- | -------------------------------------------------------------------------- |
+| `session.created` | Observador do ciclo de vida da sessão | Iniciar um agente auxiliar quando uma sessão do workspace começar. |
+| `session.stopped` | Observador do ciclo de vida da sessão | Resumir o trabalho, reunir falhas ou agendar uma revisão posterior. |
+| `hook.<hook_name>.completed` | Runtime de hooks | Continuar o trabalho após o término de um hook específico. |
+| `webhook` | Entrada de webhooks HTTP assinados | Reagir a eventos de CI, deploy, incidentes ou repositórios de sistemas externos. |
+| `ext.*` | API de gatilhos de extensões | Permitir que uma extensão publique sua própria família de eventos de automação. |
+
+O nome do evento precisa pertencer a uma dessas famílias. O CompozyOS recusa qualquer outro nome na criação porque nenhum produtor dispararia a ativação. Um gatilho para um evento desconhecido ficaria ativo sem nunca disparar. Após o prefixo `ext.`, os nomes de extensões têm formato livre. Eventos de conclusão de hooks exigem o nome do hook entre `hook.` e `.completed`. O sistema recusa espaços nas extremidades, inclusive junto à parte interna dos delimitadores do hook. O sufixo de extensão aceita texto livre, portanto valores como `ext. release` são válidos.
+
+## Correspondência e filtros
+
+O gatilho só dispara quando todas estas condições se aplicam.
+
+- O gatilho está ativo.
+- O evento do gatilho coincide com o evento de ativação.
+- O escopo do gatilho coincide com o escopo da ativação.
+- Para gatilhos de workspace, o ID do workspace é o mesmo.
+- Todas as entradas do filtro correspondem exatamente.
+
+Os filtros aceitam os caminhos a seguir.
+
+| Caminho do filtro | Valor correspondente |
+| -------------- | ----------------------------------------------------------------------------- |
+| `kind` | Nome do evento de ativação, como `session.stopped`, `webhook` ou `ext.release`. |
+| `scope` | `global` ou `workspace`. |
+| `workspace_id` | ID do workspace no envelope de ativação. |
+| `source` | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`. |
+| `data.<path>` | Valor de texto dentro do objeto `data` da ativação. |
+
+Os valores dos filtros precisam ser strings não vazias.
+
+```toml
+filter = { "data.stop_reason" = "error", "data.agent_name" = "codex" }
+```
+
+## Templates de prompt
+
+Os prompts dos gatilhos usam `text/template` de Go. O envelope de ativação fornece os dados do template.
+
+| Valor do template | Significado |
+| -------------- | ------------------------------------------------------------------------ |
+| `.Kind` | Nome do evento de ativação. |
+| `.Scope` | `global` ou `workspace`. |
+| `.WorkspaceID` | ID do workspace para ativações no escopo do workspace. |
+| `.Source` | Origem da ativação, como `observer`, `hook`, `webhook` ou `extension`. |
+| `.Data` | Mapa de dados específicos do evento. |
+
+Use `index` para chaves de dados dinâmicas.
+
+```toml
+prompt = "Summarize session {{ index .Data \"session_id\" }}. Stop reason: {{ index .Data \"stop_reason\" }}."
+```
+
+Templates inválidos falham na validação ao criar o gatilho ou carregá-lo da configuração.
+
+## Exemplo de resumo de sessões com falha
+
+Este gatilho atua quando uma sessão do workspace termina com erro. O template de prompt recebe os dados do evento e monta uma solicitação de resumo específica para a falha.
+
+```toml
+[[automation.triggers]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "summarize-failed-sessions"
+event = "session.stopped"
+agent = "summarizer"
+prompt = "Summarize session {{ index .Data \"session_id\" }}. Stop reason: {{ index .Data \"stop_reason\" }}."
+filter = { "data.stop_reason" = "error" }
+retry = { strategy = "backoff", max_retries = 2, base_delay = "5s" }
+fire_limit = { max = 4, window = "1h" }
+```
+
+Crie o mesmo gatilho dinâmico pela CLI.
+
+```bash
+compozy automation triggers create \
+  --name summarize-failed-sessions \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --event session.stopped \
+  --agent summarizer \
+  --prompt 'Summarize session {{ index .Data "session_id" }}. Stop reason: {{ index .Data "stop_reason" }}.' \
+  --filter data.stop_reason=error \
+  --retry backoff:2:5s
+```
+
+## Exemplo de API
+
+Crie um gatilho dinâmico por HTTP.
+
+```bash
+curl -sS -X POST http://localhost:2123/api/automation/triggers \
+  -H "Content-Type: application/json" \
+  --data '{
+    "name": "review-failed-sessions",
+    "scope": "workspace",
+    "workspace_id": "ws_123",
+    "event": "session.stopped",
+    "agent_name": "reviewer",
+    "prompt": "Review session {{ index .Data \"session_id\" }}. Stop reason: {{ index .Data \"stop_reason\" }}.",
+    "filter": {
+      "data.stop_reason": "error"
+    },
+    "retry": {
+      "strategy": "none"
+    },
+    "fire_limit": {
+      "max": 3,
+      "window": "1h"
+    },
+    "enabled": true
+  }'
+```
+
+A resposta vem no formato a seguir.
+
+```json
+{
+  "trigger": {
+    "id": "trg_...",
+    "name": "review-failed-sessions",
+    "event": "session.stopped",
+    "enabled": true
+  }
+}
+```
+
+## Execução condicional
+
+Os filtros tratam condições de correspondência exata. Para políticas mais complexas, use hooks do ciclo de vida das execuções de automação.
+
+- Hooks anteriores ao disparo de jobs ou gatilhos podem reescrever o prompt.
+- Hooks anteriores ao disparo podem cancelar a execução. Nesse caso, ela recebe o registro `canceled`.
+- Hooks de falha recebem metadados de novas tentativas, inclusive se o CompozyOS tentará de novo.
+
+Os hooks fazem parte do mesmo fluxo de execução. Por isso, cancelamentos e alterações no prompt aparecem no histórico.
+
+## Monitore as execuções dos gatilhos
+
+Consulte o histórico de um gatilho.
+
+```bash
+compozy automation triggers history <trigger-id> --last 20
+```
+
+Consulte todas as execuções recentes de automação com um status específico.
+
+```bash
+compozy automation runs --status failed --last 20
+```
+
+Consulte a API.
+
+```bash
+curl -sS "http://localhost:2123/api/automation/triggers/<trigger-id>/runs?limit=20"
+```
+
+Os status são os mesmos dos jobs, `scheduled`, `running`, `delegated`, `completed`, `failed` e `canceled`. A execução mais recente também aparece no próprio gatilho em `last_run`. Gatilhos não têm a opção Executar agora. Uma automação por evento só é executada quando chega um evento correspondente.
+
+## Páginas relacionadas
+
+<RouteList>
+  <RouteRow
+    href="/docs/automation/schedules"
+    label="Automações"
+    title="Automações agendadas (jobs)"
+    description="Execute agentes, Loops ou tarefas com cron, intervalo fixo ou agendamento único."
+    meta="Por agendamento"
+  />
+  <RouteRow
+    href="/docs/automation/webhooks"
+    label="Automações"
+    title="Automações por link (webhooks)"
+    description="Disponibilize endpoints HTTP assinados para outros apps."
+    meta="Quando outro app chama um link"
+  />
+  <RouteRow
+    href="/docs/cli/automation/triggers/create"
+    label="CLI"
+    title="automation triggers create"
+    description="Crie um gatilho de evento dinâmico pela linha de comando."
+    meta="Referência"
+  />
+</RouteList>
