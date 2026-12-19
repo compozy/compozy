@@ -47,6 +47,7 @@ function dockItemState(item: OsDockItemData): DockItemState {
 }
 
 function DockItemBody({ item }: { item: OsDockItemData }) {
+  const badge = item.pendingLogins ?? item.badge;
   const state = dockItemState(item);
   return (
     <>
@@ -61,12 +62,12 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
           item.active ? "bg-fg" : "bg-muted-foreground"
         )}
       />
-      {item.badge ? (
+      {badge ? (
         <PillCount
           data-slot="os-dock-badge"
-          count={item.badge}
-          tone={item.pendingLogins === 0 ? "neutral" : "attn"}
-          solid={item.pendingLogins !== 0}
+          count={badge}
+          tone="attn"
+          solid
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}

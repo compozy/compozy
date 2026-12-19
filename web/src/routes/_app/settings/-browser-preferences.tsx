@@ -1,5 +1,13 @@
-import { Input, NativeSelect, Switch } from "@compozy/ui";
-import { Monitor, SlidersHorizontal } from "@compozy/ui/icons";
+import {
+  Input,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  Switch,
+} from "@compozy/ui";
+import { History, Monitor, SlidersHorizontal } from "@compozy/ui/icons";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import { BrowserSettingLabel } from "./-browser-setting-label";
 import {
@@ -39,74 +47,32 @@ interface PreferenceProps {
 }
 
 export function BrowserPreferences({ value, update, disabled }: PreferenceProps) {
-  const remote = value.remote;
   return (
     <>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={SlidersHorizontal}>Defaults</BrowserSettingLabel>}
+        title={<BrowserSettingLabel icon={SlidersHorizontal}>General</BrowserSettingLabel>}
       >
-        <SettingRow
-          label="Runtime"
-          description="Auto uses the desktop browser when available."
-          control={
-            <NativeSelect
-              disabled={disabled}
-              value={value.default_runtime}
-              onChange={event => update({ default_runtime: event.target.value })}
-            >
-              <option value="auto">Auto</option>
-              <option value="headless">Headless</option>
-            </NativeSelect>
-          }
-        />
-        <SettingRow
-          label="Open links in"
-          control={
-            <NativeSelect
-              disabled={disabled}
-              value={value.link_target}
-              onChange={event => update({ link_target: event.target.value })}
-            >
-              <option value="app">Browser app</option>
-              <option value="system">System browser</option>
-            </NativeSelect>
-          }
-        />
-        <SettingRow
-          label="Open terminal links in Browser"
-          description="Set $BROWSER in new terminal sessions."
-          control={
-            <Switch
-              disabled={disabled}
-              checked={value.terminal_open}
-              onCheckedChange={terminal_open => update({ terminal_open })}
-            />
-          }
-        />
-        <SettingRow
-          label="Enable cookie import"
-          control={
-            <Switch
-              disabled={disabled}
-              checked={value.cookie_import_enabled}
-              onCheckedChange={cookie_import_enabled => update({ cookie_import_enabled })}
-            />
-          }
-        />
         <SettingRow
           label="Search engine"
           control={
-            <NativeSelect
+            <Select
               disabled={disabled}
               value={value.search_engine}
-              onChange={event => update({ search_engine: event.target.value })}
+              onValueChange={next => next !== null && update({ search_engine: next })}
             >
-              {searchEngines.map(item => (
-                <option key={item} value={item.toLowerCase()}>
-                  {item}
-                </option>
-              ))}
-            </NativeSelect>
+              <SelectTrigger aria-label="Search engine">
+                <SelectValue>
+                  {searchEngines.find(engine => engine.toLowerCase() === value.search_engine)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {searchEngines.map(item => (
+                  <SelectItem key={item} value={item.toLowerCase()}>
+                    {item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           }
         />
         {value.search_engine === "custom" && (
@@ -127,7 +93,69 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
             }
           />
         )}
+        <SettingRow
+          label="Open links in"
+          control={
+            <Select
+              disabled={disabled}
+              value={value.link_target}
+              onValueChange={next => next !== null && update({ link_target: next })}
+            >
+              <SelectTrigger aria-label="Open links in">
+                <SelectValue>
+                  {value.link_target === "app" ? "Browser" : "System browser"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="app">Browser</SelectItem>
+                <SelectItem value="system">System browser</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        />
+        <SettingRow
+          label="Open terminal links in Browser"
+          description="Set $BROWSER in new terminal sessions."
+          control={
+            <Switch
+              disabled={disabled}
+              checked={value.terminal_open}
+              onCheckedChange={terminal_open => update({ terminal_open })}
+            />
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup title={<BrowserSettingLabel icon={Monitor}>New tabs</BrowserSettingLabel>}>
+        <SettingRow
+          label="Runtime"
+          description="Auto uses the browser on this computer when available."
+          control={
+            <Select
+              disabled={disabled}
+              value={value.default_runtime}
+              onValueChange={next => next !== null && update({ default_runtime: next })}
+            >
+              <SelectTrigger aria-label="Runtime">
+                <SelectValue>{value.default_runtime === "auto" ? "Auto" : "Streamed"}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto</SelectItem>
+                <SelectItem value="headless">Streamed</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        />
         <DisplayPreferences value={value} update={update} disabled={disabled} />
+      </SettingsGroup>
+    </>
+  );
+}
+
+export function JournalPreferences({ value, update, disabled }: PreferenceProps) {
+  const remote = value.remote;
+  return (
+    <>
+      <SettingsGroup title={<BrowserSettingLabel icon={History}>Journal</BrowserSettingLabel>}>
         <SettingRow
           label="Keep journal entries"
           description="Days before Browser deletes old entries."
@@ -149,7 +177,7 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         />
       </SettingsGroup>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={Monitor}>Remote Computers</BrowserSettingLabel>}
+        title={<BrowserSettingLabel icon={Monitor}>Remote computers</BrowserSettingLabel>}
         description="These limits apply to all workspaces on this computer."
       >
         <SettingRow
@@ -199,26 +227,38 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
       <SettingRow
         label="Viewport"
         control={
-          <NativeSelect
+          <Select
             disabled={disabled}
             value={custom ? "custom" : viewport}
-            onChange={event =>
+            onValueChange={next =>
+              next !== null &&
               update({
-                default_viewport: event.target.value === "custom" ? "1280x720" : event.target.value,
+                default_viewport: next === "custom" ? "1280x720" : next,
               })
             }
           >
-            <option value="fill">Fill</option>
-            {Object.entries(presets).map(([id, label]) => (
-              <option key={id} value={"preset:" + id}>
-                {label}
-              </option>
-            ))}
-            {viewport.startsWith("preset:") && !Object.hasOwn(presets, viewport.slice(7)) && (
-              <option value={viewport}>{viewport}</option>
-            )}
-            <option value="custom">Custom</option>
-          </NativeSelect>
+            <SelectTrigger aria-label="Viewport">
+              <SelectValue>
+                {custom
+                  ? "Custom"
+                  : viewport === "fill"
+                    ? "Fill"
+                    : (presets[viewport.slice(7)] ?? "Saved preset")}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fill">Fill</SelectItem>
+              {Object.entries(presets).map(([id, label]) => (
+                <SelectItem key={id} value={"preset:" + id}>
+                  {label}
+                </SelectItem>
+              ))}
+              {viewport.startsWith("preset:") && !Object.hasOwn(presets, viewport.slice(7)) && (
+                <SelectItem value={viewport}>{viewport}</SelectItem>
+              )}
+              <SelectItem value="custom">Custom</SelectItem>
+            </SelectContent>
+          </Select>
         }
       />
       {custom && (
@@ -241,20 +281,25 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
       <SettingRow
         label="Page zoom"
         control={
-          <NativeSelect
+          <Select
             disabled={disabled}
             value={zoom}
-            onChange={event => update({ default_zoom: Number(event.target.value) })}
+            onValueChange={next => next !== null && update({ default_zoom: Number(next) })}
           >
-            {!zoomSteps.some(step => step / 100 === zoom) && (
-              <option value={zoom}>{Math.round(zoom * 100)}%</option>
-            )}
-            {zoomSteps.map(step => (
-              <option key={step} value={step / 100}>
-                {step}%
-              </option>
-            ))}
-          </NativeSelect>
+            <SelectTrigger aria-label="Page zoom">
+              <SelectValue>{Math.round(zoom * 100)}%</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {!zoomSteps.some(step => step / 100 === zoom) && (
+                <SelectItem value={zoom}>{Math.round(zoom * 100)}%</SelectItem>
+              )}
+              {zoomSteps.map(step => (
+                <SelectItem key={step} value={step / 100}>
+                  {step}%
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         }
       />
     </>

@@ -7,7 +7,11 @@ import {
   Button,
   buttonVariants,
   Input,
-  NativeSelect,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
   Spinner,
 } from "@compozy/ui";
 import { AlertTriangle, Globe, KeyRound, Link2, ShieldCheck, X } from "@compozy/ui/icons";
@@ -47,7 +51,7 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
 
   return (
     <SettingsGroup
-      title={<BrowserSettingLabel icon={ShieldCheck}>Vault origin policies</BrowserSettingLabel>}
+      title={<BrowserSettingLabel icon={ShieldCheck}>Site access</BrowserSettingLabel>}
       description={scope.profile + " / " + workspaceName}
       action={
         <Link
@@ -128,15 +132,22 @@ function OriginEditor({
         label={<BrowserSettingLabel icon={KeyRound}>Secret</BrowserSettingLabel>}
         error={save.error?.message}
         control={
-          <NativeSelect
+          <Select
             value={secret}
             disabled={save.isPending}
-            onChange={event => onSelect(event.target.value)}
+            onValueChange={next => next !== null && onSelect(next)}
           >
-            {refs.map(item => (
-              <option key={item}>{item}</option>
-            ))}
-          </NativeSelect>
+            <SelectTrigger aria-label="Secret">
+              <SelectValue>{secret}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {refs.map(item => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         }
       />
       {!allowed.length && (

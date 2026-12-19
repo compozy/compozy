@@ -25,6 +25,7 @@ interface Props {
   workspaceName: string;
   viewer: boolean;
   importDisabled: boolean;
+  cookiePreference?: React.ReactNode;
 }
 
 export function BrowserProfiles({
@@ -34,6 +35,7 @@ export function BrowserProfiles({
   workspaceName,
   viewer,
   importDisabled,
+  cookiePreference,
 }: Props) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export function BrowserProfiles({
   });
   return (
     <SettingsGroup
-      title={<BrowserSettingLabel icon={Users}>Browser profiles</BrowserSettingLabel>}
+      title={<BrowserSettingLabel icon={Users}>Profiles and sign-ins</BrowserSettingLabel>}
       description={
         limit
           ? "This workspace has 24 named profiles. Delete one to create another."
@@ -78,6 +80,7 @@ export function BrowserProfiles({
         </div>
       }
     >
+      {cookiePreference}
       {!viewer && draft !== null && (
         <ProfileName
           api={api}
@@ -138,6 +141,7 @@ function CookieImportRow({
   onImport,
 }: {
   importDisabled: boolean;
+  cookiePreference?: React.ReactNode;
   hasProfiles: boolean;
   onImport: () => void;
 }) {
