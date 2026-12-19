@@ -46,5 +46,7 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.
 24. Interrupt a tab's event stream during a switch. Confirm that only working drivers report `ready` after rollback or commit.
+25. Send a tab DELETE request during a runtime switch. Expect HTTP 409 and `browser_profile_runtime_conflict`.
+26. Retry after the switch. Confirm that the migrated tab closes.
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.

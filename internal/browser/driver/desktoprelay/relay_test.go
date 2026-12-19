@@ -329,10 +329,34 @@ func TestRelay(t *testing.T) {
 		if frame := <-s.frames; frame.Type != "turn" || frame.Active == nil || *frame.Active {
 			t.Fatalf("Unexpected frame after the agent released control = %+v", frame)
 		}
+		// The next agent takes control before the first CDP command updates the relay.
+		control := browser.NewSessionControl(d)
+		t.Cleanup(control.Close)
+		agent := browser.Actor{Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1}
+		must(t, control.Take(t.Context(), agent))
+		var notice Envelope
+		r.callbacks.Notify = func(e Envelope) { notice = e }
 		must(t, send(t, r, press))
-		if frame := <-s.frames; frame.Type != "fence_drain" || frame.Epoch != 2 {
-			t.Fatalf("First press on the free page = %+v", frame)
+		if notice.Type != press.Type || notice.Epoch != 2 || notice.DriverGen != 1 {
+			t.Fatalf("Input request = %+v", notice)
 		}
+		done := make(chan error, 1)
+		go func() {
+			done <- control.Mutate(t.Context(), agent, func(ctx context.Context, epoch uint64) error {
+				return d.Call(ctx, "", epoch, "Input.dispatchKeyEvent", nil, nil)
+			})
+		}()
+		select {
+		case err := <-done:
+			t.Fatalf("Agent command ended before dispatch: %v", err)
+		case call := <-s.frames:
+			if call.Type != "cdp_call" || call.ExpectedEpoch != 1 {
+				t.Fatalf("Agent command after a rejected press = %+v", call)
+			}
+			call.Type = "cdp_reply"
+			must(t, send(t, r, call))
+		}
+		must(t, <-done)
 	})
 	t.Run("Should fence dispatched input until a late acknowledgment without replacing the guest", func(t *testing.T) {
 		t.Parallel()
@@ -342,7 +366,14 @@ func TestRelay(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", nil, nil) }()
 			<-s.frames
+			var notice Envelope
+			r.callbacks.Notify = func(e Envelope) { notice = e }
 			must(t, send(t, r, Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}))
+			if notice.Type != "human_input" || notice.Epoch != 2 {
+				t.Fatalf("First press on the free page = %+v", notice)
+			}
+			fenced := make(chan error, 1)
+			go func(epoch uint64) { fenced <- d.FenceTakeover(t.Context(), epoch) }(notice.Epoch)
 			if err := <-done; !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
 				t.Fatal(err)
 			}
@@ -353,6 +384,7 @@ func TestRelay(t *testing.T) {
 				t.Fatal("unguarded input")
 			}
 			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
+			must(t, <-fenced)
 			must(t, d.FenceTakeover(t.Context(), 2))
 			if d.Call(t.Context(), "", 1, "DOM.setFileInputFiles", nil, nil) == nil {
 				t.Fatal("stale epoch")

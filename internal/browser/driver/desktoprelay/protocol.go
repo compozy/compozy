@@ -218,18 +218,18 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 			return denied()
 		}
 		d.inputSeq = e.DesktopInputSeq
-		epoch := max(e.Epoch, d.epoch+1)
 		if d.fence != nil {
 			r.mu.Unlock()
 			return ErrStaleGuest
 		}
-		d.startFenceLocked(epoch)
-		e.Epoch = epoch
+		// The cached writer can lag an agent claim. Only SessionControl can
+		// accept this request and start the fence through FenceTakeover.
+		e.Epoch = d.epoch + 1
 		r.mu.Unlock()
 		if r.callbacks.Notify != nil {
 			r.callbacks.Notify(e)
 		}
-		return r.send(ctx, Envelope{Type: "fence_drain", TabID: e.TabID, DriverGen: e.DriverGen, Epoch: epoch})
+		return nil
 	}
 	err = d.handleLocked(e)
 	overflow := e.Type == envelopeCDPEvent && d.detached

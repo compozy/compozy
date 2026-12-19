@@ -161,7 +161,6 @@ type browserDesktopPage struct {
 	session *browserRelaySession
 	binding *browserRelayBinding
 	epoch   atomic.Uint64
-	writer  atomic.Value
 }
 
 var _ browser.PageDriver = (*browserDesktopPage)(nil)
@@ -176,22 +175,24 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 		return err
 	}
 	p.epoch.Store(epoch)
-	return p.syncWriter(ctx)
+	return p.binding.syncWriter(ctx, p.Driver)
 }
 
-func (p *browserDesktopPage) syncWriter(ctx context.Context) error {
-	writer := p.binding.tab.Writer
-	if writer == nil {
+func (b *browserRelayBinding) syncWriter(ctx context.Context, d *desktoprelay.Driver) error {
+	if b.tab.Writer == nil {
 		return nil
 	}
-	kind := writer()
-	if previous := p.writer.Load(); previous == kind {
+	// Serialize the owner read and the turn message across commands and input notices.
+	b.writerMu.Lock()
+	defer b.writerMu.Unlock()
+	kind := b.tab.Writer()
+	if b.writer == kind {
 		return nil
 	}
-	if err := p.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
+	if err := d.SetWriter(ctx, kind == browser.ActorAgent, kind == browser.ActorHuman); err != nil {
 		return err
 	}
-	p.writer.Store(kind)
+	b.writer = kind
 	return nil
 }
 
@@ -203,7 +204,7 @@ func (p *browserDesktopPage) Call(
 	params, result any,
 ) error {
 	if epoch > 0 {
-		if err := p.syncWriter(ctx); err != nil {
+		if err := p.binding.syncWriter(ctx, p.Driver); err != nil {
 			return err
 		}
 	}
@@ -282,5 +283,15 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 		}
 		e.Type = e.Reason
 	}
-	return b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
+	err := b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
+	if e.Type != "human_input" || !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+		return err
+	}
+	// A claim can precede the first command. Tell the guest to discard its
+	// provisional press even when the agent has no command to send.
+	d, lookupErr := s.relay.Driver(b.tab.ID)
+	if lookupErr != nil || d.DriverGeneration() != b.generation {
+		return errors.Join(err, lookupErr)
+	}
+	return errors.Join(err, b.syncWriter(ctx, d))
 }
