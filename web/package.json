@@ -38,6 +38,7 @@
         "@assistant-ui/react-lexical": "0.2.25",
         "@base-ui/react": "1.9.0",
         "@compozy/client": "workspace:*",
+        "@compozy/i18n": "workspace:*",
         "@compozy/ui": "workspace:*",
         "@dagrejs/dagre": "3.1.4",
         "@fontsource-variable/figtree": "5.3.1",

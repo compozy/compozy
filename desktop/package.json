@@ -29,6 +29,7 @@
         "tar": "8.1.5"
     },
     "devDependencies": {
+        "@compozy/i18n": "workspace:*",
         "@fontsource-variable/figtree": "5.3.1",
         "@fontsource-variable/geist-mono": "5.3.1",
         "@fontsource-variable/instrument-sans": "5.3.1",
