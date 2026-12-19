@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import * as api from "@/lib/api-client";
@@ -12,7 +13,12 @@ import { BrowserTabDrawer } from "../browser-tab-drawer";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { useBrowserPageInbox } from "../../hooks/use-browser-page-events";
+import {
+  BrowserPageContext,
+  useBrowserPageEvents,
+  useBrowserPageInbox,
+} from "../../hooks/use-browser-page-events";
+import { BrowserInfobar } from "../browser-infobar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
@@ -706,7 +712,97 @@ it("binds a native file selection to its document and chooser", async () => {
     5
   );
 });
+function PopupInbox({
+  children,
+  onOpenTab,
+}: {
+  children: ReactNode;
+  onOpenTab: BrowserWindowAppProps["onOpenTab"];
+}) {
+  const { pageEvents, notice } = useBrowserPageInbox({ ...app, onOpenTab }, tab, true);
+  return (
+    <BrowserPageContext value={pageEvents}>
+      {children}
+      {notice && <BrowserInfobar {...notice} />}
+    </BrowserPageContext>
+  );
+}
+
+function renderPopupStream() {
+  const client = new QueryClient();
+  const onOpenTab = vi.fn();
+  const onPopup = vi.fn();
+  const { result } = renderHook(
+    () =>
+      useBrowserPageEvents({
+        scope: app,
+        tabId: tab.tab_id,
+        canvas: { current: null },
+        readOnly: false,
+        interactive: true,
+        redacted: false,
+        onPopup,
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <PopupInbox onOpenTab={onOpenTab}>{children}</PopupInbox>
+        </QueryClientProvider>
+      ),
+    }
+  );
+  function popup(tab_id: string, url: string, opener_tab_id = tab.tab_id) {
+    const event = { type: "popup", tab_id, opener_tab_id, url } as const;
+    act(() => result.current.onPageEvent(event));
+  }
+  return { popup, onOpenTab, onPopup };
+}
+
+it("reveals the registered blank popup and blocks only the next child", async () => {
+  const open = vi.spyOn(browserApi, "open");
+  const close = vi.spyOn(browserApi, "close").mockResolvedValue({ tab_id: "brw_3", closed: true });
+  const { popup, onOpenTab, onPopup } = renderPopupStream();
+  popup(tab.tab_id, "https://shop.example");
+  popup("brw_other", "https://other.example", "brw_foreign");
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  popup("brw_2", "about:blank");
+  popup("brw_2", "about:blank");
+  popup("brw_3", "https://payment.example/start");
+  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+  expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("brw_2");
+  expect(screen.getByRole("status")).toHaveTextContent("payment.example");
+  await userEvent.click(screen.getByRole("button", { name: "Block" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Block" })).toBeNull());
+  expect(close).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    "brw_3"
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(onPopup).not.toHaveBeenCalled();
+});
+
+it("keeps a failed popup close available for retry and waits for the child to close", async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof browserApi.close>>>();
+  const close = vi
+    .spyOn(browserApi, "close")
+    .mockRejectedValueOnce(new BrowserApiError("Unavailable", 500, "internal_error"))
+    .mockReturnValueOnce(pending.promise);
+  const { popup, onOpenTab } = renderPopupStream();
+  popup("brw_2", "about:blank");
+  const block = screen.getByRole("button", { name: "Block" });
+  await userEvent.click(block);
+  await screen.findByText("Could not close the popup. Try again.");
+  await userEvent.click(block);
+  await waitFor(() => expect(block).toBeDisabled());
+  expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  pending.resolve({ tab_id: "brw_2", closed: true });
+  await waitFor(() => expect(block).not.toBeInTheDocument());
+  expect(close.mock.calls.map(([, id]) => id)).toEqual(["brw_2", "brw_2"]);
+  expect(onOpenTab).not.toHaveBeenCalled();
+});
+
 it("keeps a page popup and the download list in the current window", async () => {
+  const close = vi.spyOn(browserApi, "close");
   vi.spyOn(browserApi, "downloads").mockResolvedValue({
     downloads: [{ filename: "Receipt.pdf", download_id: "r", size: 1024, state: "ready" }],
   });
@@ -717,6 +813,7 @@ it("keeps a page popup and the download list in the current window", async () =>
   expect(screen.getByRole("status")).toHaveTextContent("payment.example");
   await userEvent.click(screen.getByRole("button", { name: "Block" }));
   expect(screen.queryByText(/payment.example/)).toBeNull();
+  expect(close).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Downloads (1)" }));
   await screen.findByRole("button", { name: "Save Receipt.pdf" });
   await userEvent.click(screen.getByRole("button", { name: "Clear" }));

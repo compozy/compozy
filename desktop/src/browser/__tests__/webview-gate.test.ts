@@ -181,6 +181,9 @@ describe("product webview gate", () => {
         setSavePath: vi.fn<(path: string) => void>(),
         getReceivedBytes: vi.fn(() => 0),
         getTotalBytes: () => 100,
+        canResume: vi.fn(() => true),
+        resume: vi.fn(),
+        cancel: vi.fn(),
       });
       const event = { preventDefault: vi.fn() };
       vi.mocked(app.getPath).mockReturnValueOnce(folder);
@@ -210,7 +213,10 @@ describe("product webview gate", () => {
     first.item.getReceivedBytes.mockReturnValue(50);
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 500);
     first.item.emit("updated", {}, "progressing");
+    first.item.emit("updated", {}, "interrupted");
     now.mockRestore();
+    expect(first.item.resume).toHaveBeenCalledOnce();
+    expect(first.item.cancel).not.toHaveBeenCalled();
     expect(f.product.send).toHaveBeenLastCalledWith(
       "browser:download",
       expect.objectContaining({
@@ -246,10 +252,24 @@ describe("product webview gate", () => {
       })
     );
     expect(() => show(f.event, second.id)).toThrow("unavailable");
+    const third = start();
+    third.item.canResume.mockReturnValue(false);
+    third.item.cancel.mockImplementation(() => {
+      third.item.emit("done", {}, "cancelled");
+    });
+    third.item.emit("updated", {}, "interrupted");
+    expect(third.item.resume).not.toHaveBeenCalled();
+    expect(third.item.cancel).toHaveBeenCalledOnce();
+    expect(f.product.send).toHaveBeenLastCalledWith(
+      "browser:download",
+      expect.objectContaining({ download_id: third.id, state: "failed" })
+    );
+    expect(() => show(f.event, third.id)).toThrow("unavailable");
     expect(readFileSync(join(folder, "report.csv"), "utf8")).toBe("original");
     expect(readdirSync(folder).sort()).toEqual(["report (1).csv", "report.csv"]);
     expect(first.item.listenerCount("updated")).toBe(0);
     expect(second.item.listenerCount("updated")).toBe(0);
+    expect(third.item.listenerCount("updated")).toBe(0);
   });
 
   it("changes page zoom on the bound guest and retains it after navigation", async () => {

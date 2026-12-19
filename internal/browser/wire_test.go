@@ -177,6 +177,98 @@ func testInputStream(t *testing.T, mode string, page PageDriver) *Stream {
 
 func TestStreamInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bind credentials to the current challenge and document", func(t *testing.T) {
+		t.Parallel()
+		calls := 0
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			calls++
+			args, ok := params.(map[string]any)
+			if !ok || method != "Fetch.continueWithAuth" || args[fieldRequestID] != "challenge" {
+				t.Fatalf("unexpected auth request %s", method)
+			}
+			reply, ok := args["authChallengeResponse"].(map[string]string)
+			if !ok || reply[fieldResponse] != "ProvideCredentials" || reply["username"] != "user" ||
+				reply["password"] != "pass" {
+				t.Fatal("Expected credentials for the current challenge.")
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		s.viewer.actor.IsOperator = true
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		s.tab.values = &RedactedValues{}
+		current := &Dialog{Type: "http_auth", DialogID: "current", DocumentGen: 2}
+		s.tab.info.PendingDialog = current
+		s.tab.media.authRequest = "challenge"
+		const credentials = `"accept":true,"username":"user","password":"pass"}`
+		for _, identity := range []string{
+			``,
+			`"dialog_id":"current",`,
+			`"document_gen":2,`,
+			`"dialog_id":"previous","document_gen":2,`,
+			`"dialog_id":"current","document_gen":1,`,
+		} {
+			input := []byte(`{"type":"dialog",` + identity + credentials)
+			requireCode(t, s.Handle(ctx, input), ErrorCodeStaleRef)
+		}
+		requireCode(t, s.Handle(ctx, []byte(`{"type":"dialog","accept":false}`)), ErrorCodeStaleRef)
+		if calls != 0 || s.tab.info.PendingDialog != current {
+			t.Fatal("A stale answer reached the current challenge.")
+		}
+		input := []byte(`{"type":"dialog","dialog_id":"current","document_gen":2,` + credentials)
+		requireOK(t, s.Handle(ctx, input))
+		if calls != 1 || s.tab.info.PendingDialog != nil {
+			t.Fatal("Expected one answer to close the current challenge.")
+		}
+	})
+	t.Run("Should release held input across a resize without reclaiming control", func(t *testing.T) {
+		t.Parallel()
+		var actions []string
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == "Emulation.setDeviceMetricsOverride" {
+				return nil
+			}
+			args, ok := params.(map[string]any)
+			action, valid := args[fieldType].(string)
+			if !ok || !valid || method != cdpDispatchMouseEvent && method != cdpDispatchKeyEvent {
+				t.Fatalf("unexpected input %s %+v", method, params)
+			}
+			actions = append(actions, action)
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		control := s.tab.control
+		requireOK(t, control.Take(ctx, s.viewer.actor))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1}`)
+		release := []byte(`{"type":"mouse","action":"mouseReleased","button":"left","revision":1}`)
+		requireOK(t, s.Handle(ctx, press))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Shift","revision":1}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
+		requireCode(t, s.Handle(ctx, press), ErrorCodePermissionDenied)
+		otherDoc := []byte(`{"type":"mouse","action":"mouseReleased","button":"left","revision":1,"generation":1}`)
+		requireCode(t, s.Handle(ctx, otherDoc), ErrorCodePermissionDenied)
+		requireOK(t, s.Handle(ctx, release))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift","revision":1}`)))
+		requireOK(t, control.Release(ctx, s.viewer.actor))
+		agent := Actor{
+			Kind:          ActorAgent,
+			ID:            "agent",
+			RunID:         "run",
+			RunGeneration: 1,
+			ProfileID:     "profile",
+			WorkspaceID:   "ws",
+		}
+		requireOK(t, control.Take(ctx, agent))
+		requireCode(t, s.Handle(ctx, release), ErrorCodePermissionDenied)
+		requireOK(t, control.Release(ctx, agent))
+		want := []string{cdpMousePressed, cdpRawKeyDown, cdpMouseReleased, cdpKeyUp}
+		if !slices.Equal(actions, want) {
+			t.Fatalf("actions = %v, want %v", actions, want)
+		}
+	})
 	t.Run("Should keep the last display and accept a later update after a driver failure", func(t *testing.T) {
 		t.Parallel()
 		var theme string

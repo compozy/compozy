@@ -86,14 +86,13 @@ type streamInput struct {
 	Revision   uint64 `json:"revision"`
 	Generation uint64 `json:"generation"`
 	menuSelection
-	MaxWidth                                                        *int `json:"max_width"`
-	MaxQuality                                                      *int `json:"max_quality"`
-	MaxFPS                                                          *int `json:"max_fps"`
-	Username, Password, URL, Text, Key, Code, Button, Action, Event string
-	X, Y, DeltaX, DeltaY                                            float64
-	Width, Height, Modifiers, Buttons, ClickCount                   int
-	Accept                                                          bool
-	PromptText                                                      string `json:"prompt_text"`
+	DialogAnswer
+	MaxWidth                                      *int `json:"max_width"`
+	MaxQuality                                    *int `json:"max_quality"`
+	MaxFPS                                        *int `json:"max_fps"`
+	URL, Text, Key, Code, Button, Action, Event   string
+	X, Y, DeltaX, DeltaY                          float64
+	Width, Height, Modifiers, Buttons, ClickCount int
 }
 
 func (s *Stream) resetCapture() {
@@ -114,17 +113,23 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}
+	if msg.Action == "" {
+		msg.Action = msg.Event
+	}
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()
-		if revision != msg.Revision || msg.Generation != s.tab.control.Refs().annotationSequence() {
+		// A resize invalidates coordinates, but the previous frame can still own a held input.
+		allowRelease := msg.Revision < revision && msg.isRelease(kind)
+		if msg.Generation != s.tab.control.Refs().annotationSequence() || revision != msg.Revision && !allowRelease {
 			s.resetCapture()
 			return denied()
 		}
 	}
-	if msg.Action == "" {
-		msg.Action = msg.Event
-	}
 	return s.handleInput(ctx, kind, msg)
+}
+
+func (msg streamInput) isRelease(kind string) bool {
+	return kind == inputMouse && msg.Action == cdpMouseReleased || kind == fieldKey && msg.Action == cdpKeyUp
 }
 
 func (msg streamInput) passiveInput(kind string) bool {
@@ -154,7 +159,7 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 			return err
 		}
 	}
-	err := s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
+	err := s.viewer.handle(ctx, kind, time.Now(), msg.isRelease(kind), func(ctx context.Context, epoch uint64) error {
 		return s.dispatch(ctx, epoch, kind, msg)
 	})
 	if err == nil && kind == inputFrameCap {
@@ -206,16 +211,10 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
 		return err
 	case actionDialog:
-		return t.answerDialog(
-			ctx,
-			s.viewer.actor,
-			epoch,
-			DialogAnswer{
-				Accept: msg.Accept, PromptText: msg.PromptText,
-				Username: msg.Username,
-				Password: msg.Password,
-			},
-		)
+		if msg.DialogID == "" || msg.DocumentGen == 0 {
+			return staleRef()
+		}
+		return t.answerDialog(ctx, s.viewer.actor, epoch, msg.DialogAnswer)
 	default:
 		return invalidAction()
 	}
