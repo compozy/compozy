@@ -1,7 +1,7 @@
 /** The SDK overview's lists: the four client pages and every resource with its method count. */
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";
 import { SdkLangText } from "@/components/sdk/sdk-lang";

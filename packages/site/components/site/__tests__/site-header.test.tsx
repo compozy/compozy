@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 import { resetGithubStarCount } from "@/components/site/hooks/use-github-star-count";
+import { SiteLocale } from "@/components/site/site-locale";
 import { SiteHeader } from "@/components/site/site-header";
 import { siteConfig } from "@/lib/site-config";
 
@@ -47,6 +48,20 @@ describe("SiteHeader", () => {
     for (const [label, href] of SECTIONS) {
       expect(within(nav).getByRole("link", { name: label }).getAttribute("href")).toBe(href);
     }
+  });
+
+  it("keeps the active route, accessibility labels and destinations in Portuguese", () => {
+    mocks.pathname = "/pt-BR/pricing/";
+    render(
+      <SiteLocale value="pt-BR">
+        <SiteHeader />
+      </SiteLocale>
+    );
+    const nav = screen.getByRole("navigation", { name: "Site" });
+    const link = within(nav).getByRole("link", { name: "Preços" });
+    expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
+    expect(link.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "Mudar para inglês" })).toBeDefined();
   });
 
   it("marks only the current section, including on nested routes", () => {

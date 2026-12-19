@@ -1,0 +1,23 @@
+{
+    "site_home": "CompozyOS home",
+    "site_skip": "Skip to content",
+    "site_docs": "Docs",
+    "site_pricing": "Pricing",
+    "site_changelog": "Changelog",
+    "site_download": "Download",
+    "site_terms": "Terms",
+    "site_privacy": "Privacy",
+    "site_refunds": "Refunds",
+    "site_star": "Star on GitHub",
+    "site_close_menu": "Close menu",
+    "site_open_menu": "Open menu",
+    "site_menu": "Site menu",
+    "site_footer": "Footer",
+    "site_tagline": "Keep every agent running.",
+    "site_switch": "Switch to Brazilian Portuguese",
+    "site_search": "Search the docs",
+    "site_sections": "Sections",
+    "site_open_nav": "Open navigation",
+    "site_description": "The autonomous control plane for your agents. See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you.",
+    "site_og": "CompozyOS: the autonomous control plane for your agents"
+}

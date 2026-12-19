@@ -1,21 +1,24 @@
 "use client";
 
+import * as messages from "@compozy/i18n/messages/site";
+import { SiteLanguageSwitch, useSiteLocale } from "@/components/site/site-locale";
+
 /** The docs chrome: brand and search on the first row, the seven sections as tabs on the second. */
 import { Kbd, Logo, cn } from "@compozy/ui";
 import { PanelLeft, Search, Star } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { usePathname } from "next/navigation";
 
 import { BEAM_X, FOCUS, LINE } from "@/components/docs/docs-classes";
 import { useCurrentTabInView } from "@/components/docs/hooks/use-current-tab-in-view";
 import { useDocsChrome } from "@/components/docs/hooks/use-docs-chrome";
-import { STAR_FORMAT, useGithubStarCount } from "@/components/site/hooks/use-github-star-count";
+import { useGithubStarCount } from "@/components/site/hooks/use-github-star-count";
+import { basePath } from "@/lib/site-locale";
 import { currentSectionId } from "@/lib/docs-navigation";
 import type { DocsTab } from "@/lib/docs-shell";
 import { siteConfig } from "@/lib/site-config";
-import { MARKETING_NAV_LINKS } from "@/lib/site-nav";
+import { marketingNav } from "@/lib/site-nav";
 
-const SITE_LINKS = MARKETING_NAV_LINKS.filter(link => link.href !== "/docs");
 const ICON_BUTTON = cn(
   "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border bg-transparent text-fg/80 transition-colors hover:text-fg",
   "border-site-light-120",
@@ -23,6 +26,7 @@ const ICON_BUTTON = cn(
 );
 
 function SearchTrigger({ onSearch }: { onSearch: () => void }) {
+  const locale = useSiteLocale();
   return (
     <button
       type="button"
@@ -34,7 +38,7 @@ function SearchTrigger({ onSearch }: { onSearch: () => void }) {
       )}
     >
       <Search className="size-4 shrink-0" aria-hidden />
-      <span className="flex-1 truncate">Search the docs</span>
+      <span className="flex-1 truncate">{messages.site_search({}, { locale })}</span>
       <Kbd>⌘K</Kbd>
     </button>
   );
@@ -42,10 +46,11 @@ function SearchTrigger({ onSearch }: { onSearch: () => void }) {
 
 function SectionTabs({ tabs, current }: { tabs: readonly DocsTab[]; current: string | null }) {
   const strip = useCurrentTabInView(current);
+  const locale = useSiteLocale();
   return (
     <nav
       ref={strip}
-      aria-label="Sections"
+      aria-label={messages.site_sections({}, { locale })}
       className="docs-tabs mx-auto flex h-12 max-w-[1600px] items-stretch gap-1 overflow-x-auto px-3 md:px-6"
     >
       {tabs.map(tab => (
@@ -74,6 +79,7 @@ function SectionTabs({ tabs, current }: { tabs: readonly DocsTab[]; current: str
 }
 
 function StarLink() {
+  const locale = useSiteLocale();
   const stars = useGithubStarCount();
   return (
     <a
@@ -86,10 +92,10 @@ function StarLink() {
       )}
     >
       <Star className="size-3.5" aria-hidden />
-      <span className="ml-0.5">Star on GitHub</span>
+      <span className="ml-0.5">{messages.site_star({}, { locale })}</span>
       {stars === null ? null : (
         <span className="ml-2 border-l border-site-light-150 pl-3 font-mono text-[12.5px] text-muted-foreground tabular-nums">
-          {STAR_FORMAT.format(stars)}
+          {stars.toLocaleString(locale)}
         </span>
       )}
     </a>
@@ -97,16 +103,17 @@ function StarLink() {
 }
 
 export function DocsHeader({ tabs }: { tabs: readonly DocsTab[] }) {
+  const locale = useSiteLocale();
   const pathname = usePathname();
   const { openMenu, openSearch } = useDocsChrome();
   return (
     <header
       className={cn("fixed inset-x-0 top-0 z-40 border-b bg-[#0a0a0a]/90 backdrop-blur-xl", LINE)}
     >
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-4 px-4 md:gap-5 md:px-8">
+      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-2 px-3 md:gap-5 md:px-8">
         <button
           type="button"
-          aria-label="Open navigation"
+          aria-label={messages.site_open_nav({}, { locale })}
           onClick={openMenu}
           className={cn(ICON_BUTTON, "lg:hidden")}
         >
@@ -114,13 +121,13 @@ export function DocsHeader({ tabs }: { tabs: readonly DocsTab[] }) {
         </button>
         <Link
           href="/"
-          aria-label="CompozyOS home"
+          aria-label={messages.site_home({}, { locale })}
           className={cn("flex shrink-0 rounded-[8px]", FOCUS)}
         >
           <Logo variant="logo" decorative className="h-[22px]" />
         </Link>
         <SearchTrigger onSearch={openSearch} />
-        <nav aria-label="Site" className="ml-auto hidden items-center gap-9 self-stretch xl:flex">
+        <nav aria-label="Site" className="ml-auto hidden items-center gap-4 self-stretch xl:flex">
           <Link
             href="/docs"
             aria-current="page"
@@ -129,37 +136,40 @@ export function DocsHeader({ tabs }: { tabs: readonly DocsTab[] }) {
               FOCUS
             )}
           >
-            Docs
+            {messages.site_docs({}, { locale })}
             <span
               aria-hidden
               className={cn("absolute inset-x-0 -bottom-px h-0.5 rounded-full", BEAM_X)}
             />
           </Link>
-          {SITE_LINKS.map(link => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={cn(
-                "rounded-[6px] text-[14px] text-fg/70 transition-colors hover:text-fg",
-                FOCUS
-              )}
-            >
-              {link.label}
-            </Link>
-          ))}
+          {marketingNav(locale)
+            .slice(1)
+            .map(link => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={cn(
+                  "rounded-[6px] text-[14px] text-fg/70 transition-colors hover:text-fg",
+                  FOCUS
+                )}
+              >
+                {link.label}
+              </Link>
+            ))}
         </nav>
         <button
           type="button"
-          aria-label="Search the docs"
+          aria-label={messages.site_search({}, { locale })}
           onClick={openSearch}
           className={cn(ICON_BUTTON, "ml-auto md:hidden")}
         >
           <Search className="size-4" aria-hidden />
         </button>
+        <SiteLanguageSwitch />
         <StarLink />
       </div>
       <div className={cn("border-t", LINE)}>
-        <SectionTabs tabs={tabs} current={currentSectionId(tabs, pathname)} />
+        <SectionTabs tabs={tabs} current={currentSectionId(tabs, basePath(pathname))} />
       </div>
     </header>
   );

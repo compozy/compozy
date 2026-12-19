@@ -1,7 +1,7 @@
 /** Reading type for the docs: headings that anchor, numbered steps, links, and framed code. */
 import { CopyIconButton, cn } from "@compozy/ui";
 import { Hash } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import {
   isValidElement,
   type ComponentProps,
