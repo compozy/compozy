@@ -95,7 +95,7 @@ export function AgentTeamPage({
       {alwaysOn.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label={m.agent_always_on({}, { locale })}
+          kind="always_on"
           members={alwaysOn}
           pageSize={ALWAYS_ON_PAGE}
           view={view}
@@ -106,7 +106,7 @@ export function AgentTeamPage({
       {onDemand.length > 0 ? (
         <AgentTeamSection
           actions={actions}
-          label={m.agent_on_demand({}, { locale })}
+          kind="on_demand"
           members={onDemand}
           pageSize={ON_DEMAND_PAGE}
           view={view}

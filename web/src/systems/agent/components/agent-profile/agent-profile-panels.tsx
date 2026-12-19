@@ -132,7 +132,10 @@ export function AgentProfilePanels({
             <SheetTitle>{panel ? TITLES[panel] : ""}</SheetTitle>
             <SheetDescription>
               {readOnly
-                ? m.agent_owner_looks_after_this_agent_so_this_cant({ owner }, { locale })
+                ? m.agent_owner_looks_after_this_agent_so_this_cant(
+                    { owner: owner ?? m.agent_an_extension({}, { locale }) },
+                    { locale }
+                  )
                 : label}
             </SheetDescription>
           </SheetHeader>
