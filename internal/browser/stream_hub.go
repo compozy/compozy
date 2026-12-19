@@ -105,6 +105,16 @@ func (v *Viewer) Handle(
 	now time.Time,
 	dispatch func(context.Context, uint64) error,
 ) error {
+	return v.handle(ctx, kind, now, false, dispatch)
+}
+
+func (v *Viewer) handle(
+	ctx context.Context,
+	kind string,
+	now time.Time,
+	release bool,
+	dispatch func(context.Context, uint64) error,
+) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -145,6 +155,10 @@ func (v *Viewer) Handle(
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
 	case inputMouse, inputWheel, fieldKey, "text":
+		// A late release must never take control back from a new owner.
+		if release {
+			break
+		}
 		if err := c.takeInput(ctx, v.actor); err != nil {
 			v.mu.Unlock()
 			return err
