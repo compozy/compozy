@@ -38,13 +38,13 @@ type panelRoster struct {
 
 func (r *panelRoster) tab() contracts.PanelTab {
 	groups := []contracts.PanelRowGroup{
-		{Title: "Lead"},
-		{Title: "Needs you"},
-		{Title: "Failed"},
-		{Title: "Working"},
-		{Title: "Waiting"},
-		{Title: "Standing by"},
-		{Title: "Previous members", Collapsed: true},
+		{Title: r.locale.Text("Lead", "Líder")},
+		{Title: r.locale.Text("Needs you", "Requer sua atenção")},
+		{Title: r.locale.Text("Failed", "Falha")},
+		{Title: r.locale.Text("Working", "Em atividade")},
+		{Title: r.locale.Text("Waiting", "Aguardando")},
+		{Title: r.locale.Text("Standing by", "Em espera")},
+		{Title: r.locale.Text("Previous members", "Membros anteriores"), Collapsed: true},
 	}
 	helpers, nested := r.nestedHelpers()
 	for _, m := range r.Members {
@@ -55,7 +55,10 @@ func (r *panelRoster) tab() contracts.PanelTab {
 		group := &groups[bucket]
 		row := r.row(m, helpers[m.Name])
 		if m.Kind == roleHelper && m.AddedBy != "" && bucket != rosterPrevious {
-			row.SecondaryState = strings.TrimPrefix(row.SecondaryState+" · helper of "+m.AddedBy, " · ")
+			row.SecondaryState = strings.TrimPrefix(
+				row.SecondaryState+r.locale.Text(" · helper of ", " · ajudante de ")+m.AddedBy,
+				" · ",
+			)
 		}
 		for _, helper := range helpers[m.Name] {
 			row.Children = append(row.Children, r.row(helper, nil))
@@ -68,12 +71,19 @@ func (r *panelRoster) tab() contracts.PanelTab {
 	}
 	groups = slices.DeleteFunc(groups, func(group contracts.PanelRowGroup) bool { return group.Count == 0 })
 	blocks := rosterBlocks(groups)
-	if len(groups) == 1 && groups[0].Title == "Lead" {
+	if len(groups) == 1 && groups[0].Title == r.locale.Text("Lead", "Líder") {
 		blocks = append(blocks, panel.Empty(contracts.PanelBlock{
-			Text: "No members yet", Hint: "The lead will add members as soon as it divides the objective.",
+			Text: r.locale.Text(
+				"No members yet",
+				"Nenhum membro ainda",
+			),
+			Hint: r.locale.Text(
+				"The lead will add members as soon as it divides the objective.",
+				"O líder adicionará membros assim que dividir o objetivo.",
+			),
 		}))
 	}
-	return panel.Tab(membersTab, "Members", blocks...)
+	return panel.Tab(membersTab, r.locale.Text("Members", "Membros"), blocks...)
 }
 
 func rosterBlocks(groups []contracts.PanelRowGroup) []contracts.PanelBlock {
@@ -195,13 +205,13 @@ func messageLine(text string) string {
 func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
 	case r.retired(m):
-		return "Retired"
+		return r.locale.Text("Retired", "Removido")
 	case rateLimitedMember(m):
-		return "Rate limited"
+		return r.locale.Text("Rate limited", "Limite de solicitações atingido")
 	case len(m.BlockedOn) > 0:
-		return "Waiting on " + strings.Join(m.BlockedOn, ", ")
+		return r.locale.Text("Waiting on ", "Aguardando ") + strings.Join(m.BlockedOn, ", ")
 	case m.Activity == activityStopped && m.OperatorStopped:
-		return "Standing by"
+		return r.locale.Text("Standing by", "Em espera")
 	default:
 		return ""
 	}
@@ -219,23 +229,23 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 		spans = append(spans, contracts.PanelSpan{Type: "code", Text: branch})
 	}
 	if m.Name == r.selected && r.worktree != nil {
-		spans = append(spans, worktreeCounts(r.worktree.Ahead, r.worktree.ChangedFiles))
+		spans = append(spans, worktreeCounts(r.worktree.Ahead, r.worktree.ChangedFiles, r.locale))
 	} else if m.reportedAhead != nil && m.Uncommitted != nil {
-		spans = append(spans, worktreeCounts(*m.reportedAhead, *m.Uncommitted))
+		spans = append(spans, worktreeCounts(*m.reportedAhead, *m.Uncommitted, r.locale))
 	}
 	blocks := []contracts.PanelBlock{}
 	if len(spans) > 0 {
 		blocks = append(blocks, panel.Text(contracts.PanelBlock{Spans: spans}))
 	}
-	usage := "Usage unavailable"
+	usage := r.locale.Text("Usage unavailable", "Uso indisponível")
 	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
-		usage = fmt.Sprintf("%d tokens", *tokens)
+		usage = r.locale.Sprintf("%d tokens", *tokens)
 	}
 	blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
 	if m.Name == r.selected && len(r.recent) > 0 {
-		return appendRosterMessages(blocks, r.recent)
+		return appendRosterMessages(blocks, r.recent, r.locale)
 	}
-	return appendMemberMessages(blocks, m, helpers)
+	return appendMemberMessages(blocks, m, helpers, r.locale)
 }
 
 func (r *panelRoster) branch(m memberSummary) string {
@@ -245,12 +255,19 @@ func (r *panelRoster) branch(m memberSummary) string {
 	return m.branch
 }
 
-func worktreeCounts(ahead, uncommitted int) contracts.PanelSpan {
-	return contracts.PanelSpan{Type: panelText, Text: fmt.Sprintf(" · %d ahead · %d uncommitted", ahead, uncommitted)}
+func worktreeCounts(ahead, uncommitted int, locale panelLanguage) contracts.PanelSpan {
+	return contracts.PanelSpan{
+		Type: panelText,
+		Text: locale.Sprintf(
+			locale.Text(" · %d ahead · %d uncommitted", " · %d à frente · %d sem commit"),
+			ahead,
+			uncommitted,
+		),
+	}
 }
 
 func appendMemberMessages(
-	blocks []contracts.PanelBlock, m memberSummary, helpers []memberSummary,
+	blocks []contracts.PanelBlock, m memberSummary, helpers []memberSummary, locale panelLanguage,
 ) []contracts.PanelBlock {
 	var messages []rosterMessage
 	for _, author := range append([]memberSummary{m}, helpers...) {
@@ -258,10 +275,14 @@ func appendMemberMessages(
 			messages = append(messages, rosterMessage{author.lastMessageSeq, author.Name, author.lastMessage})
 		}
 	}
-	return appendRosterMessages(blocks, messages)
+	return appendRosterMessages(blocks, messages, locale)
 }
 
-func appendRosterMessages(blocks []contracts.PanelBlock, messages []rosterMessage) []contracts.PanelBlock {
+func appendRosterMessages(
+	blocks []contracts.PanelBlock,
+	messages []rosterMessage,
+	locale panelLanguage,
+) []contracts.PanelBlock {
 	if len(messages) == 0 {
 		return blocks
 	}
@@ -272,7 +293,10 @@ func appendRosterMessages(blocks []contracts.PanelBlock, messages []rosterMessag
 			{Type: panelText, Text: " " + message.author + " · " + messageLine(message.text)},
 		}}))
 	}
-	return append(blocks, panel.Section(contracts.PanelBlock{Title: "Last messages", Blocks: children}))
+	return append(
+		blocks,
+		panel.Section(contracts.PanelBlock{Title: locale.Text("Last messages", "Últimas mensagens"), Blocks: children}),
+	)
 }
 
 func (r *panelRoster) loadWorktree(ctx context.Context, c call) {
@@ -295,19 +319,25 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 	var actions []contracts.PanelAction
 	session := r.catalog[m.SessionID]
 	if session.Activity == activityWorking || session.Turn != nil && session.Turn.State == turnStateRunning {
-		stop := r.action(m.Name, "stop_member", "Stop turn")
+		stop := r.action(m.Name, "stop_member", r.locale.Text("Stop turn", "Interromper turno"))
 		stop.Confirm = &contracts.PanelConfirmation{
-			Title:       "Stop " + m.Name + "'s turn?",
-			Body:        m.Name + " stops what it is doing and stands by. It stays in the swarm.",
+			Title: fmt.Sprintf(r.locale.Text("Stop %s's turn?", "Interromper o turno de %s?"), m.Name),
+			Body: m.Name + r.locale.Text(
+				" stops what it is doing and stands by. It stays in the swarm.",
+				" para e fica em espera. O membro continua no swarm.",
+			),
 			ActionLabel: stop.Label,
 		}
 		actions = append(actions, stop)
 	}
-	retire := r.action(m.Name, "retire", "Retire")
+	retire := r.action(m.Name, "retire", r.locale.Text("Retire", "Remover"))
 	retire.Tone = panelToneDestructive
 	retire.Confirm = &contracts.PanelConfirmation{
-		Title:       "Retire " + m.Name + "?",
-		Body:        m.Name + " stops and leaves the swarm. Its session stays in your history and its name stays taken.",
+		Title: r.locale.Text("Retire ", "Remover ") + m.Name + "?",
+		Body: m.Name + r.locale.Text(
+			" stops and leaves the swarm. Its session stays in your history and its name stays taken.",
+			" para e sai do swarm. A sessão permanece no histórico e o nome continua reservado.",
+		),
 		ActionLabel: retire.Label,
 	}
 	return append(actions, retire)
@@ -321,9 +351,14 @@ func (r *panelRoster) action(name, tool, label string) contracts.PanelAction {
 }
 
 func (r *panelRoster) runtimeForm(m memberSummary) contracts.PanelBlock {
-	action := r.action(m.Name, "set_runtime", "Save model")
+	action := r.action(m.Name, "set_runtime", r.locale.Text("Save model", "Salvar modelo"))
 	action.Fields = []string{fieldRuntime}
-	field := contracts.PanelField{ID: fieldRuntime, Label: "Model", Type: "runtime", Required: true}
+	field := contracts.PanelField{
+		ID:       fieldRuntime,
+		Label:    r.locale.Text("Model", "Modelo"),
+		Type:     "runtime",
+		Required: true,
+	}
 	session := r.catalog[m.SessionID]
 	if runtime := cmp.Or(m.Runtime, session.Runtime.Selected, effectiveSelection(session.Runtime)); runtime != nil {
 		field.Default = panelJSON(contracts.SessionRuntimeSelectionPayload{
@@ -331,7 +366,7 @@ func (r *panelRoster) runtimeForm(m memberSummary) contracts.PanelBlock {
 		})
 	}
 	return panel.Form(contracts.PanelBlock{
-		ID: action.ID, Title: "Change model", Fields: []contracts.PanelField{field},
+		ID: action.ID, Title: r.locale.Text("Change model", "Alterar modelo"), Fields: []contracts.PanelField{field},
 		Submit: &contracts.PanelSubmit{Action: action},
 	})
 }

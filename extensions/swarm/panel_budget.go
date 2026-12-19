@@ -17,13 +17,17 @@ const (
 	panelSizeNoticeID   = "swarm-size-limit"
 )
 
-func limitSwarmPanel(tree contracts.Panel, limit int, selected string) (contracts.Panel, error) {
+func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale panelLanguage) (contracts.Panel, error) {
 	fits, err := panelFitsBudget(tree, limit)
 	if fits || err != nil {
 		return tree, err
 	}
 	notice := panel.Text(contracts.PanelBlock{
-		ID: panelSizeNoticeID, Text: "Some Swarm details exceed the panel size limit.",
+		ID: panelSizeNoticeID,
+		Text: locale.Text(
+			"Some Swarm details exceed the panel size limit.",
+			"Alguns detalhes do Swarm excedem o limite de tamanho do painel.",
+		),
 	})
 	tree.Tabs = slices.Clone(tree.Tabs)
 	if stripWaitEvidence(tree.Tabs) {

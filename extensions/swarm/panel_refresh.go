@@ -34,6 +34,7 @@ type panelRefresh struct {
 }
 
 type panelHistoryPage struct {
+	locale  panelLanguage
 	session string
 	offset  int
 }
@@ -47,7 +48,7 @@ func newPanelRefresh() *panelRefresh {
 }
 
 func (r *panelRefresh) base(
-	ctx context.Context, c call, sessionID, requestedSwarm string, historyOffset int,
+	ctx context.Context, c call, sessionID, requestedSwarm string, historyOffset int, locale panelLanguage,
 ) (panelRefreshSource, []contracts.PanelFilter, error) {
 	key := panelSwarmSelection{session: sessionID, swarm: requestedSwarm}
 	id, ok := r.selections[key]
@@ -68,10 +69,10 @@ func (r *panelRefresh) base(
 		source = loaded
 		r.sources[id] = source
 	}
-	page := panelHistoryPage{session: sessionID, offset: historyOffset}
+	page := panelHistoryPage{session: sessionID, offset: historyOffset, locale: locale}
 	history, ok := r.history[page]
 	if !ok {
-		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset)
+		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset, locale)
 		if err != nil {
 			return panelRefreshSource{}, nil, fmt.Errorf("page recent swarms: %w", err)
 		}

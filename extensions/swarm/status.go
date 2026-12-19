@@ -54,6 +54,7 @@ type statusResult struct {
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
+	locale        panelLanguage    // Set only on a view-local copy of the status.
 	createdAt     string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage

@@ -46,7 +46,9 @@ func panelActivityTab(
 ) (contracts.PanelTab, error) {
 	timeline := panel.Timeline(contracts.PanelBlock{ID: activityLanes, Replay: true})
 	graph := panel.Graph(contracts.PanelBlock{
-		ID: activityGraph, TableLabel: "Who mentioned whom", Text: "Nobody has mentioned anyone yet.",
+		ID:         activityGraph,
+		TableLabel: r.locale.Text("Who mentioned whom", "Quem mencionou quem"),
+		Text:       r.locale.Text("Nobody has mentioned anyone yet.", "Ainda não há menções."),
 	})
 	if err := populateActivityTimeline(ctx, db, r, &timeline, selection); err != nil {
 		return contracts.PanelTab{}, err
@@ -69,17 +71,21 @@ func panelActivityTab(
 	if err != nil {
 		return contracts.PanelTab{}, err
 	}
-	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection); err != nil {
+	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection, r.locale); err != nil {
 		return contracts.PanelTab{}, err
 	}
-	lanesTab := panel.Tab("lanes", "Lanes", activityLaneBlocks(&timeline, nodes)...)
-	tabs := panel.Tabs(lanesTab, panel.Tab("graph", "Graph", graph))
+	lanesTab := panel.Tab("lanes", r.locale.Text("Lanes", "Raias"), activityLaneBlocks(&timeline, nodes, r.locale)...)
+	tabs := panel.Tabs(lanesTab, panel.Tab("graph", r.locale.Text("Graph", "Grafo"), graph))
 	tabs.ID = "activity-views-" + r.SwarmID
-	tabs.Label = "Activity view"
-	return panel.Tab(activityTab, "Activity", tabs), nil
+	tabs.Label = r.locale.Text("Activity view", "Visualização da atividade")
+	return panel.Tab(activityTab, r.locale.Text("Activity", "Atividade"), tabs), nil
 }
 
-func activityLaneBlocks(timeline *contracts.PanelBlock, live []contracts.PanelNode) []contracts.PanelBlock {
+func activityLaneBlocks(
+	timeline *contracts.PanelBlock,
+	live []contracts.PanelNode,
+	locale panelLanguage,
+) []contracts.PanelBlock {
 	if len(timeline.Lanes) == len(live) {
 		return []contracts.PanelBlock{*timeline}
 	}
@@ -108,8 +114,12 @@ func activityLaneBlocks(timeline *contracts.PanelBlock, live []contracts.PanelNo
 		}
 	}
 	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
-		Title: fmt.Sprintf("Previous members (%d)", len(retired.Lanes)), Collapsed: true,
-		Blocks: []contracts.PanelBlock{retired},
+		Title: locale.Sprintf(
+			locale.Text("Previous members (%d)", "Membros anteriores (%d)"),
+			len(retired.Lanes),
+		),
+		Collapsed: true,
+		Blocks:    []contracts.PanelBlock{retired},
 	})}
 }
 
