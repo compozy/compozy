@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "@compozy/ui";
+import { browserApi } from "../adapters/browser-api";
+import { browserKeys } from "../lib/query-keys";
+import type {
+  BrowserAnnotationSession,
+  BrowserWindowAppProps,
+  BrowserTab,
+  PendingBrowserAnnotation,
+} from "../types";
+import type { BrowserPoint } from "../lib/browser-wire-client";
+import {
+  browserMarks,
+  mergeBrowserTargets,
+  type BrowserMark,
+  type BrowserTarget,
+  type BrowserAnnotationTool,
+  type browserRegion,
+} from "../lib/browser-annotations";
+import { pendingBrowserAnnotationsStore } from "../stores/pending-browser-annotations-store";
+
+const onError = (error: Error) => toast.error(error.message);
+export type BrowserAnnotationEditor = ReturnType<typeof useBrowserAnnotations>;
+export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: BrowserTab) {
+  const {
+    workspaceId,
+    computerId,
+    profile,
+    readOnly,
+    onSendAnnotation,
+    onStartSession,
+    onOpenSession,
+  } = props;
+  const scope = { workspaceId, computerId, profile };
+  const tabId = tab.tab_id;
+  const client = useQueryClient();
+  const live = useRef<BrowserAnnotationSession | null>(null);
+  const mounted = useRef(true);
+  const [session, setSession] = useState<BrowserAnnotationSession>();
+  const [targets, setTargets] = useState<BrowserTarget[]>([]);
+  const [marks, setMarks] = useState<BrowserMark[]>([]);
+  const [tool, setTool] = useState<BrowserAnnotationTool>("select");
+  const [comment, setComment] = useState("");
+  const [target, setTarget] = useState(props.targetSessionId || props.sessions?.[0]?.id || "");
+  const [confirmed, setConfirmed] = useState(false);
+  const [styles, setStyles] = useState<Record<string, string>>({});
+  const incognito = tab.browser_profile === "incognito";
+  const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, tabId) });
+  const reset = () => {
+    live.current = null;
+    setSession(undefined);
+    setComment("");
+    setMarks([]);
+    setTargets([]);
+    setStyles({});
+    setTool("select");
+    setConfirmed(false);
+    refresh();
+  };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const current = live.current;
+      live.current = null;
+      if (current)
+        void browserApi
+          .cancelAnnotation(
+            { workspaceId, computerId, profile },
+            tabId,
+            current.annotation_session_id
+          )
+          .catch(() => toast.error("Could not restore the page styles."));
+    };
+  }, [workspaceId, computerId, profile, tabId]);
+
+  const start = useMutation({
+    mutationFn: () => browserApi.startAnnotation(scope, tabId),
+    onSuccess: next => {
+      if (!mounted.current) {
+        void browserApi.cancelAnnotation(scope, tabId, next.annotation_session_id).catch(onError);
+        return;
+      }
+      live.current = next;
+      setSession(next);
+      refresh();
+    },
+    onError,
+  });
+  function current() {
+    if (!live.current || readOnly) throw new Error("Start a new annotation.");
+    return live.current;
+  }
+  const cancel = useMutation({
+    mutationFn: () => browserApi.cancelAnnotation(scope, tabId, current().annotation_session_id),
+    onSuccess: reset,
+    onError,
+  });
+  const select = useMutation({
+    mutationFn: async ({
+      point,
+      region,
+      append,
+    }: {
+      point?: BrowserPoint;
+      region?: ReturnType<typeof browserRegion>;
+      append?: boolean;
+    }) => {
+      const { annotation_session_id, document_seq } = current();
+      const response = await browserApi.pick(scope, tabId, {
+        annotation_session_id,
+        document_seq,
+        ...point,
+        region,
+      });
+      const elements = response.element ? [response.element] : (response.elements ?? []);
+      const next = elements.map((element, i) => ({ element, quad: response.quads?.[i] ?? [] }));
+      if (live.current?.annotation_session_id === annotation_session_id)
+        setTargets(prev => mergeBrowserTargets(prev, next, Boolean(append)));
+    },
+    onError,
+  });
+  const preview = useMutation({
+    mutationFn: async ({
+      targetId,
+      property,
+      value,
+    }: {
+      targetId: string;
+      property: string;
+      value: string;
+    }) => {
+      const { annotation_session_id, document_seq } = current();
+      await browserApi.previewStyle(scope, tabId, annotation_session_id, {
+        document_seq,
+        target_id: targetId,
+        property,
+        value,
+      });
+      if (live.current?.annotation_session_id === annotation_session_id)
+        setStyles(prev => ({ ...prev, [targetId + "-" + property]: value }));
+    },
+    onError,
+  });
+  const submit = useMutation({
+    mutationFn: async (send: boolean) => {
+      if (!target || (incognito && !confirmed) || (send && !onSendAnnotation))
+        throw new Error("Select a session and confirm the attachment.");
+      const targetSessionId = target === "__new__" ? await onStartSession?.() : target;
+      if (!targetSessionId) throw new Error("Select a session.");
+      const { annotation_session_id, document_seq } = current();
+      const annotation = await browserApi.commitAnnotation(scope, tabId, annotation_session_id, {
+        document_seq,
+        session_id: targetSessionId,
+        target_ids: targets.map(t => t.element.target_id),
+        marks: browserMarks(marks),
+        comment: comment.trim(),
+        confirm_incognito: incognito && confirmed,
+      });
+      const item: PendingBrowserAnnotation = { ...scope, targetSessionId, annotation };
+      reset();
+      pendingBrowserAnnotationsStore.add(item);
+      if (annotation.screenshot_failed) toast.info("Annotation attached without an image.");
+      if (send && onSendAnnotation) {
+        try {
+          await onSendAnnotation(item);
+          pendingBrowserAnnotationsStore.remove(targetSessionId, annotation.id, scope);
+        } catch {
+          toast.error("Send failed. The annotation remains in the composer.");
+        }
+      }
+      onOpenSession(targetSessionId);
+    },
+    onError,
+  });
+  const busy =
+    start.isPending ||
+    cancel.isPending ||
+    submit.isPending ||
+    select.isPending ||
+    preview.isPending;
+  const sessions = [...(props.sessions ?? [])];
+  if (props.targetSessionId && !sessions.some(s => s.id === props.targetSessionId))
+    sessions.unshift({ id: props.targetSessionId, title: "Current session" });
+  if (onStartSession) sessions.push({ id: "__new__", title: "New session" });
+  return {
+    scope,
+    session,
+    marks,
+    setMarks,
+    targets,
+    setTargets,
+    styles,
+    comment,
+    setComment,
+    tool,
+    setTool,
+    target,
+    setTarget,
+    sessions,
+    incognito,
+    confirmed,
+    setConfirmed,
+    canSend: Boolean(onSendAnnotation),
+    busy,
+    canCommit:
+      !readOnly &&
+      !busy &&
+      (!incognito || confirmed) &&
+      sessions.some(s => s.id === target) &&
+      Boolean(targets.length || marks.length),
+    start: () => {
+      if (!busy && !session && !readOnly) start.mutate();
+    },
+    cancel: () => {
+      if (session && !busy) cancel.mutate();
+    },
+    select: select.mutate,
+    preview: preview.mutate,
+    submit: submit.mutate,
+  };
+}
