@@ -1,0 +1,139 @@
+---
+title: "Conceda acesso total a um agente"
+description: "Conceda acesso irrestrito a um agente para consultar e alterar todos os projetos, o escopo do usuário e todos os perfis. Veja exatamente o que ele fez."
+---
+
+Em geral, os agentes permanecem no projeto ou no escopo do usuário e no perfil em que começaram. Esse é o padrão recomendado. Um assistente sempre ativo que acompanha todo o trabalho precisa ver tudo o que você vê.
+
+`workspace_access: unrestricted` ativa esse acesso para um agente específico. As sessões dele acessam todos os projetos, o escopo do usuário e todos os perfis sem pedir permissão para cruzar os limites. Isso inclui as consultas agregadas de [Todos os projetos](/docs/all-projects). Cada decisão de acesso fica no log de eventos.
+
+Reserve cerca de dez minutos.
+
+<OperatorNote>
+  Conceda esse acesso apenas a agentes em que você confia para todo o seu trabalho. Em caso de injeção de prompt, o agente pode ler e alterar todos os projetos. As aprovações de ferramentas continuam em vigor. Escolha o modo `permissions` com cuidado.
+</OperatorNote>
+
+## Antes de começar
+
+- Use o daemon v0.4.0 ou posterior. Versões anteriores rejeitam arquivos `AGENT.md` com esse campo.
+- Você precisa poder editar arquivos em `~/.compozy/agents/` ou no seu `COMPOZY_HOME`.
+- Registre ao menos um projeto. Os exemplos usam `checkout-api`.
+
+## Etapa 1 — Defina o agente
+
+Crie `~/.compozy/agents/companion/AGENT.md`.
+
+```yaml
+---
+name: companion
+workspace_access: unrestricted
+permissions: approve-reads
+---
+You are my always-on assistant. You keep track of work across every project.
+```
+
+Se você incluir `workspace_access`, o único valor aceito é `unrestricted`. O campo `permissions` é independente. Neste exemplo, `approve-reads` permite leituras sem confirmação e solicita sua autorização antes de usar ferramentas de risco.
+
+Você também pode definir **Acesso** como **Irrestrito** no editor de agentes do app web. Ele mostra o mesmo aviso.
+
+## Etapa 2 — Confirme a definição
+
+```bash
+compozy agent info companion
+```
+
+```text
+Agent
+=====
+Name:               companion
+Origin:             global
+Permissions:        approve-reads
+workspace_access:   unrestricted
+```
+
+A saída está abreviada.
+
+## Etapa 3 — Inicie uma sessão com o agente
+
+```bash
+compozy session new --user --agent companion --name companion -o json
+```
+
+```json
+{
+  "id": "sess-1781129a7b1c2569",
+  "scope": "user",
+  "agent_name": "companion",
+  "effective_workspace_access": "unrestricted"
+}
+```
+
+A saída está abreviada. `effective_workspace_access` mostra o acesso efetivo da sessão. O sistema o determina uma vez na inicialização e o mantém durante a execução. No app web, a linha e a janela da sessão têm a identificação **Irrestrito**.
+
+## Etapa 4 — Peça acesso a outro projeto
+
+Peça ao agente para consultar outro projeto.
+
+```bash
+compozy session prompt <session-id> "List the sessions in checkout-api and tell me how many there are."
+```
+
+O agente chama a ferramenta nativa de listagem de sessões com `workspace: "checkout-api"` e responde sem pedir permissão para acessar outro workspace. Um agente comum com `approve-reads` pediria sua autorização primeiro.
+
+## Etapa 5 — Consulte o que o agente fez
+
+O sistema registra cada acesso autorizado a outro escopo como `workspace.access_granted` com origem `agent_grant`.
+
+```bash
+compozy logs --workspace @user --type workspace.access_granted --session <session-id> -o json
+```
+
+`--workspace @user` seleciona apenas os eventos de usuário do perfil escolhido. O evento identifica quem agiu e sobre qual recurso. A saída abaixo está abreviada.
+
+```json
+{
+  "type": "workspace.access_granted",
+  "agent_name": "companion",
+  "actor_id": "sess-1781129a7b1c2569",
+  "content": {
+    "source": "agent_grant",
+    "target_kind": "workspace",
+    "target_workspace_id": "ws_e0d0522b30e0ded4",
+    "actor_profile_id": "00000000000000000000000000",
+    "target_profile_id": "00000000000000000000000000",
+    "seam": "tool",
+    "mode": "approve-reads"
+  }
+}
+```
+
+`target_kind` pode ser `workspace`, `user`, `aggregate` ou `unresolved`, quando o ID não corresponde a nenhuma sessão.
+
+## O que a permissão permite
+
+| Ação | Agente comum | Agente com acesso irrestrito |
+| ---------------------------------------------------------------- | -------------------------------- | -------------------------------- |
+| Trabalhar no próprio projeto ou escopo do usuário | Permitido | Permitido |
+| Acessar outro projeto ou o escopo do usuário a partir de um projeto | Depende do modo de permissão e do consentimento | Permitido com auditoria |
+| Ler outro perfil (`profile=`, `all_profiles=true`) | Depende do modo de permissão e do consentimento | Permitido com auditoria |
+| Alterar trabalho em outro perfil | Negado | Permitido com auditoria |
+| Ler dados agregados de Todos os projetos | Depende do modo de permissão e do consentimento | Permitido com auditoria |
+| Gravar por uma rota de Todos os projetos | `agent_scope_denied` | Permitido com auditoria |
+| Janelas e layouts nos desktops dos projetos e no próprio desktop do usuário | Só no próprio projeto | Permitido com auditoria |
+| Desktop de Todos os projetos e desktops de outros perfis | Negado | Negado |
+| Presença e confirmações de recebimento e leitura de notificações | Negado | Negado |
+| Definir ou ampliar `workspace_access` | `workspace_access_operator_only` | `workspace_access_operator_only` |
+| Ferramentas de risco | Conforme `permissions` | Conforme `permissions` |
+
+O trabalho que o agente cria em um perfil pertence a esse perfil. Os hooks de `tool.pre_call` continuam a executar primeiro. Eles podem negar ou restringir uma chamada autorizada.
+
+## Como você mantém o controle da permissão
+
+- **Só você pode concedê-la.** Se um agente tentar definir ou ampliar o campo com `compozy__agent_create`, uma ferramenta de atualização de agente ou HTTP com credenciais de agente, receberá `workspace_access_operator_only`. Agentes do marketplace e de extensões não podem incluir essa permissão. O sistema descarta o campo com `workspace_access_untrusted_source`.
+- **O acesso não se amplia por delegação.** Quando um agente inicia outra sessão, ela recebe no máximo o nível de acesso dele. Isso vale para spawn, subagentes, `compozy__session_create` e tarefas, automações ou Loops criados pelo agente.
+- **O trabalho agendado preserva os limites de quem o criou.** Tarefas, jobs e gatilhos de automação e execuções de Loops armazenam um limite de acesso ao serem salvos. Ao editar o prompt, destino, agente, agendamento ou entradas, um agente só pode reduzir esse limite. Registros anteriores à v0.4.0 ficam sem a permissão até você salvá-los novamente.
+- **A permissão não isola processos.** Os processos de uma sessão ainda podem acessar seus arquivos pelas ferramentas do provider. A permissão controla apenas as interfaces do CompozyOS.
+
+## Remova a permissão
+
+Exclua a linha `workspace_access` ou restaure o valor padrão de **Acesso** no editor. Novas sessões do agente começam sem a permissão. As sessões que já a têm conservam o acesso até serem encerradas.

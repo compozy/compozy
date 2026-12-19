@@ -1,0 +1,5 @@
+{
+    "title": "Escopo do usuário",
+    "icon": "Folder",
+    "pages": ["index", "quickstart", "unrestricted-agents"]
+}
