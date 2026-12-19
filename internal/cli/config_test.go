@@ -3398,3 +3398,63 @@ bottom_center = false
 		}
 	})
 }
+
+func TestConfigOutputLanguage(t *testing.T) {
+	t.Run("Should localize override messages and keep user values, paths and warning details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := configSetRecord{
+			Path: "defaults.provider", Value: "active", Target: "/profile/config.toml", Scope: "user",
+			NextAction: "saved but not applied — profile wins", Status: configStatusOverridden, WinningLayer: "profile",
+			Warnings: []string{"providers running enabled change was not applied live: failed", "active"},
+		}
+		bundle := configSetBundle(record)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "A camada perfil tem prioridade") ||
+			!strings.Contains(got, "nos providers running: failed; active") || !strings.Contains(got, record.Target) {
+			t.Fatalf("config set = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, record.NextAction) || !strings.Contains(toon, record.Warnings[0]) {
+			t.Fatalf("config set TOON = %q, %v", toon, err)
+		}
+		list := configListBundle(configListRecord{Entries: []configEntry{{Path: "enabled", Value: false}}})
+		got, err = list.human()
+		if err != nil || !strings.Contains(got, "enabled") || !strings.Contains(got, "false") ||
+			!strings.Contains(got, "não") {
+			t.Fatalf("config value and redaction flag = %q, %v", got, err)
+		}
+	})
+	t.Run("Should localize apply history while preserving actors and generations", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		history := SettingsApplyHistoryRecord{Entries: []contract.ConfigApplyRecordPayload{
+			{
+				ID:         "pending_apply",
+				Generation: 2345,
+				Actor:      "active",
+				Status:     contract.ConfigApplyStatusPendingApply,
+				Lifecycle:  contract.SettingsApplyLifecycleRestartRequired,
+				NextAction: contract.SettingsApplyNextActionRestartDaemon,
+				UpdatedAt:  time.Date(2026, 4, 3, 15, 45, 0, 0, time.UTC),
+			},
+		}}
+		got, err := configApplyHistoryBundle(history).human()
+		if err != nil || !strings.Contains(got, "pending_apply") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "2345") || !strings.Contains(got, "03/04/2026 15:45:00") ||
+			!strings.Contains(got, "aguardando aplicação") || !strings.Contains(got, "reiniciar o daemon") {
+			t.Fatalf("config history = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep env locations and structured diagnostics intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const message = ".env line is not a KEY=VALUE assignment"
+		report := &compozyconfig.DotEnvRepairReport{
+			Status:      compozyconfig.DotEnvStatusUnsupported,
+			Diagnostics: []compozyconfig.DotEnvDiagnostic{{Key: "active", Line: 1987, Message: message}},
+		}
+		got, err := configValidateBundle(configValidateRecord{Status: "invalid", DotEnv: report}).human()
+		if err != nil || !strings.Contains(got, "linha 1987 active: a linha do .env não segue o formato KEY=VALUE") ||
+			report.Diagnostics[0].Message != message {
+			t.Fatalf("env report = %q, %v", got, err)
+		}
+	})
+}

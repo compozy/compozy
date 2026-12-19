@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
@@ -54,28 +53,28 @@ func configValueBundle(record configValueRecord) outputBundle {
 const configWarningsKey = "warnings"
 
 func configSetBundle(record configSetRecord) outputBundle {
-	rows := []keyValue{
-		{Label: configPathValue, Value: stringOrDash(record.Path)},
-		{Label: configValueValue, Value: formatConfigValue(record.Value)},
-		{Label: configScopeValue, Value: stringOrDash(record.Scope)},
-		{Label: configTargetValue, Value: stringOrDash(record.Target)},
-		{Label: configRedactedValue, Value: strconv.FormatBool(record.Redacted)},
-		{Label: cliLifecycleValue, Value: stringOrDash(record.Lifecycle)},
-		{Label: cliAppliedValue, Value: strconv.FormatBool(record.Applied)},
-		{Label: cliNextActionValue, Value: stringOrDash(record.NextAction)},
-		{Label: "Apply Record", Value: stringOrDash(record.ApplyRecordID)},
-		{Label: cliActiveGenerationValue, Value: strconv.FormatInt(record.ActiveGeneration, 10)},
-		{Label: "Restart Required", Value: strconv.FormatBool(record.RestartRequired)},
-		{Label: "Restart Scope", Value: stringOrDash(record.RestartScope)},
-		{Label: configStatusValue, Value: stringOrDash(record.Status)},
-		{Label: "Winning Layer", Value: stringOrDash(record.WinningLayer)},
-	}
-	if len(record.Warnings) > 0 {
-		rows = append(rows, keyValue{Label: "Warnings", Value: strings.Join(record.Warnings, "; ")})
-	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: configPathValue, Value: stringOrDash(record.Path)},
+				{Label: configValueValue, Value: formatConfigValue(record.Value)},
+				{Label: configScopeValue, Value: stringOrDash(humanLabel(record.Scope))},
+				{Label: configTargetValue, Value: stringOrDash(record.Target)},
+				{Label: configRedactedValue, Value: humanBool(record.Redacted)},
+				{Label: cliLifecycleValue, Value: stringOrDash(configApplyText(record.Lifecycle))},
+				{Label: cliAppliedValue, Value: humanBool(record.Applied)},
+				{Label: cliNextActionValue, Value: stringOrDash(configActionText(record.NextAction))},
+				{Label: "Apply Record", Value: stringOrDash(record.ApplyRecordID)},
+				{Label: cliActiveGenerationValue, Value: strconv.FormatInt(record.ActiveGeneration, 10)},
+				{Label: "Restart Required", Value: humanBool(record.RestartRequired)},
+				{Label: "Restart Scope", Value: stringOrDash(configApplyText(record.RestartScope))},
+				{Label: configStatusValue, Value: stringOrDash(configApplyText(record.Status))},
+				{Label: "Winning Layer", Value: stringOrDash(humanLabel(record.WinningLayer))},
+			}
+			if len(record.Warnings) > 0 {
+				rows = append(rows, keyValue{Label: "Warnings", Value: configWarningsText(record.Warnings)})
+			}
 			return renderHumanSection("Config", rows), nil
 		},
 		toon: func() (string, error) {
@@ -116,21 +115,53 @@ func configSetBundle(record configSetRecord) outputBundle {
 	}
 }
 
-func configUnsetBundle(record configUnsetRecord) outputBundle {
-	rows := []keyValue{
-		{Label: configPathValue, Value: stringOrDash(record.Path)},
-		{Label: configScopeValue, Value: stringOrDash(record.Scope)},
-		{Label: configTargetValue, Value: stringOrDash(record.Target)},
-		{Label: "Deleted", Value: strconv.FormatBool(record.Deleted)},
-		{Label: cliLifecycleValue, Value: stringOrDash(record.Lifecycle)},
-		{Label: cliAppliedValue, Value: strconv.FormatBool(record.Applied)},
-		{Label: cliNextActionValue, Value: stringOrDash(record.NextAction)},
-		{Label: "Restart Required", Value: strconv.FormatBool(record.RestartRequired)},
-		{Label: "Restart Scope", Value: stringOrDash(record.RestartScope)},
+func configApplyText(value string) string {
+	return humanState("settings_apply.", value)
+}
+
+func configActionText(value string) string {
+	if layer, ok := strings.CutPrefix(value, "saved but not applied — "); ok && usePortuguese() {
+		if name, found := strings.CutSuffix(layer, " wins"); found {
+			return fmt.Sprintf(humanLabel("saved but not applied — %s wins"), humanLabel(name))
+		}
 	}
+	return configApplyText(value)
+}
+
+func configWarningsText(warnings []string) string {
+	if !usePortuguese() {
+		return strings.Join(warnings, "; ")
+	}
+	localized := make([]string, 0, len(warnings))
+	for _, warning := range warnings {
+		if suffix, ok := strings.CutPrefix(warning, "providers "); ok {
+			if names, cause, found := strings.Cut(suffix, " enabled change was not applied live: "); found {
+				const message = "providers %s enabled change was not applied live: %s"
+				warning = fmt.Sprintf(humanLabel(message), names, cause)
+			}
+		} else if warning == compozyconfig.ShellScopeDeprecationWarning {
+			warning = humanLabel(warning)
+		}
+		localized = append(localized, warning)
+	}
+	return strings.Join(localized, "; ")
+}
+
+func configUnsetBundle(record configUnsetRecord) outputBundle {
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: configPathValue, Value: stringOrDash(record.Path)},
+				{Label: configScopeValue, Value: stringOrDash(humanLabel(record.Scope))},
+				{Label: configTargetValue, Value: stringOrDash(record.Target)},
+				{Label: "Deleted", Value: humanBool(record.Deleted)},
+				{Label: cliLifecycleValue, Value: stringOrDash(configApplyText(record.Lifecycle))},
+				{Label: cliAppliedValue, Value: humanBool(record.Applied)},
+				{Label: cliNextActionValue, Value: stringOrDash(configActionText(record.NextAction))},
+				{Label: "Restart Required", Value: humanBool(record.RestartRequired)},
+				{Label: "Restart Scope", Value: stringOrDash(configApplyText(record.RestartScope))},
+			}
 			return renderHumanSection("Config", rows), nil
 		},
 		toon: func() (string, error) {
@@ -160,21 +191,21 @@ func configUnsetBundle(record configUnsetRecord) outputBundle {
 }
 
 func configApplyHistoryBundle(record SettingsApplyHistoryRecord) outputBundle {
-	rows := make([][]string, 0, len(record.Entries))
-	for _, entry := range record.Entries {
-		rows = append(rows, []string{
-			entry.ID,
-			string(entry.Status),
-			string(entry.Lifecycle),
-			strconv.FormatInt(entry.Generation, 10),
-			entry.Actor,
-			string(entry.NextAction),
-			entry.UpdatedAt.Format(time.RFC3339),
-		})
-	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := make([][]string, 0, len(record.Entries))
+			for _, entry := range record.Entries {
+				rows = append(rows, []string{
+					entry.ID,
+					configApplyText(string(entry.Status)),
+					configApplyText(string(entry.Lifecycle)),
+					strconv.FormatInt(entry.Generation, 10),
+					entry.Actor,
+					configActionText(string(entry.NextAction)),
+					humanTimestamp(entry.UpdatedAt),
+				})
+			}
 			return renderHumanTable("Config Apply History", []string{
 				"ID",
 				configStatusValue,
@@ -196,25 +227,25 @@ func configApplyHistoryBundle(record SettingsApplyHistoryRecord) outputBundle {
 }
 
 func configPathBundle(record configPathRecord) outputBundle {
-	rows := []keyValue{
-		{Label: "Home", Value: stringOrDash(record.HomeDir)},
-		{Label: "User Config", Value: stringOrDash(record.GlobalConfig)},
-		{Label: "User MCP JSON", Value: stringOrDash(record.GlobalMCPJSON)},
-		{Label: configScopeValue, Value: stringOrDash(record.Scope)},
-		{Label: "Selected Config Target", Value: stringOrDash(record.SelectedConfigTarget)},
-		{Label: configManagedValue, Value: strconv.FormatBool(record.Managed)},
-		{Label: configManagerValue, Value: stringOrDash(record.Manager)},
-	}
-	if record.WorkspaceRoot != "" {
-		rows = append(rows,
-			keyValue{Label: configWorkspaceValue, Value: record.WorkspaceRoot},
-			keyValue{Label: "Workspace Config", Value: record.WorkspaceConfig},
-			keyValue{Label: "Workspace MCP JSON", Value: record.WorkspaceMCPJSON},
-		)
-	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: "Home", Value: stringOrDash(record.HomeDir)},
+				{Label: "User Config", Value: stringOrDash(record.GlobalConfig)},
+				{Label: "User MCP JSON", Value: stringOrDash(record.GlobalMCPJSON)},
+				{Label: configScopeValue, Value: stringOrDash(humanLabel(record.Scope))},
+				{Label: "Selected Config Target", Value: stringOrDash(record.SelectedConfigTarget)},
+				{Label: configManagedValue, Value: humanBool(record.Managed)},
+				{Label: configManagerValue, Value: stringOrDash(record.Manager)},
+			}
+			if record.WorkspaceRoot != "" {
+				rows = append(rows,
+					keyValue{Label: configWorkspaceValue, Value: record.WorkspaceRoot},
+					keyValue{Label: "Workspace Config", Value: record.WorkspaceConfig},
+					keyValue{Label: "Workspace MCP JSON", Value: record.WorkspaceMCPJSON},
+				)
+			}
 			return renderHumanSection("Config Paths", rows), nil
 		},
 		toon: func() (string, error) {
@@ -246,29 +277,29 @@ func configPathBundle(record configPathRecord) outputBundle {
 }
 
 func configValidateBundle(record configValidateRecord) outputBundle {
-	rows := []keyValue{
-		{Label: configStatusValue, Value: stringOrDash(record.Status)},
-		{Label: configScopeValue, Value: stringOrDash(record.Scope)},
-		{Label: configWorkspaceValue, Value: stringOrDash(record.WorkspaceRoot)},
-		{Label: "Config File", Value: stringOrDash(record.ConfigFile)},
-		{Label: configRedactedValue, Value: strconv.FormatBool(record.Redacted)},
-	}
-	if record.DotEnv != nil {
-		rows = append(rows,
-			keyValue{Label: ".env Path", Value: stringOrDash(record.DotEnv.Path)},
-			keyValue{Label: ".env Status", Value: stringOrDash(record.DotEnv.Status)},
-			keyValue{Label: ".env Repaired", Value: strconv.FormatBool(record.DotEnv.Repaired)},
-		)
-		if len(record.DotEnv.Diagnostics) > 0 {
-			rows = append(rows, keyValue{
-				Label: ".env Diagnostics",
-				Value: strings.Join(dotEnvDiagnosticSummaries(record.DotEnv.Diagnostics), "; "),
-			})
-		}
-	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: configStatusValue, Value: stringOrDash(configApplyText(record.Status))},
+				{Label: configScopeValue, Value: stringOrDash(humanLabel(record.Scope))},
+				{Label: configWorkspaceValue, Value: stringOrDash(record.WorkspaceRoot)},
+				{Label: "Config File", Value: stringOrDash(record.ConfigFile)},
+				{Label: configRedactedValue, Value: humanBool(record.Redacted)},
+			}
+			if record.DotEnv != nil {
+				rows = append(rows,
+					keyValue{Label: ".env Path", Value: stringOrDash(record.DotEnv.Path)},
+					keyValue{Label: ".env Status", Value: stringOrDash(humanState("dot_env.", record.DotEnv.Status))},
+					keyValue{Label: ".env Repaired", Value: humanBool(record.DotEnv.Repaired)},
+				)
+				if len(record.DotEnv.Diagnostics) > 0 {
+					rows = append(rows, keyValue{
+						Label: ".env Diagnostics",
+						Value: strings.Join(dotEnvDiagnosticSummaries(record.DotEnv.Diagnostics), "; "),
+					})
+				}
+			}
 			return renderHumanSection("Config Validation", rows), nil
 		},
 		toon: func() (string, error) {
@@ -300,7 +331,7 @@ func dotEnvDiagnosticSummaries(diagnostics []compozyconfig.DotEnvDiagnostic) []s
 	for _, diagnostic := range diagnostics {
 		location := ""
 		if diagnostic.Line > 0 {
-			location = fmt.Sprintf("line %d", diagnostic.Line)
+			location = fmt.Sprintf(humanLabel("line %d"), diagnostic.Line)
 		}
 		if diagnostic.Key != "" {
 			if location != "" {
@@ -309,9 +340,9 @@ func dotEnvDiagnosticSummaries(diagnostics []compozyconfig.DotEnvDiagnostic) []s
 			location += diagnostic.Key
 		}
 		if location == "" {
-			location = cliFileKey
+			location = humanLabel(cliFileKey)
 		}
-		summaries = append(summaries, location+": "+diagnostic.Message)
+		summaries = append(summaries, location+": "+humanLabel(diagnostic.Message))
 	}
 	return summaries
 }
@@ -330,7 +361,7 @@ func configEntryRows(entries []configEntry) [][]string {
 		rows = append(rows, []string{
 			entry.Path,
 			formatConfigValue(entry.Value),
-			strconv.FormatBool(entry.Redacted),
+			humanBool(entry.Redacted),
 		})
 	}
 	return rows
