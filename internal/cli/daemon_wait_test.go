@@ -1365,3 +1365,41 @@ func TestDaemonProfileLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestDaemonStartLanguage(t *testing.T) {
+	t.Run("Should preserve the PID and the cancellation chain after startup stops waiting", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		child := &stubDaemonProcess{pid: 1234, done: make(chan struct{})}
+		deps := newTestDeps(t, &stubClient{}).withDefaults()
+		_, err := waitForDaemonStart(ctx, deps, child)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "stopped waiting for daemon pid=1234") {
+			t.Fatalf("start error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "a espera pelo daemon pid=1234 terminou") ||
+			!strings.Contains(got, "operação cancelada") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+
+	t.Run("Should keep the executable lookup cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		home, err := newTestDeps(t, &stubClient{}).resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cause := errors.New("running")
+		_, err = spawnDetachedDaemonProcess(t.Context(), home, func() (string, error) {
+			return "", cause
+		})
+		if !errors.Is(err, cause) || err.Error() != "cli: resolve executable: running" {
+			t.Fatalf("lookup error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao localizar o executável: running") {
+			t.Fatalf("human lookup error = %q", got)
+		}
+	})
+}

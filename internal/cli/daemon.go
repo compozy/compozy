@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -110,7 +109,7 @@ func runDaemonUpdateCoordinator(
 	}
 	startedAt, err := procutil.StartedAt(os.Getpid())
 	if err != nil {
-		return fmt.Errorf("cli: resolve detached update executor identity: %w", err)
+		return wrapCLIError("cli: resolve detached update executor identity", err)
 	}
 	holder := *operation.Holder
 	holder.PID = os.Getpid()
@@ -278,7 +277,7 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, error
 		return DaemonStatus{}, err
 	}
 	if !running {
-		return DaemonStatus{}, errors.New("cli: daemon is not running")
+		return DaemonStatus{}, cliErrorf("cli: daemon is not running")
 	}
 	if err := deps.signalProcess(info.PID, syscall.SIGTERM); err != nil {
 		return DaemonStatus{}, err
@@ -380,7 +379,7 @@ func runDaemonDetached(ctx context.Context, deps commandDeps) (
 	if info, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
 		return DaemonStatus{}, err
 	} else if running {
-		return DaemonStatus{}, fmt.Errorf("cli: daemon already running (pid=%d)", info.PID)
+		return DaemonStatus{}, cliErrorf("cli: daemon already running (pid=%d)", info.PID)
 	}
 
 	child, err := deps.spawnDetached(ctx, runtime.HomePaths)
@@ -388,7 +387,7 @@ func runDaemonDetached(ctx context.Context, deps commandDeps) (
 		return DaemonStatus{}, err
 	}
 	if child == nil {
-		return DaemonStatus{}, errors.New("cli: detached daemon process is required")
+		return DaemonStatus{}, cliErrorf("cli: detached daemon process is required")
 	}
 
 	status, err = waitForDaemonStart(ctx, deps, child)
@@ -405,14 +404,14 @@ func daemonStartUpdateLockPath(homePaths compozyconfig.HomePaths) string {
 func acquireDaemonStartUpdateLock(path string) (*compozydaemon.UpdateLock, error) {
 	startedAt, err := procutil.StartedAt(os.Getpid())
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve daemon start identity: %w", err)
+		return nil, wrapCLIError("cli: resolve daemon start identity", err)
 	}
 	lock, err := compozydaemon.AcquireUpdateLock(path, compozydaemon.UpdateLockOwner{
 		PID:       os.Getpid(),
 		StartedAt: startedAt,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cli: acquire daemon start mutation lock: %w", err)
+		return nil, wrapCLIError("cli: acquire daemon start mutation lock", err)
 	}
 	return lock, nil
 }
@@ -423,10 +422,11 @@ func waitForDaemonStart(ctx context.Context, deps commandDeps, child daemonProce
 	for {
 		status, err := waitForDaemonStartWindow(ctx, deps, child)
 		if err != nil && ctx != nil && ctx.Err() != nil && child != nil {
-			return status, fmt.Errorf(
-				"cli: stopped waiting for daemon pid=%d; it may still be starting; inspect the runtime log before retrying: %w",
-				child.PID(),
+			return status, wrapCLIError(
+				"cli: stopped waiting for daemon pid=%d; it may still be starting; "+
+					"inspect the runtime log before retrying",
 				err,
+				child.PID(),
 			)
 		}
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -443,15 +443,16 @@ func waitForDaemonStart(ctx context.Context, deps commandDeps, child daemonProce
 
 // waitForDaemonStartWindow checks process exit and daemon readiness within one polling window.
 func waitForDaemonStartWindow(ctx context.Context, deps commandDeps, child daemonProcess) (DaemonStatus, error) {
+	const daemonEarlyExitMessage = "cli: detached daemon exited before readiness"
 	if err := requirePollingContext(ctx); err != nil {
 		return DaemonStatus{}, err
 	}
 	if child == nil {
-		return DaemonStatus{}, errors.New("cli: detached daemon process is required")
+		return DaemonStatus{}, cliErrorf("cli: detached daemon process is required")
 	}
 	childPID := child.PID()
 	if childPID <= 0 {
-		return DaemonStatus{}, errors.New("cli: detached daemon process pid is required")
+		return DaemonStatus{}, cliErrorf("cli: detached daemon process pid is required")
 	}
 	client, err := clientFromDeps(deps)
 	if err != nil {
@@ -472,9 +473,9 @@ func waitForDaemonStartWindow(ctx context.Context, deps commandDeps, child daemo
 		func(pollCtx context.Context, event pollEvent) (DaemonStatus, bool, error) {
 			if event == pollEventInterrupt {
 				if err := child.Wait(); err != nil {
-					return DaemonStatus{}, true, fmt.Errorf("cli: detached daemon exited before readiness: %w", err)
+					return DaemonStatus{}, true, wrapCLIError(daemonEarlyExitMessage, err)
 				}
-				return DaemonStatus{}, true, errors.New("cli: detached daemon exited before readiness")
+				return DaemonStatus{}, true, cliErrorf(daemonEarlyExitMessage)
 			}
 
 			status, statusErr := client.DaemonStatus(pollCtx)
@@ -482,7 +483,7 @@ func waitForDaemonStartWindow(ctx context.Context, deps commandDeps, child daemo
 				return status, true, nil
 			}
 			if !processAlive(childPID) {
-				return DaemonStatus{}, true, errors.New("cli: detached daemon exited before readiness")
+				return DaemonStatus{}, true, cliErrorf(daemonEarlyExitMessage)
 			}
 			return DaemonStatus{}, false, nil
 		},
