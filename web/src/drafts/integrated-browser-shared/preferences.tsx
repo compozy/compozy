@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Input, NativeSelect, Switch } from "@compozy/ui";
+import { Monitor, SlidersHorizontal } from "@compozy/ui/icons";
 import { zoomSteps } from "@/systems/browser/mocks/browser-fixtures";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 import { presets } from "./presets";
+import { BrowserSettingLabel } from "./settings-label";
 
 const limits = [
   { name: "Frame rate", unit: "fps", min: 1, max: 30, value: 15 },
@@ -18,7 +20,9 @@ export function BrowserPreferences({ viewer }: { viewer: boolean }) {
   const [remote, setRemote] = useState(true);
   return (
     <>
-      <SettingsGroup title="Defaults">
+      <SettingsGroup
+        title={<BrowserSettingLabel icon={SlidersHorizontal}>Defaults</BrowserSettingLabel>}
+      >
         <SettingRow
           label="Runtime"
           description="Auto uses the desktop browser when available."
@@ -122,7 +126,7 @@ export function BrowserPreferences({ viewer }: { viewer: boolean }) {
         />
       </SettingsGroup>
       <SettingsGroup
-        title="Remote Computers"
+        title={<BrowserSettingLabel icon={Monitor}>Remote Computers</BrowserSettingLabel>}
         description="These limits apply to all workspaces on this computer."
       >
         <SettingRow

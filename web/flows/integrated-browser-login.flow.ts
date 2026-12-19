@@ -46,7 +46,7 @@ export const flow = defineFlow({
     ["vault-empty", "vault-create", { on: "New secret", kind: "overlay" }],
     ["vault-create", "vault-list", { on: "Save secret", kind: "overlay" }],
     ["vault-list", "vault-edit", { on: "Select staging-password", kind: "overlay" }],
-    ["vault-edit", "vault-list", { on: "Save secret", kind: "overlay" }],
+    ["vault-edit", "vault-list", { on: "Save", kind: "overlay" }],
     ["vault-list", "vault-delete", { on: "Delete staging-password", kind: "overlay" }],
     ["vault-list", "settings-policy", { on: "Configure origin policy" }],
     ["settings-policy", "settings-healthy", { on: "Approve origin", kind: "overlay" }],

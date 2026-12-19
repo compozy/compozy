@@ -8,12 +8,27 @@ import {
   NativeSelect,
   Pill,
 } from "@compozy/ui";
-import { AlertTriangle, KeyRound, Plus, Trash2, X } from "@compozy/ui/icons";
+import {
+  AlertTriangle,
+  Download,
+  Eraser,
+  Globe,
+  KeyRound,
+  Link2,
+  Lock,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  Users,
+  X,
+} from "@compozy/ui/icons";
 import { origin, secretRef, workspace } from "@/systems/browser/mocks/browser-fixtures";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 import { CookieImport } from "./cookie-import";
 import { visit, type Scene } from "./navigation";
+import { BrowserSettingLabel } from "./settings-label";
 
 const importSteps = ["discovering", "source", "consent", "importing", "summary", "denied"];
 
@@ -35,7 +50,7 @@ function ProfileName({
   const valid = /^[a-z0-9][a-z0-9-]*$/.test(name) && ![...persistent, "incognito"].includes(name);
   return (
     <SettingRow
-      label="Profile name"
+      label={<BrowserSettingLabel icon={UserRound}>Profile name</BrowserSettingLabel>}
       description="Use lowercase letters, numbers and hyphens."
       error={name && !valid ? "Choose a unique name in this format." : undefined}
       control={
@@ -75,7 +90,7 @@ function ProfileRow({
 }) {
   return (
     <SettingRow
-      label={profile}
+      label={<BrowserSettingLabel icon={UserRound}>{profile}</BrowserSettingLabel>}
       description={
         cleared
           ? "Cookies and cache cleared"
@@ -87,6 +102,7 @@ function ProfileRow({
         !viewer && (
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onAction("clear")}>
+              <Eraser />
               Clear cookies and cache
             </Button>
             {profile !== "default" && (
@@ -128,6 +144,7 @@ function ProfileConfirmation({
           : "This signs you out of sites in this browser profile. Other profiles keep their data."
       }
       tone="destructive"
+      confirmIcon={remove ? Trash2 : Eraser}
       confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
       cancelLabel="Cancel"
       onOpenChange={open => !open && close()}
@@ -139,7 +156,7 @@ function ProfileConfirmation({
 function CookieImportRow({ disabled, onImport }: { disabled: boolean; onImport: () => void }) {
   return (
     <SettingRow
-      label="Import cookies"
+      label={<BrowserSettingLabel icon={Globe}>Import cookies</BrowserSettingLabel>}
       description={
         disabled
           ? "The daemon has disabled cookie import."
@@ -147,6 +164,7 @@ function CookieImportRow({ disabled, onImport }: { disabled: boolean; onImport: 
       }
       control={
         <Button variant="secondary" size="sm" disabled={disabled} onClick={onImport}>
+          <Download />
           Import cookies from another browser…
         </Button>
       }
@@ -171,7 +189,7 @@ export function Profiles({ state, viewer }: Scene) {
   const close = () => setAction("");
   return (
     <SettingsGroup
-      title="Browser profiles"
+      title={<BrowserSettingLabel icon={Users}>Browser profiles</BrowserSettingLabel>}
       description={
         limit
           ? "This workspace has 24 named profiles. Delete one to create another."
@@ -222,7 +240,7 @@ export function Profiles({ state, viewer }: Scene) {
         />
       ))}
       <SettingRow
-        label="Incognito"
+        label={<BrowserSettingLabel icon={Lock}>Incognito</BrowserSettingLabel>}
         description="Browser discards site data when the last tab closes."
         control={<Pill size="xs">Temporary</Pill>}
       />
@@ -264,7 +282,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
   const valid = validOrigin(address) && !allowed.includes(address);
   return (
     <SettingsGroup
-      title="Vault origin policies"
+      title={<BrowserSettingLabel icon={ShieldCheck}>Vault origin policies</BrowserSettingLabel>}
       description={"Work / " + workspace}
       action={
         !viewer && (
@@ -276,7 +294,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
       }
     >
       <SettingRow
-        label="Secret"
+        label={<BrowserSettingLabel icon={KeyRound}>Secret</BrowserSettingLabel>}
         control={
           <NativeSelect
             value={ref}
@@ -304,7 +322,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
       {allowed.map(item => (
         <SettingRow
           key={item}
-          label={item}
+          label={<BrowserSettingLabel icon={Globe}>{item}</BrowserSettingLabel>}
           description="Approved origin"
           control={
             !viewer && (
@@ -315,6 +333,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
                   setPolicies({ ...policies, [ref]: allowed.filter(saved => saved !== item) })
                 }
               >
+                <X />
                 Remove
               </Button>
             )
@@ -323,7 +342,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
       ))}
       {!viewer && (
         <SettingRow
-          label="Allow an origin"
+          label={<BrowserSettingLabel icon={Link2}>Allow an origin</BrowserSettingLabel>}
           description="Include the scheme, host and port. Omit the path."
           error={
             address && !valid ? "Enter a new exact origin without a path or wildcard." : undefined
@@ -344,6 +363,7 @@ export function OriginPolicies({ state, viewer }: Scene) {
                   setAddress("");
                 }}
               >
+                <ShieldCheck />
                 Approve origin
               </Button>
             </div>

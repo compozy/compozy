@@ -1,6 +1,17 @@
 import { useState } from "react";
-import { Button, Pill, SearchInput, cn } from "@compozy/ui";
-import { Globe, Settings } from "@compozy/ui/icons";
+import { Button, Pill, SearchInput, Spinner, cn } from "@compozy/ui";
+import {
+  AppWindow,
+  CircleCheck,
+  Cpu,
+  Download,
+  FolderOpen,
+  Globe,
+  History,
+  RefreshCw,
+  Settings,
+  TriangleAlert,
+} from "@compozy/ui/icons";
 import { EngineProgress, HostSetup } from "@/systems/browser/components/engine-status";
 import { engine, workspace } from "@/systems/browser/mocks/browser-fixtures";
 import {
@@ -21,6 +32,7 @@ import { Desk } from "./desk";
 import { visit, type Scene } from "./navigation";
 import { BrowserPreferences } from "./preferences";
 import { OriginPolicies, Profiles } from "./profiles";
+import { BrowserSettingLabel } from "./settings-label";
 
 const sections = [
   ...SETTINGS_SECTIONS.slice(0, 2),
@@ -83,6 +95,23 @@ function Navigation() {
   );
 }
 
+function EngineStatus({ status }: { status: string }) {
+  const setup = status === "setup";
+  const installing = status === "installing";
+  return (
+    <Pill size="xs" tone={setup ? "warning" : "neutral"}>
+      {setup ? (
+        <TriangleAlert aria-hidden className="size-3" />
+      ) : installing ? (
+        <Spinner className="size-3" />
+      ) : (
+        <CircleCheck aria-hidden className="size-3" />
+      )}
+      {setup ? "Setup required" : installing ? "Installing" : "Installed"}
+    </Pill>
+  );
+}
+
 function Engine({ state, viewer }: Scene) {
   const [override, setStatus] = useState<string>();
   const status = override ?? state;
@@ -90,15 +119,11 @@ function Engine({ state, viewer }: Scene) {
   const installing = status === "installing";
   return (
     <SettingsGroup
-      title="Engine"
-      action={
-        <Pill size="xs" tone={setup ? "warning" : "neutral"}>
-          {setup ? "Setup required" : installing ? "Installing" : "Installed"}
-        </Pill>
-      }
+      title={<BrowserSettingLabel icon={Cpu}>Engine</BrowserSettingLabel>}
+      action={<EngineStatus status={status} />}
     >
       <SettingRow
-        label="Chromium"
+        label={<BrowserSettingLabel icon={AppWindow}>Chromium</BrowserSettingLabel>}
         description={"Pinned version " + engine}
         control={
           !viewer && (
@@ -107,6 +132,7 @@ function Engine({ state, viewer }: Scene) {
               variant="secondary"
               onClick={() => setStatus(installing ? "healthy" : "installing")}
             >
+              {setup ? <Download /> : <RefreshCw />}
               {setup ? "Install" : installing ? "Check status" : "Re-verify"}
             </Button>
           )
@@ -116,7 +142,7 @@ function Engine({ state, viewer }: Scene) {
         <div className="px-4 pb-3">{installing ? <EngineProgress /> : <HostSetup />}</div>
       )}
       <SettingRow
-        label="Executable path"
+        label={<BrowserSettingLabel icon={FolderOpen}>Executable path</BrowserSettingLabel>}
         description="The daemon controls this path for every workspace."
         control={
           <code className="text-meta">{setup ? "/usr/bin/chromium" : "Managed by CompozyOS"}</code>
@@ -153,6 +179,7 @@ export function BrowserSettings(props: Scene) {
               {!policy && <OriginPolicies {...props} />}
               <BrowserPreferences viewer={viewer} />
               <Button className="self-start" variant="secondary" onClick={() => visit("journal")}>
+                <History />
                 Open Browser Journal
               </Button>
             </SettingsPageFrame>

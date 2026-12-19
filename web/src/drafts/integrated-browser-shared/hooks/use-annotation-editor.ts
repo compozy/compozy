@@ -161,7 +161,6 @@ export function useAnnotationEditor({
     event.currentTarget.setPointerCapture(event.pointerId);
     const id = event.timeStamp;
     drag.current = id;
-    setEditing(false);
     setMarks(old => [...old, { id, points: [start], region: tool === "r" }]);
   }
   function extend(event: PointerEvent<SVGSVGElement>) {

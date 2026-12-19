@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { Button, Eyebrow, Input, NativeSelect, Pill, Textarea, cn, useMeasure } from "@compozy/ui";
+import { Button, Eyebrow, Input, NativeSelect, Pill, Textarea, cn } from "@compozy/ui";
 import { SlidersHorizontal, X } from "@compozy/ui/icons";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import { session } from "@/systems/browser/mocks/browser-fixtures";
@@ -33,55 +33,66 @@ function AnnotationEditor({
   viewer,
   commit,
 }: Scene & { commit: (draft: AnnotationDraft) => void }) {
-  const [measure, box] = useMeasure<HTMLDivElement>();
   const editor = useAnnotationEditor({ state, viewer, commit });
-  const { tool, setTool, select, selected, style, editing } = editor;
+  const { select, selected, style, editing } = editor;
   return (
-    <div ref={measure} className="relative min-h-0 flex-1 overflow-hidden">
-      <div className="h-full overflow-auto">
-        <StorePage
-          disabled={viewer}
-          onTarget={select}
-          selected={selected}
-          preview={style as CSSProperties}
-        />
-      </div>
-      <AnnotationMarks editor={editor} viewer={viewer} />
-      <div
-        className={cn(
-          "absolute top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop",
-          box.width > 800 ? "left-1/2 -translate-x-1/2" : "left-3"
-        )}
-      >
-        {modes.map(({ key, label, icon: Icon }) => (
-          <Button
-            key={key}
-            variant="ghost"
-            size="sm"
-            disabled={viewer}
-            title={label + " · " + key.toUpperCase()}
-            aria-pressed={key === tool}
-            onClick={() => setTool(key)}
-          >
-            <Icon />
-            {label}
-          </Button>
-        ))}
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          aria-label="Cancel annotation"
-          onClick={() => visit("tab", "desktop")}
+    <div className="@container/annotation flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col @3xl/annotation:flex-row">
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <div className="h-full overflow-auto">
+            <StorePage
+              disabled={viewer}
+              onTarget={select}
+              selected={selected}
+              preview={style as CSSProperties}
+            />
+          </div>
+          <AnnotationMarks editor={editor} viewer={viewer} />
+        </div>
+        <aside
+          aria-label="Annotation tools"
+          className="flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-end p-3 @3xl/annotation:max-h-full @3xl/annotation:self-stretch"
         >
-          <X />
-        </Button>
+          <AnnotationTools editor={editor} viewer={viewer} />
+          {editing && <AnnotationPanel editor={editor} viewer={viewer} />}
+        </aside>
       </div>
-      {editing && <AnnotationPanel editor={editor} viewer={viewer} />}
     </div>
   );
 }
 
 type EditorProps = { editor: ReturnType<typeof useAnnotationEditor>; viewer: boolean };
+
+function AnnotationTools({ editor, viewer }: EditorProps) {
+  const { tool, setTool } = editor;
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
+      {modes.map(({ key, label, icon: Icon }) => (
+        <Button
+          key={key}
+          variant="ghost"
+          size="sm"
+          disabled={viewer}
+          title={label + " · " + key.toUpperCase()}
+          aria-pressed={key === tool}
+          onClick={() => setTool(key)}
+        >
+          <Icon />
+          {label}
+        </Button>
+      ))}
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        className="ms-auto"
+        aria-label="Cancel annotation"
+        onClick={() => visit("tab", "desktop")}
+      >
+        <X />
+      </Button>
+    </div>
+  );
+}
 
 function AnnotationMarks({ editor, viewer }: EditorProps) {
   const { tool, marks, begin, extend, end } = editor;
@@ -134,29 +145,27 @@ function AnnotationMarks({ editor, viewer }: EditorProps) {
 function AnnotationPanel({ editor, viewer }: EditorProps) {
   const { selected, marks, comment, setComment, expanded } = editor;
   return (
-    <div
-      className={cn(
-        "absolute bottom-4 max-h-[calc(100%-5rem)] w-96 max-w-[calc(100%-2rem)] space-y-3 overflow-auto rounded-lg border border-line bg-popover p-4 shadow-overlay",
-        selected.includes("PayButton") || selected.includes("OrderTotal") ? "left-4" : "right-4"
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Eyebrow>Browser annotation</Eyebrow>
-        <Pill>
-          {selected.length} {selected.length === 1 ? "element" : "elements"} · {marks.length} marks
-        </Pill>
+    <div className="flex min-h-0 flex-col rounded-lg border border-line bg-popover shadow-overlay">
+      <div className="min-h-0 space-y-3 overflow-y-auto p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Eyebrow>Browser annotation</Eyebrow>
+          <Pill>
+            {selected.length} {selected.length === 1 ? "element" : "elements"} · {marks.length}{" "}
+            marks
+          </Pill>
+        </div>
+        <AnnotationTargets editor={editor} viewer={viewer} />
+        <Textarea
+          aria-label="Comment"
+          placeholder="Describe the change"
+          disabled={viewer}
+          value={comment}
+          maxLength={8000}
+          onChange={e => setComment(e.target.value)}
+        />
+        <AnnotationControls editor={editor} viewer={viewer} />
+        {expanded && <StyleFields editor={editor} viewer={viewer} />}
       </div>
-      <AnnotationTargets editor={editor} viewer={viewer} />
-      <Textarea
-        aria-label="Comment"
-        placeholder="Describe the change"
-        disabled={viewer}
-        value={comment}
-        maxLength={8000}
-        onChange={e => setComment(e.target.value)}
-      />
-      <AnnotationControls editor={editor} viewer={viewer} />
-      {expanded && <StyleFields editor={editor} viewer={viewer} />}
       <AnnotationActions editor={editor} viewer={viewer} />
     </div>
   );
@@ -165,8 +174,9 @@ function AnnotationPanel({ editor, viewer }: EditorProps) {
 function AnnotationTargets({ editor, viewer }: EditorProps) {
   const { target, setTarget, selected, select } = editor;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="grid grid-cols-1 gap-2 @sm/annotation:grid-cols-2">
       <NativeSelect
+        className="w-full min-w-0"
         aria-label="Target session"
         disabled={viewer || !target}
         value={target}
@@ -182,6 +192,7 @@ function AnnotationTargets({ editor, viewer }: EditorProps) {
         )}
       </NativeSelect>
       <NativeSelect
+        className="w-full min-w-0"
         aria-label="Target element"
         value={selected[0] ?? ""}
         disabled={viewer}
@@ -276,7 +287,7 @@ function AnnotationActions({ editor, viewer }: EditorProps) {
   const { target, selected, marks, submit } = editor;
   const disabled = viewer || (!selected.length && !marks.length);
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line-soft px-4 py-3">
       <Button disabled={disabled} variant="secondary" onClick={() => submit(false)}>
         {target ? "Attach to session" : "Start session with annotation"}
       </Button>

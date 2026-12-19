@@ -4,14 +4,24 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  FormSection,
   Input,
+  MetadataList,
   NativeSelect,
   Progress,
   Spinner,
 } from "@compozy/ui";
-import { Download, Lock, ShieldCheck } from "@compozy/ui/icons";
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Download,
+  Globe,
+  Lock,
+  Monitor,
+  ShieldCheck,
+} from "@compozy/ui/icons";
 import { workspace } from "@/systems/browser/mocks/browser-fixtures";
-import { SettingRow } from "@/systems/settings/components/setting-row";
+import { ModalSettingsFieldRow } from "@/systems/settings/components/settings-field-row";
 import { SettingsEditorDialog } from "@/systems/settings/components/settings-editor-dialog";
 
 const sources = [
@@ -100,13 +110,6 @@ export function CookieImport({
       saveLabel={labels[step]}
       onOpenChange={open => !open && onClose()}
       onSave={() => (step === "summary" ? onClose() : setStep(next[step] ?? "source"))}
-      hint={
-        step === "consent" ? (
-          <Button size="sm" variant="ghost" onClick={() => setStep("source")}>
-            Back
-          </Button>
-        ) : undefined
-      }
       error={
         step === "denied"
           ? "Keychain denied access. Unlock your login keychain and allow access when macOS asks."
@@ -121,7 +124,7 @@ export function CookieImport({
           onChange={setSelection}
         />
       ) : (
-        <ImportReview step={step} selection={selection} />
+        <ImportReview step={step} selection={selection} onBack={() => setStep("source")} />
       )}
     </SettingsEditorDialog>
   );
@@ -149,104 +152,133 @@ function ImportFields({
   const { computer, profile, target, source, host } = selection;
   const remote = computer !== "This Mac";
   return (
-    <>
-      <SettingRow
-        label="Browser and profile"
+    <div className="@container/import">
+      <FormSection
+        title="Source"
+        icon={Globe}
         description="Safari requires Full Disk Access. Close the source browser if it holds a lock."
-        control={
-          <NativeSelect
-            value={source}
-            onChange={event => onChange({ ...selection, source: event.target.value })}
-          >
-            {sources.map(item => (
-              <option key={item.name} value={item.name} disabled={item.status !== "ready"}>
-                {item.name}
-                {item.status === "ready" ? "" : " · " + availability[item.status]}
-              </option>
-            ))}
-          </NativeSelect>
-        }
-      />
-      <SettingRow
-        label="Host filter"
-        description="Leave empty to import all hosts."
-        error={invalid ? "Enter a host without a scheme, path, or port." : undefined}
-        control={
-          <Input
-            value={host}
-            placeholder="example.com"
-            onChange={event => onChange({ ...selection, host: event.target.value })}
+      >
+        <div className="grid grid-cols-1 gap-4.5 @lg/import:grid-cols-2">
+          <ModalSettingsFieldRow
+            label="Browser and profile"
+            control={
+              <NativeSelect
+                className="w-full min-w-0"
+                value={source}
+                onChange={event => onChange({ ...selection, source: event.target.value })}
+              >
+                {sources.map(item => (
+                  <option key={item.name} value={item.name} disabled={item.status !== "ready"}>
+                    {item.name}
+                    {item.status === "ready" ? "" : " · " + availability[item.status]}
+                  </option>
+                ))}
+              </NativeSelect>
+            }
           />
-        }
-      />
-      <SettingRow
-        label="Computer"
-        control={
-          <NativeSelect
-            value={computer}
-            onChange={event => {
-              onChange({ ...selection, computer: event.target.value, target: "default" });
-            }}
-          >
-            <option>This Mac</option>
-            <option>Mac Studio</option>
-          </NativeSelect>
-        }
-      />
-      <SettingRow
-        label="Profile"
-        control={
-          <NativeSelect
-            value={profile}
-            onChange={event => {
-              onChange({ ...selection, profile: event.target.value, target: "default" });
-            }}
-          >
-            <option>Work</option>
-            <option>Personal</option>
-          </NativeSelect>
-        }
-      />
-      <SettingRow
-        label="Workspace"
-        control={
-          <NativeSelect value={workspace} disabled>
-            <option>{workspace}</option>
-          </NativeSelect>
-        }
-      />
-      <SettingRow
-        label="Browser profile"
+          <ModalSettingsFieldRow
+            label="Host filter"
+            help="Leave empty to import all hosts."
+            error={invalid ? "Enter a host without a scheme, path, or port." : undefined}
+            control={
+              <Input
+                value={host}
+                placeholder="example.com"
+                onChange={event => onChange({ ...selection, host: event.target.value })}
+              />
+            }
+          />
+        </div>
+      </FormSection>
+      <FormSection
+        title="Destination"
+        icon={Monitor}
         description="Only persistent profiles can receive cookies."
-        control={
-          <NativeSelect
-            value={target}
-            onChange={event => onChange({ ...selection, target: event.target.value })}
-          >
-            {(remote || profile !== "Work" ? ["default", "customer-qa"] : profiles).map(item => (
-              <option key={item}>{item}</option>
-            ))}
-          </NativeSelect>
-        }
-      />
-    </>
+      >
+        <div className="grid grid-cols-1 gap-4.5 @lg/import:grid-cols-2">
+          <ModalSettingsFieldRow
+            label="Computer"
+            control={
+              <NativeSelect
+                className="w-full min-w-0"
+                value={computer}
+                onChange={event => {
+                  onChange({ ...selection, computer: event.target.value, target: "default" });
+                }}
+              >
+                <option>This Mac</option>
+                <option>Mac Studio</option>
+              </NativeSelect>
+            }
+          />
+          <ModalSettingsFieldRow
+            label="Profile"
+            control={
+              <NativeSelect
+                className="w-full min-w-0"
+                value={profile}
+                onChange={event => {
+                  onChange({ ...selection, profile: event.target.value, target: "default" });
+                }}
+              >
+                <option>Work</option>
+                <option>Personal</option>
+              </NativeSelect>
+            }
+          />
+          <ModalSettingsFieldRow
+            label="Workspace"
+            control={
+              <NativeSelect className="w-full min-w-0" value={workspace} disabled>
+                <option>{workspace}</option>
+              </NativeSelect>
+            }
+          />
+          <ModalSettingsFieldRow
+            label="Browser profile"
+            control={
+              <NativeSelect
+                className="w-full min-w-0"
+                value={target}
+                onChange={event => onChange({ ...selection, target: event.target.value })}
+              >
+                {(remote || profile !== "Work" ? ["default", "customer-qa"] : profiles).map(
+                  item => (
+                    <option key={item}>{item}</option>
+                  )
+                )}
+              </NativeSelect>
+            }
+          />
+        </div>
+      </FormSection>
+    </div>
   );
 }
 
-function ImportReview({ step, selection }: { step: string; selection: ImportSelection }) {
-  const { computer, profile, target, source, host } = selection;
+function ImportReview({
+  step,
+  selection,
+  onBack,
+}: {
+  step: string;
+  selection: ImportSelection;
+  onBack: () => void;
+}) {
+  const { computer, target, host } = selection;
   const remote = computer !== "This Mac";
   const result = step === "summary";
   const loading = step === "discovering" || step === "importing";
-  const destination = [computer, profile, workspace, target].join(" / ");
-  const skipped = host.trim()
-    ? ["assets." + host.trim(), "auth." + host.trim()]
-    : ["assets.northstar.example", "auth.northstar.example"];
+  const domain = host.trim() || "northstar.example";
+  const skipped = ["assets." + domain, "auth." + domain];
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-4.5">
+      {step !== "discovering" && (
+        <ImportDetails selection={selection} onBack={step === "consent" ? onBack : undefined} />
+      )}
       {loading && (
-        <div role="status" className="flex flex-col gap-4 py-4">
+        <div role="status" className="flex flex-col gap-3 text-small-body">
           <div className="flex items-center gap-2">
             <Spinner />
             {step === "discovering"
@@ -256,14 +288,8 @@ function ImportReview({ step, selection }: { step: string; selection: ImportSele
           {step === "importing" && <Progress aria-label="Importing cookies" value={62} />}
         </div>
       )}
-      {step !== "discovering" && (
-        <>
-          <SettingRow label="Source" description={source + " · " + (host.trim() || "All hosts")} />
-          <SettingRow label="Destination" description={destination} />
-        </>
-      )}
       {step === "consent" && (
-        <Alert variant="warning" className="mt-3">
+        <Alert variant="warning">
           <Lock />
           <AlertTitle>Allow access to these cookies?</AlertTitle>
           <AlertDescription>
@@ -283,7 +309,7 @@ function ImportReview({ step, selection }: { step: string; selection: ImportSele
         </Alert>
       )}
       {result && (
-        <Alert className="mt-3">
+        <Alert variant="success">
           <ShieldCheck />
           <AlertTitle>38 cookies imported · 3 skipped</AlertTitle>
           <AlertDescription>
@@ -293,6 +319,31 @@ function ImportReview({ step, selection }: { step: string; selection: ImportSele
           </AlertDescription>
         </Alert>
       )}
-    </>
+    </div>
+  );
+}
+
+function ImportDetails({ selection, onBack }: { selection: ImportSelection; onBack?: () => void }) {
+  const { computer, profile, target, source, host } = selection;
+  const destination = [computer, profile, workspace, target].join(" / ");
+  return (
+    <FormSection
+      title="Import details"
+      icon={ArrowRightLeft}
+      rightLabel={
+        onBack && (
+          <Button size="sm" variant="ghost" onClick={onBack}>
+            <ArrowLeft />
+            Back
+          </Button>
+        )
+      }
+    >
+      <MetadataList>
+        <MetadataList.Row label="Source">{source}</MetadataList.Row>
+        <MetadataList.Row label="Host filter">{host.trim() || "All hosts"}</MetadataList.Row>
+        <MetadataList.Row label="Destination">{destination}</MetadataList.Row>
+      </MetadataList>
+    </FormSection>
   );
 }

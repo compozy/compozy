@@ -1,153 +1,36 @@
-import { useState, type ReactNode } from "react";
+import { useState, useTransition } from "react";
 import {
   Alert,
   AlertDescription,
   Button,
   ConfirmDialog,
+  FiltersWithSearch,
   ListingPage,
   ListingToolbar,
-  NativeSelect,
+  MonoId,
+  Spinner,
   useTopbarSlot,
-  type ListingViewMode,
+  type FilterFieldsConfig,
 } from "@compozy/ui";
-import { KeyRound, Plus, ShieldCheck } from "@compozy/ui/icons";
-import { secretRef } from "@/systems/browser/mocks/browser-fixtures";
+import { KeyRound, ListFilter, Plus, RefreshCw, ShieldCheck, Trash2 } from "@compozy/ui/icons";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import { VaultEditor } from "@/systems/vault/components/vault-editor";
+import { VaultSecretSheet } from "@/systems/vault/components/vault-secret-sheet";
 import { VaultSecretsList } from "@/systems/vault/components/vault-secrets-list";
 import { VaultSecurityNote } from "@/systems/vault/components/vault-security-note";
 import type { VaultDraft } from "@/systems/vault/hooks/vault-page-logic";
 import { normalizeVaultRef } from "@/systems/vault/lib/normalize-vault-ref";
+import { vaultSecretTitle } from "@/systems/vault/lib/vault-secret-title";
 import { VAULT_NAMESPACES, type VaultSecret } from "@/systems/vault/types";
 import { Desk } from "./desk";
+import { useVaultPreview, type VaultFilters } from "./hooks/use-vault-preview";
 import { visit, type Scene } from "./navigation";
-
-function metadata(ref: string, kind = "password"): VaultSecret {
-  return {
-    ref,
-    namespace: ref.slice(6).split("/")[0] ?? "browser",
-    kind,
-    present: true,
-    created_at: "2026-12-11T17:30:00Z",
-    updated_at: "2026-12-18T17:42:00Z",
-  };
-}
-
-function entry(ref: string): VaultDraft {
-  return { ref, kind: "", secretValue: "", overwriteConfirmed: false };
-}
-
-function VaultContent({ state, viewer }: Scene) {
-  const [filters, setFilters] = useState<VaultFilters>({
-    namespace: "browser",
-    query: "",
-    view: "rows",
-  });
-  const { namespace, query, view } = filters;
-  const [inventory, setInventory] = useState(() => initialSecrets(state));
-  const [draft, setDraft] = useState<VaultDraft | null>(() => initialDraft(state, viewer));
-  const [deleting, setDeleting] = useState(!viewer && state === "delete" ? secretRef : "");
-  const create = !viewer && (
-    <Button size="sm" onClick={() => setDraft(entry(secretRef))}>
-      <Plus />
-      New secret
-    </Button>
-  );
-  useTopbarSlot({
-    actions: create,
-    toolbar: (
-      <ListingToolbar>
-        <ListingToolbar.Leading>
-          <ListingToolbar.Search
-            placeholder="Search secrets"
-            aria-label="Search secrets"
-            value={query}
-            onChange={value => setFilters({ ...filters, query: value })}
-          />
-          <ListingToolbar.Filters>
-            <NativeSelect
-              aria-label="Namespace"
-              value={namespace}
-              onChange={event => setFilters({ ...filters, namespace: event.target.value })}
-            >
-              <option value="all">All namespaces</option>
-              {[...VAULT_NAMESPACES, "browser"].map(value => (
-                <option key={value}>{value}</option>
-              ))}
-            </NativeSelect>
-          </ListingToolbar.Filters>
-        </ListingToolbar.Leading>
-        <ListingToolbar.Trailing>
-          <ListingToolbar.ViewToggle
-            value={view}
-            onChange={value => setFilters({ ...filters, view: value })}
-          />
-        </ListingToolbar.Trailing>
-      </ListingToolbar>
-    ),
-  });
-  return (
-    <ListingPage>
-      <VaultSecurityNote />
-      {namespace === "browser" && (
-        <Alert className="mb-4">
-          <ShieldCheck />
-          <AlertDescription>
-            Browser can fill a secret only on an approved origin in this workspace.
-            {!viewer && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="mt-2 w-fit"
-                onClick={() => visit("settings", "policy")}
-              >
-                Configure origin policy
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-      <SecretList
-        state={state}
-        viewer={viewer}
-        inventory={inventory}
-        filters={filters}
-        create={create}
-        clearSearch={() => setFilters({ ...filters, query: "" })}
-        setDraft={setDraft}
-        setDeleting={setDeleting}
-      />
-      {draft && (
-        <SecretEditor
-          draft={draft}
-          inventory={inventory}
-          setDraft={setDraft}
-          onSave={name => {
-            setInventory([
-              metadata(name, draft.kind || "password"),
-              ...inventory.filter(item => item.ref !== name),
-            ]);
-            setFilters({ namespace: "browser", query: "", view });
-            setDraft(null);
-          }}
-        />
-      )}
-      <DeleteSecret
-        deleting={deleting}
-        close={() => setDeleting("")}
-        onDelete={() => {
-          setInventory(inventory.filter(item => item.ref !== deleting));
-          setDeleting("");
-        }}
-      />
-    </ListingPage>
-  );
-}
 
 export function BrowserVault(props: Scene) {
   return (
     <Desk active="vault">
       <OsWindowSurface
+        className="min-w-0"
         title="Vault"
         glyph={<KeyRound className="size-4" />}
         onClose={() => visit("settings")}
@@ -158,19 +41,146 @@ export function BrowserVault(props: Scene) {
   );
 }
 
-type VaultFilters = { namespace: string; query: string; view: ListingViewMode };
+// Production filters use the daemon namespace list. Keep the preview namespace local.
+const fields: FilterFieldsConfig<string> = [
+  {
+    key: "namespace",
+    label: "Namespace",
+    type: "select",
+    options: [...VAULT_NAMESPACES, "browser"].map(value => ({ value, label: value })),
+  },
+];
 
-function initialSecrets(state: string) {
-  return [
-    ...(["empty", "create"].includes(state)
-      ? []
-      : [metadata(secretRef), metadata("vault:browser/checkout-reader")]),
-    metadata("vault:providers/atlas/key", "api_key"),
-  ];
+function VaultToolbar({
+  filters,
+  onChange,
+}: {
+  filters: VaultFilters;
+  onChange: (value: VaultFilters) => void;
+}) {
+  const { namespace, query, view } = filters;
+  const chip = {
+    id: "vault-filter-namespace",
+    field: "namespace",
+    operator: "is",
+    values: [namespace],
+  };
+  return (
+    <ListingToolbar>
+      <ListingToolbar.Leading>
+        <ListingToolbar.Search
+          placeholder="Search secrets"
+          aria-label="Search secrets"
+          value={query}
+          onChange={value => onChange({ ...filters, query: value })}
+        />
+        <ListingToolbar.Filters>
+          <FiltersWithSearch<string>
+            fields={fields}
+            filters={namespace === "all" ? [] : [chip]}
+            allowMultiple={false}
+            size="sm"
+            onChange={next => onChange({ ...filters, namespace: next[0]?.values[0] ?? "all" })}
+            trigger={
+              <Button aria-label="Add filter" size="sm" variant="ghost">
+                <ListFilter />
+                Filter
+              </Button>
+            }
+          />
+        </ListingToolbar.Filters>
+      </ListingToolbar.Leading>
+      <ListingToolbar.Trailing>
+        <ListingToolbar.ViewToggle
+          value={view}
+          onChange={value => onChange({ ...filters, view: value })}
+        />
+      </ListingToolbar.Trailing>
+    </ListingToolbar>
+  );
 }
 
-function initialDraft(state: string, viewer: boolean) {
-  return !viewer && ["create", "edit"].includes(state) ? entry(secretRef) : null;
+function VaultActions({ onRefresh, onCreate }: { onRefresh: () => void; onCreate?: () => void }) {
+  const [refreshing, startRefresh] = useTransition();
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={refreshing}
+        onClick={() =>
+          startRefresh(async () => {
+            await new Promise(resolve => window.setTimeout(resolve, 450));
+            onRefresh();
+          })
+        }
+      >
+        {refreshing ? <Spinner className="size-3.5" /> : <RefreshCw />}
+        Refresh
+      </Button>
+      {onCreate && (
+        <Button variant="secondary" size="sm" onClick={onCreate}>
+          <Plus />
+          New secret
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function VaultContent(props: Scene) {
+  const page = useVaultPreview(props);
+  const { filters, secrets, secret, loading, create } = page;
+  const { namespace, query, view } = filters;
+  useTopbarSlot({
+    glyph: <KeyRound />,
+    crumb: "Vault",
+    count: loading ? undefined : secrets.length,
+    actions: <VaultActions onRefresh={page.refresh} onCreate={create} />,
+    toolbar: <VaultToolbar filters={filters} onChange={page.setFilters} />,
+  });
+  return (
+    <ListingPage bodyClassName="min-w-0">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4">
+        <VaultSecurityNote />
+        {namespace === "browser" && !props.viewer && (
+          <Button variant="ghost" size="sm" onClick={() => visit("settings", "policy")}>
+            <ShieldCheck />
+            Configure origin policy
+          </Button>
+        )}
+      </div>
+      <VaultSecretsList
+        secrets={secrets}
+        view={view}
+        isLoading={loading}
+        selectedRef={secret?.ref}
+        emptyTitle={emptyTitle(query, namespace)}
+        emptyDescription={query ? "Try a different name." : "This namespace has no saved secrets."}
+        emptyAction={<EmptyAction query={query} onCreate={create} onClear={page.clear} />}
+        onSelect={props.viewer ? undefined : page.inspect}
+        onDelete={props.viewer ? undefined : page.requestDelete}
+      />
+      {secret && (
+        <InspectSecret
+          key={secret.ref}
+          secret={secret}
+          close={page.closeSheet}
+          onDelete={page.requestDelete}
+          onReplace={page.replace}
+        />
+      )}
+      {page.draft && (
+        <SecretEditor
+          draft={page.draft}
+          inventory={page.inventory}
+          setDraft={page.setDraft}
+          onSave={page.save}
+        />
+      )}
+      <DeleteSecret deleting={page.deleting} close={page.closeDelete} onDelete={page.remove} />
+    </ListingPage>
+  );
 }
 
 function emptyTitle(query: string, namespace: string) {
@@ -178,46 +188,54 @@ function emptyTitle(query: string, namespace: string) {
   return namespace === "browser" ? "No browser secrets" : "No secrets";
 }
 
-function SecretList({
-  state,
-  viewer,
-  inventory,
-  filters,
-  create,
-  clearSearch,
-  setDraft,
-  setDeleting,
-}: Scene & {
-  inventory: VaultSecret[];
-  filters: VaultFilters;
-  create: ReactNode;
-  clearSearch: () => void;
-  setDraft: (draft: VaultDraft) => void;
-  setDeleting: (name: string) => void;
+function EmptyAction({
+  query,
+  onCreate,
+  onClear,
+}: {
+  query: string;
+  onCreate?: () => void;
+  onClear: () => void;
 }) {
-  const { query, namespace, view } = filters;
-  const list = inventory.filter(
-    item => (namespace === "all" || item.namespace === namespace) && item.ref.includes(query.trim())
-  );
+  if (query)
+    return (
+      <Button size="sm" variant="secondary" onClick={onClear}>
+        Clear search
+      </Button>
+    );
+  return onCreate ? (
+    <Button size="sm" onClick={onCreate}>
+      <Plus />
+      New secret
+    </Button>
+  ) : null;
+}
 
+function InspectSecret({
+  secret,
+  close,
+  onDelete,
+  onReplace,
+}: {
+  secret: VaultSecret;
+  close: () => void;
+  onDelete: (secret: VaultSecret) => void;
+  onReplace: () => void;
+}) {
+  const [replacement, setReplacement] = useState("");
   return (
-    <VaultSecretsList
-      secrets={list}
-      view={view}
-      isLoading={state === "loading"}
-      emptyTitle={emptyTitle(query, namespace)}
-      emptyDescription={query ? "Try a different name." : "This namespace has no saved secrets."}
-      emptyAction={
-        query ? (
-          <Button variant="secondary" onClick={clearSearch}>
-            Clear search
-          </Button>
-        ) : (
-          create
-        )
-      }
-      onSelect={viewer ? undefined : item => setDraft(entry(item.ref))}
-      onDelete={viewer ? undefined : item => setDeleting(item.ref)}
+    <VaultSecretSheet
+      open
+      secret={secret}
+      replaceValue={replacement}
+      replaceIsValid={!!replacement}
+      replaceError={null}
+      replaceIsPending={false}
+      deleteIsDisabled={false}
+      onOpenChange={next => !next && close()}
+      onReplaceValueChange={setReplacement}
+      onReplace={onReplace}
+      onRequestDelete={onDelete}
     />
   );
 }
@@ -254,7 +272,11 @@ function SecretEditor({
       }
       isSaving={false}
       refExists={exists}
-      error={name && !validName && !exists ? "Enter a browser secret name." : null}
+      error={
+        name && name !== "vault:browser/" && !validName && !exists
+          ? "Enter a browser secret name."
+          : null
+      }
       canSave={
         (validName || exists) && !!draft.secretValue && (!exists || draft.overwriteConfirmed)
       }
@@ -274,15 +296,22 @@ function DeleteSecret({
   close: () => void;
   onDelete: () => void;
 }) {
+  const title = vaultSecretTitle(deleting);
   return (
     <ConfirmDialog
       open={!!deleting}
-      title="Delete secret?"
-      description={"Anything that uses " + deleting + " stops working."}
+      title={title ? "Delete " + title + "?" : "Delete secret?"}
+      description={
+        <span className="flex flex-col gap-1">
+          <span>Anything that uses {title} stops working.</span>
+          <MonoId preserveCase value={deleting} />
+        </span>
+      }
       cancelLabel="Cancel"
       confirmLabel="Delete secret"
       tone="destructive"
-      confirmTyping={deleting}
+      confirmIcon={Trash2}
+      confirmTyping={title}
       onOpenChange={next => !next && close()}
       onConfirm={onDelete}
     />
