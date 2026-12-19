@@ -41,6 +41,21 @@ describe("product browser IPC", () => {
     expect(listener).toHaveBeenCalledExactlyOnceWith({ tab_id: "tab_1", open: true });
   });
 
+  it("only forwards pick cancellations with a valid tab and annotation session", () => {
+    const on = vi.fn();
+    const bridge = createBrowserBridge({ invoke: vi.fn(), on, removeListener: vi.fn() });
+    const listener = vi.fn();
+    bridge.on("pick_cancelled", listener);
+    const receive = on.mock.calls.find(
+      ([channel]) => channel === "browser:pick_cancelled"
+    )?.[1] as (event: unknown, data: unknown) => void;
+    const cancellation = { tab_id: "tab_1", annotation_session_id: "bas_1" };
+    receive({}, { tab_id: "tab_1" });
+    receive({}, { ...cancellation, tab_id: "../tab" });
+    receive({}, cancellation);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(cancellation);
+  });
+
   it("filters invalid picks and removes the listener", () => {
     const on = vi.fn();
     const removeListener = vi.fn();

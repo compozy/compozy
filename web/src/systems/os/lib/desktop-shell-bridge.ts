@@ -62,6 +62,7 @@ interface DesktopBrowserBridge {
       | "pointer"
       | "viewer_size"
       | "pick"
+      | "pick_cancelled"
       | "devtools",
     listener: (data: Record<string, unknown>) => void
   ): () => void;

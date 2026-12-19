@@ -13,8 +13,9 @@ export function browserTabTarget(
 }
 
 export function subscribeBrowserTabOpen(open: (target: OsOpenTarget) => void) {
-  return desktopBrowserBridge()?.on("open_tab", ({ tab_id }) => {
-    const target = browserTabTarget(tab_id);
+  return desktopBrowserBridge()?.on("open_tab", ({ tab_id, workspace_id }) => {
+    const workspace = typeof workspace_id === "string" ? workspace_id.trim() : "";
+    const target = browserTabTarget(tab_id, workspace ? { workspace } : {});
     if (target) open(target);
   });
 }
