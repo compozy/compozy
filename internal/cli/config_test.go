@@ -3529,3 +3529,46 @@ func TestConfigScopeLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigEditorLanguage(t *testing.T) {
+	t.Run("Should keep environment variable names and the machine error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := commandDeps{getenv: func(string) string { return "" }}
+		err := runConfigEditor(newConfigEditCommand(deps), deps, "config.toml")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "defina VISUAL ou EDITOR para usar config edit") ||
+			err.Error() != "cli: config edit requires VISUAL or EDITOR" {
+			t.Fatalf("editor failure = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep the manager name and its package command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := commandDeps{getenv: func(string) string { return "homebrew" }}
+		err := requireUnmanagedForMutation(deps, "edit config")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "homebrew gerencia o CompozyOS") ||
+			!strings.Contains(
+				got,
+				"editar a configuração",
+			) || !strings.Contains(got, "brew upgrade compozy/compozy/compozy") ||
+			!strings.Contains(err.Error(), "refusing to edit config") {
+			t.Fatalf("manager error = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should distinguish operation reports from user settings with the same spelling", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		edit := configSetBundle(configSetRecord{Value: "edited", Target: "/config.toml"})
+		got, err := edit.human()
+		if err != nil || !strings.Contains(got, "editada") {
+			t.Fatalf("editor report = %q, %v", got, err)
+		}
+		toon, err := edit.toon()
+		if err != nil || !strings.Contains(toon, "edited") {
+			t.Fatalf("editor TOON = %q, %v", toon, err)
+		}
+		got, err = configSetBundle(configSetRecord{Path: "defaults.model", Value: "edited"}).human()
+		if err != nil || !strings.Contains(got, "edited") {
+			t.Fatalf("config write = %q, %v", got, err)
+		}
+	})
+}

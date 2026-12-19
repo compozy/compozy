@@ -230,14 +230,14 @@ func runConfigEditor(cmd *cobra.Command, deps commandDeps, path string) error {
 		editor = strings.TrimSpace(deps.getenv("EDITOR"))
 	}
 	if editor == "" {
-		return errors.New("cli: config edit requires VISUAL or EDITOR")
+		return cliErrorf("cli: config edit requires VISUAL or EDITOR")
 	}
 	parts, err := shellquote.Split(editor)
 	if err != nil {
-		return fmt.Errorf("cli: parse config editor command: %w", err)
+		return wrapCLIError("cli: parse config editor command", err)
 	}
 	if len(parts) == 0 {
-		return errors.New("cli: config editor command is empty")
+		return cliErrorf("cli: config editor command is empty")
 	}
 	//nolint:gosec // VISUAL/EDITOR intentionally selects the local editor for config edit.
 	editorCmd := exec.CommandContext(cmd.Context(), parts[0], append(parts[1:], path)...)
@@ -245,7 +245,7 @@ func runConfigEditor(cmd *cobra.Command, deps commandDeps, path string) error {
 	editorCmd.Stdout = cmd.OutOrStdout()
 	editorCmd.Stderr = cmd.ErrOrStderr()
 	if err := editorCmd.Run(); err != nil {
-		return fmt.Errorf("cli: run config editor %q: %w", parts[0], err)
+		return wrapCLIError("cli: run config editor %q", err, parts[0])
 	}
 	return nil
 }

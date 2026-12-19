@@ -58,7 +58,7 @@ func configSetBundle(record configSetRecord) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: configPathValue, Value: stringOrDash(record.Path)},
-				{Label: configValueValue, Value: formatConfigValue(record.Value)},
+				{Label: configValueValue, Value: configSetHumanValue(record)},
 				{Label: configScopeValue, Value: stringOrDash(humanLabel(record.Scope))},
 				{Label: configTargetValue, Value: stringOrDash(record.Target)},
 				{Label: configRedactedValue, Value: humanBool(record.Redacted)},
@@ -113,6 +113,16 @@ func configSetBundle(record configSetRecord) outputBundle {
 			}), nil
 		},
 	}
+}
+
+// The edit and reload commands use the value column to report an operation.
+func configSetHumanValue(record configSetRecord) string {
+	value := formatConfigValue(record.Value)
+	if record.Path == "" && value == "edited" ||
+		record.Target == configDaemonKey && record.Path == "config.toml" && value == configReloadCommandName {
+		return configApplyText(value)
+	}
+	return value
 }
 
 func configApplyText(value string) string {

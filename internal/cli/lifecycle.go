@@ -77,12 +77,15 @@ func requireUnmanagedForMutation(deps commandDeps, action string) error {
 	if !state.Managed {
 		return nil
 	}
-	return fmt.Errorf(
-		"cli: CompozyOS is managed by %s; refusing to %s through this binary. %s",
-		state.Manager,
-		strings.TrimSpace(action),
-		managedRecommendation(state.Manager, action),
-	)
+	return &cliContextError{render: func(format OutputFormat) string {
+		const message = "cli: CompozyOS is managed by %s; refusing to %s through this binary. %s"
+		return fmt.Sprintf(
+			format.label(message),
+			state.Manager,
+			format.label(strings.TrimSpace(action)),
+			format.label(managedRecommendation(state.Manager, action)),
+		)
+	}}
 }
 
 func managedRecommendation(manager string, action string) string {
@@ -310,10 +313,10 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 func ensureWriteTargetParent(target compozyconfig.WriteTarget) error {
 	path := strings.TrimSpace(target.Path())
 	if path == "" {
-		return errors.New("cli: config write target path is required")
+		return cliErrorf("cli: config write target path is required")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("cli: create config write target directory %q: %w", filepath.Dir(path), err)
+		return wrapCLIError("cli: create config write target directory %q", err, filepath.Dir(path))
 	}
 	return nil
 }
