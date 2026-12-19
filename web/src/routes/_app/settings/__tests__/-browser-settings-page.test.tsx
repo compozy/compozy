@@ -10,6 +10,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
+import type { OperationResponse } from "@/lib/api-contract";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
 import { BrowserSettingsPage } from "../-browser-settings-page";
@@ -48,13 +49,37 @@ const ref = "vault:browser/checkout";
 const profilePath = "/api/workspaces/ws-one/browser-profiles";
 const policiesPath = "/api/workspaces/ws-one/browser-vault-policies";
 const profile = (id: string) => ({ id, name: id, kind: "persistent", cookie_count: 0 });
+const engineStatus: OperationResponse<"browserStatus", 200> = {
+  active_tabs: 0,
+  desktop_bridge: true,
+  dev_servers: [],
+  engine: {
+    state: "installed",
+    version: "123",
+    executable_path: "/test/chromium",
+    remediation_command: "",
+    bytes_downloaded: 0,
+    bytes_total: 0,
+  },
+};
+const importSources: OperationResponse<"browserImportSources", 200> = {
+  sources: [
+    {
+      id: "chrome",
+      name: "Chrome",
+      status: "ready",
+      profiles: [{ id: "work-source", name: "Fixture", cookie_count: 5 }],
+    },
+    { id: "edge", name: "Edge", status: "browser_running", profiles: [] },
+  ],
+};
 
 function renderPage({ limit = false, deny = false, viewer = false, disabled = false } = {}) {
   let profiles = [
     profile("default"),
     ...Array.from({ length: limit ? 24 : 1 }, (_, i) => profile("qa-" + i)),
   ];
-  let origins: string[] = [];
+  let policies: OperationResponse<"browserVaultPolicies", 200>["policies"] = [];
   let config = {
     ...settingsGeneralSectionFixture.config,
     browser: { ...browser, cookie_import_enabled: !disabled },
@@ -73,39 +98,40 @@ function renderPage({ limit = false, deny = false, viewer = false, disabled = fa
       }
       return Response.json({ ...settingsGeneralSectionFixture, config, revision: "r1" });
     }
-    if (path.startsWith("/api/browser/engine"))
-      return Response.json({
-        engine: { state: "installed", version: "123", executable_path: "/test/chromium" },
-      });
+    if (path.startsWith("/api/browser/engine")) return Response.json(engineStatus);
     if (path === profilePath) {
       if (method === "POST") {
         profiles = [...profiles, profile(body.id)];
         return Response.json(profile(body.id));
       }
       return Response.json({
-        profiles: [...profiles, { id: "incognito", kind: "ephemeral", name: "Incognito" }],
-      });
+        profiles: [...profiles, { ...profile("incognito"), kind: "ephemeral", name: "Incognito" }],
+      } satisfies OperationResponse<"browserProfiles", 200>);
     }
     if (path === policiesPath) {
       if (viewer) return Response.json({ code: "remote_scope_denied" }, { status: 403 });
-      if (method === "PUT") origins = body.allowed_origins;
-      if (method === "DELETE") origins = [];
-      return Response.json({ policies: [{ ref, allowed_origins: origins }] });
+      if (method === "PUT") {
+        const policy: OperationResponse<"browserVaultPut", 200> = {
+          ref: body.ref,
+          allowed_origins: body.allowed_origins,
+          workspace_id: "ws-one",
+          profile_id: "work",
+        };
+        policies = [policy];
+        return Response.json(policy);
+      }
+      if (method === "DELETE") {
+        policies = [];
+        return Response.json({ deleted: true, ref } satisfies OperationResponse<
+          "browserVaultDelete",
+          200
+        >);
+      }
+      return Response.json({ policies });
     }
     if (path === "/api/vault/secrets" && url.searchParams.get("namespace") === "browser")
       return Response.json({ secrets: [{ ref, namespace: "browser" }] });
-    if (path === "/api/browser/import-sources")
-      return Response.json({
-        sources: [
-          {
-            id: "chrome",
-            name: "Chrome",
-            status: "ready",
-            profiles: [{ id: "work-source", name: "Fixture" }],
-          },
-          { id: "edge", name: "Edge", status: "browser_running", profiles: [] },
-        ],
-      });
+    if (path === "/api/browser/import-sources") return Response.json(importSources);
     if (path.endsWith("/import")) {
       if (body.confirm) return Response.json({ import_consent_id: "grant" });
       if (deny) return Response.json({ code: "browser_import_keychain_denied" }, { status: 403 });
@@ -134,7 +160,9 @@ function renderPage({ limit = false, deny = false, viewer = false, disabled = fa
 describe("BrowserSettingsPage", () => {
   it("Should re-verify Chromium and limit the workspace to 24 named profiles", async () => {
     const { user, writes } = renderPage({ limit: true });
-    await user.click(await screen.findByRole("button", { name: "Re-verify" }));
+    const verify = await screen.findByRole("button", { name: "Re-verify" });
+    expect(screen.getByRole("group", { name: "Chromium" })).toContainElement(verify);
+    await user.click(verify);
     await waitFor(() => expect(writes[0]?.path).toBe("/api/browser/engine/install"));
     expect(screen.getByText("24 / 24")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create profile" })).toBeDisabled();
@@ -187,7 +215,10 @@ describe("BrowserSettingsPage", () => {
     }
     fireEvent.change(input, { target: { value: "https://example.com" } });
     await user.click(approve);
-    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const remove = await screen.findByRole("button", { name: "Remove" });
+    expect(screen.getByRole("group", { name: "https://example.com" })).toContainElement(remove);
+    await waitFor(() => expect(remove).toBeEnabled());
+    await user.click(remove);
     expect(writes[0]).toMatchObject({
       method: "PUT",
       path: policiesPath,
@@ -200,7 +231,9 @@ describe("BrowserSettingsPage", () => {
   it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
     const { user, writes } = renderPage({ disabled: true });
     const search = await screen.findByRole("combobox", { name: "Search engine" });
-    expect(screen.getByRole("button", { name: /Import cookies from/ })).toBeDisabled();
+    const importCookies = screen.getByRole("button", { name: /Import cookies from/ });
+    expect(screen.getByRole("group", { name: "Import cookies" })).toContainElement(importCookies);
+    expect(importCookies).toBeDisabled();
     await user.selectOptions(search, "custom");
     expect(screen.getByTestId("settings-page-browser-save")).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText("https://search.example/?q=%s"), {

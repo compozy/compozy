@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, NativeSelect, Pill, Progress, Spinner } from "@compozy/ui";
 import {
@@ -129,9 +129,11 @@ function BrowserSettingsContent({
           label="Browser profiles"
           error={profiles.error.message}
           control={
-            <Button size="sm" onClick={() => void profiles.refetch()}>
-              Retry
-            </Button>
+            <div>
+              <Button size="sm" onClick={() => void profiles.refetch()}>
+                Retry
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -158,13 +160,15 @@ function BrowserSettingsContent({
             }
             error={preferences.query.error?.message}
             control={
-              <Button
-                size="sm"
-                disabled={preferences.query.isFetching}
-                onClick={() => void preferences.query.refetch()}
-              >
-                Retry
-              </Button>
+              <div>
+                <Button
+                  size="sm"
+                  disabled={preferences.query.isFetching}
+                  onClick={() => void preferences.query.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
             }
           />
         ))}
@@ -200,13 +204,15 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
         error={install.error?.message ?? query.error?.message}
         control={
           !viewer && (
-            <EngineAction
-              status={status}
-              checkOnly={query.isError || installing}
-              fetching={query.isFetching}
-              onCheck={() => void query.refetch()}
-              onInstall={() => install.mutate()}
-            />
+            <div>
+              <EngineAction
+                status={status}
+                checkOnly={query.isError || installing}
+                fetching={query.isFetching}
+                onCheck={() => void query.refetch()}
+                onInstall={() => install.mutate()}
+              />
+            </div>
           )
         }
       />
@@ -258,11 +264,7 @@ function EngineAction({
   fetching,
   onCheck,
   onInstall,
-  ...controlProps
-}: Pick<
-  ComponentProps<typeof Button>,
-  "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
-> & {
+}: {
   status: EngineStatus;
   checkOnly: boolean;
   fetching: boolean;
@@ -271,20 +273,14 @@ function EngineAction({
 }) {
   if (checkOnly) {
     return (
-      <Button {...controlProps} variant="secondary" size="sm" disabled={fetching} onClick={onCheck}>
+      <Button variant="secondary" size="sm" disabled={fetching} onClick={onCheck}>
         <RefreshCw /> Check status
       </Button>
     );
   }
   const ready = status === "Installed";
   return (
-    <Button
-      {...controlProps}
-      variant="secondary"
-      size="sm"
-      disabled={status === "Checking"}
-      onClick={onInstall}
-    >
+    <Button variant="secondary" size="sm" disabled={status === "Checking"} onClick={onInstall}>
       {ready ? <RefreshCw /> : <Download />}
       {ready ? "Re-verify" : "Install"}
     </Button>

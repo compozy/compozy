@@ -150,15 +150,17 @@ function CookieImportRow({
           : "Use a browser profile on this computer."
       }
       control={
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={importDisabled || !hasProfiles}
-          onClick={onImport}
-        >
-          <Download />
-          Import cookies from another browser…
-        </Button>
+        <div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={importDisabled || !hasProfiles}
+            onClick={onImport}
+          >
+            <Download />
+            Import cookies from another browser…
+          </Button>
+        </div>
       }
     />
   );
