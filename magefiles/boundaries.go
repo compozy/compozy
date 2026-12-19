@@ -133,8 +133,10 @@ func directImportBoundaries() []directImportBoundary {
 		"internal/daemon", "internal/api/httpapi", "internal/api/udsapi", "internal/api/core",
 		"internal/api/contract", "internal/cli", "internal/tools", "internal/acp", "internal/session",
 	} {
-		forbidden = append(forbidden, directImportBoundary{"internal/terminal", target})
-		forbidden = append(forbidden, directImportBoundary{"internal/browser", target})
+		forbidden = append(forbidden,
+			directImportBoundary{"internal/terminal", target},
+			directImportBoundary{"internal/browser", target},
+		)
 	}
 	for _, target := range []string{
 		"internal/terminal", "internal/hooks", "internal/vault", "internal/sessionprocess",
