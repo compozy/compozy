@@ -14,27 +14,32 @@ export const meta = definePrototype({
   route: "/browser/brw_checkout",
   states: [
     { id: "prompt", label: "Page request" },
+    { id: "alert", label: "Alert" },
+    { id: "beforeunload", label: "Leave page" },
     { id: "auth", label: "Sign in" },
-    { id: "unsupported", label: "Credentials unavailable" },
+    { id: "unsupported", label: "Open streamed" },
+    { id: "refused", label: "Retry sign-in" },
     { id: "pending", label: "Submitting" },
     { id: "conflict", label: "Page changed" },
     { id: "chooser", label: "Choose files" },
     { id: "uploading", label: "Uploading" },
     { id: "failure", label: "Upload failed" },
     { id: "clear", label: "Clear profile" },
-    { id: "switch", label: "Switch browser" },
+    { id: "switch", label: "Move to this computer" },
+    { id: "streamed", label: "Move to streamed" },
     { id: "checking", label: "Loading scope" },
     { id: "partial", label: "Partial change" },
     { id: "options", label: "Select an option" },
   ],
 });
 export default function Prototype({ state }: PrototypeProps) {
-  if (["clear", "switch", "checking", "partial"].includes(state))
+  if (["clear", "switch", "streamed", "checking", "partial"].includes(state))
     return (
       <BrowserProfileConfirm
         profile={fixtures.profile}
         count={state === "checking" ? 0 : fixtures.count}
         clear={state === "clear"}
+        desktop={state === "streamed"}
         pending={false}
         disabled={state === "checking"}
         onConfirm={fixtureAction}
@@ -55,7 +60,9 @@ export default function Prototype({ state }: PrototypeProps) {
         ? "The page changed. Refresh to see its current request."
         : state === "failure"
           ? "The page did not accept the files."
-          : undefined,
+          : state === "refused"
+            ? "The page did not accept the answer. Try again."
+            : undefined,
   };
   if (state === "options")
     return (
@@ -70,13 +77,19 @@ export default function Prototype({ state }: PrototypeProps) {
     );
   if (["chooser", "uploading", "failure"].includes(state))
     return <BrowserFileChooser {...common} chooser={fixtures.chooser} upload={fixtureAction} />;
-  const auth = state === "auth" || state === "unsupported";
+  const auth = ["auth", "unsupported", "refused"].includes(state);
+  const dialog = auth
+    ? { ...fixtures.auth, message: "https://accounts.example/sign-in" }
+    : state === "alert" || state === "beforeunload"
+      ? { ...fixtures.dialog, type: state, message: "Your order was saved." }
+      : fixtures.dialog;
   return (
     <BrowserPageDialog
       {...common}
       auth={auth}
       credentialsAvailable={state !== "unsupported"}
-      dialog={auth ? fixtures.auth : fixtures.dialog}
+      dialog={dialog}
+      onOpenStreamed={state === "unsupported" ? fixtureAction : undefined}
       answer={fixtureAction}
     />
   );

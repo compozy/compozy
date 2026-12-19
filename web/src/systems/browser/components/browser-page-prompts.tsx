@@ -1,6 +1,9 @@
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
-import { useRef, useState } from "react";
+import {
+  useBrowserPagePrompt,
+  type BrowserPagePromptOptions,
+} from "../hooks/use-browser-page-prompt";
 import {
   Button,
   ConfirmDialog,
@@ -15,22 +18,17 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  toast,
   useMeasure,
 } from "@compozy/ui";
-import type { BrowserTab, BrowserScope } from "../types";
+import type { BrowserTab } from "../types";
+import { browserLocation } from "../lib/browser-address";
 import { browserFrameRect } from "../lib/browser-input";
-import type { BrowserWireEvent, BrowserWireInput } from "../lib/browser-wire-client";
-import { browserApi } from "../adapters/browser-api";
-import { BrowserApiError } from "../adapters/browser-http";
+import type { BrowserWireEvent } from "../lib/browser-wire-client";
 
 type SelectMenu = Extract<BrowserWireEvent, { type: "select_menu" }>;
-type Send = (input: BrowserWireInput) => boolean;
-interface PagePromptsProps {
-  tab: BrowserTab;
-  scope: BrowserScope;
+interface PagePromptsProps extends BrowserPagePromptOptions {
   menu?: SelectMenu;
-  send?: Send;
-  onRefresh: () => void;
   onDismissMenu?: () => void;
 }
 export function BrowserPagePrompts(props: PagePromptsProps) {
@@ -51,111 +49,38 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
       onDismiss={onDismissMenu}
       onSelect={index => {
         const entry = menu.options[index];
-        if (entry && !entry.disabled)
-          send({ type: "select_menu", index, value: entry.value, selector: menu.selector });
+        if (!entry || entry.disabled) return;
+        const sent = send({
+          type: "select_menu",
+          index,
+          value: entry.value,
+          selector: menu.selector,
+        });
+        if (!sent) toast.error("The page disconnected. Try again.");
       }}
     />
   );
 }
 
-function PendingPrompt({ scope, tab, onRefresh, send }: PagePromptsProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const submitted = useRef(false);
+function PendingPrompt(props: PagePromptsProps) {
+  const { tab, onRefresh, send } = props;
+  const { auth, busy, error, answer, onOpenStreamed, upload } = useBrowserPagePrompt(props);
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
-  const host = URL.canParse(tab.url) ? new URL(tab.url).host : "";
-  async function submit(work: () => Promise<void>) {
-    if (submitted.current) return;
-    submitted.current = true;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await work();
-      // Keep this prompt locked until its ID leaves the refreshed snapshot.
-      onRefresh();
-    } catch (cause) {
-      if (cause instanceof BrowserApiError && cause.status === 409) {
-        onRefresh();
-        if (
-          ["browser_stale_prompt", "browser_stale_ref", "browser_no_file_chooser"].includes(
-            cause.code
-          )
-        ) {
-          setError("The page changed. Refresh to see its current request.");
-          return;
-        }
-      }
-      submitted.current = false;
-      setBusy(false);
-      setError(cause instanceof Error ? cause.message : "The page did not accept the answer.");
-    }
-  }
+  const view = { host: browserLocation(tab.url).host, busy, error, onRefresh };
   if (dialog) {
-    const auth = ["basic", "digest", "http_auth"].includes(dialog.type);
-    function answer(form?: FormData) {
-      if (!dialog) return;
-      void submit(async () => {
-        const value = (name: string) => String(form?.get(name) ?? "");
-        const fields = { accept: Boolean(form), prompt_text: value("prompt") };
-        if (send && (auth || !dialog.dialog_id)) {
-          if (
-            !send({
-              type: "dialog",
-              ...fields,
-              username: value("username"),
-              password: value("password"),
-            })
-          )
-            throw new Error("The page disconnected. Try again.");
-          return;
-        }
-        if (!dialog.dialog_id) throw new Error("Reload this page to answer the request.");
-        const result = await browserApi.answerDialog(scope, tab.tab_id, {
-          ...fields,
-          dialog_id: dialog.dialog_id,
-          document_gen: dialog.document_gen,
-        });
-        if (!result.ok) throw new Error("The page did not accept the answer.");
-      });
-    }
     return (
       <BrowserPageDialog
-        host={host}
+        {...view}
         dialog={dialog}
         auth={auth}
         credentialsAvailable={Boolean(send)}
-        busy={busy}
-        error={error}
-        onRefresh={onRefresh}
         answer={answer}
+        onOpenStreamed={onOpenStreamed}
       />
     );
   }
-  if (!chooser) return null;
-  return (
-    <BrowserFileChooser
-      host={host}
-      chooser={chooser}
-      busy={busy}
-      error={error}
-      onRefresh={onRefresh}
-      upload={files =>
-        void submit(async () => {
-          if (files.length > 1 && !chooser.multiple) throw new Error("Choose one file.");
-          const result = await browserApi.uploads(
-            scope,
-            tab.tab_id,
-            chooser.chooser_id,
-            files,
-            undefined,
-            chooser.document_gen
-          );
-          if (!result.ok) throw new Error("The page did not accept the files.");
-        })
-      }
-    />
-  );
+  return chooser ? <BrowserFileChooser {...view} chooser={chooser} upload={upload} /> : null;
 }
 
 interface PromptView {
@@ -165,18 +90,41 @@ interface PromptView {
   onRefresh: () => void;
 }
 
-function PromptError({ error, busy, onRefresh }: Omit<PromptView, "host">) {
+function PromptError({ error, onRefresh }: Pick<PromptView, "error" | "onRefresh">) {
   if (!error) return null;
   return (
     <div role="alert" className="flex items-center gap-2 text-small-body text-destructive">
       <span className="flex-1">{error}</span>
-      {busy && (
-        <Button type="button" variant="secondary" size="sm" onClick={onRefresh}>
-          Refresh
-        </Button>
-      )}
+      <Button type="button" variant="secondary" size="sm" onClick={onRefresh}>
+        Refresh
+      </Button>
     </div>
   );
+}
+
+function promptCopy(
+  dialog: NonNullable<BrowserTab["pending_dialog"]>,
+  host: string,
+  auth: boolean,
+  credentialsAvailable: boolean,
+  canOpenStreamed: boolean
+) {
+  if (auth) {
+    const challenge = browserLocation(dialog.message).host;
+    const title = challenge ? "Sign in to " + challenge : "Sign in";
+    if (credentialsAvailable) return { title, description: "Enter your username and password." };
+    const description = canOpenStreamed
+      ? "Open a streamed Incognito tab to sign in. It does not share cookies with “This computer”."
+      : "The sign-in address is unavailable. Cancel and reload the page.";
+    return { title, description };
+  }
+  if (dialog.type === "beforeunload") {
+    return { title: "Leave this page?", description: "You may lose unsaved changes." };
+  }
+  return {
+    title: host ? host + " says" : "Page message",
+    description: dialog.message || "This page needs your response.",
+  };
 }
 
 export function BrowserPageDialog({
@@ -188,27 +136,36 @@ export function BrowserPageDialog({
   error,
   onRefresh,
   answer,
+  onOpenStreamed,
 }: PromptView & {
   dialog: NonNullable<BrowserTab["pending_dialog"]>;
   auth: boolean;
   credentialsAvailable: boolean;
   answer: (form?: FormData) => void;
+  onOpenStreamed?: () => void;
 }) {
   const unavailable = auth && !credentialsAvailable;
+  const leaving = dialog.type === "beforeunload";
+  const alertOnly = dialog.type === "alert";
+  const { title, description } = promptCopy(
+    dialog,
+    host,
+    auth,
+    credentialsAvailable,
+    Boolean(onOpenStreamed)
+  );
   return (
     <Dialog
       open
       onOpenChange={open => {
-        if (!open && !busy) answer();
+        if (!open && !busy) answer(alertOnly ? new FormData() : undefined);
       }}
     >
-      <DialogContent>
+      <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">
-            {host ? host + " says" : "Page message"}
-          </DialogTitle>
+          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogDescription className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap">
-            {dialog.message || (auth ? "Sign in to continue." : "This page needs your response.")}
+            {description}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -218,28 +175,24 @@ export function BrowserPageDialog({
             if (!busy && !unavailable) answer(new FormData(event.currentTarget));
           }}
         >
-          {unavailable ? (
-            <p role="alert">This browser cannot send credentials to this site.</p>
-          ) : (
-            auth && (
-              <>
-                <Input
-                  disabled={busy}
-                  autoComplete="off"
-                  name="username"
-                  aria-label="Username"
-                  placeholder="Username"
-                />
-                <Input
-                  disabled={busy}
-                  type="password"
-                  autoComplete="off"
-                  name="password"
-                  aria-label="Password"
-                  placeholder="Password"
-                />
-              </>
-            )
+          {auth && !unavailable && (
+            <>
+              <Input
+                disabled={busy}
+                autoComplete="off"
+                name="username"
+                aria-label="Username"
+                placeholder="Username"
+              />
+              <Input
+                disabled={busy}
+                type="password"
+                autoComplete="off"
+                name="password"
+                aria-label="Password"
+                placeholder="Password"
+              />
+            </>
           )}
           {dialog.type === "prompt" && (
             <Input
@@ -249,14 +202,22 @@ export function BrowserPageDialog({
               defaultValue={dialog.default_prompt}
             />
           )}
-          <PromptError {...{ busy, error, onRefresh }} />
+          <PromptError error={error} onRefresh={onRefresh} />
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => answer()}>
-              Cancel
-            </Button>
-            {!unavailable && (
+            {!alertOnly && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => answer()}>
+                {leaving ? "Stay" : "Cancel"}
+              </Button>
+            )}
+            {unavailable ? (
+              onOpenStreamed && (
+                <Button type="button" disabled={busy} onClick={onOpenStreamed}>
+                  Open streamed
+                </Button>
+              )
+            ) : (
               <Button type="submit" disabled={busy}>
-                {auth ? "Sign in" : "OK"}
+                {auth ? "Sign in" : leaving ? "Leave" : "OK"}
               </Button>
             )}
           </DialogFooter>
@@ -287,9 +248,11 @@ export function BrowserFileChooser({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">
+            {host ? "Share files with " + host + "?" : "Share files with this page?"}
+          </DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            Only select files you want to share with {host || "this page"}.
+            Only select files you want to share.
           </DialogDescription>
         </DialogHeader>
         <label
@@ -315,7 +278,7 @@ export function BrowserFileChooser({
             }}
           />
         </label>
-        <PromptError {...{ busy, error, onRefresh }} />
+        <PromptError error={error} onRefresh={onRefresh} />
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => upload([])}>
             Cancel
@@ -401,6 +364,7 @@ export function ProfileActionDialog({
       profile={profile}
       count={count}
       clear={view.confirm === "clear"}
+      desktop={view.desktop}
       disabled={disabled}
       pending={action.isPending}
       error={error}
@@ -416,6 +380,7 @@ export function BrowserProfileConfirm({
   profile,
   count,
   clear,
+  desktop,
   disabled,
   pending,
   error,
@@ -425,6 +390,7 @@ export function BrowserProfileConfirm({
   profile?: string;
   count: number;
   clear: boolean;
+  desktop?: boolean;
   disabled: boolean;
   pending: boolean;
   error?: string;
@@ -455,7 +421,9 @@ export function BrowserProfileConfirm({
       noteTone="warning"
       tone={clear ? "destructive" : "warning"}
       cancelLabel="Cancel"
-      confirmLabel={clear ? "Clear data" : "Switch browser"}
+      confirmLabel={
+        clear ? "Clear data" : "Move " + affected + (desktop ? " to streamed" : " to this computer")
+      }
       isPending={pending}
       confirmButtonProps={{ disabled }}
       error={error}
