@@ -82,7 +82,6 @@ func (s *Stream) Close(ctx context.Context) error {
 const inputMouse = "mouse"
 
 type streamInput struct {
-	displayRequest
 	WindowsKey int    `json:"windowsVirtualKeyCode"`
 	Revision   uint64 `json:"revision"`
 	Generation uint64 `json:"generation"`
@@ -102,20 +101,12 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err != nil {
 		return err
 	}
+	if kind == "display" {
+		return s.handleDisplay(ctx, raw)
+	}
 	var msg streamInput
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
-	}
-	if kind == "display" {
-		if !msg.valid() {
-			return invalidAction()
-		}
-		if s.remote {
-			msg.DPR = min(msg.DPR, 2)
-		} else {
-			msg.DPR = min(msg.DPR, 3)
-		}
-		return s.setDisplay(ctx, msg.displayRequest)
 	}
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()

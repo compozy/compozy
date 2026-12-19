@@ -1,12 +1,16 @@
 import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTopbarSlot } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { BrowserTab } from "../types";
 import { BrowserApiError } from "../adapters/browser-http";
 import { BrowserViewportState } from "./browser-viewport-state";
+import { BrowserControlStrip } from "./browser-control-strip";
 
 import type { BrowserWindowOptions } from "../hooks/use-browser-window";
-import { useBrowserTabs, useBrowserTab } from "../hooks/use-browser-tabs";
+import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import { browserKeys } from "../lib/query-keys";
+import { browserQueries } from "../lib/query-options";
 import { BrowserStartView } from "./browser-start-view";
 import { BrowserWorkspaceJournal } from "./browser-workspace-journal";
 import { BrowserTabWindow } from "./browser-tab-window";
@@ -31,8 +35,91 @@ const closeReasons = {
   runtime_switch: "This tab moved to another runtime.",
   crashed: "The browser stopped unexpectedly.",
 };
-function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
-  const tab = useBrowserTab(app, id);
+type TabProps = { app: BrowserWindowOptions; id: string };
+
+function TabBody({ app, id }: TabProps) {
+  // A detail GET wakes a saved background tab. Read the shared list first on a cold restore.
+  const cached = useQuery({ ...browserQueries.tab(app, id), enabled: false });
+  const inspect = !cached.data && !cached.error && !cached.isFetching;
+  const pages = useBrowserTabs(app, inspect);
+  const listed = pages.tabs.find(page => page.tab_id === id);
+  const snapshot =
+    listed?.state === "dormant" && pages.dataUpdatedAt > cached.dataUpdatedAt
+      ? listed
+      : (cached.data ?? listed);
+  if (!cached.error && snapshot?.state === "dormant")
+    return (
+      <DormantTab
+        app={app}
+        tab={snapshot}
+        pending={cached.isFetching}
+        onReopen={() => void cached.refetch({ cancelRefetch: false })}
+      />
+    );
+  if (inspect && !snapshot) {
+    if (pages.isError)
+      return (
+        <BrowserViewportState
+          state="unavailable"
+          description={pages.error.message}
+          onRetry={() => void pages.refetch()}
+          pending={pages.isFetching}
+          onBrowser={app.onOpenStart}
+        />
+      );
+    if (pages.isPending || pages.hasNextPage) return <BrowserWindowSkeleton page />;
+  }
+  return <LiveTab app={app} id={id} resuming={listed?.state === "dormant"} />;
+}
+
+function DormantTab({
+  app,
+  tab,
+  pending,
+  onReopen,
+}: {
+  app: BrowserWindowOptions;
+  tab: BrowserTab;
+  pending: boolean;
+  onReopen: () => void;
+}) {
+  const title = tab.vault_tainted ? "Browser" : tab.title || "Browser";
+  useTopbarSlot({ tabLabel: "Dormant · " + title });
+  const active = app.focused && app.visible !== false;
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current === false && active && !app.readOnly && !pending) onReopen();
+    wasActive.current = active;
+  }, [active, app.readOnly, pending, onReopen]);
+  return (
+    <>
+      <BrowserControlStrip state="dormant" agent="" detail={title} />
+      <BrowserViewportState
+        state="dormant"
+        pending={pending}
+        onRetry={app.readOnly ? undefined : onReopen}
+        onBrowser={app.onOpenStart}
+      />
+    </>
+  );
+}
+
+function LiveTab({ app, id, resuming }: TabProps & { resuming: boolean }) {
+  const client = useQueryClient();
+  const tab = useQuery({
+    ...browserQueries.tab(app, id),
+    // Start can already have requested this exact tab before its window mounts.
+    refetchOnMount: !resuming,
+    retryOnMount: !resuming,
+  });
+  const resumed = resuming && tab.data?.state === "ready";
+  const { workspaceId, profile, computerId } = app;
+  useEffect(() => {
+    if (resumed)
+      void client.invalidateQueries({
+        queryKey: browserKeys.tabs({ workspaceId, profile, computerId }),
+      });
+  }, [client, resumed, workspaceId, profile, computerId]);
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
@@ -48,7 +135,7 @@ function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
       />
     );
   }
-  if (!tab.data || denied)
+  if (!tab.data || tab.data.state === "dormant" || denied)
     return (
       <BrowserViewportState
         state="unavailable"

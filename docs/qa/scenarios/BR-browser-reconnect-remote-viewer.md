@@ -33,5 +33,8 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 13. Hide both panes. Confirm capture stops. Reveal one pane and check that the first frame is sharp.
 14. Change displays during a retry. Check the new display dimensions and frame cap after reconnect.
 15. Disconnect the operator. Confirm the other viewer sees the updated owner and cannot send input until its first current frame.
+16. Send a display update with a density of zero. Check that only the sender receives an error.
+17. Confirm the previous display stays active. Send a valid update on the same connection.
+18. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

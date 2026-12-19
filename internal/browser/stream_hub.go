@@ -269,7 +269,7 @@ func (t *liveTab) selectMenu(ctx context.Context, epoch uint64, selection menuSe
 	if err := t.driver.Call(ctx, "", epoch, cdpEvaluate, params, &reply); err != nil {
 		return err
 	}
-	if reply.ExceptionDetails != nil || string(reply.Result.Value) != "true" {
+	if reply.ExceptionDetails != nil || string(reply.Result.Value) != cdpTrue {
 		return invalidAction()
 	}
 	return nil
