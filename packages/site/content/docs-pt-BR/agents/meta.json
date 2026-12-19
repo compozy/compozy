@@ -1,0 +1,14 @@
+{
+    "title": "Agentes",
+    "icon": "FileText",
+    "pages": [
+        "definitions",
+        "capabilities",
+        "soul",
+        "heartbeat",
+        "providers",
+        "model-catalog",
+        "provider-usage",
+        "spawning"
+    ]
+}
