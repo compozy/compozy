@@ -1,0 +1,124 @@
+---
+title: Checkpoints da sessão
+description: Veja a prévia de uma restauração, descarte um ou mais prompts e, se quiser, restaure arquivos em um checkout Git isolado.
+---
+
+Se você enviou dois prompts à sessão errada, selecione o **primeiro** deles. A restauração arquiva essa mensagem e todos os eventos ativos posteriores. Ela preserva o ID da sessão, a conversa anterior e todo o contexto importado. Você pode enviar outro prompt quando quiser.
+
+Um checkpoint marca uma mensagem salva do usuário, mesmo quando ela contém apenas anexos. Se o checkout Git permitir, o CompozyOS também tenta capturar os arquivos antes da primeira mensagem de cada turno.
+
+## Escolha um checkpoint
+
+Na conversa, selecione **Voltar até aqui** na primeira mensagem que quiser descartar. Para buscar prompts anteriores, use `/rewind` ou **Voltar ao checkpoint…** na paleta de comandos. Confira quantos turnos e mensagens serão descartados.
+
+- **Somente conversa** mantém os arquivos atuais.
+- **Conversa e arquivos** também restaura os caminhos listados. A caixa de diálogo seleciona essa opção quando é possível restaurar os arquivos e a prévia mostra mudanças.
+
+Examine cada caminho antes de confirmar. Uma restauração pode remover arquivos novos e sobrescrever edições manuais. Selecione **Restaurar** ou, se houver uma resposta em andamento, **Interromper e restaurar**. A interrupção cancela o turno atual e qualquer pedido de aprovação ou esclarecimento em aberto. Limpe a fila de entradas antes de prosseguir.
+
+A restauração tem efeito imediato e preserva o rascunho no editor de mensagens. Use **Copiar prompt descartado** para copiar o texto selecionado, se disponível. Para substituir uma mensagem, escolha **Editar mensagem**. Essa ação altera o conteúdo do editor localmente. Ao enviar a edição, o sistema restaura a conversa e envia a nova mensagem. Os arquivos permanecem intactos.
+
+## Veja a prévia pela CLI
+
+A busca considera o texto completo do prompt, mesmo quando a prévia exibe um trecho menor. As correspondências mais recentes aparecem primeiro.
+
+```bash
+compozy session checkpoints sess-a1b2c3d4 --query "dark-mode" --limit 50 -o json
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003 --preview --restore-files -o json
+```
+
+Passe `next_cursor` em `--cursor` com a mesma consulta para ler mais checkpoints. A lista mostra as alterações **durante cada turno**. A prévia compara o snapshot selecionado com os **arquivos atuais**. Ela inclui os turnos posteriores e as mudanças feitas fora da sessão. A prévia não interrompe o turno nem grava arquivos.
+
+| Ação da prévia | Efeito na árvore de trabalho                       |
+| -------------- | -------------------------------------------------- |
+| `modified`     | Restaura o conteúdo ou o modo anterior do arquivo. |
+| `deleted`      | Remove um arquivo criado após o checkpoint.        |
+| `created`      | Recria um arquivo que existia no checkpoint.       |
+
+Confira `total_files_to_restore`. Use `--files-limit` e passe `files_next_cursor` em `--files-cursor` na prévia seguinte até o cursor ficar vazio. O digest abrange o plano completo de todas as páginas. Se `head_moved` for verdadeiro, compare `checkpoint_head_sha` com `current_head_sha`. Uma restauração pode deixar diferenças locais em relação ao commit atual.
+
+## Confirme pela CLI
+
+Em uma sessão ociosa, este comando restaura a conversa imediatamente. A CLI lê as coordenadas atuais da transcrição, mantém os arquivos e não envia um prompt de substituição.
+
+```bash
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003
+```
+
+Para restaurar arquivos em um terminal interativo, adicione `--restore-files`. Se faltar algum valor de confirmação, a CLI mostra a prévia e pede confirmação. A opção padrão é **Não**.
+
+Em um script, copie as três coordenadas e o digest da mesma prévia que você examinou. Substitua os números do exemplo pelos seus valores. Atribua a `digest` o valor completo de `restore_plan_digest` e a `key` um valor exclusivo para essa solicitação.
+
+```bash
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003 \
+  --expected-epoch 0 --expected-generation 12 --expected-max-sequence 148 \
+  --restore-files --restore-plan-digest "$digest" --idempotency-key "$key" -o json
+```
+
+Para interromper o turno observado, inclua `--stop-if-running --expected-turn-id "$active_turn_id"`. Use o `active_turn_id` da prévia. Se faltarem valores de confirmação dos arquivos ou o ID do turno a interromper, o script termina com o código `65`. Por padrão, a CLI recusa a restauração durante um turno ativo.
+
+Consulte `rewind.discarded_turns`, `rewind.discarded_messages`, `rewind.stopped_active_turn`, `rewind.files_restored` e `rewind.restored_files`. A sessão incrementa `transcript_epoch` uma vez. Um novo contexto do agente recebe uma [reprodução limitada](/docs/configuration/config-toml#sessionderive) do histórico preservado. A transcrição ativa mantém todo o trecho anterior ao corte. Inspecione os [eventos arquivados](/docs/sessions/events) para auditar as mudanças.
+
+## Quais arquivos podem mudar
+
+O CompozyOS captura o diretório de trabalho da sessão. Se a sessão começar abaixo da raiz do Git, a captura abrange esse subdiretório. O sistema armazena snapshots independentes em `$COMPOZY_HOME/checkpoints/`. Ele registra o fim de cada turno antes de despachar o próximo turno da fila. As [configurações de checkpoint](/docs/configuration/config-toml#sessioncheckpoints) controlam a captura e a retenção.
+
+- A restauração preserva o HEAD do Git, o índice, as branches, os stashes e os commits. Ela não desfaz um push, uma gravação no banco de dados, uma solicitação de rede nem outros efeitos externos.
+- Arquivos ignorados na captura ou na restauração continuam protegidos. Repositórios aninhados e caminhos ignorados, inclusive arquivos não rastreados grandes demais, permanecem protegidos mesmo que a regra de exclusão ou o tamanho do arquivo mude. Se o daemon não conseguir ler as regras globais de exclusão do Git com segurança, ele pula a captura de arquivos. Se a restauração não for segura, escolha **Somente conversa**.
+- O diretório atual deve corresponder ao checkout original. Outra sessão no mesmo diretório, em um diretório pai ou em um subdiretório pode impedir a restauração. Isso inclui processos que gravaram antes e processos que continuam ativos após o arquivamento da sessão. Uma worktree isolada evita a maioria dos conflitos.
+- O escopo do usuário (`@user`), os diretórios fora do Git e os ambientes sem suporte ao Git permitem restaurar apenas a conversa. Mensagens anteriores à ativação das capturas, capturas com falha e snapshots removidos também continuam válidos para restaurar a conversa. Uma mensagem posterior de um lote ou uma orientação enviada durante o turno não tem uma referência própria (`mid_turn_boundary`).
+
+Confira `file_state` e `unavailable_reason` no checkpoint. Até um snapshot com status `ready` exige uma prévia atual. Se `file_restore_eligible` for falso, leia `file_restore_ineligible_reason`. Um checkout compartilhado retorna `shared_workspace`. O campo `conflicting_sessions` lista apenas as sessões que você pode ler. O campo `has_hidden_conflicts` indica outros conflitos sem revelar as identidades.
+
+Após uma interrupção, o daemon procura turnos ativos e processos mantidos na inicialização e durante a limpeza de checkpoints. Um processo de gravação ainda não verificado impede a restauração de arquivos. A verificação registra o último horário possível de gravação. Checkpoints anteriores a esse horário continuam bloqueados. Os posteriores podem permitir a restauração se o checkout estiver isolado.
+
+## Repita uma restauração
+
+Se você perdeu a resposta, repita a solicitação **exata** com a chave e as coordenadas originais. Uma solicitação concluída retorna `rewind.replayed: true` e o resultado original. Ela não pode interromper um turno posterior nem aplicar os arquivos duas vezes. Alterar a solicitação com a mesma chave retorna `rewind_idempotency_conflict`.
+
+Após uma recusa definitiva, siga a orientação para o motivo informado antes de confirmar outra solicitação com uma nova chave.
+
+| Motivo                                                                                  | O que fazer                                                                                                                                           |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rewind_fence_conflict`                                                                 | Atualize a conversa e consulte a prévia de novo. Um turno mais recente precisa de confirmação própria.                                                |
+| `rewind_plan_changed`                                                                   | Descarte todas as páginas. Consulte a prévia dos arquivos atuais e confirme o novo plano. O daemon repete a verificação após interromper o turno.     |
+| `rewind_pending_inputs`                                                                 | Resolva as mensagens na fila e consulte a prévia de novo.                                                                                             |
+| `rewind_session_busy` ou `rewind_stop_timeout`                                          | Aguarde o fim do turno ou consulte novamente a prévia do turno ativo.                                                                                 |
+| `rewind_shared_workspace`, `rewind_files_unavailable` ou `rewind_skipped_path_conflict` | Examine o motivo e considere restaurar apenas a conversa.                                                                                             |
+| `rewind_checkout_mismatch` ou `rewind_checkout_unavailable`                             | Inspecione o checkout original. Se ele estiver ausente, restaurar a conversa pode deixar a sessão parada até que o checkout volte a ficar disponível. |
+
+## Recupere uma restauração incompleta
+
+O status HTTP 503 com `rewind_outcome_unknown` indica que o daemon não conseguiu confirmar o corte na conversa. Repita a solicitação idêntica com a chave de idempotência original. Mantenha o mesmo destino, os limites da transcrição e o digest do plano de arquivos.
+
+Se ocorrer `rewind_file_restore_failed`, o daemon não efetiva o corte na conversa. Leia `details.rolled_back`. O valor `"true"` indica que o daemon restaurou os arquivos ao estado anterior à tentativa. Se o valor for `"false"`, preserve o checkout e o snapshot de segurança. Uma desconexão por si só não comprova falha. O daemon reconcilia as operações interrompidas na inicialização.
+
+O status HTTP 409 com `rewind_recovery_incomplete` bloqueia restaurações de arquivos que se sobrepõem, mesmo após reiniciar ou excluir a sessão. Só um operador pode remover esse bloqueio.
+
+Antes de tentar uma reversão posterior, o daemon verifica a identidade do checkout original e o histórico dos processos de gravação. Se não puder confirmar o isolamento, ele mantém o snapshot de segurança para inspeção.
+
+Use `recovery_checkout_root` e `recovery_token` da mesma prévia. Uma recusa de restauração pode fornecer os dois campos em `details`. O token identifica os registros incompletos daquele checkout, workspace e perfil. A prévia remota exige `files:read` para os dois campos. Se faltar um deles, não deduza o valor pelo diretório da sessão. Um checkout aninhado ou uma operação incompleta pode bloquear a restauração.
+
+1. Inspecione o checkout afetado e o snapshot fixado antes da restauração. Preserve as edições necessárias.
+2. Reconcilie os arquivos e confirme o conteúdo antes de liberar o snapshot.
+3. Confirme apenas os registros que você inspecionou. Copie da prévia o caminho absoluto do checkout e o token.
+
+```bash
+compozy session checkpoints recover --workspace ws-a1b2c3d4 \
+  --checkout-root /Users/dev/project --recovery-token "$RECOVERY_TOKEN" --acknowledge -o json
+```
+
+As solicitações equivalentes por HTTP e UDS usam a rota do workspace.
+
+```http
+POST /api/workspaces/{workspace_id}/checkpoints/recover
+Content-Type: application/json
+
+{"checkout_root":"/Users/dev/project","recovery_token":"<token-from-preview>","acknowledge":true}
+```
+
+Um operador também pode chamar `compozy__session_checkpoints_recover` com os mesmos campos e o `workspace` de destino.
+
+Se os registros mudarem, o daemon retorna `409 rewind_plan_changed` e mantém o bloqueio. Inspecione os novos registros antes de usar o novo `details.recovery_token`.
+
+Confira `recovered: true`, `checkout_root` e `acknowledged_recovery_ids`. A confirmação libera o bloqueio sem reparar os arquivos. O campo `acknowledged_records` conta os registros que você confirmou. O campo `unpinned_refs` conta apenas as referências de segurança que o Git removeu. O campo `pending_cleanup_refs` conta as referências que ainda precisam de limpeza. O daemon tenta de novo na inicialização e durante a limpeza de checkpoints. A recuperação remota exige `files:write`. Tokens de apps não podem confirmar a recuperação.
