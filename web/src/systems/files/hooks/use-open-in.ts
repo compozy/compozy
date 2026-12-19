@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -29,7 +31,7 @@ async function rootPaths(queryClient: ReturnType<typeof useQueryClient>, root: F
     ? await queryClient.ensureQueryData(worktreesListOptions(root.workspaceId))
     : undefined;
   const worktree = worktrees?.worktrees.find(item => item.id === worktreeId);
-  if (worktreeId && !worktree) throw new Error("The worktree is unavailable.");
+  if (worktreeId && !worktree) throw new Error(m.files_the_worktree_is_unavailable());
   return {
     base: worktree?.path ?? workspace.workspace.root_dir,
     project: workspace.workspace.root_dir,
@@ -48,6 +50,8 @@ function absolutePath(base: string, path: string): string {
  * path; the shell owns detection, confirmation, and launching.
  */
 export function useOpenIn(root: FilesRootRef): OpenIn {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [selected, setSelected] = useState(lastOpenTarget);
@@ -81,7 +85,11 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
       reportOpenInEditorResult(result, path, openSettings);
     } catch {
       reportOpenInEditorResult(
-        { status: "error", code: "editor_failed", message: "Couldn't open the file. Try again." },
+        {
+          status: "error",
+          code: "editor_failed",
+          message: m.files_couldnt_open_the_file_try_again({}, { locale }),
+        },
         shown,
         openSettings
       );

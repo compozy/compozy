@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -417,6 +419,28 @@ describe("FileViewerPane", () => {
       );
     }
 
+    it("Should keep the search text and current match when the language changes", async () => {
+      stubLongFile();
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("big.ts")} />);
+      const viewer = await screen.findByTestId("file-viewer-focus");
+      viewer.focus();
+      fireEvent.keyDown(viewer, { key: "f", code: "KeyF", metaKey: true });
+      const input = await screen.findByTestId("viewer-find-input");
+      fireEvent.change(input, { target: { value: "foo" } });
+      await screen.findByText("1 of 17");
+      const previous = getLocalePreference();
+      try {
+        localeAct(() => {
+          setLocalePreference("pt-BR");
+        });
+        expect(input).toHaveValue("foo");
+        expect(screen.getByText("1 de 17")).toBeInTheDocument();
+      } finally {
+        localeAct(() => {
+          setLocalePreference(previous);
+        });
+      }
+    });
     // UT-094
     it("Should count matches over the full text and scroll an unrendered match into view", async () => {
       stubLongFile();

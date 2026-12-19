@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -15,7 +16,9 @@ type FileMenuProps = Omit<FileMenuInput, "openIn"> & {
 
 /** The file menu where the host already holds the Open in targets (the viewer's split button). */
 export function OpenInMenuItems({ host, ...input }: FileMenuInput & { host: MenuTreeHost }) {
-  return <MenuTreeItems host={host} nodes={fileMenuNodes(input)} />;
+  const locale = useLocale();
+
+  return <MenuTreeItems host={host} nodes={fileMenuNodes(input, locale)} />;
 }
 
 /**

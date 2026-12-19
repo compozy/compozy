@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -83,6 +85,8 @@ export function FileTextView({
   notices,
   onOpenFile,
 }: FileTextViewProps) {
+  const locale = useLocale();
+
   const { mode, chooseMode, find, closeFind, viewerRef, onKeyDown } = useFileTextView({
     text,
     previewKind,
@@ -109,7 +113,10 @@ export function FileTextView({
       findMatches={find.matches}
       activeFindMatch={find.active}
       pastEndNotice={(requested, last) =>
-        `Line ${requested.toLocaleString("en-US")} is past the end (${last.toLocaleString("en-US")} lines)`
+        m.files_line_value_is_past_the_end_value2_lines(
+          { value: requested.toLocaleString(locale), value2: last.toLocaleString(locale) },
+          { locale }
+        )
       }
       data-testid="file-viewer-text"
     />
@@ -132,7 +139,7 @@ export function FileTextView({
     <div
       ref={viewerRef}
       role="region"
-      aria-label={`Contents of ${path}`}
+      aria-label={m.files_contents_of_path({ path }, { locale })}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       className="flex h-full min-h-0 flex-col outline-none"
@@ -156,7 +163,7 @@ export function FileTextView({
               <ResizablePanel minSize={200} style={{ overflow: "hidden" }}>
                 {source(false)}
               </ResizablePanel>
-              <ResizableHandle aria-label="Resize source and preview" />
+              <ResizableHandle aria-label={m.files_resize_source_and_preview({}, { locale })} />
               <ResizablePanel minSize={200} style={{ overflow: "hidden" }}>
                 {preview}
               </ResizablePanel>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Button, Empty, SkeletonText } from "@compozy/ui";
@@ -6,12 +8,14 @@ import { AlertCircle, Ban, File, FileX, FolderX, ImageIcon, Lock } from "@compoz
 import { formatFileSize } from "../lib/format-file-size";
 
 export function FileViewerSelectState() {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={File}
-      title="Select a file"
-      description="Pick a file in the tree to read it here."
+      title={m.files_select_a_file({}, { locale })}
+      description={m.files_pick_a_file_in_the_tree_to_read({}, { locale })}
       data-testid="file-viewer-empty"
     />
   );
@@ -26,11 +30,13 @@ export function FileViewerLoadingState() {
 }
 
 export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?: ReactNode }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={Ban}
-      title="Outside this project"
+      title={m.files_outside_this_project({}, { locale })}
       description={
         <bdi dir="ltr" className="font-mono break-all">
           {path}
@@ -49,11 +55,13 @@ export function FileViewerNotFoundState({
   path: string;
   onRefreshTree?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={FileX}
-      title="File not found"
+      title={m.files_file_not_found({}, { locale })}
       description={
         <bdi dir="ltr" className="font-mono break-all">
           {path}
@@ -62,7 +70,7 @@ export function FileViewerNotFoundState({
       action={
         onRefreshTree ? (
           <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>
-            Refresh tree
+            {m.files_refresh_tree({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -82,6 +90,8 @@ export function FileViewerMessageState({
   testId: string;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
@@ -91,7 +101,7 @@ export function FileViewerMessageState({
       action={
         onRetry ? (
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Try again
+            {m.files_try_again({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -101,24 +111,28 @@ export function FileViewerMessageState({
 }
 
 export function FileViewerBinaryState({ size }: { size: number }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={File}
-      title="Binary file"
-      description={`${formatFileSize(size)} · No preview`}
+      title={m.files_binary_file({}, { locale })}
+      description={m.files_count_no_preview({ count: formatFileSize(size, locale) }, { locale })}
       data-testid="file-viewer-binary"
     />
   );
 }
 
 export function FileViewerImageTooLargeState({ size }: { size: number }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={ImageIcon}
-      title="Image too large to preview"
-      description={formatFileSize(size)}
+      title={m.files_image_too_large_to_preview({}, { locale })}
+      description={formatFileSize(size, locale)}
       data-testid="file-viewer-image-too-large"
     />
   );
@@ -133,15 +147,20 @@ export function FileViewerSensitiveState({
   revealing: boolean;
   onReveal: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={Lock}
-      title="Sensitive file"
-      description={`${formatFileSize(size)} · Its contents stay hidden until you show them.`}
+      title={m.files_sensitive_file({}, { locale })}
+      description={m.files_count_its_contents_stay_hidden_until_you_show(
+        { count: formatFileSize(size, locale) },
+        { locale }
+      )}
       action={
         <Button type="button" size="sm" disabled={revealing} onClick={onReveal}>
-          Show contents
+          {m.files_show_contents({}, { locale })}
         </Button>
       }
       data-testid="file-viewer-sensitive"
@@ -150,12 +169,14 @@ export function FileViewerSensitiveState({
 }
 
 export function FileTreeUnavailableState({ action }: { action?: ReactNode }) {
+  const locale = useLocale();
+
   return (
     <Empty
       size="compact"
       icon={FolderX}
-      title="This worktree is no longer on disk"
-      description="Its directory was removed, so there are no files to show."
+      title={m.files_this_worktree_is_no_longer_on_disk({}, { locale })}
+      description={m.files_its_directory_was_removed_so_there_are_no({}, { locale })}
       action={action}
       data-testid="files-root-unavailable"
     />

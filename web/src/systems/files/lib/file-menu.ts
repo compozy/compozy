@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import { AppWindow, Code2, Copy, FolderOpen, RefreshCw, Settings2 } from "@compozy/ui/icons";
 
@@ -22,15 +24,13 @@ export interface FileMenuInput {
  * viewer's split button, the tree root header and a Changes file header all render this tree
  * (US-006.AC-2, AC-4, AC-5).
  */
-export function fileMenuNodes({
-  openIn,
-  request,
-  copyPath,
-  leading = [],
-}: FileMenuInput): MenuTreeNode[] {
+export function fileMenuNodes(
+  { openIn, request, copyPath, leading = [] }: FileMenuInput,
+  locale = getLocale()
+): MenuTreeNode[] {
   return tidyMenuTree([
     ...leading,
-    ...(openIn ? openInNodes(openIn, request) : []),
+    ...(openIn ? openInNodes(openIn, request, locale) : []),
     { kind: "separator", id: "copy" },
     ...(copyPath === undefined
       ? []
@@ -38,7 +38,7 @@ export function fileMenuNodes({
           {
             kind: "item",
             id: "copy-path",
-            label: "Copy path",
+            label: m.files_copy_path({}, { locale }),
             icon: Copy,
             onSelect: () => copyFilePath(copyPath),
           } as const,
@@ -46,14 +46,14 @@ export function fileMenuNodes({
   ]);
 }
 
-function openInNodes(openIn: OpenIn, request: OpenInRequest): MenuTreeNode[] {
+function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale()): MenuTreeNode[] {
   // Until the first detection answers, an empty list proves nothing: no Settings shortcut yet.
   if (openIn.loading) {
     return [
       {
         kind: "item",
         id: "finding-editors",
-        label: "Finding editors…",
+        label: m.files_finding_editors({}, { locale }),
         icon: AppWindow,
         disabled: true,
       },
@@ -72,18 +72,18 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest): MenuTreeNode[] {
   });
   return [
     lead
-      ? targetNode(lead, openTargetActionLabel(lead))
+      ? targetNode(lead, openTargetActionLabel(lead, locale))
       : {
           kind: "item",
           id: "set-editor",
-          label: "Set an editor in Settings",
+          label: m.files_set_an_editor_in_settings({}, { locale }),
           icon: Settings2,
           onSelect: openIn.openSettings,
         },
     {
       kind: "sub",
       id: "open-in",
-      label: "Open in",
+      label: m.files_open_in({}, { locale }),
       icon: AppWindow,
       children: [
         ...editors.flatMap(target => (target === lead ? [] : [targetNode(target, target.label)])),
@@ -91,21 +91,21 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest): MenuTreeNode[] {
         {
           kind: "item",
           id: "refresh",
-          label: "Refresh list",
+          label: m.files_refresh_list({}, { locale }),
           icon: RefreshCw,
           onSelect: openIn.refresh,
         },
         {
           kind: "item",
           id: "settings",
-          label: "Editor settings…",
+          label: m.files_editor_settings({}, { locale }),
           icon: Settings2,
           onSelect: openIn.openSettings,
         },
       ],
     },
     ...openIn.targets.flatMap(target =>
-      target.kind === "reveal" ? [targetNode(target, openTargetActionLabel(target))] : []
+      target.kind === "reveal" ? [targetNode(target, openTargetActionLabel(target, locale))] : []
     ),
   ];
 }
