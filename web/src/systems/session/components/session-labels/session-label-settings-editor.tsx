@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -214,6 +215,28 @@ function SessionLabelConflictAlert({
   );
 }
 
+function labelEditorCopy(kind: "group" | "label", editing: boolean, locale: Locale) {
+  if (editing) {
+    return {
+      title:
+        kind === "group"
+          ? m.session_labels_edit_group_title({}, { locale })
+          : m.session_labels_edit_label_title({}, { locale }),
+      submit: m.session_labels_save_changes({}, { locale }),
+    };
+  }
+  const group = kind === "group";
+  const noun = group
+    ? m.session_labels_group_noun({}, { locale })
+    : m.session_labels_label_noun({}, { locale });
+  return {
+    title: group
+      ? m.session_labels_new_group({}, { locale })
+      : m.session_labels_new_label({}, { locale }),
+    submit: m.session_labels_create_named_kind({ kind: noun }, { locale }),
+  };
+}
+
 /**
  * Dialogs for Settings → Labels: Create/Edit label, Create/Edit group (with inline conflict links),
  * and Delete group confirmation (`_uiux.md` §A).
@@ -254,18 +277,7 @@ export function SessionLabelSettingsEditor({
     );
   }
 
-  const editing = Boolean(draft.value.id);
-  const noun =
-    draft.kind === "group"
-      ? m.session_labels_group_noun({}, { locale })
-      : m.session_labels_label_noun({}, { locale });
-  const title = editing
-    ? draft.kind === "group"
-      ? m.session_labels_edit_group_title({}, { locale })
-      : m.session_labels_edit_label_title({}, { locale })
-    : draft.kind === "group"
-      ? m.session_labels_new_group({}, { locale })
-      : m.session_labels_new_label({}, { locale });
+  const { title, submit } = labelEditorCopy(draft.kind, Boolean(draft.value.id), locale);
   const hasConflict = Boolean(conflict && conflict.count > 0);
 
   return (
@@ -322,11 +334,7 @@ export function SessionLabelSettingsEditor({
               {m.session_labels_cancel({}, { locale })}
             </Button>
             <Button type="submit" disabled={saving || stale}>
-              {saving
-                ? m.session_labels_saving({}, { locale })
-                : editing
-                  ? m.session_labels_save_changes({}, { locale })
-                  : m.session_labels_create_named_kind({ kind: noun }, { locale })}
+              {saving ? m.session_labels_saving({}, { locale }) : submit}
             </Button>
           </DialogFooter>
         </form>

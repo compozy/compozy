@@ -1,0 +1,42 @@
+---
+title: Casos de uso
+description: Fluxos do CompozyOS para revisar código, avaliar uma versão antes do lançamento e transferir trabalho entre agentes.
+---
+
+Cada caso de uso parte de um objetivo do operador e mostra quais recursos do runtime permitem repetir o processo. Essas páginas trazem menos detalhes que as referências e exemplos mais concretos que as páginas de conceitos.
+
+<GuideGrid>
+  <GuideCard
+    title="Preparar o workspace de um projeto"
+    href="/docs/use-cases/prepare-a-project-workspace"
+    description="Registre um repositório, adicione um agente local ao workspace e confirme que a sessão usa a raiz correta."
+  />
+  <GuideCard
+    title="Revisar uma alteração"
+    href="/docs/use-cases/review-a-change"
+    description="Execute um agente no workspace, solicite evidências e acompanhe a sessão até obter uma revisão que possa usar."
+  />
+  <GuideCard
+    title="Verificar uma versão antes do lançamento"
+    href="/docs/use-cases/release-readiness-sweep"
+    description="Organize as verificações em tarefas com sessões vinculadas, status persistente e evidências de conclusão."
+  />
+  <GuideCard
+    title="Transferir trabalho entre agentes"
+    href="/docs/use-cases/handoff-between-agents"
+    description="Use tarefas persistentes, sessões gerenciadas e evidências da revisão para transferir trabalho entre agentes."
+  />
+</GuideGrid>
+
+## Como ler estas páginas
+
+Todos os casos de uso seguem a mesma estrutura.
+
+| Seção                 | Finalidade                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| Preparação            | Estado mínimo do runtime antes de iniciar o fluxo.                                         |
+| Fluxo                 | Sequência de ações que o operador ou o agente pode repetir na CLI, na API ou nos arquivos. |
+| Evidências            | Status, eventos ou histórico que comprovam a execução do fluxo.                            |
+| Diagnóstico de falhas | Por onde começar se o fluxo parar ou o resultado não for claro.                            |
+
+Consulte os [Guias](/docs/guides) para escolher uma interface ou depurar uma sessão. Veja a [Visão geral do runtime](/docs) para entender o modelo de execução.

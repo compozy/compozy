@@ -1,0 +1,118 @@
+---
+title: Preparar o workspace de um projeto
+description: Transforme um repositório existente em um workspace do CompozyOS que os agentes possam inspecionar e operar em sessões persistentes.
+---
+
+Este fluxo atende a quem mantém um repositório e quer repetir o trabalho de agentes nele com o CompozyOS. Além de iniciar o agente, você tornará o projeto localizável, dará instruções locais e registrará evidências de que o runtime usa o workspace correto.
+
+<OperatorNote label="O que este fluxo cria">
+  Um workspace registrado, uma definição de agente local ao workspace e uma sessão de smoke test. Os
+  arquivos ficam em `.compozy/` no repositório. O daemon armazena o estado da sessão em
+  `COMPOZY_HOME`.
+</OperatorNote>
+
+## Preparação
+
+Na raiz do repositório, confirme que o daemon está acessível.
+
+```bash
+compozy status
+```
+
+Se ainda não configurou um provedor, use a chave correspondente ao runtime local ao criar a definição de agente abaixo. O exemplo usa a chave integrada `claude`. O modelo de workspace funciona com outros provedores.
+
+## Fluxo
+
+<Mermaid
+  chart={`flowchart TD
+    Repo[Repositório existente] --> Register[Registrar workspace]
+    Register --> Agent[Adicionar .compozy/agents/reviewer/AGENT.md]
+    Agent --> Inspect[Inspecionar o workspace e o agente identificados]
+    Inspect --> Session[Iniciar sessão de smoke test]
+    Session --> Evidence[Guardar status, eventos e histórico]`}
+  caption="O registro, as instruções locais do agente e as evidências da sessão devem apontar para a mesma raiz do projeto."
+/>
+
+<Workflow>
+  <WorkflowStep title="Registrar o repositório">
+    Dê um nome estável ao workspace. Use esse nome na documentação, nos scripts e nas descrições de tarefas para os agentes identificarem o checkout certo.
+
+    ```bash
+    compozy workspace add "$PWD" --name checkout-api --default-agent reviewer
+    compozy workspace info checkout-api -o json
+    ```
+
+    O CompozyOS registrou o diretório atual. Ele usará essa raiz para localizar agentes, skills e configurações específicas do workspace.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Adicionar um agente local ao workspace">
+    Salve a definição do agente no workspace. Assim, ela acompanha o projeto e tem prioridade sobre as definições globais de mesmo nome.
+
+    ```bash
+    mkdir -p .compozy/agents/reviewer
+    ```
+
+    Crie `.compozy/agents/reviewer/AGENT.md` com o conteúdo a seguir.
+
+    ```text
+    ---
+    name: reviewer
+    provider: claude
+    toolsets:
+      - "compozy__catalog"
+      - "compozy__coordination"
+    permissions: approve-reads
+    ---
+
+    You are the reviewer for this repository.
+
+    Start by identifying the changed files, relevant tests, and runtime surfaces involved.
+    Return blocking findings first with file paths and concrete reproduction evidence.
+    ```
+
+    Confirme que o CompozyOS encontra o arquivo que você criou.
+
+    ```bash
+    compozy agent info reviewer --workspace checkout-api -o json
+    ```
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Executar uma sessão de smoke test">
+    Inicie o agente padrão deste workspace. Peça que confirme o acesso à raiz correta e às instruções locais.
+
+    ```bash
+    compozy session new --workspace checkout-api --agent reviewer --name workspace-smoke -o json
+    compozy session prompt sess_1234 "Inspect this workspace setup. Confirm the repository root and the agent definition you can see."
+    compozy session events sess_1234 --follow
+    ```
+
+    A sessão gerou eventos persistentes no contexto do workspace. Use o ID retornado nos próximos comandos de status e histórico.
+
+  </WorkflowStep>
+</Workflow>
+
+## Evidências a guardar
+
+| Evidências                  | Comando                                                        | O que comprova                                                            |
+| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Resolução do workspace      | `compozy workspace info checkout-api -o json`                  | A raiz registrada, o agente padrão e as raízes adicionais.                |
+| Visibilidade do agente      | `compozy agent info reviewer --workspace checkout-api -o json` | O CompozyOS interpreta o `AGENT.md` local e dá prioridade a ele.          |
+| Estado da sessão no runtime | `compozy session status sess_1234 -o json`                     | A sessão ativa está vinculada ao workspace e ao agente corretos.          |
+| Conversa da sessão          | `compozy session history sess_1234`                            | A resposta do smoke test continua disponível depois que o terminal fecha. |
+
+## Diagnóstico de falhas
+
+| Sintoma                                    | Primeira verificação                                           | Próxima página                                                      |
+| ------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| O workspace aponta para outra raiz         | `compozy workspace info checkout-api -o json`                  | [Resolução do workspace](/docs/workspaces/resolver)                 |
+| O agente não foi encontrado                | `compozy agent info reviewer --workspace checkout-api -o json` | [AGENT.md](/docs/configuration/agent-md)                            |
+| O agente usa o provedor errado             | `compozy agent info reviewer --workspace checkout-api -o json` | [Provedores de agentes](/docs/agents/providers)                     |
+| A sessão inicia, mas não produz resultados | `compozy session status sess_1234 -o json`                     | [Depurar uma sessão com falha](/docs/guides/debug-a-failed-session) |
+
+## Próximos passos
+
+- Consulte [Seu primeiro agente personalizado](/docs/getting-started/first-agent) para aprender a criar agentes.
+- Veja [Configurações específicas do workspace](/docs/workspaces/config-overlays) se o projeto precisar de configurações de provedor ou MCP que não devam valer globalmente.
+- Consulte [Revisar uma alteração](/docs/use-cases/review-a-change) após o smoke test do workspace passar.
