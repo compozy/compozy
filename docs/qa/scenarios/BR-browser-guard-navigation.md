@@ -55,5 +55,9 @@ Integrated Browser · S10 · US-017 · IT-017
 33. Repeat the failure before each runtime switch or desktop reconnection. Make the page available and verify the full address.
 34. Open an unreachable `/report?id=42`. Open it again with `reuse_existing`. Confirm both calls return the same tab ID.
 35. Open `/report` with `reuse_existing`. Confirm the browser returns a different tab ID.
+36. As an agent, open an unreachable `/report?id=42#details` in a persistent background tab. Restart the daemon without a window.
+37. List tabs as another agent and as a remote operator. Confirm both see only `/report` for the dormant tab.
+38. List tabs as the local operator. Confirm the full address appears. Make the page available and restore it.
+39. Confirm the request includes `id=42` and the address bar retains `#details`. Restart again and verify the full URL.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

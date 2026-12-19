@@ -162,9 +162,16 @@ func (t *liveTab) snapshot() TabSnapshot {
 
 // Restore the current page, which can differ from the failed link target.
 func (t *liveTab) snapshotForRestore() TabSnapshot {
+	view, _ := t.restoreState()
+	return view
+}
+
+// A failed link can leave the previous page active. Mark only a failure of the saved address.
+func (t *liveTab) restoreState() (TabSnapshot, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.snapshotLocked()
+	view := t.snapshotLocked()
+	return view, view.LoadError != nil && view.URL == t.values.Scrub(t.nav.retryURL)
 }
 
 func (t *liveTab) snapshotLocked() TabSnapshot {
@@ -226,7 +233,7 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 		if t := m.tabs[id]; t != nil {
 			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
 		} else {
-			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id))
+			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
 		}
 	}
 	if len(ids) > r.Limit {

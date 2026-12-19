@@ -37,7 +37,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 	if err != nil {
 		return err
 	}
-	info := t.snapshotForRestore()
+	info, failed := t.restoreState()
 	raw, err := json.Marshal(info.Viewport)
 	if err != nil {
 		return err
@@ -51,6 +51,7 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		OwnerLoopRunID:        t.owner.LoopRunID,
 		TaintedSecretRefsJSON: "[]",
 		LastURL:               info.URL,
+		LastURLFailed:         failed,
 		Title:                 info.Title,
 		ViewportJSON:          string(raw),
 		Zoom:                  info.Zoom,
@@ -84,6 +85,7 @@ type dormantTab struct {
 	tracked            bool
 	activity           time.Time
 	title              string
+	publicURL          string
 	tainted            bool
 	closing            bool
 	loopRunID          string
@@ -170,7 +172,8 @@ func (m *Manager) reconcileTab(
 	defer m.mu.Unlock()
 	if m.tabs[r.ID] == nil && !m.dormant[r.ID].closing {
 		m.dormant[r.ID] = dormantTab{
-			activity: time.UnixMilli(r.UpdatedAt), title: r.Title, tainted: r.VaultTainted, tracked: tracked,
+			publicURL: dormantPublicURL(r.LastURL, r.LastURLFailed),
+			activity:  time.UnixMilli(r.UpdatedAt), title: r.Title, tainted: r.VaultTainted, tracked: tracked,
 			loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID,
 			request: OpenRequest{
 				Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
@@ -310,14 +313,24 @@ func (d dormantTab) listed(a Actor) bool {
 	return !d.closing && d.request.origin.Background && d.workspace == a.WorkspaceID && d.profile == a.ProfileID
 }
 
-func (d dormantTab) snapshot(id string) TabSnapshot {
+func dormantPublicURL(address string, failed bool) string {
+	if failed {
+		return journalLocation(address, nil)
+	}
+	return address
+}
+
+func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 	r := d.request
+	address := d.publicURL
 	if d.tainted {
-		r.URL, d.title = "", ""
+		address, d.title = "", ""
+	} else if localOperator && address != "" {
+		address = r.URL
 	}
 	return TabSnapshot{
 		TabID: id, State: "dormant", Origin: &r.origin, BrowserProfile: r.BrowserProfile,
-		URL: r.URL, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
+		URL: address, Title: d.title, Viewport: r.Viewport, Zoom: r.zoom, ColorScheme: r.colorScheme,
 		Runtime: RuntimeAuto, LastActivityAt: d.activity, VaultTainted: d.tainted,
 		Control: ControlState{Owner: Unclaimed}, Viewer: &TabViewer{CanClose: true},
 		PendingFileChoosers: []FileChooser{},

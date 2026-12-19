@@ -42,11 +42,14 @@ func canCloseTab(a Actor, owner string) bool {
 	return a.Kind == ActorHuman || owner == Unclaimed || owner == a.OwnerKey()
 }
 
+func (m *Manager) isLocalOperator(ctx context.Context, a Actor) bool {
+	remote := m.cfg.Runtime.Remote
+	return a.Kind == ActorHuman && a.IsOperator && (remote == nil || !remote(ctx))
+}
+
 // Call with Manager.mu held. Viewer permissions must never enter the shared snapshot.
 func (t *liveTab) viewLocked(ctx context.Context, a Actor) TabSnapshot {
-	remote := t.manager.cfg.Runtime.Remote
-	localOperator := t.ready && a.Kind == ActorHuman && a.IsOperator && (remote == nil || !remote(ctx))
-	out := t.snapshotForViewer(localOperator)
+	out := t.snapshotForViewer(t.ready && t.manager.isLocalOperator(ctx, a))
 	if out.Origin != nil {
 		origin := *out.Origin
 		out.Origin = &origin

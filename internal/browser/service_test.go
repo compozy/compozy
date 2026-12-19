@@ -338,7 +338,8 @@ func TestBrowserService(t *testing.T) {
 			current.LoadError.RetryURL != "https://site.test/active?order=45&token=[redacted]#details" {
 			t.Fatalf("Local retry = %+v", current.LoadError)
 		}
-		if current.URL != view.URL || tab.snapshotForRestore().URL != view.URL {
+		saved, failed := tab.restoreState()
+		if current.URL != view.URL || saved.URL != view.URL || failed {
 			t.Fatal("A failed link replaced the current page address.")
 		}
 		if load.RetryURL != "" {
@@ -423,6 +424,80 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		if restored.URL != destination || restored.LoadError == nil || restored.LoadError.RetryURL != destination {
 			t.Fatal("The restored page lost the query or fragment of its initial address.")
+		}
+	})
+	t.Run("Should keep a failed background address private across a restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		other := agent
+		other.ID = "another-agent"
+		type remoteKey struct{}
+		m.cfg.Runtime.Remote = func(ctx context.Context) bool { return ctx.Value(remoteKey{}) != nil }
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return &servicePage{fail: "Page.navigate"}, nil
+		}
+		const address = "http://127.0.0.1:8080/report"
+		const destination = address + "?id=42#details"
+		tab, err := m.Open(ctx, agent, OpenRequest{URL: destination})
+		requireOK(t, err)
+		if tab.LoadError == nil || tab.URL != address {
+			t.Fatalf("Failed background tab = %+v", tab)
+		}
+		checkList := func(state string) {
+			t.Helper()
+			for _, viewer := range []struct {
+				ctx   context.Context
+				actor Actor
+				want  string
+			}{
+				{ctx, other, address},
+				{context.WithValue(ctx, remoteKey{}, true), operator, address},
+				{ctx, operator, destination},
+			} {
+				page, err := m.List(viewer.ctx, viewer.actor, ListRequest{})
+				requireOK(t, err)
+				if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID ||
+					page.Tabs[0].State != state || page.Tabs[0].URL != viewer.want {
+					t.Fatalf("Expected %s address %q, got %+v", state, viewer.want, page)
+				}
+			}
+		}
+		checkList("ready")
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
+		checkList("dormant")
+
+		var navigated string
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, input, out any) error {
+					switch method {
+					case "Page.navigate":
+						params, ok := input.(map[string]string)
+						if !ok {
+							return invalidAction()
+						}
+						navigated = params[fieldURL]
+					case cdpEvaluate:
+						return json.Unmarshal([]byte(`{"result":{"value":{"url":"`+destination+`"}}}`), out)
+					}
+					return nil
+				},
+			}, nil
+		}
+		restored, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if navigated != destination || restored.URL != destination || restored.LoadError != nil {
+			t.Fatalf("Restored %q as %+v", navigated, restored)
+		}
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
+		page, err := m.List(ctx, other, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].URL != destination {
+			t.Fatalf("A successful restore retained the failure marker = %+v", page)
 		}
 	})
 	t.Run("Should reuse a failed tab only for the same full address", func(t *testing.T) {

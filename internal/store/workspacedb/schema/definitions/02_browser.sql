@@ -37,7 +37,8 @@ CREATE TABLE browser_tabs (
 	closed_at INTEGER,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
-	background INTEGER
+	background INTEGER,
+	last_url_failed INTEGER
 );
 
 CREATE INDEX idx_browser_tabs_profile_open
