@@ -1,0 +1,126 @@
+---
+title: "Execuções e recuperação"
+description: "Examine as tentativas de execução de Loops, leia resultados por páginas, controle a concorrência no workspace e recupere nós em quarentena."
+---
+
+A cada execução de Loop, o daemon usa sua infraestrutura de execuções de Loops (`loop_executions`) para os avanços do coordenador, os workers dos nós e os segmentos de meta. O daemon controla as concessões, as proteções de reivindicação, os sinais de atividade, a conclusão e a reaplicação dos recibos de parada. Tokens brutos de reivindicação nunca aparecem em interfaces públicas da CLI, HTTP, UDS, ferramentas nativas, web ou hooks.
+
+## Tipos e estados das execuções
+
+| Campo    | Valores                                                                                                        |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| `kind`   | `coordinator`, `worker`, `goal_segment`                                                                        |
+| `status` | `queued`, `claimed`, `starting`, `running`, `completed`, `failed`, `canceled`, `needs_attention`, `superseded` |
+
+Novas tentativas, continuações após término confirmado (`previous_execution_id`), reinserções na fila pelo operador e retomadas de metas mantêm registros de execução e contagens de tokens distintos. Os totais do Loop incluem tentativas com falha, canceladas, substituídas e em quarentena.
+
+## Inspecione as execuções
+
+### CLI
+
+Liste as tentativas de várias execuções ou de um único Loop e nó em ordem de `queued_at DESC, id DESC`.
+
+```bash
+compozy loop executions --run-id lr-8f21
+compozy loop executions --run-id lr-8f21 --node build --kind worker --status failed -o json
+compozy loop executions --all-workspaces --status queued
+```
+
+Examine um registro de execução com `previous_execution_id`, `recovery_count`, `claim_token_hash`, `lease_until` e `worktree_id`.
+
+```bash
+compozy loop execution show --run-id lr-8f21 --execution run-4c1e -o json
+```
+
+Leia ou salve os bytes do resultado de uma execução. O tamanho máximo da página é 64 KiB. As opções `-o` e `--format` controlam o formato de exibição. A opção `--output` grava todos os bytes restantes em um arquivo novo com permissão `0600`.
+
+```bash
+compozy loop execution result --run-id lr-8f21 --execution run-4c1e --offset 0 --limit 65536 -o json
+compozy loop execution result --run-id lr-8f21 --execution run-4c1e --output build-result.txt
+```
+
+### HTTP e UDS
+
+Todas as rotas de inspeção de execuções estão disponíveis em HTTP e UDS e respeitam os escopos de perfil e workspace.
+
+- `GET /api/loop-executions` — lista agregada (`run_id`, `node_id`, `kind`, `status`, `workspace_id` repetível, `all_workspaces`, `ended_since`, `cursor`, `limit`)
+- `GET /api/loop-executions/summary` — contagens diárias de resultados de workers e de `goal_segment` (`finished`, `failed`, `canceled` e `replaced`). Exclui coordenadores.
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions` — lista restrita a uma execução de Loop
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}` — detalhes de uma execução (`404 loop_execution_not_found`)
+- `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result` — resultado paginado em base64 (`offset`, `limit` até `65536`, com retorno de `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`)
+- `GET /api/loop-nodes?attention=true` — nós de Loop que exigem atenção, inclusive os que estão em quarentena
+
+### Ferramentas nativas e API do host
+
+Os agentes consultam tentativas pelo conjunto de ferramentas `compozy__loops`.
+
+- `compozy__loop_executions` — lista as tentativas filtradas por `run_id`, `node_id`, `kind`, `status`, `cursor` e `limit`
+- `compozy__loop_execution_result` — lê uma página de bytes em base64 (`run_id`, `execution_id`, `offset`, `limit`)
+
+Extensões com `loop.read` chamam os métodos `loops/executions/list`, `loops/executions/get` e `loops/executions/result` da API do host. Cada chamada se limita ao perfil e ao workspace da instância da extensão.
+
+### Painel de execução na web
+
+Na visualização da execução do Loop, o link **Abrir registro** de cada nó abre o painel de detalhes em `latest_execution_id`. O painel lista todas as tentativas com status (**concluída** para `completed`, **substituída** para `superseded`), sessão vinculada, tempos, tokens e erros. Ele exibe o resultado por páginas sem quebrar caracteres UTF-8 e permite baixar o fluxo de dados com **Salvar em arquivo**.
+
+## Capacidade do workspace e controles do agendador
+
+Configure o limite de execuções ativas por workspace em `[loops]`, no arquivo `config.toml`.
+
+```toml
+[loops]
+# Maximum active Loop executions per workspace. 0 disables the limit.
+max_active_executions_per_workspace = 16
+```
+
+O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
+
+Use `compozy scheduler` para pausar ou retomar as reivindicações de execução de Loops ou aguardar o fim das execuções ativas.
+
+```bash
+compozy scheduler status -o json
+compozy scheduler pause --reason "Deploying update"
+compozy scheduler resume
+compozy scheduler drain
+```
+
+## Recupere nós em quarentena
+
+Quando um nó de Loop não pode avançar com segurança, ele entra em quarentena. Isso inclui os motivos de atualização `upgrade_unclassified`, `retired_task_gate`, `retired_watch_event` e `retired_watch_field`. A interface web indica **Precisa de uma decisão** e as notificações mostram **Precisa de você**.
+
+Recupere um único nó ou todos os nós de uma execução que entraram em quarentena pelo mesmo motivo.
+
+```bash
+# Requeue or cancel one node
+compozy loop node requeue --run-id lr-8f21 --node build
+compozy loop node cancel --run-id lr-8f21 --node build
+
+# Bulk requeue or cancel all quarantined nodes with one reason
+compozy loop node requeue --run-id lr-8f21 --reason retired_task_gate
+compozy loop node cancel --run-id lr-8f21 --reason retired_task_gate
+
+# Amend retired watch events or filters first, then requeue
+compozy loop node amend --run-id lr-8f21 --reason retired_watch_event --event loop.execution.completed
+compozy loop node requeue --run-id lr-8f21 --reason retired_watch_event
+```
+
+HTTP e UDS oferecem as mesmas alterações em lote em `POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue`, `POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel` e `POST /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend`. As ferramentas nativas correspondentes são `compozy__loop_nodes_requeue`, `compozy__loop_nodes_cancel` e `compozy__loop_nodes_amend`. Cada nó tem sua própria transação e um resultado individual (`requeued`, `canceled`, `skipped` com `node_amend_required` ou `failed` com `node_not_quarantined` / `node_busy`).
+
+Quando uma atualização coloca um worker em quarentena por não conseguir identificar o nó, o Loop pausa entre gerações com `pause_reason = "upgrade_quarantine"`. Retome com `compozy loop resume` para continuar o grafo sem repetir a etapa desconhecida ou cancele com `compozy loop cancel`.
+
+## Histórico arquivado de Tasks
+
+Atualizações de versões anteriores à v0.9.0 mantêm as 17 tabelas da família Task em um arquivo somente leitura. O sistema nunca executa as tarefas arquivadas. Exporte os registros offline em JSONL com dados sensíveis ocultos.
+
+```bash
+compozy tasks-archive export --out tasks.jsonl
+```
+
+Consulte o esquema completo do arquivo, o procedimento de restauração e os substitutos das interfaces descontinuadas no [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0).
+
+## Páginas relacionadas
+
+- [Hooks de Loops](/docs/loops/hooks) descreve os hooks de ciclo de vida `loop.execution.*`.
+- [Tratamento de falhas](/docs/loops/failure-handling) explica as novas tentativas, as etapas de decisão e a recuperação de Loops.
+- A [referência da CLI de Loops](/docs/cli/loop) lista os comandos e as flags de `compozy loop`.
+- A [referência da CLI de arquivamento de Tasks](/docs/cli/tasks-archive/export) documenta as flags de exportação.

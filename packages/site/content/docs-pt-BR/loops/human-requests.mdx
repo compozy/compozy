@@ -1,0 +1,114 @@
+---
+title: "Solicitações de resposta humana"
+description: "Coloque um Loop em espera em um nó de pergunta, examine o contexto com dados sensíveis ocultos e aceite uma resposta validada de uma pessoa ou agente autorizado."
+---
+
+O controle `ask` pausa uma célula de nó sem ocupar uma sessão de agente. Ao abrir a solicitação, o sistema fixa o prompt preenchido, o contexto com dados sensíveis ocultos, o formato da resposta, a política de respondentes e o prazo. O payload aceito passa a ser a saída do nó. Os nós seguintes podem lê-lo pelo namespace habitual `nodes.<id>.output`.
+
+## Crie uma pergunta
+
+```yaml
+graph:
+  nodes:
+    - id: choose_environment
+      class: control
+      kind: ask
+      params:
+        prompt: "Where should {{ .inputs.release }} deploy?"
+        context:
+          release: "{{ .inputs.release }}"
+          candidates: [staging, production]
+        expect:
+          type: object
+          required: [environment, assignment]
+          properties:
+            environment:
+              type: string
+              enum: [staging, production]
+            assignment:
+              type: object
+              required: [reviewer]
+              properties:
+                reviewer:
+                  type: string
+                  x-compozy-kind: agent
+        responders:
+          agents: deny
+        expires:
+          after: 72h
+          route: choose_environment_result
+
+    - id: choose_environment_result
+      class: control
+      kind: route
+      routes:
+        - when: nodes.choose_environment.output != null
+          to: deploy
+      default: request_expired
+
+    - id: deploy
+      class: action
+      kind: transform
+      params:
+        map:
+          environment:
+            template: "{{ .nodes.choose_environment.output.environment }}"
+
+    - id: request_expired
+      class: action
+      kind: transform
+      params:
+        map:
+          expired: { value: true }
+
+  edges:
+    - { from: choose_environment, to: choose_environment_result }
+    - { from: choose_environment_result, to: deploy }
+    - { from: choose_environment_result, to: request_expired }
+```
+
+O campo obrigatório `expect` define o formato de saída. Uma propriedade de texto pode incluir `x-compozy-kind` com `agent`, `skill`, `loop`, `worktree`, `session`, `workspace` ou `secret`. A validação percorre a anotação em objetos e arrays aninhados. Ela usa o mesmo seletor de catálogo das entradas de Loop e exige que a string enviada identifique uma entidade existente no workspace da solicitação. O tipo `secret` usa os metadados de referências globais do Vault com dados sensíveis ocultos. Um `enum` na mesma propriedade tem prioridade sobre o catálogo.
+
+O padrão de `responders.agents` é `deny`. Defina `allow` apenas para permitir respostas de agentes com a capacidade necessária. Um agente continua impedido de responder a uma execução iniciada por ele, inclusive por uma cadeia de sessões filhas. O campo `expires.route` deve indicar uma aresta direta para a frente.
+
+Defina `loops.defaults.delivery.requests.expire_after` ou `loops.defaults.watch.requests.expire_after` como prazo padrão para perguntas sem `expires`. Um prazo explícito na definição sempre prevalece. Deixe a configuração vazia para controlar a expiração inteiramente na definição.
+
+## Gerencie solicitações
+
+| Ação      | CLI                                                                                                        | HTTP ou UDS                                                    | Ferramenta nativa        |
+| --------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------ |
+| Listar    | `compozy loop requests --state pending`                                                                    | `GET /loop-requests?state=pending`                             | `compozy__loop_requests` |
+| Detalhes  | `compozy loop request --run-id <id> --generation <n> --node <id>`                                          | `GET /loop-runs/:run_id/nodes/:node_id/request?generation=<n>` | `compozy__loop_request`  |
+| Responder | `compozy loop respond --run-id <id> --generation <n> --node <id> --payload '{"environment":"production"}'` | `POST /loop-runs/:run_id/nodes/:node_id/respond`               | `compozy__loop_respond`  |
+
+A lista retorna prévias limitadas e `aggregates.pending`. Os detalhes retornam o contexto completo com dados sensíveis ocultos. Consultas de detalhes e respostas exigem a geração da solicitação. Solicitações em fan-out também usam `--item` ou `item_index`. As pendentes aparecem por ordem de expiração, com as que não têm prazo no fim. As resolvidas aparecem da mais recente para a mais antiga. Os cursores preservam essa ordem.
+
+As solicitações pendentes também aparecem em **Precisa de você** no sino de notificações do sistema, com um indicador correspondente na lista de execuções de Loops. O indicador do sino usa o total de pendências do daemon, independentemente do número de linhas carregadas. Selecione uma solicitação para mudar para o workspace dela, abrir a execução e colocar o foco no formulário de resposta. O indicador da execução conta as pendências de todas as páginas. Responder, cancelar ou deixar a solicitação expirar remove a linha ativa.
+
+Entre resposta, expiração e cancelamento, apenas uma transação é efetivada. Se o respondente registrado repetir a mesma resposta, recebe a resposta persistida sem retomar a execução duas vezes. Outras gravações tardias retornam `request_already_answered`, `request_expired` ou `request_canceled`. Um payload fora de `expect` retorna `request_validation_failed` com detalhes dos campos e mantém a solicitação pendente. Um payload válido pelo esquema que indique uma entidade anotada inexistente retorna `input_validation` com `origin: response` e o caminho exato do campo aninhado. A solicitação também continua pendente.
+
+## Revise uma ação antes da execução
+
+Adicione `review` a uma ação se os parâmetros resolvidos exigirem aprovação antes de o CompozyOS criar a execução da tarefa. A solicitação guarda uma prévia limitada com dados sensíveis ocultos e mantém a proposta exata privada até confirmar a decisão.
+
+```yaml
+- id: publish
+  class: action
+  kind: compozy__release_publish
+  params:
+    tag: "{{ .inputs.tag }}"
+  produces:
+    release_url: string
+  review:
+    when: inputs.environment == "production"
+    prompt: "Review the production release"
+    decisions: [approve, edit, reject, respond]
+    responders:
+      agents: deny
+    on_reject:
+      route: repair_release
+```
+
+A decisão `approve` aceita a proposta fixada. A decisão `edit` valida e aceita os parâmetros substitutos. A decisão `reject` segue `on_reject.route`. Sem uma rota, o nó falha com `quality_rejection`. A decisão `respond` valida o valor informado conforme o formato de saída declarado e usa o resultado sem executar a ação. O tempo limite da ação só começa após `approve` ou `edit`.
+
+Use `compozy loop respond --decision <decision>`. As decisões `edit` e `respond` exigem `--payload` ou `--payload-stdin`. A variante por stdin solicita e envia o JSON do operador sem criar um valor padrão. As decisões `approve` e `reject` dispensam payload. As revisões de fan-out continuam isoladas por `--item` ou `item_index`.

@@ -1,0 +1,80 @@
+---
+title: "Ciclo de criação de um Loop"
+description: "Altere um Loop com segurança. Consulte a definição, valide, simule e publique com controle de versão por comparação e troca. O modelo só consome tokens na execução."
+---
+
+Para alterar um Loop manualmente, por agente ou pelo [editor visual](/docs/loops/visual-editor), siga a mesma sequência de etapas. **Consultar → validar → simular → publicar → executar**. As etapas anteriores a `run` usam operações estruturadas e não consomem tokens de modelo. Assim, você pode detectar erros na definição antes de ter qualquer custo.
+
+<Workflow>
+  <WorkflowStep title="Consultar">
+    Leia a definição atual, incluindo entradas declaradas, contrato, vínculos de início e versão. Use `compozy loop inspect --name <loop>`, `GET /loops/:name` ou `compozy__loop_inspect`. Anote o valor de `version` para publicar com segurança.
+  </WorkflowStep>
+  <WorkflowStep title="Validar">
+    Analise e compile a definição candidata **sem salvá-la**. Use `compozy loop validate --file loop.yaml`, `POST /loops/:name/validate` ou `compozy__loop_validate`. A resposta identifica os erros de cada nó com códigos determinísticos como `unknown_reference`, `node_id_invalid`, `verdict_policy_requires_judge` e `fan_out_unbounded`. O sistema não grava nada.
+  </WorkflowStep>
+  <WorkflowStep title="Simular">
+    Resolva as entradas e veja o plano da primeira geração **sem iniciar uma execução**. Use `compozy loop run --name <loop> --dry-run`, `POST /loops/:name/run?dry=true` ou `compozy__loop_run` com `dry: true`. A operação não consome orçamento nem cria registro de execução. A prévia mostra as entradas resolvidas, os nós da geração 1, o `contract` original, o `materialized_contract` com as entradas aplicadas e a configuração efetiva. O daemon preenche os templates de texto do contrato antes de entregá-los a qualquer agente de meta ou avaliador. Antes de retornar o plano, ele também verifica se consegue salvar e recarregar a definição compilada com os mesmos manifestos de templates e condições. Se houver divergência, a resposta indica a chave exata e a origem. Nenhuma execução é criada.
+  </WorkflowStep>
+  <WorkflowStep title="Publicar com comparação e troca">
+    Grave a definição com `expected_version` igual à versão consultada na primeira etapa. Use `PATCH /loops/:name` ou `compozy__loop_create` com `expected_version`. A publicação é atômica. Ela analisa, compila e salva a forma **resolvida** que o runtime consome. Se a versão armazenada tiver mudado desde a leitura, a gravação será recusada com `409` e a versão atual. Assim, dois autores não sobrescrevem o trabalho um do outro sem aviso.
+  </WorkflowStep>
+  <WorkflowStep title="Executar">
+    Inicie o Loop com `compozy loop run --name <loop>`, `POST /loops/:name/run` ou `compozy__loop_run`. Só agora o Loop começa a consumir tokens.
+  </WorkflowStep>
+</Workflow>
+
+## Duas formas de gravar
+
+A definição fica no sistema de arquivos, em `$COMPOZY_HOME/loops`, no diretório `.compozy/loops` de um workspace ou nos recursos somente leitura de extensões. Há duas formas de alterá-la.
+
+- **HTTP `PATCH` ou ferramenta nativa** — usa uma operação atômica de comparação e troca. O campo `expected_version` protege a edição simultânea ou por vários agentes. **Use essa opção para todas as alterações programáticas.**
+- **Gravação no sistema de arquivos** — edite o YAML diretamente. Ao salvar, o sincronizador atualiza a projeção. Essa opção atende a um operador com um editor local. No arquivo, a última gravação prevalece. Se a versão projetada regredir, o sincronizador emitirá o diagnóstico `version-regression`. Ele não pode recusar uma gravação já realizada.
+
+A publicação sempre compila a definição **resolvida** e fixa `(version, checksum, published_at, actor)`. O coordenador e os executores só carregam essa projeção. Eles nunca voltam a interpretar o YAML do autor durante a execução. A publicação fixa o comportamento da execução.
+
+<OperatorNote label="Não há ferramenta nativa de edição de Loops">
+  Os agentes criam Loops com as etapas acima. Primeiro validam e simulam, depois usam
+  `compozy__loop_create` com `expected_version` ou HTTP `PATCH`. Não existe a ferramenta nativa
+  `compozy__loop_edit`. Para o operador, a CLI oferece `compozy loop edit`, que abre a definição em
+  `$EDITOR` e publica pelo mesmo mecanismo de comparação e troca.
+</OperatorNote>
+
+## Faça um fork antes de editar
+
+Novos Loops começam com um fork de um Loop existente. O editor não oferece uma tela em branco. Faça um fork de um Loop somente leitura ou do workspace com `compozy loop create --fork-from-name <name>` ou com o botão **Copiar e editar** na página do Loop. Depois, altere o corpo e publique. Arquivos, agentes e o [editor visual](/docs/loops/visual-editor) gravam a **mesma** definição canônica. Não existe um fluxo de criação paralelo.
+
+## Onde realizar cada etapa
+
+| Etapa     | CLI                                                 | HTTP                             | Ferramenta nativa                           |
+| --------- | --------------------------------------------------- | -------------------------------- | ------------------------------------------- |
+| Consultar | `compozy loop inspect`                              | `GET /loops/:name`               | `compozy__loop_inspect`                     |
+| Validar   | `compozy loop validate`                             | `POST /loops/:name/validate`     | `compozy__loop_validate`                    |
+| Simular   | `compozy loop run --dry-run`                        | `POST /loops/:name/run?dry=true` | `compozy__loop_run` (`dry: true`)           |
+| Publicar  | `compozy loop create --file … --expected-version …` | `PATCH /loops/:name`             | `compozy__loop_create` (`expected_version`) |
+| Executar  | `compozy loop run`                                  | `POST /loops/:name/run`          | `compozy__loop_run`                         |
+
+Consulte as flags e os payloads exatos na [referência da CLI](/docs/cli/loop) e na [API de Loops](/docs/api/loops).
+
+## Verificações com comandos de longa duração
+
+O coordenador renova a reivindicação enquanto o comando de verificação está em execução e atualiza o horário de progresso. Ao fim da avaliação, o sistema salva a tentativa concluída e o veredito automático. As decisões humanas ficam separadas. Uma tentativa bem-sucedida indica que a avaliação terminou. Consulte o veredito para saber se houve aprovação ou recusa. Mantenha todo o trabalho do comando em primeiro plano. Após o término, mesmo com sucesso, o sistema encerra todo o grupo de processos local, inclusive auxiliares que ainda façam parte dele. Uma verificação pode durar mais de cinco minutos sem aumentar a duração da concessão.
+
+O cancelamento envia SIGTERM ao grupo de processos da verificação, aguarda cinco segundos para a limpeza e envia SIGKILL para encerrar o supervisor e os demais processos. Ao reiniciar, o daemon encerra os grupos registrados cuja identidade do líder ainda é válida antes de admitir trabalho substituto. Falhas de limpeza permanecem visíveis. Se não for possível aguardar o encerramento do supervisor, o registro do processo permanece pendente enquanto a identidade do líder continuar válida. Isso permite validar uma interrupção posterior ou fazer a limpeza ao reiniciar. Depois que o líder encerra, o erro é definitivo. O sistema nunca mais envia sinais a um grupo sem identidade comprovada. Execute contêineres em primeiro plano. Não use `docker run -d`. O autor deve limpar os recursos mantidos pelo daemon de contêineres ou pelo host remoto. Por exemplo, use `docker run --rm` com um trap de limpeza.
+
+```sh
+scratch=$(mktemp -d)
+cleanup() {
+  if [ -s "$scratch/container-id" ]; then
+    docker rm -f "$(cat "$scratch/container-id")" >/dev/null 2>&1 || :
+  fi
+  rm -f "$scratch/container-id"
+  rmdir "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+docker run --rm --cidfile "$scratch/container-id" your-scanner:tag
+```
+
+Traps não funcionam após SIGKILL ou falha do host. Os autores também precisam prever a limpeza de recursos externos durante a recuperação. O CompozyOS não deduz identidades de contêineres pelo texto do shell nem remove contêineres por workspace. A [issue #1743](https://github.com/compozy/compozy/issues/1743) acompanha o contrato explícito de responsabilidade pelos recursos externos.
+
+No cancelamento dentro do processo, o intervalo entre SIGTERM e SIGKILL é de cinco segundos. Os traps de limpeza tentam atuar nesse intervalo. Eles não garantem a limpeza após falha do daemon ou quando uma API remota demora a responder.

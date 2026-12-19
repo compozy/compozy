@@ -1,0 +1,86 @@
+---
+title: "Amplie os recursos de Loops"
+description: "Como as extensões adicionam definições de Loop, ações, verificações e fontes de monitoramento pelas interfaces do CompozyOS e uma nova capacidade de integração."
+---
+
+Os Loops usam as interfaces de [extensão](/docs/extensions) existentes do CompozyOS. Quase tudo passa pelos recursos que você já conhece, como o registro de ferramentas, a projeção de recursos e o catálogo de hooks. A única novidade no protocolo é uma capacidade de integração para fontes de monitoramento.
+
+## Distribua definições em `resources.loops`
+
+Uma extensão publica definições de Loops da mesma forma que agentes ou skills, por meio de uma lista de diretórios em `resources.loops` no manifesto.
+
+```json
+{
+  "resources": {
+    "loops": ["loops"]
+  }
+}
+```
+
+O daemon projeta cada definição como recurso `loop` com **apenas os metadados usados para correspondência**, como nome, escopo, catálogo e vínculos de início. O YAML `compozy.loop/v1` completo fica no sistema de arquivos. A resolução passa pelas camadas de Marketplace, usuário, fontes adicionais e workspace. O workspace tem prioridade. Um Loop incluído em uma extensão aparece no [catálogo](/docs/loops/catalog) junto aos seus Loops.
+
+## Ações e ferramentas
+
+O campo `kind` de uma [ação](/docs/loops/dsl-reference#action-nodes) de Loop fornecida por uma extensão é um **ID de ferramenta**. Os quatro tipos reservados `run-agent`, `run-loop`, `transform` e `goal` usam executores do CompozyOS. O registro de ferramentas do runtime resolve todos os demais tipos de ação. Assim, ferramentas nativas, de extensões e de MCP já funcionam como ações de Loop sem outro registro ou orquestrador.
+
+Para adicionar uma ação de Loop, publique uma ferramenta com a capacidade `tool.provider`. Para agrupá-la para os autores, marque-a com `loop.action` ou `loop.gate` em um conjunto de ferramentas. Todas as ações passam por `RuntimeRegistry.Call` e herdam as políticas, aprovações, ocultação de dados sensíveis e observabilidade.
+
+Uma ação de Loop distribuída por uma extensão recebe uma permissão de origem limitada às ferramentas da própria extensão. O proprietário vem dos metadados do recurso instalado e fica fixado no snapshot da execução. O autor não pode defini-lo no YAML do Loop. Continuam valendo as verificações de disponibilidade, permissão, risco, aprovação, esquema e divergência. Ferramentas de outras extensões seguem a política normal. Não ative todas as fontes externas só para um Loop de uma extensão chamar as próprias ferramentas.
+
+## Verificações do tipo `extension`
+
+Um [critério](/docs/loops/dsl-reference#the-gate-contract) de `gate` com `type: extension` chama uma ferramenta de extensão e interpreta a saída estruturada ou o código de saída como veredito. Ele usa a mesma chamada `tools/call` das demais ferramentas. Não precisa de outro método de integração.
+
+```yaml
+- id: policy_check
+  type: extension
+  tool: ext__acme_policy_scan
+  inputs: { target: "{{ .inputs.slug }}" }
+```
+
+Os outros três tipos de verificação, `command`, `agent-judge` e `human`, são nativos.
+
+## Fontes de monitoramento
+
+Um nó `watch-source` aguarda um sinal externo e inicia um ciclo do Loop quando o sinal está pronto. Este é o único caso em que os Loops exigem uma nova interface de integração. Ela inclui a capacidade `loop.watch_source` e o método de serviço `watch/poll`, chamado pelo daemon na extensão.
+
+Uma extensão declara uma fonte de monitoramento pelo SDK.
+
+```ts
+extension.watchSource("acme.pull_request", {/* options */}, async (spec, expectedStateDigest) => {
+  // event_key is required on every response, including ready: false.
+  return {
+    ready: false,
+    event_key: `pull-request:${spec.number}`,
+    state_digest: expectedStateDigest,
+    payload: {},
+  };
+});
+```
+
+A chamada `extension.watchSource()` declara automaticamente a capacidade `loop.watch_source` e registra o handler de `watch/poll`. O daemon faz uma chamada síncrona, com entrada `{ spec, expected_state_digest }` e saída `{ ready, event_key, state_digest, payload, settled_at }`. A própria tarefa do coordenador controla o ciclo de reivindicar, consultar, liberar e reivindicar de novo, sem manter uma goroutine em espera. Nesta versão, o coordenador faz consultas periódicas. A extensão não pode enviar eventos por iniciativa própria.
+
+<Callout type="warn" title="O campo event_key é obrigatório">
+  O contrato recusa respostas sem `event_key`. Nenhum digest ou campo do payload substitui essa
+  chave. Retorne uma identidade estável para cada ocorrência externa observada. Antes da admissão, o
+  CompozyOS remove espaços das extremidades, normaliza o Unicode para NFC, exige UTF-8 válido e
+  recusa valores acima de 256 bytes.
+</Callout>
+
+A identidade de admissão combina workspace, Loop, fonte e `event_key`. O CompozyOS reserva essa identidade na mesma transação que inicia a execução. Uma nova entrega da mesma ocorrência retorna um resultado estruturado de duplicidade, sem iniciar outra execução. Mantenha a chave nas novas tentativas e nas reinicializações do daemon. Só use uma chave nova para uma ocorrência externa distinta.
+
+### Comportamento do runtime de monitoramento
+
+Depois que um Loop com `watch-source` inicia, o ciclo de vida difere do de um Loop de entrega.
+
+- **`watching`** — entre ciclos, a execução fica inativa no estado `watching` até a próxima consulta. A espera não consome uma geração.
+- **Sem limite de iterações** — uma definição que contém `watch-source` usa `iteration_cap: 0` por padrão. A interface exibe `∞`. Um limite `0` nunca produz `exhausted` porque não há um número fixo de iterações para concluir o trabalho.
+- **`no-op` em ciclos sem trabalho** — um ciclo que não encontra trabalho encerra a geração com `no-op`. Ele não registra `done`, pois apenas ficou ocioso.
+- **Estagnação por silêncio** — se uma fonte monitorada ficar em silêncio além da janela definida, a execução termina em `stalled` com o motivo `watch_source_silence`, sem indicar `done`. O cálculo usa `last_progress_at` mais a janela da fonte.
+
+Extensões podem publicar tipos próprios de fontes de monitoramento para sinais externos que exijam consultas periódicas.
+
+## O que permanece igual
+
+- **Hooks** — extensões observam ou controlam Loops pela [família de hooks `loop.*`](/docs/loops/hooks) existente. Não há uma nova integração para hooks.
+- **Ferramentas de agentes** — o conjunto `compozy__loop_*` é nativo e padrão. Extensões não adicionam ferramentas de gerenciamento de Loops.
