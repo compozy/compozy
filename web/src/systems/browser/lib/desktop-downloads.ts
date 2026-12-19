@@ -28,6 +28,7 @@ export function subscribeDesktopDownloads(bridge: BrowserDesktopBridge, tab: str
     if (state === "completed") {
       toast.success(`Saved ${filename} to Downloads`, {
         id,
+        description: null,
         duration: 8000,
         action: {
           label: "Show in folder",
@@ -37,7 +38,11 @@ export function subscribeDesktopDownloads(bridge: BrowserDesktopBridge, tab: str
         },
       });
     } else {
-      toast.error(`Could not save ${filename} to Downloads.`, { id, duration: 8000 });
+      toast.error(`Could not save ${filename} to Downloads.`, {
+        id,
+        description: null,
+        duration: 8000,
+      });
     }
   });
   // Electron can complete a download after its tab closes.

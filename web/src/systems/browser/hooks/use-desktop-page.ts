@@ -29,6 +29,9 @@ export function useDesktopPickCancellation(
 function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostProps["tab"]) {
   const host = useRef<HTMLDivElement>(null);
   const id = tab.tab_id;
+  const preview = tab.viewport.mode === "fill" ? undefined : tab.viewport;
+  const width = preview?.width;
+  const height = preview?.height;
   const [failure, setFailure] = useState("");
   useLayoutEffect(() => {
     const element = host.current;
@@ -37,10 +40,10 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
         element,
         failure: setFailure,
         ready: !tab.control.draining,
-        fill: tab.viewport.mode === "fill",
+        preview: width && height ? { width, height } : undefined,
         zoom: tab.zoom ?? 1,
       });
-  }, [bridge, id, tab.control.draining, tab.viewport.mode, tab.zoom]);
+  }, [bridge, id, tab.control.draining, width, height, tab.zoom]);
   return { host, failure, retry: () => retryDesktopGuest(id) };
 }
 

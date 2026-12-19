@@ -1,13 +1,25 @@
 import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
+import { browserFrameRect } from "./browser-input";
 import { subscribeDesktopDownloads } from "./desktop-downloads";
 
 interface Slot {
   element: HTMLElement;
   ready: boolean;
-  fill: boolean;
+  preview: { width: number; height: number } | undefined;
   zoom: number;
   failure: (message: string) => void;
+}
+
+function guestLayout({ element, preview }: Slot) {
+  const box = element.getBoundingClientRect();
+  if (!preview) return { width: element.clientWidth, height: element.clientHeight, rect: box };
+  // Keep the guest at the requested CSS size. Fit its display to the same frame as the cursor.
+  const frame = browserFrameRect(box, preview);
+  return {
+    ...preview,
+    rect: new DOMRect(box.left + frame.left, box.top + frame.top, frame.width, frame.height),
+  };
 }
 
 // Moving a webview to another DOM parent destroys the Electron guest. Only the
@@ -128,9 +140,8 @@ class DesktopGuest {
           element.clientWidth &&
           element.clientHeight
       );
-    const el = active?.element;
     const stage = this.#stage;
-    if (!el || this.#failure) {
+    if (!active || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
@@ -143,22 +154,17 @@ class DesktopGuest {
       });
       return;
     }
-    if (
-      this.#ready &&
-      active?.ready &&
-      (this.#fill !== active.fill || this.#zoom !== active.zoom)
-    ) {
-      this.#fill = active.fill;
+    const el = active.element;
+    const fill = !active.preview;
+    if (this.#ready && active.ready && (this.#fill !== fill || this.#zoom !== active.zoom)) {
+      this.#fill = fill;
       this.#zoom = active.zoom;
       const attempt = this.#attempt;
-      void this.#bridge.setDisplay(this.#id, active.fill, active.zoom).catch(() => {
+      void this.#bridge.setDisplay(this.#id, fill, active.zoom).catch(() => {
         if (attempt === this.#attempt) this.#fill = undefined;
       });
     }
-    const rect = el.getBoundingClientRect();
-    // Device previews scale their stage. Preserve the guest layout in CSS pixels.
-    const width = el.clientWidth;
-    const height = el.clientHeight;
+    const { rect, width, height } = guestLayout(active);
     const scaleX = rect.width / width;
     const scaleY = rect.height / height;
     let top = 0,
