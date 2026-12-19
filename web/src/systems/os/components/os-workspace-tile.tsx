@@ -4,7 +4,14 @@ import { Check, GitBranch, Plus } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
 
-import { WorkspaceWorkingDot, workspaceWorkingLabel } from "@/systems/workspace";
+import type { WorkspacesSwitcher, WorkspacesSwitcherEntry } from "../hooks/use-workspaces-switcher";
+import { openContextMenuFromKeyboard } from "../lib/context-menu-keyboard";
+import {
+  WorkspaceProjectActions,
+  workspaceMonogram,
+  WorkspaceWorkingDot,
+  workspaceWorkingLabel,
+} from "@/systems/workspace";
 
 /** `root` = check pill; `wt` = branch badge while a worktree is the scope. */
 export type OsWorkspaceTileCurrent = "root" | "wt";
@@ -149,5 +156,69 @@ export function OsWorkspaceAddTile({ focused, className, ...props }: OsWorkspace
         {m.shell_new({}, { locale })}
       </span>
     </button>
+  );
+}
+
+/** Keeps the active menu anchored to its workspace tile while keyboard focus moves into rows. */
+export function OsWorkspaceTiles({
+  entries,
+  switcher,
+  activeWorkspaceId,
+  readySelectedWorktreeKey,
+  workingSessionsByWorkspace,
+  onLeave: leave,
+}: {
+  entries: WorkspacesSwitcherEntry[];
+  switcher: WorkspacesSwitcher;
+  activeWorkspaceId: string | null;
+  readySelectedWorktreeKey: string | null;
+  workingSessionsByWorkspace: Readonly<Record<string, number>> | undefined;
+  onLeave: () => void;
+}) {
+  return (
+    <>
+      {entries.map((entry, index) => {
+        const focused = switcher.layer !== "menu" && index === switcher.focusIndex;
+        const anchorsMenu = index === switcher.focusIndex;
+        if (entry.kind === "add") {
+          return (
+            <OsWorkspaceAddTile
+              key={entry.key}
+              data-testid="os-workspace-tile-add"
+              focused={anchorsMenu}
+              tabIndex={focused ? 0 : -1}
+              ref={switcher.registerTile(entry.key)}
+              {...switcher.tileHandlers(index)}
+            />
+          );
+        }
+        const name = entry.node.workspace.name;
+        return (
+          <WorkspaceProjectActions key={entry.key} workspace={entry.node.workspace} onLeave={leave}>
+            <OsWorkspaceTile
+              data-testid={`os-workspace-tile-${entry.key}`}
+              name={name}
+              rootMissing={entry.node.workspace.root_missing}
+              monogram={workspaceMonogram(name)}
+              workingSessions={workingSessionsByWorkspace?.[entry.key] ?? 0}
+              // The plate stays on the focused tile while the menu owns
+              // key focus — it anchors which workspace the menu belongs to.
+              focused={anchorsMenu}
+              tabIndex={focused ? 0 : -1}
+              current={
+                activeWorkspaceId !== null && entry.key === activeWorkspaceId
+                  ? readySelectedWorktreeKey
+                    ? "wt"
+                    : "root"
+                  : null
+              }
+              ref={switcher.registerTile(entry.key)}
+              {...switcher.tileHandlers(index)}
+              onKeyDown={openContextMenuFromKeyboard}
+            />
+          </WorkspaceProjectActions>
+        );
+      })}
+    </>
   );
 }

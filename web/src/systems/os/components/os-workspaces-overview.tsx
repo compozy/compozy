@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
@@ -13,8 +13,7 @@ import {
   type WorkspacesSwitcherEntry,
 } from "../hooks/use-workspaces-switcher";
 import { useWorkspacesStripScroll } from "../hooks/use-workspaces-strip-scroll";
-import { openContextMenuFromKeyboard } from "../lib/context-menu-keyboard";
-import { OsWorkspaceAddTile, OsWorkspaceTile } from "./os-workspace-tile";
+import { OsWorkspaceTiles } from "./os-workspace-tile";
 import { OsWorkspacesCaption, type OsWorkspacesCaptionModel } from "./os-workspaces-caption";
 import { OsWorkspacesHints } from "./os-workspaces-hints";
 import { OsWorkspacesStrip } from "./os-workspaces-strip";
@@ -29,7 +28,6 @@ import {
   contractHomePath,
   DESTINATION_COPY,
   groupWorkspaceTree,
-  workspaceMonogram,
   type WorkspacePayload,
   type WorkspaceTreeNode,
   type WorktreeListingByWorkspace,
@@ -151,41 +149,44 @@ function flatNode(workspace: WorkspacePayload): WorkspaceTreeNode<WorkspacePaylo
   return { workspace, gitBacked: false, worktrees: [], adoptedCount: 0, runningAgents: 0 };
 }
 
-function subtitleFor(workspaceCount: number): string {
+function subtitleFor(workspaceCount: number, locale: Locale): string {
   // Worktree counts stay on each tile's nest; the headline counts projects only.
   return workspaceCount === 1
-    ? m.shell_1_project()
-    : m.shell_projects({ workspaceCount: workspaceCount.toLocaleString(getLocale()) });
+    ? m.shell_1_project({}, { locale })
+    : m.shell_projects({ workspaceCount: workspaceCount.toLocaleString(locale) }, { locale });
 }
 
 function captionFor(
   entry: WorkspacesSwitcherEntry | undefined,
-  userHomeDir: string | undefined
+  userHomeDir: string | undefined,
+  locale: Locale
 ): OsWorkspacesCaptionModel {
   if (!entry || entry.kind === "add") {
     return {
       key: WORKSPACES_ADD_TILE_KEY,
-      title: m.shell_new_project(),
-      meta: m.shell_pick_a_project_folder(),
+      title: m.shell_new_project({}, { locale }),
+      meta: m.shell_pick_a_project_folder({}, { locale }),
     };
   }
   const rootDir = entry.node.workspace.root_dir;
   return {
     key: entry.key,
     title: entry.node.workspace.name,
-    meta: entry.node.workspace.root_missing ? m.shell_folder_not_found_2() : undefined,
+    meta: entry.node.workspace.root_missing
+      ? m.shell_folder_not_found_2({}, { locale })
+      : undefined,
     path: rootDir ? contractHomePath(rootDir, userHomeDir) : rootDir,
   };
 }
 
-const USER_CAPTION: OsWorkspacesCaptionModel = {
-  key: "user",
-  title: DESTINATION_COPY.user,
-  get meta() {
-    return m.shell_work_outside_any_project();
-  },
-  path: "~",
-};
+function userCaption(locale: Locale): OsWorkspacesCaptionModel {
+  return {
+    key: "user",
+    title: DESTINATION_COPY.user,
+    meta: m.shell_work_outside_any_project({}, { locale }),
+    path: "~",
+  };
+}
 
 /** Coordinates workspace navigation while keeping selection and cleanup inside the owning menu. */
 function OsWorkspacesStage({
@@ -295,7 +296,7 @@ function OsWorkspacesStage({
           className="mb-3.5 text-center text-form-label text-muted-foreground"
           data-testid="os-workspaces-subtitle"
         >
-          {subtitleFor(tree.length)}
+          {subtitleFor(tree.length, locale)}
         </DialogDescription>
         {empty ? (
           <div
@@ -328,7 +329,7 @@ function OsWorkspacesStage({
             trackRef={scroll.trackRef}
             trackProps={scroll.trackProps}
           >
-            <WorkspaceTiles
+            <OsWorkspaceTiles
               entries={entries}
               switcher={switcher}
               activeWorkspaceId={activeWorkspaceId}
@@ -346,7 +347,7 @@ function OsWorkspacesStage({
           />
         ) : null}
         <OsWorkspacesCaption
-          model={empty ? USER_CAPTION : captionFor(focusedEntry, userHomeDir)}
+          model={empty ? userCaption(locale) : captionFor(focusedEntry, userHomeDir, locale)}
           reducedMotion={reducedMotion}
         />
         {/* Zero-height slot: the menu hangs under the caption without ever
@@ -390,70 +391,6 @@ function OsWorkspacesStage({
         pickerShortcutLabel={shortcutLabels?.picker ?? null}
         globalScopeShortcutLabel={shortcutLabels?.globalScope ?? null}
       />
-    </>
-  );
-}
-
-/** Keeps the active menu anchored to its workspace tile while keyboard focus moves into rows. */
-function WorkspaceTiles({
-  entries,
-  switcher,
-  activeWorkspaceId,
-  readySelectedWorktreeKey,
-  workingSessionsByWorkspace,
-  onLeave: leave,
-}: {
-  entries: WorkspacesSwitcherEntry[];
-  switcher: ReturnType<typeof useWorkspacesSwitcher>;
-  activeWorkspaceId: string | null;
-  readySelectedWorktreeKey: string | null;
-  workingSessionsByWorkspace: OsWorkspacesOverviewProps["workingSessionsByWorkspace"];
-  onLeave: () => void;
-}) {
-  return (
-    <>
-      {entries.map((entry, index) => {
-        const focused = switcher.layer !== "menu" && index === switcher.focusIndex;
-        const anchorsMenu = index === switcher.focusIndex;
-        if (entry.kind === "add") {
-          return (
-            <OsWorkspaceAddTile
-              key={entry.key}
-              data-testid="os-workspace-tile-add"
-              focused={anchorsMenu}
-              tabIndex={focused ? 0 : -1}
-              ref={switcher.registerTile(entry.key)}
-              {...switcher.tileHandlers(index)}
-            />
-          );
-        }
-        const name = entry.node.workspace.name;
-        return (
-          <WorkspaceProjectActions key={entry.key} workspace={entry.node.workspace} onLeave={leave}>
-            <OsWorkspaceTile
-              data-testid={`os-workspace-tile-${entry.key}`}
-              name={name}
-              rootMissing={entry.node.workspace.root_missing}
-              monogram={workspaceMonogram(name)}
-              workingSessions={workingSessionsByWorkspace?.[entry.key] ?? 0}
-              // The plate stays on the focused tile while the menu owns
-              // key focus — it anchors which workspace the menu belongs to.
-              focused={anchorsMenu}
-              tabIndex={focused ? 0 : -1}
-              current={
-                activeWorkspaceId !== null && entry.key === activeWorkspaceId
-                  ? readySelectedWorktreeKey
-                    ? "wt"
-                    : "root"
-                  : null
-              }
-              ref={switcher.registerTile(entry.key)}
-              {...switcher.tileHandlers(index)}
-              onKeyDown={openContextMenuFromKeyboard}
-            />
-          </WorkspaceProjectActions>
-        );
-      })}
     </>
   );
 }
