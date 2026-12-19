@@ -229,6 +229,35 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	}
 }
 
+func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
+	if e.SessionID != "" {
+		return
+	}
+	switch e.Method {
+	case cdpPageFrameNavigated:
+		if p.Frame.ParentID == "" {
+			t.pageContext = 0
+			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
+				t.info.URL = t.values.Scrub(p.Frame.URL)
+				t.info.LoadError = nil
+				t.info.Title = ""
+				t.info.FaviconURL = ""
+			}
+			t.queueMetadata()
+			t.media.mainFrameID = p.Frame.ID
+			t.media.capturedLoaderID = ""
+			t.info.PendingFileChoosers = []FileChooser{}
+			t.info.PendingDialog = nil
+		}
+	case cdpPageNavigatedWithinDocument:
+		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
+			t.info.URL = t.values.Scrub(p.URL)
+			t.info.LoadError = nil
+			t.queueMetadata()
+		}
+	}
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	t.mu.Lock()
@@ -248,27 +277,8 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameStopped:
 		t.info.Loading = false
 		t.queueMetadata()
-	case cdpPageFrameNavigated:
-		if p.Frame.ParentID == "" && sid == "" {
-			t.pageContext = 0
-			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
-				t.info.URL = t.values.Scrub(p.Frame.URL)
-				t.info.LoadError = nil
-				t.info.Title = ""
-				t.info.FaviconURL = ""
-			}
-			t.queueMetadata()
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
-		}
-	case cdpPageNavigatedWithinDocument:
-		if sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.info.URL = t.values.Scrub(p.URL)
-			t.info.LoadError = nil
-			t.queueMetadata()
-		}
+	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+		t.trackNavigationLocked(e, p)
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()
 		t.requests[key] = LogEntry{

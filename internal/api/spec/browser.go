@@ -15,6 +15,7 @@ const (
 	browserTabPath        = browserTabsPath + "/{tab_id}"
 	browserRelayID        = "browserDesktopRelay"
 	browserStreamID       = "browserStream"
+	browserJournalListID  = "browserJournalList"
 	browserExportID       = "browserJournalExport"
 	browserPDFID          = "browserPdf"
 	browserUploadsID      = "browserUploads"
@@ -241,7 +242,8 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserDownloadList{},
 		},
 		{
-			httpMethodPost, browserTabPath + "/downloads/{download_id}/dismiss", browserDismissID, "Dismiss a download",
+			httpMethodPost, browserTabPath + "/downloads/{download_id}/dismiss", browserDismissID,
+			"Dismiss a download. This operation is idempotent.",
 			AppAccessDenied, nil, contract.BrowserOK{},
 		},
 		{
@@ -290,7 +292,7 @@ func browserLoginAndAuditRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserVaultDeleted{},
 		},
 		{
-			httpMethodGet, journal, "browserJournalList", "Browser journal list",
+			httpMethodGet, journal, browserJournalListID, "Browser journal list",
 			AppAccessAllowed, nil, contract.BrowserJournalPage{},
 		},
 		{
@@ -298,7 +300,7 @@ func browserLoginAndAuditRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserJournalFacets{},
 		},
 		{
-			httpMethodGet, journal + "/recent-visits", browserVisitsID, "List recent visits",
+			httpMethodGet, journal + "/recent-visits", browserVisitsID, "List up to 32 recent visits",
 			AppAccessDenied, nil, contract.BrowserRecentVisits{},
 		},
 		{
@@ -329,12 +331,13 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, enumQueryParam("w", "Thumbnail width in pixels", []string{"320", "480"}))
 	case browserUploadsID:
 		params = append(params, decimalUint64QueryParam("document_gen", "Document generation for this file chooser"))
-	case "browserJournalList", browserExportID, browserFacetsID:
-		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "actor_kind", "q", "since", "until"} {
+	case browserJournalListID, browserExportID, browserFacetsID:
+		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "q", "since", "until"} {
 			params = append(params, queryParam(key, "Journal filter", false))
 		}
 		params = append(
 			params,
+			enumQueryParam("actor_kind", "Journal actor", schemaEnumValues[reflect.TypeFor[browser.ActorKind]()]),
 			enumQueryParam("outcome", "Journal outcome", schemaEnumValues[reflect.TypeFor[browser.ActionOutcome]()]),
 		)
 		if operationID != browserFacetsID {
@@ -384,15 +387,21 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	}
 	responses := []ResponseSpec{response}
 	for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
+		description := "Browser operation failed"
+		if status == 409 && (operationID == "browserAct" || operationID == browserUploadsID) {
+			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStalePrompt) + "."
+		}
 		responses = append(
 			responses,
-			ResponseSpec{Status: status, Description: "Browser operation failed", Body: contract.BrowserError{}},
+			ResponseSpec{Status: status, Description: description, Body: contract.BrowserError{}},
 		)
 	}
 	switch operationID {
-	case browserFacetsID, browserVisitsID, browserDownloadsID, browserDismissID:
+	case browserJournalListID, browserExportID, browserFacetsID:
 		responses = append(responses, ResponseSpec{
-			Status: 501, Description: "The browser operation is not available.", Body: contract.BrowserError{},
+			Status:      501,
+			Description: "The journal does not support the outcome filter yet.",
+			Body:        contract.BrowserError{},
 		})
 	}
 	if operationID == "browserOpen" || operationID == "browserInstall" {

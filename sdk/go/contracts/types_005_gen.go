@@ -26,26 +26,32 @@ type BrowserJournalExport struct {
 }
 
 type BrowserJournalExportParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Since       string `json:"since,omitempty"`
-	Until       string `json:"until,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-	Format      string `json:"format"`
+	ActorKind   ActorKind     `json:"actor_kind,omitempty"`
+	Outcome     ActionOutcome `json:"outcome,omitempty"`
+	Q           string        `json:"q,omitempty"`
+	WorkspaceID string        `json:"workspace_id"`
+	TabID       string        `json:"tab_id,omitempty"`
+	SessionID   string        `json:"session_id,omitempty"`
+	Kind        string        `json:"kind,omitempty"`
+	Since       string        `json:"since,omitempty"`
+	Until       string        `json:"until,omitempty"`
+	Cursor      string        `json:"cursor,omitempty"`
+	Limit       int           `json:"limit,omitempty"`
+	Format      string        `json:"format"`
 }
 
 type BrowserJournalListParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Since       string `json:"since,omitempty"`
-	Until       string `json:"until,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
+	ActorKind   ActorKind     `json:"actor_kind,omitempty"`
+	Outcome     ActionOutcome `json:"outcome,omitempty"`
+	Q           string        `json:"q,omitempty"`
+	WorkspaceID string        `json:"workspace_id"`
+	TabID       string        `json:"tab_id,omitempty"`
+	SessionID   string        `json:"session_id,omitempty"`
+	Kind        string        `json:"kind,omitempty"`
+	Since       string        `json:"since,omitempty"`
+	Until       string        `json:"until,omitempty"`
+	Cursor      string        `json:"cursor,omitempty"`
+	Limit       int           `json:"limit,omitempty"`
 }
 
 type BrowserJournalPage struct {

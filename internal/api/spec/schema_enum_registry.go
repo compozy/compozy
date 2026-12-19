@@ -34,8 +34,19 @@ const (
 	specUnknownKey = "unknown"
 )
 
+var browserRuntimeReasons = []string{
+	"requested", "remote", "unattended", "visible_desktop",
+	"desktop_unavailable", "attach_failed", "profile_lease", "runtime_switch",
+}
+
+var browserDownloadStates = []string{"ready"}
+
 var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 	withGoalSchemaEnumValues(map[reflect.Type][]string{
+		reflect.TypeFor[browser.ActorKind](): {
+			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
+			string(browser.ActorApp), string(browser.ActorSystem),
+		},
 		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing"},
 		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
 		reflect.TypeFor[browser.CloseReason](): {

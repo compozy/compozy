@@ -5245,7 +5245,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * List recent visits
+   * List up to 32 recent visits
    */
   public browserRecentVisits<ThrowOnError extends boolean = true>(
     options: Options<BrowserRecentVisitsData, ThrowOnError>
@@ -5752,7 +5752,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Dismiss a download
+   * Dismiss a download. This operation is idempotent.
    */
   public browserDownloadDismiss<ThrowOnError extends boolean = true>(
     options: Options<BrowserDownloadDismissData, ThrowOnError>

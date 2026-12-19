@@ -36,6 +36,36 @@ func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, _, id s
 
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the journal filters when the handler decodes the query", func(t *testing.T) {
+		t.Parallel()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/browser-journal?actor_kind=extension&outcome=failed&q=A%2BB+%26+C", nil)
+		raw, err := browserInput(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req browser.JournalListRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.ActorKind != browser.ActorExtension || req.Outcome != "failed" || req.Q != "A+B & C" {
+			t.Fatalf("Journal filters = %+v", req)
+		}
+	})
+	t.Run("Should use the download ID from the path when the body names another file", func(t *testing.T) {
+		t.Parallel()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Params = gin.Params{{Key: "download_id", Value: "selected"}}
+		raw, err := browserPathInput(c, []byte(`{"download_id":"other"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req browser.DownloadInfo
+		if err := json.Unmarshal(raw, &req); err != nil || req.DownloadID != "selected" {
+			t.Fatalf("Download selection = %s, error = %v", raw, err)
+		}
+	})
 	t.Run("Should enforce app access with and without an Origin header", func(t *testing.T) {
 		t.Parallel()
 		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})

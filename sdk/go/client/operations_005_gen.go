@@ -326,7 +326,7 @@ type BrowserRecentVisitsParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserRecentVisits List recent visits
+// BrowserRecentVisits List up to 32 recent visits
 func (c *Client) BrowserRecentVisits(ctx context.Context, params BrowserRecentVisitsParams) (*RecentVisits, error) {
 	path := "/api/workspaces/{workspace_id}/browser-journal/recent-visits"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

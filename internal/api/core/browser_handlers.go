@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/wire"
@@ -17,8 +18,10 @@ import (
 )
 
 const (
-	errorCodeKey = "code"
-	limitKey     = "limit"
+	errorCodeKey      = "code"
+	limitKey          = "limit"
+	journalOutcomeKey = "outcome"
+	downloadIDKey     = "download_id"
 )
 
 type BrowserService interface {
@@ -34,8 +37,19 @@ func recordBrowserCloseError(c *gin.Context, err error) {
 	}
 }
 
+func staleBrowserPrompt() *browser.Error {
+	return &browser.Error{
+		Code:    browser.ErrorCodeStalePrompt,
+		Message: "Read the current browser prompt before you answer.",
+	}
+}
+
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
+		if e.Code == browser.ErrorCodeStaleRef && strings.HasSuffix(c.FullPath(), "/uploads") &&
+			c.Query("document_gen") != "" {
+			e = staleBrowserPrompt()
+		}
 		if e.Code == browser.ErrorCodeWorkspaceAccessDenied {
 			c.JSON(http.StatusForbidden, e)
 			return
@@ -65,7 +79,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	fields := map[string]any{}
 	for _, key := range []string{
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
+		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", journalOutcomeKey,
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
@@ -87,15 +101,27 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-func browserOperationUnavailable(c *gin.Context, op string) bool {
-	switch op {
-	case "journal-facets", "recent-visits", "downloads", "download-dismiss":
-		c.JSON(http.StatusNotImplemented, browser.Error{
-			Code: "not_implemented", Message: "The daemon does not support this browser operation yet.",
-		})
-		return true
+func (h *BaseHandlers) browserArtifact(c *gin.Context, actor browser.Actor) {
+	src, err := h.Browser.GetArtifact(c.Request.Context(), actor, c.Param("id"))
+	if err != nil {
+		browserError(c, err)
+		return
 	}
-	return false
+	defer func() { recordBrowserCloseError(c, src.Body.Close()) }()
+	artifact := src
+	if width, ok := c.GetQuery("w"); ok {
+		artifact, err = BrowserThumbnail(src, width)
+		if err != nil {
+			browserError(c, err)
+			return
+		}
+		defer func() { recordBrowserCloseError(c, artifact.Body.Close()) }()
+	}
+	headers := map[string]string{
+		cacheControlHeader:       cacheControlNoStore,
+		contentTypeOptionsHeader: contentTypeNoSniff,
+	}
+	c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, headers)
 }
 
 func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
@@ -109,8 +135,15 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
-		if browserOperationUnavailable(c, op) {
-			return
+		switch op {
+		case "journal-list", "journal-export", "journal-facets":
+			// Reject this filter until the journal store applies it before pagination.
+			if c.Query(journalOutcomeKey) != "" {
+				c.JSON(http.StatusNotImplemented, browser.Error{
+					Code: "not_implemented", Message: "The journal does not support the outcome filter yet.",
+				})
+				return
+			}
 		}
 		ctx := c.Request.Context()
 		id := c.Param("tab_id")
@@ -121,19 +154,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			id = c.Query("ref")
 		}
 		if op == "artifact" {
-			artifact, err := h.Browser.GetArtifact(ctx, actor, c.Param("id"))
-			if err != nil {
-				browserError(c, err)
-				return
-			}
-			defer func() {
-				recordBrowserCloseError(c, artifact.Body.Close())
-			}()
-			headers := map[string]string{
-				cacheControlHeader:       cacheControlNoStore,
-				contentTypeOptionsHeader: contentTypeNoSniff,
-			}
-			c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, headers)
+			h.browserArtifact(c, actor)
 			return
 		}
 		raw, err := browserInput(c)
@@ -179,8 +200,11 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		c.JSON(http.StatusOK, browserViewerResult(ctx, value))
 	}
 }
+
 func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
-	for param, key := range map[string]string{"sid": "annotation_session_id", "req_id": "request_id"} {
+	for param, key := range map[string]string{
+		"sid": "annotation_session_id", "req_id": "request_id", downloadIDKey: downloadIDKey,
+	} {
 		id := c.Param(param)
 		if id == "" {
 			continue
@@ -199,6 +223,13 @@ func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
 		return json.Marshal(fields)
 	}
 	return raw, nil
+}
+
+// Only an identified dialog answer uses the prompt conflict. Legacy actions keep the stale reference code.
+func identifiedDialogAnswer(raw []byte) bool {
+	var req browser.ActRequest
+	return json.Unmarshal(raw, &req) == nil && req.Action == "dialog" && req.Dialog != nil &&
+		(req.Dialog.DialogID != "" || req.Dialog.DocumentGen != 0)
 }
 
 // Find and profile preview are interactive requests. They never enter the tool or action journal.
@@ -240,6 +271,11 @@ func (h *BaseHandlers) browserRequest(c *gin.Context, a browser.Actor, op, id st
 		}
 		return service.ProfileClear(ctx, a, id, preview)
 	default:
-		return h.Browser.Execute(ctx, a, op, id, raw)
+		result, err := h.Browser.Execute(ctx, a, op, id, raw)
+		if op == "act" && errors.Is(err, &browser.Error{Code: browser.ErrorCodeStaleRef}) &&
+			identifiedDialogAnswer(raw) {
+			return nil, staleBrowserPrompt()
+		}
+		return result, err
 	}
 }

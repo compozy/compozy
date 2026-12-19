@@ -68,6 +68,7 @@ const (
 	fieldTagName             = "tag_name"
 	fieldText                = "text"
 	fieldType                = "type"
+	fieldURL                 = "url"
 	fieldValue               = "value"
 	fieldViewport            = "viewport"
 	fieldWidth               = "width"
