@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
+import type { BrowserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
 import type {
   BrowserAnnotationSession,
@@ -19,10 +20,15 @@ import {
   type browserRegion,
 } from "../lib/browser-annotations";
 import { pendingBrowserAnnotationsStore } from "../stores/pending-browser-annotations-store";
+import { useDesktopPickCancellation } from "./use-desktop-page";
 
 const onError = (error: Error) => toast.error(error.message);
 export type BrowserAnnotationEditor = ReturnType<typeof useBrowserAnnotations>;
-export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: BrowserTab) {
+export function useBrowserAnnotations(
+  props: BrowserWindowAppProps,
+  tab: BrowserTab,
+  desktopBridge?: BrowserDesktopBridge
+) {
   const {
     workspaceId,
     computerId,
@@ -176,6 +182,14 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
     },
     onError,
   });
+  useDesktopPickCancellation(
+    desktopBridge,
+    tabId,
+    tool === "select" ? session?.annotation_session_id : undefined,
+    () => {
+      if (session === live.current && !cancel.isPending && !submit.isPending) cancel.mutate();
+    }
+  );
   const busy =
     start.isPending ||
     cancel.isPending ||

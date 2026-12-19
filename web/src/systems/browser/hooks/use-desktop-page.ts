@@ -1,9 +1,26 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
-import type { CompozyShellBridge } from "@/systems/os";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "../lib/browser-desktop";
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
 import type { BrowserPoint } from "../lib/browser-wire-client";
+
+export function useDesktopPickCancellation(
+  bridge: BrowserDesktopBridge | undefined,
+  tabId: string,
+  sessionId: string | undefined,
+  onCancel: () => void
+) {
+  const cancel = useEffectEvent((id: unknown) => {
+    if (sessionId && id === sessionId) onCancel();
+  });
+  useEffect(() => {
+    if (!bridge || !sessionId) return;
+    return subscribeToBrowser(bridge, tabId, "pick_cancelled", data => {
+      cancel(data.annotation_session_id);
+    });
+  }, [bridge, tabId, sessionId]);
+}
+
 export function useDesktopPage({
   bridge,
   tab,
@@ -11,7 +28,7 @@ export function useDesktopPage({
   onPick,
   onDevTools,
   onPopup,
-}: ElectronBrowserHostProps & { bridge: NonNullable<CompozyShellBridge["browser"]> }) {
+}: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
   const host = useRef<HTMLDivElement>(null);
   const id = tab.tab_id;
   const [cursor, setCursor] = useState<BrowserPoint>();
@@ -50,10 +67,8 @@ export function useDesktopPage({
       name: Parameters<BrowserDesktopBridge["on"]>[0],
       callback: (data: Record<string, unknown>) => void
     ) => subscribeToBrowser(bridge, id, name, callback);
-    const stopOpen = bridge.on("open_tab", data => {
-      if (data.tab_id === id) restart();
-    });
     const unsubscribe = [
+      listen("open_tab", restart),
       listen("popup", data => {
         if (typeof data.url === "string") popup(data.url);
       }),
@@ -95,7 +110,6 @@ export function useDesktopPage({
     return () => {
       active = false;
       clearTimeout(timer);
-      stopOpen();
       for (const off of unsubscribe) off();
       guest.removeEventListener("destroyed", guestGone);
       guest.removeEventListener("close", guestGone);

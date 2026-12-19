@@ -30,10 +30,10 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const [confirm, setConfirm] = useState<"switch" | "clear">();
   const [zoom, setZoom] = useState(props.defaultZoom ?? 100);
   const [appearance, setAppearance] = useState(props.defaultAppearance ?? "System");
-  const editor = useBrowserAnnotations(props, tab);
   const remote = isRemoteComputerId(computerId);
   const desktop = tab.runtime === "desktop";
   const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
+  const editor = useBrowserAnnotations(props, tab, desktop ? bridge : undefined);
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   const invalidateBrowser = () =>
     void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
