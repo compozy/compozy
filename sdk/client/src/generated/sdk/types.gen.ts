@@ -5388,6 +5388,7 @@ export type JournalFacet = {
 export type JournalFacets = {
   actors: Array<JournalFacet>;
   kinds: Array<JournalFacet>;
+  outcomes: Array<JournalFacet>;
   sessions: Array<JournalFacet>;
   tabs: Array<JournalFacet>;
 };
@@ -39944,6 +39945,10 @@ export type BrowserJournalListData = {
      */
     until?: string;
     /**
+     * Journal outcome
+     */
+    outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+    /**
      * Next page cursor
      */
     cursor?: string;
@@ -40047,6 +40052,10 @@ export type BrowserJournalExportData = {
      * Journal filter
      */
     until?: string;
+    /**
+     * Journal outcome
+     */
+    outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
     /**
      * Next page cursor
      */
@@ -40153,6 +40162,10 @@ export type BrowserJournalFacetsData = {
      * Journal filter
      */
     until?: string;
+    /**
+     * Journal outcome
+     */
+    outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
     /**
      * Act as this profile by name
      */

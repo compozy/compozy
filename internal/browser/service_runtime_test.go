@@ -118,8 +118,10 @@ func TestServiceRuntime(t *testing.T) {
 			attaches++
 			preview, err := m.Get(ctx, a, tab.ID)
 			requireOK(t, err)
-			if preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop || !preview.Control.Draining ||
-				preview.URL != blankURL || preview.Viewport.Width == 0 {
+			if preview.State != "attaching" || preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop ||
+				!preview.Control.Draining ||
+				preview.URL != blankURL ||
+				preview.Viewport.Width == 0 {
 				t.Fatalf("desktop attachment = %+v", preview)
 			}
 			ids, err := m.RestorableTabs(ctx, a, nil)
@@ -287,7 +289,12 @@ func TestServiceRuntime(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("The tab did not observe the driver crash.")
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.closed {
+			t.Fatal("The crashed driver is still open.")
+		}
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		if len(page.cookies) != 1 || page.cookies[0].Name != "saved" {
@@ -308,6 +315,15 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		req.Scope = "profile"
+		desktop.onAttach = func(ctx context.Context, _ DesktopTab) {
+			for _, id := range []string{first.TabID, second.TabID} {
+				view, err := m.Get(ctx, a, id)
+				requireOK(t, err)
+				if view.State != "switching" || view.Viewer.CanDrive || view.Viewer.CanClose {
+					t.Fatalf("Switch in progress = %+v", view)
+				}
+			}
+		}
 		desktop.reject = true
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
 		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].closed || !desktop.pages[1].closed {
@@ -316,7 +332,7 @@ func TestServiceRuntime(t *testing.T) {
 		for _, id := range []string{first.TabID, second.TabID} {
 			tab, err := m.Get(ctx, a, id)
 			requireOK(t, err)
-			if tab.Runtime != RuntimeHeadless || tab.Control.Draining {
+			if tab.State != "ready" || tab.Runtime != RuntimeHeadless || tab.Control.Draining {
 				t.Fatal("The source tab did not resume.")
 			}
 		}
@@ -411,7 +427,7 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		live, err := m.lookup(ctx, a, initial.TabID)
 		requireOK(t, err)
-		requireOK(t, m.closeTab(ctx, live, false))
+		requireOK(t, m.closeTab(ctx, live, ""))
 		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
 			return map[string]bool{initial.TabID: true}, nil
 		}, nil))

@@ -42,7 +42,7 @@ func (m *Manager) reserve(t *liveTab, reuse, restore bool) (*liveTab, error) {
 	}
 	cfg := m.liveConfig()
 	if len(m.tabs) >= cfg.MaxTabs || count >= cfg.WorkspaceTabs {
-		return nil, failure(ErrorCodeTabLimitReached, "Close a browser tab before you open another tab.")
+		return nil, failure(ErrorCodeTabLimitReached, "Tab limit reached. Close a tab in Browser and try again.")
 	}
 	m.tabs[t.id] = t
 	return nil, nil
@@ -82,36 +82,16 @@ func (m *Manager) open(
 	if err := m.prepareOpen(ctx, a, &r); err != nil {
 		return TabSnapshot{}, err
 	}
-	t := &liveTab{
-		manager:  m,
-		id:       id,
-		owner:    a,
-		activity: time.Now(),
-		frames:   map[string]string{"": ""},
-		requests: make(map[string]LogEntry),
-		profile: headless.Profile{
-			ProfileID:      a.ProfileID,
-			WorkspaceID:    a.WorkspaceID,
-			BrowserProfile: r.BrowserProfile,
-			Ephemeral:      r.BrowserProfile == profileIncognito,
-		},
-		info: TabSnapshot{
-			TabID:               id,
-			BrowserProfile:      r.BrowserProfile,
-			Runtime:             r.Runtime,
-			URL:                 r.URL,
-			Viewport:            r.Viewport,
-			Zoom:                r.zoom,
-			ColorScheme:         r.colorScheme,
-			PendingFileChoosers: []FileChooser{},
-		},
-	}
+	t := m.newLiveTab(a, id, r)
 	existing, err := m.reserve(t, r.ReuseExisting, restore)
 	if err != nil {
 		return TabSnapshot{}, err
 	}
 	if existing != nil {
-		return existing.snapshot(), nil
+		m.mu.Lock()
+		view := existing.viewLocked(a)
+		m.mu.Unlock()
+		return view, nil
 	}
 	defer func() {
 		if err != nil {
@@ -129,7 +109,7 @@ func (m *Manager) open(
 		return TabSnapshot{}, err
 	}
 	m.mu.Lock()
-	if m.closed || m.removing[a.WorkspaceID] != "" || restore && !m.canRestoreLocked(t) {
+	if m.closed || t.driverStopped() || m.removing[a.WorkspaceID] != "" || restore && !m.canRestoreLocked(t) {
 		m.mu.Unlock()
 		if !restore && !t.profile.Ephemeral {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -141,8 +121,10 @@ func (m *Manager) open(
 	delete(m.dormant, id)
 	t.attaching = nil
 	t.ready = true
+	t.opening = false
+	view := t.viewLocked(a)
 	m.mu.Unlock()
-	return t.snapshot(), nil
+	return view, nil
 }
 
 func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
@@ -224,4 +206,37 @@ func (t *liveTab) startPopup(sid string) {
 			slog.WarnContext(boot, "Cannot initialize browser popup", fieldTabID, t.id, "error", err)
 		}
 	})
+}
+
+func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
+	origin := r.origin
+	if origin.CreatorKind == "" {
+		origin = TabOrigin{CreatorKind: a.Kind, Background: a.Kind == ActorAgent}
+	}
+	return &liveTab{
+		opening:  true,
+		manager:  m,
+		id:       id,
+		owner:    a,
+		activity: time.Now(),
+		frames:   map[string]string{"": ""},
+		requests: make(map[string]LogEntry),
+		profile: headless.Profile{
+			ProfileID:      a.ProfileID,
+			WorkspaceID:    a.WorkspaceID,
+			BrowserProfile: r.BrowserProfile,
+			Ephemeral:      r.BrowserProfile == profileIncognito,
+		},
+		info: TabSnapshot{
+			TabID:               id,
+			Origin:              &origin,
+			BrowserProfile:      r.BrowserProfile,
+			Runtime:             r.Runtime,
+			URL:                 r.URL,
+			Viewport:            r.Viewport,
+			Zoom:                r.zoom,
+			ColorScheme:         r.colorScheme,
+			PendingFileChoosers: []FileChooser{},
+		},
+	}
 }

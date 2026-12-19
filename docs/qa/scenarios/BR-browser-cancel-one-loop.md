@@ -22,7 +22,9 @@ Integrated Browser · S11 · US-019 · IT-018 · UT-050
 2. Confirm both open headless tabs without a window. Record each run's tab IDs.
 3. Open a human tab in that browser profile. Leave the other run active.
 4. Restart the test daemon and cancel one run. Compare the live list with the recorded IDs.
-5. Interact with the surviving pages. Confirm neither lost its browser process.
-6. Leave an unpinned autonomous tab idle beyond its timeout. Check that the daemon closes it.
+5. Read a canceled tab in its original scope. Expect HTTP 404 with reason `loop_cancelled`.
+6. Repeat from another workspace. Confirm that the response omits the reason.
+7. Interact with the surviving pages. Confirm neither lost its browser process.
+8. Read an unpinned tab without a viewer until its idle timeout. Expect HTTP 404 with reason `idle`.
 
 2026-12-19 · Local scope. No concurrent provider runs. The local operator opened independent tabs. This does not establish cancellation behavior between Loops.

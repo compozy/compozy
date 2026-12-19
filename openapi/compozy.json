@@ -19423,6 +19423,12 @@
             },
             "type": "array"
           },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/JournalFacet"
+            },
+            "type": "array"
+          },
           "sessions": {
             "items": {
               "$ref": "#/components/schemas/JournalFacet"
@@ -19439,6 +19445,7 @@
         "required": [
           "actors",
           "kinds",
+          "outcomes",
           "sessions",
           "tabs"
         ],
@@ -106680,6 +106687,20 @@
             }
           },
           {
+            "description": "Journal outcome",
+            "in": "query",
+            "name": "outcome",
+            "schema": {
+              "enum": [
+                "ok",
+                "failed",
+                "interrupted",
+                "applied_unrecorded"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Next page cursor",
             "in": "query",
             "name": "cursor",
@@ -106884,6 +106905,20 @@
             "in": "query",
             "name": "until",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Journal outcome",
+            "in": "query",
+            "name": "outcome",
+            "schema": {
+              "enum": [
+                "ok",
+                "failed",
+                "interrupted",
+                "applied_unrecorded"
+              ],
               "type": "string"
             }
           },
@@ -107094,6 +107129,20 @@
             "in": "query",
             "name": "until",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Journal outcome",
+            "in": "query",
+            "name": "outcome",
+            "schema": {
+              "enum": [
+                "ok",
+                "failed",
+                "interrupted",
+                "applied_unrecorded"
+              ],
               "type": "string"
             }
           },

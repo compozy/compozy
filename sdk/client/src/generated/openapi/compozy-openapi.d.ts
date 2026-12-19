@@ -15404,6 +15404,7 @@ export interface components {
     JournalFacets: {
       actors: components["schemas"]["JournalFacet"][];
       kinds: components["schemas"]["JournalFacet"][];
+      outcomes: components["schemas"]["JournalFacet"][];
       sessions: components["schemas"]["JournalFacet"][];
       tabs: components["schemas"]["JournalFacet"][];
     };
@@ -59922,6 +59923,8 @@ export interface operations {
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Next page cursor */
         cursor?: string;
         /** @description Page size */
@@ -60047,6 +60050,8 @@ export interface operations {
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Next page cursor */
         cursor?: string;
         /** @description Page size */
@@ -60172,6 +60177,8 @@ export interface operations {
         since?: string;
         /** @description Journal filter */
         until?: string;
+        /** @description Journal outcome */
+        outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
         /** @description Act as this profile by name */
         profile?: string;
       };

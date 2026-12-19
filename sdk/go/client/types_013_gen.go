@@ -48,6 +48,7 @@ type JournalFacet struct {
 
 // JournalFacets is a daemon API value.
 type JournalFacets struct {
+	Outcomes []JournalFacet `json:"outcomes"`
 	Tabs     []JournalFacet `json:"tabs"`
 	Sessions []JournalFacet `json:"sessions"`
 	Kinds    []JournalFacet `json:"kinds"`

@@ -80,7 +80,14 @@ func TestBrowserPersistence(t *testing.T) {
 		defer site.Close()
 		first, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
 		requireOK(t, err)
-		second, err := m.Open(ctx, a, OpenRequest{})
+		operator := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			WorkspaceID: a.WorkspaceID,
+			ProfileID:   a.ProfileID,
+		}
+		second, err := m.Open(ctx, operator, OpenRequest{})
 		requireOK(t, err)
 		third, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)

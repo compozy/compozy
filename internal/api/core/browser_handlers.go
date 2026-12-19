@@ -64,7 +64,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	fields := map[string]any{}
 	for _, key := range []string{
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format",
+		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
@@ -175,7 +175,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			c.Data(http.StatusOK, "application/zip", archive.Content)
 			return
 		}
-		c.JSON(http.StatusOK, value)
+		c.JSON(http.StatusOK, browserViewerResult(ctx, value))
 	}
 }
 func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {

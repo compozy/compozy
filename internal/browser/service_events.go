@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -42,13 +43,13 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
-					cancel()
+					t.failEventWorker(life)
 					return
 				}
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
-					cancel()
+					t.failEventWorker(life)
 					return
 				}
 			}
@@ -224,4 +225,31 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry)
 	}
 	return nil
+}
+
+// The manager owns cleanup because stopping the driver joins this worker.
+func (t *liveTab) failEventWorker(life context.Context) {
+	m := t.manager
+	if life.Err() != nil || m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer t.cancel()
+	if m.closed || m.tabs[t.id] != t || !t.ready {
+		return
+	}
+	m.cleanup.Go(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), 10*time.Second)
+		defer cancel()
+		var err error
+		if t.snapshot().Runtime == RuntimeDesktop {
+			err = m.desktopDetached(ctx, t)
+		} else {
+			err = m.closeTab(ctx, t, CloseCrashed)
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "Cannot retire the failed browser tab.", fieldTabID, t.id, "error", err)
+		}
+	})
 }

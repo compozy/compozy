@@ -101,6 +101,7 @@ type BrowserJournalExportParams struct {
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	Outcome     *string `url:"outcome"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
 	Format      string  `url:"format"`
@@ -133,6 +134,9 @@ func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournal
 	if params.Until != nil {
 		query.Set("until", *params.Until)
 	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
 	}
@@ -163,6 +167,7 @@ type BrowserJournalFacetsParams struct {
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	Outcome     *string `url:"outcome"`
 	Profile     *string `url:"profile"`
 }
 
@@ -192,6 +197,9 @@ func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournal
 	if params.Until != nil {
 		query.Set("until", *params.Until)
 	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -215,6 +223,7 @@ type BrowserJournalListParams struct {
 	Q           *string `url:"q"`
 	Since       *string `url:"since"`
 	Until       *string `url:"until"`
+	Outcome     *string `url:"outcome"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
@@ -245,6 +254,9 @@ func (c *Client) BrowserJournalList(ctx context.Context, params BrowserJournalLi
 	}
 	if params.Until != nil {
 		query.Set("until", *params.Until)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)

@@ -175,5 +175,21 @@ func TestBrowserAccess(t *testing.T) {
 		if !closed.Closed || closed.TabID != tab.TabID {
 			t.Fatalf("close = %+v", closed)
 		}
+		for ws, reason := range map[string]browser.CloseReason{"ws": browser.CloseByUser, "other": ""} {
+			endpoint := host + "/api/workspaces/" + ws + "/browsers" + path
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint, http.NoBody)
+			browserCheck(t, err)
+			client := &http.Client{Timeout: 5 * time.Second}
+			response, err := client.Do(req)
+			browserCheck(t, err)
+			var missing browser.Error
+			err = json.NewDecoder(response.Body).Decode(&missing)
+			browserCheck(t, response.Body.Close())
+			browserCheck(t, err)
+			if response.StatusCode != http.StatusNotFound || missing.Code != browser.ErrorCodeTabNotFound ||
+				missing.Reason != reason {
+				t.Fatalf("Closed tab in %s = %d %+v", ws, response.StatusCode, missing)
+			}
+		}
 	})
 }

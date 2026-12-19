@@ -1,10 +1,12 @@
 package spec
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/browser"
 )
 
 const (
@@ -324,6 +326,10 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "actor_kind", "q", "since", "until"} {
 			params = append(params, queryParam(key, "Journal filter", false))
 		}
+		params = append(
+			params,
+			enumQueryParam("outcome", "Journal outcome", schemaEnumValues[reflect.TypeFor[browser.ActionOutcome]()]),
+		)
 		if operationID != browserFacetsID {
 			params = append(params, queryParam("cursor", "Next page cursor", false), limit)
 		}

@@ -96,6 +96,7 @@ type Viewport struct {
 }
 type OpenRequest struct {
 	// Only restoration supplies previous display settings.
+	origin         TabOrigin
 	zoom           float64
 	colorScheme    string
 	URL            string      `json:"url"`
@@ -396,15 +397,16 @@ type VaultBrowserPolicy struct {
 	SetVaultPolicyRequest
 }
 type JournalListRequest struct {
-	ActorKind ActorKind `json:"actor_kind,omitempty"`
-	Q         string    `json:"q,omitempty"`
-	TabID     string    `json:"tab_id"`
-	SessionID string    `json:"session_id"`
-	Kind      string    `json:"kind"`
-	Cursor    string    `json:"cursor"`
-	Since     time.Time `json:"since"`
-	Until     time.Time `json:"until"`
-	Limit     int       `json:"limit"`
+	Outcome   ActionOutcome `json:"outcome,omitempty"`
+	ActorKind ActorKind     `json:"actor_kind,omitempty"`
+	Q         string        `json:"q,omitempty"`
+	TabID     string        `json:"tab_id"`
+	SessionID string        `json:"session_id"`
+	Kind      string        `json:"kind"`
+	Cursor    string        `json:"cursor"`
+	Since     time.Time     `json:"since"`
+	Until     time.Time     `json:"until"`
+	Limit     int           `json:"limit"`
 }
 type JournalEntry struct {
 	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
@@ -434,6 +436,7 @@ type JournalFacet struct {
 	Count int    `json:"count"`
 }
 type JournalFacets struct {
+	Outcomes []JournalFacet `json:"outcomes"`
 	Tabs     []JournalFacet `json:"tabs"`
 	Sessions []JournalFacet `json:"sessions"`
 	Kinds    []JournalFacet `json:"kinds"`

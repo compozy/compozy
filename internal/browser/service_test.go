@@ -46,6 +46,53 @@ func (j *serviceJournal) Record(_ context.Context, _ Actor, _ TabSnapshot, _ *Re
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should preserve the origin and scope each close reason to its workspace and profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		personal, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(
+			t,
+			m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) { return map[string]bool{}, nil }, nil),
+		)
+		_, err = m.Get(ctx, operator, personal.TabID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		restored, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
+			t.Fatalf("Restored origin = %+v", restored.Origin)
+		}
+		requireOK(t, m.Close(ctx, operator, tab.TabID))
+		_, err = m.Get(ctx, agent, tab.TabID)
+		requireCloseReason(t, err, CloseByUser)
+		other := operator
+		other.WorkspaceID = "different"
+		_, err = m.Get(ctx, other, tab.TabID)
+		requireCloseReason(t, err, "")
+		other = operator
+		other.ProfileID = "different"
+		_, err = m.Get(ctx, other, tab.TabID)
+		requireCloseReason(t, err, "")
+	})
+	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, _, _ := loginService(t)
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		view, err := m.Get(ctx, agent, tab.TabID)
+		requireOK(t, err)
+		if !view.LastActivityAt.Equal(tab.LastActivityAt) || view.LastActivityAt.IsZero() {
+			t.Fatal("GET changed tab activity.")
+		}
+		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Minute)))
+		_, err = m.Get(ctx, agent, tab.TabID)
+		requireCloseReason(t, err, CloseIdle)
+	})
 	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -385,4 +432,12 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Navigation = %+v", got)
 		}
 	})
+}
+
+func requireCloseReason(t *testing.T, err error, want CloseReason) {
+	t.Helper()
+	failure, ok := errors.AsType[*Error](err)
+	if !ok || failure.Code != ErrorCodeTabNotFound || failure.Reason != want {
+		t.Fatalf("Closed tab error = %#v, want reason %q", err, want)
+	}
 }
