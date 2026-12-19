@@ -18,6 +18,7 @@ import {
 import { useSwitchProfile } from "@/systems/profiles";
 import { useWorktreeListings } from "@/systems/workspace";
 
+import { matchBrowserInstance } from "../lib/app-catalog";
 import { filesRouteProject } from "../lib/files-open-target";
 import {
   sessionIdOfWindowInstanceKey,
@@ -356,7 +357,15 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     openApp: (app, route) => {
       // "Open project files" and the Go menu name a project only through `/files/<id>`.
       if (app === "files" && openFiles !== null) openFiles(filesRouteProject(route));
-      else void coordinator.userOpen({ app, ...(route ? { route } : {}) });
+      else if (app === "browser" && route) {
+        // A static destination must not replace a live tab and keep its instance key.
+        const tabId = matchBrowserInstance(route.pathname);
+        void coordinator.userOpen({
+          app,
+          route,
+          ...(tabId ? { instanceKey: tabId } : { forceNewInstance: true }),
+        });
+      } else void coordinator.userOpen({ app, ...(route ? { route } : {}) });
     },
     ...paletteInvokeIdentity(options.client),
   });

@@ -45,8 +45,15 @@ export function dockBadgeFor(
 }
 
 /** OpenDesign dock name: app title, plus the exact needs-you count when present. */
-export function dockItemAccessibleName(item: Pick<OsDockItemData, "name" | "badge">): string {
+export function dockItemAccessibleName(
+  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins">
+): string {
   const count = item.badge ?? 0;
+  if (item.pendingLogins !== undefined && count > 0) {
+    const tabs = count === 1 ? "1 live tab" : count + " live tabs";
+    const pending = item.pendingLogins > 0 ? " · Sign-in required" : "";
+    return item.name + " · " + tabs + pending;
+  }
   if (count === 1) return `${item.name} — 1 needs you`;
   if (count > 1) return `${item.name} — ${count} need you`;
   return item.name;
@@ -65,4 +72,6 @@ export interface OsDockItemData {
   active?: boolean;
   /** Attention count from a runtime projection; 0/undefined renders nothing. */
   badge?: number;
+  /** Browser shows the live tab count and highlights pending sign-ins. */
+  pendingLogins?: number;
 }

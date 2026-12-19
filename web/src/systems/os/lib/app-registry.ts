@@ -67,6 +67,12 @@ export function preloadOsAppCode(app: OsAppId): Promise<unknown> {
   return APP_LOADERS[app]();
 }
 
+async function preloadBrowser(qc: QueryClient, { workspaceId }: { workspaceId: string | null }) {
+  if (!workspaceId) return;
+  const { preloadBrowserRoute } = await import("@/routes/_app/-route-preload");
+  return preloadBrowserRoute(qc, workspaceId);
+}
+
 async function preloadDashboard(qc: QueryClient): Promise<void> {
   const { preloadHomeWorkspace } = await import("@/routes/_app/-home-preload");
   await preloadHomeWorkspace(qc);
@@ -116,6 +122,7 @@ export const OS_APPS: Record<OsAppId, OsAppDefinition> = {
   },
   browser: {
     ...OS_APP_DESCRIPTORS.browser,
+    preload: preloadBrowser,
     Controller: lazy(APP_LOADERS.browser),
     LoadingFallback: BrowserWindowFallback,
   },

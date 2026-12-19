@@ -982,7 +982,7 @@ describe("OsDock", () => {
 
     const tabBar = document.querySelector('[data-slot="os-dock-tabbar"]');
     if (!(tabBar instanceof HTMLElement)) throw new Error("Expected the compact tab bar");
-    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(9);
+    expect(tabBar.querySelectorAll('[data-slot="os-dock-item"]')).toHaveLength(10);
     expect(screen.getByRole("button", { name: "Loops — 2 need you" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New session" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
@@ -999,6 +999,27 @@ describe("OsDock", () => {
     fireEvent.keyDown(launchers.at(-1) as HTMLElement, { key: "ArrowRight" });
     expect(launchers[0]).toHaveFocus();
   });
+
+  it.each(["split", "compact"] as const)(
+    "Should show live Browser tabs and pending sign-in in %s",
+    presentation => {
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{ browser: 3, browserLogins: 1 }}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      const browser = screen.getByRole("button", {
+        name: "Browser · 3 live tabs · Sign-in required",
+      });
+      expect(browser).toHaveTextContent("3");
+      fireEvent.click(browser);
+      expect(dockShell.coordinator.userOpen).toHaveBeenCalledWith({ app: "browser" });
+    }
+  );
 
   it("Should mark Terminal running from catalog truth rather than an open window", () => {
     const open = windowFixture("window:terminal", "terminal");

@@ -65,6 +65,8 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
         <PillCount
           data-slot="os-dock-badge"
           count={item.badge}
+          tone={item.pendingLogins === 0 ? "neutral" : "attn"}
+          solid={item.pendingLogins !== 0}
           className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}
@@ -86,6 +88,7 @@ const DockItem = memo(function DockItem({
   running,
   active,
   badge,
+  pendingLogins,
   tabStop,
   onFocusItem,
   onSelect,
@@ -100,14 +103,14 @@ const DockItem = memo(function DockItem({
   disabled?: boolean;
   renderItemMenu?: OsDockProps["renderItemMenu"];
 }) {
-  const item = { id, name, icon, running, active, badge };
+  const item = { id, name, icon, running, active, badge, pendingLogins };
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !!onSelect && !disabled);
   const accessibleName = dockItemAccessibleName(item);
   const classes = cn(ITEM_BASE, onSelect && ITEM_INTERACTIVE, item.active && ITEM_ACTIVE);
   const tip = (
     <TooltipContent side="right" sideOffset={RAIL_TIP_SIDE_OFFSET}>
-      {item.name}
+      {item.icon === "browser" ? accessibleName : item.name}
     </TooltipContent>
   );
 

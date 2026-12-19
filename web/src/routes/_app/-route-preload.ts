@@ -84,3 +84,15 @@ function loadWorkspaceSelection(queryClient: QueryClient) {
     ensureRouteQueryData(() => queryClient.ensureQueryData(workspacesListOptions())),
   ] as const);
 }
+
+export async function preloadBrowserRoute(queryClient: QueryClient, workspaceId: string) {
+  const [{ browserQueries }, { readActingProfile }] = await Promise.all([
+    import("@/systems/browser"),
+    import("@/systems/profiles"),
+  ]);
+  const scope = { workspaceId, profile: readActingProfile(queryClient) };
+  return settleRouteQueries([
+    queryClient.prefetchQuery(browserQueries.engine(scope)),
+    queryClient.prefetchInfiniteQuery(browserQueries.tabs(scope)),
+  ]);
+}

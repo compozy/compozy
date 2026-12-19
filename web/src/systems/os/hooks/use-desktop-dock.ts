@@ -114,6 +114,7 @@ export function useDesktopDock(
         app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
       active: state === "focused" && (app.id !== "terminal" || terminalLive === true),
       badge: dockBadgeFor(app, badges),
+      ...(app.id === "browser" ? { pendingLogins: badges.browserLogins ?? 0 } : {}),
     });
   }
 

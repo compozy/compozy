@@ -25,6 +25,32 @@ function run(op: string, context: ReturnType<typeof opContext>, payload: unknown
   );
 }
 
+describe("cmd-palette client-op table — Browser", () => {
+  it("Should send both actions only to the focused Browser tab", async () => {
+    const context = opContext(tabBarFixture(), "w-2");
+    const route = { pathname: "/browser/brw_12", search: {} };
+    Object.assign(context.state.windows["w-2"], { app: "browser", route });
+    const listener = vi.fn();
+    const toggleDevTools = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyShell", { browser: { toggleDevTools } });
+    window.addEventListener("compozy:browser-annotate", listener);
+    try {
+      await run("browser.annotate", context);
+      await run("browser.toggle_devtools", context);
+      route.pathname = "/browser/journal";
+      await run("browser.annotate", context);
+      await run("browser.toggle_devtools", context);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ detail: { tabId: "brw_12" } })
+      );
+      expect(toggleDevTools).toHaveBeenCalledExactlyOnceWith("brw_12");
+    } finally {
+      window.removeEventListener("compozy:browser-annotate", listener);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("cmd-palette client-op table — tabs", () => {
   it("Should jump positionally, wrap next/previous from the active tab, and land last [UT-050]", () => {
     const bar = tabBarFixture();

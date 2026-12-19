@@ -1,6 +1,12 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { notifyUser } from "@/lib/user-feedback";
 import { requestSessionSideToggle, requestWindowSessionRewindPicker } from "@/systems/session";
 import { requestSessionPanelToggle } from "@/systems/session-panels/right-region";
 
+import { matchBrowserInstance } from "./app-catalog";
+import { desktopBrowserBridge } from "./desktop-shell-bridge";
+import { sessionWindowRouteComputer } from "./session-window-identity";
+import type { OsDesktopRuntimeStore } from "./os-types";
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";
 import { CMD_PALETTE_DAEMON_OPS } from "./cmd-palette-daemon-ops";
 import { CMD_PALETTE_WINDOW_OPS } from "./cmd-palette-window-ops";
@@ -10,6 +16,13 @@ export type {
   PaletteClientOpHandler,
   PaletteShellHandlers,
 } from "./cmd-palette-client-op-context";
+
+export function focusedBrowserTab(state: OsDesktopRuntimeStore, desktopOnly = false) {
+  const focused = state.focusedId === null ? undefined : state.windows[state.focusedId];
+  if (focused?.app !== "browser") return null;
+  if (desktopOnly && isRemoteComputerId(sessionWindowRouteComputer(focused.route))) return null;
+  return matchBrowserInstance(focused.route.pathname);
+}
 
 /** Reads the `profile` argument the daemon declares on `profile.use`. */
 function profileArg(payload: unknown): string {
@@ -29,6 +42,27 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
   string,
   PaletteClientOpHandler
 >([
+  [
+    "browser.annotate",
+    context => {
+      const tabId = focusedBrowserTab(context.manager.getState());
+      if (tabId)
+        window.dispatchEvent(new CustomEvent("compozy:browser-annotate", { detail: { tabId } }));
+    },
+  ],
+  [
+    "browser.toggle_devtools",
+    async context => {
+      const tabId = focusedBrowserTab(context.manager.getState(), true);
+      const bridge = desktopBrowserBridge();
+      if (!tabId || !bridge) return;
+      try {
+        await bridge.toggleDevTools(tabId);
+      } catch {
+        notifyUser({ message: "Could not toggle DevTools for this Browser tab.", tone: "error" });
+      }
+    },
+  ],
   ["palette.open", context => context.shell.openPalette()],
   ["palette.view.sessions", context => context.shell.openPaletteView("sessions")],
   ["shortcuts.cheatsheet", context => context.shell.openCheatsheet()],
