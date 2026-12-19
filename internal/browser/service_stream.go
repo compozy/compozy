@@ -141,7 +141,7 @@ func (msg streamInput) passiveInput(kind string) bool {
 func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) error {
 	t := s.tab
 	before := t.control.Observe()
-	if before.Owner == Unclaimed && msg.passiveInput(kind) {
+	if before.Owner != s.viewer.actor.OwnerKey() && msg.passiveInput(kind) {
 		return nil
 	}
 	if kind == inputTakeControl && s.viewer.mode == AttachOperate {

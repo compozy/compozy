@@ -164,11 +164,10 @@ func (v *Viewer) Handle(
 	return c.mutate(ctx, v.actor, state.Epoch, dispatch)
 }
 
-// A second human viewer must explicitly take control. Direct input can
-// interrupt an agent, but cannot steal the active human viewport.
+// Direct input can claim a free page. Only an explicit Take can interrupt its owner.
 func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
 	c.mu.Lock()
-	if c.state.Draining || c.owner.Kind == ActorHuman && !c.owns(a) || !c.sameScope(a) {
+	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
 		c.mu.Unlock()
 		return denied()
 	}

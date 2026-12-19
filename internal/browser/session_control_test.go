@@ -45,7 +45,9 @@ func TestSessionControl(t *testing.T) {
 		}
 		live, err := m.lookup(ctx, operator, tab.TabID)
 		requireOK(t, err)
-		requireOK(t, live.control.takeInput(ctx, operator))
+		requireCode(t, live.control.takeInput(ctx, operator), ErrorCodePermissionDenied)
+		_, err = m.SetControl(ctx, operator, tab.TabID, ControlTake)
+		requireOK(t, err)
 		second := operator
 		second.ID = "other"
 		view, err := m.Get(ctx, second, tab.TabID)
@@ -54,6 +56,40 @@ func TestSessionControl(t *testing.T) {
 			t.Fatal("Direct input can displace another operator.")
 		}
 		requireCode(t, live.control.takeInput(ctx, second), ErrorCodePermissionDenied)
+	})
+	t.Run("Should keep agent control until the operator explicitly takes the page", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		calls := 0
+		stream := testInputStream(t, AttachOperate, mockPage{
+			call: func(context.Context, string, uint64, string, any, any) error {
+				calls++
+				return nil
+			},
+		})
+		control := stream.tab.control
+		t.Cleanup(control.Close)
+		driver := agent
+		driver.ProfileID = stream.viewer.actor.ProfileID
+		driver.WorkspaceID = stream.viewer.actor.WorkspaceID
+		requireOK(t, control.Take(ctx, driver))
+		before := control.Observe()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved"}`)))
+		press := []byte(`{"type":"mouse","action":"mousePressed","button":"left"}`)
+		for _, input := range [][]byte{
+			press, []byte(`{"type":"wheel","deltaY":1}`),
+			[]byte(`{"type":"key","action":"keyDown","key":"a"}`), []byte(`{"type":"text","text":"a"}`),
+		} {
+			requireCode(t, stream.Handle(ctx, input), ErrorCodePermissionDenied)
+		}
+		if after := control.Observe(); after.Owner != before.Owner || after.Epoch != before.Epoch || calls != 0 {
+			t.Fatalf("Operator input changed agent control = %+v, calls = %d", after, calls)
+		}
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, stream.Handle(ctx, press))
+		if calls != 1 || control.Observe().Owner != stream.viewer.actor.OwnerKey() {
+			t.Fatal("The explicit takeover did not admit the operator press.")
+		}
 	})
 	t.Run("Should release a finished prompt across tabs without releasing another run or a human", func(t *testing.T) {
 		t.Parallel()
