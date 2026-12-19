@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
@@ -272,23 +273,33 @@ func TestRuntimeImportSelection(t *testing.T) {
 		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
 		a.IsOperator = false
 		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
+		_, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
 		requireCode(t, err, ErrorCodeRemoteScopeDenied)
 		a.IsOperator = true
-		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", raw)
+		_, err = m.executeRuntime(ctx, a, opCookieBatch, profileDefault, raw)
 		requireCode(t, err, ErrorCodeInvalidRequest)
-		consent, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
-		requireOK(t, err)
-		batch := []byte(
-			`{"source":"sample","source_profile":"one","import_consent_id":"` +
-				consent.(map[string]string)["import_consent_id"] + `"}`,
-		)
-		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
-		requireOK(t, err)
-		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
-		requireCode(t, err, ErrorCodeInvalidRequest)
-		if export.accepted != 1 {
-			t.Fatal("The export adapter did not accept exactly one entry.")
+		for i, op := range []string{opCookieBatch, opProfileImport} {
+			consent, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
+			requireOK(t, err)
+			receipt, ok := consent.(map[string]string)
+			if !ok || receipt[fieldImportConsentID] == "" || len(receipt) != 2 || export.accepted != i {
+				t.Fatal("The consent response must contain only the ID and expiration.")
+			}
+			_, err = time.Parse(time.RFC3339Nano, receipt["expires_at"])
+			requireOK(t, err)
+			batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` +
+				receipt[fieldImportConsentID] + `"}`)
+			completed, err := m.executeRuntime(ctx, a, op, profileDefault, batch)
+			requireOK(t, err)
+			report, ok := completed.(importer.Result)
+			if !ok || report.ImportedCount != 1 || report.SkippedCount != 0 || report.SkippedHosts == nil {
+				t.Fatalf("import summary = %+v", report)
+			}
+			_, err = m.executeRuntime(ctx, a, op, profileDefault, batch)
+			requireCode(t, err, ErrorCodeInvalidRequest)
+			if export.accepted != i+1 {
+				t.Fatal("The export adapter did not accept exactly one entry per consent.")
+			}
 		}
 	})
 }

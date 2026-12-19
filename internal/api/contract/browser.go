@@ -1,6 +1,8 @@
 package contract
 
 import (
+	"time"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/importer"
 )
@@ -88,6 +90,9 @@ type BrowserImportSources struct {
 }
 type BrowserImportRequest = browser.RuntimeImportRequest
 type BrowserImportResult struct {
-	browser.CookieImportReport
-	ImportConsentID string `json:"import_consent_id,omitempty"`
+	ImportConsentID string     `json:"import_consent_id,omitempty"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+	ImportedCount   *int       `json:"imported_count,omitempty"`
+	SkippedCount    *int       `json:"skipped_count,omitempty"`
+	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
 }

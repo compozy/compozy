@@ -50,6 +50,7 @@ const (
 	fieldExpression          = "expression"
 	fieldFrameID             = "frameId"
 	fieldFunctionDeclaration = "functionDeclaration"
+	fieldImportConsentID     = "import_consent_id"
 	fieldHeight              = "height"
 	fieldKey                 = "key"
 	fieldModifiers           = "modifiers"

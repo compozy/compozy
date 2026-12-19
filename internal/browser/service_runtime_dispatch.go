@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/importer"
 )
@@ -168,11 +169,14 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 		},
 	}
 	if r.Confirm {
-		token, err := cfg.Importer.Consent(ctx, auth, selection)
+		token, expires, err := cfg.Importer.Consent(ctx, auth, selection)
 		if err != nil {
 			return nil, importError(err)
 		}
-		return map[string]string{"import_consent_id": token}, nil
+		return map[string]string{
+			fieldImportConsentID: token,
+			"expires_at":         expires.UTC().Format(time.RFC3339Nano),
+		}, nil
 	}
 	result, err := cfg.Importer.Import(ctx, auth, selection, r.ImportConsentID)
 	return result, importError(err)

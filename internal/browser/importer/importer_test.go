@@ -59,7 +59,7 @@ func TestCookieImporter(t *testing.T) {
 			t.Parallel()
 			c, _, a, s := importFixture()
 			tc.alter(&a, &s)
-			if id, err := c.Consent(t.Context(), a, s); !errors.Is(err, tc.want) || id != "" {
+			if id, _, err := c.Consent(t.Context(), a, s); !errors.Is(err, tc.want) || id != "" {
 				t.Fatalf("consent error = %v, want %v", err, tc.want)
 			}
 		})
@@ -77,7 +77,7 @@ func TestCookieImporter(t *testing.T) {
 		t.Run("Should bind consent to the confirmed "+name, func(t *testing.T) {
 			t.Parallel()
 			c, f, a, s := importFixture()
-			id, err := c.Consent(t.Context(), a, s)
+			id, _, err := c.Consent(t.Context(), a, s)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestCookieImporter(t *testing.T) {
 	t.Run("Should consume consent once under concurrent use and select only the exact host", func(t *testing.T) {
 		t.Parallel()
 		c, f, a, s := importFixture()
-		id, err := c.Consent(t.Context(), a, s)
+		id, _, err := c.Consent(t.Context(), a, s)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,11 +119,14 @@ func TestCookieImporter(t *testing.T) {
 		c, _, a, s := importFixture()
 		now := time.Unix(0, 0)
 		c.now = func() time.Time { return now }
-		id, err := c.Consent(t.Context(), a, s)
+		id, expires, err := c.Consent(t.Context(), a, s)
 		if err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(60 * time.Second)
+		if !expires.Equal(now) {
+			t.Fatalf("consent expiration = %v, want %v", expires, now)
+		}
 		if _, err := c.Import(t.Context(), a, s, id); !errors.Is(err, ErrInvalidConsent) {
 			t.Fatalf("expiration error = %v", err)
 		}
@@ -138,7 +141,7 @@ func TestCookieImporter(t *testing.T) {
 		t.Run("Should recheck the live source and report "+string(tc.want), func(t *testing.T) {
 			t.Parallel()
 			c, f, a, s := importFixture()
-			id, err := c.Consent(t.Context(), a, s)
+			id, _, err := c.Consent(t.Context(), a, s)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +155,7 @@ func TestCookieImporter(t *testing.T) {
 	t.Run("Should recheck the operator setting after consent", func(t *testing.T) {
 		t.Parallel()
 		c, f, a, s := importFixture()
-		id, err := c.Consent(t.Context(), a, s)
+		id, _, err := c.Consent(t.Context(), a, s)
 		if err != nil {
 			t.Fatal(err)
 		}
