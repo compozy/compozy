@@ -1798,18 +1798,16 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 		result := contract.AgentInstanceOccurrenceResponse{
 			Preview: true, Result: "failed", Reason: "incomplete_read",
 			PreviewProposals: []agentinstance.PreviewProposal{{Title: "queued", Body: "cancelled"}},
-			ReadAudit: agentinstance.ReadAudit{
-				ReadStatus:       "incomplete_read",
-				UnsatisfiedReads: []model.UnsatisfiedRead{{ReadID: "waiting", Reason: "tool_error"}},
-				ReadEvidence: []agentinstance.ReadEvidence{
-					{
-						ReadID:      "read",
-						ToolID:      "write",
-						CallSeq:     3,
-						ResourceRef: "queued",
-						BaselineRef: "ok",
-						Summary:     "failure",
-					},
+			ReadStatus:       "incomplete_read",
+			UnsatisfiedReads: []model.UnsatisfiedRead{{ReadID: "waiting", Reason: "tool_error"}},
+			ReadEvidence: []agentinstance.ReadEvidence{
+				{
+					ReadID:      "read",
+					ToolID:      "write",
+					CallSeq:     3,
+					ResourceRef: "queued",
+					BaselineRef: "ok",
+					Summary:     "failure",
 				},
 			},
 			ToolCalls: []agentinstance.CheckInToolCall{
