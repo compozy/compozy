@@ -544,10 +544,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 		privateSession, err := m.StartAnnotation(ctx, human, private.TabID)
 		requireOK(t, err)
 		raw, err := json.Marshal(MediaCommit{
-			AnnotationIdentity: AnnotationIdentity{Session: privateSession.ID},
-			TargetSession:      "private-target",
-			Confirm:            true,
-			Region:             &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
+			Session:       privateSession.ID,
+			TargetSession: "private-target",
+			Confirm:       true,
+			Region:        &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
 		})
 		requireOK(t, err)
 		privateResult, err := m.Execute(ctx, human, "annotation-commit", private.TabID, raw)
