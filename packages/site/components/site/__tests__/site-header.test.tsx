@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 import { resetGithubStarCount } from "@/components/site/hooks/use-github-star-count";
@@ -65,21 +65,33 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("button", { name: "Mudar para inglês" })).toBeDefined();
   });
 
-  it("renders real Next links with the current language, query and fragment", () => {
-    const href = "/docs/sessions/?q=codex#flags";
-    const { rerender } = render(
-      <SiteLocale value="pt-BR">
-        <SiteLink href={href}>Sessões</SiteLink>
-      </SiteLocale>
-    );
-    expect(screen.getByRole("link").getAttribute("href")).toBe("/pt-BR" + href);
-    rerender(
-      <SiteLocale value="en">
-        <SiteLink href={href}>Sessions</SiteLink>
-      </SiteLocale>
-    );
-    expect(screen.getByRole("link").getAttribute("href")).toBe(href);
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
+
+  // Next defines __NEXT_TRAILING_SLASH for the production site. Vitest loads Next without that flag.
+  it.each([
+    ["true", "/docs/sessions/?q=codex#flags"],
+    [undefined, "/docs/sessions?q=codex#flags"],
+  ] as const)(
+    "preserves the language, query and fragment with the Next slash flag %s",
+    (flag, expected) => {
+      vi.stubEnv("__NEXT_TRAILING_SLASH", flag);
+      const href = "/docs/sessions/?q=codex#flags";
+      const { rerender } = render(
+        <SiteLocale value="pt-BR">
+          <SiteLink href={href}>Sessões</SiteLink>
+        </SiteLocale>
+      );
+      expect(screen.getByRole("link").getAttribute("href")).toBe("/pt-BR" + expected);
+      rerender(
+        <SiteLocale value="en">
+          <SiteLink href={href}>Sessions</SiteLink>
+        </SiteLocale>
+      );
+      expect(screen.getByRole("link").getAttribute("href")).toBe(expected);
+    }
+  );
 
   it("marks only the current section, including on nested routes", () => {
     mocks.pathname = "/blog/introducing-compozyos";
