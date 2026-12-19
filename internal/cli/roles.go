@@ -1,15 +1,20 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/spf13/cobra"
 )
 
 const rolesListCommandUse = "list"
+const disabledProviderMessage = "provider %q is disabled; enable it in Settings → Providers or run " +
+	"`compozy config set providers.%s.enabled true`"
 
 func newRolesCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -124,21 +129,28 @@ func roleListBundle(roles []RoleRecord) outputBundle {
 			agentModelKey,
 			"diagnostic_count",
 		},
-		roleListValues,
-		roleListValues,
+		OutputHuman.roleListValues,
+		OutputToon.roleListValues,
 	)
 }
 
-func roleListValues(role RoleRecord) []string {
+func (format OutputFormat) roleListValues(role RoleRecord) []string {
 	return []string{
 		role.Role,
-		strconv.FormatBool(role.Enabled),
-		string(role.ResolutionMode),
+		format.label(strconv.FormatBool(role.Enabled)),
+		format.roleResolution(role.ResolutionMode),
 		roleStatusValue(role.Agent),
 		roleStatusValue(role.Provider),
 		roleStatusValue(role.Model),
-		strconv.Itoa(len(role.Diagnostics)),
+		format.count(len(role.Diagnostics)),
 	}
+}
+
+func (format OutputFormat) roleResolution(mode contract.RoleResolutionMode) string {
+	if format == OutputHuman {
+		return humanState("role_resolution.", string(mode))
+	}
+	return string(mode)
 }
 
 func roleBundle(role RoleRecord) outputBundle {
@@ -147,29 +159,31 @@ func roleBundle(role RoleRecord) outputBundle {
 		human: func() (string, error) {
 			summary := renderHumanSection(roleOutputLabel, []keyValue{
 				{Label: roleOutputLabel, Value: role.Role},
-				{Label: automationEnabledValue, Value: strconv.FormatBool(role.Enabled)},
-				{Label: "Resolution", Value: string(role.ResolutionMode)},
+				{Label: automationEnabledValue, Value: humanBool(role.Enabled)},
+				{Label: "Resolution", Value: OutputHuman.roleResolution(role.ResolutionMode)},
 				{Label: agentOutputLabel, Value: stringOrDash(roleStatusValue(role.Agent))},
 				{Label: agentKernelProviderValue, Value: stringOrDash(roleStatusValue(role.Provider))},
 				{Label: agentKernelModelValue, Value: stringOrDash(roleStatusValue(role.Model))},
-				{Label: "Reasoning Effort", Value: stringOrDash(roleStatusValue(role.ReasoningEffort))},
-				{Label: "Timeout", Value: stringOrDash(roleStatusValue(role.Timeout))},
-				{Label: "Diagnostics", Value: strconv.Itoa(len(role.Diagnostics))},
+				{Label: "Reasoning Effort", Value: stringOrDash(humanLabel(roleStatusValue(role.ReasoningEffort)))},
+				{Label: "Timeout", Value: stringOrDash(humanDuration(roleStatusValue(role.Timeout)))},
+				{Label: "Diagnostics", Value: OutputHuman.count(len(role.Diagnostics))},
 			})
 			return renderHumanBlocks(
 				summary,
 				renderHumanTable(
 					"Fallback Chain",
 					[]string{"Provider", "Model", "Reasoning Effort", "Command"},
-					roleFallbackRows(role),
+					OutputHuman.roleFallbackRows(role),
 				),
 				renderHumanTable(
-					"Provenance", []string{cliFieldValue, authoredContextSourceValue}, roleProvenanceRows(role),
+					"Provenance",
+					[]string{cliFieldValue, authoredContextSourceValue},
+					OutputHuman.roleProvenanceRows(role),
 				),
 				renderHumanTable(
 					"Diagnostics",
 					[]string{"Code", lifecycleMessageValue, authoredContextAgentValue},
-					roleDiagnosticRows(role),
+					OutputHuman.roleDiagnosticRows(role),
 				),
 			), nil
 		},
@@ -198,46 +212,77 @@ func roleBundle(role RoleRecord) outputBundle {
 				renderToonArray(
 					"fallback_chain",
 					[]string{cliProviderKey, agentKernelModelKey, "reasoning_effort", agentCommandKey},
-					roleFallbackRows(role),
+					OutputToon.roleFallbackRows(role),
 				),
 				renderToonArray(
 					"provenance",
 					[]string{cliFieldKey, automationSourceKey},
-					roleProvenanceRows(role),
+					OutputToon.roleProvenanceRows(role),
 				),
 				renderToonArray(
 					"diagnostics",
 					[]string{cliCodeKey, clientMessageKey, agentAgentKey},
-					roleDiagnosticRows(role),
+					OutputToon.roleDiagnosticRows(role),
 				),
 			), nil
 		},
 	}
 }
 
-func roleFallbackRows(role RoleRecord) [][]string {
+func (format OutputFormat) roleFallbackRows(role RoleRecord) [][]string {
 	rows := make([][]string, 0, len(role.FallbackChain))
 	for _, fallback := range role.FallbackChain {
-		rows = append(rows, []string{fallback.Provider, fallback.Model, fallback.ReasoningEffort, fallback.Command})
+		rows = append(
+			rows,
+			[]string{fallback.Provider, fallback.Model, format.label(fallback.ReasoningEffort), fallback.Command},
+		)
 	}
 	return rows
 }
 
-func roleProvenanceRows(role RoleRecord) [][]string {
+func (format OutputFormat) roleProvenanceRows(role RoleRecord) [][]string {
 	fields := slices.Sorted(maps.Keys(role.Provenance))
 	rows := make([][]string, 0, len(fields))
 	for _, field := range fields {
-		rows = append(rows, []string{field, role.Provenance[field]})
+		source := role.Provenance[field]
+		if format == OutputHuman {
+			source = humanState("role_source.", source)
+		}
+		rows = append(rows, []string{field, source})
 	}
 	return rows
 }
 
-func roleDiagnosticRows(role RoleRecord) [][]string {
+func (format OutputFormat) roleDiagnosticRows(role RoleRecord) [][]string {
 	rows := make([][]string, 0, len(role.Diagnostics))
 	for _, diagnostic := range role.Diagnostics {
-		rows = append(rows, []string{diagnostic.Code, diagnostic.Message, diagnostic.Agent})
+		message := diagnostic.Message
+		if format == OutputHuman && usePortuguese() {
+			message = humanRoleDiagnostic(diagnostic)
+		}
+		rows = append(rows, []string{diagnostic.Code, message, diagnostic.Agent})
 	}
 	return rows
+}
+
+func humanRoleDiagnostic(diagnostic contract.RoleDiagnostic) string {
+	switch diagnostic.Code {
+	case contract.CodeRoleAgentNotFound:
+		const missingAgent = "Agent %q is not available"
+		if diagnostic.Message == fmt.Sprintf(missingAgent, diagnostic.Agent) {
+			return fmt.Sprintf(humanLabel(missingAgent), diagnostic.Agent)
+		}
+	case contract.CodeProviderDisabled:
+		var provider string
+		if _, err := fmt.Sscanf(diagnostic.Message, "provider %q", &provider); err != nil {
+			return diagnostic.Message
+		}
+		disabled := compozyconfig.ProviderDisabledError{Provider: provider}
+		if diagnostic.Message == disabled.Error() {
+			return fmt.Sprintf(humanLabel(disabledProviderMessage), provider, provider)
+		}
+	}
+	return diagnostic.Message
 }
 
 func roleStatusValue(value *string) string {
