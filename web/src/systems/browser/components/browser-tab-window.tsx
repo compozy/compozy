@@ -102,6 +102,7 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
             interactive={view.driving && !view.locked}
             agentName={view.agentName}
             onPopup={view.openPopup}
+            onReveal={app.onReveal}
             onDevTools={view.refresh}
             annotationSessionId={
               editor.tool === "select" ? editor.session?.annotation_session_id : undefined

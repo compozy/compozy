@@ -79,6 +79,9 @@ export function useBrowserWindowController(windowId: string) {
     onOpenSession,
     onOpenStart: () => openStatic("/browser"),
     onOpenJournal: () => openStatic("/browser/journal"),
+    onReveal: async () => {
+      await coordinator.userFocus(windowId);
+    },
     onOpenTab: tabId => {
       const target = browserTabTarget(tabId, search);
       if (target) void coordinator.userOpen(target);

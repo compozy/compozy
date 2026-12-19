@@ -1957,11 +1957,15 @@ test("a Browser page mounts its desktop guest and keeps the full title in the ta
     await toolbar.evaluate(node => {
       node.style.width = "566px";
     });
-    await more.click({ trial: true });
-    await close.click({ trial: true });
+    // A trial click can scroll a clipped control into view. Measure first.
+    const bounds = await toolbar.boundingBox();
     const moreBounds = await more.boundingBox();
     const closeBounds = await close.boundingBox();
+    expect(moreBounds!.x).toBeGreaterThanOrEqual(bounds!.x);
     expect(moreBounds!.x + moreBounds!.width).toBeLessThanOrEqual(closeBounds!.x);
+    expect(closeBounds!.x + closeBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    await more.click({ trial: true });
+    await close.click({ trial: true });
     await toolbar.evaluate(node => {
       node.style.removeProperty("width");
     });

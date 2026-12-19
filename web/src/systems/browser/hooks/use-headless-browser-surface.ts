@@ -15,6 +15,7 @@ export interface BrowserSurfaceProps {
   interactive: boolean;
   agentName: string;
   onPopup: (url: string) => void;
+  onReveal?: () => Promise<void>;
 }
 async function renderFrame(canvas: HTMLCanvasElement, jpeg: ArrayBuffer, signal: AbortSignal) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
@@ -36,6 +37,7 @@ export function useHeadlessBrowserSurface({
   readOnly,
   interactive,
   onPopup,
+  onReveal,
 }: BrowserSurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const client = useQueryClient();
@@ -104,7 +106,15 @@ export function useHeadlessBrowserSurface({
           const name = filename || "document.pdf";
           toast.info(name, {
             id: tabId + "-pdf",
-            action: { label: "Open", onClick: () => setPdf({ id: doc_id, name }) },
+            action: {
+              label: "Open",
+              onClick: async () => {
+                // The toast is global, but the dialog belongs to this window.
+                if (!canvas.current) return;
+                await onReveal?.();
+                if (canvas.current) setPdf({ id: doc_id, name });
+              },
+            },
           });
         }
         break;
