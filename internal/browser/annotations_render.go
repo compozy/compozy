@@ -85,7 +85,7 @@ func CompositeStreamedAnnotationMarks(
 	if err != nil {
 		return AnnotationCapture{}, err
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > 32<<20 {
+	if int64(cfg.Width)*int64(cfg.Height) > maxCapturePixels {
 		return AnnotationCapture{}, tooLargeImage()
 	}
 	crop = crop.Intersect(image.Rect(0, 0, cfg.Width, cfg.Height))

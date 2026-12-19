@@ -419,4 +419,21 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Emulation.setDeviceMetricsOverride",
     expect.objectContaining({ deviceScaleFactor: 0, width: 1280 })
   );
+  await driver.call({
+    ...command,
+    method: "Emulation.setDeviceMetricsOverride",
+    params: { width: 390, height: 844, mobile: true },
+  });
+  expect(send).toHaveBeenLastCalledWith(
+    "Emulation.setDeviceMetricsOverride",
+    expect.objectContaining({ mobile: true, width: 390 })
+  );
+  send.mockClear();
+  await driver.call({ ...command, method: "Emulation.clearDeviceMetricsOverride", params: {} });
+  await driver.setDisplay(true, 1);
+  expect(send.mock.calls.map(([method]) => method)).toEqual([
+    "Emulation.clearDeviceMetricsOverride",
+    "Page.getLayoutMetrics",
+  ]);
+  expect(emit).toHaveBeenLastCalledWith("viewer_size", { width: 960, height: 640 });
 });

@@ -37,3 +37,8 @@ overlaps: BR-browser-restore-window
 19. Revoke access or remove a tab. Close its window. Verify that a 403 or 404 response permits the window to close.
 20. Disconnect the remote computer. Select **Close window only**. Reconnect and verify that the page remains available.
 21. Close a split with one slow page. Verify concurrent requests and a progress notice until the last response.
+22. Return 401 or 500 for the tab GET or DELETE. Verify that the window stays open.
+23. Select **Close window only**. Verify that the window closes without another DELETE.
+24. Repeat with a 409 response. Verify that the window stays open and the notice has no close action.
+25. Close the last window while the tab connects or switches runtimes. Verify that the window stays open.
+26. Retry when the tab is ready. Verify that the page and the window close together.

@@ -40,7 +40,10 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
-22. Request a popup. Block it, then allow a second request. Check for exactly one new tab.
+22. Request two streamed popups. Start the first at `about:blank`.
+    - Select **Allow**. Verify the first child retains its tab ID and `window.opener`. Check for duplicates.
+    - Select **Block** for the second popup. Verify only the second child closes.
+    - On **This computer**, block a popup and allow another. Verify the opener stays open and one tab opens.
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
 25. Open the file chooser on **This computer**. Verify one dialog and one file input.
@@ -52,5 +55,9 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
 33. Verify that cancellation sends one `cancel` event and no `input` or `change` events to the page.
+34. Accept a streamed answer. Delay the dialog event by 200 ms. Verify that no refusal appears before the dialog closes.
+35. Change only the next prompt's default response. Verify the new value and no refusal.
+36. Omit the dialog ID or document generation. Verify that Browser blocks answers until **Refresh** retrieves an identified request.
+37. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
