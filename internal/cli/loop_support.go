@@ -31,21 +31,21 @@ func requiredLoopFlag(field string, value string) (string, error) {
 
 func readLoopDefinitionFile(ctx context.Context, path string) (dsl.Definition, error) {
 	if ctx == nil {
-		return dsl.Definition{}, errors.New("cli: loop definition context is required")
+		return dsl.Definition{}, cliErrorf("cli: loop definition context is required")
 	}
 	if err := ctx.Err(); err != nil {
-		return dsl.Definition{}, fmt.Errorf("cli: read loop definition: %w", err)
+		return dsl.Definition{}, wrapCLIError("cli: read loop definition", err)
 	}
 	body, err := os.ReadFile(strings.TrimSpace(path))
 	if err != nil {
-		return dsl.Definition{}, fmt.Errorf("cli: read loop definition file: %w", err)
+		return dsl.Definition{}, wrapCLIError("cli: read loop definition file", err)
 	}
 	definition, err := dsl.Parse(body)
 	if err != nil {
-		return dsl.Definition{}, fmt.Errorf("cli: parse loop definition file: %w", err)
+		return dsl.Definition{}, wrapCLIError("cli: parse loop definition file", err)
 	}
 	if err := looppkg.ValidateDefinitionRuntime(ctx, nil, definition); err != nil {
-		return dsl.Definition{}, fmt.Errorf("cli: validate loop definition runtime: %w", err)
+		return dsl.Definition{}, wrapCLIError("cli: validate loop definition runtime", err)
 	}
 	return definition, nil
 }
@@ -53,7 +53,7 @@ func readLoopDefinitionFile(ctx context.Context, path string) (dsl.Definition, e
 func loopDefinitionDocumentFromDefinition(definition dsl.Definition) (contract.LoopDefinitionDocument, error) {
 	document, err := contract.NewLoopDefinitionDocument(definition)
 	if err != nil {
-		return contract.LoopDefinitionDocument{}, fmt.Errorf("cli: convert loop definition: %w", err)
+		return contract.LoopDefinitionDocument{}, wrapCLIError("cli: convert loop definition", err)
 	}
 	return document, nil
 }
@@ -240,7 +240,7 @@ func executeLoopRunAction(
 
 func writeLoopDefinition(cmd *cobra.Command, response *contract.LoopResponse) error {
 	if response == nil {
-		return errors.New("cli: loop response is required")
+		return cliErrorf("cli: loop response is required")
 	}
 	return writeCommandOutput(
 		cmd,
@@ -262,30 +262,30 @@ func editLoopDefinition(
 	}
 	body, err := yaml.Marshal(current.Loop.Definition)
 	if err != nil {
-		return contract.LoopResponse{}, fmt.Errorf("cli: marshal loop definition: %w", err)
+		return contract.LoopResponse{}, wrapCLIError("cli: marshal loop definition", err)
 	}
 	tempFile, err := os.CreateTemp("", "compozy-loop-*.yaml")
 	if err != nil {
-		return contract.LoopResponse{}, fmt.Errorf("cli: create temp loop definition: %w", err)
+		return contract.LoopResponse{}, wrapCLIError("cli: create temp loop definition", err)
 	}
 	tempPath := tempFile.Name()
 	defer func() {
 		if removeErr := deps.removeFile(tempPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("cli: remove temp loop definition: %w", removeErr))
+			err = errors.Join(err, wrapCLIError("cli: remove temp loop definition", removeErr))
 		}
 	}()
 	if _, err := tempFile.Write(body); err != nil {
 		closeErr := tempFile.Close()
 		if closeErr != nil {
 			return contract.LoopResponse{}, errors.Join(
-				fmt.Errorf("cli: write temp loop definition: %w", err),
-				fmt.Errorf("cli: close temp loop definition: %w", closeErr),
+				wrapCLIError("cli: write temp loop definition", err),
+				wrapCLIError("cli: close temp loop definition", closeErr),
 			)
 		}
-		return contract.LoopResponse{}, fmt.Errorf("cli: write temp loop definition: %w", err)
+		return contract.LoopResponse{}, wrapCLIError("cli: write temp loop definition", err)
 	}
 	if err := tempFile.Close(); err != nil {
-		return contract.LoopResponse{}, fmt.Errorf("cli: close temp loop definition: %w", err)
+		return contract.LoopResponse{}, wrapCLIError("cli: close temp loop definition", err)
 	}
 	editor, err := loopEditorCommand(deps, editorOverride)
 	if err != nil {
@@ -296,7 +296,7 @@ func editLoopDefinition(
 	editorCmd.Stdout = cmd.OutOrStdout()
 	editorCmd.Stderr = cmd.ErrOrStderr()
 	if err := editorCmd.Run(); err != nil {
-		return contract.LoopResponse{}, fmt.Errorf("cli: run editor: %w", err)
+		return contract.LoopResponse{}, wrapCLIError("cli: run editor", err)
 	}
 	next, err := readLoopDefinitionFile(cmd.Context(), tempPath)
 	if err != nil {
@@ -318,18 +318,18 @@ func loopEditorCommand(deps commandDeps, override string) (string, error) {
 		return trimmed, nil
 	}
 	if deps.getenv == nil {
-		return "", errors.New("cli: EDITOR is required")
+		return "", cliErrorf("cli: EDITOR is required")
 	}
 	editor := strings.TrimSpace(deps.getenv("EDITOR"))
 	if editor == "" {
-		return "", errors.New("cli: EDITOR is required")
+		return "", cliErrorf("cli: EDITOR is required")
 	}
 	if deps.lookPath == nil {
 		return editor, nil
 	}
 	resolved, err := deps.lookPath(editor)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve editor %q: %w", editor, err)
+		return "", wrapCLIError("cli: resolve editor %q", err, editor)
 	}
 	if strings.TrimSpace(resolved) == "" {
 		return editor, nil

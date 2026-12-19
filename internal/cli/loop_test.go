@@ -2606,3 +2606,45 @@ func TestLoopTurnsLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopDefinitionLanguage(t *testing.T) {
+	t.Run("Should report whether the daemon accepted the definition", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := writeTestLoopDefinition(t, testLoopDefinition("release", 1))
+		valid := false
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			validateLoopFn: func(
+				context.Context, string, string, contract.ValidateLoopRequest,
+			) (contract.LoopValidationResponse, error) {
+				return contract.LoopValidationResponse{Valid: valid}, nil
+			},
+		})
+		args := []string{"loop", "validate", "--workspace", "alpha", "--file", path}
+		got, _, err := executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(got) != "Falha na validação do Loop" {
+			t.Fatalf("invalid definition = %q, err = %v", got, err)
+		}
+		valid = true
+		got, _, err = executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(got) != "Loop validado com sucesso" {
+			t.Fatalf("valid definition = %q, err = %v", got, err)
+		}
+	})
+
+	t.Run("Should keep the editor name and the original lookup failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		_, err := loopEditorCommand(commandDeps{
+			getenv:   func(string) string { return "active" },
+			lookPath: func(string) (string, error) { return "", cause },
+		}, "")
+		if !errors.Is(err, cause) || err.Error() != `cli: resolve editor "active": running` {
+			t.Fatalf("editor error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `falha ao localizar o editor "active": running`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}

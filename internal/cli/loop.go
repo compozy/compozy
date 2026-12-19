@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -133,14 +132,14 @@ func newLoopCreateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if strings.TrimSpace(filePath) == "" && strings.TrimSpace(forkFrom) == "" {
-				return errors.New("cli: --file or --fork-from-name is required")
+				return cliErrorf("cli: --file or --fork-from-name is required")
 			}
 			if strings.TrimSpace(filePath) != "" && strings.TrimSpace(forkFrom) != "" {
-				return errors.New("cli: --file and --fork-from-name cannot be combined")
+				return cliErrorf("cli: --file and --fork-from-name cannot be combined")
 			}
 			if cmd.Flags().Changed("expected-version") {
 				if strings.TrimSpace(filePath) == "" {
-					return errors.New("cli: --expected-version requires --file")
+					return cliErrorf("cli: --expected-version requires --file")
 				}
 				definition, err := readLoopDefinitionFile(cmd.Context(), filePath)
 				if err != nil {
@@ -221,9 +220,9 @@ func newLoopValidateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			summary := "Loop validation failed"
+			summary := humanLabel("Loop validation failed")
 			if response.Valid {
-				summary = "Loop validation passed"
+				summary = humanLabel("Loop validation passed")
 			}
 			return writeCommandOutput(cmd, loopOutputBundle(response, summary))
 		},
