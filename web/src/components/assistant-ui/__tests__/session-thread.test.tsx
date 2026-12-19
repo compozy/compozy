@@ -70,6 +70,9 @@ import {
 } from "@/systems/session";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
+import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
+import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
+import type { SideDraftComposerModel } from "@/systems/session/hooks/use-side-draft-composer";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
   getSessionDebugCounters,
@@ -6703,6 +6706,8 @@ describe("SessionThread composer running semantics", () => {
         expect(interceptor.submit).toHaveBeenCalledExactlyOnceWith({
           text: "/side why this file?",
           attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
         })
       );
       await waitFor(() => expect(composerText()).toBe(""));
@@ -6715,6 +6720,8 @@ describe("SessionThread composer running semantics", () => {
       expect(interceptor.submit).toHaveBeenLastCalledWith({
         text: "/side and this one?",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
       await act(async () => {
         await Promise.resolve();
@@ -6746,11 +6753,92 @@ describe("SessionThread composer running semantics", () => {
       expect(interceptor.submit).toHaveBeenCalledExactlyOnceWith({
         text: "/side what is it doing?",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
       expect(onSteerPrompt).not.toHaveBeenCalled();
       expect(onQueuePrompt).not.toHaveBeenCalled();
       await waitFor(() => expect(composerText()).toBe(""));
     });
+
+    // A `/side` that failed waits on its Retry: only a repeat of that submission is swallowed.
+    it("Should swallow a repeat of a waiting `/side` and still run a different command", async () => {
+      const interceptor = {
+        claims: (text: string) => parseSideCommand(text) !== null,
+        submit: vi.fn(() => new Promise<boolean>(() => {})),
+      };
+      renderComposer({ isSessionRunning: false, submitInterceptor: interceptor });
+
+      const editable = await findComposerEditable();
+      await setComposerText("/side first question");
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+      });
+      await waitFor(() => expect(interceptor.submit).toHaveBeenCalledOnce());
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+        fireEvent.click(screen.getByTestId("composer-send-button"));
+      });
+      expect(interceptor.submit).toHaveBeenCalledOnce();
+
+      await setComposerText("/btw another question");
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+      });
+
+      await waitFor(() => expect(interceptor.submit).toHaveBeenCalledTimes(2));
+      expect(interceptor.submit).toHaveBeenLastCalledWith({
+        text: "/btw another question",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
+    });
+
+    // An earlier submission that settles later never cuts its prefix out of a newer question.
+    it.each([
+      ["opens", true, ""],
+      ["is refused", false, "/side ping with details"],
+    ] as const)(
+      "Should leave a newer `/side` intact when an earlier one with the same prefix opens first and the newer one %s",
+      async (_label, newerResult, expectedText) => {
+        const promptCalls: string[] = [];
+        vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));
+        const answers: ((result: boolean) => void)[] = [];
+        const interceptor = {
+          claims: (text: string) => parseSideCommand(text) !== null,
+          submit: vi.fn(
+            () =>
+              new Promise<boolean>(resolve => {
+                answers.push(resolve);
+              })
+          ),
+        };
+        renderComposer({ isSessionRunning: false, submitInterceptor: interceptor });
+
+        const editable = await findComposerEditable();
+        await setComposerText("/side ping");
+        await act(async () => {
+          fireEvent.keyDown(editable, { key: "Enter" });
+        });
+        await setComposerText("/side ping with details");
+        await act(async () => {
+          fireEvent.keyDown(editable, { key: "Enter" });
+        });
+        await waitFor(() => expect(interceptor.submit).toHaveBeenCalledTimes(2));
+
+        await act(async () => {
+          answers[0]?.(true);
+        });
+        expect(composerText()).toBe("/side ping with details");
+        await act(async () => {
+          answers[1]?.(newerResult);
+        });
+
+        await waitFor(() => expect(composerText()).toBe(expectedText));
+        expect(promptCalls).toHaveLength(0);
+      }
+    );
 
     it("Should keep the `/side` text where it was typed when the side chat is refused", async () => {
       const promptCalls: string[] = [];
@@ -9098,6 +9186,168 @@ describe("SessionThread composer attachments", () => {
     const tile = await screen.findByTestId("composer-attachment-tile");
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+  });
+
+  function sideDraftModel(overrides: Partial<SideDraftComposerModel> = {}): SideDraftComposerModel {
+    return {
+      agents: [],
+      agentsLoading: false,
+      agentsError: null,
+      agentName: primarySessionFixture.agent_name,
+      runtimeOptions: {
+        providers: [],
+        models: [],
+        loading: false,
+        refreshing: false,
+        refresh: vi.fn(),
+      } as unknown as SideDraftComposerModel["runtimeOptions"],
+      runtimeValue: { provider: "", model: "", reasoning_effort: "" },
+      runtimeSpeed: "normal",
+      runtimeError: null,
+      canSend: false,
+      opening: false,
+      onTextChange: vi.fn(),
+      onAgentChange: vi.fn(),
+      onRuntimeChange: vi.fn(),
+      onSpeedChange: vi.fn(),
+      onAttach: vi.fn(),
+      onRemoveAttachment: vi.fn(),
+      send: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  // A viewer's draft, or one whose send is on its way, keeps its staged files.
+  it.each([
+    ["an editable draft", false, true],
+    ["a read-only draft", true, false],
+  ] as const)(
+    "Should offer attachment removal on %s only when it is editable",
+    async (_label, disabled, removable) => {
+      const onRemoveAttachment = vi.fn<(localId: string) => void>();
+      const draft = {
+        ...emptySideDraft("draft-1"),
+        attachments: [
+          {
+            localId: "l-1",
+            serverId: "att-1",
+            name: "run.log",
+            mimeType: "text/plain",
+            bytes: 12,
+            state: "ready" as const,
+          },
+        ],
+      };
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <SessionSideDraftComposer
+            commands={[]}
+            disabled={disabled}
+            draft={draft}
+            model={sideDraftModel({ onRemoveAttachment })}
+            parent={primarySessionFixture}
+            workspaceId={fixtureWorkspaceId()}
+          />
+        </QueryClientProvider>
+      );
+      await screen.findByTestId("side-chat-question-input");
+
+      const remove = screen.queryByRole("button", { name: "Remove run.log" });
+      if (!removable) {
+        expect(remove).not.toBeInTheDocument();
+        return;
+      }
+      expect(remove).toBeVisible();
+      fireEvent.click(remove!);
+      expect(onRemoveAttachment).toHaveBeenCalledExactlyOnceWith("l-1");
+    }
+  );
+
+  // Send takes focus on the way; a refusal gives the draft back, so the question takes it back,
+  // unless the operator moved focus out of the composer meanwhile.
+  it.each([
+    ["Send kept focus", false, "question"],
+    ["focus moved out of the composer", true, "outside"],
+  ] as const)(
+    "Should refocus a refused draft's question only when %s",
+    async (_label, moveOut, expected) => {
+      const user = userEvent.setup();
+      const draft = { ...emptySideDraft("draft-1"), text: "is this too early?" };
+      const sending = {
+        ...draft,
+        opening: {
+          key: "k-1",
+          message: draft.text,
+          request: { idempotency_key: "k-1", message: draft.text },
+          error: null,
+          edited: false,
+        },
+      };
+      const queryClient = createQueryClient();
+      const view = (current: typeof draft, model: SideDraftComposerModel) => (
+        <QueryClientProvider client={queryClient}>
+          <button type="button">Outside</button>
+          <SessionSideDraftComposer
+            commands={[]}
+            disabled={false}
+            draft={current}
+            model={model}
+            parent={primarySessionFixture}
+            workspaceId={fixtureWorkspaceId()}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(view(draft, sideDraftModel({ canSend: true })));
+      const question = await screen.findByTestId("side-chat-question-input");
+
+      await user.click(screen.getByTestId("side-chat-question-send"));
+      rerender(view(sending, sideDraftModel({ opening: true })));
+      if (moveOut) screen.getByRole("button", { name: "Outside" }).focus();
+      rerender(view(draft, sideDraftModel({ canSend: true })));
+
+      if (expected === "question") expect(question).toHaveFocus();
+      else expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+    }
+  );
+
+  // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
+  it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {
+    const onAttach = vi.fn<(files: readonly File[]) => void>();
+    const model = sideDraftModel({ onAttach });
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SessionSideDraftComposer
+          commands={[]}
+          disabled={false}
+          draft={emptySideDraft("draft-1")}
+          model={model}
+          parent={primarySessionFixture}
+          workspaceId={fixtureWorkspaceId()}
+        />
+      </QueryClientProvider>
+    );
+    const input = await screen.findByTestId("side-chat-question-input");
+    const dropRoot = screen.getByTestId("composer-drop-overlay").parentElement;
+    if (!dropRoot) throw new Error("side draft drop root is not mounted");
+    const dropped = pngFile("dropped.png");
+
+    fireEvent.drop(dropRoot, {
+      dataTransfer: { dropEffect: "copy", files: [dropped], types: ["Files"] },
+    });
+    expect(onAttach).toHaveBeenLastCalledWith([dropped]);
+
+    const pasted = pngFile("pasted.png");
+    expect(fireEvent.paste(input, { clipboardData: { files: [pasted], types: ["Files"] } })).toBe(
+      false
+    );
+    expect(onAttach).toHaveBeenLastCalledWith([pasted]);
+    // Text paste stays a normal paste: nothing is staged and the default runs.
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: { files: [], types: ["text/plain"], getData: () => "plain text" },
+      })
+    ).toBe(true);
+    expect(onAttach).toHaveBeenCalledTimes(2);
   });
 
   it("Should clear an active file drag when prompting becomes unavailable", async () => {

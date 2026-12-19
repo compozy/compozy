@@ -1,22 +1,15 @@
-import { AuiConfig, AuiProvider } from "@assistant-ui/react";
-import { SessionNativeSubagentActivity } from "@/components/assistant-ui/session-native-subagent-activity";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { useSelector, useStore } from "@xstate/store-react";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import { Button, ResizableDrawer, Tooltip, TooltipTrigger, TooltipContent } from "@compozy/ui";
 import { useEffect, type ReactNode } from "react";
 
 import {
-  SessionChatRuntimeProvider,
-  sessionDetailOptions,
-  subagentNavigationTarget,
-} from "@/systems/session";
-import {
   SubagentDrawerContext,
   sessionWindowDrawerLogic,
+  subagentNavigationTarget,
   type SessionWindowDrawerStore,
   type SubagentNavigation,
   type SubagentView,
@@ -24,116 +17,7 @@ import {
   SubagentRowTrail,
   useSessionSubagents,
 } from "@/systems/session";
-import { SessionThread } from "./session-thread-lazy";
-
-function SubagentTranscript({
-  subagent,
-  workspaceId,
-  navigation,
-  embedded,
-}: {
-  subagent: SubagentView;
-  workspaceId: string;
-  navigation: SubagentNavigation;
-  embedded: boolean;
-}) {
-  const childId =
-    subagent.origin === "provider_native"
-      ? subagent.parent_session_id
-      : (subagent.child_session_id ?? "");
-  const computerId = useCurrentComputerId();
-  const query = useQuery(sessionDetailOptions(workspaceId, childId, computerId));
-  if (!childId)
-    return (
-      <p role="status" className="p-4 text-small-body text-muted-foreground">
-        {(!embedded && subagent.error) ||
-          (subagent.status === "queued" || subagent.status === "running"
-            ? "Waiting for the subagent session to start."
-            : "No session was created for this subagent.")}
-      </p>
-    );
-  if (query.isError)
-    return (
-      <div
-        role="alert"
-        className="flex min-h-0 flex-col items-start gap-2 overflow-y-auto p-4 wrap-anywhere"
-      >
-        <p>Couldn't load the subagent session.</p>
-        <Button variant="ghost" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
-  if (!query.data)
-    return (
-      <p role="status" className="p-4 text-small-body text-muted-foreground">
-        Loading session…
-      </p>
-    );
-  const session = query.data;
-  if (subagent.origin === "provider_native")
-    return (
-      <SessionChatRuntimeProvider
-        key={childId}
-        sessionId={childId}
-        workspaceId={workspaceId}
-        liveTailEnabled
-        readOnly
-      >
-        <SessionNativeSubagentActivity
-          key={subagent.id}
-          embedded={embedded}
-          subagent={subagent}
-          workspaceId={workspaceId}
-        />
-      </SessionChatRuntimeProvider>
-    );
-  return (
-    <SessionChatRuntimeProvider
-      key={childId}
-      sessionId={childId}
-      workspaceId={workspaceId}
-      liveTailEnabled
-      readOnly
-    >
-      <SessionThread
-        readOnly
-        canPrompt={false}
-        liveDataEnabled
-        sessionId={childId}
-        workspaceId={workspaceId}
-        agentName={session.agent_name}
-        acpSessionId={session.runtime.acp_session_id}
-        sessionState={session.state}
-        failure={session.failure}
-        subagentNavigation={navigation}
-      />
-    </SessionChatRuntimeProvider>
-  );
-}
-
-function SubagentContent({
-  subagent,
-  workspaceId,
-  navigation,
-  embedded = false,
-}: {
-  subagent: SubagentView;
-  workspaceId: string;
-  navigation: SubagentNavigation;
-  embedded?: boolean;
-}) {
-  return (
-    <AuiProvider extends={null} config={AuiConfig({})}>
-      <SubagentTranscript
-        embedded={embedded}
-        navigation={navigation}
-        subagent={subagent}
-        workspaceId={workspaceId}
-      />
-    </AuiProvider>
-  );
-}
+import { SubagentContent } from "./session-subagent-transcript";
 
 /** A new selection requires its own cold-read confirmation before absence closes it. */
 function SubagentRemovalGuard({

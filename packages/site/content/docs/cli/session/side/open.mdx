@@ -8,15 +8,22 @@ description: "Ask a side question without interrupting the session"
 Ask a side question without interrupting the session
 
 ```
-compozy session side open <session-id> <message...> [flags]
+compozy session side open <session-id> [message...] [flags]
 ```
 
 ### Options
 
 ```
-  -h, --help                     help for open
-      --idempotency-key string   Stable retry key (generated when omitted)
-      --name string              Title instead of the automatic title
+      --acp-option stringArray    ACP config option as id=value (repeatable)
+      --agent string              Agent for the side chat
+      --attachment stringArray    Source attachment ID or local file path (repeatable)
+  -h, --help                      help for open
+      --idempotency-key string    Stable retry key (generated when omitted)
+      --model string              Model for the side chat
+      --name string               Title instead of the automatic title
+      --provider string           Provider for the side chat
+      --reasoning-effort string   Reasoning effort for the side chat
+      --speed string              Speed for the side chat (normal|fast)
 ```
 
 ### Options inherited from parent commands
@@ -42,5 +49,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy session side open <session-id> <message...> -o json
+compozy session side open <session-id> [message...] -o json
 ```

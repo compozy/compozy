@@ -32,6 +32,7 @@ import {
 } from "../session-list-needs-you";
 import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionListShelfFilters } from "../session-list-shelf";
+import type { SessionThreadModel } from "../session-list-threads";
 import { buildTogetherProjectGroups } from "../session-list-together";
 import { projectGroupsForView } from "../workspace-folders";
 
@@ -146,7 +147,7 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     const urgentChild = makeAlwaysOnSession({ id: "sess-urgent", board_column: "needs_you" });
     const lone = makeAlwaysOnSession({ id: "sess-lone", board_column: "needs_you" });
     const other = makeAlwaysOnSession({ id: "sess-other" });
-    const threads = [
+    const threads: SessionThreadModel[] = [
       { session: parent, childSessions: [quietChild, urgentChild, quietGrandchild] },
       { session: lone, childSessions: [] },
       { session: other, childSessions: [urgentChild] },
@@ -156,12 +157,15 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     const visible = sessionListThreadsWithoutExcluded(threads, excluded);
 
     // The parent stays as context for its quiet children. The excluded child and lone row leave.
+    // A root outside the tab stays a thread when the tab shows all of its children.
     expect(visible.map(thread => thread.session.id)).toEqual(["sess-parent", "sess-other"]);
     expect(visible[0]?.childSessions.map(child => child.id)).toEqual([
       "sess-quiet",
       "sess-grandchild",
     ]);
+    expect(visible[0]?.childrenInNeedsYou).toBe(true);
     expect(visible[1]?.childSessions).toEqual([]);
+    expect(visible[1]?.childrenInNeedsYou).toBe(true);
     expect(sessionListThreadsWithoutExcluded(threads, null)).toBe(threads);
   });
 

@@ -633,6 +633,8 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/fork",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/sides",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/sides",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/promote",
+			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/sides/:side_id",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/derive/preview",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/prompt/cancel",

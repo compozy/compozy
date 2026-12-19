@@ -135,7 +135,10 @@ CREATE TABLE session_derivations (
 		kind TEXT NOT NULL CHECK (kind IN ('continue', 'fork', 'side')),
 		outcome_json TEXT NOT NULL CHECK (json_valid(outcome_json)),
 		created_at TEXT NOT NULL,
-		child_deleted_at TEXT
+		child_deleted_at TEXT,
+		promoted_at TEXT,
+		promoted_from_parent_id TEXT,
+		promoted_generation INTEGER
 	);
 
 CREATE UNIQUE INDEX idx_session_derivations_project_key ON session_derivations(workspace_id, idempotency_key) WHERE workspace_id <> '';

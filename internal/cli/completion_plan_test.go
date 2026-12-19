@@ -160,6 +160,46 @@ func TestCompletionPlanWiring(t *testing.T) {
 		}
 	})
 
+	t.Run("Should complete only side chat IDs for promotion and deletion", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubClient{
+			listSessionsFn: func(context.Context, SessionListQuery) ([]SessionRecord, error) {
+				return []SessionRecord{{ID: "sess-main", Name: "Main"}}, nil
+			},
+			listSessionSidesFn: func(_ context.Context, id string, archived bool) (contract.SessionSidesResponse, error) {
+				if id != "sess-main" {
+					t.Fatalf("parent = %q", id)
+				}
+				list := contract.SessionSidesResponse{
+					Sides: []contract.SessionSideItemPayload{{ID: "sess-123", Name: "Review"}},
+				}
+				if archived {
+					list.Sides = append(list.Sides, contract.SessionSideItemPayload{ID: "sess-456", Name: "Closed"})
+				}
+				return list, nil
+			},
+		}
+		root := newRootCommand(newTestDeps(t, stub))
+		for _, verb := range []string{"promote", "delete"} {
+			cmd, _, err := root.Find([]string{"session", "side", verb})
+			if err != nil {
+				t.Fatalf("Find(session side %s) error = %v", verb, err)
+			}
+			if cmd.ValidArgsFunction == nil {
+				t.Fatalf("session side %s has no completion function", verb)
+			}
+			got, directive := cmd.ValidArgsFunction(cmd, nil, "sess-")
+			want := []string{"sess-123\tReview"}
+			if verb == "delete" {
+				want = append(want, "sess-456\tClosed")
+			}
+			if !slices.Equal(got, want) || directive != cobra.ShellCompDirectiveNoFileComp {
+				t.Fatalf("session side %s completion = (%v, %v)", verb, got, directive)
+			}
+		}
+	})
+
 	t.Run("Should wire provider models set arg0 to provider and arg1 to models of that provider", func(t *testing.T) {
 		t.Parallel()
 

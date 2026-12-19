@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SubagentSummaryPayload is a daemon API value.
+type SubagentSummaryPayload struct {
+	Live       int    `json:"live"`
+	Total      int    `json:"total"`
+	Failed     int    `json:"failed"`
+	Attention  int    `json:"attention"`
+	MostUrgent string `json:"most_urgent"`
+}
+
 // SubagentUpdatedEvent is a daemon API value.
 type SubagentUpdatedEvent struct {
 	SessionID string          `json:"session_id"`
@@ -437,13 +446,3 @@ type TerminalResolvedInputRequest struct {
 type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
 }
-
-// TerminalRunPayload is a daemon API value.
-type TerminalRunPayload struct {
-	SessionID  string `json:"session_id"`
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-// TerminalSequence is a daemon API value.
-type TerminalSequence string

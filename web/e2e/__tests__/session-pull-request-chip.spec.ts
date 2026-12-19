@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 
 import { sessionWindow, windowPane } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
+import { sessionWindowSelectors } from "../fixtures/selectors";
 import { seedSessionPullRequest } from "../fixtures/session-pull-request";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -124,7 +125,8 @@ test("E2E-003: failing checks lead the chip menu and send one prompt naming the 
 });
 
 // Invariant: a session shows its linked work in the head: several items as one count, the list one
-// step away at every width, and an unlink that touches nothing else and can be undone.
+// step away from the head or, at phone width, from Session details, and an unlink that touches
+// nothing else and can be undone.
 // Owner: public session window + daemon link resources. The second item is added through the same
 // route the link dialog uses; list ordering and copy are owned by the Vitest suites.
 test("E2E-006: the head lists linked work and an unlink can be undone", async ({
@@ -174,6 +176,12 @@ test("E2E-006: the head lists linked work and an unlink can be undone", async ({
 
   await appPage.keyboard.press("Escape");
   await appPage.setViewportSize({ width: 480, height: 800 });
-  await expect(frame.getByRole("button", { name: "2 linked to this session" })).toBeVisible();
+  // A phone-width head moves linked work to Session details, behind More session actions.
+  await expect(frame.getByTestId("session-links-summary")).toHaveCount(0);
+  const details = await sessionWindowSelectors(frame).openSessionDetails();
+  const narrowSummary = details.getByTestId("session-links-summary");
+  await expect(narrowSummary).toHaveText("2 linked");
+  await narrowSummary.click();
+  await expect(rows).toHaveCount(2);
   await browserArtifacts.captureScreenshot("session-linked-work-narrow", appPage);
 });

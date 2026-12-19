@@ -7429,3 +7429,282 @@ func TestSubagentCapabilitiesOmitDisabledProviders(t *testing.T) {
 		}
 	})
 }
+
+func TestSideSubagentDelegation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep delegation within the active side turn and wake only the side", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"]
+		parent.Info.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSide, ParentSessionID: "main", RootSessionID: "main", SpawnDepth: 1,
+			PermissionPolicy: store.SessionPermissionPolicy{Tools: []string{"read"}, ToolsMode: store.PermissionList},
+		}
+		req := subagentTestRequest()
+		req.PermissionMode = compozyconfig.PermissionModeApproveAll
+		if _, err := s.Delegate(t.Context(), req); !errors.Is(err, ErrSpawnPermissionDenied) {
+			t.Fatalf("side permission escalation = %v", err)
+		}
+		row := requireSubagent(t, s, subagentTestRequest())
+		if len(runtime.spawned) != 1 || row.ChildSessionID == nil {
+			t.Fatalf("side delegation = %+v, spawns = %d", row, len(runtime.spawned))
+		}
+		spawn := runtime.spawned[0]
+		if spawn.ParentSessionID != parent.Info.ID || spawn.SpawnRole != store.SubagentSpawnRole ||
+			spawn.Permissions != compozyconfig.PermissionModeApproveReads || spawn.NotifyCreator ||
+			!slices.Equal(spawn.PermissionPolicy.Tools, parent.Info.Lineage.PermissionPolicy.Tools) {
+			t.Fatalf("side spawn = %+v", spawn)
+		}
+		parent.Active = false
+		runtime.snapshots["parent"] = parent
+		if err := s.OnParentTurnSettled(t.Context(), parent.Info.ID, parent.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		if len(runtime.stopped) != 0 || db.rows[row.ID].Status != store.SubagentStatusRunning {
+			t.Fatalf("side turn canceled its child = %+v", db.rows[row.ID])
+		}
+		runtime.results[*row.ChildSessionID] = "review complete"
+		settleTestChild(t, s, runtime, &row)
+		if len(db.wakes) != 1 || len(runtime.queues) != 1 {
+			t.Fatalf("wakes = %+v, queue = %+v", db.wakes, runtime.queues)
+		}
+		for _, wake := range db.wakes {
+			if wake.ParentSessionID != parent.Info.ID {
+				t.Fatalf("wake target = %q", wake.ParentSessionID)
+			}
+		}
+	})
+
+	t.Run(
+		"Should retire nested live delegates even if their last settlement recorded stopped activity",
+		func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			parent := "parent"
+			for _, id := range []string{"first", "nested"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: parent,
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+					ChildActivity:   store.SubagentChildActivityStopped,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: parent,
+					},
+				}}
+				parent = id
+			}
+			if err := s.OnParentStopped(t.Context(), "parent"); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(runtime.stopped, []string{"nested", "first"}) {
+				t.Fatalf("stopped = %v", runtime.stopped)
+			}
+		},
+	)
+
+	for _, failed := range []string{"child", "parent"} {
+		t.Run("Should report a failed "+failed+" snapshot without stopping an unverified delegate", func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			for _, id := range []string{"child", "sibling"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: "parent",
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: "parent",
+					},
+				}}
+			}
+			failure := errors.New("cannot read queued inputs")
+			var once sync.Once
+			runtime.afterSnapshot = func(snapshot subagentSnapshot) error {
+				var err error
+				if snapshot.Info.ID == failed {
+					once.Do(func() { err = failure })
+				}
+				return err
+			}
+			err := s.OnParentStopped(t.Context(), "parent")
+			if !errors.Is(err, failure) || !slices.Equal(runtime.stopped, []string{"sibling"}) {
+				t.Fatalf("stop = %v, %v", runtime.stopped, err)
+			}
+		})
+	}
+	t.Run("Should publish side changes when a delegate needs attention and when it settles", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "attention")
+		events, cancel, err := h.manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+			ReadScope: store.ReadScope{ProfileID: side.ProfileID}, WorkspaceID: h.workspaceID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		s, _, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"]
+		parent.Info.ID, parent.Info.WorkspaceID, parent.Info.ProfileID = side.ID, h.workspaceID, side.ProfileID
+		parent.Info.Lineage = side.Info().Lineage
+		runtime.snapshots[side.ID] = parent
+		runtime.publishParent = managerSubagentRuntime{m: h.manager}.PublishParent
+		requireSideEvent := func() {
+			t.Helper()
+			count := len(events)
+			if count == 0 {
+				t.Fatal("missing side event")
+			}
+			for range count {
+				event := <-events
+				if event.Name != CatalogEventNameSide || event.SessionID != main.ID || event.SideSessionID != side.ID {
+					t.Fatalf("side event = %+v", event)
+				}
+			}
+		}
+		req := subagentTestRequest()
+		req.Caller.SessionID, req.Caller.WorkspaceID = side.ID, h.workspaceID
+		row := requireSubagent(t, s, req)
+		requireSideEvent()
+		child := runtime.snapshots[*row.ChildSessionID].Info
+		child.WorkspaceID, child.ProfileID = h.workspaceID, side.ProfileID
+		child.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, ParentSessionID: side.ID,
+		}
+		for _, pending := range []bool{true, false} {
+			child.PendingPermission = pending
+			if err := s.OnChildSettled(ctx, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			requireSideEvent()
+		}
+		settleTestChild(t, s, runtime, &row)
+		requireSideEvent()
+		if err := s.OnParentStopped(ctx, side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(runtime.stopped, []string{child.ID}) || len(runtime.queues) != 0 {
+			t.Fatalf("stopped = %v, pending wakes = %v", runtime.stopped, runtime.queues)
+		}
+	})
+
+	t.Run("Should admit only subagent spawns and refuse adoption under a side", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "delegate")
+		ctx := t.Context()
+		other := h.newDeriveSource(t)
+		if _, err := h.manager.AdoptSession(
+			ctx,
+			h.workspaceID,
+			other.ID,
+			side.ID,
+		); !errors.Is(
+			err,
+			ErrSideFixedParent,
+		) {
+			t.Fatalf("adoption = %v", err)
+		}
+		stream := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		out, err := h.manager.Prompt(ctx, side.ID, "delegate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { close(stream); collectEvents(t, out) }()
+		if _, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: side.ID, AgentName: "coder", TTL: time.Minute,
+		}); !errors.Is(err, ErrSideSpawnUnsupported) {
+			t.Fatalf("worker spawn = %v", err)
+		}
+		opts := subagentSpawnOptions(&store.SessionSubagent{
+			ID: "review", Title: "Review", ParentSessionID: side.ID, ParentTurnID: side.CurrentTurnID(),
+			Role: "general", Isolation: subagentIsolationShared,
+		}, SubagentTarget{Agent: "coder"}, "", store.SessionPermissionPolicy{})
+		child, err := h.manager.Spawn(ctx, &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := child.Info()
+		if info.WorkspaceID != side.WorkspaceID || info.ProfileID != side.ProfileID ||
+			!isSubagentLineage(info.Lineage) || info.Lineage.Kind != store.LineageKindSpawn ||
+			info.Lineage.ParentSessionID != side.ID || info.Lineage.RootSessionID != source.ID {
+			t.Fatalf("side child = %+v", info)
+		}
+	})
+}
+
+func TestSideBoundaryAtStartup(t *testing.T) {
+	t.Parallel()
+	t.Run("Should derive side instructions from lineage without changing the creation profile", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		side := h.openSide(t, h.newDeriveSource(t), "boundary")
+		meta := side.Meta()
+		if meta.CreationProfile == nil ||
+			!strings.Contains(meta.CreationProfile.PromptOverlay, "compozy__subagent_delegate") {
+			t.Fatal("new side lacks delegation instructions")
+		}
+		ws, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stored := range []string{sideBoundary, sideBoundaryV2} {
+			profile := *meta.CreationProfile
+			profile.PromptOverlay = stored + "\n\nPreserve this policy."
+			meta.CreationProfile = &profile
+			before, err := profile.Ref()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []store.LineageKind{store.LineageKindSide, store.LineageKindRoot} {
+				meta.Lineage = &store.SessionLineage{Kind: kind}
+				spec, err := sessionStartSpecFromMeta(&meta, &ws, ws.RootDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "Preserve this policy."
+				if kind == store.LineageKindSide {
+					want = sideBoundaryV2 + "\n\n" + want
+				}
+				if spec.promptOverlay != want {
+					t.Fatalf("overlay for %q = %q", kind, spec.promptOverlay)
+				}
+				after, err := meta.CreationProfile.Ref()
+				if err != nil || after != before || spec.creationProfile.PromptOverlay != profile.PromptOverlay {
+					t.Fatalf("creation profile changed at startup = %s, %v", after, err)
+				}
+			}
+		}
+	})
+}

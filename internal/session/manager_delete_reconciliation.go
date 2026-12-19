@@ -21,16 +21,7 @@ var errDeletedSessionWindowReconciliationPending = errors.New(
 )
 
 func (m *Manager) reconcileStagedSessionDeleteWindows(ctx context.Context, staged *stagedSessionDelete) {
-	if m.sessionWindowReconciler == nil || staged.info == nil {
-		return
-	}
-	if err := m.reconcileDeletedSessionWindows(
-		context.WithoutCancel(ctx),
-		staged.info.ProfileID,
-		staged.info.WorkspaceID,
-		staged.info.ID,
-	); err != nil {
-		staged.windowReconciliationPending = true
+	if err := m.reconcileDeletedMemberWindows(context.WithoutCancel(ctx), staged); err != nil {
 		m.logger.Warn(
 			"session: retained deletion tombstone for window reconciliation retry",
 			"session_id", staged.info.ID,
@@ -38,6 +29,22 @@ func (m *Manager) reconcileStagedSessionDeleteWindows(ctx context.Context, stage
 			"error", err,
 		)
 	}
+}
+
+func (m *Manager) reconcileDeletedMemberWindows(ctx context.Context, staged *stagedSessionDelete) error {
+	if m.sessionWindowReconciler == nil || staged.info == nil {
+		return nil
+	}
+	if err := m.reconcileDeletedSessionWindows(
+		ctx,
+		staged.info.ProfileID,
+		staged.info.WorkspaceID,
+		staged.info.ID,
+	); err != nil {
+		staged.windowReconciliationPending = true
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) reconcileDeletedSessionWindows(
@@ -69,6 +76,12 @@ func (m *Manager) scheduleDeletedSessionWindowRetry(committedPath string) {
 	if m == nil || m.sessionWindowReconciler == nil || strings.TrimSpace(committedPath) == "" {
 		return
 	}
+	m.scheduleWindowRetry(committedPath, func(ctx context.Context) error {
+		return m.retryCommittedSessionDeleteTombstone(ctx, committedPath)
+	})
+}
+
+func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context) error) {
 	base := m.windowReconciliationCtx
 	if base == nil {
 		base = m.lifecycleCtx
@@ -90,7 +103,7 @@ func (m *Manager) scheduleDeletedSessionWindowRetry(committedPath string) {
 			if !waitForDeletedSessionWindowRetry(base, delay) {
 				return
 			}
-			err := m.retryCommittedSessionDeleteTombstone(base, committedPath)
+			err := retry(base)
 			if err == nil {
 				return
 			}
@@ -103,7 +116,7 @@ func (m *Manager) scheduleDeletedSessionWindowRetry(committedPath string) {
 			}
 			logger.Warn(
 				"session: deleted-session window reconciliation retry failed",
-				"path", committedPath,
+				"target", target,
 				"error", err,
 			)
 			if delay < deletedSessionWindowRetryMaxDelay {

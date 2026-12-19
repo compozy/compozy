@@ -311,11 +311,17 @@ func conversationRewindTarget(
 	if err != nil {
 		return store.ConversationRewindTarget{}, fmt.Errorf("store: query conversation rewind max sequence: %w", err)
 	}
+	conversationMax, err := queries.MaxActiveConversationEventSequence(ctx)
+	if err != nil {
+		return store.ConversationRewindTarget{}, fmt.Errorf(
+			"store: query conversation rewind conversation max sequence: %w", err,
+		)
+	}
 	return store.ConversationRewindTarget{
 		MessageID: row.MessageID.String, StartSequence: row.StartSequence,
 		DraftText: transcript.UIMessageText(message), Generation: state.Generation,
 		DiscardedTurns: impact.DiscardedTurns, DiscardedMessages: impact.DiscardedMessages,
-		MaxSequence: maxSequence,
+		MaxSequence: maxSequence, ConversationMaxSequence: conversationMax,
 	}, nil
 }
 

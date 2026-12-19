@@ -41,6 +41,17 @@ const (
 	startLoopMetaKey  = "loop"
 )
 
+// CheckStartSession uses the authenticated actor on every transport.
+func CheckStartSession(ctx context.Context, actor actorpkg.Context, check func(context.Context, string) error) error {
+	if actor.Actor.Kind.Normalize() != actorpkg.KindAgentSession {
+		return nil
+	}
+	if err := actor.Scope.Validate(actor.Actor); err != nil {
+		return err
+	}
+	return check(ctx, actor.Scope.SessionID)
+}
+
 // StartFromBinding derives the actor for the surface, enforces the definition allowlist,
 // and then delegates execution to the single loop Service.Start point.
 func StartFromBinding(

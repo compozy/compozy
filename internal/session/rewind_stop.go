@@ -22,11 +22,15 @@ func (m *Manager) checkRewindFences(
 		return err
 	}
 	if info.TranscriptEpoch != opts.ExpectedEpoch || page.Generation != opts.ExpectedGeneration ||
-		opts.ExpectedMaxSequence > page.MaxSequence || (turn == "" && page.MaxSequence != opts.ExpectedMaxSequence) {
+		opts.ExpectedMaxSequence > page.MaxSequence {
 		return ErrConversationRewindFenceConflict
 	}
 	if turn == "" {
-		return nil
+		if page.MaxSequence == opts.ExpectedMaxSequence {
+			return nil
+		}
+		// An idle session accepts only background MCP summary refreshes after the preview.
+		return m.validateRewindTail(ctx, info.ID, opts.ExpectedMaxSequence, "", false)
 	}
 	if !opts.StopIfRunning {
 		return ErrConversationRewindBusy
@@ -73,6 +77,8 @@ func (m *Manager) validateRewindTail(ctx context.Context, id string, after int64
 			return ErrConversationRewindFenceConflict
 		}
 		switch e.Type {
+		case EventTypeMCPChanged:
+			// A summary refresh carries no conversation content, and the cut archives it.
 		case acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry:
 			return ErrConversationRewindFenceConflict
 		case events.SessionStopEscalated:

@@ -4,6 +4,7 @@ import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { appendToComposerDraft } from "@/systems/session/lib/session-side";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import type { SessionComposerInputHandle } from "../session-composer-lexical-plugins";
 import { sessionComposerSyncLogic } from "./session-composer-sync-store";
@@ -139,6 +140,19 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
   useEffect(() => {
     const subscription = sessionStore.on("goalDraftCompleted", event =>
       onGoalDraftCompleted(event)
+    );
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // A side chat reply sent to main lands after the operator's own draft, never over it (S6).
+  const onComposerTextAppended = useEffectEvent((event: { sessionId: string; text: string }) => {
+    if (event.sessionId !== sessionId) return;
+    setComposerText(appendToComposerDraft(aui.composer.getState().text, event.text));
+    composerInputHandleRef.current?.focus();
+  });
+  useEffect(() => {
+    const subscription = sessionStore.on("composerTextAppended", event =>
+      onComposerTextAppended(event)
     );
     return () => subscription.unsubscribe();
   }, []);

@@ -1892,24 +1892,54 @@ live or concurrent execution conflicts return 409. No separate finish operation 
 
 ### Side-chat tools
 
-`compozy__session_side_open` is mutating and requires `session_id`, `message`, and `idempotency_key`;
-optional inputs are `workspace` and `name`. It creates a side in the source's workspace/profile
-without mutating that source. Output is
+`compozy__session_side_open` creates a side chat in the source workspace and profile.
+Supply `session_id`, `idempotency_key`, and a `message` or at least one item in `attachments`.
+Use source attachment IDs or file paths within the workspace or its additional directories.
+Optional inputs include `workspace`, `name`, `agent_name`, and `runtime`.
+Set any of `provider`, `model`, `reasoning_effort`, `speed`, and `acp_options` in `runtime`.
+Each ACP option requires `id` and either `value_id` or `bool_value`.
+The result contains
 `{side_session_id, source_session_id, seed, source_turn_in_progress, replayed}`. Retrying the same
-key/question returns the same side. A changed question conflicts. Context uses a native fork when
-eligible or bounded replay, including a busy source's open turn.
+key with the same inputs returns the same side. Changed inputs cause a conflict.
+The side inherits the source runtime by default. A different agent uses its own defaults.
+A different agent or runtime requires bounded replay. An idle source with a matching runtime can use a native fork.
+To switch agents, use `compozy__session_continue` with `replace_source: true` on the side chat.
 
 `compozy__session_side_list` is read-only. Supply `session_id`, optional `workspace`, and optional
-`include_archived` (false by default). Output is `{sides:[...]}`; each item contains `id`, `name`,
+`include_archived` (false by default). The result contains a `sides` array.
+Each item includes `id`, `name`, `agent_name`, `badge`, `has_failure`, `last_reply_revision`,
 `state`, `prompting`, `pending_permission_count`, `pending_clarify_count`, nullable `archived_at`,
 `created_at`, and `updated_at`. The complete list is ordered by `updated_at` descending, then id
-descending. Sides are intentionally absent from the ordinary session catalog and subagent lists.
+descending. The list excludes replaced side chats.
+`last_reply_revision` gives the sequence of the last visible assistant chunk in a completed reply.
+It stays zero until the first completed reply.
+The optional `subagent_summary` shows the current subagents and their attention count.
+`owned_subagent_count` includes archived subagents and subagents of replaced side chats.
+`delete_family_revision` identifies this set and its running state.
+
+Use `compozy__subagent_delegate` from an active side chat. Results return to that chat.
+Start governed workers, Loops and Goals from the main session.
+
+Use `compozy__session_side_promote` with `session_id` and optional `workspace` to make a side chat independent.
+The result contains `session` and `former_parent_session_id`. The session keeps its ID and history.
+
+Use `compozy__session_side_delete` with `session_id`, `expected_family_revision` and optional `workspace` to delete another side chat permanently.
+This operation requires approval. It deletes the side chat, its replaced predecessors and all their delegated subagents.
+Copy `expected_family_revision` from the `delete_family_revision` of the side chat that you reviewed with `compozy__session_side_list`.
+If the family changed, the tool refuses with `session_side_family_changed`. Read the list again and review the new family.
+The result contains `deleted_session_id`, `deleted_predecessor_ids` and `deleted_subagent_ids`.
+Both operations refuse a promoted session with `session_not_side`.
+A human `/side <question>` or `/btw <question>` prompt opens a side chat with its attachments.
+Agent-authored `/side` and `/btw` stay literal.
 
 Shared side codes are `side_message_required`, `side_attachments_unsupported`,
 `session_side_source_empty`, `session_side_nested`, `session_side_unsupported`,
 `session_side_parent_archived`, `session_side_not_derivable`, `session_side_fixed_parent`,
 `session_side_worktree_fixed`, `session_side_later_unsupported`, `session_side_goal_unsupported`,
-and `session_side_spawn_unsupported`. The first two are request errors (HTTP 400), and the remaining
-side refusals are conflicts (409). Existing derive errors still apply, including
+`session_side_spawn_unsupported`, `session_side_loop_unsupported`, and `session_side_family_changed`.
+An empty request returns HTTP 400. Unavailable attachment storage returns HTTP 503.
+The other refusals return HTTP 409. After `session_delete_partial`, read the side chat list again.
+Its `phase` is `rolled_back` (all members and files kept), `rollback_failed` (all members kept, some files may need recovery)
+or `post_commit_cleanup` (deletion done, cleanup failed). Existing derive errors still apply, including
 `session_archived`, `session_not_found`, and `idempotency_conflict`. A failure after commit preserves
 `child_session_id` in the derive error. Set Goals, launch governed work, and change worktrees in main.

@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SessionSoulRefreshRequest is a daemon API value.
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 // SessionSpec is a daemon API value.
 type SessionSpec struct {
 	Handle   string `json:"handle,omitempty"`
@@ -439,9 +445,4 @@ type SettingsExtensionDevPayload struct {
 type SettingsExtensionGitHubSourcePayload struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
-}
-
-// SettingsExtensionGitSourcePayload is a daemon API value.
-type SettingsExtensionGitSourcePayload struct {
-	Enabled bool `json:"enabled"`
 }

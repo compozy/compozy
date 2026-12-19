@@ -26,6 +26,11 @@ export interface SessionThreadModel {
    * when no client-side filter ran; a server search then reveals through the fold set.
    */
   revealed?: boolean;
+  /**
+   * The expanded `Needs you` tab shows one or more child rows of this thread instead of the lower
+   * list. The root still renders as a thread.
+   */
+  childrenInNeedsYou?: boolean;
 }
 
 /** A session matches a normalized (trimmed, lowercased) filter by its shown title or agent name. */

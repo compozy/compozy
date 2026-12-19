@@ -1511,7 +1511,12 @@ func TestSideLifecycle(t *testing.T) {
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
 		side := h.openSide(t, source, "delete-title-helper")
+		before := h.sidePreview(t, source, side, false)
 		helper := spawnSideTitleHelper(t, h.harness, side.ID)
+		after := h.sidePreview(t, source, side, false)
+		if after.OwnedSubagentCount != 0 || after.DeleteFamilyRevision == before.DeleteFamilyRevision {
+			t.Fatalf("title helper should change only the family revision: before=%+v after=%+v", before, after)
+		}
 		children, err := h.manager.Descendants(t.Context(), h.workspaceID, source.ID)
 		if err != nil || len(children) != 0 {
 			t.Fatalf("public children=%+v %v", children, err)
@@ -1619,7 +1624,7 @@ func TestSideLifecycle(t *testing.T) {
 		source := h.newDeriveSource(t)
 		side := h.openSide(t, source, "bounded-archive")
 		attempts := 0
-		err := h.manager.archiveStoppingSideMembers(t.Context(), source.ID, func() error {
+		err := h.manager.archiveStoppingSideMembers(t.Context(), source.ID, func(context.Context) error {
 			attempts++
 			return &archiveRequiresStoppedError{sessionID: source.ID, member: side.ID}
 		})
@@ -1980,14 +1985,27 @@ func TestSideLifecycle(t *testing.T) {
 
 type sideDeleteFaultCatalog struct {
 	*globaldb.GlobalDB
-	failID  string
-	deleted []string
+	failedID string
+	failure  error
+	deleted  []string
+}
+
+func (c *sideDeleteFaultCatalog) DeleteOwnedSideChainTx(
+	ctx context.Context, chain store.OwnedSideChain, archivedOnly bool,
+) error {
+	// Stopping the source can reorder the sides by updated_at. Fail the second transaction once.
+	if len(c.deleted) == 1 && c.failedID == "" {
+		c.failedID = chain.OwnerID
+		return c.failure
+	}
+	if err := c.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, archivedOnly); err != nil {
+		return err
+	}
+	c.deleted = append(c.deleted, chain.OwnerID)
+	return nil
 }
 
 func (c *sideDeleteFaultCatalog) DeleteSession(ctx context.Context, id string) error {
-	if id == c.failID {
-		return errors.New("injected side delete failure")
-	}
 	if err := c.GlobalDB.DeleteSession(ctx, id); err != nil {
 		return err
 	}
@@ -2001,7 +2019,7 @@ func TestSideDeleteRetry(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
-		first := h.openSide(t, source, "delete-first")
+		h.openSide(t, source, "delete-first")
 		second := h.openSide(t, source, "delete-second")
 		if _, err := h.manager.ArchiveWithStop(t.Context(), h.workspaceID, second.ID); err != nil {
 			t.Fatal(err)
@@ -2010,30 +2028,42 @@ func TestSideDeleteRetry(t *testing.T) {
 		if listErr != nil || len(rows) != 2 {
 			t.Fatalf("delete fixture=%+v %v", rows, listErr)
 		}
-		failID := rows[1].ID
-		fault := &sideDeleteFaultCatalog{GlobalDB: h.db, failID: failID}
+		fault := &sideDeleteFaultCatalog{
+			GlobalDB: h.db,
+			failure:  errors.New("injected side delete failure"),
+		}
 		h.manager.sessionCatalog = fault
 		// UT-027
-		if err := h.manager.Delete(
-			t.Context(),
-			source.ID,
-		); err == nil ||
-			!strings.Contains(err.Error(), "injected side delete failure") {
+		if err := h.manager.Delete(t.Context(), source.ID); !errors.Is(err, fault.failure) {
 			t.Fatalf("injected side deletion error=%v", err)
+		}
+		deletedID, remainingID := rows[0].ID, rows[1].ID
+		if fault.failedID == deletedID {
+			deletedID, remainingID = remainingID, deletedID
+		}
+		if fault.failedID != remainingID || !slices.Equal(fault.deleted, []string{deletedID}) {
+			t.Fatalf("deletions before retry = %v, failed side = %s", fault.deleted, fault.failedID)
+		}
+		if _, err := h.manager.Status(t.Context(), deletedID); !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("first deletion did not persist for %s: %v", deletedID, err)
 		}
 		if _, err := h.manager.Status(t.Context(), source.ID); err != nil {
 			t.Fatalf("source lost before child failure: %v", err)
 		}
-		if _, err := h.manager.Status(t.Context(), failID); err != nil {
+		if _, err := h.manager.Status(t.Context(), remainingID); err != nil {
 			t.Fatalf("failed child unreachable: %v", err)
 		}
-		fault.failID = ""
 		if err := h.manager.Delete(t.Context(), source.ID); err != nil {
 			t.Fatal(err)
 		}
-		_ = second
-		if len(fault.deleted) != 3 || fault.deleted[len(fault.deleted)-1] != source.ID {
-			t.Fatalf("delete order=%v first=%s", fault.deleted, first.ID)
+		want := []string{deletedID, remainingID, source.ID}
+		if !slices.Equal(fault.deleted, want) {
+			t.Fatalf("delete order = %v, want %v", fault.deleted, want)
+		}
+		for _, id := range want {
+			if _, err := h.manager.Status(t.Context(), id); !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("status of %s after retry = %v, want session not found", id, err)
+			}
 		}
 	})
 }

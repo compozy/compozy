@@ -808,6 +808,138 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 func TestBootSessionAttachmentRetentionPinsQueuedInputs(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should release first prompt attachments after admission and queue delivery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		queue := &queuedAttachmentStore{}
+		files, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
+			Root:          home.SessionAttachmentsDir,
+			Retention:     attachmentspkg.AttachmentRetention{MaxCount: 1, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			RetentionPins: sessionAttachmentRetentionPins{queue: queue, sessionsDir: home.SessionsDir},
+			Limits: attachmentspkg.StoreLimits{
+				MaxFileBytes: cfg.Session.Attachments.MaxFileBytes,
+				AllowedMIME:  cfg.Session.Attachments.AllowedMIME,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := files.Put(ctx, attachmentspkg.PutRequest{
+			WorkspaceID: "ws-side", SessionID: "sess-side", Name: "first.txt", Data: []byte("first"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		meta := &store.SessionMeta{
+			ID: "sess-side", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-side",
+			AgentName: "coder", Provider: "mock", State: string(session.StateStopped),
+			RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now,
+			Derivation: &store.SessionDerivation{
+				Kind: store.LineageKindSide,
+				FirstPrompt: store.SessionFirstPrompt{
+					State:       store.SessionDerivationFirstPromptStaged,
+					Attachments: []store.SessionInputAttachment{{ID: first.ID}},
+				},
+			},
+		}
+		path := store.SessionMetaFile(filepath.Join(home.SessionsDir, meta.ID))
+		if err := store.WriteSessionMeta(path, meta); err != nil {
+			t.Fatal(err)
+		}
+		next := attachmentspkg.PutRequest{
+			WorkspaceID: meta.WorkspaceID, SessionID: "sess-other", Name: "next.txt", Data: []byte("next"),
+		}
+		queue.afterRead = func() {
+			queue.afterRead = nil
+			queue.entries = []store.SessionInputQueueEntry{
+				{SessionID: meta.ID, Attachments: meta.Derivation.FirstPrompt.Attachments},
+			}
+			meta.Derivation.FirstPrompt.State = store.SessionDerivationFirstPromptAdmitted
+			if err := store.WriteSessionMeta(path, meta); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := files.PutStagedBatch(
+			ctx,
+			[]attachmentspkg.PutRequest{next},
+		); !errors.Is(
+			err,
+			attachmentspkg.ErrTooLarge,
+		) {
+			t.Fatalf("stage while recovery needs the file = %v, want capacity error", err)
+		}
+		if _, err := files.Put(ctx, next); !errors.Is(err, attachmentspkg.ErrPersistence) {
+			t.Fatalf("upload while queued = %v, want pinned file", err)
+		}
+		queue.entries = nil
+		if _, err := files.PutStagedBatch(ctx, []attachmentspkg.PutRequest{next}); err != nil {
+			t.Fatalf("stage after delivery = %v", err)
+		}
+		if _, err := files.Stat(ctx, meta.WorkspaceID, meta.ID, first.ID); !errors.Is(err, attachmentspkg.ErrNotFound) {
+			t.Fatalf("first attachment after eviction = %v, want not found", err)
+		}
+	})
+
+	t.Run("Should retain only the unreadable session during a startup sweep", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		cfg := attachmentspkg.FilesystemStoreConfig{
+			Root:          home.SessionAttachmentsDir,
+			Retention:     attachmentspkg.AttachmentRetention{MaxCount: 2, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			Limits:        attachmentspkg.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+			RetentionPins: sessionAttachmentRetentionPins{sessionsDir: home.SessionsDir, logger: discardLogger()},
+		}
+		files, err := attachmentspkg.OpenFilesystemAttachmentStore(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := attachmentspkg.PutRequest{
+			WorkspaceID: "ws-test",
+			SessionID:   "sess-broken",
+			Name:        "first.txt",
+			Data:        []byte("first"),
+		}
+		first, err := files.Put(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(home.SessionsDir, req.SessionID)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.SessionMetaFile(dir), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := setAttachmentCreatedAt(
+			cfg.Root,
+			req.WorkspaceID,
+			req.SessionID,
+			first.ID,
+			time.Now().Add(-2*time.Hour),
+		); err != nil {
+			t.Fatal(err)
+		}
+		files, err = attachmentspkg.OpenFilesystemAttachmentStore(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := attachmentspkg.PutRequest{
+			WorkspaceID: req.WorkspaceID,
+			SessionID:   "sess-other",
+			Name:        "next.txt",
+			Data:        []byte("next"),
+		}
+		if _, err := files.PutStagedBatch(t.Context(), []attachmentspkg.PutRequest{next}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := files.Stat(t.Context(), req.WorkspaceID, req.SessionID, first.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should retain queued attachments through the startup retention sweep", func(t *testing.T) {
 		t.Parallel()
 
@@ -861,13 +993,11 @@ func TestBootSessionAttachmentRetentionPinsQueuedInputs(t *testing.T) {
 
 		registry := &queuedAttachmentRecordingRegistry{
 			recordingRegistry: &recordingRegistry{path: homePaths.DatabaseFile},
-			entries: []store.SessionInputQueueEntry{{
-				SessionID: "sess-queued",
-				Attachments: []store.SessionInputAttachment{{
-					ID: queued.ID,
-				}},
-			}},
 		}
+		registry.entries = []store.SessionInputQueueEntry{{
+			SessionID:   "sess-queued",
+			Attachments: []store.SessionInputAttachment{{ID: queued.ID}},
+		}}
 		d := newTestDaemon(t, homePaths, &cfg)
 		d.openRegistry = func(context.Context, string) (Registry, error) {
 			return registry, nil
@@ -9489,7 +9619,8 @@ type queuedAttachmentRecordingRegistry struct {
 }
 
 type queuedAttachmentStore struct {
-	entries []store.SessionInputQueueEntry
+	afterRead func()
+	entries   []store.SessionInputQueueEntry
 }
 
 func (r *recordingRegistry) CreateSkillExposure(
@@ -9549,7 +9680,11 @@ func (s queuedAttachmentStore) ListPendingSessionInputs(
 	context.Context,
 	string,
 ) ([]store.SessionInputQueueEntry, error) {
-	return slices.Clone(s.entries), nil
+	entries := slices.Clone(s.entries)
+	if s.afterRead != nil {
+		s.afterRead()
+	}
+	return entries, nil
 }
 
 func (r *recordingRegistry) LookupApprovalGrant(

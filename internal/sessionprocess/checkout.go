@@ -149,7 +149,10 @@ func verifyCheckoutDirectory(
 	inspect func(int) (procutil.ScannedProcess, error), otherUser func(int) bool,
 ) error {
 	unreadable := readErr != nil || !filepath.IsAbs(cwd)
-	foreign := unreadable && p.SessionID == "" && otherUser(p.PID)
+	// A sandboxed process of the same user, such as a browser renderer, can deny its directory.
+	// Without a session marker it is as opaque as a process of another user.
+	denied := errors.Is(readErr, os.ErrPermission)
+	foreign := unreadable && p.SessionID == "" && (denied || otherUser(p.PID))
 	current, err := inspect(p.PID)
 	if errors.Is(err, procutil.ErrProcessIdentityGone) || procutil.IsProcessMissingError(err) ||
 		errors.Is(err, os.ErrNotExist) || (err == nil && current.Zombie) {

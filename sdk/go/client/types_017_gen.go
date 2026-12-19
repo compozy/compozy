@@ -431,9 +431,12 @@ type OpenSessionComponentLiveResponse struct {
 
 // OpenSessionSideRequest is a daemon API value.
 type OpenSessionSideRequest struct {
-	Message        string `json:"message"`
-	Name           string `json:"name,omitempty"`
-	IdempotencyKey string `json:"idempotency_key"`
+	Message        string                    `json:"message,omitempty"`
+	AgentName      string                    `json:"agent_name,omitempty"`
+	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments    []string                  `json:"attachments,omitempty"`
+	Name           string                    `json:"name,omitempty"`
+	IdempotencyKey string                    `json:"idempotency_key"`
 }
 
 // OpenURLEffect is a daemon API value.

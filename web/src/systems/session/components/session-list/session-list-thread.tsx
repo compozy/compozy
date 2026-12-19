@@ -50,6 +50,8 @@ export interface SessionListThreadProps {
   /** Resolves each child row's owner. Absent in a scoped list. */
   ownerOf?: (session: ProfileOwnerLabel) => ProfileOwner;
   childSessions: readonly SessionPayload[];
+  /** The expanded `Needs you` tab shows child rows of this thread: the root stays a thread. */
+  childrenInNeedsYou?: boolean;
   currentSessionId?: string;
   /** The root's child sessions are folded away. */
   collapsed: boolean;
@@ -102,6 +104,7 @@ function SessionListThreadView({
   owner,
   ownerOf,
   childSessions,
+  childrenInNeedsYou = false,
   currentSessionId,
   collapsed,
   foldsByDefault = false,
@@ -243,7 +246,14 @@ function SessionListThreadView({
       }}
     />
   );
-  if (childSessions.length === 0 && sessionSubagentCounts(session) === null) return branch;
+  // A root whose children all moved to the `Needs you` tab is still a thread with a rollup.
+  if (
+    childSessions.length === 0 &&
+    !childrenInNeedsYou &&
+    sessionSubagentCounts(session) === null
+  ) {
+    return branch;
+  }
 
   return (
     <div data-testid={`${testIdPrefix}-thread-${session.id}`}>

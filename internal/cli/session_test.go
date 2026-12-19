@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -6588,6 +6589,175 @@ func TestSessionChanges(t *testing.T) {
 
 func TestSessionSideCommands(t *testing.T) {
 	t.Parallel()
+	// UT-016 and IT-007 cover the routing read, local stale-target refusal and both typed errors.
+	for _, phase := range []string{"success", "root", "missing", "stale", "rolled_back", "post_commit_cleanup"} {
+		t.Run("Should route side deletion and decode "+phase, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			c := daemonClient{target: ClientTarget{computerID: "peer"}, httpClient: &http.Client{
+				Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					code := http.StatusOK
+					var body string
+					switch r.Method + " " + r.URL.Path {
+					case "GET /c/peer/api/sessions/side":
+						body = `{"session":{"id":"side","workspace_id":"ws","lineage":{"kind":"side","parent_session_id":"main"}}}`
+						if phase == "root" {
+							body = `{"session":{"id":"side","workspace_id":"ws"}}`
+						}
+					case "GET /c/peer/api/workspaces/ws/sessions/main/sides":
+						if r.URL.Query().Get("archived") != "true" {
+							t.Fatal("side deletion must include closed side chats")
+						}
+						body = `{"sides":[{"id":"other","delete_family_revision":"wrong"},{"id":"side","delete_family_revision":"rev+1"}]}`
+						if phase == "missing" {
+							body = `{"sides":[{"id":"other","delete_family_revision":"wrong"}]}`
+						}
+					case "DELETE /c/peer/api/workspaces/ws/sessions/main/sides/side":
+						if got := r.URL.Query().Get("expected_family_revision"); got != "rev+1" {
+							t.Fatalf("expected_family_revision = %q", got)
+						}
+						if phase == "stale" {
+							code = http.StatusConflict
+							body = `{"code":"session_side_family_changed","error":"Family changed."}`
+							break
+						}
+						body = `{"deleted_session_id":"side","deleted_predecessor_ids":["old"],"deleted_subagent_ids":["child"]}`
+						if phase != "success" {
+							code = http.StatusInternalServerError
+							ids := "[]"
+							if phase == "post_commit_cleanup" {
+								ids = `["side","old","child"]`
+							}
+							body = fmt.Sprintf(
+								`{"code":"session_delete_partial","phase":%q,"message":"failed","failed_id":"side","deleted_ids":%s}`,
+								phase,
+								ids,
+							)
+						}
+					case "POST /c/peer/api/workspaces/ws/sessions/side/promote":
+						body = `{"session":{"id":"side"},"former_parent_session_id":"main"}`
+					default:
+						t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+					}
+					return &http.Response{
+						StatusCode: code,
+						Status:     http.StatusText(code),
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				}),
+			}}
+			result, err := c.DeleteSessionSide(t.Context(), "", "side")
+			switch phase {
+			case "root":
+				if api, ok := errors.AsType[*daemonAPIError](
+					err,
+				); !ok || api.payload.Code != "session_not_side" ||
+					calls != 1 {
+					t.Fatalf("root = %v, calls = %d", err, calls)
+				}
+			case "missing", "stale":
+				wantCalls := 2
+				if phase == "stale" {
+					wantCalls = 3
+				}
+				api, ok := errors.AsType[*daemonAPIError](err)
+				if !ok || api.payload.Code != "session_side_family_changed" || calls != wantCalls {
+					t.Fatalf("%s = %v, calls = %d", phase, err, calls)
+				}
+			case "success":
+				if err != nil || result.DeletedSessionID != "side" ||
+					!slices.Equal(result.DeletedPredecessorIDs, []string{"old"}) ||
+					!slices.Equal(result.DeletedSubagentIDs, []string{"child"}) {
+					t.Fatalf("delete = %+v, %v", result, err)
+				}
+				promoted, err := c.PromoteSessionSide(t.Context(), "", "side")
+				if err != nil || promoted.Session.ID != "side" || promoted.FormerParentSessionID != "main" {
+					t.Fatalf("promote = %+v, %v", promoted, err)
+				}
+			default:
+				partial, ok := errors.AsType[*sideDeleteAPIError](err)
+				if !ok || partial.payload.Phase != phase || partial.payload.FailedID != "side" ||
+					(len(partial.payload.DeletedIDs) == 0) != (phase == "rolled_back") {
+					t.Fatalf("partial = %v", err)
+				}
+				data, ok := marshalStructuredExecutionError(
+					[]string{"session", "side", "delete", "side", "--json"},
+					err,
+				)
+				var wire contract.DeleteSideFamilyPartialErrorPayload
+				if !ok || json.Unmarshal(data, &wire) != nil || !reflect.DeepEqual(wire, partial.payload) {
+					t.Fatalf("structured error = %s", data)
+				}
+			}
+		})
+	}
+
+	// UT-014 verifies the complete CLI request, including an attachment-only question.
+	t.Run("Should forward runtime options and ordered source and uploaded attachments", func(t *testing.T) {
+		t.Parallel()
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			uploadSessionAttachmentFn: func(_ context.Context, id, path string) (SessionAttachmentRecord, error) {
+				if id != "source" || path != "file.txt" {
+					t.Fatalf("upload = %q, %q", id, path)
+				}
+				return SessionAttachmentRecord{ID: "att-uploaded"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		id := "att_" + strings.Repeat("a", 64)
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--agent",
+			"b",
+			"--provider",
+			"codex",
+			"--model",
+			"gpt-6-astra",
+			"--reasoning-effort",
+			"high",
+			"--speed",
+			"fast",
+			"--acp-option",
+			"context=large",
+			"--acp-option",
+			"budget=expanded",
+			"--attachment",
+			id,
+			"--attachment",
+			"file.txt",
+		)
+		if err != nil ||
+			got.AgentName != "b" ||
+			got.Message != "" ||
+			got.Runtime == nil ||
+			got.Runtime.Provider != "codex" ||
+			got.Runtime.Model != "gpt-6-astra" ||
+			got.Runtime.ReasoningEffort != "high" ||
+			got.Runtime.Speed != "fast" ||
+			len(got.Runtime.ACPOptions) != 2 ||
+			got.Runtime.ACPOptions[0].ID != "context" ||
+			got.Runtime.ACPOptions[1].ValueID != "expanded" ||
+			len(got.Attachments) != 2 ||
+			got.Attachments[0] != id ||
+			got.Attachments[1] != "att-uploaded" {
+			t.Fatalf("side request = %+v, %v", got, err)
+		}
+	})
+
 	// Invariant: automation receives every side record and a recoverable generated retry identity.
 	// Owner: CLI output; canonical suite: TestSessionSideCommands.
 	t.Run("Should render side records and an explicit empty TOON list", func(t *testing.T) {
@@ -6607,6 +6777,56 @@ func TestSessionSideCommands(t *testing.T) {
 		empty, err := sessionSidesBundle("source", contract.SessionSidesResponse{}, time.Now).toon()
 		if err != nil || !strings.Contains(empty, "sides[0]{id,name,state}:") || !strings.Contains(empty, "(empty)") {
 			t.Fatalf("empty side TOON = %q, %v", empty, err)
+		}
+	})
+	t.Run("Should cancel side attachment replay before opening or reading the file", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sideReplayAttachmentID(ctx, filepath.Join(t.TempDir(), "missing"))
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "cli: replay side attachment: ") {
+			t.Fatalf("canceled open = %v", err)
+		}
+		reader := sideReplayReader{ctx: ctx, file: strings.NewReader("body")}
+		if n, err := reader.Read(make([]byte, 4)); n != 0 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled read = %d, %v", n, err)
+		}
+	})
+	t.Run("Should replay a local attachment by content ID after source replacement", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "question.txt")
+		content := []byte("question")
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			getSessionFn: func(context.Context, string) (SessionRecord, error) {
+				return SessionRecord{ID: "source", ReplacedBySessionID: "successor"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--idempotency-key",
+			"existing",
+			"--attachment",
+			path,
+		)
+		if err != nil || got.IdempotencyKey != "existing" ||
+			!slices.Equal(got.Attachments, []string{fmt.Sprintf("att_%x", sha256.Sum256(content))}) {
+			t.Fatalf("retry = %+v, %v", got, err)
 		}
 	})
 	t.Run("Should expose the generated retry key after a transport failure", func(t *testing.T) {

@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// DuplicateAgentRequest is a daemon API value.
+type DuplicateAgentRequest struct {
+	Kind      string                   `json:"kind,omitempty"`
+	Name      string                   `json:"name"`
+	Scope     AgentCreateScope         `json:"scope,omitempty"`
+	Workspace string                   `json:"workspace,omitempty"`
+	Overrides *DuplicateAgentOverrides `json:"overrides,omitzero"`
+}
+
 // Edge is a daemon API value.
 type Edge struct {
 	From NodeID `json:"from"`

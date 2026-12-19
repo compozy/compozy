@@ -568,9 +568,12 @@ export function sessionWindowSelectors(
     await portalRoot.keyboard.press("Escape");
     await sessionActionsMenu.waitFor({ state: "hidden" });
   };
+  // An item click starts the menu's exit animation. A closing menu still reads as visible, so the
+  // next open would skip its click and then wait for a menu that is gone.
   const selectSessionAction = async (name: string) => {
     const menu = await openSessionActions();
     await menu.getByRole("menuitem", { name, exact: true }).click();
+    await sessionActionsMenu.waitFor({ state: "hidden" });
   };
   return {
     sessionActionsTrigger,
@@ -582,6 +585,7 @@ export function sessionWindowSelectors(
     stopSession: async () => {
       await openSessionActions();
       await stopButton.click();
+      await sessionActionsMenu.waitFor({ state: "hidden" });
     },
     expectStopAvailable: async (available, options) => {
       // The menu reads the live session, so an open menu converges when Stop appears or goes.

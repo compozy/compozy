@@ -111,6 +111,7 @@ export function SessionListThreadList({
             layoutFor={readOnly ? undefined : rowLayout}
             showActions={!readOnly}
             childSessions={thread.childSessions}
+            childrenInNeedsYou={thread.childrenInNeedsYou}
             currentSessionId={currentSessionId}
             owner={ownerOf?.(thread.session)}
             ownerOf={ownerOf}

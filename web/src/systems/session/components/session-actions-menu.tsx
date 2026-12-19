@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
   Sheet,
   SheetContent,
@@ -90,6 +91,41 @@ function SessionDetails({
   );
 }
 
+/** One glyph for the side chats' state: needs you, then working, then an unread reply. */
+function SideChatsStatus({
+  control,
+}: {
+  control: NonNullable<UseSessionTopbarSlotInput["sideChatsControl"]>;
+}) {
+  const { attention, runningCount, testId, unreadCount } = control;
+  if (attention) {
+    return (
+      <StateGlyph
+        data-testid={testId + "-attention"}
+        label="Needs attention"
+        size="sm"
+        state="attention"
+      />
+    );
+  }
+  if (runningCount > 0) {
+    return (
+      <StateGlyph data-testid={testId + "-running"} label="Working" size="sm" state="running" />
+    );
+  }
+  if (unreadCount > 0) {
+    return (
+      <span
+        aria-label="Unread reply"
+        className="size-1.5 rounded-full bg-accent"
+        data-testid={testId + "-unread"}
+        role="img"
+      />
+    );
+  }
+  return null;
+}
+
 function SideChatsItem({
   control,
   disabled,
@@ -97,7 +133,7 @@ function SideChatsItem({
   control: NonNullable<UseSessionTopbarSlotInput["sideChatsControl"]>;
   disabled: boolean;
 }) {
-  const { attention, count, name, onToggle, open, shortcut, testId } = control;
+  const { count, name, onToggle, open, shortcut, testId } = control;
   return (
     <DropdownMenuItem
       aria-label={name}
@@ -108,24 +144,20 @@ function SideChatsItem({
       data-state={open ? "open" : "closed"}
     >
       <MessagesSquare aria-hidden />
-      {name}
-      {attention && (
-        <StateGlyph
-          state="attention"
-          size="sm"
-          label="Needs attention"
-          data-testid={testId + "-attention"}
-        />
-      )}
-      {count > 0 && (
-        <span
-          data-testid={testId + "-count"}
-          className="ml-auto text-muted-foreground tabular-nums"
-        >
-          {count}
-        </span>
-      )}
-      {open && <Check aria-hidden className="ml-auto" />}
+      <span>{name}</span>
+      <span className="ml-auto flex items-center gap-1.5">
+        <SideChatsStatus control={control} />
+        {count > 0 && (
+          <span
+            data-testid={testId + "-count"}
+            className="font-mono text-micro text-muted-foreground tabular-nums"
+          >
+            {count}
+          </span>
+        )}
+        {open && <Check aria-hidden className="size-3.5" />}
+      </span>
+      {shortcut ? <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut> : null}
     </DropdownMenuItem>
   );
 }

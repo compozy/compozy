@@ -13,6 +13,7 @@ import {
 } from "@compozy/ui";
 
 import { SessionAttachButton } from "./session-attach-button";
+import { SessionComposerToolbar } from "./session-composer-toolbar";
 import { SessionComposerSendButton } from "./session-composer-send-button";
 import type { SessionComposerEnterHint } from "./hooks/use-session-composer-controller";
 
@@ -79,7 +80,7 @@ function SessionComposerStopControl({
         className="cursor-default text-subtle hover:bg-surface-2 hover:text-subtle"
       >
         <Spinner aria-hidden="true" className="size-3" />
-        Stopping…
+        <span className="@max-[400px]/composer:sr-only">Stopping…</span>
       </InputGroupButton>
     );
   }
@@ -164,42 +165,41 @@ export function SessionComposerActionRowView({
   const busyControls = actionState.controls.kind === "busy" ? actionState.controls : null;
   const attachControl = canPrompt && attachments ? <SessionAttachButton /> : null;
 
-  // Every control is 28 px tall (`tool-icon` squares, `tool` pills, the send disc).
-  // Only the tools wrap. Reserve the trailing edge for Send, Stop or the wider
-  // Stopping pill, including when the host has no tools.
   return (
-    <div className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-end gap-2">
-      {/* Always rendered: the dictation control below must keep its place in the tree. */}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 empty:hidden">
-        {runtimeControl}
-        {environmentControl}
-        {contextControl}
-        {subagentControl}
-        {monitorControl}
-        {processControl}
-        {attachControl}
-        {voiceControl}
-        {mcpControl}
-      </div>
-      {canPrompt ? <SessionComposerEnterHintLabel enterHint={actionState.enterHint} /> : null}
-      {busyControls ? (
-        // While a turn runs the row holds only Stop, where the send disc sits; Enter and the
-        // modifier queue or steer a follow-up.
-        <SessionComposerStopControl
-          onCancelPrompt={onCancelPrompt}
-          stopping={busyControls.stopping}
-        />
-      ) : (
-        <SessionComposerSendButton
-          canPrompt={canPrompt}
-          hasStagedQuote={hasStagedQuote}
-          onDisconnectedSend={handleDisconnectedSend}
-          onInterceptedSend={handleInterceptedSend}
-          sessionId={sessionId}
-          promptEmbeddedContextCapability={promptEmbeddedContextCapability}
-          promptImageCapability={promptImageCapability}
-        />
-      )}
-    </div>
+    <SessionComposerToolbar
+      selectors={runtimeControl}
+      action={
+        <>
+          {canPrompt ? <SessionComposerEnterHintLabel enterHint={actionState.enterHint} /> : null}
+          {busyControls ? (
+            // While a turn runs the row holds only Stop, where the send disc sits; Enter and the
+            // modifier queue or steer a follow-up.
+            <SessionComposerStopControl
+              onCancelPrompt={onCancelPrompt}
+              stopping={busyControls.stopping}
+            />
+          ) : (
+            <SessionComposerSendButton
+              canPrompt={canPrompt}
+              hasStagedQuote={hasStagedQuote}
+              onDisconnectedSend={handleDisconnectedSend}
+              onInterceptedSend={handleInterceptedSend}
+              sessionId={sessionId}
+              promptEmbeddedContextCapability={promptEmbeddedContextCapability}
+              promptImageCapability={promptImageCapability}
+            />
+          )}
+        </>
+      }
+    >
+      {environmentControl}
+      {contextControl}
+      {subagentControl}
+      {monitorControl}
+      {processControl}
+      {attachControl}
+      {voiceControl}
+      {mcpControl}
+    </SessionComposerToolbar>
   );
 }

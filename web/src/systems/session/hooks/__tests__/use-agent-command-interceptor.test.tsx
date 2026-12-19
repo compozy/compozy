@@ -1,8 +1,8 @@
 // Suite: @agent command composer interceptor
 // Invariant: a claimed `@agent:"command"` submission invokes the daemon that owns the session, so
 // an online remote session's command never reaches the local daemon, while local sessions keep the
-// unprefixed path. An uncertain attempt keeps its admission identity, and a text-only command
-// refuses an attached file instead of leaving it staged.
+// unprefixed path. An uncertain attempt keeps its admission identity, even when another command
+// succeeds meanwhile, and a text-only command refuses an attached file instead of leaving it staged.
 // Owning layer: session composer interceptor hook over the real command adapter.
 // Boundary IN: the interceptor hook, ComputerScopeContext and a stubbed fetch.
 // Boundary OUT: composer trigger/render, toast presentation and daemon semantics.
@@ -34,6 +34,13 @@ const receipt = {
   advertised: true,
   status: "accepted",
 };
+
+function acceptedResponse(): Response {
+  return new Response(JSON.stringify(receipt), {
+    status: 202,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 function wrapperFor(ambientComputerId: ComputerId) {
   return ({ children }: { children: ReactNode }) => (
@@ -76,6 +83,8 @@ async function submitCommand({
     await result.current.submit({
       text: '@opencode:"deploy keep decisions"',
       attachmentCount: 0,
+      attachments: [],
+      attachmentBlocker: null,
     });
   });
 }
@@ -132,11 +141,13 @@ describe("useAgentCommandInterceptor", () => {
   it("Should refuse a command submission that carries attachments", async () => {
     const { result } = renderInterceptor();
 
-    let claimed: boolean | undefined;
+    let claimed: unknown;
     await act(async () => {
       claimed = await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 1,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -162,12 +173,16 @@ describe("useAgentCommandInterceptor", () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     await act(async () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -193,6 +208,41 @@ describe("useAgentCommandInterceptor", () => {
     expect(secondBody.idempotency_key).toBe(firstBody.idempotency_key);
   });
 
+  it("Should keep an uncertain command's identity when another command succeeds meanwhile", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(acceptedResponse())
+      .mockResolvedValueOnce(acceptedResponse());
+    const { result } = renderInterceptor();
+    const send = async (text: string) => {
+      await act(async () => {
+        await result.current.submit({
+          text,
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        });
+      });
+    };
+
+    await send('@opencode:"deploy other decisions"');
+    await send('@opencode:"deploy keep decisions"');
+    await send('@opencode:"deploy other decisions"');
+
+    const bodies = await Promise.all(
+      [0, 1, 2].map(async callIndex => {
+        const request = await expectFetchRequest({
+          callIndex,
+          method: "POST",
+          path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
+        });
+        return (await request.clone().json()) as { message_id: string; idempotency_key: string };
+      })
+    );
+    expect(bodies[2]).toEqual(bodies[0]);
+    expect(bodies[1]?.idempotency_key).not.toBe(bodies[0]?.idempotency_key);
+  });
+
   it("Should take a new admission identity for a different command", async () => {
     vi.mocked(globalThis.fetch)
       .mockRejectedValueOnce(new Error("network down"))
@@ -208,12 +258,16 @@ describe("useAgentCommandInterceptor", () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     await act(async () => {
       await result.current.submit({
         text: '@opencode:"deploy other decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 

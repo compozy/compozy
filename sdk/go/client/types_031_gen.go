@@ -354,6 +354,15 @@ type SettingsWriteTargetKind string
 // SetupState is a daemon API value.
 type SetupState string
 
+// SideRuntimeOverrideInput is a daemon API value.
+type SideRuntimeOverrideInput struct {
+	Provider        string                    `json:"provider,omitempty"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
 // SignalSourceState is a daemon API value.
 type SignalSourceState struct {
 	Kind  WorkSignalKind `json:"kind"`
@@ -436,12 +445,3 @@ type SkillExposureRequest struct {
 
 // SkillExposureStatus is a daemon API value.
 type SkillExposureStatus string
-
-// SkillExposureTargetResultPayload is a daemon API value.
-type SkillExposureTargetResultPayload struct {
-	Target       string                     `json:"target"`
-	OK           bool                       `json:"ok"`
-	Exposure     *SkillExposurePayload      `json:"exposure,omitzero"`
-	Error        *SkillExposureErrorPayload `json:"error,omitzero"`
-	CleanupError *SkillExposureErrorPayload `json:"cleanup_error,omitzero"`
-}

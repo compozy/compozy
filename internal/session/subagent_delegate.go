@@ -101,7 +101,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	if err != nil {
 		return Subagent{}, err
 	}
-	snap, err := s.delegationCaller(ctx, req.Caller)
+	snap, err := s.caller(ctx, req.Caller)
 	if err != nil {
 		return Subagent{}, err
 	}
@@ -200,12 +200,9 @@ func (s *subagentService) startDelegation(
 		return s.stopCanceledDelegation(ctx, row, &current, child)
 	}
 
-	linked, linkErr := s.store.LinkChild(ctx, id, child, s.now().UTC())
-	err = linkErr
+	linked, err := s.store.LinkChild(ctx, id, child, s.now().UTC())
 	if err == nil {
 		row = &linked
-	}
-	if err == nil {
 		s.publish(ctx, row)
 	}
 	unlock()
@@ -219,8 +216,13 @@ func (s *subagentService) startDelegation(
 	}
 	finishFlight()
 	// Stop can win while the provider starts; never admit work after that boundary.
-	if _, err = s.caller(ctx, req.Caller); err != nil {
+	caller, err := s.caller(ctx, req.Caller)
+	if err != nil {
 		return s.failDelegation(ctx, row, child, err)
+	}
+	if isSideLineage(caller.Info.Lineage) {
+		// The side family now includes a linked child in its deletion preview.
+		s.runtime.PublishParent(ctx, row.ParentSessionID)
 	}
 	// Cancel can win between link and admission; it owns the child stop then.
 	// Admission never resumes the child, so a cancel that finishes stopping it
@@ -450,21 +452,4 @@ func (s *subagentService) reserveDelegation(
 		WakePolicy: policyName, Delivery: store.SubagentDeliveryNone, CreatedAt: now, UpdatedAt: now,
 	}
 	return s.store.ReserveSubagent(ctx, &row)
-}
-
-func (s *subagentService) delegationCaller(ctx context.Context, caller SubagentCaller) (subagentSnapshot, error) {
-	snap, err := s.runtime.Snapshot(ctx, caller.SessionID)
-	if err != nil {
-		return subagentSnapshot{}, err
-	}
-	if snap.Info != nil && isSideLineage(snap.Info.Lineage) {
-		return subagentSnapshot{}, ErrSideSpawnUnsupported
-	}
-	if snap.Info == nil || snap.Info.WorkspaceID != caller.WorkspaceID || !snap.Active ||
-		snap.Info.State != StateActive ||
-		snap.TurnID != caller.TurnID ||
-		caller.TurnID == "" {
-		return subagentSnapshot{}, ErrSubagentParentNotActive
-	}
-	return snap, nil
 }

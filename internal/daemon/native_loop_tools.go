@@ -264,6 +264,11 @@ func (n *daemonNativeTools) loopRun(
 		},
 		ProfileID: scope.ProfileID, StartKind: dsl.StartNativeTool, Actor: actor, Dry: input.Dry,
 	})
+	if payload, ok := core.SideLoopErrorPayload(err); ok {
+		refusal := toolspkg.NewToolError(toolspkg.ErrorCode(payload.Code), req.ToolID, payload.Error, err)
+		refusal.HTTPStatus, refusal.PublicMessage = core.StatusForLoopError(err), payload.Error
+		return toolspkg.ToolResult{}, refusal
+	}
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopToolError(req.ToolID, err)
 	}

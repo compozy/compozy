@@ -1,155 +1,210 @@
-import { type ResizableDrawerProps, toast } from "@compozy/ui";
+import type { ResizableDrawerProps } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { useRef, useState } from "react";
 
-import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
 import {
+  canHostSideChats,
   findSessionFocusTarget,
-  nextSideChatId,
+  isSideDraftEmpty,
   type SessionPayload,
-  type SessionSidePanelBodyState,
-  SIDE_CHAT_COPY,
-  useCloseSideChat,
+  type SessionSideDraft,
+  type SessionSideDraftTab,
+  type SessionSideHeaderModel,
+  type SessionSideItem,
+  type SessionSidePanelState,
+  sideDraftSending,
+  sideDraftTitle,
+  type SubagentNavigation,
+  useSessionSides,
 } from "@/systems/session";
 
 import type { SessionWindowSideChat } from "../use-session-window-side-chat";
-import { useSideThreadBody } from "./use-side-thread-body";
+import { useSideChatActions } from "./use-side-chat-actions";
+
+type SideChatStore = SessionWindowSideChat["store"];
+
+/** What the panel shows: the side chat or draft on screen, the draft tabs, and the drill-in. */
+interface SidePanelView {
+  currentSide: SessionSideItem | null;
+  currentDraft: SessionSideDraft | null;
+  drafts: SessionSideDraftTab[];
+  current: SessionSideHeaderModel["current"];
+  drillIn: SessionSidePanelState["drillIn"];
+}
+
+function draftTabs(panel: SessionSidePanelState, parent: SessionPayload): SessionSideDraftTab[] {
+  return panel.drafts.map(draft => ({
+    id: draft.id,
+    title: sideDraftTitle(draft.text),
+    agentName: draft.agentName ?? parent.agent_name,
+  }));
+}
+
+function findDraft(panel: SessionSidePanelState): SessionSideDraft | null {
+  const view = panel.view;
+  if (view?.kind !== "draft") return null;
+  return panel.drafts.find(draft => draft.id === view.draftId) ?? null;
+}
+
+function findSide(
+  panel: SessionSidePanelState,
+  sides: readonly SessionSideItem[]
+): SessionSideItem | null {
+  const view = panel.view;
+  if (view?.kind !== "side") return null;
+  return sides.find(side => side.id === view.id) ?? null;
+}
+
+function headerCurrent(
+  side: SessionSideItem | null,
+  tab: SessionSideDraftTab | undefined
+): SessionSideHeaderModel["current"] {
+  if (side) return { kind: "side", side };
+  return tab ? { kind: "draft", draft: tab } : null;
+}
+
+/** A viewer reads side chats but never writes one: drafts stay out of its panel. */
+function sidePanelView(
+  panel: SessionSidePanelState,
+  sides: readonly SessionSideItem[],
+  parent: SessionPayload,
+  readOnly: boolean
+): SidePanelView {
+  const currentSide = findSide(panel, sides);
+  const currentDraft = readOnly ? null : findDraft(panel);
+  const drafts = readOnly ? [] : draftTabs(panel, parent);
+  const tab = drafts.find(item => item.id === currentDraft?.id);
+  const drillIn = currentSide && panel.drillIn?.sideId === currentSide.id ? panel.drillIn : null;
+  return { currentSide, currentDraft, drafts, current: headerCurrent(currentSide, tab), drillIn };
+}
 
 /**
- * The side chat panel's behavior (`_uiux.md` S3): what the panel shows, closing with a
- * confirmation bound to the side chat it opened for, focus back to the main pane, and Escape
- * only while focus is inside the non-modal panel.
+ * A discardable draft shows × in place of the `…` menu: one with content, or one among others.
+ * A draft whose open request is on its way stays until the request settles: its side chat may
+ * already exist, and the submission that sent it waits on that outcome.
+ */
+function isDiscardable(view: SidePanelView, sideCount: number): boolean {
+  if (view.currentDraft === null || sideDraftSending(view.currentDraft)) return false;
+  return !isSideDraftEmpty(view.currentDraft) || view.drafts.length + sideCount > 1;
+}
+
+/**
+ * Escape reaches every open drawer of a non-modal window, so only the one holding focus acts: it
+ * cancels a rename first, then leaves the drill-in, then hides the panel (`_uiux.md`).
+ */
+function onSidePanelOpenChange(
+  store: SideChatStore,
+  panelHasFocus: () => boolean,
+  open: boolean,
+  details: Parameters<ResizableDrawerProps["onOpenChange"]>[1]
+): void {
+  if (open) return;
+  if (details.reason === "escape-key") {
+    if (!panelHasFocus()) return;
+    const { renamingId, drillIn } = store.getSnapshot().context.side;
+    if (renamingId) {
+      store.trigger.sideRenameStarted({ id: null });
+      return;
+    }
+    if (drillIn) {
+      store.trigger.sideDrillInClosed();
+      return;
+    }
+  }
+  store.trigger.sideHidden();
+}
+
+/**
+ * The side chat panel's behavior (`_uiux.md` S1–S5): the header model, the lifecycle actions and
+ * their confirmations, the subagent drill-in, focus back to the main pane, and Escape.
  */
 export function useSessionSideDrawer({
   chat,
   session,
   workspaceId,
+  readOnly,
+  openSession,
 }: {
   chat: SessionWindowSideChat;
   session: SessionPayload;
   workspaceId: string;
+  readOnly: boolean;
+  openSession: SubagentNavigation["openSession"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const width = useSelector(chat.store, snapshot => snapshot.context.width);
-  /** The side chat the close confirmation is for: confirming acts on it, not the current one. */
-  const [closingId, setClosingId] = useState<string | null>(null);
-  const close = useCloseSideChat({
-    workspaceId,
-    parentSessionId: session.id,
-    profile: session.profile_name,
+  const [closedOpen, setClosedOpen] = useState(false);
+  const { panel, list, store } = chat;
+  const closedList = useSessionSides(workspaceId, session.id, {
+    enabled: canHostSideChats(session),
+    closed: panel.open && closedOpen,
   });
-  const { panel, list, opener, store } = chat;
-  const view = panel.view;
-  const currentId = view?.kind === "side" ? view.id : null;
-  const current = list.sides.find(side => side.id === currentId) ?? null;
-  // A confirmation whose side chat left the list (closed elsewhere) dismisses itself.
-  const closeTarget = list.sides.find(side => side.id === closingId) ?? null;
-  const threadBody = useSideThreadBody(workspaceId, currentId);
-
+  const { actions, closeDialog, deleteDialog } = useSideChatActions({
+    chat,
+    session,
+    workspaceId,
+    closed: closedList.closed,
+    openSession,
+    onClosedOpenChange: setClosedOpen,
+  });
+  const view = sidePanelView(panel, list.sides, session, readOnly);
+  const renaming = view.currentSide !== null && panel.renamingId === view.currentSide.id;
   const mainComposer = () => findSessionFocusTarget(hostRef.current, "composer");
-  const focusMain = () => {
-    const permission =
-      chat.mainStatus?.kind === "needs-approval"
-        ? findSessionFocusTarget(hostRef.current, "permissionAllowOnce")
-        : null;
-    (permission ?? mainComposer())?.focus();
-  };
   /** Focus is in this panel: the drawer's popup holds the panel body. */
   const panelHasFocus = () => {
     const popup = panelRef.current?.closest<HTMLElement>('[data-slot="resizable-drawer"]');
     return Boolean(popup?.contains(popup.ownerDocument.activeElement));
   };
-
-  const closeSide = (id: string) => {
-    close.mutate(
-      { sideId: id },
-      {
-        onSuccess: () => {
-          setClosingId(null);
-          store.trigger.sideClosed({ id, nextId: nextSideChatId(list.sides, id) });
-        },
-        onError: () => toast.error(SIDE_CHAT_COPY.closeFailed),
-      }
+  const discard = (draftId: string) =>
+    chat.opener.discard(
+      draftId,
+      list.sides.map(side => side.id)
     );
-  };
-  // Closing a side chat that is still answering stops it: confirm first (US-008.AC-2).
-  const requestClose = () => {
-    if (!current) return;
-    if (current.prompting) setClosingId(current.id);
-    else closeSide(current.id);
-  };
 
-  const body = ((): SessionSidePanelBodyState => {
-    // The toggle's default waits for the first list: loading, or Retry when it can't be read.
-    if (view?.kind === "pending") {
-      return list.isError
-        ? { kind: "unavailable", onRetry: list.refetch }
-        : { kind: "thread", thread: <SessionThreadSkeleton /> };
-    }
-    if (view === null || view.kind === "new") {
-      const { draft } = panel;
-      return {
-        kind: "new",
-        draft,
-        onDraftChange: next => store.trigger.sideDraftChanged({ draft: next }),
-        onSend: () => {
-          const message = draft.trim();
-          if (message) void opener.open(message, { fromPanel: true });
-        },
-      };
-    }
-    if (view.kind === "opening") {
-      return view.error === null
-        ? { kind: "opening", message: view.message }
-        : {
-            kind: "failed",
-            message: view.message,
-            error: view.error,
-            onRetry: opener.retry,
-            retrying: opener.pending,
-          };
-    }
-    return threadBody;
-  })();
+  const header: SessionSideHeaderModel = {
+    sides: list.sides,
+    drafts: view.drafts,
+    current: view.current,
+    seenReplyRevisionById: panel.seenReplyRevisionById,
+    readOnly,
+    renaming,
+    closed: closedList.closed,
+    closedStatus: closedList.closedStatus,
+    onClosedRetry: closedList.refetchClosed,
+    closedOpen,
+    onClosedOpenChange: setClosedOpen,
+    onSelectSide: id => chat.show({ kind: "side", id }),
+    onSelectDraft: draftId => chat.show({ kind: "draft", draftId }),
+    onNew: () => chat.openNewDraft(),
+    ...(isDiscardable(view, list.sides.length) ? { onDiscardDraft: discard } : {}),
+    onHide: () => store.trigger.sideHidden(),
+    ...actions,
+  };
 
   return {
     hostRef,
     panelRef,
-    body,
+    header,
+    currentSide: view.currentSide,
+    currentDraft: view.currentDraft,
+    drillIn: view.drillIn,
     drawer: {
       open: panel.open,
       width,
       returnFocus: mainComposer,
-      onOpenChange: ((open, details) => {
-        if (open) return;
-        // Non-modal: Escape reaches every open drawer, so only one holding focus hides (`_uiux.md`).
-        if (details.reason === "escape-key" && !panelHasFocus()) return;
-        store.trigger.sideHidden();
-      }) satisfies ResizableDrawerProps["onOpenChange"],
+      onOpenChange: ((open, details) =>
+        onSidePanelOpenChange(
+          store,
+          panelHasFocus,
+          open,
+          details
+        )) satisfies ResizableDrawerProps["onOpenChange"],
       onWidthChange: (next: number) => store.trigger.resized({ width: next }),
     },
-    header: {
-      closing: close.isPending,
-      currentId,
-      mainStatus: chat.mainStatus,
-      onClose: current ? requestClose : undefined,
-      onHide: () => store.trigger.sideHidden(),
-      onMainStatusActivate: focusMain,
-      onNew: () => chat.show({ kind: "new" }),
-      onSelect: (id: string) => chat.show({ kind: "side", id }),
-      pendingTitle: view?.kind === "opening" ? view.message : undefined,
-      sides: list.sides,
-    },
-    closeDialog: {
-      closing: close.isPending,
-      open: closeTarget !== null,
-      onConfirm: () => {
-        if (closeTarget) closeSide(closeTarget.id);
-      },
-      onOpenChange: (open: boolean) => {
-        if (!open) setClosingId(null);
-      },
-    },
+    closeDialog,
+    deleteDialog,
+    /** A drill-in's subagent navigation: its own window, never inside this panel. */
+    navigation: { openSession } satisfies SubagentNavigation,
   };
 }

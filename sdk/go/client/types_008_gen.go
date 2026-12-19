@@ -164,6 +164,13 @@ type DeleteResourceRequest struct {
 	ExpectedVersion int64 `json:"expected_version"`
 }
 
+// DeleteSideFamilyResponse is a daemon API value.
+type DeleteSideFamilyResponse struct {
+	DeletedSessionID      string   `json:"deleted_session_id"`
+	DeletedSubagentIDs    []string `json:"deleted_subagent_ids"`
+	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
+}
+
 // Deprecation is a daemon API value.
 type Deprecation struct {
 	Code           string `json:"code"`
@@ -433,13 +440,4 @@ type DuplicateAgentOverrides struct {
 	CategoryPath      []string                            `json:"category_path,omitempty"`
 	Skills            *CreateAgentSkillsConfig            `json:"skills,omitzero"`
 	Prompt            string                              `json:"prompt,omitempty"`
-}
-
-// DuplicateAgentRequest is a daemon API value.
-type DuplicateAgentRequest struct {
-	Kind      string                   `json:"kind,omitempty"`
-	Name      string                   `json:"name"`
-	Scope     AgentCreateScope         `json:"scope,omitempty"`
-	Workspace string                   `json:"workspace,omitempty"`
-	Overrides *DuplicateAgentOverrides `json:"overrides,omitzero"`
 }

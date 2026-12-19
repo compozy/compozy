@@ -18,7 +18,8 @@ export type {
 
 export interface SessionAttachmentTileProps extends ComponentProps<"li"> {
   model: SessionAttachmentTileModel;
-  onRemove: () => void;
+  /** Absent while the composer is locked: the tile shows no removal control. */
+  onRemove?: () => void;
   onRetry?: () => void;
 }
 
@@ -196,17 +197,19 @@ export function SessionAttachmentTile({
           Retry upload
         </Button>
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={`Remove ${model.name}`}
-        data-testid="composer-attachment-remove"
-        onClick={onRemove}
-        className="text-faint hover:bg-destructive-tint hover:text-destructive"
-      >
-        <X className="size-3" />
-      </Button>
+      {onRemove ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Remove ${model.name}`}
+          data-testid="composer-attachment-remove"
+          onClick={onRemove}
+          className="text-faint hover:bg-destructive-tint hover:text-destructive"
+        >
+          <X className="size-3" />
+        </Button>
+      ) : null}
     </li>
   );
 }

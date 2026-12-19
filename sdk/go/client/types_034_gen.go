@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// TerminalRunPayload is a daemon API value.
+type TerminalRunPayload struct {
+	SessionID  string `json:"session_id"`
+	RunID      string `json:"run_id"`
+	Generation int64  `json:"generation"`
+}
+
+// TerminalSequence is a daemon API value.
+type TerminalSequence string
+
 // TerminalSignal is a daemon API value.
 type TerminalSignal string
 

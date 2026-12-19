@@ -79,6 +79,79 @@ func classifyUserRequestedStopReason(detail string) store.StopReason {
 	}
 }
 
+var errStartRegistered = errors.New("session: start registered during stop admission")
+
+type startStopWaiter struct {
+	id        string
+	interrupt context.CancelCauseFunc
+}
+
+func (l *sessionStartLifecycle) watchStart(id string, interrupt context.CancelCauseFunc) func() {
+	waiter := &startStopWaiter{id: id, interrupt: interrupt}
+	l.mu.Lock()
+	if l.stopWaiters == nil {
+		l.stopWaiters = make(map[*startStopWaiter]struct{})
+	}
+	l.stopWaiters[waiter] = struct{}{}
+	l.mu.Unlock()
+	return func() {
+		l.mu.Lock()
+		delete(l.stopWaiters, waiter)
+		l.mu.Unlock()
+	}
+}
+
+func (l *sessionStartLifecycle) notifyStopWaiters(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for waiter := range l.stopWaiters {
+		if waiter.id == id {
+			waiter.interrupt(errStartRegistered)
+		}
+	}
+}
+
+// Resume holds the conversation lock before it registers the start. Watch first
+// so a new registration interrupts the lock wait. Only the explicit target can
+// stop early. The cascade still requires a stable family.
+func (m *Manager) lockUserStopFamily(ctx context.Context, id, detail string) (context.Context, func(), error) {
+	id = strings.TrimSpace(id)
+	if m == nil || ctx == nil || id == "" {
+		return m.lockLifecycleFamilies(ctx, id, false)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		waitCtx, cancel := context.WithCancelCause(ctx)
+		unwatch := m.startLifecycle.watchStart(id, cancel)
+		if _, start := m.startingStopTarget(id); start != nil {
+			if _, err := m.requestSessionStop(ctx, id, CauseUserRequested, detail); err != nil {
+				unwatch()
+				cancel(nil)
+				return nil, nil, err
+			}
+		}
+		locked, release, err := m.lockLifecycleFamilies(waitCtx, id, false)
+		unwatch()
+		if errors.Is(context.Cause(waitCtx), errStartRegistered) {
+			if release != nil {
+				release()
+			}
+			cancel(nil)
+			continue
+		}
+		if err != nil {
+			cancel(nil)
+			return nil, nil, err
+		}
+		return locked, func() {
+			release()
+			cancel(nil)
+		}, nil
+	}
+}
+
 // RequestStopWithCause persists stopping and starts the shared escalation operation.
 func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause StopCause, detail string) error {
 	if cause == CauseNone {
@@ -90,7 +163,12 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 			return err
 		}
 		defer releaseMove()
-		ctx = moveCtx
+		var releaseFamily func()
+		ctx, releaseFamily, err = m.lockUserStopFamily(moveCtx, id, detail)
+		if err != nil {
+			return err
+		}
+		defer releaseFamily()
 	}
 	_, err := m.requestSessionStop(ctx, id, cause, detail)
 	if err != nil {
@@ -118,7 +196,12 @@ func (m *Manager) StopWithCause(ctx context.Context, id string, cause StopCause,
 			return err
 		}
 		defer releaseMove()
-		ctx = moveCtx
+		var releaseFamily func()
+		ctx, releaseFamily, err = m.lockUserStopFamily(moveCtx, id, detail)
+		if err != nil {
+			return err
+		}
+		defer releaseFamily()
 	}
 	_, err := m.stopWithCauseReceipt(ctx, id, cause, detail)
 	return err
@@ -216,6 +299,7 @@ func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCa
 	if service := m.subagentService(); service != nil && cause != CauseShutdown && cause != CauseProcessExited {
 		if cascadeErr := service.OnParentStopped(ctx, id); cascadeErr != nil {
 			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
+			return errors.Join(sideErr, cascadeErr)
 		}
 	}
 	return sideErr

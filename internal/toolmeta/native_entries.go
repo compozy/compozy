@@ -249,6 +249,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_folder_reorder":                 nativeEntry("Reordering", " ", false, "💬", "auto"),
 	"compozy__session_fork":                           nativeEntry("Forking", " ", false, "💬", "auto"),
 	"compozy__session_side_open":                      nativeEntry("Opening", " ", false, "💬", "auto"),
+	"compozy__session_side_promote":                   nativeEntry("Promoting", " ", false, "💬", "auto"),
+	"compozy__session_side_delete":                    nativeEntry("Deleting", " ", false, "💬", "auto"),
 	"compozy__session_side_list":                      nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_link":                           nativeEntry("Linking", " ", false, "💬", "auto"),
 	"compozy__session_unlink":                         nativeEntry("Unlinking", " ", false, "💬", "auto"),

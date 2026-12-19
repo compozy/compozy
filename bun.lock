@@ -327,7 +327,7 @@
       "devDependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
         "@playwright/test": "1.65.2",
-        "@protohq/cli": "0.3.6",
+        "@protohq/cli": "0.3.7",
         "@rolldown/plugin-babel": "0.3.2",
         "@storybook/addon-a11y": "11.0.3",
         "@storybook/addon-docs": "11.0.3",
@@ -370,6 +370,8 @@
   },
   "packages": {
     "@adobe/css-tools": ["@adobe/css-tools@4.5.0", "", {}, "sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q=="],
+
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
 
     "@ai-sdk/gateway": ["@ai-sdk/gateway@4.0.165", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.90", "@vercel/oidc": "3.2.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-TSyR9i5clRBl2YWccwtfmyXaF89hwiy18lYXc491eWXuadEfqctdoBlPQlX/n9bVrR1zxIuDRFkA87Ul0cXBTw=="],
 
@@ -1227,7 +1229,7 @@
 
     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.2", "", {}, "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="],
 
-    "@protohq/cli": ["@protohq/cli@0.3.6", "", { "dependencies": { "citty": "0.2.2", "tldts": "7.4.19", "typescript": "6.0.3", "zod": "4.6.7" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@storybook/react-vite": "~10.6.0 || ^11.0.0", "playwright": "^1.64.0", "postgres": "^3.4.0", "react": "^19.2.0", "react-dom": "^19.2.0", "storybook": "~10.6.0 || ^11.0.0", "vite": "^8" }, "optionalPeers": ["@modelcontextprotocol/sdk", "@storybook/react-vite", "playwright", "postgres", "storybook"], "bin": { "proto": "dist/node/cli.js" } }, "sha512-F8zj3XKjAnSxQs97kDYjNFA0MMBh+BDhi5/LVLkCKCrtIqWi8I0fsjir614YKIMuHvTbUy7wydCCZJgdVYm2+A=="],
+    "@protohq/cli": ["@protohq/cli@0.3.7", "", { "dependencies": { "@agentclientprotocol/sdk": "2.15.0", "citty": "0.2.2", "tldts": "7.4.19", "typescript": "6.0.3", "zod": "4.6.7" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@storybook/react-vite": "~10.6.0 || ^11.0.0", "playwright": "^1.64.0", "postgres": "^3.4.0", "react": "^19.2.0", "react-dom": "^19.2.0", "storybook": "~10.6.0 || ^11.0.0", "vite": "^8" }, "optionalPeers": ["@modelcontextprotocol/sdk", "@storybook/react-vite", "playwright", "postgres", "storybook"], "bin": { "proto": "dist/node/cli.js" } }, "sha512-6gtYxAszzUUEiX7ifQ+nxyXYaJ4Jqu/8YFXEGKLU7GtB9JKsar9kFbPy409/8zyiWpSHA0WC122XQ3Ojupamzg=="],
 
     "@radix-ui/react-accessible-icon": ["@radix-ui/react-accessible-icon@1.2.3", "", { "dependencies": { "@radix-ui/react-visually-hidden": "1.2.16" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-ZhLTtj/qy90MCEH3iP0kkLiV1IfTtDNm2tonJaz7Jx5UIMTk2Tuf7zc89l7RGI7OYmHnqJRxViKB9wZNRtQ+Vw=="],
 

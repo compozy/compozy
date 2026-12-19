@@ -5,11 +5,13 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -264,6 +266,144 @@ func runDaemonE2ESessionForkCLI(t *testing.T) {
 func TestDaemonE2ESessionSide(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	// IT-001 and IT-003 share the daemon's real upload, prompt and replacement paths.
+	t.Run("Should open with source files and replace only the selected side", func(t *testing.T) {
+		t.Parallel()
+		h := startSideDaemonHarness(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		source := createFixtureBackedSession(t, ctx, h, "side-web-agent", "Main work")
+		if _, err := h.PromptSession(ctx, source.ID, "hello side"); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(h.WorkspaceRoot, "question.txt")
+		if err := os.WriteFile(path, []byte("example"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := h.CLI.RunInDir(
+			ctx,
+			h.WorkspaceRoot,
+			"session",
+			"attachments",
+			"upload",
+			source.ID,
+			path,
+			"--json",
+		)
+		if err != nil {
+			t.Fatalf("upload = %v, %s", err, stderr)
+		}
+		var file compozycontract.SessionAttachmentPayload
+		if err := json.Unmarshal([]byte(stdout), &file); err != nil || file.ID == "" {
+			t.Fatalf("upload response = %s, %v", stdout, err)
+		}
+		sides := sideDaemonPath(h, source.ID)
+		req := compozycontract.OpenSessionSideRequest{
+			Message:        "quick side question",
+			AgentName:      "side-native-agent",
+			Runtime:        &compozycontract.SideRuntimeOverrideInput{Provider: "claude"},
+			Attachments:    []string{file.ID},
+			IdempotencyKey: "side-with-file",
+		}
+		var opened compozycontract.SessionDeriveResponse
+		if err := h.HTTPJSON(ctx, http.MethodPost, sides, req, &opened); err != nil {
+			t.Fatal(err)
+		}
+		id := opened.Derived.ChildSessionID
+		if id == "" || opened.Derived.Seed != "replay" {
+			t.Fatalf("open = %+v", opened)
+		}
+		requireSideFilePrompt(t, h, "side-native-agent", id)
+		testutil.Eventually(t, "completed side reply", 10*time.Second, func() bool {
+			var list compozycontract.SessionSidesResponse
+			return h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list) == nil && len(list.Sides) == 1 &&
+				!list.Sides[0].Prompting &&
+				list.Sides[0].LastReplyRevision > 0
+		})
+		var switched compozycontract.SessionDeriveResponse
+		switchReq := compozycontract.ContinueSessionRequest{
+			AgentName:      "side-web-agent",
+			IdempotencyKey: "replace-side",
+			ReplaceSource:  true,
+		}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			strings.TrimSuffix(sideDaemonPath(h, id), "/sides")+"/continue",
+			switchReq,
+			&switched,
+		); err != nil {
+			t.Fatal(err)
+		}
+		var list compozycontract.SessionSidesResponse
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			sides+"?archived=true",
+			nil,
+			&list,
+		); err != nil || len(list.Sides) != 1 || list.Sides[0].ID != switched.Derived.ChildSessionID ||
+			list.Sides[0].AgentName != "side-web-agent" {
+			t.Fatalf("switch = %+v, %v", list, err)
+		}
+		var response struct {
+			Prompt compozycontract.SendPromptResultPayload `json:"prompt"`
+		}
+		prompt := compozycontract.SendPromptRequest{
+			Message:        "/btw what now?",
+			MessageID:      "btw-message",
+			IdempotencyKey: "btw-key",
+			Attachments: []compozycontract.PromptAttachmentRef{
+				{
+					ID:       file.ID,
+					Name:     file.Name,
+					MIMEType: file.MIMEType,
+					Kind:     file.Kind,
+					Bytes:    file.Bytes,
+					SHA256:   file.SHA256,
+				},
+			},
+		}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			strings.TrimSuffix(sides, "/sides")+"/prompt",
+			prompt,
+			&response,
+		); err != nil ||
+			response.Prompt.Side == nil {
+			t.Fatalf("btw = %+v, %v", response, err)
+		}
+		requireSideFilePrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
+		// IT-007 crosses HTTP and the real CLI's UDS transport.
+		tip := switched.Derived.ChildSessionID
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "list", source.ID, "--json")
+		if err != nil || json.Unmarshal([]byte(stdout), &list) != nil || len(list.Sides) != 2 ||
+			list.Sides[0].DeleteFamilyRevision == "" {
+			t.Fatalf("side list = %s, %s, %v", stdout, stderr, err)
+		}
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "promote", tip, "--json")
+		var promoted compozycontract.PromoteSessionSideResponse
+		if err != nil || json.Unmarshal([]byte(stdout), &promoted) != nil || promoted.Session.ID != tip ||
+			promoted.FormerParentSessionID != source.ID {
+			t.Fatalf("promote = %s, %s, %v", stdout, stderr, err)
+		}
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "delete", tip, "--json")
+		if err == nil || !strings.Contains(stdout+stderr+err.Error(), "session_not_side") {
+			t.Fatalf("stale delete = %s, %s, %v", stdout, stderr, err)
+		}
+		second := response.Prompt.Side.SessionID
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "delete", second, "--json")
+		var deleted compozycontract.DeleteSideFamilyResponse
+		if err != nil || json.Unmarshal([]byte(stdout), &deleted) != nil || deleted.DeletedSessionID != second {
+			t.Fatalf("delete = %s, %s, %v", stdout, stderr, err)
+		}
+		if err := h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list); err != nil || len(list.Sides) != 0 {
+			t.Fatalf("remaining sides = %+v, %v", list, err)
+		}
+
+	})
+
 	t.Run("Should open a side during main work without writing to main", func(t *testing.T) {
 		t.Parallel()
 		h := startSideDaemonHarness(t)
@@ -594,14 +734,31 @@ func sideDaemonPath(h *e2etest.RuntimeHarness, id string) string {
 }
 func waitSideDaemonPrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) string {
 	t.Helper()
-	var prompt string
+	return waitSidePromptRecord(t, h, agent, id).Prompt
+}
+
+func requireSideFilePrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) {
+	t.Helper()
+	record := waitSidePromptRecord(t, h, agent, id)
+	// ACP sends a text file as either an embedded resource or a labeled text block.
+	for _, text := range []string{"example", "--- question.txt ---\nexample"} {
+		if slices.Contains(record.PromptTextDigests, fmt.Sprintf("%x", sha256.Sum256([]byte(text)))) {
+			return
+		}
+	}
+	t.Fatalf("provider prompt for %s omitted question.txt", id)
+}
+
+func waitSidePromptRecord(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) acpmock.DiagnosticsRecord {
+	t.Helper()
+	var prompt acpmock.DiagnosticsRecord
 	testutil.Eventually(t, "side provider dispatch", 10*time.Second, func() bool {
 		records, err := acpmock.ReadDiagnostics(h.MockAgents[agent].DiagnosticsPath)
 		if err != nil {
 			return false
 		}
 		for _, record := range acpmock.PromptDiagnostics(acpmock.DiagnosticsForCompozySession(records, id)) {
-			prompt = record.Prompt
+			prompt = record
 			return true
 		}
 		return false

@@ -143,7 +143,9 @@ func (m *Manager) startRuntime(ctx context.Context) error {
 		m.stopAttentionReconciliation()
 		m.stopDeletedSessionWindowReconciliation()
 		m.waitForDeletedSessionWindowReconciliation()
-		return err
+		cleanup, cancel := m.lifecycleCleanupContext()
+		defer cancel()
+		return errors.Join(err, m.shutdownProcessWatchers(cleanup), m.shutdownQueryStoreRuntime(cleanup))
 	}
 
 	return nil
@@ -162,7 +164,7 @@ func (m *Manager) initializeRuntime() error {
 	}
 	m.cleanupDeleteTombstones()
 	m.cleanupWorkspaceAttachmentDeleteTombstones()
-	return nil
+	return m.reconcilePromotedSide(m.lifecycleCtx, "")
 }
 
 // Get returns the active in-memory session by id.
@@ -404,7 +406,11 @@ func (m *Manager) registerStarting(session *Session) error {
 	if session.Info().State != StateStarting {
 		return fmt.Errorf("session: register starting %q: %w", session.ID, ErrInvalidStateTransition)
 	}
-	return m.activate(session)
+	if err := m.activate(session); err != nil {
+		return err
+	}
+	m.startLifecycle.notifyStopWaiters(session.ID)
+	return nil
 }
 
 func (m *Manager) pendingSessionForWorkspace(workspaceID string) (string, bool) {

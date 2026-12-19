@@ -460,6 +460,9 @@ import type {
   DeleteSessionFolderErrors,
   DeleteSessionFolderResponses,
   DeleteSessionResponses,
+  DeleteSessionSideData,
+  DeleteSessionSideErrors,
+  DeleteSessionSideResponses,
   DeleteSettingsHookData,
   DeleteSettingsHookErrors,
   DeleteSettingsHookResponses,
@@ -1486,6 +1489,9 @@ import type {
   PromoteSessionInputData,
   PromoteSessionInputErrors,
   PromoteSessionInputResponses,
+  PromoteSessionSideData,
+  PromoteSessionSideErrors,
+  PromoteSessionSideResponses,
   PutAgentHeartbeatData,
   PutAgentHeartbeatErrors,
   PutAgentHeartbeatResponses,
@@ -14507,6 +14513,24 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Promote a side chat to an independent session
+   */
+  public promoteSessionSide<ThrowOnError extends boolean = true>(
+    options: Options<PromoteSessionSideData, ThrowOnError>
+  ): RequestResult<PromoteSessionSideResponses, PromoteSessionSideErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PromoteSessionSideResponses,
+      PromoteSessionSideErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/promote",
+      ...options,
+    });
+  }
+
+  /**
    * Cancel the active session prompt
    */
   public cancelSessionPrompt<ThrowOnError extends boolean = true>(
@@ -14821,6 +14845,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Delete a side chat, its replaced predecessors and their delegated subagents
+   */
+  public deleteSessionSide<ThrowOnError extends boolean = true>(
+    options: Options<DeleteSessionSideData, ThrowOnError>
+  ): RequestResult<DeleteSessionSideResponses, DeleteSessionSideErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      DeleteSessionSideResponses,
+      DeleteSessionSideErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}",
+      ...options,
     });
   }
 

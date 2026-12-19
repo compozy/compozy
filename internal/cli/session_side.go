@@ -2,14 +2,19 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/spf13/cobra"
 )
 
@@ -21,16 +26,19 @@ type SessionSideClient interface {
 var _ SessionSideClient = (*daemonClient)(nil)
 
 func newSessionSideCommand(deps commandDeps) *cobra.Command {
-	cmd := &cobra.Command{Use: "side", Short: "Open and list side chats attached to a session"}
-	cmd.AddCommand(newSessionSideOpenCommand(deps), newSessionSideListCommand(deps))
+	cmd := &cobra.Command{Use: "side", Short: "Open, list, promote and delete side chats"}
+	cmd.AddCommand(newSessionSideOpenCommand(deps), newSessionSideListCommand(deps),
+		newSessionSideLifecycleCommand(deps, "promote"), newSessionSideLifecycleCommand(deps, "delete"))
 	return cmd
 }
 
 func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 	var name, key string
+	var flags sessionContinueFlags
+	var files []string
 	cmd := &cobra.Command{
-		Use: "open <session-id> <message...>", Short: "Ask a side question without interrupting the session",
-		Args: cobra.MinimumNArgs(2),
+		Use: "open <session-id> [message...]", Short: "Ask a side question without interrupting the session",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -49,13 +57,39 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := sideClient.OpenSessionSide(cmd.Context(), target, contract.OpenSessionSideRequest{
+			request := contract.OpenSessionSideRequest{
+				AgentName: strings.TrimSpace(flags.agent),
 				Message: strings.TrimSpace(
 					strings.Join(args[1:], " "),
 				),
 				Name:           strings.TrimSpace(name),
 				IdempotencyKey: identity,
-			})
+			}
+			for _, flag := range sessionContinueRuntimeFlags {
+				if !cmd.Flags().Changed(flag) {
+					continue
+				}
+				runtime, err := sessionContinueRuntime(&flags)
+				if err != nil {
+					return err
+				}
+				request.Runtime = new(contract.SideRuntimeOverrideInput(*runtime))
+				break
+			}
+			request.Attachments, err = sideOpenAttachments(
+				cmd.Context(),
+				client,
+				target.SessionID,
+				files,
+				strings.TrimSpace(key) != "",
+			)
+			if err != nil {
+				return err
+			}
+			if request.Message == "" && len(request.Attachments) == 0 {
+				return newCLIUsageError("Write a question for the side chat.")
+			}
+			response, err := sideClient.OpenSessionSide(cmd.Context(), target, request)
 			if err != nil {
 				return sessionSideFailure(err, identity, strings.TrimSpace(key) == "")
 			}
@@ -67,9 +101,110 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, bundle)
 		},
 	}
+	bindSideRuntimeFlags(cmd, &flags)
+	cmd.Flags().StringArrayVar(&files, "attachment", nil, "Source attachment ID or local file path (repeatable)")
 	cmd.Flags().StringVar(&name, "name", "", "Title instead of the automatic title")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Stable retry key (generated when omitted)")
 	return cmd
+}
+
+func sideOpenAttachments(
+	ctx context.Context,
+	client DaemonClient,
+	sourceID string,
+	files []string,
+	keyed bool,
+) ([]string, error) {
+	var ids []string
+	var checked, replayOnly bool
+	for _, raw := range files {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if id, err := attachments.ParseAttachmentID(value); err == nil {
+			ids = append(ids, id)
+			continue
+		}
+		if keyed && !checked {
+			// A replaced source can replay its receipt but cannot accept uploads.
+			source, err := client.GetSessionForRouting(ctx, sourceID)
+			replayOnly = source.ReplacedBySessionID != "" || isDaemonNotFound(err) || sideSourceReplaced(err)
+			checked = true
+		}
+		if !replayOnly {
+			upload, err := client.UploadSessionAttachment(ctx, sourceID, value)
+			if err == nil {
+				ids = append(ids, upload.ID)
+				continue
+			}
+			if !keyed || !sideSourceReplaced(err) {
+				return nil, err
+			}
+			replayOnly = true
+		}
+		id, err := sideReplayAttachmentID(ctx, value)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func sideSourceReplaced(err error) bool {
+	api, ok := errors.AsType[*daemonAPIError](err)
+	return ok && api.payload.Code == "session_replaced"
+}
+
+// The upload store identifies source attachments by their SHA-256 digest.
+// Reconstruct the same request without mutating the replaced source.
+func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
+	}
+	file, err := fileutil.OpenRegularFile(resolved)
+	if err != nil {
+		return "", fmt.Errorf("cli: open side attachment: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return "", errors.Join(err, file.Close())
+	}
+	hash := sha256.New()
+	_, err = io.CopyN(hash, sideReplayReader{ctx: ctx, file: file}, info.Size())
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("cli: read side attachment: %w", err)
+	}
+	return fmt.Sprintf("att_%x", hash.Sum(nil)), nil
+}
+
+type sideReplayReader struct {
+	ctx  context.Context
+	file io.Reader
+}
+
+func (r sideReplayReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
+}
+
+func bindSideRuntimeFlags(cmd *cobra.Command, flags *sessionContinueFlags) {
+	cmd.Flags().StringVar(&flags.agent, "agent", "", "Agent for the side chat")
+	cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the side chat")
+	cmd.Flags().StringVar(&flags.model, "model", "", "Model for the side chat")
+	cmd.Flags().StringVar(&flags.reasoningEffort, "reasoning-effort", "", "Reasoning effort for the side chat")
+	cmd.Flags().StringVar(&flags.speed, agentSpeedField, "", "Speed for the side chat (normal|fast)")
+	cmd.Flags().StringArrayVar(&flags.acpOptions, "acp-option", nil, "ACP config option as id=value (repeatable)")
 }
 
 func newSessionSideListCommand(deps commandDeps) *cobra.Command {
@@ -118,9 +253,23 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 			}
 			rows := make([][]string, 0, len(response.Sides))
 			for _, side := range response.Sides {
-				rows = append(rows, []string{side.ID, side.Name, side.State, formatAge(now, side.UpdatedAt)})
+				rows = append(
+					rows,
+					[]string{
+						side.ID,
+						side.Name,
+						side.AgentName,
+						side.State,
+						side.Badge,
+						formatAge(now, side.UpdatedAt),
+					},
+				)
 			}
-			return renderHumanTable("Side chats", []string{"ID", cliTitleHeader, "STATE", "UPDATED"}, rows), nil
+			return renderHumanTable(
+				"Side chats",
+				[]string{"ID", cliTitleHeader, "AGENT", "STATE", "BADGE", "UPDATED"},
+				rows,
+			), nil
 		},
 		toon: func() (string, error) {
 			rows := make([][]string, 0, len(response.Sides))
@@ -165,12 +314,18 @@ func (c *daemonClient) ListSessionSides(
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: resolve side list scope: %w", err)
 	}
+	return c.listSessionSidesAt(ctx, path, archived)
+}
+
+func (c *daemonClient) listSessionSidesAt(
+	ctx context.Context, path string, archived bool,
+) (contract.SessionSidesResponse, error) {
 	var response contract.SessionSidesResponse
 	query := url.Values{}
 	if archived {
 		query.Set("archived", "true")
 	}
-	err = c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
+	err := c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: list side chats: %w", err)
 	}

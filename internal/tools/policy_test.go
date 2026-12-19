@@ -733,6 +733,22 @@ func TestTriageToolPolicy(t *testing.T) {
 
 func TestCoordinationPermissionLevels(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require approval before deleting a side family even with approve-all", func(t *testing.T) {
+		t.Parallel()
+		d := validDescriptor()
+		d.ID, d.ReadOnly, d.Risk, d.Destructive = ToolIDSessionSideDelete, false, RiskDestructive, true
+		inputs := DefaultPolicyInputs()
+		inputs.SystemPermissionMode, inputs.ApprovalAvailable = PermissionModeApproveAll, true
+		e, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{d.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := e.Evaluate(t.Context(), Scope{}, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireDecisionReason(t, decision, ReasonApprovalRequired)
+	})
 	for _, mode := range []PermissionMode{PermissionModeApproveEdits, PermissionModeAuto} {
 		t.Run("Should restrict coordination approvals at "+string(mode), func(t *testing.T) {
 			t.Parallel()

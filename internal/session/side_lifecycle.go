@@ -21,18 +21,37 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	if err != nil {
 		return err
 	}
-	rows, err := sides.ListSessionSides(ctx, info.WorkspaceID, sourceID, true)
+	rows, err := sides.ListSessionSidesForLifecycle(ctx, info.WorkspaceID, sourceID)
 	if err != nil {
 		return err
+	}
+	// A side can appear during a lone target's pre-stop hook. Read the
+	// cascade again under the same locks that serialize promotion.
+	if len(rows) > 0 && !ownsConversationOperation(ctx, sourceID) {
+		locked, release, err := m.lockLifecycleFamilies(ctx, sourceID, false)
+		if err != nil {
+			return err
+		}
+		defer release()
+		rows, err = sides.ListSessionSidesForLifecycle(locked, info.WorkspaceID, sourceID)
+		if err != nil {
+			return err
+		}
+		ctx = locked
 	}
 	var failures error
 	for i := range rows {
 		row := &rows[i]
-		if _, live := m.Get(row.ID); !live && !m.isPending(row.ID) {
+		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
 			continue
 		}
 		var err error
-		if wait {
+		if _, live := m.Get(row.ID); !live && !m.isPending(row.ID) {
+			// A crashed side can still own running delegates.
+			if service := m.subagentService(); service != nil {
+				err = service.OnParentStopped(ctx, row.ID)
+			}
+		} else if wait {
 			err = m.Stop(ctx, row.ID)
 		} else {
 			err = m.RequestStopWithCause(ctx, row.ID, CauseUserRequested, "")
@@ -44,17 +63,28 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	return failures
 }
 
-func (m *Manager) archiveStoppingSideMembers(ctx context.Context, rootID string, archive func() error) error {
-	return m.archiveStoppingLiveMembers(ctx, rootID, archive, func(member string) bool {
+func (m *Manager) archiveStoppingSideMembers(
+	ctx context.Context,
+	rootID string,
+	archive func(context.Context) error,
+) error {
+	return m.archiveStoppingLiveMembers(ctx, rootID, archive, func(ctx context.Context, member string) bool {
 		if member == strings.TrimSpace(rootID) {
 			return false
 		}
 		meta, err := m.readSessionMetaReadOnly(ctx, member)
-		return err == nil && m.sideFamilyMember(ctx, meta.ID, meta.WorkspaceID, meta.ProfileID, meta.Lineage)
+		if err != nil || meta.Lineage == nil {
+			return false
+		}
+		if isSideLineage(meta.Lineage) {
+			return true
+		}
+		return meta.Lineage.Kind == store.LineageKindSpawn && sideSpawnRoleAllowed(meta.Lineage.SpawnRole) &&
+			m.sideFamilyMember(ctx, meta.ID, meta.WorkspaceID, meta.ProfileID, meta.Lineage)
 	})
 }
 
-func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error {
+func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string, onCommit func([]string)) error {
 	sides, ok := m.sessionCatalog.(store.SessionSideStore)
 	if !ok {
 		return nil
@@ -72,12 +102,18 @@ func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error
 	}
 	for i := range rows {
 		row := &rows[i]
-		if _, err := m.DeleteWithChildren(
+		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
+			continue
+		}
+		if _, err := m.deleteSideFamily(
 			ctx,
 			info.WorkspaceID,
+			info.ProfileID,
+			sourceID,
 			row.ID,
-		); err != nil &&
-			!errors.Is(err, ErrSessionNotFound) {
+			"", onCommit,
+		); err != nil && !errors.Is(err, ErrSessionNotFound) &&
+			!errors.Is(err, ErrNotSide) {
 			return err
 		}
 	}

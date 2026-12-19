@@ -204,10 +204,11 @@ func TestBaseHandlersSessionCommandsUseWorkspaceFenceAndUnifiedCatalog(t *testin
 		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("json.Unmarshal(commands) error = %v", err)
 		}
-		if payload.Revision != catalog.Revision || len(payload.Commands) != 5 ||
-			payload.Commands[2].CanonicalToken != "/worktree" || payload.Commands[2].Available ||
-			payload.Commands[2].UnavailableReason != "Wait for the current turn to finish." ||
-			payload.Commands[4].CanonicalToken != "/review" || payload.Commands[4].Source.Key != "" {
+		if payload.Revision != catalog.Revision || len(payload.Commands) != 6 ||
+			payload.Commands[0].ID != "builtin:btw" || payload.Commands[0].CanonicalToken != "/btw" ||
+			payload.Commands[3].CanonicalToken != "/worktree" || payload.Commands[3].Available ||
+			payload.Commands[3].UnavailableReason != "Wait for the current turn to finish." ||
+			payload.Commands[5].CanonicalToken != "/review" || payload.Commands[5].Source.Key != "" {
 			t.Fatalf("commands payload = %#v, want unified path-free catalog", payload)
 		}
 

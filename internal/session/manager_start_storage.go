@@ -132,6 +132,9 @@ func (m *Manager) normalizeCreateLineage(
 		if err != nil {
 			return nil, fmt.Errorf("session: validate lineage references for %q: %w", sessionID, err)
 		}
+		if err := m.validateSideSpawnParent(ctx, normalized); err != nil {
+			return nil, err
+		}
 	}
 
 	requiresTTL := (normalizedType == SessionTypeSpawned && normalized.SpawnRole != store.SubagentSpawnRole) ||
@@ -159,6 +162,13 @@ func (m *Manager) normalizeCreateLineage(
 	}
 
 	return normalized, nil
+}
+
+func (m *Manager) validateSideSpawnParent(ctx context.Context, lineage *store.SessionLineage) error {
+	if sideSpawnRoleAllowed(lineage.SpawnRole) {
+		return nil
+	}
+	return m.refuseSideOperation(ctx, lineage.ParentSessionID, ErrSideSpawnUnsupported)
 }
 
 // assignCreateLineageKind records the relation kind a new session is created with.

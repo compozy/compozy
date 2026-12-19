@@ -53,18 +53,19 @@ func sessionStartSpecFromMeta(
 		soulDigest:              strings.TrimSpace(meta.SoulDigest),
 		parentSoulDigest:        strings.TrimSpace(meta.ParentSoulDigest),
 		creationProfile:         cloneCreationProfile(meta.CreationProfile),
+		promptOverlay:           resolveEffectivePromptOverlay(meta),
 		creationOptions:         cloneCreationOptions(meta.CreationOptions),
 		creationIdentity:        creationIdentityFromMeta(meta),
 		creationIdentityPinned:  meta.CreationProfile != nil,
 		creationIdentityEnabled: meta.CreationProfile != nil,
 		advertisedCommands:      store.CloneSessionAdvertisedCommands(meta.AdvertisedCommandsValue()),
+		sidePromotion:           meta.SidePromotion.Clone(),
 		derivation:              store.CloneSessionDerivation(meta.Derivation),
 		importedContext:         store.CloneSessionImportedContext(meta.ImportedContext),
 		resumeReplayBlock:       meta.PendingResumeReplayValue(),
 	}
 	if spec.creationProfile != nil {
 		spec.runtimeMode = spec.creationProfile.RuntimeMode
-		spec.promptOverlay = spec.creationProfile.PromptOverlay
 		spec.allowedToolsOverride = append([]string(nil), spec.creationProfile.AllowedTools...)
 		spec.deniedToolsOverride = append([]string(nil), spec.creationProfile.DeniedTools...)
 	}

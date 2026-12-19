@@ -11,7 +11,8 @@ ON CONFLICT DO NOTHING;
 
 -- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
-       child_session_id, kind, outcome_json, created_at, child_deleted_at
+       child_session_id, kind, outcome_json, created_at, child_deleted_at,
+       promoted_at, promoted_from_parent_id, promoted_generation
 FROM session_derivations
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND idempotency_key = sqlc.arg(idempotency_key)
@@ -35,7 +36,7 @@ FROM session_derivations receipt
 WHERE receipt.child_session_id = sqlc.arg(session_id)
   AND receipt.workspace_id = sqlc.arg(workspace_id)
   AND receipt.profile_id = sqlc.arg(profile_id)
-  AND receipt.kind = 'side'
+  AND receipt.kind = 'side' AND receipt.promoted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
 LIMIT 1;
 
@@ -166,3 +167,29 @@ WITH RECURSIVE chain(source, successor) AS (
 )
 SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
 WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor);
+
+-- name: RecordSessionSidePromotion :execrows
+UPDATE session_derivations
+SET promoted_at = sqlc.arg(promoted_at),
+    promoted_from_parent_id = sqlc.arg(promoted_from_parent_id),
+    promoted_generation = sqlc.arg(promoted_generation)
+WHERE child_session_id = sqlc.arg(child_session_id)
+  AND kind IN ('side', 'continue') AND promoted_at IS NULL;
+
+-- name: ClearPromotedSessionOrigin :exec
+UPDATE sessions SET origin_message_id = NULL, origin_agent_name = '' WHERE id = ?;
+
+-- name: ListSessionSidePromotions :many
+SELECT receipt.workspace_id, receipt.profile_id, receipt.child_session_id,
+       receipt.promoted_at, receipt.promoted_from_parent_id, receipt.promoted_generation
+FROM session_derivations AS receipt
+JOIN sessions AS owner ON owner.id = receipt.child_session_id
+WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
+  AND (sqlc.arg(target_id) = '' OR receipt.child_session_id = sqlc.arg(target_id));
+
+-- name: ListOwnedSideChildren :many
+SELECT id, spawn_role FROM sessions
+WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
+  AND parent_session_id = sqlc.arg(parent_session_id)
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
+ORDER BY id;

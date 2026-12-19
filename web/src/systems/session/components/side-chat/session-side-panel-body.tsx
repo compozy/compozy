@@ -1,83 +1,64 @@
 import type { ReactNode } from "react";
 
-import {
-  Button,
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupTextarea,
-  Spinner,
-} from "@compozy/ui";
-import { ArrowUp, RotateCcw } from "@compozy/ui/icons";
+import { Button, HelpTip, Spinner } from "@compozy/ui";
+import { RotateCcw } from "@compozy/ui/icons";
+
+import { AgentMark, agentIdentityOf, humanizeAgentSlug, type AgentPayload } from "@/systems/agent";
+import { ProviderLogo } from "@/systems/settings";
 
 import { SIDE_CHAT_COPY } from "../../lib/session-side";
 
-/** What the side chat panel body shows (S3 states). */
+/** What the draft hero names: the agent the draft opens with and the runtime it will run on. */
+export interface SessionSideDraftHero {
+  agentName: string;
+  agent: AgentPayload | undefined;
+  provider: string;
+  modelLabel: string;
+  /** The draft starts from a quote of the main transcript (S6). */
+  quoted: boolean;
+}
+
+/** What the side chat panel body shows (`_uiux.md` S2–S4). */
 export type SessionSidePanelBodyState =
-  /** An empty side chat: its first question creates it (US-001.AC-4, US-003.AC-1). */
-  | { kind: "new"; draft: string; onDraftChange: (draft: string) => void; onSend: () => void }
-  /** The question is on its way and the side chat is starting. */
-  | { kind: "opening"; message: string }
-  /** Starting failed or the first message was not admitted: Retry sends it once (US-001.EC-5). */
-  | { kind: "failed"; message: string; error: string; onRetry: () => void; retrying?: boolean }
+  /** A draft: its hero, or its question while it opens or after it failed, above its composer. */
+  | {
+      kind: "draft";
+      hero: SessionSideDraftHero;
+      opening: { message: string; error: string | null } | null;
+      onRetry: () => void;
+      retrying: boolean;
+      readOnly: boolean;
+      composer: ReactNode;
+    }
+  /** No draft and no open side chat. */
+  | { kind: "empty"; readOnly: boolean; onNew: () => void }
   /** The side chat or its list could not be read. */
   | { kind: "unavailable"; onRetry: () => void }
-  /** The side chat's own interactive transcript and composer. */
+  /** The side chat's own interactive transcript and composer, or a subagent drill-in. */
   | { kind: "thread"; thread: ReactNode; stopped?: boolean };
 
 /** The side chat panel's body. Pure: the drawer host decides the state and binds the thread. */
 export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodyState }) {
   switch (state.kind) {
-    case "new":
+    case "draft":
       return (
-        <div
-          className="flex min-h-0 flex-1 flex-col justify-end p-3"
-          data-testid="side-chat-new-panel"
-        >
-          <SessionSideQuestionField
-            draft={state.draft}
-            onDraftChange={state.onDraftChange}
-            onSend={state.onSend}
-          />
+        <div className="flex min-h-0 flex-1 flex-col" data-testid="side-chat-draft">
+          <SessionSideDraftBody state={state} />
+          {state.composer}
         </div>
       );
-    case "opening":
+    case "empty":
       return (
         <div
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
-          data-testid="side-chat-opening"
+          className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+          data-testid="side-chat-empty"
         >
-          <SessionSideQuestion message={state.message} />
-          <p
-            className="flex items-center gap-2 text-small-body text-muted-foreground"
-            role="status"
-          >
-            <Spinner aria-hidden="true" className="size-3.5" />
-            {SIDE_CHAT_COPY.opening}
-          </p>
-        </div>
-      );
-    case "failed":
-      return (
-        <div
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
-          data-testid="side-chat-failed"
-        >
-          <SessionSideQuestion message={state.message} />
-          <div className="flex flex-col items-start gap-2" role="alert">
-            <p className="text-small-body text-destructive">{state.error}</p>
-            <Button
-              data-testid="side-chat-retry"
-              disabled={state.retrying}
-              onClick={state.onRetry}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <RotateCcw aria-hidden="true" data-icon="inline-start" />
-              {SIDE_CHAT_COPY.retry}
+          <p className="text-body font-medium text-fg-strong">{SIDE_CHAT_COPY.noOpenSideChats}</p>
+          {state.readOnly ? null : (
+            <Button onClick={state.onNew} size="sm" type="button" variant="secondary">
+              {SIDE_CHAT_COPY.newSideChat}
             </Button>
-          </div>
+          )}
         </div>
       );
     case "unavailable":
@@ -103,6 +84,95 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
   }
 }
 
+type DraftBodyState = Extract<SessionSidePanelBodyState, { kind: "draft" }>;
+
+function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
+  const { opening } = state;
+  if (!opening) return <SessionSideDraftHeroView hero={state.hero} />;
+  if (opening.error === null) {
+    return (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
+        data-testid="side-chat-opening"
+      >
+        <SessionSideQuestion message={opening.message} />
+        <p className="flex items-center gap-2 text-small-body text-muted-foreground" role="status">
+          <Spinner aria-hidden="true" className="size-3.5" />
+          {SIDE_CHAT_COPY.opening}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
+      data-testid="side-chat-failed"
+    >
+      <SessionSideQuestion message={opening.message} />
+      <div className="mt-auto flex items-center gap-2" role="alert">
+        <p className="min-w-0 flex-1 text-small-body text-pretty text-destructive">
+          {opening.error}
+        </p>
+        <HelpTip label={SIDE_CHAT_COPY.draftKeptHint}>{SIDE_CHAT_COPY.draftKeptHint}</HelpTip>
+        {state.readOnly ? null : (
+          <Button
+            data-testid="side-chat-retry"
+            disabled={state.retrying}
+            onClick={state.onRetry}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <RotateCcw aria-hidden="true" data-icon="inline-start" />
+            {SIDE_CHAT_COPY.retry}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The empty draft: who will answer and on what, above the composer (approved proto). */
+function SessionSideDraftHeroView({ hero }: { hero: SessionSideDraftHero }) {
+  const identity = hero.agent ? agentIdentityOf(hero.agent) : null;
+  const label = identity?.label ?? humanizeAgentSlug(hero.agentName);
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center"
+      data-testid="side-chat-draft-empty"
+    >
+      {identity ? (
+        <AgentMark
+          aria-hidden="true"
+          appearance={identity.appearance}
+          label={label}
+          quietIdle
+          size={28}
+          state="idle"
+        />
+      ) : null}
+      <div className="flex max-w-full flex-col items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <p className="text-heading font-medium text-fg-strong">
+            {hero.quoted ? SIDE_CHAT_COPY.askAboutSelection : SIDE_CHAT_COPY.newSideChat}
+          </p>
+          <HelpTip label={SIDE_CHAT_COPY.draftHint}>{SIDE_CHAT_COPY.draftHint}</HelpTip>
+        </div>
+        <p className="flex max-w-full items-center gap-2 text-small-body text-muted-foreground">
+          <span className="truncate">{label}</span>
+          {hero.provider ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <ProviderLogo className="size-3.5 shrink-0" provider={hero.provider} />
+              <span className="truncate">{hero.modelLabel}</span>
+            </>
+          ) : null}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /** The question as the operator sent it, while the side chat has no transcript yet. */
 function SessionSideQuestion({ message }: { message: string }) {
   return (
@@ -112,48 +182,5 @@ function SessionSideQuestion({ message }: { message: string }) {
     >
       {message}
     </p>
-  );
-}
-
-/** The first question of a new side chat: Enter sends, Shift+Enter breaks the line. */
-function SessionSideQuestionField({
-  draft,
-  onDraftChange,
-  onSend,
-}: {
-  draft: string;
-  onDraftChange: (draft: string) => void;
-  onSend: () => void;
-}) {
-  const empty = draft.trim().length === 0;
-  return (
-    <InputGroup variant="composer">
-      <InputGroupTextarea
-        aria-label={SIDE_CHAT_COPY.questionLabel}
-        autoFocus
-        data-testid="side-chat-question-input"
-        onChange={event => onDraftChange(event.target.value)}
-        onKeyDown={event => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          if (!empty) onSend();
-        }}
-        placeholder={SIDE_CHAT_COPY.questionPlaceholder}
-        rows={2}
-        value={draft}
-      />
-      <InputGroupAddon align="block-end" className="justify-end">
-        <InputGroupButton
-          aria-label={SIDE_CHAT_COPY.send}
-          data-testid="side-chat-question-send"
-          disabled={empty}
-          onClick={onSend}
-          size="send"
-          type="button"
-        >
-          <ArrowUp strokeWidth={2} />
-        </InputGroupButton>
-      </InputGroupAddon>
-    </InputGroup>
   );
 }

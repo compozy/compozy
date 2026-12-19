@@ -43,9 +43,9 @@ var rewindRefusals = map[string]struct {
 		http.StatusForbidden,
 		"File restoration requires the files:write scope on this device.",
 	},
-	"rewind_managed_session": {http.StatusConflict, "Managed sessions cannot be rewound."},
-	"session_archived":       {http.StatusConflict, "Unarchive this session before rewinding."},
-	rewindSessionMoved:       {http.StatusConflict, "This session moved to another computer."},
+	"rewind_managed_session":  {http.StatusConflict, "Managed sessions cannot be rewound."},
+	deriveCodeSessionArchived: {http.StatusConflict, "Unarchive this session before rewinding."},
+	rewindSessionMoved:        {http.StatusConflict, "This session moved to another computer."},
 	"rewind_session_busy": {
 		http.StatusConflict,
 		"This session is still working. Stop the current turn or retry with stop_if_running.",
@@ -119,7 +119,7 @@ func CheckpointError(ctx context.Context, err error) error {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
 		return &session.RewindError{Code: "session_not_found"}
 	case errors.Is(err, session.ErrSessionArchived), errors.Is(err, store.ErrSessionArchived):
-		return &session.RewindError{Code: "session_archived"}
+		return &session.RewindError{Code: deriveCodeSessionArchived}
 	case session.MoveErrorCode(err) == rewindSessionMoved:
 		return &session.RewindError{Code: rewindSessionMoved}
 	default:

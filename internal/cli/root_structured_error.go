@@ -25,6 +25,9 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if partial, ok := errors.AsType[*sideDeleteAPIError](err); ok {
+		return marshalStructuredPayload(args, partial.payload)
+	}
 	if stale, ok := errors.AsType[*releaseCheckoutStale](err); ok {
 		return marshalStructuredPayload(args, stale)
 	}
@@ -94,6 +97,10 @@ func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
 	}](err); ok {
 		return marshalDaemonAPIExecutionError(args, apiErr.errorPayload())
 	}
+	return marshalLocalExecutionError(args, err)
+}
+
+func marshalLocalExecutionError(args []string, err error) ([]byte, bool) {
 	if terminalErr, ok := errors.AsType[*terminalpkg.Error](err); ok &&
 		contract.IsTerminalErrorCode(contract.TerminalErrorCode(terminalErr.Code)) {
 		return marshalTerminalExecutionError(args, terminalExecutionErrorPayload(terminalErr))

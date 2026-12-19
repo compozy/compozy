@@ -18,6 +18,8 @@ const (
 	kindProvider
 	kindModel
 	kindSession
+	kindSideSession
+	kindSideSessionWithArchived
 	kindLoop
 	kindAutomation
 	kindWorktree

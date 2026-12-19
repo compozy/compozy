@@ -319,7 +319,7 @@ func TestCheckpointPlanDrift(t *testing.T) {
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "after preview")
 	})
-	t.Run("Should detect insertion, removal and substitution across preview pages", func(t *testing.T) {
+	t.Run("Should keep preview pages across a background MCP summary and detect file drift", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
 		stopCheckpointHarness(t, h, s.ID)
@@ -348,6 +348,18 @@ func TestCheckpointPlanDrift(t *testing.T) {
 		if err != nil || len(tail.FilesToRestore) != 1 || tail.FilesTruncated ||
 			tail.RestorePlanDigest != preview.RestorePlanDigest {
 			t.Fatalf("tail = %+v, %v", tail, err)
+		}
+		// An idle session records the summary as its own transcript entry after the preview.
+		if err := h.manager.RecordMCPChanged(t.Context(), s.ID, MCPSummary{Usable: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if page := checkpointPage(t, h.manager, s.ID, 1); page.MaxSequence != preview.MaxSequence+1 {
+			t.Fatalf("max sequence after the summary = %d, preview = %d", page.MaxSequence, preview.MaxSequence)
+		}
+		tail, err = h.manager.PreviewRewind(t.Context(), s.ID, opts)
+		if err != nil || len(tail.FilesToRestore) != 1 || tail.MaxSequence != preview.MaxSequence ||
+			tail.DiscardedMessages != preview.DiscardedMessages {
+			t.Fatalf("tail after a background MCP summary = %+v, %v, preview = %+v", tail, err, preview)
 		}
 		drift := func() {
 			t.Helper()

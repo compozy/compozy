@@ -3994,6 +3994,104 @@ func TestSharedSessionStopOperation(t *testing.T) {
 			}
 		})
 	})
+	for _, operation := range []string{"StopWithCause", "RequestStopWithCause"} {
+		t.Run("Should cancel a pending resume through "+operation, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			session := createSession(t, h)
+			if err := h.manager.Stop(t.Context(), session.ID); err != nil {
+				t.Fatal(err)
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			h.driver.mu.Lock()
+			h.driver.startContextHook = func(ctx context.Context, _ acp.StartOpts, _ int) (*fakeProcess, error) {
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+					return nil, context.Canceled
+				}
+			}
+			h.driver.mu.Unlock()
+			done := make(chan struct{})
+			go func() { defer close(done); _, _ = h.manager.Resume(t.Context(), session.ID) }()
+			t.Cleanup(func() { close(release); <-done })
+			awaitSideTestSignal(t, "provider startup", entered)
+			stop := h.manager.StopWithCause
+			if operation == "RequestStopWithCause" {
+				stop = h.manager.RequestStopWithCause
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := stop(ctx, session.ID, CauseUserRequested, ""); err != nil {
+				t.Fatal(err)
+			}
+			awaitSideTestSignal(t, "resume cancellation", done)
+			outcome, err := h.manager.AwaitStopped(ctx, session.ID)
+			if err != nil || !outcome.Verified || outcome.FinalState != StateStopped {
+				t.Fatalf("resume stop = %+v, %v", outcome, err)
+			}
+		})
+	}
+	t.Run("Should cancel a resume that registers after stop starts waiting", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		session := createSession(t, h)
+		if err := h.manager.Stop(t.Context(), session.ID); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		release := make(chan struct{})
+		h.driver.mu.Lock()
+		h.driver.startContextHook = func(ctx context.Context, _ acp.StartOpts, _ int) (*fakeProcess, error) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+				return nil, context.Canceled
+			}
+		}
+		h.driver.mu.Unlock()
+
+		// Hold resume at start reservation until Stop waits on the same conversation.
+		h.manager.lifecycleMu.Lock()
+		unlock := sync.OnceFunc(h.manager.lifecycleMu.Unlock)
+		var operations sync.WaitGroup
+		defer func() {
+			cancel()
+			close(release)
+			unlock()
+			operations.Wait()
+		}()
+		conversationRefs := func() int {
+			h.manager.conversationOperationMu.Lock()
+			defer h.manager.conversationOperationMu.Unlock()
+			if lock := h.manager.conversationOperationLocks[session.ID]; lock != nil {
+				return lock.refs
+			}
+			return 0
+		}
+		operations.Go(func() { _, _ = h.manager.Resume(ctx, session.ID) })
+		waitForCondition(t, "resume holds conversation", func() bool { return conversationRefs() == 1 })
+		stopped := make(chan error, 1)
+		operations.Go(func() { stopped <- h.manager.Stop(ctx, session.ID) })
+		waitForCondition(t, "stop waits for resume", func() bool { return conversationRefs() == 2 })
+		unlock()
+
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("stop did not cancel resume")
+		}
+		outcome, err := h.manager.AwaitStopped(ctx, session.ID)
+		if err != nil || !outcome.Verified || outcome.FinalState != StateStopped {
+			t.Fatalf("resume stop = %+v, %v", outcome, err)
+		}
+	})
 	t.Run("Should settle a stop requested during startup as a resumable stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

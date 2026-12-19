@@ -263,7 +263,7 @@ func (b *nativeWorkspaceInputBinder) resolveNativeSessionTargetForTool(
 	ctx context.Context, id toolspkg.ToolID, sessionID string,
 ) (nativeSessionTarget, error) {
 	switch id {
-	case toolspkg.ToolIDSessionSideOpen,
+	case toolspkg.ToolIDSessionSideOpen, toolspkg.ToolIDSessionSideDelete, toolspkg.ToolIDSessionSidePromote,
 		toolspkg.ToolIDSessionCheckpoints,
 		toolspkg.ToolIDSessionRewindPreview,
 		toolspkg.ToolIDSessionRewind:

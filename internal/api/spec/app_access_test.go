@@ -85,6 +85,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"forkSession",
 			"openSessionSide",
 			"listSessionSides",
+			"promoteSessionSide",
+			"deleteSessionSide",
 			"getAgent",
 			"getAutomationJob",
 			"getAutomationRun",

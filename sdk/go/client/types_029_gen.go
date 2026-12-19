@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// SettingsExtensionGitSourcePayload is a daemon API value.
+type SettingsExtensionGitSourcePayload struct {
+	Enabled bool `json:"enabled"`
+}
+
 // SettingsExtensionRateLimitPayload is a daemon API value.
 type SettingsExtensionRateLimitPayload struct {
 	Requests int    `json:"requests"`
@@ -433,15 +438,4 @@ type SettingsObservabilityResponse struct {
 	Config          SettingsObservabilityConfigPayload  `json:"config"`
 	Runtime         SettingsObservabilityRuntimePayload `json:"runtime"`
 	LogTail         SettingsLogTailCapabilityPayload    `json:"log_tail"`
-}
-
-// SettingsObservabilityRuntimePayload is a daemon API value.
-type SettingsObservabilityRuntimePayload struct {
-	Available          bool   `json:"available"`
-	Status             string `json:"status,omitempty"`
-	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
-	ActiveSessions     int    `json:"active_sessions"`
-	ActiveAgents       int    `json:"active_agents"`
-	UptimeSeconds      int64  `json:"uptime_seconds"`
 }

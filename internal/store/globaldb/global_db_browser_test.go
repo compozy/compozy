@@ -163,7 +163,7 @@ func TestGlobalDBBrowserMigration(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00261_schema.sql"))
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00262_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}

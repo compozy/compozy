@@ -348,13 +348,14 @@ func (m *Manager) PreviewRewind(
 	}
 	active, _ := m.Get(id)
 	turn := active.CurrentTurnID()
+	// The fence ignores background MCP summary refreshes, so they cannot invalidate file cursors.
 	out = RewindPreview{
 		TargetMessageID:       target.MessageID,
 		TargetPromptPreview:   checkpointPreview(target.DraftText),
 		TargetAttachmentCount: cp.AttachmentCount,
 		TranscriptEpoch:       info.TranscriptEpoch,
 		Generation:            target.Generation,
-		MaxSequence:           target.MaxSequence,
+		MaxSequence:           target.ConversationMaxSequence,
 		DiscardedTurns:        target.DiscardedTurns,
 		DiscardedMessages:     target.DiscardedMessages,
 		ActiveTurnRunning:     turn != "",

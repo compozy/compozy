@@ -493,7 +493,7 @@ func TestManagerDelete(t *testing.T) {
 		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
 			t.Fatal(err)
 		}
-		info, err := h.manager.prepareSessionDelete(t.Context(), created.ID)
+		info, _, err := h.manager.prepareSessionDelete(t.Context(), created.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1459,16 +1459,16 @@ func TestManagerDelete(t *testing.T) {
 			run: func(t *testing.T) {
 				called := false
 
-				err := stopSessionBeforeDelete(
+				accepted, err := stopSessionBeforeDelete(
 					testutil.Context(t),
 					"sess-race",
-					func(context.Context, string, StopCause, string) error {
+					func(context.Context, string, StopCause, string) (bool, error) {
 						called = true
-						return ErrSessionNotFound
+						return false, ErrSessionNotFound
 					},
 				)
-				if err != nil {
-					t.Fatalf("stopSessionBeforeDelete() error = %v, want nil", err)
+				if err != nil || accepted {
+					t.Fatalf("stopSessionBeforeDelete() = %t, %v, want false, nil", accepted, err)
 				}
 				if !called {
 					t.Fatal("stopSessionBeforeDelete() did not call the stop function")
