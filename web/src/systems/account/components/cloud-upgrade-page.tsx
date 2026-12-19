@@ -135,10 +135,77 @@ interface CloudUpgradeReadyViewProps {
   onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
 }
 
+function CloudUpgradeAccountStep({
+  hostname,
+  ownerEmail,
+  signedInProvider,
+  isRateLimited,
+  onSelectProvider,
+  onSignOut,
+  onOpenLegalLink,
+}: Pick<
+  CloudUpgradeReadyViewProps,
+  | "hostname"
+  | "ownerEmail"
+  | "signedInProvider"
+  | "isRateLimited"
+  | "onSelectProvider"
+  | "onSignOut"
+  | "onOpenLegalLink"
+>) {
+  const locale = useLocale();
+  const isHostedFlow = Boolean(hostname);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span className="eyebrow text-subtle">{m.account_1_account({}, { locale })}</span>
+      {signedInProvider ? (
+        <CloudUpgradeAccountStrip
+          email={ownerEmail}
+          onSignOut={onSignOut}
+          ownerVerified={isHostedFlow}
+          provider={signedInProvider}
+          switchLabel={
+            isHostedFlow ? m.account_change({}, { locale }) : m.account_not_you({}, { locale })
+          }
+        />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2">
+            <SignInProviderButton
+              disabled={isRateLimited}
+              onClick={() => onSelectProvider?.("google")}
+              provider="google"
+            />
+            <SignInProviderButton
+              disabled={isRateLimited}
+              onClick={() => onSelectProvider?.("github")}
+              provider="github"
+            />
+          </div>
+          <p className="text-center text-meta leading-relaxed text-subtle">
+            {m.account_by_continuing_you_agree_to_the({}, { locale })}{" "}
+            <LegalInlineLink
+              kind="terms"
+              label={m.account_terms({}, { locale })}
+              onOpenLegalLink={onOpenLegalLink}
+            />
+            {m.account_and_article({}, { locale })}{" "}
+            <LegalInlineLink
+              kind="privacy"
+              label={m.account_privacy_policy({}, { locale })}
+              onOpenLegalLink={onOpenLegalLink}
+            />
+            .
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CloudUpgradeReadyView({
   hostname,
   computerName,
-  ownerEmail,
   signedInProvider,
   interval,
   checkoutCancelled,
@@ -146,11 +213,9 @@ function CloudUpgradeReadyView({
   retryAfterSeconds,
   promoOpen,
   onPromoOpenChange,
-  onSelectProvider,
-  onSignOut,
   onIntervalChange,
   onContinueToCheckout,
-  onOpenLegalLink,
+  ...account
 }: CloudUpgradeReadyViewProps) {
   const locale = useLocale();
 
@@ -201,50 +266,12 @@ function CloudUpgradeReadyView({
         </Alert>
       ) : null}
 
-      <div className="flex flex-col gap-2.5">
-        <span className="eyebrow text-subtle">{m.account_1_account({}, { locale })}</span>
-        {signedInProvider ? (
-          <CloudUpgradeAccountStrip
-            email={ownerEmail}
-            onSignOut={onSignOut}
-            ownerVerified={isHostedFlow}
-            provider={signedInProvider}
-            switchLabel={
-              isHostedFlow ? m.account_change({}, { locale }) : m.account_not_you({}, { locale })
-            }
-          />
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex flex-col gap-2">
-              <SignInProviderButton
-                disabled={isRateLimited}
-                onClick={() => onSelectProvider?.("google")}
-                provider="google"
-              />
-              <SignInProviderButton
-                disabled={isRateLimited}
-                onClick={() => onSelectProvider?.("github")}
-                provider="github"
-              />
-            </div>
-            <p className="text-center text-meta leading-relaxed text-subtle">
-              {m.account_by_continuing_you_agree_to_the({}, { locale })}{" "}
-              <LegalInlineLink
-                kind="terms"
-                label={m.account_terms({}, { locale })}
-                onOpenLegalLink={onOpenLegalLink}
-              />
-              {m.account_and_article({}, { locale })}{" "}
-              <LegalInlineLink
-                kind="privacy"
-                label={m.account_privacy_policy({}, { locale })}
-                onOpenLegalLink={onOpenLegalLink}
-              />
-              .
-            </p>
-          </div>
-        )}
-      </div>
+      <CloudUpgradeAccountStep
+        {...account}
+        hostname={hostname}
+        signedInProvider={signedInProvider}
+        isRateLimited={isRateLimited}
+      />
 
       <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
         <span className="eyebrow text-subtle">{m.account_2_plan({}, { locale })}</span>
