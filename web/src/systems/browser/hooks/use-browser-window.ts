@@ -13,17 +13,34 @@ import type {
 import { browserAddress } from "../lib/browser-address";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
+import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
 
 const showError = (error: Error) => {
   if (error.name !== "AbortError") toast.error(error.message);
 };
+export type BrowserWindowOptions = BrowserWindowAppProps & {
+  focused?: boolean;
+  visible?: boolean;
+  onClose?: () => void;
+  stale?: boolean;
+};
 export type BrowserWindowState = ReturnType<typeof useBrowserWindow>;
-export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) {
+export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const { computerId, workspaceId, profile, readOnly = false } = props;
   const scope = { computerId, workspaceId, profile };
   const client = useQueryClient();
   const id = tab.tab_id;
+  const incognito = tab.browser_profile === "incognito";
+  const profiles = useBrowserProfiles(
+    scope,
+    !incognito && tab.browser_profile !== "default" && !readOnly
+  );
+  const profileName = incognito
+    ? "Incognito"
+    : tab.browser_profile === "default"
+      ? undefined
+      : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
   const [device, setDevice] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [find, setFind] = useState(false);
@@ -45,7 +62,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const { control, controlPending, driving, agentName, locked } = useBrowserControl(
     props,
     tab,
-    Boolean(editor.session) || editor.busy,
+    Boolean(editor.session) || editor.busy || Boolean(props.stale),
     refresh
   );
   const { nav, navigate, reload } = useBrowserNavigation(
@@ -181,7 +198,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
       desktop,
       canUseDesktop: Boolean(bridge),
       remote,
-      profile: tab.browser_profile === "incognito" ? "Incognito" : tab.browser_profile,
+      profile: profileName,
+      incognito,
+      onClose: props.onClose,
       protectedPage: tab.vault_tainted,
       viewer: readOnly,
       locked,
@@ -255,11 +274,7 @@ function useBrowserNavigation(
         abort.current.signal
       );
     },
-    onSuccess: result => {
-      if (result.load_error) toast.error(result.load_error);
-      invalidateBrowser();
-    },
-    onError: showError,
+    onSettled: invalidateBrowser,
   });
   const navigate = (input: string) => {
     const url = browserAddress(input, searchUrl);

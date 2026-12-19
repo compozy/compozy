@@ -20,7 +20,8 @@ import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import { TabDrawer } from "./journal";
 import { Desk } from "./desk";
 import { StorePage } from "./checkout";
-import { BrowserChromeRow, FindBar } from "./chrome";
+import { BrowserChromeBar } from "@/systems/browser/components/browser-chrome-bar";
+import { FindBar } from "./chrome";
 import { visit } from "./navigation";
 import { BrowserStart } from "./start";
 
@@ -101,8 +102,10 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
   useTopbarSlot({
     status: <BrowserStatus tab={tab} viewer={viewer} state={state} />,
     toolbar: (
-      <BrowserChromeRow
-        key={url}
+      <BrowserChromeBar
+        protectedPage={tab.tainted}
+        incognito={profile === "Incognito"}
+        canUseDesktop={!remote}
         url={url}
         profile={profile}
         locked={locked}

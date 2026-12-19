@@ -4,16 +4,20 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  Pill,
-  Spinner,
+  Progress,
   toast,
   useTopbarSlot,
 } from "@compozy/ui";
-import { Lock, ShieldCheck } from "@compozy/ui/icons";
-import { useBrowserWindow, type BrowserWindowState } from "../hooks/use-browser-window";
+import { Lock } from "@compozy/ui/icons";
+import {
+  useBrowserWindow,
+  type BrowserWindowOptions,
+  type BrowserWindowState,
+} from "../hooks/use-browser-window";
 import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
-import type { BrowserTab, BrowserWindowAppProps } from "../types";
-import { BrowserChromeBar } from "./browser-chrome-bar";
+import type { BrowserTab } from "../types";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { BrowserChromeBar, nextBrowserZoom } from "./browser-chrome-bar";
 import { BrowserFindBar } from "./browser-find-bar";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
 import { BrowserTabDrawer } from "./browser-tab-drawer";
@@ -21,16 +25,74 @@ import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { ElectronBrowserHost } from "./electron-browser-host";
 
-type WindowProps = { app: BrowserWindowAppProps; tab: BrowserTab };
+type WindowProps = { app: BrowserWindowOptions; tab: BrowserTab };
 type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
+  const addressRef = useRef<HTMLInputElement>(null);
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      app.focused === false ||
+      app.visible === false
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[role="dialog"],[role="menu"],[role="listbox"]')
+    )
+      return;
+    const key = event.key.toLowerCase();
+    const chrome = view.chrome;
+    if (key === "escape") {
+      if (view.find) view.setFind(false);
+      else if (view.editor.session && !view.editor.busy) view.editor.cancel();
+      else if (view.device) view.setDevice(false);
+      else if (view.drawer) view.setDrawer(false);
+      else return;
+    } else {
+      if (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+")) return;
+      if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
+      if (key === "l") {
+        addressRef.current?.focus();
+        addressRef.current?.select();
+      } else if (key === "w") app.onClose?.();
+      else if (!view.locked) {
+        if (key === "r" && !chrome.loading) chrome.reload();
+        if (key === "f" && !tab.vault_tainted) view.setFind(true);
+        if (key === "[") chrome.back?.();
+        if (key === "]") chrome.forward?.();
+        if (["=", "+", "-", "0"].includes(key)) {
+          const value = nextBrowserZoom(view.zoom, key === "0" ? 0 : key === "-" ? -1 : 1);
+          if (value !== undefined) chrome.setZoom(value);
+        }
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  useEffect(() => {
+    function listener(event: KeyboardEvent) {
+      shortcut(event);
+    }
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
   useTopbarSlot({
     tabLabel: tab.title || "Browser",
-    toolbar: <BrowserChromeBar {...view.chrome} />,
+    toolbar: <BrowserChromeBar {...view.chrome} addressRef={addressRef} />,
   });
   return (
     <>
+      {view.chrome.loading && (
+        <Progress
+          aria-label="Loading page"
+          value={null}
+          className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
+        />
+      )}
       <ControlBanner view={view} app={app} tab={tab} />
       {view.navigationError && (
         <div
@@ -60,24 +122,6 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
       </BrowserTabDrawer>
       <ProfileActionDialog view={view} />
     </>
-  );
-}
-
-function BrowserTabStatus({ app, tab, view }: ControlProps) {
-  return (
-    <div className="flex items-center gap-2">
-      {app.readOnly && <Pill>Read-only</Pill>}
-      {tab.vault_tainted && (
-        <Button size="sm" variant="ghost" onClick={app.onOpenVault}>
-          <ShieldCheck />
-          Vault protected
-        </Button>
-      )}
-      {tab.control.devtools && <Pill tone="info">DevTools open · Automation paused</Pill>}
-      {view.remote && <Pill tone="info">{app.computerId}</Pill>}
-      <Pill form="plain">{view.desktop ? "Desktop" : "Headless"}</Pill>
-      {view.chrome.loading && <Spinner />}
-    </div>
   );
 }
 
@@ -166,11 +210,10 @@ function ControlBanner({ app, tab, view }: ControlProps) {
   );
   const request = login.requests[0];
   const agent = tab.control.owner.startsWith("agent:");
+  if (!request && !agent && !app.readOnly && !tab.control.devtools && !tab.control.draining)
+    return null;
   return (
-    <div
-      aria-live="polite"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body"
-    >
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body">
       {request?.status === "pending" ? (
         <>
           <Lock className="size-4 text-attn" />
@@ -179,11 +222,13 @@ function ControlBanner({ app, tab, view }: ControlProps) {
           </span>
         </>
       ) : null}
-      <Pill tone={agent ? "info" : "neutral"} form="plain">
-        <Pill.Dot />
-        {controlLabel(tab, view)}
-      </Pill>
-      <BrowserTabStatus app={app} tab={tab} view={view} />
+      <span role="status">
+        {app.readOnly
+          ? "View only"
+          : tab.control.devtools
+            ? "DevTools is open. Agents are paused."
+            : controlLabel(tab, view)}
+      </span>
       {!app.readOnly && (
         <div className="ml-auto flex items-center gap-2">
           {request?.status === "pending" && (
