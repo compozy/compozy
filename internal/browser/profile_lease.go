@@ -96,9 +96,11 @@ func (l *ProfileLease) Release(tab string) {
 	}
 }
 
-// RuntimeSwitch owns the prior drivers until Finish. Launch stages the entire
-// target profile. Finish(false) discards partial targets and resumes the source.
-// Finish(true) publishes staged drivers and retires the previous drivers.
+const runtimeSwitchCleanupTimeout = 10 * time.Second
+
+// RuntimeSwitch stages the entire target profile. Finish runs under the lease
+// lock. It publishes the targets on success or discards them and resumes the
+// source on failure. The caller retires replaced drivers after SwitchRuntime returns.
 type RuntimeSwitch interface {
 	Quiesce(ctx context.Context, tabs []string) error
 	ExportCookies(ctx context.Context) ([]Cookie, error)
@@ -132,7 +134,7 @@ func (l *ProfileLease) SwitchRuntime(
 	tabs := slices.Sorted(maps.Keys(l.tabs))
 	committed := false
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 		defer cancel()
 		err = errors.Join(err, op.Finish(cleanup, committed))
 	}()
