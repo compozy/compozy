@@ -2079,6 +2079,34 @@ func TestResolveInstanceIDShouldRefuseAnAgentNameOwnedBySeveralProfiles(t *testi
 	}
 }
 
+func TestAgentInstanceSourceLanguage(t *testing.T) {
+	t.Run("Should keep source IDs, digest text and script errors intact in a localized preview", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var result contract.AgentInstanceCheckResponse
+		data := `{"gate":"would_run","sources":[
+			{"id":"active","result":"ok","items":1234,"duration_ms":1500},
+			{"id":"off","result":"disabled","error":{"code":"source_scripts_disabled","detail":"scripts are disabled"}},
+			{"id":"failed","result":"failing","error":{"code":"source_exit_nonzero","detail":"scripts are disabled"}}
+		],"digest":[{"key":"running","summary":"active"}]}`
+		if err := json.Unmarshal([]byte(data), &result); err != nil {
+			t.Fatal(err)
+		}
+		text := instanceCheckText(result, "triage", nil)
+		for _, want := range []string{
+			"Executaria: sim", "Fontes:", "active    ok  1.234 itens  (1.500 ms)",
+			"source_scripts_disabled: os scripts estão desativados", "source_exit_nonzero: scripts are disabled",
+			"Resumo:\n  running  active",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %q", want, text)
+			}
+		}
+		if result.Sources[1].Error.Detail != "scripts are disabled" {
+			t.Fatalf("source error changed to %q", result.Sources[1].Error.Detail)
+		}
+	})
+}
+
 func TestAgentInstanceSourceOutput(t *testing.T) {
 	t.Parallel()
 	// Invariant: human source results follow the public CLI contract; JSON and legacy checks keep their shape.
