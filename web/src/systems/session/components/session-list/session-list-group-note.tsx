@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Icon } from "@compozy/ui";
 import { TriangleAlert } from "@compozy/ui/icons";
 
@@ -16,15 +18,17 @@ export function GroupLoadFailure({
   retryTestId: string;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <GroupNote>
       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <Icon as={TriangleAlert} size="sm" className="text-warning" />
-          Couldn&rsquo;t load sessions
+          {m.session_sidebar_couldnt_load_sessions({}, { locale })}
         </span>
         <Button variant="ghost" size="sm" data-testid={retryTestId} onClick={onRetry}>
-          Retry
+          {m.session_sidebar_retry({}, { locale })}
         </Button>
       </div>
     </GroupNote>

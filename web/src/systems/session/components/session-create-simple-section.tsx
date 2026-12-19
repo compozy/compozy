@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Field, FieldLabel, RequiredMark } from "@compozy/ui";
 
 import { AgentCommandSelect } from "@/systems/agent/components/agent-command-select";
@@ -23,18 +25,20 @@ function SessionCreateSimpleSection({
   workspaceSelected,
   isSubmitting,
 }: SessionCreateSimpleSectionProps) {
+  const locale = useLocale();
+
   const trimmedSelectedAgentName = selectedAgentName.trim();
   const hasAgents = agents.length > 0;
   const agentPlaceholder = !workspaceSelected
-    ? "Select a workspace first"
+    ? m.session_dialogs_select_a_workspace_first({}, { locale })
     : hasAgents
-      ? "Select an agent"
-      : "No agents available";
+      ? m.session_dialogs_select_an_agent({}, { locale })
+      : m.session_dialogs_no_agents_available({}, { locale });
 
   return (
     <Field>
       <FieldLabel htmlFor="session-create-agent">
-        Agent
+        {m.session_dialogs_agent({}, { locale })}
         <RequiredMark />
       </FieldLabel>
       <AgentCommandSelect

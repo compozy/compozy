@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, GitFork } from "@compozy/ui/icons";
 
 import { Button, Empty, Separator } from "@compozy/ui";
@@ -56,13 +58,16 @@ export function SessionContinueDivider({ origin, onOpenSource }: SessionContinue
 }
 
 const EMPTY_CHILD_DESCRIPTION = {
-  continue: "The conversation carried over is sent with your first message.",
-  fork: "The conversation up to the fork point is carried into your first message.",
+  get continue() {
+    return m.session_dialogs_the_conversation_carried_over_is_sent_with_your();
+  },
+  get fork() {
+    return m.session_dialogs_the_conversation_up_to_the_fork_point_is();
+  },
 } as const;
 
 /** A native clone already holds the source's conversation in the agent's own session. */
-const NATIVE_CLONE_DESCRIPTION =
-  "The agent already holds the conversation up to the fork point. Your first message continues it.";
+const getNativeCloneDescription = m.session_dialogs_the_agent_already_holds_the_conversation_up_to;
 
 export interface SessionContinueEmptyChildProps extends SessionContinueDividerProps {
   /** The child was seeded by a native clone rather than the carried replay. */
@@ -75,19 +80,21 @@ export function SessionContinueEmptyChild({
   onOpenSource,
   nativeClone = false,
 }: SessionContinueEmptyChildProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col" data-testid="session-thread-empty">
       <SessionContinueDivider onOpenSource={onOpenSource} origin={origin} />
       <Empty
         description={
           nativeClone && origin.kind === "fork"
-            ? NATIVE_CLONE_DESCRIPTION
+            ? getNativeCloneDescription({}, { locale })
             : EMPTY_CHILD_DESCRIPTION[origin.kind]
         }
         fill={false}
         icon={origin.kind === "fork" ? GitFork : ArrowRightLeft}
         size="compact"
-        title="Nothing said here yet"
+        title={m.session_dialogs_nothing_said_here_yet({}, { locale })}
       />
     </div>
   );

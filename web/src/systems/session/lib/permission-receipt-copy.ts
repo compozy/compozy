@@ -104,7 +104,7 @@ function decisionLead(decision: PermissionDecision, actor: PermissionDecisionAct
   }
 }
 
-const ALWAYS_SCOPE = m.transcript_status_for_this_project_and_this_agent();
+const getAlwaysScope = m.transcript_status_for_this_project_and_this_agent;
 
 export function permissionReceiptCopy(
   permission: PermissionRequest,
@@ -145,14 +145,14 @@ function execReceipt(command: string, decision: PermissionDecision, lead: string
       prefix: allowedPrefix(lead),
       join: "",
       subject: command,
-      suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : m.transcript_status_once(),
+      suffix: isAlwaysDecision(decision) ? getAlwaysScope() : m.transcript_status_once(),
     };
   }
   return {
     prefix: `${lead} · `,
     join: "",
     subject: command,
-    suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : m.transcript_status_did_not_run(),
+    suffix: isAlwaysDecision(decision) ? getAlwaysScope() : m.transcript_status_did_not_run(),
   };
 }
 
@@ -166,7 +166,7 @@ function openReceipt(
       prefix: `${allowedPrefix(lead)}${m.transcript_status_opening()}`,
       join: "",
       subject: title,
-      suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : m.transcript_status_once(),
+      suffix: isAlwaysDecision(decision) ? getAlwaysScope() : m.transcript_status_once(),
     };
   }
   return {
@@ -174,7 +174,7 @@ function openReceipt(
     join: "",
     subject: title,
     suffix: isAlwaysDecision(decision)
-      ? ALWAYS_SCOPE
+      ? getAlwaysScope()
       : title
         ? m.transcript_status_did_not_open()
         : m.transcript_status_the_terminal_did_not_open(),
@@ -188,7 +188,7 @@ function genericReceipt(
 ): ReceiptSentence {
   const subject = primaryPermissionSubject(permission);
   const join = subject ? " — " : "";
-  const scope = isAlwaysDecision(decision) ? ALWAYS_SCOPE : "";
+  const scope = isAlwaysDecision(decision) ? getAlwaysScope() : "";
   if (isAllowDecision(decision)) {
     return {
       prefix: `${allowedPrefix(lead)}${permission.toolName}${scope || m.transcript_status_once()}`,

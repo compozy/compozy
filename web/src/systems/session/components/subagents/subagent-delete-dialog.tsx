@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -36,9 +38,14 @@ export function SubagentDeleteDialog({
   onOpenChange,
   onConfirm,
 }: SubagentDeleteDialogProps) {
+  const locale = useLocale();
+
   if (!subagent) return null;
   const count = rows?.length ?? 1;
-  const label = count > 1 ? `Delete ${count} subagents` : "Delete subagent";
+  const label =
+    count > 1
+      ? m.session_subagents_delete_count_subagents({ count }, { locale })
+      : m.session_subagents_delete_subagent({}, { locale });
   return (
     <Dialog
       open={open}
@@ -61,13 +68,23 @@ export function SubagentDeleteDialog({
           <DialogDescription>
             {rows ? (
               <>
-                This permanently removes <strong>{count} subagents</strong> and their session
-                transcripts and history. They cannot be recovered.
+                {m.session_subagents_this_permanently_removes({}, { locale })}{" "}
+                <strong>
+                  {count} {m.session_subagents_subagents_2({}, { locale })}
+                </strong>{" "}
+                {m.session_subagents_and_their_session_transcripts_and_history_they_cannot(
+                  {},
+                  { locale }
+                )}
               </>
             ) : (
               <>
-                This permanently removes <strong>{subagent.title}</strong> and its session
-                transcript and history. The subagent cannot be recovered.
+                {m.session_subagents_this_permanently_removes({}, { locale })}{" "}
+                <strong>{subagent.title}</strong>{" "}
+                {m.session_subagents_and_its_session_transcript_and_history_the_subagent(
+                  {},
+                  { locale }
+                )}
               </>
             )}
           </DialogDescription>
@@ -75,7 +92,7 @@ export function SubagentDeleteDialog({
         {rows ? <SubagentDeleteRows rows={rows} /> : null}
         {failure ? (
           <p role="alert" className="shrink-0 text-small-body text-destructive">
-            Couldn't delete: {failure}
+            {m.session_subagents_couldnt_delete({}, { locale })} {failure}
           </p>
         ) : null}
         <DialogFooter className="shrink-0 flex-wrap gap-2">
@@ -86,7 +103,7 @@ export function SubagentDeleteDialog({
             onClick={() => onOpenChange(false)}
             data-testid="subagent-delete-dialog-cancel"
           >
-            Cancel
+            {m.session_subagents_cancel({}, { locale })}
           </Button>
           <Button
             type="button"
@@ -98,7 +115,7 @@ export function SubagentDeleteDialog({
             {isDeleting ? (
               <>
                 <Spinner className="size-3 motion-reduce:animate-none" />
-                Deleting
+                {m.session_subagents_deleting({}, { locale })}
               </>
             ) : (
               <>
@@ -115,6 +132,8 @@ export function SubagentDeleteDialog({
 
 /** The selection's rows with each one's receipt: deleted, deleting, or why it failed. */
 function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
+  const locale = useLocale();
+
   // A failed row past the preview stays listed with its error until Retry or dismissal.
   const shown = [
     ...rows.slice(0, VISIBLE_ROWS),
@@ -125,7 +144,7 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
   return (
     <div
       role="region"
-      aria-label="Subagents to delete"
+      aria-label={m.session_subagents_subagents_to_delete({}, { locale })}
       tabIndex={0}
       className="min-h-0 overflow-y-auto rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none"
     >
@@ -141,22 +160,37 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
             <span className="min-w-0 wrap-anywhere">{subagent.title}</span>
             <span className="grid size-3.5 place-items-center">
               {result?.status === "done" ? (
-                <StateGlyph label="Deleted" size="sm" state="done" />
+                <StateGlyph
+                  label={m.session_subagents_deleted({}, { locale })}
+                  size="sm"
+                  state="done"
+                />
               ) : result?.status === "running" ? (
-                <StateGlyph label="Deleting" size="sm" state="running" />
+                <StateGlyph
+                  label={m.session_subagents_deleting({}, { locale })}
+                  size="sm"
+                  state="running"
+                />
               ) : result?.status === "failed" ? (
-                <StateGlyph label="Failed" size="sm" state="failed" />
+                <StateGlyph
+                  label={m.session_subagents_failed({}, { locale })}
+                  size="sm"
+                  state="failed"
+                />
               ) : null}
             </span>
             {result?.status === "failed" ? (
               <span className="col-span-2 text-micro wrap-anywhere text-destructive">
-                Couldn't delete: {result.error}
+                {m.session_subagents_couldnt_delete({}, { locale })} {result.error}
               </span>
             ) : null}
           </li>
         ))}
         {hidden > 0 ? (
-          <li className="px-3 py-1.5 text-micro text-subtle">and {hidden} more</li>
+          <li className="px-3 py-1.5 text-micro text-subtle">
+            {m.session_subagents_and({}, { locale })} {hidden}{" "}
+            {m.session_subagents_more({}, { locale })}
+          </li>
         ) : null}
       </ul>
     </div>

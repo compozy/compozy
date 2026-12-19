@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type FormEvent } from "react";
 import { Bookmark } from "@compozy/ui/icons";
 
@@ -27,7 +29,9 @@ import { useSessionTitleOf } from "../hooks/use-session-display-title";
 export type SessionLaterDialogProps = SessionLaterConfirmation;
 
 function laterDialogTitle(count: number): string {
-  return count === 1 ? "Move to Later" : `Move ${count} sessions to Later`;
+  return count === 1
+    ? m.session_dialogs_move_to_later()
+    : m.session_dialogs_move_count_sessions_to_later({ count });
 }
 
 /** Parking stops the tree, so the dialog says so before the operator confirms. */
@@ -35,10 +39,10 @@ function laterDialogDescription(count: number, title: string | null): string {
   if (count === 1) {
     // Titles can carry Markdown from the agent; the quote reads it as plain text.
     const plain = title ? markdownLineToPlainText(title) : "";
-    const subject = plain ? `“${plain}”` : "This session";
-    return `${subject} stops, with everything it runs, and stays out of your lists until you bring it back.`;
+    const subject = plain ? `“${plain}”` : m.session_dialogs_this_session();
+    return m.session_dialogs_subject_stops_with_everything_it_runs_and_stays({ subject });
   }
-  return "These sessions stop, with everything they run, and stay out of your lists until you bring them back.";
+  return m.session_dialogs_these_sessions_stop_with_everything_they_run_and();
 }
 
 function SessionLaterForm({
@@ -55,6 +59,8 @@ function SessionLaterForm({
   onCancel: () => void;
   onConfirm: (request: MoveSessionToLaterRequest) => void;
 }) {
+  const locale = useLocale();
+
   const [reason, setReason] = useState("");
   const [returnDate, setReturnDate] = useState<Date | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -86,7 +92,9 @@ function SessionLaterForm({
         <DialogDescription>{laterDialogDescription(count, title)}</DialogDescription>
       </DialogHeader>
       <Field data-invalid={Boolean(reasonError)}>
-        <FieldLabel id="session-later-reason-label">Reason</FieldLabel>
+        <FieldLabel id="session-later-reason-label">
+          {m.session_dialogs_reason({}, { locale })}
+        </FieldLabel>
         <MarkdownEditor
           aria-describedby={reasonError ? "session-later-reason-error" : undefined}
           aria-invalid={Boolean(reasonError)}
@@ -97,7 +105,7 @@ function SessionLaterForm({
           id="session-later-reason"
           onSubmit={() => formRef.current?.requestSubmit()}
           onValueChange={setReason}
-          placeholder="Optional. Why it waits, what to pick up next."
+          placeholder={m.session_dialogs_optional_why_it_waits_what_to_pick_up({}, { locale })}
           value={reason}
         />
         {reasonError ? (
@@ -105,7 +113,9 @@ function SessionLaterForm({
         ) : null}
       </Field>
       <Field data-invalid={Boolean(returnError)}>
-        <FieldLabel id="session-later-return-label">Remind me on</FieldLabel>
+        <FieldLabel id="session-later-return-label">
+          {m.session_dialogs_remind_me_on({}, { locale })}
+        </FieldLabel>
         <DateTimePicker
           aria-describedby="session-later-return-hint"
           aria-invalid={Boolean(returnError)}
@@ -115,7 +125,7 @@ function SessionLaterForm({
           id="session-later-return"
           min={min}
           onValueChange={setReturnDate}
-          placeholder="Pick a date"
+          placeholder={m.session_dialogs_pick_a_date({}, { locale })}
           presets={presets}
           value={returnDate}
         />
@@ -125,7 +135,7 @@ function SessionLaterForm({
           </FieldError>
         ) : (
           <FieldDescription id="session-later-return-hint">
-            Optional. On this date it comes back to Needs you.
+            {m.session_dialogs_optional_on_this_date_it_comes_back_to({}, { locale })}
           </FieldDescription>
         )}
       </Field>
@@ -137,7 +147,7 @@ function SessionLaterForm({
           type="button"
           variant="ghost"
         >
-          Cancel
+          {m.session_dialogs_cancel({}, { locale })}
         </Button>
         <Button
           data-testid="session-later-confirm"
@@ -147,12 +157,12 @@ function SessionLaterForm({
           {isMoving ? (
             <>
               <Spinner className="size-3" />
-              Moving to Later
+              {m.session_dialogs_moving_to_later({}, { locale })}
             </>
           ) : (
             <>
               <Bookmark className="size-3" />
-              Move to Later
+              {m.session_dialogs_move_to_later({}, { locale })}
             </>
           )}
         </Button>

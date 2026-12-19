@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import {
   CheckCircle2,
   ChevronDownIcon,
@@ -56,7 +58,11 @@ export interface SessionPullRequestChipProps {
 /** What the tooltip reads: the full branch name, or the PR and each of its signals. */
 function chipSummary(model: PullRequestChipModel): string {
   if (model.kind === "branch") return model.branch;
-  return [model.ariaLabel, ...model.signals.map(signal => signal.label), model.stale && "Stale"]
+  return [
+    model.ariaLabel,
+    ...model.signals.map(signal => signal.label),
+    model.stale && m.session_work_stale(),
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -79,6 +85,8 @@ export function SessionPullRequestChip({
   link,
   defaultMenuOpen = false,
 }: SessionPullRequestChipProps) {
+  const locale = useLocale();
+
   const [menuOpen, setMenuOpen] = useState(defaultMenuOpen);
   const model = pullRequestChipModel(facts);
   if (model === null) return null;
@@ -134,7 +142,11 @@ export function SessionPullRequestChip({
         exitPlan={exitPlan}
         exitRunning={exitRunning}
         header={<ChipMenuHeader model={model} />}
-        label={model.kind === "branch" ? "Branch actions" : "Pull request actions"}
+        label={
+          model.kind === "branch"
+            ? m.session_work_branch_actions({}, { locale })
+            : m.session_work_pull_request_actions({}, { locale })
+        }
         observedAt={facts.pull_request_lookup?.observed_at}
         onExitAction={onExitAction}
         onOpenWorktree={onOpenWorktree}
@@ -151,16 +163,19 @@ export function SessionPullRequestChip({
 const MONO_ID = "min-w-0 font-mono text-mono-id tracking-mono-id";
 
 function ChipMenuHeader({ model }: { model: PullRequestChipModel }) {
+  const locale = useLocale();
+
   const Glyph = model.kind === "branch" ? GitBranchIcon : PULL_REQUEST_SHAPE_ICON[model.shape];
   return (
     <>
       <div className="flex items-center gap-2 text-small-body font-medium text-fg">
         <Glyph aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         {model.kind === "branch" ? (
-          "Branch"
+          m.session_work_branch({}, { locale })
         ) : (
           <>
-            Pull request #{model.number}
+            {m.session_work_pull_request({}, { locale })}
+            {model.number}
             <span className="ml-auto text-eyebrow text-muted-foreground">{model.word}</span>
           </>
         )}
@@ -175,14 +190,17 @@ function ChipMenuHeader({ model }: { model: PullRequestChipModel }) {
  * blocker stays readable at rest; stale facts show only their age mark.
  */
 function ChipMark({ model, refreshing }: { model: PullRequestChipModel; refreshing: boolean }) {
+  const locale = useLocale();
+
   if (model.kind === "branch") {
-    if (refreshing) return <Spinner aria-label="Refreshing" className="size-3" />;
+    if (refreshing)
+      return <Spinner aria-label={m.session_work_refreshing({}, { locale })} className="size-3" />;
     return <BranchMarker marker={model.marker} />;
   }
   if (model.stale) {
     return (
       <span className="grid place-items-center text-subtle" data-slot="chip-stale">
-        <ClockIcon aria-label="Stale" className="size-3" />
+        <ClockIcon aria-label={m.session_work_stale({}, { locale })} className="size-3" />
       </span>
     );
   }
@@ -209,7 +227,10 @@ function ChipMark({ model, refreshing }: { model: PullRequestChipModel; refreshi
         data-signal={pending?.id}
         data-slot="chip-signal"
       >
-        <Spinner aria-label={refreshing ? "Refreshing" : pending?.label} className="size-3" />
+        <Spinner
+          aria-label={refreshing ? m.session_work_refreshing({}, { locale }) : pending?.label}
+          className="size-3"
+        />
       </span>
     );
   }
@@ -228,6 +249,8 @@ function ChipMark({ model, refreshing }: { model: PullRequestChipModel; refreshi
 }
 
 function BranchMarker({ marker }: { marker: "pending" | "unavailable" | "incomplete" | null }) {
+  const locale = useLocale();
+
   if (marker === null) return null;
   return (
     <span
@@ -236,11 +259,17 @@ function BranchMarker({ marker }: { marker: "pending" | "unavailable" | "incompl
       data-slot="chip-marker"
     >
       {marker === "pending" ? (
-        <StateGlyph label="Looking up" size="sm" state="queued" />
+        <StateGlyph label={m.session_work_looking_up({}, { locale })} size="sm" state="queued" />
       ) : marker === "unavailable" ? (
-        <CircleSlashIcon aria-label="Unavailable" className="size-3" />
+        <CircleSlashIcon
+          aria-label={m.session_work_unavailable({}, { locale })}
+          className="size-3"
+        />
       ) : (
-        <CircleHelpIcon aria-label="No confirmed match" className="size-3.5" />
+        <CircleHelpIcon
+          aria-label={m.session_work_no_confirmed_match({}, { locale })}
+          className="size-3.5"
+        />
       )}
     </span>
   );

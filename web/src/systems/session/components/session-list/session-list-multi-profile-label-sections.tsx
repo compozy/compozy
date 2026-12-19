@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
@@ -153,6 +155,8 @@ function MultiProfileOfflineLabelSections({
   containerClass: string;
   props: SessionListSingleBodyProps;
 }) {
+  const locale = useLocale();
+
   const { view, testIdPrefix } = props;
   const queryClient = useContext(QueryClientContext);
   const { offlineDeniedProfiles, offlineDeniedKeys } = collectOfflineDeniedMultiProfiles({
@@ -185,8 +189,9 @@ function MultiProfileOfflineLabelSections({
           testId={`${testIdPrefix}-label-groups-denied`}
           tone="warning"
         >
-          Access to sessions in {offlineDeniedProfiles.map(item => item.name).join(", ")} was
-          denied.
+          {m.session_sidebar_access_to_sessions_in({}, { locale })}{" "}
+          {offlineDeniedProfiles.map(item => item.name).join(", ")}{" "}
+          {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
       ) : null}
       <OfflineLabelSectionList
@@ -216,6 +221,8 @@ function MultiProfileHeadIssueBanners({
   testIdPrefix: string;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {deniedHeadProfiles.map(item => (
@@ -225,7 +232,8 @@ function MultiProfileHeadIssueBanners({
           testId={`${testIdPrefix}-label-groups-denied`}
           tone="warning"
         >
-          Access to sessions in {item.name} was denied.
+          {m.session_sidebar_access_to_sessions_in({}, { locale })} {item.name}{" "}
+          {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
       ))}
       {anyRetryableFailed ? (
@@ -236,7 +244,8 @@ function MultiProfileHeadIssueBanners({
           icon={TriangleAlert}
           testId={`${testIdPrefix}-label-groups-uncounted`}
         >
-          Partial counts · Not counted: {uncountedHeadNames.join(", ")}
+          {m.session_sidebar_partial_counts_not_counted({}, { locale })}{" "}
+          {uncountedHeadNames.join(", ")}
         </SessionListComputerNote>
       ) : null}
     </>
@@ -307,6 +316,8 @@ export function MultiProfileLabelSectionsBody({
   facet: SharedLabelFacet | undefined;
   containerClass: string;
 }) {
+  const locale = useLocale();
+
   const { view, pinnedSection, embedded = false, testIdPrefix } = props;
   const queryClient = useContext(QueryClientContext);
   const catalogs = computerProfileCatalogs(labelSources, computerId);
@@ -414,7 +425,10 @@ export function MultiProfileLabelSectionsBody({
       className={containerClass}
       data-session-list-scroll={embedded ? undefined : true}
       data-group-by={`label:${facet?.group?.name_key ?? groupRef.fallbackGroupNameKey ?? "missing"}`}
-      aria-label={`Sessions grouped by ${groupTitle}`}
+      aria-label={m.session_sidebar_sessions_grouped_by_group_title(
+        { group_title: groupTitle },
+        { locale }
+      )}
     >
       {pinnedSection}
       <MultiProfileHeadIssueBanners
@@ -427,7 +441,7 @@ export function MultiProfileLabelSectionsBody({
       />
       {bodyState.showEmpty ? (
         <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-          No matching sessions in {groupTitle}.
+          {m.session_sidebar_no_matching_sessions_in({}, { locale })} {groupTitle}.
         </p>
       ) : (
         buckets.map((bucket, index) => (

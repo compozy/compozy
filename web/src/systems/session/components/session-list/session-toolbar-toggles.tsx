@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Archive,
@@ -233,7 +235,11 @@ export function SessionFoldAllButton({
   testId,
   className,
 }: SessionFoldAllButtonProps) {
-  const label = allCollapsed ? "Expand all" : "Collapse all";
+  const locale = useLocale();
+
+  const label = allCollapsed
+    ? m.session_sidebar_expand_all({}, { locale })
+    : m.session_sidebar_collapse_all({}, { locale });
   return (
     <Tooltip>
       <TooltipTrigger

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { use, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, GripVertical } from "@compozy/ui/icons";
@@ -95,10 +97,15 @@ export function BoardLabelCardMoveMenu({
   /** Kanban Status swimlanes move cards between lanes, not columns. */
   targetNoun?: "column" | "lane";
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Move ${getSessionDisplayTitle(root)} to ${targetNoun}`}
+        aria-label={m.session_board_move_value_to_target_noun(
+          { value: getSessionDisplayTitle(root), target_noun: targetNoun },
+          { locale }
+        )}
         data-testid={`board-label-card-move-${root.id}`}
         render={
           <Button
@@ -151,6 +158,8 @@ function BoardLabelCardLabelsRow({
   pending: boolean;
   moveMenu: React.ReactNode;
 }) {
+  const locale = useLocale();
+
   const labelGroupsLookup = use(SessionLabelGroupsContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
@@ -179,7 +188,11 @@ function BoardLabelCardLabelsRow({
           testIdPrefix="board-labels"
         />
       </div>
-      {pending ? <Spinner aria-label="Moving session" className="size-3.5" /> : moveMenu}
+      {pending ? (
+        <Spinner aria-label={m.session_board_moving_session({}, { locale })} className="size-3.5" />
+      ) : (
+        moveMenu
+      )}
     </div>
   );
 }
@@ -197,8 +210,13 @@ function BoardLabelCardChildDisclosure({
   directChildren: ReturnType<typeof buildBoardLabelDescendantTree>["directChildren"];
   onOpen: (session: SessionBoardPayload) => void;
 }) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(false);
-  const childNoun = directChildCount === 1 ? "child session" : "child sessions";
+  const childNoun =
+    directChildCount === 1
+      ? m.session_board_child_session({}, { locale })
+      : m.session_board_child_sessions({}, { locale });
   return (
     <div data-board-child-disclosure="" className="border-t border-line-soft px-2 py-1.5">
       <Button
@@ -207,7 +225,17 @@ function BoardLabelCardChildDisclosure({
         variant="quiet"
         draggable={false}
         aria-expanded={expanded}
-        aria-label={`${expanded ? "Collapse" : "Expand"} ${directChildCount} ${childNoun} for ${getSessionDisplayTitle(root)}`}
+        aria-label={m.session_board_action_count_noun_for_title(
+          {
+            action: expanded
+              ? m.session_board_collapse({}, { locale })
+              : m.session_board_expand({}, { locale }),
+            count: directChildCount,
+            noun: childNoun,
+            title: getSessionDisplayTitle(root),
+          },
+          { locale }
+        )}
         data-testid={`board-label-card-children-toggle-${root.id}`}
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
@@ -227,7 +255,10 @@ function BoardLabelCardChildDisclosure({
 
       {expanded && directChildren.length > 0 ? (
         <div
-          aria-label={`Child sessions of ${getSessionDisplayTitle(root)}`}
+          aria-label={m.session_board_child_sessions_of_value(
+            { value: getSessionDisplayTitle(root) },
+            { locale }
+          )}
           data-testid={`board-label-card-children-list-${root.id}`}
           className="mt-1"
         >

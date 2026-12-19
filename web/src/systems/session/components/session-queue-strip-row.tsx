@@ -1,9 +1,9 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, ListPlus, Pencil, RotateCcw, Trash2, X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
-
 import { cn } from "@/lib/utils";
 import { Button, OwnerAvatar, Spinner } from "@compozy/ui";
-
 import {
   canEditQueuedPrompt,
   canSteerQueuedPrompt,
@@ -13,50 +13,18 @@ import {
   queuedWakeLabel,
   isQueuedPromptMutable,
   type QueuedPrompt,
-  type QueuedPromptAttachmentSummary,
   type QueuedPromptOwner,
 } from "../lib/queued-prompt";
 import { queuedPromptPreview } from "../lib/queued-prompt-preview";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import type { SessionMessageOrigin } from "../lib/session-message-payload";
-import { DELETED_SESSION_LABEL } from "./session-messages/session-message-party";
+import { getDeletedSessionLabel } from "./session-messages/session-message-party";
 import { useSessionLabel } from "./session-messages/use-session-label";
 import { SessionQueuedSender } from "./session-queued-sender";
 import { AgentIdentityChip } from "@/systems/agent/components/agent-identity-mark";
 import { SessionQueuedHeld } from "./session-queued-held";
-
-function queuedAttachmentSuffix(summary: QueuedPromptAttachmentSummary): string {
-  const parts: string[] = [];
-  if (summary.imageCount > 0) {
-    parts.push(`${summary.imageCount} ${summary.imageCount === 1 ? "image" : "images"}`);
-  }
-  if (summary.fileCount > 0) {
-    parts.push(`${summary.fileCount} ${summary.fileCount === 1 ? "file" : "files"}`);
-  }
-  return parts.length > 0 ? `· ${parts.join(" · ")}` : "";
-}
-
-function SessionQueuedAttachmentWell({ summary }: { summary: QueuedPromptAttachmentSummary }) {
-  const suffix = queuedAttachmentSuffix(summary);
-  return (
-    <>
-      <span
-        data-testid="composer-queued-attachment-well"
-        className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-xs border border-line bg-card"
-      >
-        {summary.preview?.kind === "image" ? (
-          <img src={summary.preview.url} alt="" className="size-full object-cover" />
-        ) : (
-          <span className="font-mono text-micro font-semibold leading-none text-subtle">
-            {summary.preview?.kind === "file" ? summary.preview.mark : "FILE"}
-          </span>
-        )}
-      </span>
-      {suffix ? <span className="shrink-0 font-mono text-micro text-faint">{suffix}</span> : null}
-    </>
-  );
-}
+import { SessionQueuedAttachmentWell } from "./session-queued-attachments";
 
 /** Who parked the row when it was not the operator: avatar tier by kind, then the name. */
 function SessionQueuedOwner({ owner }: { owner: QueuedPromptOwner }) {
@@ -83,6 +51,8 @@ function SessionQueuedOwner({ owner }: { owner: QueuedPromptOwner }) {
 }
 
 function SessionQueuedPreview({ text, className }: { text: string; className?: string }) {
+  const locale = useLocale();
+
   const preview = queuedPromptPreview(text);
   return (
     <span
@@ -96,7 +66,7 @@ function SessionQueuedPreview({ text, className }: { text: string; className?: s
     >
       {preview.kind === "code" ? (
         <span className="mr-1.5 rounded-xxs bg-surface-2 px-1 font-mono text-mono-id text-subtle">
-          code
+          {m.composer_code({}, { locale })}
         </span>
       ) : null}
       {preview.text}
@@ -201,6 +171,8 @@ function SessionQueuedSteer({
   label?: string;
   onSteer: (prompt: QueuedPrompt) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Button
       type="button"
@@ -213,7 +185,7 @@ function SessionQueuedSteer({
       className="text-muted-foreground hover:text-fg"
     >
       <CornerDownRight aria-hidden="true" className="size-3" />
-      Steer
+      {m.composer_steer({}, { locale })}
     </Button>
   );
 }
@@ -236,23 +208,25 @@ function SessionQueuedSessionMessageActions({
   onSteer: (prompt: QueuedPrompt) => void;
   onRemove: (id: string) => void;
 }) {
-  const suffix = party.pending ? "" : ` from ${title}`;
+  const locale = useLocale();
+
+  const suffix = party.pending ? "" : m.composer_from_title({ title }, { locale });
   return (
     <div
       role="group"
-      aria-label={`Actions for message${suffix}`}
+      aria-label={m.composer_actions_for_message_suffix({ suffix }, { locale })}
       className="flex shrink-0 items-center gap-px"
     >
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer
           prompt={prompt}
           disabled={disabled}
-          label={`Steer message${suffix}`}
+          label={m.composer_steer_message_suffix({ suffix }, { locale })}
           onSteer={onSteer}
         />
       ) : null}
       <SessionQueuedRemove
-        label={`Remove message${suffix}`}
+        label={m.composer_remove_message_suffix({ suffix }, { locale })}
         disabled={disabled}
         onRemove={() => onRemove(prompt.id)}
       />
@@ -277,6 +251,8 @@ function SessionQueuedSessionMessageRow({
   onSteer,
   onRemove,
 }: Omit<SessionQueueEntryRowProps, "onEdit"> & { sender: SessionMessageOrigin; held: boolean }) {
+  const locale = useLocale();
+
   // The viewing session's workspace: a sender in another one is named with its workspace (Gap 5).
   const viewWorkspaceId = useSessionRuntimeRenderContext()?.workspaceId || sender.workspaceId;
   const party = useSessionLabel({
@@ -287,7 +263,7 @@ function SessionQueuedSessionMessageRow({
     titleAtSend: sender.titleAtSend,
   });
   const dispatching = prompt.status === "dispatching";
-  const title = party.title ?? DELETED_SESSION_LABEL;
+  const title = party.title ?? getDeletedSessionLabel({}, { locale });
   const actionable = isQueuedPromptMutable(prompt) && !prompt.owner && !actionsHidden;
   return (
     <SessionQueueRowFrame
@@ -305,7 +281,7 @@ function SessionQueuedSessionMessageRow({
       </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
-          Sending…
+          {m.composer_sending({}, { locale })}
         </SessionQueuedState>
       ) : null}
       {actionable ? (
@@ -342,10 +318,15 @@ function SessionQueuedOperatorActions({
   onEdit,
   onRemove,
 }: SessionQueueEntryRowProps) {
+  const locale = useLocale();
+
   if (actionsHidden || !isQueuedPromptMutable(prompt) || !isOperatorQueuedPrompt(prompt)) {
     return null;
   }
-  const label = `Actions for queued message ${prompt.position}`;
+  const label = m.composer_actions_for_queued_message_position(
+    { position: prompt.position },
+    { locale }
+  );
   return (
     <div role="group" aria-label={label} className="flex shrink-0 items-center gap-px">
       {canSteerQueuedPrompt(prompt) ? (
@@ -359,14 +340,14 @@ function SessionQueuedOperatorActions({
           onClick={() => onEdit(prompt)}
           disabled={disabled}
           data-testid="composer-queued-edit"
-          aria-label="Edit queued message"
+          aria-label={m.composer_edit_queued_message({}, { locale })}
           className="text-faint hover:text-fg"
         >
           <Pencil aria-hidden="true" className="size-3" />
         </Button>
       ) : null}
       <SessionQueuedRemove
-        label="Remove from queue"
+        label={m.composer_remove_from_queue({}, { locale })}
         disabled={disabled}
         onRemove={() => onRemove(prompt.id)}
       />
@@ -379,6 +360,8 @@ function SessionQueuedOperatorActions({
  * entries and dispatching rows show their source and state without actions.
  */
 export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
+  const locale = useLocale();
+
   const { prompt, disabled, actionsHidden, onSteer, onRemove } = props;
   const held = prompt.held === true;
   if (prompt.sender) {
@@ -406,7 +389,7 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
         {prompt.componentTitle ? (
           <span className="max-w-1/3 truncate text-micro text-subtle" title={prompt.componentTitle}>
-            Via {prompt.componentTitle}
+            {m.composer_via({}, { locale })} {prompt.componentTitle}
           </span>
         ) : null}
         {prompt.owner?.kind === "synthetic" ? (
@@ -425,7 +408,7 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
       </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
-          Sending…
+          {m.composer_sending({}, { locale })}
         </SessionQueuedState>
       ) : null}
       <SessionQueuedOperatorActions {...props} />
@@ -449,6 +432,8 @@ export function SessionUnconfirmedRow({
   onRetry,
   onDiscard,
 }: SessionUnconfirmedRowProps) {
+  const locale = useLocale();
+
   const retrying = send.phase === "retrying";
   return (
     <SessionQueueRowFrame data-local="unconfirmed" data-phase={send.phase}>
@@ -458,11 +443,13 @@ export function SessionUnconfirmedRow({
         <SessionQueuedPreview text={send.text} className="basis-24" />
         {retrying ? (
           <SessionQueuedState spinning testId="composer-queued-state">
-            Retrying…
+            {m.composer_retrying({}, { locale })}
           </SessionQueuedState>
         ) : (
           <SessionQueuedState testId="composer-queued-state">
-            <span title={send.identity.messageId}>Not confirmed — retry or discard</span>
+            <span title={send.identity.messageId}>
+              {m.composer_not_confirmed_retry_or_discard({}, { locale })}
+            </span>
           </SessionQueuedState>
         )}
       </div>
@@ -477,7 +464,7 @@ export function SessionUnconfirmedRow({
             data-testid="composer-queued-retry"
           >
             <RotateCcw aria-hidden="true" className="size-3" />
-            Retry
+            {m.composer_retry({}, { locale })}
           </Button>
           <Button
             type="button"
@@ -486,7 +473,7 @@ export function SessionUnconfirmedRow({
             onClick={() => onDiscard?.(send.id)}
             disabled={disabled || !onDiscard}
             data-testid="composer-queued-discard"
-            aria-label="Discard"
+            aria-label={m.composer_discard({}, { locale })}
             className="text-faint hover:text-fg"
           >
             <X aria-hidden="true" className="size-3" />

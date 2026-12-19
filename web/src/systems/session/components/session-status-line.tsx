@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
 import type * as React from "react";
 
@@ -36,15 +38,19 @@ export interface SessionStatusMove {
 }
 
 const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
-  "after-turn": target => `Moves to ${target} after this turn`,
-  review: target => `Move to ${target} needs your review`,
-  moving: target => `Moving to ${target}…`,
-  waiting: target => `Waiting for ${target} to start the session`,
+  "after-turn": target => m.transcript_moves_to_target_after_this_turn({ target }),
+  review: target => m.transcript_move_to_target_needs_your_review({ target }),
+  moving: target => m.transcript_moving_to_target({ target }),
+  waiting: target => m.transcript_waiting_for_target_to_start_the_session({ target }),
 };
 
 const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
-  "after-turn": "Cancel",
-  review: "Review",
+  get "after-turn"() {
+    return m.transcript_cancel();
+  },
+  get review() {
+    return m.transcript_review();
+  },
 };
 
 function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
@@ -112,6 +118,8 @@ export function SessionStatusLine({
   movedTo = null,
   ...props
 }: SessionStatusLineProps) {
+  const locale = useLocale();
+
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
   const signal = sessionBadgeSignal(badge, waitingOn);
@@ -141,7 +149,9 @@ export function SessionStatusLine({
         </span>
       ) : null}
       {hasRuntime && !showState ? (
-        <span className="sr-only">Session status: {signal.displayLabel}</span>
+        <span className="sr-only">
+          {m.transcript_session_status({}, { locale })} {signal.displayLabel}
+        </span>
       ) : null}
       {origin ? (
         <SessionOriginPill
@@ -157,12 +167,14 @@ export function SessionStatusLine({
           data-testid="session-status-moved"
         >
           <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
-          <span className="truncate">Moved to {movedTo}</span>
+          <span className="truncate">
+            {m.transcript_moved_to({}, { locale })} {movedTo}
+          </span>
         </span>
       ) : null}
       {archived ? (
         <span data-testid="session-status-archived" className="text-eyebrow text-subtle">
-          Archived
+          {m.transcript_archived({}, { locale })}
         </span>
       ) : null}
     </span>

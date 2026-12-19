@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -21,6 +23,8 @@ interface ActivePickerState extends SessionLabelPickerOpenRequest {
  * and open Settings → Labels with the initiating owner intact (`_uiux.md` §A, §B, §C).
  */
 export function SessionLabelPickerHost({ children }: { children?: ReactNode }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { computers } = useComputers({ passive: true });
   const [active, setActive] = useState<ActivePickerState | null>(null);
@@ -54,7 +58,7 @@ export function SessionLabelPickerHost({ children }: { children?: ReactNode }) {
     active?.computerName ??
     (isRemoteComputerId(resolvedComputer)
       ? (computers.find(c => c.id === resolvedComputer)?.name ?? resolvedComputer)
-      : "This computer");
+      : m.session_labels_this_computer({}, { locale }));
 
   return (
     <SessionLabelPickerContext value={openPicker}>

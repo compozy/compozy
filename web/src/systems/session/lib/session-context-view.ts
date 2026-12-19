@@ -56,13 +56,15 @@ export function describeSessionContextChip(
 }
 
 /** Why a context reading is empty, in the sentence the tooltip and the meter share. */
-export const CONTEXT_NEVER_REPORTED_SENTENCE =
-  m.transcript_status_this_agent_hasnt_reported_context_usage();
-export const CONTEXT_COMPACTED_SENTENCE =
-  m.transcript_status_context_compacted_waiting_for_the_agents_next_usage();
+export const getContextNeverReportedSentence =
+  m.transcript_status_this_agent_hasnt_reported_context_usage;
+export const getContextCompactedSentence =
+  m.transcript_status_context_compacted_waiting_for_the_agents_next_usage;
 
 function unknownReadingSentence(context: SessionContextView): string {
-  return contextClearedBy(context) ? CONTEXT_COMPACTED_SENTENCE : CONTEXT_NEVER_REPORTED_SENTENCE;
+  return contextClearedBy(context)
+    ? getContextCompactedSentence()
+    : getContextNeverReportedSentence();
 }
 
 export type SessionContextTooltipRow =

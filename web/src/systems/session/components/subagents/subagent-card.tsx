@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { useId, useState, type MouseEvent, type ReactNode } from "react";
@@ -185,7 +186,7 @@ function cardTrigger({
     return (
       <button
         type="button"
-        aria-label={`Open ${subagent.title}`}
+        aria-label={m.session_subagents_open_title({ title: subagent.title })}
         aria-description={word}
         aria-current={selected ? "true" : undefined}
         onClick={handleOpen}
@@ -214,8 +215,10 @@ function subagentCardStatus(subagent: SubagentView, stale: boolean) {
   const activitySettled = delegationSettled && subagent.child_activity !== "working";
   let notice: string | undefined;
   if (delegationSettled && subagent.origin === "delegated") {
-    if (subagentWakePending([subagent])) notice = "Waiting to notify the parent";
-    else if (subagent.delivery === "disposed") notice = "Parent notification skipped";
+    if (subagentWakePending([subagent]))
+      notice = m.session_subagents_waiting_to_notify_the_parent();
+    else if (subagent.delivery === "disposed")
+      notice = m.session_subagents_parent_notification_skipped();
   }
   const word = notice ? `${display.word} · ${notice}` : display.word;
   return { display, activitySettled, notice, word };

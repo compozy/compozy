@@ -1,10 +1,12 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { Zap } from "@compozy/ui/icons";
 
 import { Icon, KindIcon, PropertyRow, StateGlyph, Time, cn } from "@compozy/ui";
 
 import { SubagentElapsed } from "./subagent-elapsed";
 import {
-  SUBAGENT_MODEL_NOT_REPORTED,
+  getSubagentModelNotReported,
   subagentDisplay,
   subagentElapsedClock,
   subagentLocationRows,
@@ -19,7 +21,7 @@ import {
 } from "./subagent-worktree-format";
 import type { SubagentLocationView, SubagentView } from "./types";
 
-type HoverFact = SubagentWorktreeFact | { label: "Workspace"; kind: "mono"; value: string };
+type HoverFact = SubagentWorktreeFact | { label: string; kind: "mono"; value: string };
 
 /** A composed fact value; plain strings go straight to `PropertyRow` (its truncation and title). */
 function HoverFactValue({ fact }: { fact: Exclude<HoverFact, { kind: "mono" }> }) {
@@ -100,6 +102,8 @@ export function SubagentHoverContent({
   parentLocation,
   stale = false,
 }: SubagentHoverContentProps) {
+  const locale = useLocale();
+
   const runtime = subagentRuntimeLabel(subagent);
   const failed = subagent.status === "failed";
   const display = subagentDisplay(subagent, { stale });
@@ -108,7 +112,7 @@ export function SubagentHoverContent({
   // The isolated worktree's own name replaces a generic location Worktree row.
   const facts: HoverFact[] = [
     ...subagentLocationRows(location, parentLocation).flatMap(row =>
-      worktree !== null && row.label === "Worktree"
+      worktree !== null && row.label === m.session_subagents_worktree({}, { locale })
         ? []
         : [{ label: row.label, kind: "mono" as const, value: row.value }]
     ),
@@ -124,7 +128,9 @@ export function SubagentHoverContent({
         <div className="flex min-w-0 items-center gap-1.5" data-slot="subagent-hover-runtime">
           <KindIcon kind={subagent.runtime.provider ?? undefined} size="xs" tone="muted" />
           {runtime.model === null ? (
-            <span className="text-subtle italic">{SUBAGENT_MODEL_NOT_REPORTED}</span>
+            <span className="text-subtle italic">
+              {getSubagentModelNotReported({}, { locale })}
+            </span>
           ) : (
             <span className="min-w-0 truncate">
               <span className="font-medium text-fg">{runtime.model}</span>
@@ -137,7 +143,13 @@ export function SubagentHoverContent({
             </span>
           )}
           {runtime.fast ? (
-            <Icon as={Zap} size="sm" aria-label="Fast" role="img" className="text-subtle" />
+            <Icon
+              as={Zap}
+              size="sm"
+              aria-label={m.session_subagents_fast({}, { locale })}
+              role="img"
+              className="text-subtle"
+            />
           ) : null}
         </div>
         <div

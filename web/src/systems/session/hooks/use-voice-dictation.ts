@@ -13,7 +13,7 @@ import {
 import {
   DISCARD_UNDO_MS,
   captureEndedNotice,
-  FALLBACK_MICROPHONE_NOTICE,
+  getFallbackMicrophoneNotice,
   MAX_RECORDING_MS,
   MIN_RECORDING_MS,
   microphoneErrorMessage,
@@ -340,7 +340,7 @@ export function useVoiceDictation({
           return;
         }
         if (fellBack) {
-          callbacksRef.current.onNotice?.(FALLBACK_MICROPHONE_NOTICE);
+          callbacksRef.current.onNotice?.(getFallbackMicrophoneNotice());
         }
         // Held before the recorder exists, so a recorder that fails to start still frees the mic.
         streamRef.current = media;

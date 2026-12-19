@@ -1,14 +1,11 @@
-// Pure presentation rules for subagent rows (`_uiux.md` S1–S3, S5, S9, S10 and
-// DESIGN-NOTES §Signal). Every duration derives from daemon timestamps; the
-// components only pick a clock source (frozen vs the shared ticker).
-
+import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState, StatusDotTone } from "@compozy/ui";
-
 import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
-import type { SubagentLocationView, SubagentStatus, SubagentView } from "./types";
+import type { SubagentStatus, SubagentView } from "./types";
+export { type SubagentLocationRow, subagentLocationRows } from "./subagent-location";
 
-export const SUBAGENT_BANNER_STOP_FAILED = "Could not stop subagents.";
-export const SUBAGENT_ROW_STOP_FAILED = "Could not stop subagent";
+export const getSubagentBannerStopFailed = m.session_subagents_could_not_stop_subagents;
+export const SUBAGENT_ROW_STOP_FAILED = m.session_subagents_could_not_stop_subagent();
 
 /** Avatar dot per state. Queued draws a hollow indicator ring (`ring` = null tone). */
 export interface SubagentDotSignal {
@@ -162,29 +159,44 @@ export function subagentDisplay(
 ): SubagentDisplay {
   const { status } = subagent;
   if (!isSubagentLive(status) && subagent.child_activity === "working") {
-    return display("running", "Working", "live");
+    return display("running", m.session_subagents_working(), "live");
   }
   switch (status) {
     case "queued":
-      return display("queued", "Queued", "live");
+      return display("queued", m.session_subagents_queued(), "live");
     case "running":
       return subagent.work_state === "waiting_for_children"
-        ? display("delegated", "Waiting on subagents", "live")
-        : display("running", "Working", "live", subagentElapsedClock(subagent, options));
+        ? display("delegated", m.session_subagents_waiting_on_subagents(), "live")
+        : display(
+            "running",
+            m.session_subagents_working(),
+            "live",
+            subagentElapsedClock(subagent, options)
+          );
     case "waiting":
-      return display("attention", "Waiting for you", "attention");
+      return display("attention", m.session_subagents_waiting_for_you(), "attention");
     case "completed":
       // Idle keeps the delegation's frozen duration: reading the result does
       // not change how long the work took.
       return subagent.child_activity === "idle" && READ_DELIVERIES.has(subagent.delivery)
-        ? display("idle", "Idle", "settled", subagentElapsedClock(subagent, options))
-        : display("done", "Done", "settled", subagentElapsedClock(subagent, options));
+        ? display(
+            "idle",
+            m.session_subagents_idle(),
+            "settled",
+            subagentElapsedClock(subagent, options)
+          )
+        : display(
+            "done",
+            m.session_subagents_done(),
+            "settled",
+            subagentElapsedClock(subagent, options)
+          );
     case "failed":
-      return display("failed", "Failed", "destructive");
+      return display("failed", m.session_subagents_failed(), "destructive");
     case "canceled":
-      return display("stopped", "Canceled", "settled");
+      return display("stopped", m.session_subagents_canceled(), "settled");
     case "interrupted":
-      return display("stopped", "Interrupted", "settled");
+      return display("stopped", m.session_subagents_interrupted(), "settled");
   }
 }
 
@@ -265,23 +277,27 @@ export function subagentGroupSummary(subagents: readonly SubagentView[]): Subage
     else counts.working += 1;
   }
   const parts = [
-    counts.working > 0 ? `${counts.working} working` : null,
-    counts.waiting > 0 ? `${counts.waiting} needs you` : null,
-    counts.done > 0 ? `${counts.done} done` : null,
-    counts.failed > 0 ? `${counts.failed} failed` : null,
-    counts.canceled > 0 ? `${counts.canceled} canceled` : null,
-    counts.interrupted > 0 ? `${counts.interrupted} interrupted` : null,
+    counts.working > 0 ? m.session_subagents_working_working({ working: counts.working }) : null,
+    counts.waiting > 0 ? m.session_subagents_waiting_needs_you({ waiting: counts.waiting }) : null,
+    counts.done > 0 ? m.session_subagents_done_done({ done: counts.done }) : null,
+    counts.failed > 0 ? m.session_subagents_failed_failed({ failed: counts.failed }) : null,
+    counts.canceled > 0
+      ? m.session_subagents_canceled_canceled({ canceled: counts.canceled })
+      : null,
+    counts.interrupted > 0
+      ? m.session_subagents_interrupted_interrupted({ interrupted: counts.interrupted })
+      : null,
   ].filter((part): part is string => part !== null);
   const live = counts.working + counts.waiting > 0;
   return {
-    label: `${subagents.length} ${plural(subagents.length, "subagent")}`,
+    label: `${subagents.length} ${plural(subagents.length, m.session_subagents_subagent())}`,
     summary: parts.join(" · "),
     tone: counts.failed > 0 ? "failed" : live ? "live" : "settled",
     settled: !live,
   };
 }
 
-export const SUBAGENT_MODEL_NOT_REPORTED = "Not reported";
+export const getSubagentModelNotReported = m.session_subagents_not_reported;
 
 export interface SubagentRuntimeLabel {
   model: string | null;
@@ -298,28 +314,6 @@ export function subagentRuntimeLabel(subagent: SubagentView): SubagentRuntimeLab
     effort: model === null ? null : effort,
     fast: subagent.runtime.speed === "fast",
   };
-}
-
-export interface SubagentLocationRow {
-  label: "Workspace" | "Worktree";
-  value: string;
-}
-
-/** Workspace/worktree rows only where the child differs from its parent (UT-W08). */
-export function subagentLocationRows(
-  child: SubagentLocationView | undefined,
-  parent: SubagentLocationView | undefined
-): SubagentLocationRow[] {
-  const rows: SubagentLocationRow[] = [];
-  const workspace = child?.workspace?.trim();
-  if (workspace && workspace !== parent?.workspace?.trim()) {
-    rows.push({ label: "Workspace", value: workspace });
-  }
-  const worktree = child?.worktree?.trim();
-  if (worktree && worktree !== parent?.worktree?.trim()) {
-    rows.push({ label: "Worktree", value: worktree });
-  }
-  return rows;
 }
 
 // Newest first by creation; a row without a creation instant (an older daemon,
@@ -355,7 +349,9 @@ export function subagentRosterGroups(subagents: readonly SubagentView[]): Subage
 }
 
 export function subagentRosterTitle(liveCount: number): string {
-  return liveCount > 0 ? `Subagents · ${liveCount} running` : "Subagents";
+  return liveCount > 0
+    ? m.session_subagents_subagents_live_count_running({ live_count: liveCount })
+    : m.session_subagents_subagents();
 }
 
 /**
@@ -430,13 +426,21 @@ export function subagentChipState(
       glyph,
       text: `${live}/${total}`,
       // COPY.md "Subagent Terms" fixes this label; the attention glyph carries "needs you".
-      ariaLabel: `${live} of ${total} ${plural(total, "subagent")} running`,
+      ariaLabel: m.session_subagents_running_total({
+        live,
+        total,
+        unit: plural(total, m.session_subagents_subagent()),
+      }),
     };
   }
   return {
     glyph,
     text: String(total),
-    ariaLabel: `${total} ${plural(total, "subagent")}, ${failed} failed`,
+    ariaLabel: m.session_subagents_failed_total({
+      total,
+      unit: plural(total, m.session_subagents_subagent()),
+      failed,
+    }),
   };
 }
 
@@ -462,19 +466,22 @@ export function subagentComposerSignal(
   const { live, total, attention } = counts;
   if (live === 0) {
     // A failed read leaves the roster unknown, not empty.
-    const idle = total === 0 ? "Subagents, none yet" : "Subagents, none running";
+    const idle =
+      total === 0
+        ? m.session_subagents_subagents_none_yet()
+        : m.session_subagents_subagents_none_running();
     return {
       state: "idle",
       dot: null,
       count: null,
-      ariaLabel: failed ? "Subagents, couldn't load" : idle,
+      ariaLabel: failed ? m.session_subagents_subagents_couldnt_load() : idle,
     };
   }
-  const needsYou = attention > 0 ? `, ${attention} needs you` : "";
+  const needsYou = attention > 0 ? m.session_subagents_attention_needs_you({ attention }) : "";
   return {
     state: attention > 0 ? "attention" : "running",
     dot: subagentDot(attention > 0 ? "waiting" : "running"),
     count: live,
-    ariaLabel: `Subagents, ${live} running${needsYou}`,
+    ariaLabel: m.session_subagents_subagents_live_running_needs_you({ live, needs_you: needsYou }),
   };
 }

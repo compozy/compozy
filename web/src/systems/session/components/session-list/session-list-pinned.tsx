@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useId } from "react";
 
@@ -117,6 +119,8 @@ export function SessionListPinned(props: SessionListPinnedProps) {
 function SessionListPinnedShelf(
   props: SessionListPinnedProps & { pinned: MultiComputerPinnedRead; testId: string }
 ) {
+  const locale = useLocale();
+
   const { pinned, testId, filtering, view } = props;
   if (pinned.failed && pinned.sessions.length === 0) {
     return <GroupLoadFailure retryTestId={`${testId}-retry`} onRetry={pinned.retry} />;
@@ -126,11 +130,15 @@ function SessionListPinnedShelf(
       <Empty
         className="px-3 py-8"
         data-testid={`${testId}-empty`}
-        description={filtering ? undefined : "Choose Pin to top on a session to keep it here."}
+        description={
+          filtering
+            ? undefined
+            : m.session_sidebar_choose_pin_to_top_on_a_session_to({}, { locale })
+        }
         fill={false}
         icon={Pin}
         size="compact"
-        title={`${emptyForScope(filtering ? "matching pinned sessions" : "pinned sessions", view.scopeLabel)}.`}
+        title={`${emptyForScope(filtering ? m.session_sidebar_matching_pinned_sessions({}, { locale }) : m.session_sidebar_pinned_sessions({}, { locale }), view.scopeLabel)}.`}
       />
     );
   }

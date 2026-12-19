@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { use, type MouseEvent } from "react";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, useComputers } from "@/systems/computers";
@@ -57,6 +59,8 @@ export function SessionListSubagentBranch({
   parentArchived,
   shownRowKeys,
 }: SessionListSubagentBranchProps) {
+  const locale = useLocale();
+
   const drawer = use(SubagentDrawerContext);
   const remote = isRemoteComputerId(computerId);
   const { computers } = useComputers({ enabled: remote, passive: true });
@@ -147,9 +151,11 @@ export function SessionListSubagentBranch({
       )}
       {branch.failed ? (
         <TreeBranchNode className="flex items-center gap-2 px-2 py-1.5">
-          <span className="text-transcript-caption text-subtle">Couldn't load subagents.</span>
+          <span className="text-transcript-caption text-subtle">
+            {m.session_sidebar_couldnt_load_subagents({}, { locale })}
+          </span>
           <Button type="button" variant="ghost" size="xs" onClick={branch.retry}>
-            Try again
+            {m.session_sidebar_try_again({}, { locale })}
           </Button>
         </TreeBranchNode>
       ) : branch.loading ? null : (

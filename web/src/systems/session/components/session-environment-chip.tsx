@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useState, type ReactNode } from "react";
 import { FolderGit2Icon, FolderIcon, FolderPlusIcon } from "@compozy/ui/icons";
 
@@ -42,11 +43,11 @@ function environmentAccessibleName(
   hasMenu: boolean,
   unavailableReason: string | undefined
 ) {
-  const environment = `${state === "worktree" ? "Worktree" : "Project"}: ${label}`;
+  const environment = `${state === "worktree" ? m.session_dialogs_worktree() : m.session_dialogs_project()}: ${label}`;
   let action = "";
-  if (hasMenu) action = " — session environment";
+  if (hasMenu) action = m.session_dialogs_session_environment();
   else if (state === "root" || state === "worktree")
-    action = " — move to a separate copy (worktree)";
+    action = m.session_dialogs_move_to_a_separate_copy_worktree();
   return `${environment}${action}${unavailableReason ? `. ${unavailableReason}` : ""}`;
 }
 

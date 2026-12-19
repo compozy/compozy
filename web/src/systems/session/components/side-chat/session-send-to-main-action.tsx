@@ -1,10 +1,11 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import { use, useRef } from "react";
 
 import { Button, toast } from "@compozy/ui";
 import { CornerUpLeft } from "@compozy/ui/icons";
 
 import { SessionSideSendToMainContext } from "../../contexts/session-side-send-to-main-context";
-import { SIDE_CHAT_COPY } from "../../lib/session-side";
 
 /** The text selected inside `message`, else null. */
 function selectedText(message: Element | null): string | null {
@@ -23,6 +24,8 @@ function selectedText(message: Element | null): string | null {
  * whole reply, to the main composer and focuses it. It never sends. Absent outside a side chat.
  */
 export function SessionSendToMainAction({ text }: { text: string }) {
+  const locale = useLocale();
+
   const send = use(SessionSideSendToMainContext);
   const button = useRef<HTMLButtonElement>(null);
   if (!send || text.trim() === "") return null;
@@ -35,7 +38,7 @@ export function SessionSendToMainAction({ text }: { text: string }) {
       onClick={() => {
         const message = button.current?.closest("[data-testid='assistant-message']") ?? null;
         send(selectedText(message) ?? text);
-        toast.success(SIDE_CHAT_COPY.addedToMain);
+        toast.success(sideMessages.composer_states_side_added_to_main({}, { locale }));
       }}
       ref={button}
       size="xs"
@@ -43,7 +46,7 @@ export function SessionSendToMainAction({ text }: { text: string }) {
       variant="quiet"
     >
       <CornerUpLeft aria-hidden="true" data-icon="inline-start" />
-      {SIDE_CHAT_COPY.sendToMain}
+      {sideMessages.composer_states_side_send_to_main({}, { locale })}
     </Button>
   );
 }

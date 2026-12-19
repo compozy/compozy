@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { memo, use, type ImgHTMLAttributes, type ReactNode } from "react";
 
 import {
@@ -22,12 +24,14 @@ function MessageImageReference({
   src,
   alt,
 }: ImgHTMLAttributes<HTMLImageElement> | Record<string, unknown>) {
+  const locale = useLocale();
+
   const pending = src === "streamdown:incomplete-image";
   const path = typeof src === "string" && !pending ? src : "";
-  const label = typeof alt === "string" && alt ? alt : "image";
+  const label = typeof alt === "string" && alt ? alt : m.transcript_cards_image({}, { locale });
   return (
     <span title={path} aria-busy={pending || undefined}>
-      [image: {label}]
+      {m.transcript_cards_image_2({}, { locale })} {label}]
       {path ? (
         <>
           {" "}

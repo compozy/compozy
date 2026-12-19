@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_side";
 import {
   Button,
   Popover,
@@ -14,11 +17,11 @@ import { Archive, RotateCcw, Trash2 } from "@compozy/ui/icons";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
 import type { SessionSidesClosedStatus } from "../../hooks/use-session-sides";
-import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { sideChatTitle } from "../../lib/session-side";
 
 function subagentCount(count: number): string {
   if (count === 0) return "";
-  return ` · ${count} ${count === 1 ? "subagent" : "subagents"}`;
+  return ` · ${count} ${count === 1 ? m.session_side_subagent_2() : m.session_side_subagents_2()}`;
 }
 
 function ClosedRow({
@@ -32,6 +35,8 @@ function ClosedRow({
   onReopen: () => void;
   onDelete: () => void;
 }) {
+  const locale = useLocale();
+
   const title = sideChatTitle(side);
   return (
     <li
@@ -49,10 +54,10 @@ function ClosedRow({
         <div className="flex shrink-0 items-center gap-1">
           <Button onClick={onReopen} size="xs" type="button" variant="secondary">
             <RotateCcw aria-hidden="true" data-icon="inline-start" />
-            {SIDE_CHAT_COPY.reopen}
+            {sideMessages.composer_states_side_reopen({}, { locale })}
           </Button>
           <Button
-            aria-label={`${SIDE_CHAT_COPY.delete} ${title}`}
+            aria-label={`${sideMessages.composer_states_delete({}, { locale })} ${title}`}
             className="text-muted-foreground hover:text-destructive"
             onClick={onDelete}
             size="icon-xs"
@@ -75,6 +80,8 @@ function ClosedListNotice({
   status: SessionSidesClosedStatus;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   if (status === "loading") {
     return (
       <SkeletonRegion className="p-3">
@@ -85,16 +92,18 @@ function ClosedListNotice({
   if (status === "error") {
     return (
       <div className="flex flex-col items-center gap-2 px-3 py-5" role="alert">
-        <p className="text-small-body text-muted-foreground">{SIDE_CHAT_COPY.listFailed}</p>
+        <p className="text-small-body text-muted-foreground">
+          {sideMessages.composer_states_side_list_failed({}, { locale })}
+        </p>
         <Button onClick={onRetry} size="sm" type="button" variant="ghost">
-          {SIDE_CHAT_COPY.retry}
+          {sideMessages.composer_states_side_retry({}, { locale })}
         </Button>
       </div>
     );
   }
   return (
     <p className="px-3 py-5 text-center text-small-body text-muted-foreground">
-      {SIDE_CHAT_COPY.noClosedSideChats}
+      {sideMessages.composer_states_side_no_closed_side_chats({}, { locale })}
     </p>
   );
 }
@@ -123,6 +132,8 @@ export function SessionSideClosedPopover({
   onReopen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Popover onOpenChange={onOpenChange} open={open}>
       <Tooltip>
@@ -131,7 +142,7 @@ export function SessionSideClosedPopover({
             <TooltipTrigger
               render={
                 <Button
-                  aria-label={SIDE_CHAT_COPY.closedSideChats}
+                  aria-label={sideMessages.composer_states_side_closed_side_chats({}, { locale })}
                   className="data-[popup-open]:bg-selected"
                   data-testid="side-chat-closed-trigger"
                   size="icon-sm"
@@ -144,7 +155,9 @@ export function SessionSideClosedPopover({
         >
           <Archive aria-hidden="true" className="size-4" />
         </PopoverTrigger>
-        <TooltipContent>{SIDE_CHAT_COPY.closedSideChats}</TooltipContent>
+        <TooltipContent>
+          {sideMessages.composer_states_side_closed_side_chats({}, { locale })}
+        </TooltipContent>
       </Tooltip>
       <PopoverContent
         align="end"
@@ -153,7 +166,7 @@ export function SessionSideClosedPopover({
       >
         <div className="border-b border-line-soft px-3.5 py-2.5">
           <PopoverTitle className="text-small-body font-medium text-fg-strong">
-            {SIDE_CHAT_COPY.closedSideChats}
+            {sideMessages.composer_states_side_closed_side_chats({}, { locale })}
           </PopoverTitle>
         </div>
         {closed.length === 0 ? (

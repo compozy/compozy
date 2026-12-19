@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
 import { Bot, ChevronRight, CornerDownRight } from "@compozy/ui/icons";
 
 import { Icon, StateGlyph, cn, type StateGlyphState } from "@compozy/ui";
@@ -67,7 +68,8 @@ function escalation(glyph: StateGlyphState | null): StateGlyphState | null {
   return glyph === "attention" || glyph === "failed" ? glyph : null;
 }
 
-const pluralize = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const pluralize = (count: number, singular: string, plural: string) =>
+  `${count} ${count === 1 ? singular : plural}`;
 
 /** The child-session indicator: group summary, nested "+N" chip, or plain count. */
 function childIndicator({
@@ -105,7 +107,14 @@ function childIndicator({
       icon: null,
       text: `+${childCount}`,
       glyph: null,
-      label: `${pluralize(childCount, "nested session")} under ${getSessionDisplayTitle(session)}`,
+      label: m.session_sidebar_value_under_detail1({
+        value: pluralize(
+          childCount,
+          m.session_sidebar_nested_session(),
+          m.session_sidebar_nested_session_many()
+        ),
+        detail1: getSessionDisplayTitle(session),
+      }),
       words: true,
     };
   }
@@ -117,7 +126,13 @@ function childIndicator({
       icon: CornerDownRight,
       text: childSummary.text,
       glyph: escalation(childSignal),
-      label: announceActivity ? childSummary.text : pluralize(childCount, "child session"),
+      label: announceActivity
+        ? childSummary.text
+        : pluralize(
+            childCount,
+            m.session_sidebar_child_session(),
+            m.session_sidebar_child_session_many()
+          ),
       detail: announceActivity ? undefined : childSummary.activity,
       counts: { total: childCount, ...childSummary },
       words: true,
@@ -128,7 +143,11 @@ function childIndicator({
     icon: CornerDownRight,
     text: String(childCount),
     glyph: escalation(childSignal),
-    label: pluralize(childCount, "child session"),
+    label: pluralize(
+      childCount,
+      m.session_sidebar_child_session(),
+      m.session_sidebar_child_session_many()
+    ),
   };
 }
 
@@ -143,7 +162,13 @@ function subagentIndicator(
     icon: Bot,
     text: chip?.text ?? String(subagentCounts.total),
     glyph: escalation(chip?.glyph ?? null),
-    label: chip?.ariaLabel ?? pluralize(subagentCounts.total, "subagent"),
+    label:
+      chip?.ariaLabel ??
+      pluralize(
+        subagentCounts.total,
+        m.session_sidebar_subagent_2(),
+        m.session_sidebar_subagent_many()
+      ),
   };
 }
 
@@ -169,7 +194,9 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
   function control(indicator: Indicator) {
     const open = segment === indicator.segment;
     const label =
-      !both && indicator.segment === "children" ? "Toggle " + indicator.label : indicator.label;
+      !both && indicator.segment === "children"
+        ? m.session_sidebar_toggle() + indicator.label
+        : indicator.label;
     return (
       <button
         type="button"
@@ -215,7 +242,7 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
             className={cn(INDICATOR, "shrink-0 ps-0")}
             aria-expanded={segment !== null}
             aria-controls={branchId}
-            aria-label="Toggle child sessions and subagents"
+            aria-label={m.session_sidebar_toggle_child_sessions_and_subagents()}
             data-testid={toggleTestId}
             onClick={() => press("chevron")}
           >

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2 } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, HelpTip } from "@compozy/ui";
@@ -30,6 +32,8 @@ export function SessionMoveReleaseBlock({
   ignoredCount = 0,
   stale = false,
 }: SessionMoveReleaseBlockProps) {
+  const locale = useLocale();
+
   return (
     <Alert
       data-stale={stale ? "true" : undefined}
@@ -40,25 +44,24 @@ export function SessionMoveReleaseBlock({
       <FolderGit2 aria-hidden="true" />
       <AlertTitle className="flex flex-wrap items-center gap-1.5">
         <span>
-          <code className="font-mono text-mono-id">{branch}</code> is held by a kept worktree on{" "}
-          {targetName}
+          <code className="font-mono text-mono-id">{branch}</code>{" "}
+          {m.session_moves_is_held_by_a_kept_worktree_on({}, { locale })} {targetName}
         </span>
-        <HelpTip label="About releasing this worktree">
-          Deleted only after the move succeeds. If the move fails, the worktree stays on{" "}
-          {targetName}.
+        <HelpTip label={m.session_moves_about_releasing_this_worktree({}, { locale })}>
+          {m.session_moves_deleted_only_after_the_move_succeeds_if_the({}, { locale })} {targetName}
+          .
         </HelpTip>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         {stale ? (
           <span className="font-medium text-fg" data-testid="session-move-release-stale">
-            The worktree on {targetName} changed. Review it again.
+            {m.session_moves_the_worktree_on({}, { locale })} {targetName}{" "}
+            {m.session_moves_changed_review_it_again({}, { locale })}
           </span>
         ) : null}
         {files.length > 0 ? (
           <>
-            <span>
-              Files in this worktree were not part of the move and are deleted once it succeeds:
-            </span>
+            <span>{m.session_moves_files_in_this_worktree_were_not_part_of({}, { locale })}</span>
             <SessionReleaseFileList
               files={files}
               maxHeightClassName="max-h-32"
@@ -67,13 +70,17 @@ export function SessionMoveReleaseBlock({
           </>
         ) : (
           <span>
-            Nothing in the kept worktree is missing from the move. It is deleted once the move
-            succeeds.
+            {m.session_moves_nothing_in_the_kept_worktree_is_missing_from({}, { locale })}
           </span>
         )}
         {ignoredCount > 0 ? (
           <span className="text-meta text-muted-foreground">
-            Plus {ignoredCount} ignored {ignoredCount === 1 ? "item" : "items"} deleted with it.
+            {m.session_moves_plus({}, { locale })} {ignoredCount}{" "}
+            {m.session_moves_ignored({}, { locale })}{" "}
+            {ignoredCount === 1
+              ? m.session_moves_item({}, { locale })
+              : m.session_moves_items({}, { locale })}{" "}
+            {m.session_moves_deleted_with_it({}, { locale })}
           </span>
         ) : null}
       </AlertDescription>

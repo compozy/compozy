@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildTerminalQuote } from "@/systems/terminal/parts";
 
-import { FIRST_PROMPT_SEND_FAILED, sendFirstPrompt } from "../../lib/session-first-prompt";
+import { getFirstPromptSendFailed, sendFirstPrompt } from "../../lib/session-first-prompt";
 import {
   clearSessionTerminalQuote,
   peekSessionTerminalQuote,
@@ -227,7 +227,7 @@ describe("session store", () => {
       expect(sessionStore.getSnapshot().context.drafts[sessionId]).toBe("Words worth keeping");
       expect(sessionStore.getSnapshot().context.firstPrompts[sessionId]).toBeUndefined();
       expect(mockNotifyUser).toHaveBeenCalledWith({
-        message: FIRST_PROMPT_SEND_FAILED,
+        message: getFirstPromptSendFailed(),
         tone: "error",
       });
     });

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
 import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
@@ -55,7 +56,7 @@ type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout
  */
 function emptySessionListMessage(filtering: boolean, view: SessionListViewModel): string | null {
   if (sessionListHasPriorityRows(view)) return null;
-  if (filtering) return `${emptyForScope("matching sessions", view.scopeLabel)}.`;
+  if (filtering) return `${emptyForScope(m.session_sidebar_matching_sessions(), view.scopeLabel)}.`;
   return `${emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.`;
 }
 

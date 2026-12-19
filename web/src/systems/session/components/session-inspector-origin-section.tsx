@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { PropertyRow } from "@compozy/ui";
 
 import {
@@ -15,21 +17,29 @@ import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-
  * provenance and recovery sessions render nothing.
  */
 export function SessionInspectorOriginSection({ session }: { session: SessionPayload }) {
+  const locale = useLocale();
+
   const origin = sessionOriginLedgerValue(session);
   if (origin === null) return null;
   const seed = sessionSeedView(session);
   const routeFailure = sessionRouteFailure(session);
   return (
     <SessionInspectorSection data-testid="session-inspector-origin">
-      <SessionInspectorSectionHead>Origin</SessionInspectorSectionHead>
+      <SessionInspectorSectionHead>
+        {m.session_inspector_origin({}, { locale })}
+      </SessionInspectorSectionHead>
       <div className="flex flex-col">
-        <PropertyRow data-testid="ledger-origin" label="Origin" mono>
+        <PropertyRow
+          data-testid="ledger-origin"
+          label={m.session_inspector_origin({}, { locale })}
+          mono
+        >
           {origin}
         </PropertyRow>
         {seed ? (
           <PropertyRow
             data-testid="ledger-seed"
-            label="Seed"
+            label={m.session_inspector_seed({}, { locale })}
             mono
             valueTitle={seed.detail ?? seed.label}
           >
@@ -37,7 +47,11 @@ export function SessionInspectorOriginSection({ session }: { session: SessionPay
           </PropertyRow>
         ) : null}
         {routeFailure ? (
-          <PropertyRow data-testid="ledger-route-failure" label="Route" valueTitle={routeFailure}>
+          <PropertyRow
+            data-testid="ledger-route-failure"
+            label={m.session_inspector_route({}, { locale })}
+            valueTitle={routeFailure}
+          >
             <span className="truncate text-destructive">{routeFailure}</span>
           </PropertyRow>
         ) : null}

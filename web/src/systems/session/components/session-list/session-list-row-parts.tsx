@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useContext, type ReactNode } from "react";
 
 import { Pin } from "@compozy/ui/icons";
@@ -67,6 +69,8 @@ export function SessionRowTarget({
   focusHandlers: ReturnType<typeof useKeyboardFocusToken>["focusHandlers"];
   preloadHandlers: ReturnType<typeof useSessionEntryPreload>;
 }) {
+  const locale = useLocale();
+
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
   const pinnedMark = Boolean(session.pinned_at) && !inPinnedSection;
   const path = location ? sessionRowLocationText(location) : undefined;
@@ -106,13 +110,21 @@ export function SessionRowTarget({
         <span className="flex min-w-0 items-center gap-1">
           <span className="min-w-0 truncate">{title}</span>
           <Icon as={Pin} size="xs" className="shrink-0 text-faint" aria-hidden="true" />
-          <span className="sr-only">, pinned</span>
+          <span className="sr-only">{m.session_sidebar_pinned({}, { locale })}</span>
         </span>
       ) : (
         <span className="min-w-0 truncate">{title}</span>
       )}
-      {path ? <span className="sr-only">, in {path}</span> : null}
-      {host ? <span className="sr-only">, on {host}</span> : null}
+      {path ? (
+        <span className="sr-only">
+          {m.session_sidebar_in({}, { locale })} {path}
+        </span>
+      ) : null}
+      {host ? (
+        <span className="sr-only">
+          {m.session_sidebar_on({}, { locale })} {host}
+        </span>
+      ) : null}
       <span className="sr-only">{meta.spoken}</span>
     </button>
   );
@@ -276,12 +288,14 @@ function SessionRowControls({
   hasActivity: boolean;
   trailing?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const both = Boolean(hasActivity && trailing);
   return (
     <span
       className="contents"
       role={both ? "group" : undefined}
-      aria-label={both ? "Child sessions and subagents" : undefined}
+      aria-label={both ? m.session_sidebar_child_sessions_and_subagents({}, { locale }) : undefined}
     >
       {children}
       {trailing ? <span className={cn(DETAIL_CONTROL, "order-last")}>{trailing}</span> : null}
@@ -332,9 +346,11 @@ export function SessionRowCheckbox({
   selected: boolean;
   selection: SessionRowSelection;
 }) {
+  const locale = useLocale();
+
   return (
     <Checkbox
-      aria-label={`Select ${title}`}
+      aria-label={m.session_sidebar_select_title({ title }, { locale })}
       checked={selected}
       className={cn(
         "absolute top-2.5 start-2 z-10 transition-opacity duration-fast motion-reduce:transition-none after:inset-0",

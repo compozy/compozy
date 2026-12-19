@@ -18,7 +18,7 @@ import { runSessionBatch, type SessionBatchResult } from "../lib/session-batch";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
 import { applySubagentRemoved, type SubagentRoster } from "../lib/subagent-roster";
 import {
-  SUBAGENT_PARENT_ARCHIVED_SKIP,
+  getSubagentParentArchivedSkip,
   subagentActionErrorMessage,
   type SubagentActionScope,
   type SubagentSelectionEntry,
@@ -170,7 +170,7 @@ export function subagentSkipNote(skipped: ReadonlyMap<string, number>): string |
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ");
-  const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
+  const next = skipped.has(getSubagentParentArchivedSkip())
     ? m.session_actions_unarchive_the_parent_session_first()
     : "";
   return m.session_actions_total_skipped_reasons_next({ total, reasons, next });

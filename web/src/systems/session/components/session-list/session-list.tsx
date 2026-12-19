@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
 import { useState, type ReactNode } from "react";
@@ -36,7 +38,7 @@ import {
   sessionListPinnedToggleCount,
 } from "../../lib/session-list-pinned";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
-import { SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE } from "../../lib/session-list-view-helpers";
+import { getSessionListNewFolderMultiComputerNote } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
@@ -103,7 +105,7 @@ function resolveToolbarNewFolder(input: {
   if (multiComputerVisible) {
     return {
       onNewFolder: undefined,
-      newFolderUnavailable: SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE,
+      newFolderUnavailable: getSessionListNewFolderMultiComputerNote(),
     };
   }
   if (scopedRemoteSource) {
@@ -114,8 +116,8 @@ function resolveToolbarNewFolder(input: {
     return {
       onNewFolder: undefined,
       newFolderUnavailable: operable
-        ? "Group by Project to add folders."
-        : "Folders aren't available on this computer right now.",
+        ? m.session_sidebar_group_by_project_to_add_folders()
+        : m.session_sidebar_folders_arent_available_on_this_computer_right_now(),
     };
   }
   const onNewFolder = hasSessionLayout
@@ -202,6 +204,8 @@ function SessionListCore({
   onOpenComputerDetails,
   multi,
 }: SessionListProps & { multi: MultiComputerListState | null }) {
+  const locale = useLocale();
+
   const { contentRef, sessionActions, announcement } = useSessionListContent(
     hostActions,
     testIdPrefix,
@@ -336,8 +340,8 @@ function SessionListCore({
                 <SearchInput
                   value={activeSearch}
                   onChange={view.setSearch ?? setFilter}
-                  placeholder="Filter sessions…"
-                  aria-label="Filter sessions"
+                  placeholder={m.session_sidebar_filter_sessions({}, { locale })}
+                  aria-label={m.session_sidebar_filter_sessions_2({}, { locale })}
                   containerClassName="min-w-0"
                 />
               </div>

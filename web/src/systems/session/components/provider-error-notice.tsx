@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, ArrowRightLeft } from "@compozy/ui/icons";
 import { type ReactNode, use } from "react";
 
@@ -9,9 +11,12 @@ import type { ProviderErrorView } from "../lib/provider-error";
 import { ClusterCount } from "./marker-cluster-count";
 
 const PROVIDER_ERROR_CAUSE: Record<ProviderErrorView["code"], string> = {
-  provider_auth_required:
-    "This turn stopped because the provider rejected the request as not authenticated.",
-  provider_rate_limited: "This turn stopped because the provider is limiting requests right now.",
+  get provider_auth_required() {
+    return m.transcript_this_turn_stopped_because_the_provider_rejected_the();
+  },
+  get provider_rate_limited() {
+    return m.transcript_this_turn_stopped_because_the_provider_is_limiting();
+  },
 };
 
 // Public CLI invocation shown to the operator as the next step; it carries no credential.
@@ -19,37 +24,45 @@ const PROVIDER_STATUS_CLI_HINT = "compozy provider auth status <provider> --remo
 
 // One next step per daemon next_action; `inspect` doubles as the fallback for unknown values.
 const PROVIDER_ERROR_NEXT_STEP: Record<ProviderErrorView["nextAction"], ReactNode> = {
-  login: (
-    <>
-      Sign in to the provider again, then send your message again.{" "}
-      <HelpTip label="How to check sign-in" className="align-middle">
-        To check from a terminal, run{" "}
-        <code className="font-mono" data-testid="provider-error-command">
-          {PROVIDER_STATUS_CLI_HINT}
-        </code>
-        .
-      </HelpTip>
-    </>
-  ),
-  bind_secret:
-    "Update the provider's bound credential in Settings → Providers, then send your message again.",
-  inspect:
-    "Check the provider's configuration in Settings → Providers, then send your message again.",
-  retry: "Wait for the provider to recover, then send your message again.",
-  handoff: "Continue this session with another agent or route.",
+  get login() {
+    return (
+      <>
+        {m.transcript_sign_in_to_the_provider_again_then_send()}{" "}
+        <HelpTip label={m.transcript_how_to_check_sign_in()} className="align-middle">
+          {m.transcript_to_check_from_a_terminal_run()}{" "}
+          <code className="font-mono" data-testid="provider-error-command">
+            {PROVIDER_STATUS_CLI_HINT}
+          </code>
+          .
+        </HelpTip>
+      </>
+    );
+  },
+  get bind_secret() {
+    return m.transcript_update_the_providers_bound_credential_in_settings_providers();
+  },
+  get inspect() {
+    return m.transcript_check_the_providers_configuration_in_settings_providers_then();
+  },
+  get retry() {
+    return m.transcript_wait_for_the_provider_to_recover_then_send();
+  },
+  get handoff() {
+    return m.transcript_continue_this_session_with_another_agent_or_route();
+  },
 };
 
 function providerErrorSubject(view: ProviderErrorView): string {
   if (view.code === "provider_rate_limited") {
-    return `${view.provider} is rate limited`;
+    return m.transcript_provider_is_rate_limited({ provider: view.provider });
   }
   switch (view.nextAction) {
     case "login":
-      return `${view.provider} needs sign-in`;
+      return m.transcript_provider_needs_sign_in({ provider: view.provider });
     case "bind_secret":
-      return `${view.provider} credential needs updating`;
+      return m.transcript_provider_credential_needs_updating({ provider: view.provider });
     default:
-      return `${view.provider} authentication failed`;
+      return m.transcript_provider_authentication_failed({ provider: view.provider });
   }
 }
 
@@ -58,7 +71,12 @@ function providerErrorOccurrence(view: ProviderErrorView): string | null {
     return null;
   }
   const since = view.firstSeenAt ? formatMessageTimestamp(Date.parse(view.firstSeenAt)) : "";
-  return since ? `${view.occurrenceCount} times since ${since}` : `${view.occurrenceCount} times`;
+  return since
+    ? m.transcript_occurrence_count_times_since_since({
+        occurrence_count: view.occurrenceCount,
+        since,
+      })
+    : m.transcript_occurrence_count_times({ occurrence_count: view.occurrenceCount });
 }
 
 /**
@@ -68,6 +86,8 @@ function providerErrorOccurrence(view: ProviderErrorView): string | null {
  * automatic switch — when a dialog host is mounted around the transcript.
  */
 export function ProviderErrorNotice({ view, count }: { view: ProviderErrorView; count: number }) {
+  const locale = useLocale();
+
   const occurrence = providerErrorOccurrence(view);
   const requestContinue = use(SessionDeriveContext);
   return (
@@ -101,7 +121,7 @@ export function ProviderErrorNotice({ view, count }: { view: ProviderErrorView; 
             variant="ghost"
           >
             <ArrowRightLeft aria-hidden="true" />
-            Continue with another agent…
+            {m.transcript_continue_with_another_agent({}, { locale })}
           </Button>
         </span>
       ) : null}

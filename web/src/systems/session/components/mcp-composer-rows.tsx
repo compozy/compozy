@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -66,6 +68,8 @@ function RowAction({
   disabled: boolean;
   onAction: MCPComposerRowActionHandler;
 }) {
+  const locale = useLocale();
+
   const press = (event: { currentTarget: HTMLElement }) =>
     onAction(row, action, event.currentTarget);
   if (action === "check") {
@@ -75,16 +79,17 @@ function RowAction({
         size="xs"
         variant="quiet"
         className="shrink-0 text-muted-foreground"
-        aria-label={`${row.name} is not working`}
+        aria-label={m.composer_name_is_not_working({ name: row.name }, { locale })}
         disabled={disabled}
         onClick={press}
       >
-        Not working
+        {m.composer_not_working({}, { locale })}
         <ChevronRight data-icon="inline-end" />
       </Button>
     );
   }
-  const label = action === "sign_in" ? "Sign in" : "Review";
+  const label =
+    action === "sign_in" ? m.composer_sign_in({}, { locale }) : m.composer_review({}, { locale });
   return (
     <Button
       type="button"
@@ -154,6 +159,8 @@ function RuntimeSection({
   runtimeMCP: string;
   defaultOpen: boolean;
 }) {
+  const locale = useLocale();
+
   const runtime = view.runtimeName;
   const rows = view.runtimeServers;
   const off = runtimeMCP === "off";
@@ -172,10 +179,15 @@ function RuntimeSection({
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <ProviderLogo provider={sessionMCPRuntimeProvider(view.runtimeId)} className="size-3.5" />
           <span className="truncate text-meta font-medium text-muted-foreground">
-            {runtime}'s own servers
+            {runtime}
+            {m.composer_s_own_servers({}, { locale })}
           </span>
-          {waiting ? <StatusDot tone="warning" size="sm" label="One needs you" /> : null}
-          <span className={cn(SIDE_TEXT, "ml-auto")}>{off ? "Off" : rows.length}</span>
+          {waiting ? (
+            <StatusDot tone="warning" size="sm" label={m.composer_one_needs_you({}, { locale })} />
+          ) : null}
+          <span className={cn(SIDE_TEXT, "ml-auto")}>
+            {off ? m.composer_off({}, { locale }) : rows.length}
+          </span>
         </span>
       }
     >
@@ -186,8 +198,11 @@ function RuntimeSection({
       </ul>
       <p className="px-2 pt-1.5 pb-1 text-meta text-faint">
         {off
-          ? "Turned off for CompozyOS sessions. Turn them on in Settings."
-          : `${runtime} loads these by itself. Change them in ${runtime}.`}
+          ? m.composer_turned_off_for_compozy_os_sessions_turn_them({}, { locale })
+          : m.composer_runtime_loads_these_by_itself_change_them_in(
+              { runtime, runtime1: runtime },
+              { locale }
+            )}
       </p>
     </Disclosure>
   );
@@ -224,14 +239,15 @@ export function MCPComposerRows({
   activeServer = null,
   runtimeOpen = false,
 }: MCPComposerRowsProps & { runtimeMCP: string }) {
+  const locale = useLocale();
+
   const runtime = view.runtimeName;
   return (
     <>
       {view.reloadFailed ? (
         <Alert variant="warning" className="mx-0.5">
           <AlertDescription>
-            {runtime} couldn't start with the new servers. Your message wasn't sent; send it again
-            to retry.
+            {runtime} {m.composer_couldnt_start_with_the_new_servers_your_message({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -253,12 +269,15 @@ export function MCPComposerRows({
       ) : null}
       {view.unavailable.length > 0 ? (
         <Disclosure
-          label={`Off in this session (${view.unavailable.length})`}
+          label={m.composer_off_in_this_session_length(
+            { length: view.unavailable.length },
+            { locale }
+          )}
           className="px-2"
           contentProps={{ className: "pt-0.5" }}
         >
           <p className="pb-1 text-meta text-faint">
-            The session that started this one limits them.
+            {m.composer_the_session_that_started_this_one_limits_them({}, { locale })}
           </p>
           <ul className="-mx-2 flex flex-col">
             {view.unavailable.map(row => (
@@ -281,9 +300,14 @@ export function MCPComposerRows({
 
 /** Placeholder rows while the first read is in flight, in the live rows' geometry. */
 export function MCPComposerLoadingRows({ count }: { count: number }) {
+  const locale = useLocale();
+
   const rows = PLACEHOLDER_WIDTHS.slice(0, Math.min(Math.max(count, 1), PLACEHOLDER_WIDTHS.length));
   return (
-    <SkeletonRegion label="Loading MCP servers" data-testid="composer-mcp-loading">
+    <SkeletonRegion
+      label={m.composer_loading_mcp_servers({}, { locale })}
+      data-testid="composer-mcp-loading"
+    >
       <ul aria-hidden="true" className="flex flex-col">
         {rows.map(width => (
           <li key={width} className={cn(ROW, "justify-between")}>
@@ -298,12 +322,16 @@ export function MCPComposerLoadingRows({ count }: { count: number }) {
 
 /** The first read failed: nothing is called ready, and the read can be retried. */
 export function MCPComposerLoadError({ onRetry }: { onRetry?: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center justify-between gap-2 px-2 py-1">
-      <p className="text-meta text-muted-foreground">Couldn't load MCP servers.</p>
+      <p className="text-meta text-muted-foreground">
+        {m.composer_couldnt_load_mcp_servers({}, { locale })}
+      </p>
       {onRetry ? (
         <Button type="button" variant="ghost" size="xs" onClick={onRetry}>
-          Try again
+          {m.composer_try_again({}, { locale })}
         </Button>
       ) : null}
     </div>

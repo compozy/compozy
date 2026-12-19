@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -77,7 +79,7 @@ function resolveEffectivePreview(
       message:
         occurrenceError instanceof Error
           ? occurrenceError.message
-          : "Couldn't read preview result.",
+          : m.session_background_couldnt_read_preview_result(),
     };
   }
   return previewState;
@@ -168,6 +170,8 @@ function buildProposalHandlers(
 }
 
 function useCompanionReadPreview(instance: AgentInstancePayload | null, computerId: ComputerId) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const remote = isRemoteComputerId(computerId);
   const ref = instance ?? NO_INSTANCE;
@@ -205,7 +209,10 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
       setPreviewState({
         phase: "error",
         label,
-        message: error instanceof Error ? error.message : "Couldn't start this read preview.",
+        message:
+          error instanceof Error
+            ? error.message
+            : m.session_background_couldnt_start_this_read_preview({}, { locale }),
       });
     }
   };

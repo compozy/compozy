@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Shared sub-blocks for `SessionRewindDialogView`: target prompt quote,
  * affected file list with 200+ file pagination, and loading skeleton (`_uiux.md` S2).
@@ -33,9 +36,24 @@ function splitPath(path: string): { dir: string; name: string } {
 }
 
 const FILE_ACTION_META: Record<RewindFileAction, { label: string; className: string }> = {
-  modified: { label: "Modified", className: "text-muted-foreground" },
-  deleted: { label: "Delete", className: "text-destructive" },
-  created: { label: "Restore", className: "text-success" },
+  modified: {
+    get label() {
+      return m.session_dialogs_modified();
+    },
+    className: "text-muted-foreground",
+  },
+  deleted: {
+    get label() {
+      return m.session_dialogs_delete();
+    },
+    className: "text-destructive",
+  },
+  created: {
+    get label() {
+      return m.session_dialogs_restore();
+    },
+    className: "text-success",
+  },
 };
 
 export function RewindTargetQuote({
@@ -49,12 +67,17 @@ export function RewindTargetQuote({
   promptPreview: string;
   attachmentCount: number;
 }) {
+  const locale = useLocale();
+
   const hasText = promptPreview.trim().length > 0;
   const attachmentLabel =
     attachmentCount === 1
-      ? "[1 attachment]"
+      ? m.session_dialogs_1_attachment({}, { locale })
       : attachmentCount > 1
-        ? `[${attachmentCount} attachments]`
+        ? m.session_dialogs_attachment_count_attachments(
+            { attachment_count: attachmentCount },
+            { locale }
+          )
         : "[Attachment]";
   const showIndex = checkpointIndex !== undefined && checkpointIndex > 0;
   const showTime = createdAtLabel.trim().length > 0;
@@ -76,7 +99,9 @@ export function RewindTargetQuote({
           </span>
         ) : null}
         {showTime ? <span className="tabular-nums">{createdAtLabel}</span> : null}
-        <span className="ms-auto text-faint">Rewind to before this message</span>
+        <span className="ms-auto text-faint">
+          {m.session_dialogs_rewind_to_before_this_message({}, { locale })}
+        </span>
       </div>
       {hasText ? (
         <p className="line-clamp-2 text-small-body leading-relaxed text-fg">{promptPreview}</p>
@@ -123,6 +148,8 @@ export function RewindFilesSection({
   loadingRemainingFiles?: boolean;
   onLoadRemainingFiles?: () => void;
 }) {
+  const locale = useLocale();
+
   const loadedFiles =
     allFilesLoaded && preview.remainingFiles
       ? [...preview.filesToRestore, ...preview.remainingFiles]
@@ -135,14 +162,18 @@ export function RewindFilesSection({
   return (
     <section className="flex flex-col gap-2" data-testid="rewind-files-section">
       <div className="flex items-center gap-1.5">
-        <Eyebrow className="text-subtle">Files to restore</Eyebrow>
-        <HelpTip label="About restored files" side="top">
-          Ignored files such as .env, node_modules, and build outputs are never modified or deleted.
+        <Eyebrow className="text-subtle">
+          {m.session_dialogs_files_to_restore({}, { locale })}
+        </Eyebrow>
+        <HelpTip label={m.session_dialogs_about_restored_files({}, { locale })} side="top">
+          {m.session_dialogs_ignored_files_such_as_env_node_modules_and({}, { locale })}
         </HelpTip>
         <div className="ms-auto flex items-center gap-2">
           <Pill className="tabular-nums" size="xs" tone="neutral">
-            {preview.totalFilesToRestore.toLocaleString("en-US")}{" "}
-            {preview.totalFilesToRestore === 1 ? "file" : "files"}
+            {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+            {preview.totalFilesToRestore === 1
+              ? m.session_dialogs_file({}, { locale })
+              : m.session_dialogs_files({}, { locale })}
           </Pill>
           {totalInsertions > 0 || totalDeletions > 0 ? (
             <span className="flex items-center gap-1 font-mono text-transcript-caption tabular-nums">
@@ -168,8 +199,10 @@ export function RewindFilesSection({
         {truncatedPending ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft bg-sunken px-3 py-2">
             <span className="text-eyebrow text-muted-foreground tabular-nums">
-              Showing {loadedCount.toLocaleString("en-US")} of{" "}
-              {preview.totalFilesToRestore.toLocaleString("en-US")} files
+              {m.session_dialogs_showing({}, { locale })} {loadedCount.toLocaleString(getLocale())}{" "}
+              {m.session_dialogs_of({}, { locale })}{" "}
+              {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+              {m.session_dialogs_files({}, { locale })}
             </span>
             <Button
               data-testid="rewind-load-remaining-files"
@@ -180,13 +213,20 @@ export function RewindFilesSection({
               variant="secondary"
             >
               {loadingRemainingFiles ? <Spinner aria-hidden="true" className="size-3" /> : null}
-              Load remaining files ({loadedCount} of {preview.totalFilesToRestore})
+              {m.session_dialogs_load_remaining_files({}, { locale })}
+              {loadedCount} {m.session_dialogs_of({}, { locale })} {preview.totalFilesToRestore})
             </Button>
           </div>
         ) : preview.filesTruncated && allFilesLoaded ? (
           <div className="flex items-center justify-between border-t border-line-soft bg-sunken px-3 py-2 text-eyebrow text-muted-foreground tabular-nums">
-            <span>All {preview.totalFilesToRestore.toLocaleString("en-US")} files loaded</span>
-            <span className="text-subtle">Ready to restore</span>
+            <span>
+              {m.session_dialogs_all({}, { locale })}{" "}
+              {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+              {m.session_dialogs_files_loaded({}, { locale })}
+            </span>
+            <span className="text-subtle">
+              {m.session_dialogs_ready_to_restore({}, { locale })}
+            </span>
           </div>
         ) : null}
       </div>
@@ -195,8 +235,13 @@ export function RewindFilesSection({
 }
 
 export function RewindLoadingBody() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion className="flex flex-col gap-4" label="Loading rewind preview">
+    <SkeletonRegion
+      className="flex flex-col gap-4"
+      label={m.session_dialogs_loading_rewind_preview({}, { locale })}
+    >
       <SkeletonText className="w-64 text-small-body" />
 
       <div className="flex flex-col gap-2">

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { browserToolTab } from "../lib/browser-tool-tab";
 import { SessionBrowserToolAction } from "./session-browser-tool-action";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
@@ -125,7 +127,7 @@ function failurePreview(message: UIMessage, registryTool: string): string {
   if (typeof stderr === "string" && stderr.trim().length > 0) {
     return compactSessionSummary(registryTool === "Bash" ? (firstLine(stderr) ?? stderr) : stderr);
   }
-  return "Tool call failed";
+  return m.transcript_cards_tool_call_failed();
 }
 
 function failureText(message: UIMessage): string {
@@ -133,11 +135,11 @@ function failureText(message: UIMessage): string {
   if (typeof error === "string" && error.trim().length > 0) return error;
   const stderr = message.toolResult?.stderr;
   if (typeof stderr === "string" && stderr.trim().length > 0) return stderr;
-  return "Tool call failed";
+  return m.transcript_cards_tool_call_failed();
 }
 
 function diffStatLabel(additions: number, deletions: number): string {
-  return `${additions} ${additions === 1 ? "addition" : "additions"}, ${deletions} ${deletions === 1 ? "deletion" : "deletions"}`;
+  return `${additions} ${additions === 1 ? m.transcript_cards_addition() : m.transcript_cards_additions()}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion() : m.transcript_cards_deletions()}`;
 }
 
 /** Derives compact row presentation while retaining the complete inspection payload. */
@@ -301,11 +303,13 @@ function ToolCallBody({
   matchedField: SessionToolBodyField | null;
   showArtifactResult: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {titleDetail ? (
         <DetailPayload
-          aria-label="Tool title"
+          aria-label={m.transcript_cards_tool_title({}, { locale })}
           text={titleDetail}
           defaultExpanded
           downloadName="tool-title.txt"
@@ -343,6 +347,8 @@ export function SessionToolCallRow({
   turnFailed = false,
   onRail = false,
 }: SessionToolCallRowProps) {
+  const locale = useLocale();
+
   const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
   if (
     isDeliberateTerminalTool(message.toolName) &&
@@ -391,9 +397,9 @@ export function SessionToolCallRow({
   const copyAction = (
     <CopyIconButton
       value={copyPayload}
-      copyLabel="Copy tool details"
-      copiedLabel="Tool details copied"
-      copyFailedLabel="Couldn't copy tool details"
+      copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
+      copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
+      copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
       className="text-subtle hover:text-fg"
     />
   );

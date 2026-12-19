@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import { withCatalogAncestors } from "../../lib/session-catalog-ancestors";
@@ -427,14 +429,18 @@ function GroupThreads({
 
 /** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
 function GroupPager({ catalog }: { catalog: GroupCatalog }) {
+  const locale = useLocale();
+
   const showRetry = catalog.failed && catalog.sessions.length > 0;
   return (
     <>
       {showRetry ? (
         <GroupNote>
-          {catalog.loadMoreFailed ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
+          {catalog.loadMoreFailed
+            ? m.session_sidebar_couldnt_load_more_sessions({}, { locale })
+            : m.session_sidebar_couldnt_refresh_sessions({}, { locale })}{" "}
           <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-            Retry
+            {m.session_sidebar_retry({}, { locale })}
           </Button>
         </GroupNote>
       ) : null}
@@ -451,10 +457,12 @@ function GroupPager({ catalog }: { catalog: GroupCatalog }) {
                 if (!catalog.paging) catalog.loadMore();
               }}
             >
-              Load more
+              {m.session_sidebar_load_more({}, { locale })}
             </Button>
           ) : null}
-          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
+          {catalog.paging ? (
+            <span role="status">{m.session_sidebar_loading_sessions_2({}, { locale })}</span>
+          ) : null}
         </GroupNote>
       ) : null}
     </>

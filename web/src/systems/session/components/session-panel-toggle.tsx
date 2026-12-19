@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript";
 import { Button, cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import {
   AlertCircle,
@@ -15,9 +16,27 @@ import { cmdPaletteIconRegistry } from "@/systems/os/lib/cmd-palette-icons";
  * Changes toggle reads "Changes" either way; `aria-pressed` carries its state).
  */
 const PANELS = {
-  sidebar: { label: "sessions sidebar", testId: "session-sidebar-toggle", Glyph: PanelLeft },
-  review: { name: "Changes", testId: "session-review-toggle", Glyph: FileDiff },
-  inspector: { label: "context sidebar", testId: "session-inspector-toggle", Glyph: PanelRight },
+  sidebar: {
+    get label() {
+      return m.transcript_sessions_sidebar();
+    },
+    testId: "session-sidebar-toggle",
+    Glyph: PanelLeft,
+  },
+  review: {
+    get name() {
+      return m.transcript_changes();
+    },
+    testId: "session-review-toggle",
+    Glyph: FileDiff,
+  },
+  inspector: {
+    get label() {
+      return m.transcript_context_sidebar();
+    },
+    testId: "session-inspector-toggle",
+    Glyph: PanelRight,
+  },
 } as const;
 
 /** The glyph for an icon token that the registry does not list. */
@@ -51,7 +70,9 @@ interface NamedPanelToggleProps {
 export type SessionPanelToggleProps = HostPanelToggleProps | NamedPanelToggleProps;
 
 function panelName(panel: (typeof PANELS)[keyof typeof PANELS], open: boolean): string {
-  return "name" in panel ? panel.name : `${open ? "Close" : "Open"} ${panel.label}`;
+  return "name" in panel
+    ? panel.name
+    : `${open ? m.transcript_close() : m.transcript_open()} ${panel.label}`;
 }
 
 function resolveIcon(token: string): { Glyph: LucideIcon; token: string } {
@@ -67,10 +88,14 @@ function namedLabel(
   attention: boolean,
   unhealthyReason: string | undefined
 ): string {
-  if (unhealthyReason) return `${name}, unavailable: ${unhealthyReason}`;
+  if (unhealthyReason)
+    return m.transcript_name_unavailable_unhealthy_reason({
+      name,
+      unhealthy_reason: unhealthyReason,
+    });
   const parts = [name];
   if (count > 0) parts.push(String(count));
-  if (attention) parts.push("needs you");
+  if (attention) parts.push(m.transcript_needs_you());
   return parts.join(", ");
 }
 

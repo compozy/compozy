@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
@@ -65,6 +67,8 @@ function TodoGlyph({ state }: { state: TodoState }) {
  * back to the generic JSON detail.
  */
 export function TodoContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
+
   const todos = parseTodos(message.toolInput?.todos);
   if (!todos) {
     return <GenericContent message={message} />;
@@ -74,7 +78,8 @@ export function TodoContent({ message }: { message: UIMessage }) {
   return (
     <div className="flex min-w-0 flex-col gap-px" data-testid="todo-content">
       <Eyebrow className="mb-0.5 text-faint">
-        Plan · {doneCount} of {todos.length}
+        {m.transcript_cards_plan({}, { locale })} {doneCount}{" "}
+        {m.transcript_cards_of({}, { locale })} {todos.length}
       </Eyebrow>
       {todos.map(item => (
         <div

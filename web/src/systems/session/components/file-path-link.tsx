@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import {
   use,
   type ComponentProps,
@@ -51,6 +53,8 @@ function FilePathAffordance({
   token: FilePathToken;
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   const openEditor = useFilePathEditorOpen(links.editor, token);
   const { editor, openInViewer } = links;
   const content = <FilePathInsideLinkContext value>{children}</FilePathInsideLinkContext>;
@@ -79,7 +83,7 @@ function FilePathAffordance({
         render={
           <button
             type="button"
-            aria-label={`Open ${name} in Files`}
+            aria-label={m.transcript_open_name_in_files({ name }, { locale })}
             className={PATH_LINK_CLASS}
             data-file-path={token.raw}
             data-testid="file-path-link"
@@ -90,7 +94,7 @@ function FilePathAffordance({
         {content}
       </TooltipTrigger>
       <TooltipContent className="gap-1.5">
-        Open in Files
+        {m.transcript_open_in_files({}, { locale })}
         {editor ? <ModifierClickHint modifier={editor.modifier} /> : null}
       </TooltipContent>
     </Tooltip>
@@ -99,16 +103,23 @@ function FilePathAffordance({
 
 /** The Cmd/Ctrl-click target the transcript link opens in (US-005.AC-5): "⌘-click opens in Cursor". */
 function ModifierClickHint({ modifier }: { modifier: "meta" | "ctrl" }) {
+  const locale = useLocale();
+
   const { data: targets = [] } = useQuery(openTargetsOptions());
   const remembered = lastOpenTarget();
   const target = targets.find(item => item.id === remembered);
   // An unset editor command opens in the system's default editor.
-  const name = target ? target.label : remembered === "configured" ? "your default editor" : null;
+  const name = target
+    ? target.label
+    : remembered === "configured"
+      ? m.transcript_your_default_editor({}, { locale })
+      : null;
   return (
     <>
       {" · "}
-      <Kbd>{modifier === "meta" ? "⌘-click" : "Ctrl-click"}</Kbd> opens in{" "}
-      {name ?? "the last-used app"}
+      <Kbd>{modifier === "meta" ? "⌘-click" : m.transcript_ctrl_click({}, { locale })}</Kbd>{" "}
+      {m.transcript_opens_in({}, { locale })}{" "}
+      {name ?? m.transcript_the_last_used_app({}, { locale })}
     </>
   );
 }
@@ -146,9 +157,14 @@ function sanitizedHref(href: string): string {
 
 /** The safe mode's rendering of a blocked link, kept for hrefs that are not file paths. */
 function BlockedLink({ href, children }: { href: string; children: ReactNode }) {
+  const locale = useLocale();
+
   return (
-    <span title={`Blocked URL: ${sanitizedHref(href)}`} className="text-gray-500">
-      {children} [blocked]
+    <span
+      title={m.transcript_blocked_url_value({ value: sanitizedHref(href) }, { locale })}
+      className="text-gray-500"
+    >
+      {children} {m.transcript_blocked({}, { locale })}
     </span>
   );
 }

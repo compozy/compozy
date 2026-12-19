@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, GitFork } from "@compozy/ui/icons";
 
 import { Button, cn, Pill, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -16,12 +18,14 @@ export interface SessionOriginPillProps {
 }
 
 function originOpenAction(origin: SessionOriginView): string {
-  return origin.replacement ? "Open earlier conversation" : "Open the source session";
+  return origin.replacement
+    ? m.transcript_open_earlier_conversation()
+    : m.transcript_open_the_source_session();
 }
 
 function compactOriginLabel(origin: SessionOriginView): string {
-  if (origin.replacement) return "Switched";
-  return origin.kind === "fork" ? "Forked" : "Continued";
+  if (origin.replacement) return m.transcript_switched();
+  return origin.kind === "fork" ? m.transcript_forked() : m.transcript_continued();
 }
 
 const COMPACT_CLASS =
@@ -33,6 +37,8 @@ const COMPACT_CLASS =
  * focusable text that still reads the full origin.
  */
 function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillProps) {
+  const locale = useLocale();
+
   const Glyph = origin.kind === "fork" ? GitFork : ArrowRightLeft;
   const full = `${origin.verb} ${origin.pillSubject}`;
   const linked = origin.linkable && onOpenSource !== undefined;
@@ -67,7 +73,7 @@ function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
       </TooltipTrigger>
       <TooltipContent role="tooltip" className="max-w-80 text-wrap wrap-anywhere" side="bottom">
         {full}
-        {linked ? null : " · Source unavailable"}
+        {linked ? null : m.transcript_source_unavailable({}, { locale })}
       </TooltipContent>
     </Tooltip>
   );

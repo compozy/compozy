@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Dock } from "@compozy/ui";
@@ -29,6 +31,8 @@ export function SessionDecisionDock({
   sessionId,
   workspaceId,
 }: SessionDecisionDockProps) {
+  const locale = useLocale();
+
   const decisionMessages = useSessionDecisionMessages();
   // Decisions the daemon already settled behind the transcript's back (expired at a
   // restart) are not asks: the transcript renders their receipt, the dock never docks them.
@@ -74,9 +78,13 @@ export function SessionDecisionDock({
 
   if (clarifications.error) {
     return (
-      <Dock role="region" aria-label="Decision status" data-testid="session-decision-dock-error">
+      <Dock
+        role="region"
+        aria-label={m.composer_decision_status({}, { locale })}
+        data-testid="session-decision-dock-error"
+      >
         <Dock.Status className="mt-0" role="alert" tone="destructive">
-          Couldn’t load pending questions.
+          {m.composer_couldnt_load_pending_questions({}, { locale })}
         </Dock.Status>
       </Dock>
     );

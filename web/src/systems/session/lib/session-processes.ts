@@ -91,9 +91,9 @@ function shortenCommandPaths(command: string, cwd: string): string {
  * is linked to its session by ancestry, from the first scan that saw it under the
  * live agent. The row says so quietly; the title carries the reason.
  */
-export const PROCESS_LINEAGE_LABEL = m.session_management_linked_at_launch();
-export const PROCESS_LINEAGE_HINT =
-  m.session_management_this_process_hides_its_environment_so_compozy_os();
+export const getProcessLineageLabel = m.session_management_linked_at_launch;
+export const getProcessLineageHint =
+  m.session_management_this_process_hides_its_environment_so_compozy_os;
 
 /** Only an explicit `lineage` reads as linked by ancestry; an absent field is the env marker. */
 export function processLinkedByLineage(process: Pick<SessionProcessPayload, "attribution">) {

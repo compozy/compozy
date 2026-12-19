@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Informational scheduled briefing card (`report_always` / `scheduled_briefing`).
  * Renders `summary.title` + `summary.body`, verified read status, read evidence, and audited tool
@@ -31,8 +33,10 @@ export function ScheduledBriefingCard({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
+  const locale = useLocale();
+
   const payload = reportPayload(data);
-  const title = payload.summary?.title || "Scheduled briefing";
+  const title = payload.summary?.title || m.session_background_scheduled_briefing({}, { locale });
   const body = payload.summary?.body || payload.detail || "";
   const lines = briefingParagraphs(body);
   const hasIncomplete =
@@ -64,7 +68,7 @@ export function ScheduledBriefingCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <Pill size="sm" tone="info">
               <CalendarClock aria-hidden="true" className="size-3" />
-              Scheduled briefing
+              {m.session_background_scheduled_briefing({}, { locale })}
             </Pill>
             {payload.readStatus ? <JobReadStatusPill status={payload.readStatus} /> : null}
             {when ? <span className="text-eyebrow text-subtle tabular-nums">{when}</span> : null}

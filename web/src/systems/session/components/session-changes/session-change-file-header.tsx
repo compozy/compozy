@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -103,6 +105,8 @@ export function SessionChangeFileHeader({
   onReveal,
   onRetry,
 }: SessionChangeFileHeaderProps) {
+  const locale = useLocale();
+
   const letter = changeStatusLetter(item.file.status);
   const reason = fileNote(item, state, note, revealed);
   return (
@@ -120,7 +124,11 @@ export function SessionChangeFileHeader({
           type="button"
           variant="quiet"
           size="icon-xs"
-          aria-label={state.collapsed ? `Expand ${item.path}` : `Collapse ${item.path}`}
+          aria-label={
+            state.collapsed
+              ? m.session_work_expand_label({ label: item.path }, { locale })
+              : m.session_work_collapse_label({ label: item.path }, { locale })
+          }
           aria-expanded={!state.collapsed}
           onClick={onToggleCollapsed}
         >
@@ -142,16 +150,20 @@ export function SessionChangeFileHeader({
         <ChangeFilePath item={item} />
         <ChangeFileMarks item={item} />
         {state.status === "pending" && item.loadable !== false && !state.collapsed ? (
-          <Spinner aria-label="Loading diff" className="size-3" />
+          <Spinner aria-label={m.session_work_loading_diff({}, { locale })} className="size-3" />
         ) : null}
         <ChangesIconAction
-          label="Open in Files"
+          label={m.session_work_open_in_files({}, { locale })}
           testId="changes-open-in-viewer"
           onClick={onOpenInViewer}
         >
           <FileCode aria-hidden className="size-3.5" />
         </ChangesIconAction>
-        <ChangesIconAction label="Copy path" testId="changes-copy-path" onClick={onCopyPath}>
+        <ChangesIconAction
+          label={m.session_work_copy_path({}, { locale })}
+          testId="changes-copy-path"
+          onClick={onCopyPath}
+        >
           <Copy aria-hidden className="size-3.5" />
         </ChangesIconAction>
         {/* The file menu adds the editors and the reveal target, which only the desktop app can
@@ -203,15 +215,20 @@ function ChangeFilePath({ item }: { item: SessionChangeItem }) {
 
 /** Generated and Sensitive marks, then the `+N −M` line counts. */
 function ChangeFileMarks({ item }: { item: SessionChangeItem }) {
+  const locale = useLocale();
+
   return (
     <>
       {item.file.generated ? (
         <Pill size="xs" tone="neutral">
-          Generated
+          {m.session_work_generated({}, { locale })}
         </Pill>
       ) : null}
       {item.file.sensitive ? (
-        <Lock aria-label="Sensitive" className="size-3 shrink-0 text-muted-foreground" />
+        <Lock
+          aria-label={m.session_work_sensitive({}, { locale })}
+          className="size-3 shrink-0 text-muted-foreground"
+        />
       ) : null}
       <span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums">
         <span className="text-success">+{item.file.additions}</span>
@@ -233,6 +250,8 @@ function ChangeFileMenu({
   line: number | undefined;
   onOpenInViewer: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <Tooltip>
@@ -244,7 +263,7 @@ function ChangeFileMenu({
                   type="button"
                   variant="quiet"
                   size="icon-xs"
-                  aria-label={`More actions for ${path}`}
+                  aria-label={m.session_work_more_actions_for_path({ path }, { locale })}
                   data-testid="changes-file-menu"
                 />
               }
@@ -253,7 +272,7 @@ function ChangeFileMenu({
         >
           <MoreHorizontal aria-hidden className="size-3.5" />
         </TooltipTrigger>
-        <TooltipContent>More actions</TooltipContent>
+        <TooltipContent>{m.session_work_more_actions({}, { locale })}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-auto">
         <FileMenuItems
@@ -265,7 +284,7 @@ function ChangeFileMenu({
             {
               kind: "item",
               id: "open-in-files",
-              label: "Open in Files",
+              label: m.session_work_open_in_files({}, { locale }),
               icon: FileCode,
               onSelect: onOpenInViewer,
             },
@@ -295,24 +314,35 @@ function FileNote({
   onRetry: () => void;
   onOpenInViewer: () => void;
 }) {
+  const locale = useLocale();
+
   const body = {
-    binary: { text: "Binary file changed", button: null },
+    binary: { text: m.session_work_binary_file_changed({}, { locale }), button: null },
     gated: {
-      text: "Sensitive file · contents hidden",
-      button: noteAction("Show contents", onReveal),
+      text: m.session_work_sensitive_file_contents_hidden({}, { locale }),
+      button: noteAction(m.session_work_show_contents({}, { locale }), onReveal),
     },
     sensitive: {
-      text: "Sensitive file · contents hidden",
-      button: noteAction("Show contents", onReveal),
+      text: m.session_work_sensitive_file_contents_hidden({}, { locale }),
+      button: noteAction(m.session_work_show_contents({}, { locale }), onReveal),
     },
     too_large: {
-      text: "Diff too large to display",
-      button: noteAction("Open in Files", onOpenInViewer),
+      text: m.session_work_diff_too_large_to_display({}, { locale }),
+      button: noteAction(m.session_work_open_in_files({}, { locale }), onOpenInViewer),
     },
-    no_content: { text: "No content changes", button: null },
-    too_large_to_expand: { text: "File too large to expand", button: null },
-    sensitive_context: { text: "Sensitive file · context stays hidden", button: null },
-    error: { text: "Couldn't load this diff", button: noteAction("Retry", onRetry) },
+    no_content: { text: m.session_work_no_content_changes({}, { locale }), button: null },
+    too_large_to_expand: {
+      text: m.session_work_file_too_large_to_expand({}, { locale }),
+      button: null,
+    },
+    sensitive_context: {
+      text: m.session_work_sensitive_file_context_stays_hidden({}, { locale }),
+      button: null,
+    },
+    error: {
+      text: m.session_work_couldnt_load_this_diff({}, { locale }),
+      button: noteAction(m.session_work_retry({}, { locale }), onRetry),
+    },
   }[reason];
   return (
     <div

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, ChevronUp, PanelRight } from "@compozy/ui/icons";
 
 import { Button, Dock, cn } from "@compozy/ui";
@@ -24,10 +26,12 @@ function firstLine(text: string): string {
 }
 
 function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps) {
+  const locale = useLocale();
+
   const { current, total } = model;
   return (
     <Dock
-      aria-label="Questions"
+      aria-label={m.composer_questions({}, { locale })}
       className="@container flex-row flex-wrap items-center gap-2 px-3 py-2"
       data-expanded="false"
       data-questionnaire=""
@@ -45,7 +49,8 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
               {model.count}/{total}
             </span>
             <span className="sr-only @sm:not-sr-only">
-              {model.count} of {total} answered
+              {model.count} {m.composer_of({}, { locale })} {total}{" "}
+              {m.composer_answered({}, { locale })}
             </span>
           </>
         ) : (
@@ -62,7 +67,7 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
         size="sm"
         variant="quiet"
       >
-        Cancel
+        {m.composer_cancel({}, { locale })}
       </Button>
       <Button
         aria-expanded={false}
@@ -71,7 +76,7 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
         size="sm"
         variant="ghost"
       >
-        Show
+        {m.composer_show({}, { locale })}
         <ChevronUp aria-hidden="true" />
       </Button>
     </Dock>
@@ -79,6 +84,8 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
 }
 
 function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDockViewProps) {
+  const locale = useLocale();
+
   const { index, total } = model;
   return (
     <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
@@ -89,7 +96,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
             className="shrink-0 text-meta whitespace-nowrap text-muted-foreground @xs:border-l @xs:border-line-strong @xs:pl-2"
             data-testid="clarification-dock-progress"
           >
-            {index + 1} of {total}
+            {index + 1} {m.composer_of({}, { locale })} {total}
           </Dock.Count>
         ) : null}
         {countLabel ? (
@@ -100,13 +107,15 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
             className="hidden text-subtle @md:inline"
             data-testid="clarification-dock-deadline"
           >
-            times out {model.deadlineHint}
+            {m.composer_times_out({}, { locale })} {model.deadlineHint}
           </Dock.Deadline>
         ) : null}
         {model.canOpenPanel ? (
           <Button
             aria-label={
-              total > 1 ? "View all questions in side panel" : "Open question in side panel"
+              total > 1
+                ? m.composer_view_all_questions_in_side_panel({}, { locale })
+                : m.composer_open_question_in_side_panel({}, { locale })
             }
             className="ml-auto shrink-0"
             data-testid="clarification-dock-open-panel"
@@ -115,12 +124,16 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
             variant="quiet"
           >
             <PanelRight aria-hidden="true" />
-            <span className="hidden @xs:inline">{total > 1 ? "View all" : "Open in panel"}</span>
+            <span className="hidden @xs:inline">
+              {total > 1
+                ? m.composer_view_all({}, { locale })
+                : m.composer_open_in_panel({}, { locale })}
+            </span>
           </Button>
         ) : null}
         <Button
           aria-expanded
-          aria-label="Collapse questions"
+          aria-label={m.composer_collapse_questions({}, { locale })}
           className={cn(!model.canOpenPanel && "ml-auto")}
           data-testid="clarification-dock-toggle"
           onClick={() => model.setCollapsed(true)}
@@ -144,6 +157,8 @@ export function SessionQuestionnaireDockView({
   model,
   countLabel = null,
 }: SessionQuestionnaireDockViewProps) {
+  const locale = useLocale();
+
   const { current, forward, index, total, view } = model;
   if (view === "panel") return null;
   return (
@@ -152,7 +167,7 @@ export function SessionQuestionnaireDockView({
         <CollapsedDock countLabel={countLabel} model={model} />
       ) : (
         <Dock
-          aria-label="Questions"
+          aria-label={m.composer_questions({}, { locale })}
           className="@container max-h-[min(60dvh,32rem)] min-h-0 gap-0 overflow-y-auto p-0"
           data-expanded="true"
           data-mode={model.mode}
@@ -179,7 +194,12 @@ export function SessionQuestionnaireDockView({
             <QuestionnaireStatus model={model} />
           </div>
           <span aria-live="polite" className="sr-only">
-            {total > 1 ? `${index + 1} of ${total}. ${current.title}` : current.title}
+            {total > 1
+              ? m.composer_value_of_total_title(
+                  { value: index + 1, total, title: current.title },
+                  { locale }
+                )
+              : current.title}
           </span>
         </Dock>
       )}

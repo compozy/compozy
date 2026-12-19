@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { StatusDot, cn } from "@compozy/ui";
@@ -191,11 +193,15 @@ export function SessionListGroupHeader({
   arrange,
   readOnly = false,
 }: SessionListGroupHeaderProps) {
+  const locale = useLocale();
+
   const target = sessionListGroupTarget(group);
   const folder = useSessionListGroupFolderCreate(target);
   const testId = `${testIdPrefix}-group-${group.key}`;
   const name = sessionListGroupName(group);
-  const where = group.computerName ? `${name} on ${group.computerName}` : name;
+  const where = group.computerName
+    ? m.session_sidebar_name_on_computer({ name, computer: group.computerName }, { locale })
+    : name;
   const muted = readOnly || group.offline === true;
   const alwaysOn = muted ? undefined : groupAlwaysOn(group, target.workspaceId, name);
   const [addingAlwaysOn, setAddingAlwaysOn] = useState(false);
@@ -204,7 +210,10 @@ export function SessionListGroupHeader({
     variant: "quiet",
     size: "icon-xs",
     className: "text-subtle",
-    label: { session: `New session in ${where}`, menu: `New session or folder in ${where}` },
+    label: {
+      session: m.session_sidebar_new_session_in_where({ where }, { locale }),
+      menu: m.session_sidebar_new_session_or_folder_in_where({ where }, { locale }),
+    },
     onNewSession: newSession,
     onNewFolder: folder.openDialog,
     testId,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle, Button } from "@compozy/ui";
@@ -27,6 +29,8 @@ export function SessionGoalHeader({
   snapshot,
   ...controls
 }: SessionGoalHeaderProps) {
+  const locale = useLocale();
+
   if (!snapshot && !error && !actionError) return null;
   return (
     <div className="pt-2" data-testid="session-goal-header">
@@ -48,16 +52,20 @@ export function SessionGoalHeader({
         >
           <TriangleAlert aria-hidden="true" className="size-3.5" />
           <AlertTitle>
-            {snapshot ? "Couldn't refresh the goal" : "Couldn't load the goal"}
+            {snapshot
+              ? m.session_inspector_couldnt_refresh_the_goal({}, { locale })
+              : m.session_inspector_couldnt_load_the_goal({}, { locale })}
           </AlertTitle>
           <AlertDescription>
-            {snapshot ? "Showing the last confirmed state. " : ""}
+            {snapshot ? m.session_inspector_showing_the_last_confirmed_state({}, { locale }) : ""}
             {error.message}
           </AlertDescription>
           {onRefresh ? (
             <AlertAction>
               <Button variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing}>
-                {refreshing ? "Refreshing…" : "Retry"}
+                {refreshing
+                  ? m.session_inspector_refreshing({}, { locale })
+                  : m.session_inspector_retry({}, { locale })}
               </Button>
             </AlertAction>
           ) : null}
@@ -71,7 +79,7 @@ export function SessionGoalHeader({
           data-testid="session-goal-control-error"
         >
           <TriangleAlert aria-hidden="true" className="size-3.5" />
-          <AlertTitle>Goal control failed</AlertTitle>
+          <AlertTitle>{m.session_inspector_goal_control_failed({}, { locale })}</AlertTitle>
           <AlertDescription>{actionError.message}</AlertDescription>
         </Alert>
       ) : null}

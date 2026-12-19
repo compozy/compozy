@@ -7,8 +7,8 @@ import { stageSessionTerminalQuote } from "./session-terminal-quote";
 import { sessionStore, type SessionFirstPrompt } from "../stores/session-store";
 
 /** What the operator is told when the runtime refuses the message they typed. */
-export const FIRST_PROMPT_SEND_FAILED =
-  m.session_status_couldnt_send_the_first_message_it_is_waiting();
+export const getFirstPromptSendFailed =
+  m.session_status_couldnt_send_the_first_message_it_is_waiting;
 
 /**
  * Hands a session's queued first message to the runtime, at most once.
@@ -69,5 +69,5 @@ export function sendFirstPrompt(
 function recoverFirstPrompt(sessionId: string) {
   if (!sessionStore.getSnapshot().context.firstPrompts[sessionId]) return;
   sessionStore.trigger.firstPromptRecovered({ sessionId });
-  notifyUser({ message: FIRST_PROMPT_SEND_FAILED, tone: "error" });
+  notifyUser({ message: getFirstPromptSendFailed(), tone: "error" });
 }

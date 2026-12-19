@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, RefreshCw, WifiOff } from "@compozy/ui/icons";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
@@ -12,7 +14,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import { useComputerSectionSearch } from "../../hooks/use-computer-section-search";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
-import { SESSION_DROP_CROSS_COMPUTER_REASON } from "../../hooks/use-session-list-dnd";
+import { getSessionDropCrossComputerReason } from "../../hooks/use-session-list-dnd";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
@@ -111,6 +113,8 @@ function ComputerSectionAction({
   onNewProjectFolder?: () => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const [reconnecting, setReconnecting] = useState(false);
 
@@ -121,8 +125,8 @@ function ComputerSectionAction({
     return (
       <Button
         className="size-6 shrink-0 p-0 @[320px]/computer:w-auto @[320px]/computer:px-2"
-        aria-label="Reconnect"
-        title="Reconnect"
+        aria-label={m.session_sidebar_reconnect({}, { locale })}
+        title={m.session_sidebar_reconnect({}, { locale })}
         disabled={reconnecting}
         onClick={() => {
           if (!isRemoteComputerId(source.key)) return;
@@ -130,7 +134,11 @@ function ComputerSectionAction({
           void patchComputer(source.key, { enabled: true })
             .then(() => queryClient?.invalidateQueries({ queryKey: computerRegistryKeys.all }))
             .catch(err => {
-              toast.error(err instanceof Error ? err.message : "Failed to reconnect computer.");
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : m.session_sidebar_failed_to_reconnect_computer({}, { locale })
+              );
             })
             .finally(() => setReconnecting(false));
         }}
@@ -142,7 +150,9 @@ function ComputerSectionAction({
           aria-hidden="true"
           className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
         />
-        <span className="hidden @[320px]/computer:inline">Reconnect</span>
+        <span className="hidden @[320px]/computer:inline">
+          {m.session_sidebar_reconnect({}, { locale })}
+        </span>
       </Button>
     );
   }
@@ -151,12 +161,19 @@ function ComputerSectionAction({
   return (
     <SessionListCreateMenu
       className="size-6 text-subtle"
-      folderLabel="New project folder"
+      folderLabel={m.session_sidebar_new_project_folder({}, { locale })}
       label={{
-        session: `New session on ${source.name}`,
-        menu: `New session or project folder on ${source.name}`,
+        session: m.session_sidebar_new_session_on_name({ name: source.name }, { locale }),
+        menu: m.session_sidebar_new_session_or_project_folder_on_name(
+          { name: source.name },
+          { locale }
+        ),
       }}
-      newFolderUnavailable={canCreateProjectFolder ? null : "Group by Project to add folders."}
+      newFolderUnavailable={
+        canCreateProjectFolder
+          ? null
+          : m.session_sidebar_group_by_project_to_add_folders({}, { locale })
+      }
       onNewFolder={canCreateProjectFolder ? onNewProjectFolder : undefined}
       onNewSession={onNewSession}
       size="icon-xs"
@@ -193,6 +210,8 @@ export function SessionListComputerSection({
   labelSources,
   labelView,
 }: SessionListComputerSectionProps) {
+  const locale = useLocale();
+
   const sidebar = useSessionSidebarState();
   const dragComputer = useSelector(
     sessionDragComputerStore,
@@ -300,12 +319,12 @@ export function SessionListComputerSection({
       </div>
       {refused ? (
         <SessionListComputerNote icon={Ban} testId={`${testId}-drop-refused`}>
-          {SESSION_DROP_CROSS_COMPUTER_REASON}
+          {getSessionDropCrossComputerReason({}, { locale })}
         </SessionListComputerNote>
       ) : null}
       {filtering && source.read === "offline" ? (
         <SessionListComputerNote icon={WifiOff} testId={`${testId}-offline-search-note`}>
-          Matches from the rows seen before it went offline.
+          {m.session_sidebar_matches_from_the_rows_seen_before_it_went({}, { locale })}
         </SessionListComputerNote>
       ) : null}
       {collapsed ? null : (

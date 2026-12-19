@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { type Ref, useRef } from "react";
 import { Check, PenLine } from "@compozy/ui/icons";
 
@@ -40,6 +42,8 @@ function QuestionnaireOption({
   disabled,
   onSelect,
 }: QuestionnaireOptionProps) {
+  const locale = useLocale();
+
   const { label, detail, recommended } = choice;
   const keyed = index < CHOICE_KEY_LIMIT;
   return (
@@ -74,7 +78,7 @@ function QuestionnaireOption({
           {label}
           {recommended ? (
             <Pill className="font-normal" size="xs">
-              Recommended
+              {m.composer_recommended({}, { locale })}
             </Pill>
           ) : null}
         </span>
@@ -99,6 +103,8 @@ function QuestionnaireOption({
  * every answer at once with the primary action.
  */
 export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireModel }) {
+  const locale = useLocale();
+
   const { answer, current, view } = model;
   const root = useRef<HTMLDivElement>(null);
   const ownWords = useRef<HTMLTextAreaElement>(null);
@@ -169,8 +175,11 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
           className="text-small-body text-muted-foreground"
         >
           {current.truncatedChoices === 1
-            ? "1 more option wasn’t shown."
-            : `${current.truncatedChoices} more options weren’t shown.`}
+            ? m.composer_1_more_option_wasnt_shown({}, { locale })
+            : m.composer_truncated_choices_more_options_werent_shown(
+                { truncated_choices: current.truncatedChoices },
+                { locale }
+              )}
         </p>
       ) : null}
       {!current.choicesOnly && (
@@ -198,6 +207,8 @@ function QuestionnaireWrittenAnswer({
   descriptionId,
   focusLastChoice,
 }: QuestionnaireWrittenAnswerProps) {
+  const locale = useLocale();
+
   const { answer, current, update } = model;
   const { choices } = current;
   // A multiple question keeps its marked set while the note is written, so the
@@ -215,7 +226,8 @@ function QuestionnaireWrittenAnswer({
         onClick={() => update({ text: answer.text })}
         variant="quiet"
       >
-        <PenLine aria-hidden="true" className="size-3.5" /> Use my answer
+        <PenLine aria-hidden="true" className="size-3.5" />{" "}
+        {m.composer_use_my_answer({}, { locale })}
         <span className="min-w-0 truncate text-muted-foreground">{answer.text}</span>
       </Button>
     );
@@ -228,7 +240,9 @@ function QuestionnaireWrittenAnswer({
       />
       <ChoiceFreeTextarea
         aria-describedby={current.description ? descriptionId : undefined}
-        aria-label={choices.length ? "Write your own answer" : current.title}
+        aria-label={
+          choices.length ? m.composer_write_your_own_answer({}, { locale }) : current.title
+        }
         className={cn(
           "field-sizing-content max-h-28 min-h-9 resize-none pr-3 pl-9",
           !choices.length && "min-h-20"
@@ -256,7 +270,7 @@ function QuestionnaireWrittenAnswer({
             model.advance();
           }
         }}
-        placeholder="Write your own answer…"
+        placeholder={m.composer_write_your_own_answer_2({}, { locale })}
         ref={ref}
         rows={choices.length ? 1 : 3}
         value={current.multiple || custom ? answer.text : ""}

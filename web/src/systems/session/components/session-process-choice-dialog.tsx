@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive, Square, Trash2 } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
@@ -50,6 +52,8 @@ export function SessionProcessChoiceDialog({
   onOpenChange,
   onChoose,
 }: SessionProcessChoiceDialogProps) {
+  const locale = useLocale();
+
   const childrenBody = childSessions ? (
     <SessionChildrenCheckbox action="archive" choice={childSessions} disabled={pending} />
   ) : undefined;
@@ -63,10 +67,12 @@ export function SessionProcessChoiceDialog({
         }}
         title={childrenCopy.title}
         description={
-          childSessions.pending ? "Read child sessions before archiving." : childrenCopy.description
+          childSessions.pending
+            ? m.session_dialogs_read_child_sessions_before_archiving({}, { locale })
+            : childrenCopy.description
         }
         confirmLabel={childrenCopy.confirmLabel}
-        cancelLabel="Cancel"
+        cancelLabel={m.session_dialogs_cancel({}, { locale })}
         tone="warning"
         icon={Archive}
         isPending={pending}
@@ -95,7 +101,7 @@ export function SessionProcessChoiceDialog({
       note={copy.note}
       noteTone="neutral"
       confirmLabel={copy.confirmLabel}
-      cancelLabel="Cancel"
+      cancelLabel={m.session_dialogs_cancel({}, { locale })}
       tone={action === "delete" ? "destructive" : "warning"}
       icon={ACTION_ICONS[action]}
       body={childrenBody}

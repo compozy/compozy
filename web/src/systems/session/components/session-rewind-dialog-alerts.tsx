@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Recovery inspection panel and structured error alert for `SessionRewindDialogView`
  * (`_dx.md` §4, `_uiux.md` S2, CR-006).
@@ -32,6 +34,8 @@ function RewindRecoveryAcknowledgeForm({
   recoveringCheckout: boolean;
   onRecoverCheckout?: () => void;
 }) {
+  const locale = useLocale();
+
   const [acknowledged, setAcknowledged] = useState(false);
   const checkboxId = useId();
   const hasEdgeWhitespace = exactRoot !== exactRoot.trim();
@@ -40,7 +44,9 @@ function RewindRecoveryAcknowledgeForm({
   return (
     <>
       <div className="rounded-sm border border-line-soft bg-surface-1 px-2.5 py-1.5">
-        <span className="block text-eyebrow text-subtle">Affected checkout</span>
+        <span className="block text-eyebrow text-subtle">
+          {m.session_dialogs_affected_checkout({}, { locale })}
+        </span>
         <span className="inline-flex max-w-full items-baseline font-mono text-mono-id break-all text-fg">
           {hasEdgeWhitespace ? (
             <span aria-hidden="true" className="select-none text-subtle">
@@ -64,7 +70,7 @@ function RewindRecoveryAcknowledgeForm({
             className="mt-1 block text-eyebrow text-muted-foreground"
             data-testid="rewind-recovery-whitespace-hint"
           >
-            Path contains leading or trailing whitespace.
+            {m.session_dialogs_path_contains_leading_or_trailing_whitespace({}, { locale })}
           </span>
         ) : null}
       </div>
@@ -81,8 +87,7 @@ function RewindRecoveryAcknowledgeForm({
           onCheckedChange={checked => setAcknowledged(checked === true)}
         />
         <span>
-          I inspected this checkout on disk and understand that acknowledging clears the recovery
-          block and attempts to release the safety pin without repairing files.
+          {m.session_dialogs_i_inspected_this_checkout_on_disk_and_understand({}, { locale })}
         </span>
       </label>
       <div className="flex items-center gap-2 pt-0.5">
@@ -96,7 +101,7 @@ function RewindRecoveryAcknowledgeForm({
           variant="outline"
         >
           {recoveringCheckout ? <Spinner aria-hidden="true" className="size-3" /> : null}
-          Acknowledge recovery
+          {m.session_dialogs_acknowledge_recovery({}, { locale })}
         </Button>
       </div>
     </>
@@ -104,17 +109,15 @@ function RewindRecoveryAcknowledgeForm({
 }
 
 function RewindRecoveryCliGuidance({ workspaceId }: { workspaceId?: string }) {
+  const locale = useLocale();
+
   const cliWorkspace = workspaceId?.trim() || "<workspace-id>";
   return (
     <div
       className="flex flex-col gap-1.5 rounded-sm border border-line-soft bg-surface-1 px-2.5 py-2 text-form-hint text-muted-foreground"
       data-testid="rewind-recovery-cli-guidance"
     >
-      <p>
-        The exact affected checkout or recovery token could not be confirmed for this session (for
-        example, a nested checkout, an in-progress recovery, or another scope). Inspect the affected
-        checkout on disk and acknowledge recovery from the CLI:
-      </p>
+      <p>{m.session_dialogs_the_exact_affected_checkout_or_recovery_token_could({}, { locale })}</p>
       <code className="font-mono text-mono-id break-all text-fg">
         compozy session checkpoints recover --workspace {cliWorkspace} --checkout-root
         &lt;absolute-path&gt; --recovery-token &lt;token&gt; --acknowledge
@@ -146,6 +149,8 @@ export function RewindRecoveryPanel({
   recoveringCheckout: boolean;
   onRecoverCheckout?: () => void;
 }) {
+  const locale = useLocale();
+
   const exactRoot = resolveNonBlank(recoveryCheckoutRoot);
   const exactToken = resolveNonBlank(recoveryToken);
   const canAcknowledgeInUi =
@@ -156,12 +161,16 @@ export function RewindRecoveryPanel({
       className="flex flex-col gap-2.5 rounded-md border border-line bg-sunken/70 p-3 text-small-body"
       data-testid="rewind-recovery-panel"
     >
-      <p className="font-medium text-fg">Inspect checkout before acknowledging recovery</p>
+      <p className="font-medium text-fg">
+        {m.session_dialogs_inspect_checkout_before_acknowledging_recovery({}, { locale })}
+      </p>
       <p className="text-form-hint text-muted-foreground">
-        Acknowledging recovery clears the recovery block and attempts to release the safety pin (ref
-        cleanup may remain pending if removal fails). It does not repair or revert files on disk —
-        inspect your checkout (for example,{" "}
-        <code className="font-mono text-mono-id text-fg">git status</code>) first.
+        {m.session_dialogs_acknowledging_recovery_clears_the_recovery_block_and_attempts(
+          {},
+          { locale }
+        )}{" "}
+        <code className="font-mono text-mono-id text-fg">git status</code>
+        {m.session_dialogs_first({}, { locale })}
       </p>
 
       {canAcknowledgeInUi ? (
@@ -219,6 +228,8 @@ function RewindErrorAlertButtons({
   onRefreshPreview?: () => void;
   onSwitchToConversationOnly?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <AlertActions className="justify-start gap-2 pt-1.5">
       {showTryAgain ? (
@@ -232,7 +243,7 @@ function RewindErrorAlertButtons({
           variant="outline"
         >
           <RefreshCw aria-hidden="true" />
-          Try again
+          {m.session_dialogs_try_again({}, { locale })}
         </Button>
       ) : null}
       {showRefresh ? (
@@ -246,7 +257,7 @@ function RewindErrorAlertButtons({
           variant="outline"
         >
           <RefreshCw aria-hidden="true" />
-          Refresh preview
+          {m.session_dialogs_refresh_preview({}, { locale })}
         </Button>
       ) : null}
       {showSwitch ? (
@@ -258,7 +269,7 @@ function RewindErrorAlertButtons({
           type="button"
           variant="outline"
         >
-          Switch to conversation only
+          {m.session_dialogs_switch_to_conversation_only({}, { locale })}
         </Button>
       ) : null}
     </AlertActions>

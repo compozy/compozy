@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleStop } from "@compozy/ui/icons";
 
 import { Button, Disclosure, StateGlyph, Time } from "@compozy/ui";
@@ -8,8 +10,8 @@ import {
   processIdentity,
   processHelperCountLabel,
   processHelperGroups,
-  PROCESS_LINEAGE_HINT,
-  PROCESS_LINEAGE_LABEL,
+  getProcessLineageHint,
+  getProcessLineageLabel,
   processKindLabel,
   processLinkedByLineage,
   processPortHref,
@@ -101,8 +103,8 @@ function ProcessHelpers({ tree, defaultOpen }: { tree: SessionProcessTree; defau
 
 function stopLabel(tree: SessionProcessTree, command: string) {
   const others = tree.wrappers.length + tree.helpers.length;
-  if (others === 0) return `Stop process: ${command}`;
-  return `Stop process: ${command} and ${others} more in its tree`;
+  if (others === 0) return m.transcript_stop_process_command({ command });
+  return m.transcript_stop_process_command_and_others_more_in_its({ command, others });
 }
 
 function ProcessRow({
@@ -118,6 +120,8 @@ function ProcessRow({
   expanded: boolean;
   onStop?: (tree: SessionProcessTree) => void;
 }) {
+  const locale = useLocale();
+
   const { lead } = tree;
   const command = processCommandLabel(lead);
   const wrapper = tree.wrappers[0];
@@ -140,13 +144,13 @@ function ProcessRow({
           <span className="shrink-0">{processKindLabel(tree.kind)}</span>
           <span aria-hidden="true">·</span>
           <span className="shrink-0">
-            started <Time iso={(wrapper ?? lead).started_at} />
+            {m.transcript_started({}, { locale })} <Time iso={(wrapper ?? lead).started_at} />
           </span>
           {processLinkedByLineage(lead) ? (
             <>
               <span aria-hidden="true">·</span>
-              <span className="shrink-0 text-faint" title={PROCESS_LINEAGE_HINT}>
-                {PROCESS_LINEAGE_LABEL}
+              <span className="shrink-0 text-faint" title={getProcessLineageHint({}, { locale })}>
+                {getProcessLineageLabel({}, { locale })}
               </span>
             </>
           ) : null}
@@ -156,7 +160,8 @@ function ProcessRow({
             className="wrap-anywhere text-transcript-caption text-subtle"
             data-testid="process-wrapper"
           >
-            via <span className="font-mono text-mono-id">{processCommandLabel(wrapper)}</span>
+            {m.transcript_via({}, { locale })}{" "}
+            <span className="font-mono text-mono-id">{processCommandLabel(wrapper)}</span>
           </span>
         ) : null}
         <ProcessPorts ports={tree.ports} />
@@ -184,12 +189,14 @@ function ProcessRow({
 }
 
 export function ProcessListNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center justify-between gap-2 px-0.5">
       <p className="text-transcript-caption text-muted-foreground">{message}</p>
       {onRetry ? (
         <Button type="button" variant="ghost" size="xs" onClick={onRetry}>
-          Try again
+          {m.transcript_try_again({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -211,14 +218,23 @@ export function SessionProcessList({
   onStop,
   stopping = null,
   placeholderCount = 1,
-  emptyLabel = "No processes are running.",
+  emptyLabel = m.transcript_no_processes_are_running(),
   defaultExpanded = [],
   stopAllExcludesTools = false,
 }: SessionProcessListProps) {
+  const locale = useLocale();
+
   // A gone session outranks rows cached from an earlier read.
-  if (missing) return <ProcessListNote message="This session is no longer available." />;
+  if (missing)
+    return (
+      <ProcessListNote message={m.transcript_this_session_is_no_longer_available({}, { locale })} />
+    );
   if (!supported) {
-    return <ProcessListNote message="Processes can't be listed on this system." />;
+    return (
+      <ProcessListNote
+        message={m.transcript_processes_cant_be_listed_on_this_system({}, { locale })}
+      />
+    );
   }
   if (trees.length > 0) {
     const row = (tree: SessionProcessTree) => (
@@ -240,25 +256,37 @@ export function SessionProcessList({
         <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
           {left.length > 0 ? <ul className="flex flex-col gap-0.5">{left.map(row)}</ul> : null}
           {turn.length > 0 ? (
-            <section aria-label="Running in this turn" className="flex flex-col gap-0.5">
+            <section
+              aria-label={m.transcript_running_in_this_turn({}, { locale })}
+              className="flex flex-col gap-0.5"
+            >
               <p className="px-0.5 pt-1 text-transcript-caption text-faint">
-                Running in this turn · Stop all leaves these to the agent
+                {m.transcript_running_in_this_turn_stop_all_leaves_these({}, { locale })}
               </p>
               <ul className="flex flex-col gap-0.5">{turn.map(row)}</ul>
             </section>
           ) : null}
         </div>
         {failed ? (
-          <ProcessListNote message="Couldn't refresh processes." onRetry={onRetry} />
+          <ProcessListNote
+            message={m.transcript_couldnt_refresh_processes({}, { locale })}
+            onRetry={onRetry}
+          />
         ) : null}
       </div>
     );
   }
-  if (failed) return <ProcessListNote message="Couldn't load processes." onRetry={onRetry} />;
+  if (failed)
+    return (
+      <ProcessListNote
+        message={m.transcript_couldnt_load_processes({}, { locale })}
+        onRetry={onRetry}
+      />
+    );
   if (loading) {
     return (
       <ComposerPopoverRowsSkeleton
-        label="Loading processes"
+        label={m.transcript_loading_processes({}, { locale })}
         data-testid="session-processes-loading"
         count={placeholderCount}
         rowClassName={PROCESS_ROW_FRAME}

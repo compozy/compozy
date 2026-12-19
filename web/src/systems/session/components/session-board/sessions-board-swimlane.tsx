@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { SessionWritableComputersContext } from "../../lib/session-list-computer";
@@ -36,7 +38,7 @@ import {
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 
 function laneName(lane: SessionsBoardLane): string {
-  return lane.group.badge?.name ?? lane.group.owner?.name ?? "Group";
+  return lane.group.badge?.name ?? lane.group.owner?.name ?? m.session_board_group();
 }
 
 function swimlaneReadConfig(lane: SessionsBoardLane, open: boolean) {
@@ -185,6 +187,8 @@ function SessionsBoardLaneToggle({
   name: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const waiting = lane.group.instancesNeedingAttention;
   const projectLane = lane.group.kind === "project" && lane.group.scope.kind === "project";
   const signal = lane.collapsed ? sessionListGroupSignalLabel(lane.group) : null;
@@ -206,7 +210,9 @@ function SessionsBoardLaneToggle({
           type="button"
           {...(projectLane
             ? {
-                "aria-label": signal ? `${name} project, ${signal}` : `${name} project`,
+                "aria-label": signal
+                  ? m.session_board_name_project_signal({ name, signal }, { locale })
+                  : m.session_board_name_project({ name }, { locale }),
                 onKeyDown: openContextMenuFromKeyboard,
               }
             : {})}
@@ -242,7 +248,9 @@ function SessionsBoardLaneToggle({
               data-testid={`${testId}-agents-waiting`}
             >
               <StatusDot size="sm" tone="attn" />
-              {waiting === 1 ? "1 agent needs you" : `${waiting} agents need you`}
+              {waiting === 1
+                ? m.session_board_1_agent_needs_you({}, { locale })
+                : m.session_board_waiting_agents_need_you({ waiting }, { locale })}
             </span>
           ) : null}
         </button>

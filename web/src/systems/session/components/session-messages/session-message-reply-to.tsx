@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerUpLeft } from "@compozy/ui/icons";
 import { use } from "react";
 
@@ -9,7 +11,7 @@ import {
 import { SessionTranscriptMessagesContext } from "../../lib/session-transcript-thread-context-value";
 import { SessionMessageChip } from "./session-message-frame";
 
-const LABEL = "In reply";
+const getLabel = m.transcript_messages_in_reply;
 const NO_MESSAGES: readonly never[] = [];
 
 /**
@@ -27,6 +29,8 @@ export function SessionMessageReplyTo({
   peerSessionId: string;
   replyDirection: "incoming" | "outgoing";
 }) {
+  const locale = useLocale();
+
   const jump = use(SessionMessageJumpContext);
   const messages = use(SessionTranscriptMessagesContext) ?? NO_MESSAGES;
   const targetMessageId = sessionReplyTargetMessageId(
@@ -36,11 +40,16 @@ export function SessionMessageReplyTo({
     replyDirection
   );
   const chip = (
-    <SessionMessageChip icon={<CornerUpLeft aria-hidden="true" />}>{LABEL}</SessionMessageChip>
+    <SessionMessageChip icon={<CornerUpLeft aria-hidden="true" />}>
+      {getLabel({}, { locale })}
+    </SessionMessageChip>
   );
   if (targetMessageId === null || jump === null) {
     return (
-      <span data-testid="session-message-reply-to" title="Answers an earlier message">
+      <span
+        data-testid="session-message-reply-to"
+        title={m.transcript_messages_answers_an_earlier_message({}, { locale })}
+      >
         {chip}
       </span>
     );
@@ -50,8 +59,8 @@ export function SessionMessageReplyTo({
       type="button"
       data-testid="session-message-reply-to"
       data-target-message-id={targetMessageId}
-      aria-label="In reply: show the original message"
-      title="Show the original message"
+      aria-label={m.transcript_messages_in_reply_show_the_original_message({}, { locale })}
+      title={m.transcript_messages_show_the_original_message({}, { locale })}
       onClick={() => jump(targetMessageId)}
       className="inline-flex shrink-0 rounded-full transition-opacity duration-base ease-out hover:opacity-80 focus-visible:shadow-focus-ring focus-visible:outline-none"
     >

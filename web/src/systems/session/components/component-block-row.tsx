@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ComponentBlock,
   ComponentBlockBoundary,
@@ -58,13 +60,18 @@ function ComponentCard({ blockId, snapshot, title, live, provenance }: Component
  * Actions run through the daemon; a live card's actions address its current frame.
  */
 export function ComponentBlockRow({ part, toolName }: ComponentBlockRowProps) {
+  const locale = useLocale();
+
   const live = useComponentLiveBlock(part);
   const provenance = componentProvenance(part, toolName);
   let body: ReactNode;
   if (part.status === "pending") {
     body = (
       <ComponentBlockLoading
-        label={`Loading ${part.title || provenance.extensionTitle}`}
+        label={m.transcript_loading_extension_title(
+          { extension_title: part.title || provenance.extensionTitle },
+          { locale }
+        )}
         provenance={provenance}
       />
     );

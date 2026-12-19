@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
 import { Pencil } from "@compozy/ui/icons";
 
@@ -50,14 +52,23 @@ function SessionRenameForm({
   onCancel,
   onConfirm,
 }: SessionRenameFormProps) {
+  const locale = useLocale();
+  const nounLabel =
+    noun === "subagent"
+      ? m.session_dialogs_rename_subagent_noun({}, { locale })
+      : m.session_dialogs_rename_session_noun({}, { locale });
+
   const [name, setName] = useState(session.name ?? "");
   const normalizedName = name.trim();
   const characterCount = Array.from(normalizedName).length;
   const validationError =
     normalizedName.length === 0
-      ? `Enter a ${noun} name.`
+      ? m.session_dialogs_enter_name({ noun: nounLabel }, { locale })
       : characterCount > SESSION_NAME_MAX_CHARACTERS
-        ? `Use ${SESSION_NAME_MAX_CHARACTERS} characters or fewer.`
+        ? m.session_dialogs_use_folder_name_max_characters_characters_or_fewer(
+            { folder_name_max_characters: SESSION_NAME_MAX_CHARACTERS },
+            { locale }
+          )
         : null;
   const error = validationError ?? requestError;
 
@@ -70,10 +81,14 @@ function SessionRenameForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>Rename {noun}</DialogTitle>
+        <DialogTitle>
+          {m.session_dialogs_rename({}, { locale })} {nounLabel}
+        </DialogTitle>
       </DialogHeader>
       <Field data-invalid={Boolean(error)}>
-        <FieldLabel htmlFor="session-rename-name">Name</FieldLabel>
+        <FieldLabel htmlFor="session-rename-name">
+          {m.session_dialogs_name({}, { locale })}
+        </FieldLabel>
         <Input
           id="session-rename-name"
           value={name}
@@ -93,7 +108,7 @@ function SessionRenameForm({
           disabled={isRenaming}
           data-testid="session-rename-cancel"
         >
-          Cancel
+          {m.session_dialogs_cancel({}, { locale })}
         </Button>
         <Button
           type="submit"
@@ -103,12 +118,12 @@ function SessionRenameForm({
           {isRenaming ? (
             <>
               <Spinner className="size-3" />
-              Renaming
+              {m.session_dialogs_renaming({}, { locale })}
             </>
           ) : (
             <>
               <Pencil className="size-3" />
-              Rename {noun}
+              {m.session_dialogs_rename({}, { locale })} {nounLabel}
             </>
           )}
         </Button>

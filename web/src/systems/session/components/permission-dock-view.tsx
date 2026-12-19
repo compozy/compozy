@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronUp, SquareTerminal } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -56,13 +58,15 @@ export function PermissionDockView({
   subject,
   terminalDetail,
 }: PermissionDockViewProps) {
+  const locale = useLocale();
+
   const irreversible = terminalDetail?.kind === "exec" && terminalDetail.risk === "irreversible";
   return (
     <Dock
       data-testid="permission-dock"
       data-permission-action={permission.action || undefined}
       role="region"
-      aria-label="Permission required"
+      aria-label={m.transcript_cards_permission_required({}, { locale })}
       className="min-w-0 max-h-[50dvh] overflow-y-auto wrap-anywhere"
     >
       <PermissionDockHead
@@ -88,7 +92,7 @@ export function PermissionDockView({
       />
       {isSubmitting ? (
         <Dock.Status role="status" data-testid="permission-dock-status">
-          Submitting decision…
+          {m.transcript_cards_submitting_decision({}, { locale })}
         </Dock.Status>
       ) : null}
     </Dock>
@@ -145,8 +149,8 @@ function PermissionDockHead({
 function genericAskTitle(toolName: string, agentName: string): string {
   const phrase = toolAskPhrase(toolName);
   if (phrase === null) return toolName;
-  const subject = agentName === "The agent" ? "the agent" : agentName;
-  return `Allow ${subject} to ${phrase}?`;
+  const subject = agentName === "The agent" ? m.transcript_cards_the_agent() : agentName;
+  return m.transcript_cards_allow_action({ subject, action: phrase });
 }
 
 function PermissionDockBody({
@@ -231,6 +235,8 @@ function PermissionAllowOnceAction({
   irreversible,
   isSubmitting,
 }: PermissionActionProps & { available: boolean; irreversible: boolean }) {
+  const locale = useLocale();
+
   if (!available) return null;
   return (
     <Button
@@ -242,7 +248,7 @@ function PermissionAllowOnceAction({
       data-testid="permission-allow-once"
       data-focus-target={SESSION_FOCUS_TARGET.permissionAllowOnce}
     >
-      Allow once
+      {m.transcript_cards_allow_once({}, { locale })}
     </Button>
   );
 }
@@ -256,6 +262,8 @@ function PermissionAllowAlwaysAction({
   available: boolean;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
 }) {
+  const locale = useLocale();
+
   if (!available) return null;
   return (
     <Button
@@ -266,7 +274,9 @@ function PermissionAllowAlwaysAction({
       kbd="2"
       data-testid="permission-allow-always"
     >
-      {terminalDetail ? terminalAlwaysAllowLabel(terminalDetail) : "Always allow"}
+      {terminalDetail
+        ? terminalAlwaysAllowLabel(terminalDetail)
+        : m.transcript_cards_always_allow({}, { locale })}
     </Button>
   );
 }
@@ -280,6 +290,8 @@ function PermissionRejectActions({
   offersRejectAlways: boolean;
   offersRejectOnce: boolean;
 }) {
+  const locale = useLocale();
+
   if (!offersRejectOnce) {
     return offersRejectAlways ? (
       <Button
@@ -290,7 +302,7 @@ function PermissionRejectActions({
         kbd="4"
         data-testid="permission-reject-always"
       >
-        Never allow
+        {m.transcript_cards_never_allow({}, { locale })}
       </Button>
     ) : null;
   }
@@ -316,7 +328,7 @@ function PermissionRejectActions({
                 variant="quiet"
                 className="group/reject-menu"
                 disabled={isSubmitting}
-                aria-label="More decline options"
+                aria-label={m.transcript_cards_more_decline_options({}, { locale })}
                 data-testid="permission-reject-menu-trigger"
               />
             }
@@ -333,7 +345,7 @@ function PermissionRejectActions({
               onClick={() => decide("reject-always")}
               variant="destructive"
             >
-              Never allow
+              {m.transcript_cards_never_allow({}, { locale })}
               <DropdownMenuShortcut>4</DropdownMenuShortcut>
             </DropdownMenuItem>
           </DropdownMenuContent>

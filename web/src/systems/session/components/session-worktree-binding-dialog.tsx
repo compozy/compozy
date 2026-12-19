@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2Icon, PlusIcon } from "@compozy/ui/icons";
 import {
   Button,
@@ -43,26 +45,33 @@ export function SessionWorktreeBindingDialog({
   available,
   materialization,
 }: SessionWorktreeBindingDialogProps) {
+  const locale = useLocale();
+
   const materializing =
     materialization.status === "creating" || materialization.status === "pending";
   return (
     <ConfirmDialog
       open
-      title="Use worktree"
+      title={m.session_work_use_worktree({}, { locale })}
       body={
         <Field>
           <FieldDescription>
-            Continue this conversation in the selected worktree from the next turn. Files stay where
-            they are.
+            {m.session_work_continue_this_conversation_in_the_selected_worktree_from(
+              {},
+              { locale }
+            )}
           </FieldDescription>
-          <FieldLabel>Worktree</FieldLabel>
+          <FieldLabel>{m.session_work_worktree({}, { locale })}</FieldLabel>
           <WorktreeRefSelect
-            ariaLabel="Session worktree"
+            ariaLabel={m.session_work_session_worktree({}, { locale })}
             disabled={!available || isPending || materializing}
             footer={
-              <CommandItem onSelect={onNewWorktree} value="new worktree">
+              <CommandItem
+                onSelect={onNewWorktree}
+                value={m.session_work_new_worktree({}, { locale })}
+              >
                 <PlusIcon aria-hidden="true" />
-                New worktree…
+                {m.session_work_new_worktree_2({}, { locale })}
               </CommandItem>
             }
             onChange={onTargetChange}
@@ -72,25 +81,27 @@ export function SessionWorktreeBindingDialog({
           {materializing ? (
             <FieldDescription className="flex items-center gap-2">
               <WorktreeStateChip state="pending" />
-              <span>{materialization.phase ?? "Creating worktree…"}</span>
+              <span>
+                {materialization.phase ?? m.session_work_creating_worktree({}, { locale })}
+              </span>
               <Button onClick={materialization.cancel} size="sm" variant="ghost">
-                Cancel
+                {m.session_work_cancel({}, { locale })}
               </Button>
             </FieldDescription>
           ) : null}
           {materialization.status === "failed" ? (
             <FieldError>
-              {materialization.error ?? "Worktree creation failed."}
+              {materialization.error ?? m.session_work_worktree_creation_failed({}, { locale })}
               <Button onClick={materialization.retry} size="sm" variant="ghost">
-                Retry
+                {m.session_work_retry({}, { locale })}
               </Button>
             </FieldError>
           ) : null}
         </Field>
       }
       confirmIcon={FolderGit2Icon}
-      confirmLabel="Use worktree"
-      cancelLabel="Cancel"
+      confirmLabel={m.session_work_use_worktree({}, { locale })}
+      cancelLabel={m.session_work_cancel({}, { locale })}
       confirmButtonProps={{ disabled: !available || materializing || !target }}
       isPending={isPending}
       note={blockedReason}

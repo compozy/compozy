@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
 import { Eyebrow } from "@compozy/ui";
 
 import { matchedToolFieldText, type SessionToolBodyField } from "../../lib/tool-matched-field";
@@ -5,9 +6,15 @@ import type { UIMessage } from "../../types";
 import { DetailPayload } from "./detail-payload";
 
 const FIELD_LABELS: Record<SessionToolBodyField, string> = {
-  error: "Error",
-  input: "Input",
-  output: "Output",
+  get error() {
+    return m.transcript_cards_error();
+  },
+  get input() {
+    return m.transcript_cards_input();
+  },
+  get output() {
+    return m.transcript_cards_output();
+  },
 };
 
 /**

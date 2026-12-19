@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { ConfirmDialog, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 import {
@@ -22,22 +24,32 @@ export function ComponentActionApprovalDialog({
   request,
   onClose,
 }: ComponentActionApprovalDialogProps) {
+  const locale = useLocale();
+
   const model = useComponentActionApproval(scope, request, onClose);
   return (
     <ConfirmDialog
-      cancelLabel={model.canDecide ? "Deny" : "Close"}
+      cancelLabel={
+        model.canDecide
+          ? m.session_dialogs_deny({}, { locale })
+          : m.session_dialogs_close({}, { locale })
+      }
       confirmButtonProps={{
         disabled: !model.canDecide,
         "data-testid": "component-action-approve",
       }}
-      confirmLabel="Approve"
-      description="The extension's tool runs in this session after you approve it."
+      confirmLabel={m.session_dialogs_approve({}, { locale })}
+      description={m.session_dialogs_the_extensions_tool_runs_in_this_session_after({}, { locale })}
       error={model.error}
-      footNote={scope.profile ? `Profile: ${scope.profile}` : undefined}
+      footNote={
+        scope.profile
+          ? m.session_dialogs_profile_profile({ profile: scope.profile }, { locale })
+          : undefined
+      }
       isPending={model.isPending}
       note={
         model.loading ? (
-          <SkeletonRegion label="Loading approval">
+          <SkeletonRegion label={m.session_dialogs_loading_approval({}, { locale })}>
             <SkeletonText className="w-52" />
           </SkeletonRegion>
         ) : (
@@ -51,7 +63,7 @@ export function ComponentActionApprovalDialog({
         else onClose();
       }}
       open
-      title={`Run "${request.title}"?`}
+      title={m.session_dialogs_run_title({ title: request.title }, { locale })}
       tone="neutral"
     />
   );

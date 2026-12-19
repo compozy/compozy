@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Secondary body sections of the Always-On Companion Panel (S3):
  * - Active watches & schedules (per-job durable `last_read_status`, timezone, Preview read, Switch)
@@ -48,14 +50,21 @@ export function CompanionSchedulesSection({
   onPreviewJob?: (job: AutomationJob) => void;
   onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
 }) {
+  const locale = useLocale();
+
   return (
-    <section aria-label="Schedules and watches" className="flex flex-col gap-3 p-4">
+    <section
+      aria-label={m.session_background_schedules_and_watches({}, { locale })}
+      className="flex flex-col gap-3 p-4"
+    >
       <div className="flex items-center justify-between gap-2">
-        <Eyebrow className="text-fg">Schedules &amp; watches</Eyebrow>
+        <Eyebrow className="text-fg">
+          {m.session_background_schedules_watches({}, { locale })}
+        </Eyebrow>
         {canOpenSettings && !readOnly && onAddWatch ? (
           <Button onClick={onAddWatch} size="xs" type="button" variant="quiet">
             <Plus aria-hidden="true" className="size-3" />
-            Add watch
+            {m.session_background_add_watch({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -65,18 +74,20 @@ export function CompanionSchedulesSection({
           <CalendarClock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span className="truncate">
             {checksEnabled
-              ? ambientNextWake || "Ambient check-ins enabled"
-              : "Ambient check-ins off"}
+              ? ambientNextWake || m.session_background_ambient_check_ins_enabled({}, { locale })
+              : m.session_background_ambient_check_ins_off({}, { locale })}
           </span>
         </span>
         <Pill size="xs" tone={checksEnabled ? "success" : "neutral"}>
-          {checksEnabled ? "On" : "Off"}
+          {checksEnabled
+            ? m.session_background_on({}, { locale })
+            : m.session_background_off({}, { locale })}
         </Pill>
       </div>
 
       {jobs.length === 0 ? (
         <p className="text-small-body text-muted-foreground">
-          No scheduled watches yet. Add one in settings or preview a read first.
+          {m.session_background_no_scheduled_watches_yet_add_one_in_settings({}, { locale })}
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-line-soft">
@@ -95,12 +106,14 @@ export function CompanionSchedulesSection({
                     <span className="truncate text-small-body font-medium text-fg">{job.name}</span>
                     <span className="text-eyebrow text-subtle">{formatJobCadence(job)}</span>
                     {nextRun ? (
-                      <span className="text-eyebrow text-subtle tabular-nums">Next: {nextRun}</span>
+                      <span className="text-eyebrow text-subtle tabular-nums">
+                        {m.session_background_next_schedule_prefix({}, { locale })} {nextRun}
+                      </span>
                     ) : null}
                   </div>
                   {onToggleJob ? (
                     <Switch
-                      aria-label={`Enable ${job.name}`}
+                      aria-label={m.session_background_enable_name({ name: job.name }, { locale })}
                       checked={job.enabled}
                       disabled={readOnly}
                       onCheckedChange={checked => onToggleJob(job, checked)}
@@ -114,7 +127,7 @@ export function CompanionSchedulesSection({
                       <JobReadStatusPill status={readStatus.read_status} />
                     ) : (
                       <Pill size="xs" tone="neutral">
-                        Not checked yet
+                        {m.session_background_not_checked_yet({}, { locale })}
                       </Pill>
                     )}
                     {readStatus?.error_code ? (
@@ -125,21 +138,27 @@ export function CompanionSchedulesSection({
                   </div>
                   {!readOnly && onPreviewJob ? (
                     <Button
-                      aria-label={`Preview read ${job.name}`}
+                      aria-label={m.session_background_preview_read_name(
+                        { name: job.name },
+                        { locale }
+                      )}
                       onClick={() => onPreviewJob(job)}
                       size="xs"
                       type="button"
                       variant="quiet"
                     >
                       <Eye aria-hidden="true" className="size-3" />
-                      Preview read
+                      {m.session_background_preview_read({}, { locale })}
                     </Button>
                   ) : null}
                 </div>
                 {unsatisfied.length > 0 ? (
                   <p className="flex items-center gap-1.5 text-eyebrow text-warning">
                     <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
-                    <span>Missing reads: {unsatisfied.map(item => item.read_id).join(", ")}</span>
+                    <span>
+                      {m.session_background_missing_reads({}, { locale })}{" "}
+                      {unsatisfied.map(item => item.read_id).join(", ")}
+                    </span>
                   </p>
                 ) : null}
               </li>
@@ -157,7 +176,9 @@ export function CompanionSchedulesSection({
             type="button"
             variant="secondary"
           >
-            {loadingMoreJobs ? "Loading more…" : "Load more schedules"}
+            {loadingMoreJobs
+              ? m.session_background_loading_more({}, { locale })
+              : m.session_background_load_more_schedules({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -170,12 +191,19 @@ export function CompanionActivitySection({
 }: {
   checkIns: readonly AgentInstanceCheckIn[];
 }) {
+  const locale = useLocale();
+
   const recent = checkIns.slice(0, 5);
   return (
-    <section aria-label="Recent check-ins" className="flex flex-col gap-2.5 p-4">
-      <Eyebrow className="text-fg">Recent check-ins</Eyebrow>
+    <section
+      aria-label={m.session_background_recent_check_ins({}, { locale })}
+      className="flex flex-col gap-2.5 p-4"
+    >
+      <Eyebrow className="text-fg">{m.session_background_recent_check_ins({}, { locale })}</Eyebrow>
       {recent.length === 0 ? (
-        <p className="text-small-body text-muted-foreground">No check-ins recorded yet.</p>
+        <p className="text-small-body text-muted-foreground">
+          {m.session_background_no_check_ins_recorded_yet({}, { locale })}
+        </p>
       ) : (
         <ul className="flex flex-col divide-y divide-line-soft">
           {recent.map(item => (
@@ -218,17 +246,22 @@ export function CompanionMemoryToolsSection({
   memoryNotesCount: number;
   mcpServers: readonly CompanionMcpServerView[];
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-2.5 border-t border-line-soft pt-3.5">
       <div className="flex items-center justify-between text-small-body">
         <span className="flex items-center gap-2 text-muted-foreground">
           <Brain aria-hidden="true" className="size-3.5 text-subtle" />
-          Protected memory rules
+          {m.session_background_protected_memory_rules({}, { locale })}
         </span>
         <span className="font-medium text-fg tabular-nums">
           {memoryRulesCount}
           {memoryNotesCount > 0 ? (
-            <span className="font-normal text-subtle"> · {memoryNotesCount} notes</span>
+            <span className="font-normal text-subtle">
+              {" "}
+              · {memoryNotesCount} {m.session_background_notes_suffix({}, { locale })}
+            </span>
           ) : null}
         </span>
       </div>
@@ -242,7 +275,9 @@ export function CompanionMemoryToolsSection({
           ))}
         </div>
       ) : (
-        <p className="text-eyebrow text-subtle">No MCP servers connected in this scope.</p>
+        <p className="text-eyebrow text-subtle">
+          {m.session_background_no_mcp_servers_connected_in_this_scope({}, { locale })}
+        </p>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
@@ -115,6 +117,8 @@ export function SessionListCatalogNavigation({
     "paging" | "hasMore" | "loadMore" | "failed" | "sessions" | "retry"
   >;
 }) {
+  const locale = useLocale();
+
   const showRetry = catalog.failed && catalog.sessions.length > 0;
   if (!catalog.paging && !catalog.hasMore && !showRetry) return null;
   return (
@@ -131,19 +135,19 @@ export function SessionListCatalogNavigation({
               if (!catalog.paging) catalog.loadMore();
             }}
           >
-            Load more
+            {m.session_sidebar_load_more({}, { locale })}
           </Button>
         ) : null}
         {catalog.paging ? (
           <span role="status" className="text-micro text-subtle">
-            Loading sessions…
+            {m.session_sidebar_loading_sessions_2({}, { locale })}
           </span>
         ) : null}
       </div>
       {/* An empty failed list already states the failure with its one Retry above. */}
       {showRetry ? (
         <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-          Retry loading sessions
+          {m.session_sidebar_retry_loading_sessions({}, { locale })}
         </Button>
       ) : null}
     </div>

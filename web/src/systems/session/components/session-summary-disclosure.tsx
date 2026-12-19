@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { ChevronDown } from "@compozy/ui/icons";
 import {
@@ -21,6 +23,8 @@ export function SessionSummaryDisclosure({
   label: string;
   className?: string;
 }) {
+  const locale = useLocale();
+
   const summaryId = useId();
   return (
     <Popover>
@@ -40,7 +44,10 @@ export function SessionSummaryDisclosure({
       <PopoverContent align="start" side="top" className="w-sm max-w-[calc(100vw-2rem)]">
         <div className="flex items-center justify-between gap-2">
           <PopoverTitle>{label}</PopoverTitle>
-          <CopyIconButton value={detail} copyLabel={`Copy ${label.toLowerCase()}`} />
+          <CopyIconButton
+            value={detail}
+            copyLabel={m.transcript_copy_value({ value: label.toLowerCase() }, { locale })}
+          />
         </div>
         <pre
           tabIndex={0}

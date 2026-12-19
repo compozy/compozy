@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
 import { SessionBoardAlwaysOnCardView } from "./session-board-always-on-card-view";
@@ -45,7 +47,7 @@ import {
   type SessionBoardPrShape,
 } from "../../lib/session-board-card";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/session-display-title";
+import { getSessionDisplayTitle, getUntitledSessionTitle } from "../../lib/session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
@@ -133,9 +135,14 @@ function sessionBoardCardLabel({
     status?.label,
     waiting?.word,
     lineage ? `${lineage.verb} ${lineage.title}` : null,
-    rollup ? `${rollup.total} child ${rollup.total === 1 ? "session" : "sessions"}` : null,
-    rollup?.needsYou ? "A child needs you" : null,
-    draft ? "Unsent draft" : null,
+    rollup
+      ? m.session_board_child_count({
+          total: rollup.total,
+          noun: rollup.total === 1 ? m.session_board_session() : m.session_board_sessions_2(),
+        })
+      : null,
+    rollup?.needsYou ? m.session_board_a_child_needs_you() : null,
+    draft ? m.session_board_unsent_draft() : null,
     sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime),
     formatRelativeTime(session.updated_at),
   ]
@@ -159,7 +166,7 @@ function buildSessionBoardCardViewModel({
   linkedMore: string | undefined;
 }) {
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const untitled = title === UNTITLED_SESSION_TITLE;
+  const untitled = title === getUntitledSessionTitle();
   const status = sessionBoardCardStatus(session);
   const attention =
     session.attention === ENDED_EARLY_ATTENTION
@@ -420,6 +427,8 @@ function SessionBoardCardFooter({
   selection: SessionBoardCardViewProps["selection"];
   creatorBadge: ReactNode;
 }) {
+  const locale = useLocale();
+
   const mark = <SessionListProviderMark runtime={runtime} sessionId={session.id} />;
   return (
     <span className={SESSION_BOARD_CARD_FOOTER_ROW}>
@@ -472,7 +481,7 @@ function SessionBoardCardFooter({
           data-testid={`session-board-card-draft-${session.id}`}
         >
           <PencilLine aria-hidden="true" className="size-3 text-subtle" />
-          Draft
+          {m.session_board_draft({}, { locale })}
         </span>
       ) : null}
       <Time

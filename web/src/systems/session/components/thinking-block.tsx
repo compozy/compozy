@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Brain } from "@compozy/ui/icons";
 
@@ -65,6 +67,8 @@ export function ThinkingBlock({
   revealOpen = false,
   onRevealRelease,
 }: ThinkingBlockProps) {
+  const locale = useLocale();
+
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const live = !thinkingComplete;
   // Live reasoning rests as one line of what it is thinking now; its body opens
@@ -97,7 +101,9 @@ export function ThinkingBlock({
               {preview}
             </span>
           ) : (
-            <span className="session-shimmer text-small-body">Thinking…</span>
+            <span className="session-shimmer text-small-body">
+              {m.transcript_cards_thinking({}, { locale })}
+            </span>
           )}
         </button>
       ) : (
@@ -108,7 +114,7 @@ export function ThinkingBlock({
           icon={<Brain aria-hidden="true" className="size-3 shrink-0 text-subtle" />}
           label={
             <>
-              Thought
+              {m.transcript_cards_thought({}, { locale })}
               {preview ? (
                 <span className="ml-transcript-inline-gap text-faint">{preview}</span>
               ) : null}
@@ -119,7 +125,7 @@ export function ThinkingBlock({
       )}
       {open ? (
         <div
-          aria-label="Reasoning"
+          aria-label={m.transcript_cards_reasoning({}, { locale })}
           data-slot="thinking-detail"
           data-testid="thinking-content"
           role="region"

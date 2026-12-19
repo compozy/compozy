@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { Link2, Sparkles } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -23,14 +25,26 @@ const COPY: Record<
   { description: string; note: string; confirmLabel: string }
 > = {
   upgrade: {
-    description: "Continue on another computer is part of Compozy Pro.",
-    note: "Move a session with its conversation and its code to any computer you link, then pick it up there.",
-    confirmLabel: "Upgrade",
+    get description() {
+      return m.session_moves_continue_on_another_computer_is_part_of_compozy();
+    },
+    get note() {
+      return m.session_moves_move_a_session_with_its_conversation_and_its();
+    },
+    get confirmLabel() {
+      return m.session_moves_upgrade();
+    },
   },
   link: {
-    description: "Link this computer to move sessions between computers.",
-    note: "Linking adds this computer to your account and turns on remote access.",
-    confirmLabel: "Link this computer",
+    get description() {
+      return m.session_moves_link_this_computer_to_move_sessions_between_computers();
+    },
+    get note() {
+      return m.session_moves_linking_adds_this_computer_to_your_account_and();
+    },
+    get confirmLabel() {
+      return m.session_moves_link_this_computer();
+    },
   },
 };
 
@@ -49,16 +63,18 @@ export function SessionMoveAccessDialogView({
   body,
   onOpenComputers,
 }: SessionMoveAccessDialogViewProps) {
+  const locale = useLocale();
+
   const copy = COPY[reason];
   return (
     <ConfirmDialog
       alternateAction={
         reason === "link" && error && onOpenComputers
-          ? { label: "Open Computers", onSelect: onOpenComputers }
+          ? { label: m.session_moves_open_computers({}, { locale }), onSelect: onOpenComputers }
           : undefined
       }
       body={body}
-      cancelLabel="Not now"
+      cancelLabel={m.session_moves_not_now({}, { locale })}
       confirmButtonProps={{ "data-testid": "session-move-access-confirm" }}
       confirmIcon={reason === "upgrade" ? Sparkles : Link2}
       confirmLabel={copy.confirmLabel}
@@ -77,7 +93,7 @@ export function SessionMoveAccessDialogView({
       onConfirm={onAction}
       onOpenChange={onOpenChange}
       open={open}
-      title="Continue on another computer"
+      title={m.session_moves_continue_on_another_computer({}, { locale })}
       tone="brand"
     />
   );

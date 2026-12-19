@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
 import { CheckCircle2, Pause, Play, Square, X } from "@compozy/ui/icons";
 
@@ -37,11 +39,11 @@ function primaryAction({
     return onClear
       ? {
           action: "clear" as const,
-          label: "Clear goal",
-          pending: "Clearing…",
+          label: m.session_inspector_clear_goal(),
+          pending: m.session_inspector_clearing(),
           Icon: X,
           onAct: onClear,
-          hint: "Hide this goal. Its run history is kept.",
+          hint: m.session_inspector_hide_this_goal_its_run_history_is_kept(),
         }
       : null;
   }
@@ -49,11 +51,11 @@ function primaryAction({
     return onApprove
       ? {
           action: "approve" as const,
-          label: "Approve goal",
-          pending: "Approving…",
+          label: m.session_inspector_approve_goal(),
+          pending: m.session_inspector_approving(),
           Icon: CheckCircle2,
           onAct: onApprove,
-          hint: "Approve the requested continuation of this goal.",
+          hint: m.session_inspector_approve_the_requested_continuation_of_this_goal(),
         }
       : null;
   }
@@ -61,31 +63,31 @@ function primaryAction({
     return onResume
       ? {
           action: "resume" as const,
-          label: "Resume goal",
-          pending: "Resuming…",
+          label: m.session_inspector_resume_goal(),
+          pending: m.session_inspector_resuming(),
           Icon: Play,
           onAct: onResume,
-          hint: "Continue this goal from its saved progress.",
+          hint: m.session_inspector_continue_this_goal_from_its_saved_progress(),
         }
       : null;
   }
   if (snapshot.pause_requested && onPause)
     return {
       action: "pause" as const,
-      label: "Pausing…",
-      pending: "Pausing…",
+      label: m.session_inspector_pausing(),
+      pending: m.session_inspector_pausing(),
       Icon: Pause,
       onAct: onPause,
-      hint: "The current goal turn is being interrupted. No further goal turns will start.",
+      hint: m.session_inspector_the_current_goal_turn_is_being_interrupted_no(),
     };
   return (snapshot.status === "active" || snapshot.status === "waiting") && onPause
     ? {
         action: "pause" as const,
-        label: "Pause goal",
-        pending: "Pausing…",
+        label: m.session_inspector_pause_goal(),
+        pending: m.session_inspector_pausing(),
         Icon: Pause,
         onAct: onPause,
-        hint: "Interrupt the current goal turn. No further goal turns run until you resume.",
+        hint: m.session_inspector_interrupt_the_current_goal_turn_no_further_goal(),
       }
     : null;
 }
@@ -145,6 +147,8 @@ function GoalPrimaryControl({
 
 /** Goal controls share their state and objective; stopping retains the run until explicitly cleared. */
 export function SessionGoalControls(props: SessionGoalControlsProps) {
+  const locale = useLocale();
+
   const [stopRunId, setStopRunId] = useState<string | null>(null);
   const primary = primaryAction(props);
   const stoppable = props.snapshot?.live === true && props.onStop !== undefined;
@@ -153,7 +157,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-1"
-      aria-label="Goal controls"
+      aria-label={m.session_inspector_goal_controls({}, { locale })}
       role="group"
     >
       {primary ? (
@@ -178,7 +182,9 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
           ) : (
             <Square aria-hidden="true" className="size-3" />
           )}
-          {props.pendingAction === "stop" ? "Stopping…" : "Stop goal"}
+          {props.pendingAction === "stop"
+            ? m.session_inspector_stopping({}, { locale })
+            : m.session_inspector_stop_goal({}, { locale })}
         </Button>
       ) : null}
       <ConfirmDialog
@@ -186,11 +192,14 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
         onOpenChange={open => {
           if (!open) setStopRunId(null);
         }}
-        title="Stop this goal?"
-        description="This interrupts the current goal turn and ends the goal. You can start a new goal later; this one cannot be resumed."
-        note="The session and run history are kept. Use Pause goal if you want to continue later."
-        confirmLabel="Stop goal"
-        cancelLabel="Keep goal"
+        title={m.session_inspector_stop_this_goal({}, { locale })}
+        description={m.session_inspector_this_interrupts_the_current_goal_turn_and_ends(
+          {},
+          { locale }
+        )}
+        note={m.session_inspector_the_session_and_run_history_are_kept_use({}, { locale })}
+        confirmLabel={m.session_inspector_stop_goal({}, { locale })}
+        cancelLabel={m.session_inspector_keep_goal({}, { locale })}
         icon={Square}
         onConfirm={() => {
           setStopRunId(null);

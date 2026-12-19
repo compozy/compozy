@@ -12,8 +12,8 @@ export interface SessionProcessChoiceCopy {
   note: string;
 }
 
-const KEEP_LABEL = m.session_management_keep_processes_running();
-const KEEP_NOTE = m.session_management_kept_processes_stay_listed_on_the_sessions_composer();
+const getKeepLabel = m.session_management_keep_processes_running;
+const getKeepNote = m.session_management_kept_processes_stay_listed_on_the_sessions_composer;
 
 function titleFor(action: SessionProcessChoiceAction, sessions: number): string {
   const verb =
@@ -61,11 +61,11 @@ export function sessionProcessChoiceCopy(
         ? m.session_management_this_session_started_count_that_running({ count, running })
         : m.session_management_these_sessions_started_count_that_running({ count, running }),
     confirmLabel: confirmFor(action, sessions, count),
-    keepLabel: KEEP_LABEL,
+    keepLabel: getKeepLabel(),
     note:
       action === "delete"
         ? m.session_management_kept_processes_stay_listed_under_processes_left_running()
-        : KEEP_NOTE,
+        : getKeepNote(),
   };
 }
 

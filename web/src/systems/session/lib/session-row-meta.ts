@@ -9,7 +9,7 @@ import { maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
 import { sessionMovedTargetName } from "./session-move-state";
-import { SUBAGENT_OF_DELETED_SESSION } from "./session-subagent-summary";
+import { getSubagentOfDeletedSession } from "./session-subagent-summary";
 
 export interface RowMeta {
   /** The meta line has something of its own to show. */
@@ -54,7 +54,7 @@ export function rowMeta({
   const masked = maskedAttentionNote(session, signal.label);
   if (masked !== null) attention.push(masked);
   const notes: string[] = [];
-  if (orphanedSubagent) notes.push(SUBAGENT_OF_DELETED_SESSION);
+  if (orphanedSubagent) notes.push(getSubagentOfDeletedSession());
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);
   if (movedTo !== null) notes.push(m.session_status_moved_to_moved_to({ moved_to: movedTo }));

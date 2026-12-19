@@ -38,15 +38,15 @@ export const SESSION_LIST_MAX_AUTO_PAGES = 8;
 
 /** Shown in the toolbar while the stored `manual` sort cannot apply to what is listed. */
 export const SESSION_LIST_MANUAL_SORT_NOTE =
-  m.session_list_manual_order_applies_inside_one_project_and_profile();
+  m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale: "en" });
 
 /** Shown when multiple computers are visible (`O3`). */
-export const SESSION_LIST_MANUAL_SORT_MULTI_COMPUTER_NOTE =
-  m.session_list_manual_order_applies_inside_one_project_and_profile_2();
+export const getSessionListManualSortMultiComputerNote =
+  m.session_list_manual_order_applies_inside_one_project_and_profile_2;
 
 /** Shown on the disabled toolbar New folder button while multiple computers are visible (`Q-G`). */
-export const SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE =
-  m.session_list_folders_live_on_one_computer_use_the_of();
+export const getSessionListNewFolderMultiComputerNote =
+  m.session_list_folders_live_on_one_computer_use_the_of;
 
 export function focusedScopeName(
   scope: DataScope | null,
@@ -128,8 +128,8 @@ export function manualSortNote(
 ): string | null {
   if (sort !== "manual" || !manualBlocked) return null;
   return multiComputer
-    ? SESSION_LIST_MANUAL_SORT_MULTI_COMPUTER_NOTE
-    : SESSION_LIST_MANUAL_SORT_NOTE;
+    ? getSessionListManualSortMultiComputerNote()
+    : m.session_list_manual_order_applies_inside_one_project_and_profile();
 }
 
 export function newFolderUnavailableReason(
@@ -139,7 +139,7 @@ export function newFolderUnavailableReason(
   groupBy: SessionListGroupBy,
   multiComputer = false
 ): string | null {
-  if (multiComputer) return SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE;
+  if (multiComputer) return getSessionListNewFolderMultiComputerNote();
   if (groupBy === "project" && breadth.allProjects) {
     return breadth.allProfiles
       ? m.session_list_project_folders_belong_to_one_profile_choose_a()

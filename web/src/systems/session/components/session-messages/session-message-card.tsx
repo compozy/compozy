@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, Reply, Scissors } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -20,10 +22,30 @@ import {
 export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
 const DELIVERY_CHIP: Record<SessionMessageDelivery, { label: string; icon: ReactNode }> = {
-  pending: { label: "Pending", icon: <CornerDownRight aria-hidden="true" /> },
-  steered: { label: "Steered", icon: <CornerDownRight aria-hidden="true" /> },
-  interrupted: { label: "Interrupted", icon: <Scissors aria-hidden="true" /> },
-  superseded: { label: "Superseded", icon: <CornerDownRight aria-hidden="true" /> },
+  pending: {
+    get label() {
+      return m.transcript_messages_pending();
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
+  steered: {
+    get label() {
+      return m.transcript_messages_steered();
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
+  interrupted: {
+    get label() {
+      return m.transcript_messages_interrupted();
+    },
+    icon: <Scissors aria-hidden="true" />,
+  },
+  superseded: {
+    get label() {
+      return m.transcript_messages_superseded();
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
 };
 
 export interface SessionMessageCardProps {
@@ -56,12 +78,14 @@ export function SessionMessageCard({
   attachments,
   children,
 }: SessionMessageCardProps) {
+  const locale = useLocale();
+
   const chip = delivery ? DELIVERY_CHIP[delivery] : null;
   const superseded = delivery === "superseded";
   const name = sessionPartyPhrase("Message from", sender);
   return (
     <SessionMessageFrame
-      aria-label={superseded ? `${name}, superseded` : name}
+      aria-label={superseded ? m.transcript_messages_name_superseded({ name }, { locale }) : name}
       aria-busy={sender.pending || undefined}
       data-testid="session-message-card"
       data-delivery={delivery ?? undefined}
@@ -85,7 +109,11 @@ export function SessionMessageCard({
       }
       header={
         <>
-          <SessionMessagePartyLabel verb="From" party={sender} onOpen={onOpenSender} />
+          <SessionMessagePartyLabel
+            verb={m.transcript_messages_from({}, { locale })}
+            party={sender}
+            onOpen={onOpenSender}
+          />
           <span className="order-last flex w-full flex-wrap items-center gap-x-1.5 gap-y-1 empty:hidden @min-[18rem]/message-header:contents">
             {chip ? (
               <SessionMessageChip icon={chip.icon} subtle={superseded}>
@@ -95,7 +123,7 @@ export function SessionMessageCard({
             {replyTo}
             {replyRequested ? (
               <SessionMessageChip icon={<Reply aria-hidden="true" />}>
-                Reply requested
+                {m.transcript_messages_reply_requested({}, { locale })}
               </SessionMessageChip>
             ) : null}
           </span>

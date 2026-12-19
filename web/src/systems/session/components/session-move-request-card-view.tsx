@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, MonitorUp } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -122,6 +124,8 @@ const SETTLED_REQUEST_STATUSES: ReadonlySet<SessionMoveRequestStatus> = new Set(
  * keeps the composer visible below. Settled requests leave a crisp receipt in the transcript.
  */
 export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProps) {
+  const locale = useLocale();
+
   const { status, targets, selectedId } = props;
   if (SETTLED_REQUEST_STATUSES.has(status)) {
     return <SettledMoveReceipt {...props} />;
@@ -131,7 +135,7 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
     return (
       <MovingRequestLine
         progressLabel={props.progressLabel}
-        targetName={target?.name ?? "the other computer"}
+        targetName={target?.name ?? m.session_moves_the_other_computer({}, { locale })}
       />
     );
   }
@@ -142,7 +146,7 @@ export function SessionMoveRequestCardView(props: SessionMoveRequestCardViewProp
         onCancel={props.onCancelPending ?? props.onDismiss}
         notice={props.writersNotice ?? "changed"}
         onConfirm={props.onConfirm}
-        targetName={target?.name ?? "the other computer"}
+        targetName={target?.name ?? m.session_moves_the_other_computer({}, { locale })}
         writers={props.writers ?? []}
       />
     );
@@ -157,19 +161,27 @@ function OpenMoveRequestCard({
   props: SessionMoveRequestCardViewProps;
   target: SessionMoveTargetRow | null;
 }) {
+  const locale = useLocale();
+
   const { status, targets, selectedId } = props;
   const confirming = status === "confirming" && target !== null;
   const pending = status === "pending-after-turn";
   const canMove = target !== null && target.refusal === null && status !== "refused";
   const title = confirming
-    ? `Confirm move to ${target.name}`
+    ? m.session_moves_confirm_move_to_name({ name: target.name }, { locale })
     : target && status !== "refused"
-      ? `${props.agentName} suggests moving to ${target.name}`
-      : `${props.agentName} suggests continuing on another computer`;
+      ? m.session_moves_agent_name_suggests_moving_to_name(
+          { agent_name: props.agentName, name: target.name },
+          { locale }
+        )
+      : m.session_moves_agent_name_suggests_continuing_on_another_computer(
+          { agent_name: props.agentName },
+          { locale }
+        );
 
   return (
     <Dock
-      aria-label="Move request"
+      aria-label={m.session_moves_move_request({}, { locale })}
       className="max-h-[min(50dvh,430px)] overflow-y-auto wrap-anywhere"
       data-status={status}
       data-testid="session-move-request"
@@ -206,7 +218,10 @@ function OpenMoveRequestCard({
           />
         )}
 
-        <MoveRequestDetails {...props} targetName={target?.name ?? "the other computer"} />
+        <MoveRequestDetails
+          {...props}
+          targetName={target?.name ?? m.session_moves_the_other_computer({}, { locale })}
+        />
       </Dock.Body>
 
       <MoveRequestActions
@@ -227,6 +242,8 @@ function MoveRequestConfirmation({
   props: SessionMoveRequestCardViewProps;
   target: SessionMoveTargetRow;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <ConfirmRouteBar
@@ -237,7 +254,9 @@ function MoveRequestConfirmation({
       />
       {props.profile && props.profile.options.length > 1 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-small-body">
-          <span className="text-muted-foreground">Profile on {target.name}</span>
+          <span className="text-muted-foreground">
+            {m.session_moves_profile_on({}, { locale })} {target.name}
+          </span>
           <Select
             onValueChange={v => {
               if (v) props.profile?.onChange(v);
@@ -245,7 +264,7 @@ function MoveRequestConfirmation({
             value={props.profile.value}
           >
             <SelectTrigger
-              aria-label={`Profile on ${target.name}`}
+              aria-label={m.session_moves_profile_on_target({ target: target.name }, { locale })}
               className="h-7 w-auto min-w-32 text-small-body"
             >
               <SelectValue>{sessionMoveProfileName(props.profile)}</SelectValue>
@@ -283,9 +302,12 @@ function MoveRequestConfirmation({
       />
       {props.writers && props.writers.length > 0 ? (
         <SessionMoveSection
-          helpContent={`Running processes stop cleanly on ${props.sourceName} before copying. They do not restart automatically.`}
-          helpLabel="About stopping processes"
-          label="Stops before copy"
+          helpContent={m.session_moves_running_processes_stop_cleanly_on_source_name_before(
+            { source_name: props.sourceName },
+            { locale }
+          )}
+          helpLabel={m.session_moves_about_stopping_processes({}, { locale })}
+          label={m.session_moves_stops_before_copy({}, { locale })}
         >
           <SessionMoveWriterList writers={props.writers} />
         </SessionMoveSection>
@@ -305,6 +327,8 @@ function MoveRequestDetails(
     "agentName" | "capture" | "sourceName" | "continuationPrompt" | "notes"
   > & { targetName: string }
 ) {
+  const locale = useLocale();
+
   const [nextOpen, setNextOpen] = useState(false);
   return (
     <Collapsible className="flex flex-col gap-2" onOpenChange={setNextOpen} open={nextOpen}>
@@ -312,7 +336,7 @@ function MoveRequestDetails(
         {props.capture ? (
           <div className="flex min-w-0 items-center gap-1.5">
             <SessionMoveLedger capture={props.capture} />
-            <HelpTip label="About what moves">
+            <HelpTip label={m.session_moves_about_what_moves({}, { locale })}>
               {sessionMoveCaptureHelp(props.notes ?? [], props.sourceName, props.targetName)}
             </HelpTip>
           </div>
@@ -333,7 +357,8 @@ function MoveRequestDetails(
             aria-hidden="true"
             className={cn("size-3 transition-transform duration-base", nextOpen && "rotate-90")}
           />
-          What {props.agentName} does next
+          {m.session_moves_what({}, { locale })} {props.agentName}{" "}
+          {m.session_moves_does_next({}, { locale })}
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent>
@@ -361,10 +386,15 @@ function MoveRequestActions({
   pending: boolean;
   canMove: boolean;
 }) {
+  const locale = useLocale();
+
   return pending ? (
     <Dock.Status className="flex items-center gap-2 border-t border-line-soft pt-2.5" role="status">
       <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1">Moves to {target?.name} after this turn.</span>
+      <span className="min-w-0 flex-1">
+        {m.session_moves_moves_to({}, { locale })} {target?.name}{" "}
+        {m.session_moves_after_this_turn({}, { locale })}
+      </span>
       {props.onCancelPending ? (
         <Button
           className="h-auto px-0"
@@ -373,7 +403,7 @@ function MoveRequestActions({
           type="button"
           variant="link"
         >
-          Cancel
+          {m.session_moves_cancel({}, { locale })}
         </Button>
       ) : null}
     </Dock.Status>
@@ -387,11 +417,11 @@ function MoveRequestActions({
           type="button"
           variant="ghost"
         >
-          Back
+          {m.session_moves_back({}, { locale })}
         </Button>
       ) : null}
       <Button onClick={props.onDismiss} size="sm" type="button" variant="ghost">
-        Dismiss
+        {m.session_moves_dismiss({}, { locale })}
         <Dock.Key>Esc</Dock.Key>
       </Button>
       <Button
@@ -404,8 +434,8 @@ function MoveRequestActions({
         {confirming && props.confirmLabel
           ? props.confirmLabel
           : target
-            ? `Move to ${target.name}`
-            : "Move"}
+            ? m.session_moves_move_to_name({ name: target.name }, { locale })
+            : m.session_moves_move({}, { locale })}
         <Dock.Key>⏎</Dock.Key>
       </Button>
     </Dock.Actions>

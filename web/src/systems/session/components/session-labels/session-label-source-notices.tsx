@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, TriangleAlert, WifiOff } from "@compozy/ui/icons";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext } from "react";
@@ -44,6 +46,8 @@ export function SessionLabelSourceNotices({
   excludeLoadingComputerIds,
   excludeUncountedNames,
 }: SessionLabelSourceNoticesProps) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   if (!health.active) return null;
 
@@ -81,7 +85,7 @@ export function SessionLabelSourceNotices({
       className="flex flex-col gap-1"
       data-testid={`${testIdPrefix}-label-source-notices`}
       role="region"
-      aria-label="Label source status"
+      aria-label={m.session_labels_label_source_status({}, { locale })}
     >
       {loading.map(item => (
         <div
@@ -107,7 +111,7 @@ export function SessionLabelSourceNotices({
               testId={`${testIdPrefix}-label-source-failed-${suffix}`}
               tone="warning"
             >
-              Couldn’t load labels from {item.label}.
+              {m.session_labels_couldnt_load_labels_from({}, { locale })} {item.label}.
             </SessionListComputerNote>
           );
         }
@@ -133,7 +137,8 @@ export function SessionLabelSourceNotices({
           testId={`${testIdPrefix}-label-source-forbidden-${sourceTestIdSuffix(item)}`}
           tone="warning"
         >
-          Label access on {item.label} was denied. Its sessions are hidden from this label view.
+          {m.session_labels_label_access_on({}, { locale })} {item.label}{" "}
+          {m.session_labels_was_denied_its_sessions_are_hidden_from_this({}, { locale })}
         </SessionListComputerNote>
       ))}
 
@@ -144,7 +149,8 @@ export function SessionLabelSourceNotices({
           testId={`${testIdPrefix}-label-source-unsupported-${sourceTestIdSuffix(item)}`}
           tone="warning"
         >
-          Update CompozyOS on {item.label} to load labels in this view.
+          {m.session_labels_update_compozy_os_on({}, { locale })} {item.label}{" "}
+          {m.session_labels_to_load_labels_in_this_view({}, { locale })}
         </SessionListComputerNote>
       ))}
 
@@ -153,7 +159,7 @@ export function SessionLabelSourceNotices({
           icon={health.offline.length > 0 && !health.hasIssues ? WifiOff : TriangleAlert}
           testId={`${testIdPrefix}-label-sources-uncounted`}
         >
-          Partial counts · Not counted: {uncountedNames.join(", ")}
+          {m.session_labels_partial_counts_not_counted({}, { locale })} {uncountedNames.join(", ")}
         </SessionListComputerNote>
       ) : null}
     </div>

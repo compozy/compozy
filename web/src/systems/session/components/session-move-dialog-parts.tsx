@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Shared blocks for the move dialog and agent card: section header with optional (?) HelpTip,
  * from → to route bar, single-line ledger, writer rows, writers-changed alert, split priority
@@ -105,6 +107,8 @@ export function SessionMoveRoute({
   source: SessionMoveComputer;
   target: SessionMoveComputer | null;
 }) {
+  const locale = useLocale();
+
   if (!target) return null;
   return (
     <p
@@ -112,7 +116,10 @@ export function SessionMoveRoute({
       data-testid="session-move-route"
     >
       <ComputerName computer={source} muted />
-      <ArrowRight aria-label="to" className="size-3.5 shrink-0 text-faint" />
+      <ArrowRight
+        aria-label={m.session_moves_to({}, { locale })}
+        className="size-3.5 shrink-0 text-faint"
+      />
       <ComputerName computer={target} />
     </p>
   );
@@ -120,6 +127,8 @@ export function SessionMoveRoute({
 
 /** One compact ledger line: branch, unpushed commits, uncommitted files with diff stat, and size. */
 export function SessionMoveLedger({ capture }: { capture: SessionMoveCapture }) {
+  const locale = useLocale();
+
   const dot = (
     <span aria-hidden="true" className="text-faint">
       ·
@@ -138,11 +147,17 @@ export function SessionMoveLedger({ capture }: { capture: SessionMoveCapture }) 
       </span>
       {dot}
       <span>
-        {capture.unpushedCommits} {capture.unpushedCommits === 1 ? "commit" : "commits"}
+        {capture.unpushedCommits}{" "}
+        {capture.unpushedCommits === 1
+          ? m.session_moves_commit({}, { locale })
+          : m.session_moves_commits({}, { locale })}
       </span>
       {dot}
       <span className="inline-flex items-center gap-1.5">
-        {capture.changedFiles} {capture.changedFiles === 1 ? "file" : "files"}
+        {capture.changedFiles}{" "}
+        {capture.changedFiles === 1
+          ? m.session_moves_file({}, { locale })
+          : m.session_moves_files({}, { locale })}
         {capture.additions !== undefined && capture.deletions !== undefined ? (
           <span className="font-mono text-mono-id tabular-nums">
             <span className="text-success">+{capture.additions}</span>{" "}
@@ -160,6 +175,8 @@ export function SessionMoveLedger({ capture }: { capture: SessionMoveCapture }) 
 
 /** The processes and terminals that stop before the copy. New ones carry a "New" Pill next to the name (Q21). */
 export function SessionMoveWriterList({ writers }: { writers: readonly SessionMoveWriter[] }) {
+  const locale = useLocale();
+
   return (
     <ul
       className="divide-y divide-line-soft overflow-hidden rounded-md border border-line-soft bg-sunken/50"
@@ -176,7 +193,7 @@ export function SessionMoveWriterList({ writers }: { writers: readonly SessionMo
             <span className="min-w-0 wrap-anywhere font-medium text-fg">{writer.name}</span>
             {writer.isNew ? (
               <Pill className="shrink-0" form="tint" size="sm" tone="warning">
-                New
+                {m.session_moves_new({}, { locale })}
               </Pill>
             ) : null}
             <code className="ms-auto min-w-0 wrap-anywhere font-mono text-mono-id text-muted-foreground">
@@ -200,6 +217,8 @@ export function SessionMoveWritersReview({
   writers: readonly SessionMoveWriter[];
   notice?: SessionMoveWritersNotice;
 }) {
+  const locale = useLocale();
+
   const again = notice === "changed-again";
   return (
     <div
@@ -211,10 +230,12 @@ export function SessionMoveWritersReview({
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>
           {again
-            ? "The running processes changed again. Review them again."
-            : "The running processes changed."}
+            ? m.session_moves_the_running_processes_changed_again_review_them_again({}, { locale })
+            : m.session_moves_the_running_processes_changed({}, { locale })}
         </AlertTitle>
-        <AlertDescription>Nothing has stopped yet. These stop before the copy:</AlertDescription>
+        <AlertDescription>
+          {m.session_moves_nothing_has_stopped_yet_these_stop_before_the({}, { locale })}
+        </AlertDescription>
       </Alert>
       <SessionMoveWriterList writers={writers} />
     </div>
@@ -240,6 +261,8 @@ export function SessionMoveHeadsUp({
   sourceName: string;
   targetName: string;
 }) {
+  const locale = useLocale();
+
   const items = notes.filter(note => HEADSUP_KINDS.has(note.kind));
   if (items.length === 0) return null;
   return (
@@ -264,12 +287,15 @@ export function SessionMoveHeadsUp({
             >
               <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
               <span className="min-w-0 flex-1 wrap-anywhere">
-                Continues on{" "}
+                {m.session_moves_continues_on({}, { locale })}{" "}
                 <code className="rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg">
                   {note.derived}
                 </code>
               </span>
-              <HelpTip label="Why the branch name changes" side="top">
+              <HelpTip
+                label={m.session_moves_why_the_branch_name_changes({}, { locale })}
+                side="top"
+              >
                 {sessionMoveNoteText(note, sourceName, targetName)}
               </HelpTip>
             </div>
@@ -284,7 +310,9 @@ export function SessionMoveHeadsUp({
             >
               <FolderGit2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
               <span className="min-w-0 flex-1">
-                Clones <code className="font-mono text-mono-id text-fg">{note.originUrl}</code> into{" "}
+                {m.session_moves_clones({}, { locale })}{" "}
+                <code className="font-mono text-mono-id text-fg">{note.originUrl}</code>{" "}
+                {m.session_moves_into({}, { locale })}{" "}
                 <code className="font-mono text-mono-id text-fg">{note.path}</code>
               </span>
             </div>
@@ -298,10 +326,13 @@ export function SessionMoveHeadsUp({
               key={note.kind}
             >
               <Clock aria-hidden="true" className="size-3.5 shrink-0 text-info" />
-              <span>Moves after this turn finishes.</span>
-              <HelpTip label="About moving during a turn" side="top">
-                {sessionMoveNoteText(note, sourceName, targetName)} Sending another message cancels
-                the pending move.
+              <span>{m.session_moves_moves_after_this_turn_finishes({}, { locale })}</span>
+              <HelpTip
+                label={m.session_moves_about_moving_during_a_turn({}, { locale })}
+                side="top"
+              >
+                {sessionMoveNoteText(note, sourceName, targetName)}{" "}
+                {m.session_moves_sending_another_message_cancels_the_pending_move({}, { locale })}
               </HelpTip>
             </div>
           );
@@ -373,6 +404,8 @@ export function SessionMoveMessageField({
   defaultOpen?: boolean;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen || value !== "");
   return (
     <Collapsible className="flex flex-col gap-2" onOpenChange={setOpen} open={open}>
@@ -390,15 +423,15 @@ export function SessionMoveMessageField({
           aria-hidden="true"
           className={cn("size-3.5 transition-transform duration-base", open && "rotate-90")}
         />
-        Add a message for the agent
+        {m.session_moves_add_a_message_for_the_agent({}, { locale })}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <Textarea
-          aria-label="Message for the agent"
+          aria-label={m.session_moves_message_for_the_agent({}, { locale })}
           className="min-h-20"
           disabled={disabled}
           onChange={event => onChange(event.target.value)}
-          placeholder="Run the full e2e suite and report failures."
+          placeholder={m.session_moves_run_the_full_e2e_suite_and_report_failures({}, { locale })}
           value={value}
         />
       </CollapsibleContent>

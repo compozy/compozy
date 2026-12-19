@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { DiffCard, type DiffCardLine } from "@compozy/ui";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -37,6 +39,8 @@ export function ToolDiffBody({
   lines: readonly AlignedDiffLine[];
   testId: string;
 }) {
+  const locale = useLocale();
+
   const [showFull, setShowFull] = useState(false);
   const visible = showFull ? lines : collapsedWindow(lines);
   const hidden = lines.length - visible.length;
@@ -60,7 +64,8 @@ export function ToolDiffBody({
             className="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-xs px-1 text-left text-transcript-meta text-subtle transition-colors duration-base hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none motion-reduce:transition-none"
           >
             <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0" />
-            Show full diff ({lines.length} lines)
+            {m.transcript_cards_show_full_diff({}, { locale })}
+            {lines.length} {m.transcript_cards_lines_2({}, { locale })}
           </button>
         ) : undefined
       }

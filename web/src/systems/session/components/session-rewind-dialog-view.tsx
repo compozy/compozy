@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Pure presentation view for `SessionRewindDialog` (`_uiux.md` S2).
  * Promoted directly from the approved session-checkpoint-rewind prototype,
@@ -94,16 +97,18 @@ function deriveRewindDialogViewState({
       (loading || !preview || queuedBlocked || truncatedBlocked || errorBlocksConfirm));
   const primaryLabel = submitting
     ? activeTurnRunning
-      ? "Stopping and rewinding…"
-      : "Rewinding…"
+      ? m.session_dialogs_stopping_and_rewinding()
+      : m.session_dialogs_rewinding()
     : attemptLocked
-      ? "Try again"
+      ? m.session_dialogs_try_again()
       : activeTurnRunning
-        ? "Stop and rewind"
-        : "Rewind";
+        ? m.session_dialogs_stop_and_rewind()
+        : m.session_dialogs_rewind();
   const footerHint =
     truncatedBlocked && preview
-      ? `Load all ${preview.totalFilesToRestore.toLocaleString("en-US")} files before restoring files.`
+      ? m.session_dialogs_load_all_value_files_before_restoring_files({
+          value: preview.totalFilesToRestore.toLocaleString(getLocale()),
+        })
       : null;
 
   return { attemptLocked, busy, primaryDisabled, primaryLabel, footerHint };
@@ -165,6 +170,8 @@ function RewindDialogFooter({
   onCancel: () => void;
   onPrimaryClick: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <DialogFooter className="min-h-editor-footer items-center gap-2 sm:flex-wrap" variant="ruled">
       {onBack ? (
@@ -177,7 +184,7 @@ function RewindDialogFooter({
           variant="ghost"
         >
           <ChevronLeft aria-hidden="true" className="size-3.5" />
-          Checkpoints
+          {m.session_dialogs_checkpoints_2({}, { locale })}
         </Button>
       ) : footerHint ? (
         <span className="me-auto min-w-0 text-form-hint text-muted-foreground">{footerHint}</span>
@@ -190,7 +197,7 @@ function RewindDialogFooter({
         type="button"
         variant="outline"
       >
-        Cancel
+        {m.session_dialogs_cancel({}, { locale })}
       </Button>
       <Button
         data-testid="session-rewind-confirm"
@@ -215,6 +222,8 @@ function RewindDialogFooter({
  * workspace files to before a chosen checkpoint.
  */
 export function SessionRewindDialogView(props: SessionRewindDialogViewProps) {
+  const locale = useLocale();
+
   const loading = props.loading ?? false;
   const submitting = props.submitting ?? false;
   const recoveringCheckout = props.recoveringCheckout ?? false;
@@ -247,10 +256,13 @@ export function SessionRewindDialogView(props: SessionRewindDialogViewProps) {
         unframed
       >
         <EntityDialogHeader
-          description="Removes later turns so the agent continues cleanly from here."
+          description={m.session_dialogs_removes_later_turns_so_the_agent_continues_cleanly(
+            {},
+            { locale }
+          )}
           icon={RotateCcw}
           onClose={viewState.busy ? undefined : () => props.onOpenChange(false)}
-          title="Rewind session"
+          title={m.session_dialogs_rewind_session({}, { locale })}
           tone="neutral"
         />
 

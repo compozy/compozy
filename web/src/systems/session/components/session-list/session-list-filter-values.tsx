@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /** The marks and values the session list's Filter facets draw in their menus and chips. */
 import { KindIcon, providerKindIconRegistry, type FilterOption } from "@compozy/ui";
 
@@ -33,6 +35,8 @@ export function SessionListFilterChipValues({
   values: readonly string[];
   options: readonly FilterOption<string>[];
 }) {
+  const locale = useLocale();
+
   const picked = values.map(
     value => options.find(option => option.value === value) ?? { value, label: value }
   );
@@ -51,7 +55,9 @@ export function SessionListFilterChipValues({
         ))}
       </span>
       <span className="max-w-36 truncate">
-        {shown.length === 0 ? "Select" : shown.map(option => option.label).join(", ")}
+        {shown.length === 0
+          ? m.session_sidebar_select({}, { locale })
+          : shown.map(option => option.label).join(", ")}
       </span>
       {rest > 0 ? <span className="shrink-0 text-subtle tabular-nums">+{rest}</span> : null}
     </span>

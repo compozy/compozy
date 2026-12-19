@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ChevronsDownUp, ChevronsUpDown, FolderTree, type LucideIcon } from "@compozy/ui/icons";
 
@@ -21,9 +23,33 @@ import { SESSION_FOLD_ALLS, type SessionFoldAll } from "../../lib/session-sideba
 type SessionFoldChoice = Exclude<SessionFoldAll, null>;
 
 const FOLD_ITEMS: Record<SessionFoldChoice, { label: string; state: string; icon: LucideIcon }> = {
-  groups: { label: "Expand groups", state: "Groups expanded", icon: FolderTree },
-  expanded: { label: "Expand all", state: "All expanded", icon: ChevronsUpDown },
-  collapsed: { label: "Collapse all", state: "All collapsed", icon: ChevronsDownUp },
+  groups: {
+    get label() {
+      return m.session_sidebar_expand_groups();
+    },
+    get state() {
+      return m.session_sidebar_groups_expanded();
+    },
+    icon: FolderTree,
+  },
+  expanded: {
+    get label() {
+      return m.session_sidebar_expand_all();
+    },
+    get state() {
+      return m.session_sidebar_all_expanded();
+    },
+    icon: ChevronsUpDown,
+  },
+  collapsed: {
+    get label() {
+      return m.session_sidebar_collapse_all();
+    },
+    get state() {
+      return m.session_sidebar_all_collapsed();
+    },
+    icon: ChevronsDownUp,
+  },
 };
 
 export interface SessionFoldMenuProps {
@@ -45,8 +71,10 @@ export function SessionFoldMenu({
   testId,
   className,
 }: SessionFoldMenuProps) {
+  const locale = useLocale();
+
   const current = foldAll === null ? null : FOLD_ITEMS[foldAll];
-  const state = current?.state ?? "Expand or collapse";
+  const state = current?.state ?? m.session_sidebar_expand_or_collapse({}, { locale });
   // Hover only: focus returns to the trigger when the menu closes, and a tooltip opened by that
   // focus would take the next Escape meant for the surrounding dialog.
   const [tooltipOpen, setTooltipOpen] = useState(false);

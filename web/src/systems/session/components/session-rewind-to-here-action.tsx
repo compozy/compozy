@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -10,6 +12,8 @@ import { useSessionRewindToHereAction } from "../hooks/use-session-rewind-to-her
  * attachment-only user messages where Edit message is omitted.
  */
 export function SessionRewindToHereAction() {
+  const locale = useLocale();
+
   const action = useSessionRewindToHereAction();
 
   if (!action.available) {
@@ -18,7 +22,7 @@ export function SessionRewindToHereAction() {
 
   return (
     <Button
-      aria-label="Rewind to here"
+      aria-label={m.session_dialogs_rewind_to_here({}, { locale })}
       data-testid="user-message-rewind-to-here"
       disabled={action.busy}
       onClick={action.trigger}
@@ -27,7 +31,7 @@ export function SessionRewindToHereAction() {
       variant="quiet"
     >
       <RotateCcw aria-hidden="true" />
-      Rewind to here
+      {m.session_dialogs_rewind_to_here({}, { locale })}
     </Button>
   );
 }

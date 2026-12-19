@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Spinner } from "@compozy/ui";
 
@@ -68,6 +70,8 @@ function SessionContextCompactControl({
   session: SessionPayload;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const running = hasActivePrompt(session);
   const { error, isPending, mutate, reset } = useCompactSession(workspaceId, session.id);
 
@@ -80,7 +84,7 @@ function SessionContextCompactControl({
     <SessionContextCompactView
       disabled={!canCompactNow(session)}
       error={error ? describeCompactionFailure(error) : null}
-      label="Compact now"
+      label={m.session_inspector_compact_now({}, { locale })}
       onCompact={() => mutate()}
       pending={isPending}
     />
@@ -99,6 +103,8 @@ function SessionContextCompactFallback({
   session: SessionPayload;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const invoke = useInvokeSessionCommand(workspaceId, session.id);
   const [receipt, setReceipt] = useState<string>();
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +113,7 @@ function SessionContextCompactFallback({
     <SessionContextCompactView
       disabled={!canSendCompactionFallback(session)}
       error={error}
-      label="Send /compact anyway"
+      label={m.session_inspector_send_compact_anyway({}, { locale })}
       onCompact={() => {
         setError(null);
         // A new attempt owns the row: the previous receipt described a send
@@ -120,7 +126,11 @@ function SessionContextCompactFallback({
           },
           {
             onSuccess: result => {
-              setReceipt(result.advertised ? "Accepted" : "Sent (not advertised)");
+              setReceipt(
+                result.advertised
+                  ? m.session_inspector_accepted({}, { locale })
+                  : m.session_inspector_sent_not_advertised({}, { locale })
+              );
             },
             onError: failure => setError(failure.message),
           }

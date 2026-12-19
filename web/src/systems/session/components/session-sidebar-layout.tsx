@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -38,6 +40,8 @@ export function SessionSidebarLayout({
   /** The session pane right of the rail. */
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   const layout = useSessionSidebarLayout();
   const { phone } = layout;
 
@@ -69,7 +73,7 @@ export function SessionSidebarLayout({
         </ResizablePanel>
         {/* The library's own reset targets the mount size, so the group resets to the default. */}
         <ResizableHandle
-          aria-label="Resize sessions sidebar"
+          aria-label={m.session_sidebar_resize_sessions_sidebar({}, { locale })}
           className={cn(!layout.open && "hidden")}
           disableDoubleClick
           elementRef={layout.handleRef}
@@ -91,7 +95,7 @@ export function SessionSidebarLayout({
             aria-describedby={undefined}
           >
             <SheetTitle className="flex h-window-head shrink-0 items-center border-b border-line px-4">
-              Sessions
+              {m.session_sidebar_sessions({}, { locale })}
             </SheetTitle>
             <div className="min-h-0 flex-1">{sidebar}</div>
           </SheetContent>

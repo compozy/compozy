@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Sparkles, TriangleAlert, WifiOff, type LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -72,6 +74,8 @@ export function SessionListComputerStateNotice({
   onOpenDetails,
   testIdPrefix,
 }: SessionListComputerStateNoticeProps) {
+  const locale = useLocale();
+
   switch (read) {
     case "connecting":
       return (
@@ -102,7 +106,7 @@ export function SessionListComputerStateNotice({
           icon={WifiOff}
           testId={`${testIdPrefix}-computer-${computerId}-offline-empty`}
         >
-          {name} is offline. Its sessions show when it reconnects.
+          {name} {m.session_sidebar_is_offline_its_sessions_show_when_it_reconnects({}, { locale })}
         </SessionListComputerNote>
       );
     case "needs_pro":
@@ -117,14 +121,14 @@ export function SessionListComputerStateNotice({
                 type="button"
                 variant="secondary"
               >
-                Upgrade
+                {m.session_sidebar_upgrade({}, { locale })}
               </Button>
             ) : undefined
           }
           icon={Sparkles}
           testId={`${testIdPrefix}-computer-${computerId}-needs-pro`}
         >
-          Pro lists sessions from more than one remote computer.
+          {m.session_sidebar_pro_lists_sessions_from_more_than_one_remote({}, { locale })}
         </SessionListComputerNote>
       );
     case "incompatible":
@@ -139,7 +143,7 @@ export function SessionListComputerStateNotice({
                 type="button"
                 variant="secondary"
               >
-                Details
+                {m.session_sidebar_details({}, { locale })}
               </Button>
             ) : undefined
           }
@@ -147,7 +151,8 @@ export function SessionListComputerStateNotice({
           testId={`${testIdPrefix}-computer-${computerId}-incompatible`}
           tone="warning"
         >
-          Update CompozyOS on {name} to list its sessions.
+          {m.session_sidebar_update_compozy_os_on({}, { locale })} {name}{" "}
+          {m.session_sidebar_to_list_its_sessions({}, { locale })}
         </SessionListComputerNote>
       );
     default:

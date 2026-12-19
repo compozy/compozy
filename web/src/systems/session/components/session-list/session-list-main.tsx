@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The session list's main area and footer: the Filter's empty state, the Pinned shelf, the
  * multi-computer body or the one-computer body, then the totals and the selection's folders.
@@ -132,6 +134,8 @@ export function SessionListFooter({
   bulk: BulkSelection;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
+
   const { effectiveTotals } = listComputerCounts(view, multi, scopedRemoteSource);
   const multiVisible = multi?.multiComputerVisible === true;
   const oneLocalComputer = !multiVisible && scopedRemoteSource === null;
@@ -145,7 +149,7 @@ export function SessionListFooter({
           className="flex flex-col gap-1 px-2 pb-1"
           data-testid={`${testIdPrefix}-label-facet-notices`}
           role="region"
-          aria-label="Label count status"
+          aria-label={m.session_sidebar_label_count_status({}, { locale })}
         >
           {facetNotices.failed.map(item => (
             <div
@@ -167,7 +171,8 @@ export function SessionListFooter({
               testId={`${testIdPrefix}-label-facet-denied-${item.computerId}${item.profileId ? `-${item.profileId}` : ""}`}
               tone="warning"
             >
-              Label access on {item.name} was denied. Its sessions are hidden from this label view.
+              {m.session_sidebar_label_access_on({}, { locale })} {item.name}{" "}
+              {m.session_sidebar_was_denied_its_sessions_are_hidden_from_this({}, { locale })}
             </SessionListComputerNote>
           ))}
         </div>

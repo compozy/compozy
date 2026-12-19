@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The session list's Filter control: its own toolbar button after the fold menu, and the applied
  * filters as chips under the search field, where they read as part of what narrows the list.
@@ -41,6 +43,8 @@ export function SessionListFilterButton({
   labels,
   testIdPrefix,
 }: SessionListFilterProps) {
+  const locale = useLocale();
+
   const fields = sessionListFilterFields({ agents, projects, labels });
   const count =
     sessionListFilterCount(filters) + (labels ? activeLabelFilterCount(labels.view) : 0);
@@ -55,7 +59,11 @@ export function SessionListFilterButton({
       size="sm"
       trigger={
         <Button
-          aria-label={count > 0 ? `Filter, ${count} applied` : "Filter"}
+          aria-label={
+            count > 0
+              ? m.session_sidebar_filter_count_applied({ count }, { locale })
+              : m.session_sidebar_filter({}, { locale })
+          }
           className={cn(
             "shrink-0 gap-0.5",
             // An applied filter reads as an active toggle: brand ink, no plate (DESIGN.md §9).
@@ -90,6 +98,8 @@ export function SessionListFilterChips({
   labels,
   testIdPrefix,
 }: SessionListFilterProps) {
+  const locale = useLocale();
+
   const baseChips = sessionListFilterChips(filters);
   const hasLabels = labels ? hasActiveLabelFilters(labels.view) : false;
   if (baseChips.length === 0 && !hasLabels) return null;
@@ -130,7 +140,7 @@ export function SessionListFilterChips({
         type="button"
         variant="quiet"
       >
-        Clear
+        {m.session_sidebar_clear({}, { locale })}
       </Button>
     </div>
   );
@@ -144,20 +154,22 @@ export function SessionListFilterEmpty({
   onClear: () => void;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={onClear} size="sm" type="button" variant="outline">
-          Clear filters
+          {m.session_sidebar_clear_filters({}, { locale })}
         </Button>
       }
       className="px-6 py-10"
       data-testid={`${testIdPrefix}-filter-empty`}
-      description="Remove a filter, or clear them all to see every session."
+      description={m.session_sidebar_remove_a_filter_or_clear_them_all_to({}, { locale })}
       fill={false}
       icon={MessagesSquare}
       size="compact"
-      title="No sessions match these filters"
+      title={m.session_sidebar_no_sessions_match_these_filters({}, { locale })}
     />
   );
 }
