@@ -1,14 +1,20 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
+	"strconv"
 
 	"strings"
 	"time"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/spf13/cobra"
+)
+
+const (
+	automationRetryChoices  = `"none", "backoff", or "backoff:<max_retries>:<base_delay>"`
+	automationRetryRequired = "cli: --retry requires " + automationRetryChoices
+	automationRetryInvalid  = "cli: invalid retry value %q: use " + automationRetryChoices
 )
 
 func buildAutomationTriggerCreateRequest(
@@ -106,9 +112,7 @@ func buildAutomationTriggerUpdateRequest(
 			return AutomationTriggerUpdateRequest{}, err
 		}
 		if retry == nil {
-			return AutomationTriggerUpdateRequest{}, errors.New(
-				`cli: --retry requires "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-			)
+			return AutomationTriggerUpdateRequest{}, cliErrorf(automationRetryRequired)
 		}
 		request.Retry = retry
 	}
@@ -125,7 +129,7 @@ func buildAutomationTriggerUpdateRequest(
 		request.WebhookSecretValue = new(input.WebhookSecretValue)
 	}
 	if !request.HasChanges() {
-		return AutomationTriggerUpdateRequest{}, errors.New(
+		return AutomationTriggerUpdateRequest{}, cliErrorf(
 			"cli: automation trigger update requires at least one change flag",
 		)
 	}
@@ -229,4 +233,48 @@ func formatOptionalTime(value *time.Time) string {
 		return ""
 	}
 	return formatTime(*value)
+}
+
+// The automation model validates these fields for all transports. Keep its
+// original error and localize only the CLI's human representation.
+func automationValidationError(err error) error {
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		detail := err.Error()
+		if format == OutputHuman && usePortuguese() {
+			detail = humanAutomationValidation(detail)
+		}
+		return "cli: " + detail
+	}}
+}
+
+func humanAutomationValidation(detail string) string {
+	if key, ok := strings.CutPrefix(detail, "filter["); ok {
+		quoted, err := strconv.QuotedPrefix(key)
+		if err != nil {
+			return detail
+		}
+		if path, found := strings.CutPrefix(key, quoted+"]: unsupported filter path "); found {
+			return fmt.Sprintf(humanLabel("filter[%s]: unsupported filter path %s"), quoted, path)
+		}
+		return detail
+	}
+	if field, options, ok := strings.Cut(detail, " must be one of "); ok {
+		choices, rejected, found := strings.Cut(options, ": ")
+		if found {
+			choices = strings.Replace(choices, ", or ", " or ", 1)
+			choices = strings.Replace(choices, " or ", humanLabel(" or "), 1)
+			return fmt.Sprintf(humanLabel("%s must be one of %s: %s"), field, choices, rejected)
+		}
+	}
+	for _, infix := range []string{
+		" is invalid: ", " must be positive: ", " must be zero or positive: ",
+		" must be positive when retry.strategy is ", " is required when retry.strategy is ",
+		" is required when schedule.mode is ", " must be empty when schedule.mode is ",
+		" must be zero when schedule.mode is ",
+	} {
+		if field, value, found := strings.Cut(detail, infix); found {
+			return field + humanLabel(infix) + value
+		}
+	}
+	return detail
 }

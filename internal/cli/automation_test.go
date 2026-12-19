@@ -2159,3 +2159,33 @@ func TestAutomationTargetLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationInputLanguage(t *testing.T) {
+	t.Run("Should retain flag values and the model error for an invalid schedule or retry", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, scheduleErr := parseAutomationScheduleFlag("every:0s")
+		_, retryErr := parseAutomationRetryFlag("backoff:0:2s")
+		for _, err := range []error{scheduleErr, retryErr} {
+			if err == nil || !strings.Contains(err.Error(), "must be positive") || errors.Unwrap(err) == nil {
+				t.Fatalf("validation = %v", err)
+			}
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, "deve ser positivo") {
+				t.Fatalf("validation guidance = %q", got)
+			}
+		}
+	})
+	t.Run("Should translate only the instructions for a rejected source and filter key", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, sourceErr := parseOptionalAutomationSource("active or idle")
+		got, ok := renderHumanExecutionError(sourceErr)
+		if !ok || !strings.Contains(got, "\"package\" ou \"dynamic\"") || !strings.Contains(got, "active or idle") {
+			t.Fatalf("source guidance = %q", got)
+		}
+		_, filterErr := parseAutomationFilterFlags([]string{"completed=ok"})
+		got, ok = renderHumanExecutionError(filterErr)
+		if !ok || !strings.Contains(got, "caminho de filtro") || !strings.Contains(got, "\"completed\"") {
+			t.Fatalf("filter guidance = %q", got)
+		}
+	})
+}
