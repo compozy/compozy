@@ -127,7 +127,7 @@ test.describe("Streamed browser scale", () => {
     const jpeg = Buffer.from(data, "base64");
     const clicks: { x: number; y: number }[] = [];
     const fourthClick = createDeferred<void>();
-    const densities: number[] = [];
+    const firstDisplay = createDeferred<{ dpr: number; theme?: string }>();
     await appPage.route(/\/browsers\/brw_stream(?:\?.*)?$/, route =>
       route.fulfill({
         json: {
@@ -164,11 +164,12 @@ test.describe("Streamed browser scale", () => {
           type: string;
           action?: string;
           dpr: number;
+          theme?: string;
           x: number;
           y: number;
         };
         if (message.type === "display") {
-          densities.push(message.dpr);
+          firstDisplay.resolve(message);
           frame();
         }
         if (message.type === "resume") frame();
@@ -186,7 +187,9 @@ test.describe("Streamed browser scale", () => {
     await completeOnboardingIfPrompted(appPage);
     const canvas = appWindow(appPage, "browser").getByLabel("Browser page", { exact: true });
     await expect(canvas).toHaveAttribute("tabindex", "0");
-    await expect.poll(() => densities.at(-1)).toBe(dpr);
+    const display = await firstDisplay.promise;
+    expect(display.dpr).toBe(dpr);
+    expect(display.theme).toBe(await appPage.locator("html").getAttribute("data-theme"));
     await expect
       .poll(() =>
         canvas.evaluate(element => {
