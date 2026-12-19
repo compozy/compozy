@@ -1187,6 +1187,33 @@ func TestSessionArchiveCommandsReturnUpdatedSession(t *testing.T) {
 // Invariant (#1924): --stopped archives a whole project through one request, prints the
 // response DTO unchanged with -o json, exits 1 when a thread failed, and refuses a session ID
 // or the single-session flags as usage errors (exit 2) before any request.
+func TestSessionHistoryLanguage(t *testing.T) {
+	t.Run(
+		"Should translate archive counts and skip reasons without changing workspace names or TOON",
+		func(t *testing.T) {
+			response := contract.SessionArchiveStoppedResponse{
+				DryRun: true, ArchivedThreadCount: 1, ArchivedSessionCount: 1234,
+				SkipCounts: map[string]int{"waiting_on_you": 2},
+			}
+			bundle := sessionArchiveStoppedBundle(response, "all projects")
+			t.Setenv("COMPOZY_LANG", "")
+			original, err := bundle.toon()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			text, err := bundle.human()
+			if err != nil || !strings.Contains(text, "1 conversa (1.234 sessões) em all projects.") ||
+				!strings.Contains(text, "2 aguardando sua resposta") {
+				t.Fatalf("archive preview = %q, %v", text, err)
+			}
+			if got, err := bundle.toon(); err != nil || got != original {
+				t.Fatalf("TOON archive preview = %q, %v, want %q", got, err, original)
+			}
+		},
+	)
+}
+
 func TestSessionArchiveStoppedCommand(t *testing.T) {
 	t.Parallel()
 

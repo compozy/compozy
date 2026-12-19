@@ -84,7 +84,7 @@ func runSessionCleanup(cmd *cobra.Command, deps commandDeps, flags sessionCleanu
 	}
 	client, ok := base.(sessionHistoryCleanupClient)
 	if !ok {
-		return errors.New("cli: session history cleanup is unavailable")
+		return errors.New(commandLabel(cmd, "cli: session history cleanup is unavailable"))
 	}
 	request, err := sessionCleanupRequest(cmd, flags)
 	if err != nil {
@@ -116,7 +116,7 @@ func sessionCleanupRequest(
 	flags sessionCleanupFlags,
 ) (contract.SessionHistoryCleanupRequest, error) {
 	if cmd.Flags().Changed("before") && strings.TrimSpace(flags.before) == "" {
-		return contract.SessionHistoryCleanupRequest{}, errors.New("cli: --before cannot be empty")
+		return contract.SessionHistoryCleanupRequest{}, errors.New(commandLabel(cmd, "cli: --before cannot be empty"))
 	}
 	request := contract.SessionHistoryCleanupRequest{
 		AllWorkspaces: flags.allWorkspaces,
@@ -136,14 +136,14 @@ func sessionCleanupRequest(
 	switch {
 	case flags.anyTime:
 	case strings.TrimSpace(flags.before) != "":
-		before, err := parseCleanupBefore(flags.before)
+		before, err := parseCleanupBefore(cmd, flags.before)
 		if err != nil {
 			return request, err
 		}
 		request.ArchivedBefore = &before
 	default:
 		if flags.olderThan < 1 {
-			return request, errors.New("cli: --older-than must be at least 1 day")
+			return request, errors.New(commandLabel(cmd, "cli: --older-than must be at least 1 day"))
 		}
 		days := flags.olderThan
 		request.OlderThanDays = &days
@@ -151,7 +151,7 @@ func sessionCleanupRequest(
 	return request, nil
 }
 
-func parseCleanupBefore(value string) (time.Time, error) {
+func parseCleanupBefore(cmd *cobra.Command, value string) (time.Time, error) {
 	value = strings.TrimSpace(value)
 	if at, err := time.Parse(time.RFC3339, value); err == nil {
 		return at, nil
@@ -159,7 +159,7 @@ func parseCleanupBefore(value string) (time.Time, error) {
 	if day, err := time.ParseInLocation(time.DateOnly, value, time.Local); err == nil {
 		return day, nil
 	}
-	return time.Time{}, fmt.Errorf("cli: --before must be YYYY-MM-DD or RFC 3339, got %q", value)
+	return time.Time{}, fmt.Errorf(commandLabel(cmd, "cli: --before must be YYYY-MM-DD or RFC 3339, got %q"), value)
 }
 
 func newSessionCleanupStatusCommand(deps commandDeps) *cobra.Command {
@@ -168,7 +168,7 @@ func newSessionCleanupStatusCommand(deps commandDeps) *cobra.Command {
 		Short: "Show the running or most recent archived-history cleanup",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := sessionCleanupClientFromDeps(deps)
+			client, err := sessionCleanupClientFromDeps(cmd, deps)
 			if err != nil {
 				return err
 			}
@@ -187,7 +187,7 @@ func newSessionCleanupStopCommand(deps commandDeps) *cobra.Command {
 		Short: "Stop the running archived-history cleanup; what it deleted stays deleted",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := sessionCleanupClientFromDeps(deps)
+			client, err := sessionCleanupClientFromDeps(cmd, deps)
 			if err != nil {
 				return err
 			}
@@ -200,14 +200,14 @@ func newSessionCleanupStopCommand(deps commandDeps) *cobra.Command {
 	}
 }
 
-func sessionCleanupClientFromDeps(deps commandDeps) (sessionHistoryCleanupClient, error) {
+func sessionCleanupClientFromDeps(cmd *cobra.Command, deps commandDeps) (sessionHistoryCleanupClient, error) {
 	base, err := clientFromDeps(deps)
 	if err != nil {
 		return nil, err
 	}
 	client, ok := base.(sessionHistoryCleanupClient)
 	if !ok {
-		return nil, errors.New("cli: session history cleanup is unavailable")
+		return nil, errors.New(commandLabel(cmd, "cli: session history cleanup is unavailable"))
 	}
 	return client, nil
 }
@@ -222,7 +222,11 @@ func sessionCleanupPlanBundle(plan contract.SessionHistoryCleanupPlan, started b
 			blocks := []string{renderHumanSection("Cleanup preview", sessionCleanupPlanRows(plan))}
 			if !started && plan.Counts.Total > 0 {
 				blocks = append(blocks, fmt.Sprintf(
-					"Run again with --yes to delete %d %s.", plan.Counts.Total, sessionNoun(plan.Counts.Total),
+					humanLabel(
+						"Run again with --yes to delete %s %s.",
+					),
+					OutputHuman.count(plan.Counts.Total),
+					sessionNoun(plan.Counts.Total),
 				))
 			}
 			return renderHumanBlocks(blocks...), nil
@@ -242,7 +246,7 @@ func sessionCleanupStartBundle(response contract.SessionHistoryCleanupStartRespo
 		human: func() (string, error) {
 			return renderHumanBlocks(
 				renderHumanSection("Cleanup started", sessionCleanupRunRows(response.Run)),
-				"Follow it with `compozy session cleanup status`.",
+				humanLabel("Follow it with `compozy session cleanup status`."),
 			), nil
 		},
 		toon: func() (string, error) {
@@ -259,7 +263,7 @@ func sessionCleanupRunBundle(response contract.SessionHistoryCleanupRunResponse)
 		},
 		human: func() (string, error) {
 			if response.Run == nil {
-				return "No cleanup has run since the daemon started.", nil
+				return humanLabel("No cleanup has run since the daemon started."), nil
 			}
 			blocks := []string{renderHumanSection("Cleanup", sessionCleanupRunRows(*response.Run))}
 			if len(response.Run.Failures) > 0 {
@@ -278,13 +282,13 @@ func sessionCleanupRunBundle(response contract.SessionHistoryCleanupRunResponse)
 
 func sessionCleanupPlanRows(plan contract.SessionHistoryCleanupPlan) []keyValue {
 	return []keyValue{
-		{Label: "Archived before", Value: formatTimePtr(plan.ArchivedBefore)},
-		{Label: "Sessions to delete", Value: strconv.Itoa(plan.Counts.Total)},
-		{Label: "Main sessions", Value: strconv.Itoa(plan.Counts.Sessions)},
-		{Label: "Child sessions", Value: strconv.Itoa(plan.Counts.Children)},
-		{Label: "Subagents", Value: strconv.Itoa(plan.Counts.Subagents)},
-		{Label: "Threads", Value: strconv.Itoa(plan.Threads)},
-		{Label: "Kept (still in the list or Later)", Value: strconv.Itoa(plan.KeptLive)},
+		{Label: "Archived before", Value: humanTimePtr(plan.ArchivedBefore)},
+		{Label: "Sessions to delete", Value: OutputHuman.count(plan.Counts.Total)},
+		{Label: "Main sessions", Value: OutputHuman.count(plan.Counts.Sessions)},
+		{Label: "Child sessions", Value: OutputHuman.count(plan.Counts.Children)},
+		{Label: "Subagents", Value: OutputHuman.count(plan.Counts.Subagents)},
+		{Label: "Threads", Value: OutputHuman.count(plan.Threads)},
+		{Label: "Kept (still in the list or Later)", Value: OutputHuman.count(plan.KeptLive)},
 	}
 }
 
@@ -307,13 +311,16 @@ func sessionCleanupPlanValues(plan contract.SessionHistoryCleanupPlan) []string 
 func sessionCleanupRunRows(run contract.SessionHistoryCleanupRun) []keyValue {
 	return []keyValue{
 		{Label: "ID", Value: run.ID},
-		{Label: "State", Value: run.State},
-		{Label: "Progress", Value: fmt.Sprintf("%d of %d", run.Done, run.Total)},
-		{Label: "Deleted", Value: strconv.Itoa(run.Deleted)},
-		{Label: "Skipped (restored meanwhile)", Value: strconv.Itoa(run.Skipped)},
-		{Label: "Failed threads", Value: strconv.Itoa(run.FailedThreads)},
-		{Label: "Started", Value: formatTime(run.StartedAt)},
-		{Label: "Finished", Value: formatTimePtr(run.FinishedAt)},
+		{Label: "State", Value: humanLabel(run.State)},
+		{
+			Label: "Progress",
+			Value: fmt.Sprintf(humanLabel("%s of %s"), OutputHuman.count(run.Done), OutputHuman.count(run.Total)),
+		},
+		{Label: "Deleted", Value: OutputHuman.count(run.Deleted)},
+		{Label: "Skipped (restored meanwhile)", Value: OutputHuman.count(run.Skipped)},
+		{Label: "Failed threads", Value: OutputHuman.count(run.FailedThreads)},
+		{Label: "Started", Value: humanTime(run.StartedAt)},
+		{Label: "Finished", Value: humanTimePtr(run.FinishedAt)},
 	}
 }
 
@@ -347,7 +354,7 @@ func sessionCleanupFailureTable(failures []contract.SessionHistoryCleanupFailure
 
 func sessionNoun(count int) string {
 	if count == 1 {
-		return "session"
+		return humanLabel(sessionSessionKey)
 	}
-	return "sessions"
+	return humanLabel("sessions")
 }

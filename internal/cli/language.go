@@ -119,6 +119,13 @@ func humanTime(value time.Time) string {
 	return humanTimestamp(value.UTC())
 }
 
+func humanTimePtr(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return humanTime(*value)
+}
+
 func humanRuntimeState(state string) string {
 	if usePortuguese() {
 		if label, ok := portugueseOutput()["runtime."+state]; ok {
