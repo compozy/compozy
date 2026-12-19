@@ -60,7 +60,7 @@ export function BrowserStartTabs({
       void actions.onClose(items.map(t => t.id));
     else setSelection(items);
   };
-  const picked = selection.filter(item => closable.some(t => t.id === item.id));
+  const picked = closable.filter(item => selection.some(t => t.id === item.id));
   const closeIdle = idle.length > 0 && (
     <Button variant="ghost" size="sm" disabled={actions.closing} onClick={() => confirm(idle)}>
       Close idle tabs

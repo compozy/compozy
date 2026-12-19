@@ -64,6 +64,7 @@ export interface StartProps {
   onRetry: () => void;
   onReload: () => void;
   onChoose?: () => void;
+  profileAction?: React.ReactNode;
 }
 export function BrowserStartPage(props: StartProps) {
   const [input, setInput] = useState(props.initialUrl ?? "");
@@ -73,7 +74,7 @@ export function BrowserStartPage(props: StartProps) {
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
       s?.toLowerCase().includes(term)
     );
-  const tabs = props.tabs.filter(matches);
+  const tabs = props.limit ? props.tabs : props.tabs.filter(matches);
 
   const first = !props.tabs.length && !props.loading && !props.listError;
   if (props.noProject)
@@ -85,7 +86,7 @@ export function BrowserStartPage(props: StartProps) {
       />
     );
   return (
-    <div className="@container min-h-0 flex-1 overflow-y-auto bg-canvas">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-canvas [container-type:size]">
       <div
         className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-8 px-6 pb-10"
         style={{ paddingTop: first ? "18cqh" : undefined }}
@@ -320,14 +321,16 @@ function EngineNotice(props: StartProps) {
     return (
       <Alert variant="info">
         <AlertTitle>All profiles is read-only. Choose a profile to open tabs.</AlertTitle>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="justify-self-start"
-          onClick={props.onChoose ?? props.onSettings}
-        >
-          Choose profile
-        </Button>
+        {props.profileAction ?? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="justify-self-start"
+            onClick={props.onChoose}
+          >
+            Choose profile
+          </Button>
+        )}
       </Alert>
     );
   if (props.limit)

@@ -1,5 +1,9 @@
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -7,6 +11,7 @@ import {
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, History, Settings } from "@compozy/ui/icons";
+import { useProfileSwitcher } from "@/systems/profiles";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { BrowserApiError } from "../adapters/browser-http";
@@ -48,9 +53,7 @@ function startTab(
   };
 }
 
-export function BrowserStartView(
-  props: BrowserWindowAppProps & { focused?: boolean; onChooseProfile?: () => void }
-) {
+export function BrowserStartView(props: BrowserWindowAppProps & { focused?: boolean }) {
   useTopbarSlot({
     glyph: <Globe />,
     crumb: "Browser",
@@ -159,7 +162,7 @@ export function BrowserStartView(
       opening={tabs.open.isPending}
       closing={closing}
       noProject={!props.workspaceId}
-      onChoose={props.onChooseProfile}
+      profileAction={props.readOnly && <ProfileChoice />}
       queued={queued}
       installing={installing ? status : undefined}
       limit={code === "browser_tab_limit_reached"}
@@ -183,5 +186,42 @@ export function BrowserStartView(
       onSettings={props.onOpenSettings}
       onOpenTab={props.onOpenTab}
     />
+  );
+}
+
+function ProfileChoice() {
+  const model = useProfileSwitcher();
+  if (model.error)
+    return (
+      <Button variant="secondary" size="sm" onClick={model.retry}>
+        Retry profiles
+      </Button>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="secondary"
+            size="sm"
+            className="justify-self-start"
+            disabled={model.isLoading}
+          >
+            Choose profile
+          </Button>
+        }
+      />
+      <DropdownMenuContent>
+        {model.rows.map(row => (
+          <DropdownMenuItem
+            key={row.name}
+            disabled={Boolean(row.disabledReason)}
+            onClick={() => model.selectProfile(row.name)}
+          >
+            {row.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
