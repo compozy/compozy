@@ -206,3 +206,25 @@ func TestExtensionInstallSourceLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionInputErrorLanguage(t *testing.T) {
+	t.Run("Should retain input IDs and exclude supplied values in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct{ id, english, portuguese string }{
+			{"active", "unknown input id", "ID de entrada desconhecido"},
+			{"enabled", "invalid value for the declared type", "valor inválido para o tipo declarado"},
+		} {
+			_, err := mergeExtensionInputFlags(
+				nil,
+				[]string{tc.id + "=private-marker"},
+				map[string]string{"enabled": "boolean"},
+			)
+			assertErrorContains(t, err, tc.english)
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, tc.id) || !strings.Contains(got, tc.portuguese) ||
+				strings.Contains(got, "private-marker") || strings.Contains(err.Error(), "private-marker") {
+				t.Fatal("expected a localized reason and input ID without the supplied value")
+			}
+		}
+	})
+}

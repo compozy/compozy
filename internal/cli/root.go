@@ -287,6 +287,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderCmdPaletteExecutionError,
 		renderUpdateExecutionError,
 		renderLocalDatabaseExecutionError,
+		renderExtensionInputExecutionError,
 		renderCLIContextError,
 	}
 	for _, render := range renderers {

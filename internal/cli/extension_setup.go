@@ -302,7 +302,7 @@ func requireExtensionInputsClient(ctx context.Context, deps commandDeps) (extens
 	}
 	client, ok := base.(extensionInputsClient)
 	if !ok {
-		return nil, errors.New("cli: extension input setup transport is unavailable")
+		return nil, cliErrorf("cli: extension input setup transport is unavailable")
 	}
 	return client, nil
 }
