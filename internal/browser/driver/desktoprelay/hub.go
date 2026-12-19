@@ -168,6 +168,33 @@ func (r *Relay) Register(b TabBinding) error {
 	return nil
 }
 
+// Release revokes a pending nonce or a guest that attached as the caller canceled.
+func (r *Relay) Release(ctx context.Context, b TabBinding) error {
+	r.mu.Lock()
+	if a, ok := r.bindings[b.TabID]; ok && a.binding == b {
+		delete(r.bindings, b.TabID)
+	} else if d := r.drivers[b.TabID]; d != nil && d.binding == b {
+		d.invalidateLocked()
+	} else {
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
+	return r.send(ctx, Envelope{Type: "release", TabID: b.TabID, DriverGen: b.DriverGen})
+}
+
+func (r *Relay) retiredLocked(e Envelope) bool {
+	last := r.lastGen[e.TabID]
+	if last == 0 {
+		return false
+	}
+	if e.DriverGen != 0 && e.DriverGen != last {
+		return e.DriverGen < last
+	}
+	_, pending := r.bindings[e.TabID]
+	return !pending && r.drivers[e.TabID] == nil
+}
+
 func (r *Relay) blocked(partition string) bool {
 	for _, p := range r.purges {
 		if p.Partition == partition {
@@ -180,6 +207,9 @@ func (r *Relay) blocked(partition string) bool {
 func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retiredLocked(e) {
+		return Envelope{}, ErrStaleGuest
+	}
 	a, ok := r.bindings[e.TabID]
 	b := a.binding
 	if !ok || r.closed || r.blocked(b.Partition) || e.ProductWCID != b.ProductWCID ||
@@ -207,6 +237,9 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 func (r *Relay) attach(e Envelope) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retiredLocked(e) {
+		return ErrStaleGuest
+	}
 	a, ok := r.bindings[e.TabID]
 	b := a.binding
 	if r.closed || !ok || e.AttachNonce == "" || a.nonce != e.AttachNonce || !time.Now().Before(a.expires) ||

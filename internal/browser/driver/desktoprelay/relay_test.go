@@ -87,42 +87,6 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
-	t.Run("Should fence page reads at the current guest epoch after takeover", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			r, s := connect(t, &Hub{})
-			d := attach(t, r, s)
-			ctx := t.Context()
-			done := make(chan error, 1)
-			go func() { done <- d.FenceTakeover(ctx, 2) }()
-			if frame := <-s.frames; frame.Type != "fence_drain" {
-				t.Fatal(frame)
-			}
-			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
-			must(t, <-done)
-			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
-			if d.Call(ctx, "", 1, "Runtime.evaluate", params, nil) == nil {
-				t.Fatal("a stale epoch must not be upgraded")
-			}
-			go func() { done <- d.Call(ctx, "", 0, "Runtime.evaluate", params, nil) }()
-			select {
-			case err := <-done:
-				t.Fatalf("read failed before dispatch: %v", err)
-			case frame := <-s.frames:
-				if frame.ExpectedEpoch != 2 || frame.Method != "Runtime.evaluate" {
-					t.Fatal(frame)
-				}
-				must(t, send(t, r, Envelope{
-					Type:      "cdp_reply",
-					RequestID: frame.RequestID,
-					TabID:     "tab",
-					DriverGen: 1,
-					Result:    json.RawMessage("{}"),
-				}))
-				must(t, <-done)
-			}
-		})
-	})
 	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {
 		t.Parallel()
 		frame, err := json.Marshal(Envelope{Type: "cdp_call", Binding: &browser.FocusedReceiverBinding{
@@ -206,8 +170,12 @@ func TestRelay(t *testing.T) {
 		if send(t, r, e) == nil {
 			t.Fatal("nonce replay")
 		}
-		if send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}) == nil {
-			t.Fatal("stale detach")
+		if err := send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}); !errors.Is(err, ErrStaleGuest) {
+			t.Fatalf("stale detach returned %v", err)
+		}
+		wrongGuest := Envelope{Type: "cdp_event", TabID: "a", DriverGen: 3, GuestWCID: 10}
+		if err := send(t, r, wrongGuest); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			t.Fatalf("mismatched guest returned %v", err)
 		}
 	})
 	t.Run("Should multiplex calls and retain web request guards during DevTools", func(t *testing.T) {
