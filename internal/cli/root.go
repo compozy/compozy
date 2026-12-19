@@ -280,6 +280,8 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderSkillSourceExecutionError,
 		renderProfileExecutionError,
 		renderTerminalExecutionError,
+		renderSessionExecutionError,
+		renderCLIContextError,
 	}
 	for _, render := range renderers {
 		if rendered, ok := render(err); ok {

@@ -6672,6 +6672,39 @@ func TestSessionChanges(t *testing.T) {
 	})
 }
 
+func TestSessionSideLanguage(t *testing.T) {
+	t.Run("Should preserve names and identifiers in side chat output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		opened := sideOpenedText("active", "idle", "replay", true)
+		if !strings.Contains(opened, "active aberta em idle") ||
+			!strings.Contains(opened, "turno principal em andamento") {
+			t.Fatalf("opened side chat = %q", opened)
+		}
+		bundle := sessionSidesBundle("source", contract.SessionSidesResponse{
+			Sides: []contract.SessionSideItemPayload{{ID: "id", Name: "running", State: "active"}},
+		}, nil)
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "running") || !strings.Contains(text, "ativa") {
+			t.Fatalf("side list = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "active") || strings.Contains(toon, "ativa") {
+			t.Fatalf("side TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should translate the CLI context without changing the cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sideReplayAttachmentID(ctx, "file")
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, context.Canceled) || !strings.Contains(text, "anexo da conversa paralela") ||
+			!strings.HasSuffix(text, context.Canceled.Error()) {
+			t.Fatalf("attachment error = %q, %v", text, err)
+		}
+	})
+}
+
 func TestSessionSideCommands(t *testing.T) {
 	t.Parallel()
 	// UT-016 and IT-007 cover the routing read, local stale-target refusal and both typed errors.

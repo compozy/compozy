@@ -3,6 +3,7 @@ package cli
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -88,6 +89,31 @@ func commandLabel(cmd *cobra.Command, label string) string {
 		return humanLabel(label)
 	}
 	return label
+}
+
+// Keep the original cause and English text for structured error handlers.
+type cliContextError struct {
+	label string
+	cause error
+}
+
+func wrapCLIError(label string, cause error) error {
+	return &cliContextError{label: label, cause: cause}
+}
+
+func (e *cliContextError) Error() string { return e.label + ": " + e.cause.Error() }
+
+func (e *cliContextError) Unwrap() error { return e.cause }
+
+func renderCLIContextError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	contextErr, ok := errors.AsType[*cliContextError](err)
+	if !ok || contextErr.Error() != err.Error() {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + humanLabel(contextErr.label) + ": " + contextErr.cause.Error(), true
 }
 
 func humanNumber(value int64) string {
