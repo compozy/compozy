@@ -84,7 +84,15 @@ describe("browserApi", () => {
     });
   });
   it("reads the profile preview without sending the clear request", async () => {
-    const preview = { id: "work", affected_tabs: 3, blockers: [] };
+    const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
+      id: "work",
+      affected_tabs: 3,
+      closed_tabs: 0,
+      blockers: [],
+      cleared: false,
+      deleted: false,
+      partial: false,
+    };
     const request = respond(preview);
     const signal = new AbortController().signal;
     await expect(browserApi.previewProfileClear(scope, "work", signal)).resolves.toEqual(preview);
@@ -96,7 +104,7 @@ describe("browserApi", () => {
     );
     expect(request.mock.calls[0]?.[1]?.method ?? "GET").toBe("GET");
     expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
-    request.mockResolvedValueOnce(Response.json({ ...preview, cleared: true, deleted: false }));
+    request.mockResolvedValueOnce(Response.json({ ...preview, closed_tabs: 3, cleared: true }));
     await browserApi.clearProfile(scope, "work");
     expect(request).toHaveBeenLastCalledWith(
       path + "?profile=testing",
