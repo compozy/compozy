@@ -19,6 +19,7 @@ import (
 func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
+	t.Run("Should localize currency labels without changing stored usage", testPanelCurrency)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should anchor reported waits to the current blocked post and isolate circular reports", testPanelWaits)
@@ -685,5 +686,31 @@ func testPanelLanguages(t *testing.T) {
 	if len(pt.Header.Actions) == 0 || pt.Header.Actions[0].Label != "Pausar swarm" ||
 		pt.Header.Actions[0].Tool != "ext__swarm__pause" {
 		t.Fatalf("unexpected localized actions: %+v", pt.Header.Actions)
+	}
+}
+
+func testPanelCurrency(t *testing.T) {
+	t.Parallel()
+	var source statusResult
+	source.Usage.TotalTokens = 1234567
+	source.Usage.cost = 1234.567
+	source.Usage.costCurrency = "USD"
+	source.Usage.Complete = true
+	source.Limits.SpendTokens = new(int64(2000000))
+	view := source
+	view.locale = "pt-BR"
+	usage := panelUsage(view)
+	if usage.Label != "1.234.567 de 2.000.000 tokens · USD 1.234,57" {
+		t.Fatalf("localized usage = %q", usage.Label)
+	}
+	if usage.Total != 2000000 || len(usage.Segments) != 1 || usage.Segments[0].Value != 1234567 {
+		t.Fatalf("progress totals changed: %+v", usage)
+	}
+	if source.Usage.TotalTokens != 1234567 || *source.Limits.SpendTokens != 2000000 ||
+		source.Usage.cost != 1234.567 || source.Usage.costCurrency != "USD" {
+		t.Fatal("formatting changed the stored usage")
+	}
+	if got := panelUsage(source).Label; got != "1234567 of 2000000 tokens · USD 1234.57" {
+		t.Fatalf("default usage after Portuguese render = %q", got)
 	}
 }
