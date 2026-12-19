@@ -5038,5 +5038,7 @@
     "cli: write human section title": "cli: falha ao exibir o título da seção",
     "cli: write human section underline": "cli: falha ao sublinhar o título da seção",
     "cli: flush human section rows": "cli: falha ao concluir a exibição das linhas da seção",
-    "cli: write human section row %q": "cli: falha ao exibir a linha %q da seção"
+    "cli: write human section row %q": "cli: falha ao exibir a linha %q da seção",
+    "accepts 1 arg(s), received %s": "o comando exige 1 argumento e recebeu %s",
+    "accepts %s arg(s), received %s": "o comando exige %s argumentos e recebeu %s"
 }

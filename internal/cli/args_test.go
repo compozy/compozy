@@ -33,3 +33,40 @@ func TestExactOneNonBlankArgRejectsBlankArgument(t *testing.T) {
 		})
 	}
 }
+
+func TestPositionalArgumentLanguage(t *testing.T) {
+	t.Run("Should keep the command path and argument position", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "resource", "get", "agent", " ")
+		assertErrorContains(t, err, `argument 2 for "compozy resource get" cannot be blank`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `o argumento 2 de "compozy resource get" não pode ficar em branco`) {
+			t.Fatalf("human argument error = %q", got)
+		}
+	})
+
+	t.Run("Should distinguish one required argument from several without changing Cobra errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"session", "status"}, "exige 1 argumento e recebeu 0"},
+			{
+				[]string{"resource", "get", "agent"},
+				"exige 2 argumentos e recebeu 1", //nolint:misspell // pt-BR catalog text
+			},
+			{
+				[]string{"session", "input", "steer", "a", "b"},
+				"exige 3 argumentos e recebeu 2", //nolint:misspell // pt-BR catalog text
+			},
+		} {
+			_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), tc.args...)
+			assertErrorContains(t, err, "arg(s), received")
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.Contains(got, tc.want) {
+				t.Fatalf("args = %v, human error = %q", tc.args, got)
+			}
+		}
+	})
+}
