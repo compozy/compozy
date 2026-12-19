@@ -178,7 +178,7 @@ func providerCredentialSource(source string) string {
 	return providerAuthValue(source)
 }
 
-// The probe message may contain provider output. Translate only Compozy's own wording.
+// The probe message may contain provider output. Translate only the CompozyOS wording.
 func providerAuthMessage(provider, message string) string {
 	if !usePortuguese() {
 		return stringOrDash(message)
@@ -188,7 +188,7 @@ func providerAuthMessage(provider, message string) string {
 	}
 	for _, prefix := range []string{
 		"Provider ACP probe failed: ",
-		"Provider auth probe completed but Compozy could not classify the result. Output: ",
+		"Provider auth probe completed but CompozyOS could not classify the result. Output: ",
 	} {
 		if detail, ok := strings.CutPrefix(message, prefix); ok {
 			return humanLabel(prefix) + detail
@@ -199,7 +199,7 @@ func providerAuthMessage(provider, message string) string {
 		return fmt.Sprintf(humanLabel(login), provider)
 	}
 	for _, pattern := range []string{
-		"Required Compozy-managed provider credential %q is unresolved.",
+		"Required CompozyOS-managed provider credential %q is unresolved.",
 		"Provider ACP auth method %q is not available as an agent method; " +
 			"inspect the server version and method selection.",
 	} {
