@@ -76,68 +76,14 @@ export function ProfileSwitcherMenu({
         ) : null}
         <CommandGroup className="p-0">
           {rows.map(row => (
-            <CommandItem
+            <ProfileSwitcherOption
               key={row.name}
-              value={row.name}
-              disabled={!manageable || row.disabledReason !== ""}
-              onSelect={() => {
-                if (manageable) onSelectProfile(row.name);
-              }}
-              data-testid={`profile-switcher-option-${row.name}`}
-              aria-current={row.current && !aggregate ? "true" : undefined}
-              className="group/profile-row"
-            >
-              <ProfileGlyph
-                decorative
-                size="sm"
-                name={row.name}
-                color={row.color}
-                icon={row.icon}
-                emoji={row.emoji}
-                current={row.current && !aggregate}
-                needsSetup={row.needsSetup}
-              />
-              <span className="min-w-0 wrap-anywhere whitespace-normal">{row.name}</span>
-              {row.disabledReason !== "" ? (
-                <span className="ms-auto shrink-0 text-form-hint font-medium text-warning">
-                  {row.archived
-                    ? m.profiles_archived({}, { locale })
-                    : m.profiles_needs_setup({}, { locale })}
-                </span>
-              ) : manageable && onEditProfile ? (
-                // Touch needs both the current marker and a visible edit target.
-                // A fine pointer can reveal the action in the marker’s place.
-                <span className="relative -my-1 ms-auto grid size-button-icon-xs shrink-0 place-items-center pointer-coarse:flex pointer-coarse:size-auto pointer-coarse:items-center pointer-coarse:gap-1">
-                  {row.current && !aggregate ? (
-                    <Check
-                      aria-hidden="true"
-                      className={cn(
-                        "size-3 shrink-0 text-fg transition-opacity",
-                        "group-hover/profile-row:opacity-0 group-data-[selected=true]/profile-row:opacity-0 group-focus-within/profile-row:opacity-0 pointer-coarse:opacity-100!"
-                      )}
-                    />
-                  ) : null}
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={m.profiles_edit_identity_for({ name: row.name }, { locale })}
-                    data-testid={`profile-switcher-edit-${row.name}`}
-                    onClick={event => {
-                      event.stopPropagation();
-                      onEditProfile(row.name);
-                    }}
-                    className={cn(
-                      "absolute inset-0 opacity-0 transition-opacity focus-visible:opacity-100 pointer-coarse:static pointer-coarse:size-10 pointer-coarse:opacity-100",
-                      "group-hover/profile-row:opacity-100 group-data-[selected=true]/profile-row:opacity-100"
-                    )}
-                  >
-                    <Palette aria-hidden="true" />
-                  </Button>
-                </span>
-              ) : row.current && !aggregate ? (
-                <Check aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-fg" />
-              ) : null}
-            </CommandItem>
+              row={row}
+              current={row.current && !aggregate}
+              manageable={manageable}
+              onSelectProfile={onSelectProfile}
+              onEditProfile={onEditProfile}
+            />
           ))}
         </CommandGroup>
         <CommandSeparator className="my-1" />
