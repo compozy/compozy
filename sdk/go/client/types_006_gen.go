@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// CloseSessionComponentLiveResponse is a daemon API value.
+type CloseSessionComponentLiveResponse struct {
+	Closed bool `json:"closed"`
+}
+
 // CmdPaletteCatalogChangedEvent is a daemon API value.
 type CmdPaletteCatalogChangedEvent struct {
 	ProfileLens     ProfileLens `json:"profile_lens"`
@@ -435,15 +440,4 @@ type ComputerMoveRequestComputerPayload struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
-}
-
-// ComputerMoveRequestPayload is a daemon API value.
-type ComputerMoveRequestPayload struct {
-	RequestID          string                              `json:"request_id"`
-	Computer           *ComputerMoveRequestComputerPayload `json:"computer,omitempty"`
-	Reason             string                              `json:"reason"`
-	ContinuationPrompt string                              `json:"continuation_prompt"`
-	Status             string                              `json:"status"`
-	MoveID             string                              `json:"move_id,omitempty"`
-	CreatedAt          time.Time                           `json:"created_at"`
 }

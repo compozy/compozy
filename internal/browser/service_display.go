@@ -2,8 +2,11 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func normalizeViewport(v Viewport) (Viewport, error) {
@@ -50,57 +53,226 @@ func (t *liveTab) initializeDisplay(ctx context.Context, v Viewport, scheme stri
 	return t.setAppearance(ctx, 1, scheme, nil)
 }
 
-// The renderer scales the viewport. Only color emulation changes the page.
 func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string, zoom *float64) error {
+	state := &t.media.viewport
+	state.mu.Lock()
+	defer state.mu.Unlock()
 	if scheme != "" {
-		features := []map[string]string{}
-		if scheme != systemColorScheme {
-			features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: scheme})
+		resolved := scheme
+		if scheme == systemColorScheme {
+			resolved = t.viewerTheme()
 		}
-		args := map[string]any{"features": features}
-		if err := t.driver.Call(ctx, "", epoch, "Emulation.setEmulatedMedia", args, nil); err != nil {
-			return err
-		}
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if scheme != "" {
-		t.info.ColorScheme = scheme
-	}
-	if zoom != nil {
-		t.info.Zoom = *zoom
-	}
-	return nil
-}
-
-func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) error {
-	v, err := normalizeViewport(v)
-	if err != nil {
-		return err
-	}
-	_, err = t.media.viewport.Resize(ctx, v, func(ctx context.Context, v Viewport, rev uint64) error {
-		args := map[string]any{
-			fieldWidth:          v.Width,
-			fieldHeight:         v.Height,
-			"mobile":            v.Mode == viewportPreset,
-			"deviceScaleFactor": 1,
-		}
-		if err := t.driver.Call(ctx, "", epoch, "Emulation.setDeviceMetricsOverride", args, nil); err != nil {
+		if err := t.applyTheme(ctx, epoch, resolved); err != nil {
 			return err
 		}
 		t.mu.Lock()
-		t.info.Viewport = v
+		t.info.ColorScheme = scheme
 		t.mu.Unlock()
-		t.broadcastMedia(
-			map[string]any{
-				fieldType:     fieldViewport,
-				fieldViewport: v,
-				"revision":    rev,
-				fieldWidth:    v.Width,
-				fieldHeight:   v.Height,
-			},
-		)
+	}
+	if zoom == nil {
 		return nil
-	})
-	return err
+	}
+	info := t.snapshot()
+	if info.Runtime != RuntimeDesktop && state.box.Mode == viewportFill && info.Zoom != *zoom {
+		v := zoomViewport(state.box, *zoom)
+		scale := t.displayScale(v, *zoom)
+		if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
+			return err
+		}
+		if state.current != v {
+			state.revision++
+		}
+		state.current = v
+		t.mu.Lock()
+		t.info.Zoom, t.info.Viewport, t.info.Scale = *zoom, v, scale
+		t.mu.Unlock()
+		t.broadcastMedia(viewportEvent(v, state.revision, scale))
+		return nil
+	}
+	t.mu.Lock()
+	t.info.Zoom = *zoom
+	t.mu.Unlock()
+	return nil
+}
+
+func (t *liveTab) viewerTheme() string {
+	owner := t.control.Observe().Owner
+	var fallback, key string
+	for _, viewer := range t.hub.Viewers() {
+		if viewer.mode != AttachOperate || viewer.display.Theme == "" {
+			continue
+		}
+		id := viewer.actor.OwnerKey()
+		if id == owner {
+			return viewer.display.Theme
+		}
+		if key == "" || id < key {
+			fallback, key = viewer.display.Theme, id
+		}
+	}
+	return fallback
+}
+
+func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) error {
+	features := []map[string]string{}
+	if scheme != "" {
+		features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: scheme})
+	}
+	return t.driver.Call(ctx, "", epoch, "Emulation.setEmulatedMedia", map[string]any{"features": features}, nil)
+}
+
+func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
+	var densities []float64
+	for _, viewer := range t.hub.Viewers() {
+		if viewer.mode == AttachOperate {
+			densities = append(densities, viewer.display.DPR)
+		}
+	}
+	return pageScale(v, zoom, densities...)
+}
+
+func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, scale float64) error {
+	info := t.snapshot()
+	device := traits(v)
+	if traits(info.Viewport).touch != device.touch || v.Mode == viewportPreset {
+		if err := t.driver.Call(
+			ctx,
+			"",
+			epoch,
+			"Emulation.setTouchEmulationEnabled",
+			map[string]bool{"enabled": device.touch},
+			nil,
+		); err != nil {
+			return err
+		}
+	}
+	if info.Runtime == RuntimeDesktop {
+		if v.Mode == viewportFill {
+			return t.driver.Call(ctx, "", epoch, "Emulation.clearDeviceMetricsOverride", nil, nil)
+		}
+		scale = 0
+	}
+	return t.driver.Call(ctx, "", epoch, "Emulation.setDeviceMetricsOverride", map[string]any{
+		fieldWidth: v.Width, fieldHeight: v.Height, "mobile": device.mobile, "deviceScaleFactor": scale,
+	}, nil)
+}
+
+func viewportEvent(v Viewport, revision uint64, scale float64) map[string]any {
+	return map[string]any{
+		fieldType:     fieldViewport,
+		fieldViewport: v,
+		"revision":    revision,
+		"scale":       scale,
+		fieldWidth:    v.Width,
+		fieldHeight:   v.Height,
+	}
+}
+
+func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) error {
+	box, err := normalizeViewport(v)
+	if err != nil {
+		return err
+	}
+	state := &t.media.viewport
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	info := t.snapshot()
+	v = box
+	scale := 1.0
+	if info.Runtime != RuntimeDesktop {
+		v = zoomViewport(box, info.Zoom)
+		scale = t.displayScale(v, info.Zoom)
+	}
+	if err := t.applyMetrics(ctx, epoch, v, scale); err != nil {
+		return err
+	}
+	state.current, state.box = v, box
+	state.revision++
+	t.mu.Lock()
+	t.info.Viewport, t.info.Scale = v, scale
+	t.mu.Unlock()
+	t.broadcastMedia(viewportEvent(v, state.revision, scale))
+	return nil
+}
+
+func (s *Stream) sendViewport() error {
+	state := &s.tab.media.viewport
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	info := s.tab.snapshot()
+	data, err := json.Marshal(viewportEvent(info.Viewport, state.revision, info.Scale))
+	if err != nil {
+		return err
+	}
+	return s.window.Control(data)
+}
+
+// A density change affects rasterization only. Keep the CSS revision and the document.
+func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
+	t := s.tab
+	state := &t.media.viewport
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	previous := s.viewer.display
+	if previous == next {
+		return nil
+	}
+	s.viewer.display = next
+	info := t.snapshot()
+	if s.viewer.mode == AttachOperate {
+		work, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if info.ColorScheme == systemColorScheme && previous.Theme != next.Theme {
+			if err := t.applyTheme(work, info.Control.Epoch, t.viewerTheme()); err != nil {
+				s.viewer.display = previous
+				return err
+			}
+		}
+		if info.Runtime != RuntimeDesktop {
+			if err := t.fitDisplay(work, info, previous, next); err != nil {
+				s.viewer.display = previous
+				return err
+			}
+		}
+	}
+	s.viewer.mu.Lock()
+	s.window.ResetCapture(s.limits.quality)
+	s.viewer.mu.Unlock()
+	return nil
+}
+
+// The caller holds the viewport lock. A free page can fit the first operator
+// without changing the owner. A density change alone never changes layout.
+func (t *liveTab) fitDisplay(ctx context.Context, info TabSnapshot, previous, next displayRequest) error {
+	state := &t.media.viewport
+	v, box := info.Viewport, state.box
+	free := info.Control.Owner == Unclaimed && !info.Control.Annotating && !info.Control.DevTools &&
+		!info.Control.Draining
+	resized := next.CSSWidth != previous.CSSWidth || next.CSSHeight != previous.CSSHeight
+	if free && v.Mode == viewportFill && resized && next.CSSWidth >= 100 && next.CSSHeight >= 100 {
+		box = Viewport{
+			Mode:   viewportFill,
+			Width:  min(4096, int(math.Round(next.CSSWidth))),
+			Height: min(4096, int(math.Round(next.CSSHeight))),
+		}
+		v = zoomViewport(box, info.Zoom)
+	}
+	scale := t.displayScale(v, info.Zoom)
+	if scale == info.Scale && v == info.Viewport {
+		state.box = box
+		return nil
+	}
+	if err := t.applyMetrics(ctx, info.Control.Epoch, v, scale); err != nil {
+		return err
+	}
+	state.box = box
+	if v != info.Viewport {
+		state.current = v
+		state.revision++
+	}
+	t.mu.Lock()
+	t.info.Scale, t.info.Viewport = scale, v
+	t.mu.Unlock()
+	t.broadcastMedia(viewportEvent(v, state.revision, scale))
+	return nil
 }

@@ -37,6 +37,10 @@ type BrowserJournalEntry struct {
 	ArtifactID sql.NullString `json:"artifact_id"`
 	DurationMs int64          `json:"duration_ms"`
 	CreatedAt  int64          `json:"created_at"`
+	TabTitle   sql.NullString `json:"tab_title"`
+	ActorLabel sql.NullString `json:"actor_label"`
+	Outcome    sql.NullString `json:"outcome"`
+	ErrorCode  sql.NullString `json:"error_code"`
 }
 
 type BrowserLoginRequest struct {
@@ -98,6 +102,7 @@ type BrowserTab struct {
 	ClosedAt              sql.NullInt64  `json:"closed_at"`
 	CreatedAt             int64          `json:"created_at"`
 	UpdatedAt             int64          `json:"updated_at"`
+	Background            sql.NullInt64  `json:"background"`
 }
 
 type LegacyImport struct {

@@ -111,6 +111,7 @@ type AnnotationEngine struct {
 	control *SessionControl
 	styles  AnnotationStyles
 	active  *annotationRun
+	ended   func(AnnotationSession)
 }
 
 func NewAnnotationEngine(control *SessionControl, styles AnnotationStyles) *AnnotationEngine {
@@ -310,6 +311,9 @@ func (a *AnnotationEngine) rollback(run *annotationRun) error {
 	a.control.mu.Lock()
 	a.control.state.Annotating = false
 	a.control.mu.Unlock()
+	if a.ended != nil {
+		a.ended(run.AnnotationSession)
+	}
 	return errors.Join(failures...)
 }
 

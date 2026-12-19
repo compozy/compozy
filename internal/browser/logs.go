@@ -94,10 +94,20 @@ func consoleLevel(level string) string {
 	return level
 }
 
+type logPage struct {
+	LogsResult
+	HasMore bool `json:"has_more"`
+}
+
 func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
+	page, err := l.page(req)
+	return page.LogsResult, err
+}
+
+func (l *LogBuffers) page(req LogsRequest) (logPage, error) {
 	if req.Kind != "" && req.Kind != logConsole && req.Kind != logNetwork && req.Kind != "all" || req.Limit < 0 ||
 		req.Limit > logCapacity {
-		return LogsResult{}, failure(ErrorCodeInvalidRequest, "Select a valid log type and a limit of at most 200.")
+		return logPage{}, failure(ErrorCodeInvalidRequest, "Select a valid log type and a limit of at most 200.")
 	}
 	if req.Limit == 0 {
 		req.Limit = 50
@@ -122,10 +132,10 @@ func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
 		}
 		if len(out.Entries) == req.Limit {
 			out.NextAfterSeq = out.Entries[len(out.Entries)-1].Seq
-			return out, nil
+			return logPage{LogsResult: out, HasMore: true}, nil
 		}
 		out.Entries = append(out.Entries, l.scrub(e))
 	}
 	out.NextAfterSeq = max(high, req.AfterSeq)
-	return out, nil
+	return logPage{LogsResult: out}, nil
 }

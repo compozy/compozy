@@ -7,17 +7,17 @@ import (
 	"strings"
 )
 
-func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
+func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
 	info := t.snapshot()
 
 	params := map[string]any{"format": "png", "fromSurface": true}
-	if width > 0 && info.Viewport.Width > width {
+	if targetScale > 0 && info.Scale > 0 && info.Scale != targetScale {
 		params["clip"] = map[string]any{
 			"x":         0,
 			"y":         0,
 			fieldWidth:  info.Viewport.Width,
 			fieldHeight: info.Viewport.Height,
-			"scale":     float64(width) / float64(info.Viewport.Width),
+			"scale":     targetScale / info.Scale,
 		}
 	}
 	var image struct{ Data string }
@@ -42,6 +42,13 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRe
 	}
 	t.mu.Unlock()
 	slices.SortFunc(frames, func(a, b FrameSession) int { return strings.Compare(a.SessionID, b.SessionID) })
-	source := &DriverSnapshotSource{Driver: t.driver, Frames: frames, State: t.metadata, Capture: t.capture}
+	source := &DriverSnapshotSource{
+		Driver: t.driver,
+		Frames: frames,
+		State:  t.metadata,
+		Capture: func(ctx context.Context, _ int) ([]byte, error) {
+			return t.capture(ctx, 1)
+		},
+	}
 	return t.control.Refs().Snapshot(ctx, a, source, r, t.values)
 }

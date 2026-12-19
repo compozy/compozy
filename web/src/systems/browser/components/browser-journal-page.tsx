@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
+import { useLoadOlderEntries } from "../hooks/use-load-older-entries";
 import { useJournalRows, useJournalSelection } from "../hooks/use-browser-journal-view";
 import {
   Alert,
@@ -150,12 +151,6 @@ type TimelineRow = JournalRow | { id: "footer" | "start" };
 function rowHeight(row: TimelineRow) {
   if (!("item" in row)) return row.id === "start" ? 1 : 36;
   return (row.item.entry.artifact_id ? 148 : 56) + (row.heading ? 28 : 0);
-}
-function useLoadOlderEntries(ready: boolean | undefined, onMore: () => void) {
-  const loadOlder = useEffectEvent(onMore);
-  useEffect(() => {
-    if (ready) loadOlder();
-  }, [ready]);
 }
 
 function JournalTimeline({

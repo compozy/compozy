@@ -38,6 +38,7 @@ type DesktopTab struct {
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
 	LoadFailed                            func(string, int)
+	CapturedDocument                      func(string) bool
 	ProfileID, WorkspaceID, ID, Partition string
 	Guard                                 func(context.Context, string, string, bool) error
 	Notify                                func(context.Context, string, bool, uint64, string) error
@@ -163,6 +164,7 @@ func (m *Manager) prepareDesktopAttach(t *liveTab) {
 	if source := m.tabs[t.id]; source != nil && !source.ready {
 		source.attaching = &TabSnapshot{
 			TabID: t.id, BrowserProfile: t.profile.BrowserProfile, Runtime: RuntimeDesktop,
+			State: "attaching", RuntimeReason: t.info.RuntimeReason,
 			URL: blankURL, Viewport: t.info.Viewport, Zoom: t.info.Zoom, ColorScheme: t.info.ColorScheme,
 			Control: ControlState{Owner: Unclaimed, Draining: true}, PendingFileChoosers: []FileChooser{},
 		}

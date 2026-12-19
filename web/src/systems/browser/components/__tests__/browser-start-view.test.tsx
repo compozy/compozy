@@ -19,8 +19,15 @@ describe("Browser start", () => {
     const field = screen.getByRole("combobox", { name: "Address" });
     expect(field).toHaveFocus();
     await user.type(field, "checkout");
-    await screen.findByRole("option", { name: /Checkout/ });
-    await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+    const tab = await screen.findByRole("option", { name: /Checkout/ });
+    expect(field).toHaveAttribute("aria-activedescendant", tab.id);
+    await user.keyboard("{ArrowDown}");
+    const search = screen.getByRole("option", { name: /Search for/ });
+    expect(field).toHaveAttribute("aria-activedescendant", search.id);
+    expect(search).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowUp}");
+    expect(field).toHaveAttribute("aria-activedescendant", tab.id);
+    await user.keyboard("{Enter}");
     expect(onOpenTab).toHaveBeenCalledWith("tab-1");
     await user.clear(field);
     await user.type(field, "javascript:alert(1)");
@@ -51,12 +58,11 @@ describe("Browser start", () => {
   });
   it("groups 50 tabs, bounds the rendered rows and confirms agent interruption", async () => {
     const user = userEvent.setup();
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(760);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
-      this: HTMLElement
-    ) {
-      return this.dataset.slot === "virtual-list" ? 360 : 52;
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(760);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return this.getAttribute("data-slot") === "virtual-list" ? 360 : 0;
     });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(52);
     const { container } = render(<BrowserStartPage {...startFixture("scale")} />);
     const idle = screen.getByRole("button", { name: "Idle" });
     expect(idle).toHaveAttribute("aria-expanded", "false");
@@ -82,10 +88,9 @@ describe("Browser start", () => {
     await user.keyboard("localhost:3000");
     expect(input).toHaveAttribute("aria-expanded", "true");
     expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
-    expect(input).toHaveAttribute(
-      "aria-activedescendant",
-      screen.getByRole("option", { name: "Open localhost:3000" }).id
-    );
+    const address = screen.getByRole("option", { name: "Open localhost:3000" });
+    expect(input).toHaveAttribute("aria-activedescendant", address.id);
+    expect(address).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{Enter}");
     expect(onOpen).toHaveBeenCalledWith("http://localhost:3000/");
     expect(onOpenTab).toHaveBeenCalledTimes(1);

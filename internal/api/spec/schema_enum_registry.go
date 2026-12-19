@@ -39,13 +39,9 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing"},
 		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
 		reflect.TypeFor[browser.CloseReason](): {
-			"closed_by_user",
-			"closed_by_agent",
-			"idle",
-			"loop_cancelled",
-			"profile_cleared",
-			"runtime_switch",
-			"crashed",
+			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseIdle),
+			string(browser.CloseLoopCanceled), string(browser.CloseProfileCleared),
+			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
 		},
 		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {

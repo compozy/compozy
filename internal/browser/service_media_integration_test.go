@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
@@ -34,6 +35,129 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		box := Viewport{Mode: viewportFill, Width: 640, Height: 480}
+		tab, err := m.Open(ctx, a, OpenRequest{URL: browserForm(t), Viewport: box})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		_, revision := live.media.viewport.Current()
+		eval := func(expr string) string {
+			t.Helper()
+			result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: expr})
+			requireOK(t, err)
+			return string(result.Value)
+		}
+		eval(
+			`(()=>{ document.body.style.height="2000px"; document.querySelector("#field").value="retained"; scrollTo(0,300); return true })()`,
+		)
+		const state = `[scrollY,document.querySelector("#field").value,performance.timeOrigin]`
+		initial := eval(state)
+		if !strings.HasPrefix(initial, `[300,"retained",`) {
+			t.Fatal(initial)
+		}
+		attach := func(id string, dpr int) *Stream {
+			t.Helper()
+			viewer := Actor{Kind: ActorHuman, ID: id, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+			ticket, err := m.MintAttachTicket(
+				ctx,
+				viewer,
+				AttachBinding{viewer.ProfileID, viewer.WorkspaceID, tab.TabID, AttachOperate},
+			)
+			requireOK(t, err)
+			stream, err := m.Attach(ctx, viewer, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+			requireOK(t, err)
+			requireOK(
+				t,
+				stream.Handle(
+					ctx,
+					fmt.Appendf(nil, `{"type":"display","css_width":640,"css_height":480,"dpr":%d}`, dpr),
+				),
+			)
+			return stream
+		}
+		check := func(dpr string) {
+			t.Helper()
+			if got := eval("window.devicePixelRatio"); got != dpr {
+				t.Fatalf("page DPR = %s, want %s", got, dpr)
+			}
+			if got := eval(state); got != initial {
+				t.Fatalf("document changed from %s to %s", initial, got)
+			}
+			if v, rev := live.media.viewport.Current(); v != box || rev != revision {
+				t.Fatalf("viewport %v revision %d", v, rev)
+			}
+		}
+		standard := attach("standard", 1)
+		check("1")
+		retina := attach("retina", 2)
+		check("2")
+		for stream, width := range map[*Stream]int{standard: 640, retina: 1280} {
+			_, active, err := stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active {
+				t.Fatal("first frame was not scheduled")
+			}
+			messages, err := stream.Next(ctx, time.Now())
+			requireOK(t, err)
+			if len(messages) == 0 {
+				t.Fatal("no first frame")
+			}
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+			requireOK(t, err)
+			if cfg.Width != width {
+				t.Fatalf("frame width %d, want %d", cfg.Width, width)
+			}
+			_, active, err = stream.CaptureDelay(ctx)
+			requireOK(t, err)
+			if active {
+				t.Fatal("a capture was scheduled without viewer credit")
+			}
+		}
+		snap, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{IncludeImage: true})
+		requireOK(t, err)
+		cfg, err := png.DecodeConfig(bytes.NewReader(snap.Image))
+		requireOK(t, err)
+		if cfg.Width != 640 {
+			t.Fatalf("agent image width = %d", cfg.Width)
+		}
+		artifact, err := m.SaveScreenshot(ctx, a, tab.TabID)
+		requireOK(t, err)
+		file, err := m.GetArtifact(ctx, a, artifact.ArtifactID)
+		requireOK(t, err)
+		cfg, err = png.DecodeConfig(file.Body)
+		requireOK(t, file.Body.Close())
+		requireOK(t, err)
+		if cfg.Width != 1280 {
+			t.Fatalf("saved screenshot width = %d", cfg.Width)
+		}
+		requireOK(t, retina.Close(ctx))
+		check("1")
+		// The driver releases held inputs and advertises the new owner to peers.
+		peer := attach("peer", 1)
+		defer func() { requireOK(t, peer.Close(ctx)) }()
+		requireOK(t, standard.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, standard.Close(ctx))
+		controls, err := peer.window.Flush(time.Now())
+		requireOK(t, err)
+		var last ControlState
+		for _, msg := range controls {
+			var event struct {
+				Type string
+				ControlState
+			}
+			requireOK(t, json.Unmarshal(msg.Data, &event))
+			if event.Type == "control" {
+				last = event.ControlState
+			}
+		}
+		if last.Owner != Unclaimed || last.Draining {
+			t.Fatalf("disconnected owner: %+v", last)
+		}
+	})
 	t.Run("Should render an attachment image without a download or a notice", func(t *testing.T) {
 		t.Parallel()
 		m, a, db := chromiumService(t)
@@ -168,6 +292,9 @@ func TestBrowserMediaChromium(t *testing.T) {
 		live.media.pdf.mu.Lock()
 		id := live.media.pdf.id
 		live.media.pdf.mu.Unlock()
+		live.mu.Lock()
+		gen := live.media.document
+		live.mu.Unlock()
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
 		requireOK(t, err)
 		data, err := io.ReadAll(doc.Content)
@@ -184,6 +311,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.PDF(ctx, a, tab.TabID, id)
 		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = m.PDFForDocument(ctx, a, tab.TabID, id, gen)
+		requireCode(t, err, ErrorCodeStaleRef)
 	})
 
 	t.Run("Should deliver distinct streamed releases in order after a dialog", func(t *testing.T) {
@@ -272,16 +401,25 @@ func TestBrowserMediaChromium(t *testing.T) {
 				if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
 					t.Fatalf("pending dialog = %+v", current.PendingDialog)
 				}
-				answer, err := m.Act(
-					ctx,
-					a,
-					tab.TabID,
-					ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: tc.accept}},
-				)
+				dialog := current.PendingDialog
+				if dialog.DialogID == "" || dialog.DocumentGen == 0 {
+					t.Fatal("dialog without identity")
+				}
+				req := ActRequest{
+					Action: actionDialog,
+					Dialog: &DialogResponse{
+						Accept:      tc.accept,
+						DialogID:    dialog.DialogID,
+						DocumentGen: dialog.DocumentGen,
+					},
+				}
+				answer, err := m.Act(ctx, a, tab.TabID, req)
 				requireOK(t, err)
 				if !answer.OK || answer.DialogPending {
 					t.Fatalf("dialog response = %+v", answer)
 				}
+				_, err = m.Act(ctx, a, tab.TabID, req)
+				requireCode(t, err, ErrorCodeStaleRef)
 				got, err := m.Evaluate(
 					ctx,
 					a,
@@ -377,10 +515,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 		privateSession, err := m.StartAnnotation(ctx, human, private.TabID)
 		requireOK(t, err)
 		raw, err := json.Marshal(MediaCommit{
-			Session:       privateSession.ID,
-			TargetSession: "private-target",
-			Confirm:       true,
-			Region:        &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
+			AnnotationIdentity: AnnotationIdentity{Session: privateSession.ID},
+			TargetSession:      "private-target",
+			Confirm:            true,
+			Region:             &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
 		})
 		requireOK(t, err)
 		privateResult, err := m.Execute(ctx, human, "annotation-commit", private.TabID, raw)
@@ -458,6 +596,30 @@ func TestBrowserMediaChromium(t *testing.T) {
 				strings.NewReader(fmt.Sprint(i)),
 			)
 			requireOK(t, err)
+		}
+		list, err := m.Execute(ctx, a, "downloads", first.TabID, nil)
+		requireOK(t, err)
+		items := list.(DownloadList).Downloads
+		ids := map[string]bool{}
+		for _, item := range items {
+			if item.Filename != "data.txt" || ids[item.DownloadID] {
+				t.Fatal(item)
+			}
+			ids[item.DownloadID] = true
+		}
+		if len(ids) != maxTabDownloads || !ids[last.ArtifactID] {
+			t.Fatal(ids)
+		}
+		payload, err := json.Marshal(map[string]string{"download_id": last.ArtifactID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, "download-dismiss", second.TabID, payload)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		_, err = m.Execute(ctx, a, "download-dismiss", first.TabID, payload)
+		requireOK(t, err)
+		list, err = m.Execute(ctx, a, "downloads", first.TabID, nil)
+		requireOK(t, err)
+		if len(list.(DownloadList).Downloads) != maxTabDownloads-1 {
+			t.Fatal(list)
 		}
 		_, err = m.Download(ctx, a, second.TabID, last.ArtifactID)
 		requireCode(t, err, ErrorCodeTabNotFound)

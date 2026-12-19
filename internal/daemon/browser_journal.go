@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -63,6 +64,8 @@ func (w *journalWorkspace) Insert(ctx context.Context, s journal.Scope, e journa
 		Summary:    e.Summary,
 		ArtifactID: e.ArtifactID,
 		CreatedAt:  e.CreatedAt,
+		TabTitle:   e.TabTitle, ActorLabel: e.ActorLabel, Outcome: string(e.Outcome), ErrorCode: string(e.ErrorCode),
+		DetailJSON: string(e.Detail), DurationMS: e.DurationMS,
 	})
 }
 
@@ -139,27 +142,47 @@ func (j *browserJournal) Record(
 	a browser.Actor,
 	t browser.TabSnapshot,
 	values *browser.RedactedValues,
-	op, artifact string,
+	entry browser.JournalEntry,
 ) error {
 	s := j.store(a)
 	s.Values = values
-	e := journal.Entry{
+	var detail json.RawMessage
+	if entry.Detail != nil {
+		data, err := json.Marshal(entry.Detail)
+		if err != nil {
+			return err
+		}
+		detail = data
+	}
+	return s.Record(ctx, t.BrowserProfile, journal.Entry{
 		ID:         "bjr_" + rand.Text(),
 		TabID:      t.TabID,
 		ProfileID:  a.ProfileID,
 		ActorKind:  a.Kind,
 		ActorID:    a.ID,
 		LoopRunID:  a.LoopRunID,
-		URL:        t.URL,
-		Kind:       op,
-		Summary:    op,
-		ArtifactID: artifact,
-		CreatedAt:  time.Now().UnixMilli(),
-	}
-	if a.Kind == browser.ActorAgent {
-		e.SessionID = a.ID
-	}
-	return s.Record(ctx, t.BrowserProfile, e)
+		SessionID:  entry.SessionID,
+		TabTitle:   entry.TabTitle,
+		ActorLabel: entry.ActorLabel,
+		Kind:       entry.Kind,
+		URL:        entry.URL,
+		Summary:    entry.Summary,
+		ArtifactID: entry.ArtifactID,
+		DurationMS: entry.DurationMS,
+		CreatedAt:  entry.CreatedAt.UnixMilli(),
+		Detail:     detail,
+		Outcome:    entry.Outcome,
+		ErrorCode:  entry.ErrorCode,
+	})
+}
+
+func (j *browserJournal) Facets(
+	ctx context.Context,
+	a browser.Actor,
+	r browser.JournalListRequest,
+) (browser.JournalFacets, error) {
+	j.Watch(a)
+	return (journal.SQLite{Workspace: &journalWorkspace{pool: j.pool}}).Facets(ctx, scopeOf(a), r)
 }
 
 func (j *browserJournal) List(
@@ -173,6 +196,13 @@ func (j *browserJournal) List(
 	}
 	out := browser.JournalPage{Entries: make([]browser.JournalEntry, 0, len(page.Entries)), NextCursor: page.NextCursor}
 	for _, e := range page.Entries {
+		var detail *browser.JournalDetail
+		if len(e.Detail) > 0 {
+			var d browser.JournalDetail
+			if json.Unmarshal(e.Detail, &d) == nil && d != (browser.JournalDetail{}) {
+				detail = &d
+			}
+		}
 		out.Entries = append(
 			out.Entries,
 			browser.JournalEntry{
@@ -183,6 +213,14 @@ func (j *browserJournal) List(
 				URL:        e.URL,
 				ArtifactID: e.ArtifactID,
 				CreatedAt:  time.UnixMilli(e.CreatedAt).UTC(),
+				ActorKind:  e.ActorKind,
+				ActorLabel: e.ActorLabel,
+				SessionID:  e.SessionID,
+				TabTitle:   e.TabTitle,
+				DurationMS: e.DurationMS,
+				Detail:     detail,
+				Outcome:    e.Outcome,
+				ErrorCode:  e.ErrorCode,
 			},
 		)
 	}

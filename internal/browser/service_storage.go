@@ -43,12 +43,10 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		return err
 	}
 	row := workspacedb.BrowserTab{
-		ID:             t.id,
-		ProfileID:      t.owner.ProfileID,
-		BrowserProfile: info.BrowserProfile,
-		CreatorKind: string(
-			t.owner.Kind,
-		),
+		ID:                    t.id,
+		ProfileID:             t.owner.ProfileID,
+		BrowserProfile:        info.BrowserProfile,
+		CreatorKind:           string(t.owner.Kind),
 		CreatorID:             t.owner.ID,
 		OwnerLoopRunID:        t.owner.LoopRunID,
 		TaintedSecretRefsJSON: "[]",
@@ -59,9 +57,12 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		ColorScheme:           info.ColorScheme,
 	}
 	if create {
+		if info.Origin != nil {
+			row.CreatorKind = string(info.Origin.CreatorKind)
+			row.Autonomous = info.Origin.Background
+		}
 		if t.owner.Kind == ActorAgent {
 			row.OwnerSessionID = t.owner.ID
-			row.Autonomous = true
 		}
 		if err := t.loginInsert(&row); err != nil {
 			return err
@@ -117,20 +118,25 @@ func (m *Manager) ReconcileWorkspace(
 		if !live && readErr != nil {
 			continue
 		}
-		if live && r.Autonomous && r.OwnerLoopRunID != "" {
+		visible := live
+		if r.Autonomous {
+			live = true
+		}
+		if r.Autonomous && r.OwnerLoopRunID != "" && liveRun != nil {
 			live, err = liveRun(r.OwnerLoopRunID)
 			if err != nil {
 				return err
 			}
 		}
-		if !live && r.Autonomous {
+		if !live {
 			if err := m.markClosed(ctx, a, r.ID); err != nil {
 				return err
 			}
 			continue
 		}
-		if !live {
-			continue
+		creator := ActorKind(r.CreatorKind)
+		if creator == "" {
+			creator = ActorHuman
 		}
 		var v Viewport
 		if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
@@ -142,6 +148,7 @@ func (m *Manager) ReconcileWorkspace(
 			profile:   a.ProfileID,
 			workspace: a.WorkspaceID,
 			request: OpenRequest{
+				Reveal: visible, origin: TabOrigin{CreatorKind: creator, Background: r.Autonomous},
 				BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
 				zoom: r.Zoom, colorScheme: r.ColorScheme,
 			},
@@ -293,6 +300,7 @@ func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
 		if current, ok := m.dormant[id]; ok && current.closing {
 			if err == nil {
 				delete(m.dormant, id)
+				m.rememberCloseLocked(a, id, CloseLoopCanceled)
 			} else {
 				current.closing = false
 				m.dormant[id] = current

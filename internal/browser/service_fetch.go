@@ -8,7 +8,10 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	if runtime != RuntimeDesktop {
 		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
 		if kind == targetPage || kind == targetIFrame {
-			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
+			patterns = append(
+				patterns,
+				map[string]string{"urlPattern": "*", "requestStage": "Response", "resourceType": resourceDocument},
+			)
 		}
 		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
 			return err

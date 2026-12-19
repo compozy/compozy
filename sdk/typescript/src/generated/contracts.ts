@@ -1516,6 +1516,8 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  navigation_id?: number;
+  opener_tab_id?: string;
   state?: TabState;
   can_go_back?: boolean;
   can_go_forward?: boolean;

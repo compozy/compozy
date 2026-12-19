@@ -1,7 +1,7 @@
 import { useState, type PointerEvent } from "react";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import type { BrowserViewport } from "../types";
-import { browserPoint } from "../lib/browser-input";
+import { browserPoint, browserFrameRect } from "../lib/browser-input";
 import { browserRegion, type BrowserMark } from "../lib/browser-annotations";
 
 export function BrowserAnnotationOverlay({
@@ -22,9 +22,14 @@ export function BrowserAnnotationOverlay({
       role="img"
       className="absolute inset-0 z-10 size-full touch-none cursor-crosshair text-info"
       viewBox={`0 0 ${viewport.width} ${viewport.height}`}
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       onPointerDown={event => {
         if (editor.busy || event.button !== 0 || !event.isPrimary) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const frame = browserFrameRect(bounds, viewport);
+        const x = event.clientX - bounds.left - frame.left,
+          y = event.clientY - bounds.top - frame.top;
+        if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) return;
         if (tool === "erase") {
           const id = (event.target as Element).getAttribute("data-mark");
           if (id) setMarks(previous => previous.filter(item => item.id !== id));

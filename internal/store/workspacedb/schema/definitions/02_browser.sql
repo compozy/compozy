@@ -36,7 +36,8 @@ CREATE TABLE browser_tabs (
 	opener_tab_id TEXT,
 	closed_at INTEGER,
 	created_at INTEGER NOT NULL,
-	updated_at INTEGER NOT NULL
+	updated_at INTEGER NOT NULL,
+	background INTEGER
 );
 
 CREATE INDEX idx_browser_tabs_profile_open
@@ -87,7 +88,11 @@ CREATE TABLE browser_journal_entries (
 	detail_json TEXT,
 	artifact_id TEXT REFERENCES browser_artifacts(id) ON DELETE SET NULL,
 	duration_ms INTEGER NOT NULL DEFAULT 0,
-	created_at INTEGER NOT NULL
+	created_at INTEGER NOT NULL,
+	tab_title TEXT,
+	actor_label TEXT,
+	outcome TEXT,
+	error_code TEXT
 );
 
 CREATE INDEX idx_browser_journal_tab_time

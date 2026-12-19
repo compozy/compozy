@@ -99,7 +99,7 @@ func TestRelay(t *testing.T) {
 		}
 		event.Method = "Page.frameNavigated"
 		must(t, send(t, r, event))
-		if len(events) != cap(events)/2+1 {
+		if len(events) != cap(events)/2+1 || d.droppedTelemetry != uint64(cap(events)*3/2) {
 			t.Fatal("document change lost")
 		}
 		for range cap(events) / 2 {

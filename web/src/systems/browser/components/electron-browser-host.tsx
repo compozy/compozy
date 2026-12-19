@@ -24,10 +24,21 @@ export function ElectronBrowserHost(props: ElectronBrowserHostProps) {
 }
 function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
   const { interactive, agentName, tab } = props;
+  const { control, viewer } = tab;
+  const canPress = viewer
+    ? viewer.can_drive &&
+      (viewer.driving || control.owner === "unclaimed" || control.owner.startsWith("agent:"))
+    : interactive;
+  const selecting = props.annotationSessionId && viewer?.driving && control.annotating;
+  const locked =
+    (!selecting && (!canPress || control.annotating)) ||
+    control.draining ||
+    control.devtools ||
+    (tab.state !== undefined && tab.state !== "ready");
   const { host, cursor, turn, failure, retry } = useDesktopPage(props);
   return (
     <div className="relative size-full overflow-hidden">
-      <div ref={host} data-scroll-owner="" className="size-full" inert={!interactive} />
+      <div ref={host} data-scroll-owner="" className="size-full" inert={locked} />
       {turn && cursor && (
         <AgentBrowserCursor point={cursor} viewport={tab.viewport} label={agentName} />
       )}

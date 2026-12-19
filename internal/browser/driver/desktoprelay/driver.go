@@ -31,6 +31,7 @@ type Driver struct {
 	guest                            int64
 	generation, epoch, inputSeq, seq uint64
 	detached, devtools               bool
+	droppedTelemetry                 uint64
 	fence                            *drain
 	requests                         map[string]*request
 	events                           map[chan browser.CDPEvent]func() bool

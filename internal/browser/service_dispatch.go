@@ -3,9 +3,23 @@ package browser
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
+	"strings"
 	"time"
+)
+
+const (
+	opGet             = "get"
+	opSnapshot        = "snapshot"
+	opLogs            = "logs"
+	opWait            = "wait"
+	opEvaluate        = "evaluate"
+	opDownloads       = "downloads"
+	opDownloadDismiss = "download-dismiss"
+	opJournalFacets   = "journal-facets"
+	opRecentVisits    = "recent-visits"
 )
 
 type ControlRequest struct {
@@ -64,6 +78,14 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 	return workspace, tab, body, err
 }
 
+func journalRead(op string) bool {
+	switch op {
+	case opGet, opSnapshot, opWait, opLogs:
+		return true
+	}
+	return false
+}
+
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if m.liveConfig().Disabled {
@@ -75,11 +97,14 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 		opNavigate,
 		opSaveScreenshot,
 		opAct,
-		"evaluate",
+		opEvaluate,
 		opControl,
 		opRuntime,
 		opRequestLogin,
 		opAnnotationCommit:
+		return m.executeRecorded(ctx, a, op, id, raw)
+	}
+	if a.Kind == ActorAgent && journalRead(op) {
 		return m.executeRecorded(ctx, a, op, id, raw)
 	}
 	return m.execute(ctx, a, op, id, raw)
@@ -98,18 +123,32 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.executeRuntime(ctx, a, op, id, raw)
 	case opStatus, "install":
 		return m.engineResult(ctx, a, op)
+	case opDownloads, opDownloadDismiss:
+		return m.manageDownloads(ctx, a, id, op, raw)
+	case opRecentVisits:
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return m.recentVisits(ctx, a)
 	case "servers":
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
 		}{servers}, err
-	case "journal-list":
+	case "journal-list", opJournalFacets:
+
 		var r JournalListRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
 		if id != "" {
 			r.TabID = id
+		}
+		if op == opJournalFacets {
+			if err := m.journalAccess(ctx, a, r.TabID); err != nil {
+				return nil, err
+			}
+			return m.cfg.Journal.Facets(ctx, a, r)
 		}
 		return m.ListJournal(ctx, a, r)
 	case "journal-export":
@@ -151,6 +190,8 @@ func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, 
 	}
 }
 
+type reusedTab struct{ TabSnapshot }
+
 func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
 	case opOpen:
@@ -158,14 +199,19 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		return m.Open(ctx, a, r)
+		candidate := "brw_" + strings.ToLower(rand.Text())
+		tab, err := m.open(ctx, a, candidate, r, false)
+		if err == nil && tab.TabID != candidate {
+			return reusedTab{tab}, nil
+		}
+		return tab, err
 	case "list":
 		var r ListRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
 		return m.List(ctx, a, r)
-	case "get":
+	case opGet:
 		return m.Get(ctx, a, id)
 	case opClose:
 		err := m.Close(ctx, a, id)
@@ -176,7 +222,7 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 			return nil, err
 		}
 		return m.Navigate(ctx, a, id, r)
-	case "snapshot":
+	case opSnapshot:
 		var r SnapshotRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -197,19 +243,23 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 			return nil, err
 		}
 		return m.Act(ctx, a, id, r)
-	case "wait":
+	case opWait:
 		var r WaitRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
 		return m.Wait(ctx, a, id, r)
-	case "logs":
+	case opLogs:
 		var r LogsRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		return m.Logs(ctx, a, id, r)
-	case "evaluate":
+		t, err := m.lookup(ctx, a, id)
+		if err != nil {
+			return nil, err
+		}
+		return t.logs.page(r)
+	case opEvaluate:
 		var r EvaluateRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -257,21 +307,22 @@ func AllowsApp(op string) bool {
 	case opStatus,
 		opOpen,
 		"list",
-		"get",
+		opGet,
 		opClose,
 		opNavigate,
 		"attach-ticket",
 		"stream",
-		"snapshot",
+		opSnapshot,
 		opSaveScreenshot,
 		"artifact",
 		opAct,
-		"wait",
-		"logs",
+		opWait,
+		opLogs,
 		opProfiles,
 		"servers",
 		"uploads",
 		mediaDownload,
+		opDownloads, opDownloadDismiss, opJournalFacets, opRecentVisits,
 		"pdf",
 		"journal-list",
 		"journal-export":
@@ -303,5 +354,32 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 		}
 	}
 	m.mu.Unlock()
+	return out, err
+}
+
+// Suppress duplicate navigation records while the API owns the navigation.
+// A popup created by an action requires the operator's attention.
+func (m *Manager) dispatchRecorded(ctx context.Context, a Actor, op, id string, raw []byte, t *liveTab) (any, error) {
+	var popups uint64
+	if t != nil {
+		t.mu.Lock()
+		popups = t.media.popups
+		if op == opNavigate {
+			t.media.navigations++
+		}
+		t.mu.Unlock()
+	}
+	out, err := m.execute(ctx, a, op, id, raw)
+	if t != nil {
+		t.mu.Lock()
+		if op == opNavigate {
+			t.media.navigations--
+		}
+		if action, ok := out.(ActResult); ok && t.media.popups != popups {
+			action.HumanActionRequired = true
+			out = action
+		}
+		t.mu.Unlock()
+	}
 	return out, err
 }

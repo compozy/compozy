@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -113,6 +115,12 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			return t.control.owner.Kind
 		},
 		ViewerSize: t.nativeViewerSize,
+		LoadFailed: t.desktopLoadFailed,
+		CapturedDocument: func(loader string) bool {
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			return loader != "" && t.media.capturedLoaderID == loader
+		},
 		Guard: func(ctx context.Context, url, resource string, top bool) error {
 			if err := m.runtimeAccess(ctx, t.owner); err != nil {
 				return err
@@ -234,6 +242,28 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 			slog.WarnContext(ctx, "Cannot restore the desktop browser tab.", fieldTabID, id)
 		}
 	}
+}
+
+// Ignore a replaced main document. The error snapshot never contains credentials,
+// query parameters or a fragment, even for URLs outside the vault.
+func (t *liveTab) desktopLoadFailed(raw string, code int) {
+	if code >= 0 || code == -3 {
+		return
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return
+	}
+	safe := t.values.Scrub(raw)
+	u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
+	failure := &TabLoadError{Code: "net_" + strconv.Itoa(-code), URL: t.values.Scrub(u.String())}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.URL != safe || t.info.VaultTainted {
+		return
+	}
+	t.info.Loading = false
+	t.info.LoadError = failure
 }
 
 func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error {

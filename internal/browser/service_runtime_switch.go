@@ -145,6 +145,8 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 	m := op.manager
 	for _, old := range op.source {
 		info := old.snapshot()
+		info.RuntimeReason = runtimeSwitched
+		info.LoadError = nil
 		info.PendingFileChoosers = []FileChooser{}
 		info.PendingDialog = nil
 		t := &liveTab{id: old.id, owner: old.owner, profile: old.profile, info: info, activity: time.Now(),

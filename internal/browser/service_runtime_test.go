@@ -41,6 +41,7 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
+	purgeErr error
 	offline  bool
 	onAttach func(context.Context, DesktopTab)
 	reject   bool
@@ -59,7 +60,7 @@ func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriv
 	d.pages = append(d.pages, p)
 	return p, nil
 }
-func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return nil }
+func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return d.purgeErr }
 func (d *runtimeTestDesktop) RefreshPolicy(context.Context) error           { return nil }
 func (d *runtimeTestDesktop) Close() error                                  { return nil }
 func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.ReadWriteCloser) error {
@@ -109,6 +110,103 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview the profile scope and report a partial purge", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		_, err := m.CreateProfile(ctx, a, CreateProfileRequest{ID: "qa", Name: "QA"})
+		requireOK(t, err)
+		one, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		two, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa"})
+		requireOK(t, err)
+		other, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		preview, err := m.ProfileClear(ctx, a, "qa", true)
+		requireOK(t, err)
+		if preview.AffectedTabs != 2 || preview.ClosedTabs != 0 || preview.Cleared || len(preview.Blockers) > 0 {
+			t.Fatalf("Clear preview = %+v", preview)
+		}
+		for _, tab := range []TabSnapshot{one, two, other} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+		}
+		desktop.purgeErr = errors.New("desktop unavailable")
+		result, err := m.ProfileClear(ctx, a, "qa", false)
+		failure, ok := errors.AsType[*Error](err)
+		if !ok || failure.ClearResult == nil || !result.Partial || result.ClosedTabs != 2 || result.Cleared {
+			t.Fatalf("Partial purge = %+v, %v", result, err)
+		}
+		for _, tab := range []TabSnapshot{one, two} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseProfileCleared)
+		}
+		_, err = m.Get(ctx, a, other.TabID)
+		requireOK(t, err)
+	})
+	t.Run("Should explain each automatic runtime choice without exposing a client ID", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		for _, tc := range []struct {
+			want string
+			kind RuntimeKind
+		}{
+			{runtimeVisible, RuntimeDesktop},
+			{runtimeOffline, RuntimeHeadless},
+			{runtimeRemote, RuntimeHeadless},
+			{runtimeUnattended, RuntimeHeadless},
+			{runtimeAttachFailed, RuntimeHeadless},
+			{runtimeLeased, RuntimeHeadless},
+		} {
+			t.Run(tc.want, func(t *testing.T) {
+				m, a, desktop, purges := runtimeService(t)
+				switch tc.want {
+				case runtimeOffline:
+					desktop.offline = true
+				case runtimeRemote:
+					m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+				case runtimeLeased:
+					_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+					requireOK(t, err)
+				case runtimeAttachFailed:
+					p, err := m.cfg.Runtime.state.profiles.OpenProfile(
+						ctx,
+						a,
+						OpenRequest{BrowserProfile: profileDefault},
+					)
+					requireOK(t, err)
+					purges.pending = []PartitionPurge{{Partition: p.Partition()}}
+				}
+				tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto, Reveal: tc.want != runtimeUnattended})
+				requireOK(t, err)
+				if tab.Runtime != tc.kind || tab.RuntimeReason != tc.want {
+					t.Fatalf("Runtime = %q, reason = %q", tab.Runtime, tab.RuntimeReason)
+				}
+			})
+		}
+	})
+	t.Run("Should keep desktop failures scoped to the current document", func(t *testing.T) {
+		t.Parallel()
+		const destination = "https://example.test/private?token=secret#fragment"
+		m, _, _, _ := runtimeService(t)
+		page := &liveTab{info: TabSnapshot{URL: destination, Loading: true}}
+		page.info.URL = page.values.Scrub(destination)
+		page.media.capturedLoaderID = "captured"
+		binding := m.desktopTab(page, ProfileRecord{})
+		if !binding.CapturedDocument("captured") || binding.CapturedDocument("") || binding.CapturedDocument("other") {
+			t.Fatal("The captured loader did not match its document.")
+		}
+		binding.LoadFailed(destination, -3)
+		binding.LoadFailed("https://previous.test/", -101)
+		if page.info.LoadError != nil || !page.info.Loading {
+			t.Fatal("A canceled or replaced load changed the current page.")
+		}
+		binding.LoadFailed(destination, -102)
+		if page.info.Loading || page.info.LoadError == nil || page.info.LoadError.Code != "net_102" ||
+			page.info.LoadError.URL != "https://example.test/private" {
+			t.Fatalf("Unexpected navigation error = %+v", page.info.LoadError)
+		}
+	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -118,8 +216,10 @@ func TestServiceRuntime(t *testing.T) {
 			attaches++
 			preview, err := m.Get(ctx, a, tab.ID)
 			requireOK(t, err)
-			if preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop || !preview.Control.Draining ||
-				preview.URL != blankURL || preview.Viewport.Width == 0 {
+			if preview.State != "attaching" || preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop ||
+				!preview.Control.Draining ||
+				preview.URL != blankURL ||
+				preview.Viewport.Width == 0 {
 				t.Fatalf("desktop attachment = %+v", preview)
 			}
 			ids, err := m.RestorableTabs(ctx, a, nil)
@@ -151,7 +251,8 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		ready, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
-		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop {
+		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop ||
+			ready.RuntimeReason != runtimeRequested {
 			t.Fatalf("attachments = %d, ready = %+v", attaches, ready)
 		}
 	})
@@ -287,7 +388,12 @@ func TestServiceRuntime(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("The tab did not observe the driver crash.")
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		if !page.closed {
+			t.Fatal("The crashed driver is still open.")
+		}
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
 		requireOK(t, err)
 		if len(page.cookies) != 1 || page.cookies[0].Name != "saved" {
@@ -308,6 +414,15 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		req.Scope = "profile"
+		desktop.onAttach = func(ctx context.Context, _ DesktopTab) {
+			for _, id := range []string{first.TabID, second.TabID} {
+				view, err := m.Get(ctx, a, id)
+				requireOK(t, err)
+				if view.State != "switching" || view.Viewer.CanDrive || view.Viewer.CanClose {
+					t.Fatalf("Switch in progress = %+v", view)
+				}
+			}
+		}
 		desktop.reject = true
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
 		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].closed || !desktop.pages[1].closed {
@@ -316,7 +431,7 @@ func TestServiceRuntime(t *testing.T) {
 		for _, id := range []string{first.TabID, second.TabID} {
 			tab, err := m.Get(ctx, a, id)
 			requireOK(t, err)
-			if tab.Runtime != RuntimeHeadless || tab.Control.Draining {
+			if tab.State != "ready" || tab.Runtime != RuntimeHeadless || tab.Control.Draining {
 				t.Fatal("The source tab did not resume.")
 			}
 		}
@@ -326,9 +441,14 @@ func TestServiceRuntime(t *testing.T) {
 		if len(result.MigratedTabs) != 2 || len(desktop.pages[2].cookies) != 1 {
 			t.Fatal("The switch did not migrate both tabs with the shared jar.")
 		}
+		switched, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		if switched.RuntimeReason != runtimeSwitched {
+			t.Fatalf("Runtime switch reason = %q", switched.RuntimeReason)
+		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
-		if joined.Runtime != RuntimeDesktop {
+		if joined.Runtime != RuntimeDesktop || joined.RuntimeReason != runtimeLeased {
 			t.Fatal("An automatic tab did not join the active desktop lease.")
 		}
 		key := ProcessKey{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: "default"}
@@ -411,7 +531,7 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		live, err := m.lookup(ctx, a, initial.TabID)
 		requireOK(t, err)
-		requireOK(t, m.closeTab(ctx, live, false))
+		requireOK(t, m.closeTab(ctx, live, ""))
 		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
 			return map[string]bool{initial.TabID: true}, nil
 		}, nil))

@@ -408,16 +408,16 @@ func (c *Client) BrowserEvaluate(ctx context.Context, params BrowserEvaluatePara
 	return &out, nil
 }
 
-// BrowserGetParams carries the path, query, and header parameters.
-type BrowserGetParams struct {
+// BrowserFindParams carries the path, query, and header parameters.
+type BrowserFindParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
 }
 
-// BrowserGet Browser get
-func (c *Client) BrowserGet(ctx context.Context, params BrowserGetParams) (*TabSnapshot, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
+// BrowserFind Find text on the current page
+func (c *Client) BrowserFind(ctx context.Context, params BrowserFindParams, body FindRequest) (*FindResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/find"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
 	query := url.Values{}
@@ -427,14 +427,16 @@ func (c *Client) BrowserGet(ctx context.Context, params BrowserGetParams) (*TabS
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TabSnapshot
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+	var out FindResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// BrowserImportSourcesParams carries the path, query, and header parameters.
-type BrowserImportSourcesParams struct {
-	Profile *string `url:"profile"`
+// BrowserGetParams carries the path, query, and header parameters.
+type BrowserGetParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
 }
