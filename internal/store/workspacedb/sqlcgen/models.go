@@ -9,17 +9,18 @@ import (
 )
 
 type BrowserArtifact struct {
-	ID        string         `json:"id"`
-	TabID     sql.NullString `json:"tab_id"`
-	ProfileID string         `json:"profile_id"`
-	Kind      string         `json:"kind"`
-	Filename  string         `json:"filename"`
-	MimeType  string         `json:"mime_type"`
-	Digest    string         `json:"digest"`
-	Path      string         `json:"path"`
-	Bytes     int64          `json:"bytes"`
-	CreatedAt int64          `json:"created_at"`
-	ExpiresAt int64          `json:"expires_at"`
+	ID          string         `json:"id"`
+	TabID       sql.NullString `json:"tab_id"`
+	ProfileID   string         `json:"profile_id"`
+	Kind        string         `json:"kind"`
+	Filename    string         `json:"filename"`
+	MimeType    string         `json:"mime_type"`
+	Digest      string         `json:"digest"`
+	Path        string         `json:"path"`
+	Bytes       int64          `json:"bytes"`
+	CreatedAt   int64          `json:"created_at"`
+	ExpiresAt   int64          `json:"expires_at"`
+	DismissedAt sql.NullInt64  `json:"dismissed_at"`
 }
 
 type BrowserJournalEntry struct {

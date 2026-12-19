@@ -15,6 +15,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/gin-gonic/gin"
 )
 
@@ -221,7 +222,7 @@ func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.Artifac
 	if err != nil {
 		return browser.ArtifactHandle{}, err
 	}
-	if cfg.Width > maxPNG/cfg.Height {
+	if cfg.Width > wire.MaxFramePixels/cfg.Height {
 		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
 	}
 	if cfg.Width > w {

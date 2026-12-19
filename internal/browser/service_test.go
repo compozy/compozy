@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -40,6 +41,7 @@ func (p *servicePage) FenceTakeover(context.Context, uint64) error              
 type serviceJournal struct {
 	JournalBackend
 	operations []JournalEntry
+	observed   chan JournalEntry
 	err        error
 }
 
@@ -47,12 +49,20 @@ func (*serviceJournal) Watch(Actor)            {}
 func (*serviceJournal) ForgetWorkspace(string) {}
 
 func (j *serviceJournal) Record(
-	_ context.Context,
+	ctx context.Context,
 	_ Actor,
 	_ TabSnapshot,
 	_ *RedactedValues,
 	entry JournalEntry,
 ) error {
+	if j.observed != nil {
+		select {
+		case j.observed <- entry:
+			return j.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	j.operations = append(j.operations, entry)
 	return j.err
 }
@@ -294,6 +304,16 @@ func TestBrowserService(t *testing.T) {
 				t.Fatalf("entry = %s", data)
 			}
 		}
+		field := journalOperation(opAct, []byte(`{"action":"fill","text":"sensitive"}`))
+		var target axRecord
+		requireOK(t, json.Unmarshal([]byte(`{
+			"role":{"value":"textbox"}, "name":{"value":"Search sensitive"}, "value":{"value":"sensitive"}
+		}`), &target))
+		describeJournalTarget(&field, target, nil)
+		if field.Detail.TargetRole != "textbox" || field.Detail.TargetName != "" ||
+			strings.Contains(field.Summary, "sensitive") {
+			t.Fatal("The journal copied a field value from its accessible name.")
+		}
 		e := journalOperation(opAct, []byte(`{"action":"click","selector":"sensitive"}`))
 		journalResult(&e, nil, staleRef())
 		if e.Kind != opAct || e.Outcome != journalFailed || e.ErrorCode == "" || e.Detail.Action != actionClick {
@@ -310,7 +330,7 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := loginService(t)
 		ctx := t.Context()
-		j := new(serviceJournal)
+		j := &serviceJournal{observed: make(chan JournalEntry, 4)}
 		m.cfg.Journal = j
 		first, err := m.Execute(ctx, a, opOpen, "", nil)
 		requireOK(t, err)
@@ -322,19 +342,107 @@ func TestBrowserService(t *testing.T) {
 		}
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
+		requireOK(t, live.control.Take(ctx, a))
+		epoch := live.control.Observe().Epoch
 		for range 2 {
 			params := map[string]any{fieldType: "mousePressed"}
-			if live.pauseStreamInput(1, cdpDispatchMouseEvent, params) {
+			if live.pauseStreamInput(epoch, cdpDispatchMouseEvent, params) {
 				t.Fatal("input paused")
 			}
-			requireOK(t, live.dispatchInput(ctx, "", 1, cdpDispatchMouseEvent, params))
+			requireOK(t, live.dispatchInput(ctx, "", epoch, cdpDispatchMouseEvent, params))
 		}
 		live.observe(monitor.UntilURLMatch, "https://example.com/path?secret=value", 0)
-		if len(j.operations) != 3 || j.operations[0].Kind != opOpen || j.operations[1].Kind != opAct ||
-			j.operations[2].Kind != opNavigate ||
-			j.operations[2].URL != "https://example.com/path" {
-			t.Fatal(j.operations)
+		for _, kind := range []string{opOpen, opAct, opNavigate} {
+			select {
+			case entry := <-j.observed:
+				if entry.Kind != kind || entry.SessionID != a.ID ||
+					kind == opNavigate && entry.URL != "https://example.com/path" {
+					t.Fatal(entry)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("Missing %s entry", kind)
+			}
 		}
+	})
+	t.Run("Should bound script navigation and coalesce input outside the page event worker", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			j := &serviceJournal{observed: make(chan JournalEntry)}
+			page := new(servicePage)
+			tab := &liveTab{
+				manager: &Manager{cfg: ServiceConfig{Journal: j}}, ready: true, id: "tab",
+				owner: actor, driver: page, control: NewSessionControl(page),
+			}
+			tab.initMedia(ctx, tab.manager.cfg)
+			defer func() {
+				cancel()
+				tab.workers.Wait()
+				tab.control.Close()
+			}()
+			requireOK(t, tab.control.Take(ctx, actor))
+			// A blocked insert must not delay the remaining page events.
+			for range 100 {
+				tab.observe(monitor.UntilURLMatch, "https://example.com/a?q=1", 0)
+				tab.observe(monitor.UntilURLMatch, "https://example.com/b", 0)
+			}
+			if entry := <-j.observed; entry.URL != "https://example.com/a" || entry.ActorKind != ActorSystem ||
+				entry.SessionID != "" {
+				t.Fatal(entry)
+			}
+			time.Sleep(time.Minute)
+			tab.observe(monitor.UntilURLMatch, "https://example.com/a?q=2#new", 0)
+			tab.observe(monitor.UntilURLMatch, "https://example.com/b", 0)
+			if entry := <-j.observed; entry.URL != "https://example.com/b" || entry.ActorKind != ActorSystem {
+				t.Fatal(entry)
+			}
+			press := func() {
+				t.Helper()
+				epoch := tab.control.Observe().Epoch
+				params := map[string]any{fieldType: cdpKeyDown}
+				if tab.pauseStreamInput(epoch, cdpDispatchKeyEvent, params) {
+					t.Fatal("input paused")
+				}
+				requireOK(t, tab.dispatchInput(ctx, "", epoch, cdpDispatchKeyEvent, params))
+			}
+			press()
+			if entry := <-j.observed; entry.Kind != opAct || entry.ActorKind != ActorHuman {
+				t.Fatal(entry)
+			}
+			for range 12 {
+				time.Sleep(time.Second)
+				press()
+			}
+			synctest.Wait()
+			select {
+			case entry := <-j.observed:
+				t.Fatalf("Duplicate burst entry = %+v", entry)
+			default:
+			}
+			time.Sleep(3 * time.Second)
+			tab.observe(monitor.UntilURLMatch, "https://example.com/c", 0)
+			press()
+			if entry := <-j.observed; entry.Kind != opAct {
+				t.Fatal(entry)
+			}
+			tab.mu.Lock()
+			tab.media.document++
+			tab.mu.Unlock()
+			press()
+			if entry := <-j.observed; entry.Kind != opAct {
+				t.Fatal(entry)
+			}
+			time.Sleep(16 * time.Second)
+			press()
+			if entry := <-j.observed; entry.Kind != opAct {
+				t.Fatal(entry)
+			}
+			requireOK(t, tab.control.Release(ctx, actor))
+			tab.observe(monitor.UntilURLMatch, "https://example.com/d", 0)
+			if entry := <-j.observed; entry.ActorKind != ActorSystem {
+				t.Fatal(entry)
+			}
+		})
 	})
 	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
 		t.Parallel()

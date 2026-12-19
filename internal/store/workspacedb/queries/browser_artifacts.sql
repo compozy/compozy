@@ -20,3 +20,8 @@ WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
 
 -- name: DeleteBrowserArtifact :execrows
 DELETE FROM browser_artifacts WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
+
+-- name: DismissBrowserDownload :execrows
+UPDATE browser_artifacts SET dismissed_at = sqlc.arg(now_ms)
+WHERE profile_id = sqlc.arg(profile_id) AND tab_id = sqlc.narg(tab_id) AND id = sqlc.arg(id)
+  AND kind = 'download' AND dismissed_at IS NULL AND expires_at > sqlc.arg(now_ms);
