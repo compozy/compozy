@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Layers } from "@compozy/ui/icons";
 
@@ -122,9 +124,10 @@ export function ProfileGlyph({
   style,
   ...props
 }: ProfileGlyphProps) {
+  const locale = useLocale();
   const { resolvedTheme } = useThemePreference();
   const identity = identityColorsFor(color, surface ?? identitySurfaceFor(resolvedTheme));
-  const label = aggregate ? "All profiles" : name;
+  const label = aggregate ? m.profiles_all_profiles({}, { locale }) : name;
 
   return (
     <span

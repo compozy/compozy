@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/theme";
 /**
  * Appearance fonts (#984). The operator's Interface and Code font live in the
  * daemon's `[shell.appearance]` section so every client of the same CompozyOS
@@ -43,8 +44,20 @@ export const FONT_CATALOG: readonly FontCatalogEntry[] = [
   { family: "Inter Variable", label: "Inter", roles: ["sans"] },
   { family: "Instrument Sans Variable", label: "Instrument Sans", roles: ["sans"] },
   { family: "JetBrains Mono Variable", label: "JetBrains Mono", roles: ["sans", "mono"] },
-  { family: "system-ui", label: "System", roles: ["sans"] },
-  { family: "ui-monospace", label: "System", roles: ["mono"] },
+  {
+    family: "system-ui",
+    get label() {
+      return m.theme_system();
+    },
+    roles: ["sans"],
+  },
+  {
+    family: "ui-monospace",
+    get label() {
+      return m.theme_system();
+    },
+    roles: ["mono"],
+  },
 ];
 
 /** Built-in faces each role falls back to, named for the Default entry. */

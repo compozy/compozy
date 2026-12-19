@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ArchiveRestore, Clock } from "@compozy/ui/icons";
 
@@ -23,7 +25,7 @@ export interface ProfileUnarchiveDialogProps {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Failed to update this automation.";
+  return error instanceof Error ? error.message : m.profiles_failed_to_update_this_automation();
 }
 
 function ReactivationList({
@@ -33,6 +35,7 @@ function ReactivationList({
   automations: readonly string[];
   onSetEnabled: (identity: string, enabled: boolean) => Promise<void>;
 }) {
+  const locale = useLocale();
   const [enabled, setEnabled] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -73,7 +76,7 @@ function ReactivationList({
         const isEnabled = enabled.has(automation);
         const isPending = pending.has(automation);
         const rowError = errors.get(automation);
-        const label = `${isEnabled ? "Pause" : "Reactivate"} ${parsed.id}`;
+        const label = `${isEnabled ? m.profiles_pause({}, { locale }) : m.profiles_reactivate({}, { locale })} ${parsed.id}`;
         return (
           <div key={automation} className="border-t border-line-soft px-3 py-2 first:border-t-0">
             <div className="flex min-h-8 flex-wrap items-center gap-2 text-small-body text-fg">
@@ -119,28 +122,30 @@ export function ProfileUnarchiveDialog({
   onSetAutomationEnabled,
   onDone,
 }: ProfileUnarchiveDialogProps) {
+  const locale = useLocale();
   const settled = pausedAutomations !== null;
   const description = settled ? (
     pausedAutomations.length > 0 ? (
-      <span>{profile} is back. These automations stay paused until you turn each one on.</span>
+      <span>
+        {profile} {m.profiles_is_back_these_automations_stay_paused_until_you({}, { locale })}
+      </span>
     ) : (
-      <span>{profile} is back. It had no paused automations.</span>
+      <span>
+        {profile} {m.profiles_is_back_it_had_no_paused_automations({}, { locale })}
+      </span>
     )
   ) : (
-    <span>
-      Its work returns to scoped views. Any automations paused at archive stay paused until you turn
-      them on.
-    </span>
+    <span>{m.profiles_its_work_returns_to_scoped_views_any_automations({}, { locale })}</span>
   );
 
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={settled ? onDone : onOpenChange}
-      eyebrow="Profiles"
+      eyebrow={m.profiles_profiles({}, { locale })}
       icon={ArchiveRestore}
       iconTone="neutral"
-      title={`Unarchive ${profile}`}
+      title={m.profiles_unarchive_2({ profile }, { locale })}
       description={description}
       body={
         settled && pausedAutomations.length > 0 ? (
@@ -148,8 +153,10 @@ export function ProfileUnarchiveDialog({
         ) : null
       }
       tone="neutral"
-      confirmLabel={settled ? "Done" : "Unarchive"}
-      cancelLabel="Cancel"
+      confirmLabel={
+        settled ? m.profiles_done({}, { locale }) : m.profiles_unarchive({}, { locale })
+      }
+      cancelLabel={m.profiles_cancel({}, { locale })}
       isPending={isPending}
       {...(error !== null ? { error } : {})}
       onConfirm={settled ? onDone : onUnarchive}

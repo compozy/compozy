@@ -1,0 +1,17 @@
+{
+    "theme_interface_font": "Fonte da interface",
+    "theme_code_font": "Fonte do código",
+    "theme_couldnt_save_the": "Não foi possível salvar {subject}: {message}",
+    "theme_couldnt_save_the_try_again": "Não foi possível salvar {subject}. Tente novamente.",
+    "theme_text_size": "tamanho do texto",
+    "theme_letter_spacing": "espaçamento entre letras",
+    "theme_and": " e ",
+    "theme_system": "Sistema",
+    "theme_small": "Pequeno",
+    "theme_default": "Padrão",
+    "theme_large": "Grande",
+    "theme_larger": "Maior",
+    "theme_tight": "Compacto",
+    "theme_relaxed": "Espaçado",
+    "theme_wide": "Amplo"
+}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 import { UserRound } from "@compozy/ui/icons";
 
@@ -55,10 +57,11 @@ export function ProfileSwitcher({
   error = null,
   onRetry,
 }: ProfileSwitcherProps) {
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const active = rows.find(row => row.name === activeName);
-  const shownName = aggregate ? "All profiles" : activeName;
+  const shownName = aggregate ? m.profiles_all_profiles({}, { locale }) : activeName;
 
   const close = (run: () => void) => () => {
     setOpen(false);
@@ -76,7 +79,11 @@ export function ProfileSwitcher({
                   type="button"
                   data-slot="os-rail-profile"
                   data-testid="os-menubar-profile"
-                  aria-label={quiet ? "Profile" : `Profile: ${shownName}`}
+                  aria-label={
+                    quiet
+                      ? m.profiles_profile({}, { locale })
+                      : m.profiles_profile_2({ shownName }, { locale })
+                  }
                   className={cn(
                     "grid size-rail-item shrink-0 place-items-center rounded-lg text-muted-foreground outline-none",
                     "transition-[background-color,color] duration-base ease-spring",
@@ -100,7 +107,7 @@ export function ProfileSwitcher({
           )}
         </PopoverTrigger>
         <TooltipContent side="right" sideOffset={10}>
-          {quiet ? "Profile" : shownName}
+          {quiet ? m.profiles_profile({}, { locale }) : shownName}
         </TooltipContent>
       </Tooltip>
       <PopoverContent
@@ -108,7 +115,7 @@ export function ProfileSwitcher({
         align="end"
         className="w-70 p-1"
         data-testid="os-menubar-profile-menu"
-        aria-label="Profiles"
+        aria-label={m.profiles_profiles({}, { locale })}
         initialFocus={menuRef}
       >
         <ProfileSwitcherMenu

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { getLocale, type Locale } from "@compozy/i18n";
 import type { OnboardingAuthMode } from "../stores/use-onboarding-draft-store";
 
 /** Id of the footer summary line; fields in error describe themselves through it. */
@@ -27,39 +29,54 @@ export interface OnboardingSummaryInput {
   workspaces: readonly { name: string }[];
 }
 
-function authSummary(authMode: OnboardingAuthMode, envVar: string): string {
-  if (authMode === "native_cli") return "Existing sign-in";
+function authSummary(authMode: OnboardingAuthMode, envVar: string, locale: Locale): string {
+  if (authMode === "native_cli") return m.onboarding_existing_sign_in({}, { locale });
   const target = envVar.trim();
-  return target.length > 0 ? `API key from ${target}` : "API key";
+  return target.length > 0
+    ? m.onboarding_api_key_from({ target }, { locale })
+    : m.onboarding_api_key({}, { locale });
 }
 
-function runtimeSummary(runtime: OnboardingSummaryInput["runtime"]): OnboardingSummary {
+function runtimeSummary(
+  runtime: OnboardingSummaryInput["runtime"],
+  locale: Locale
+): OnboardingSummary {
   const provider = runtime.providerName.trim();
   const model = runtime.modelName.trim();
   if (provider.length === 0 && model.length === 0) {
     return {
-      label: "Saves as your default",
-      value: "Nothing selected yet — pick a provider and model.",
+      label: m.onboarding_saves_as_your_default({}, { locale }),
+      value: m.onboarding_nothing_selected_yet_pick_a_provider_and_model({}, { locale }),
       tone: "neutral",
     };
   }
   const bits = [provider, model].filter(bit => bit.length > 0);
   if (runtime.reasoningLabel !== null) bits.push(runtime.reasoningLabel);
-  bits.push(authSummary(runtime.authMode, runtime.envVar));
-  return { label: "Saves as your default", value: bits.join(" · "), tone: "neutral" };
+  bits.push(authSummary(runtime.authMode, runtime.envVar, locale));
+  return {
+    label: m.onboarding_saves_as_your_default({}, { locale }),
+    value: bits.join(" · "),
+    tone: "neutral",
+  };
 }
 
-function workspacesSummary(workspaces: OnboardingSummaryInput["workspaces"]): OnboardingSummary {
+function workspacesSummary(
+  workspaces: OnboardingSummaryInput["workspaces"],
+  locale: Locale
+): OnboardingSummary {
   if (workspaces.length === 0) {
     return {
-      label: "Projects",
-      value: "None yet",
+      label: m.onboarding_projects({}, { locale }),
+      value: m.onboarding_none_yet({}, { locale }),
       tone: "neutral",
     };
   }
-  const count = `${workspaces.length} folder${workspaces.length === 1 ? "" : "s"}`;
+  const count =
+    workspaces.length === 1
+      ? m.onboarding_1_folder({}, { locale })
+      : m.onboarding_folders({ count: workspaces.length.toLocaleString(locale) }, { locale });
   return {
-    label: "Projects",
+    label: m.onboarding_projects({}, { locale }),
     value: `${count} · ${workspaces.map(workspace => workspace.name).join(", ")}`,
     tone: "neutral",
   };
@@ -69,9 +86,18 @@ function workspacesSummary(workspaces: OnboardingSummaryInput["workspaces"]): On
  * The footer answers one question — "what happens when I press Continue?" — so
  * an unanswered requirement replaces the summary rather than sitting beside it.
  */
-export function onboardingSummary(input: OnboardingSummaryInput): OnboardingSummary {
+export function onboardingSummary(
+  input: OnboardingSummaryInput,
+  locale: Locale = getLocale()
+): OnboardingSummary {
   if (input.error !== null && input.error.trim().length > 0) {
-    return { label: "Needs an answer", value: input.error, tone: "destructive" };
+    return {
+      label: m.onboarding_needs_an_answer({}, { locale }),
+      value: input.error,
+      tone: "destructive",
+    };
   }
-  return input.step === 1 ? runtimeSummary(input.runtime) : workspacesSummary(input.workspaces);
+  return input.step === 1
+    ? runtimeSummary(input.runtime, locale)
+    : workspacesSummary(input.workspaces, locale);
 }

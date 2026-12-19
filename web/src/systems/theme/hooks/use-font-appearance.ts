@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/theme";
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 
 import { useSettingsShell, useUpdateSettingsShell } from "@/systems/settings";
@@ -20,6 +22,7 @@ export interface FontAppearanceHandle {
  * preferences or the other font.
  */
 export function useFontAppearance(): FontAppearanceHandle {
+  const locale = useLocale();
   const query = useSettingsShell();
   const mutation = useUpdateSettingsShell();
   const stored = query.data?.config.appearance;
@@ -47,11 +50,14 @@ export function useFontAppearance(): FontAppearanceHandle {
           ) {
             void query.refetch();
           }
-          const subject = role === "sans" ? "Interface font" : "Code font";
+          const subject =
+            role === "sans"
+              ? m.theme_interface_font({}, { locale })
+              : m.theme_code_font({}, { locale });
           toast.error(
             error instanceof Error && error.message
-              ? `Couldn't save the ${subject}: ${error.message}`
-              : `Couldn't save the ${subject}. Try again.`
+              ? m.theme_couldnt_save_the({ subject, message: error.message }, { locale })
+              : m.theme_couldnt_save_the_try_again({ subject }, { locale })
           );
         });
     },

@@ -1,11 +1,8 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
-
-const STEPS: { step: number; label: string }[] = [
-  { step: 1, label: "Model" },
-  { step: 2, label: "Project" },
-];
 
 export interface OnboardingStepStripProps {
   step: number;
@@ -27,9 +24,14 @@ function stateFor(entry: number, step: number): StepState {
  * reached. A segment beyond `maxStep` is disabled — you cannot skip a question.
  */
 export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: OnboardingStepStripProps) {
+  const locale = useLocale();
+  const STEPS: { step: number; label: string }[] = [
+    { step: 1, label: m.onboarding_model({}, { locale }) },
+    { step: 2, label: m.onboarding_project({}, { locale }) },
+  ];
   return (
     <nav
-      aria-label="Setup progress"
+      aria-label={m.onboarding_setup_progress({}, { locale })}
       data-slot="onboarding-step-strip"
       className="grid min-h-setup-steps flex-none grid-cols-2 border-b border-line"
     >

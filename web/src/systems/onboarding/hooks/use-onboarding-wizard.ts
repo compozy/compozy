@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
@@ -24,20 +27,19 @@ export interface OnboardingStepMeta {
   help: string;
 }
 
-const STEP_META: Record<number, OnboardingStepMeta> = {
-  1: {
-    title: "Choose the model your agents run on",
-    help: "New agents use this model. You can change it any time in Settings.",
-  },
-  2: {
-    title: "Choose a project folder",
-    help: "Agents can read and change files in the folders you add. You can add more later.",
-  },
-};
+export function onboardingStepMeta(step: number, locale: Locale = getLocale()): OnboardingStepMeta {
+  const steps: Record<number, OnboardingStepMeta> = {
+    1: {
+      title: m.onboarding_choose_the_model_your_agents_run_on({}, { locale }),
+      help: m.onboarding_new_agents_use_this_model_you_can_change({}, { locale }),
+    },
+    2: {
+      title: m.onboarding_choose_a_project_folder({}, { locale }),
+      help: m.onboarding_agents_can_read_and_change_files_in_the({}, { locale }),
+    },
+  };
 
-/** Shared with story/test fixtures so a fixture can never drift from the copy. */
-export function onboardingStepMeta(step: number): OnboardingStepMeta {
-  return STEP_META[step] ?? STEP_META[1];
+  return steps[step] ?? steps[1];
 }
 
 export interface OnboardingWizardApi {
@@ -57,6 +59,7 @@ export interface OnboardingWizardApi {
 }
 
 export function useOnboardingWizard(onComplete: () => void): OnboardingWizardApi {
+  const locale = useLocale();
   const step = useSelector(onboardingDraftStore, state => state.context.step);
   const maxStep = useSelector(onboardingDraftStore, state => state.context.maxStep);
 
@@ -88,7 +91,10 @@ export function useOnboardingWizard(onComplete: () => void): OnboardingWizardApi
       onboardingDraftStore.trigger.draftCleared();
       onComplete();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to finish onboarding.";
+      const message =
+        error instanceof Error
+          ? error.message
+          : m.onboarding_failed_to_finish_onboarding({}, { locale });
       setCommitError(message);
       toast.error(message);
     }
@@ -102,7 +108,9 @@ export function useOnboardingWizard(onComplete: () => void): OnboardingWizardApi
         await defaultModel.commit();
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to save your default model.";
+          error instanceof Error
+            ? error.message
+            : m.onboarding_failed_to_save_your_default_model({}, { locale });
         setCommitError(message);
         toast.error(message);
         return;
@@ -124,7 +132,7 @@ export function useOnboardingWizard(onComplete: () => void): OnboardingWizardApi
   return {
     step,
     maxStep,
-    meta: onboardingStepMeta(step),
+    meta: onboardingStepMeta(step, locale),
     defaultModel,
     workspaces,
     canContinue,

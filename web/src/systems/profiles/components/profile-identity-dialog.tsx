@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Palette } from "@compozy/ui/icons";
 
@@ -36,6 +38,7 @@ export function ProfileIdentityDialog({
   error = null,
   onSave,
 }: ProfileIdentityDialogProps) {
+  const locale = useLocale();
   const [color, setColor] = useState(profile.color);
   const [symbol, setSymbol] = useState<SymbolValue>(() => symbolOf(profile));
   const [colorValid, setColorValid] = useState(true);
@@ -52,10 +55,10 @@ export function ProfileIdentityDialog({
         }}
       >
         <EntityDialogHeader
-          eyebrow="Profiles"
+          eyebrow={m.profiles_profiles({}, { locale })}
           icon={Palette}
           onClose={isPending ? undefined : () => onOpenChange(false)}
-          title={`Edit ${profile.name}`}
+          title={m.profiles_edit({ name: profile.name }, { locale })}
         />
         <EntityDialogBody>
           <ProfileIdentityFields
@@ -83,7 +86,7 @@ export function ProfileIdentityDialog({
             });
           }}
           primaryDisabled={!colorValid}
-          primaryLabel="Save"
+          primaryLabel={m.profiles_save({}, { locale })}
           primaryTestId="profile-identity-confirm"
         />
       </DialogContent>

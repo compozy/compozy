@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Folder, X } from "@compozy/ui/icons";
 
 import {
@@ -26,6 +28,7 @@ interface StepWorkspacesProps {
  * folders come and go.
  */
 export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: StepWorkspacesProps) {
+  const locale = useLocale();
   const selected = workspaces.workspaces;
   const field = workspaces.pathField;
   const message = field.message ?? workspaces.resolveError;
@@ -35,7 +38,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
       <div className="flex h-setup-split flex-col gap-5 max-md:h-auto">
         <section className="flex flex-none flex-col">
           <label className="mb-2.5 block" htmlFor="onboarding-project-folder">
-            <Eyebrow className="text-subtle">Project folder</Eyebrow>
+            <Eyebrow className="text-subtle">{m.onboarding_project_folder({}, { locale })}</Eyebrow>
           </label>
           {/* Onboarding registers on add — the wizard has no deferred commit. */}
           <form
@@ -65,7 +68,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
               variant="secondary"
             >
               {workspaces.isResolving ? <Spinner /> : null}
-              Add
+              {m.onboarding_add({}, { locale })}
             </Button>
           </form>
           {message ? (
@@ -82,9 +85,16 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-baseline justify-between gap-2.5">
-            <Eyebrow className="text-subtle">Selected projects</Eyebrow>
+            <Eyebrow className="text-subtle">
+              {m.onboarding_selected_projects({}, { locale })}
+            </Eyebrow>
             <span className="text-micro text-muted-foreground tabular-nums">
-              {selected.length} folder{selected.length === 1 ? "" : "s"}
+              {selected.length === 1
+                ? m.onboarding_1_folder({}, { locale })
+                : m.onboarding_folders(
+                    { count: selected.length.toLocaleString(locale) },
+                    { locale }
+                  )}
             </span>
           </div>
           {workspaces.catalogError ? (
@@ -98,7 +108,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
                   disabled={workspaces.isCatalogLoading}
                   onClick={() => void workspaces.reloadCatalog()}
                 >
-                  Retry
+                  {m.onboarding_retry({}, { locale })}
                 </Button>
               </AlertDescription>
             </Alert>
@@ -106,9 +116,9 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
           {selected.length === 0 ? (
             <Empty
               className="mt-2.5 flex-1 max-md:min-h-24"
-              description="Folders you add appear here."
+              description={m.onboarding_folders_you_add_appear_here({}, { locale })}
               fill={false}
-              title="None yet"
+              title={m.onboarding_none_yet({}, { locale })}
             />
           ) : (
             <ul className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto max-md:max-h-50">
@@ -137,7 +147,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
                       workspaces.catalogError !== null
                     }
                     onClick={() => void workspaces.removeWorkspace(workspace.path)}
-                    aria-label={`Remove ${workspace.name}`}
+                    aria-label={m.onboarding_remove({ name: workspace.name }, { locale })}
                   >
                     <X className="size-3.5" />
                   </Button>

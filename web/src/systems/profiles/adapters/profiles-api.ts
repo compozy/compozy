@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/profiles";
 import {
   apiClient,
   apiClientFor,
@@ -66,9 +67,9 @@ export async function fetchProfiles(
   const client = isRemoteComputerId(computerId) ? apiClientFor(computerId) : apiClient;
   const { data, error, response } = await client.GET("/api/profiles", { signal });
   if (apiRequestFailed(response, error)) {
-    throw profileError("Failed to load profiles", response, error);
+    throw profileError(m.profiles_failed_to_load_profiles(), response, error);
   }
-  return requireResponseData(data, response, "Failed to load profiles");
+  return requireResponseData(data, response, m.profiles_failed_to_load_profiles());
 }
 
 export async function fetchProfile(name: string, signal?: AbortSignal): Promise<ProfilePayload> {
@@ -77,9 +78,9 @@ export async function fetchProfile(name: string, signal?: AbortSignal): Promise<
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to load profile ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_load_profile({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to load profile ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_load_profile({ name }));
 }
 
 export async function createProfile(
@@ -91,9 +92,9 @@ export async function createProfile(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError("Failed to create the profile", response, error);
+    throw profileError(m.profiles_failed_to_create_the_profile(), response, error);
   }
-  return requireResponseData(data, response, "Failed to create the profile");
+  return requireResponseData(data, response, m.profiles_failed_to_create_the_profile());
 }
 
 export async function updateProfileIdentity(
@@ -107,9 +108,9 @@ export async function updateProfileIdentity(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to update ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_update({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to update ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_update({ name }));
 }
 
 export async function fetchRenamePlan(
@@ -122,9 +123,9 @@ export async function fetchRenamePlan(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to plan the rename of ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_plan_the_rename_of({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to plan the rename of ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_plan_the_rename_of({ name }));
 }
 
 export async function renameProfile(
@@ -138,9 +139,9 @@ export async function renameProfile(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to rename ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_rename({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to rename ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_rename({ name }));
 }
 
 export async function fetchArchivePlan(
@@ -152,9 +153,9 @@ export async function fetchArchivePlan(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to plan the archive of ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_plan_the_archive_of({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to plan the archive of ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_plan_the_archive_of({ name }));
 }
 
 export async function archiveProfile(
@@ -168,9 +169,9 @@ export async function archiveProfile(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to archive ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_archive({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to archive ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_archive({ name }));
 }
 
 export async function unarchiveProfile(
@@ -183,9 +184,9 @@ export async function unarchiveProfile(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to unarchive ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_unarchive({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to unarchive ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_unarchive({ name }));
 }
 
 export async function fetchDeletePlan(
@@ -197,9 +198,9 @@ export async function fetchDeletePlan(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to plan the deletion of ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_plan_the_deletion_of({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to plan the deletion of ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_plan_the_deletion_of({ name }));
 }
 
 export async function deleteProfile(
@@ -212,9 +213,9 @@ export async function deleteProfile(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError(`Failed to delete ${name}`, response, error);
+    throw profileError(m.profiles_failed_to_delete({ name }), response, error);
   }
-  return requireResponseData(data, response, `Failed to delete ${name}`);
+  return requireResponseData(data, response, m.profiles_failed_to_delete({ name }));
 }
 
 /** The full project → profile map that Settings inspects. */
@@ -223,9 +224,13 @@ export async function fetchProfileSelections(
 ): Promise<ProfileSelectionPayload[]> {
   const { data, error, response } = await apiClient.GET("/api/profiles/selection", { signal });
   if (apiRequestFailed(response, error)) {
-    throw profileError("Failed to load the profile selection map", response, error);
+    throw profileError(m.profiles_failed_to_load_the_profile_selection_map(), response, error);
   }
-  const payload = requireResponseData(data, response, "Failed to load the profile selection map");
+  const payload = requireResponseData(
+    data,
+    response,
+    m.profiles_failed_to_load_the_profile_selection_map()
+  );
   return Array.isArray(payload) ? payload : [payload];
 }
 
@@ -252,15 +257,15 @@ export async function putProfileSelection(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw profileError("Failed to remember the profile", response, error);
+    throw profileError(m.profiles_failed_to_remember_the_profile(), response, error);
   }
-  return requireResponseData(data, response, "Failed to remember the profile");
+  return requireResponseData(data, response, m.profiles_failed_to_remember_the_profile());
 }
 
 export async function fetchProfileOperations(signal?: AbortSignal): Promise<ProfileOperation[]> {
   const { data, error, response } = await apiClient.GET("/api/profiles/ops", { signal });
   if (apiRequestFailed(response, error)) {
-    throw profileError("Failed to load profile operations", response, error);
+    throw profileError(m.profiles_failed_to_load_profile_operations(), response, error);
   }
-  return requireResponseData(data, response, "Failed to load profile operations");
+  return requireResponseData(data, response, m.profiles_failed_to_load_profile_operations());
 }
