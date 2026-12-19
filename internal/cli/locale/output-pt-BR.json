@@ -1851,5 +1851,12 @@
     "Session Search": "Busca na sessão",
     "Session Search (more matches omitted; increase --limit)": "Busca na sessão (aumente --limit para exibir os demais resultados)",
     "assistant": "assistente",
-    "system": "sistema"
+    "system": "sistema",
+    "cli: session panel client is unavailable": "cli: o cliente de painéis da sessão está indisponível",
+    "panel not found": "painel não encontrado",
+    "session %s has no panel %q": "a sessão %s não tem o painel %q",
+    "extension %q is unavailable": "a extensão %q está indisponível",
+    "panel protocol v%d is incompatible with v%d": "o protocolo de painel v%d é incompatível com a versão v%d",
+    "panel open exceeded 5 seconds": "a abertura do painel excedeu 5 segundos",
+    "session panel request failed": "falha na solicitação ao painel da sessão"
 }

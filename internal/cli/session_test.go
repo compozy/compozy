@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -2974,6 +2975,39 @@ func TestSessionHistoryUsesCursorFlags(t *testing.T) {
 		}
 		if len(decoded) != 1 || decoded[0].TurnID != "turn-1" {
 			t.Fatalf("decoded history = %#v, want one turn", decoded)
+		}
+	})
+}
+
+func TestSessionPanelLanguage(t *testing.T) {
+	t.Run("Should keep extension titles and translate the human health flag", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		panel := sessionpanel.PanelDescriptor{ID: "ext.ops.active", Title: "active", Extension: "ops", Healthy: true}
+		if row := OutputHuman.sessionPanelRow(
+			panel,
+		); !slices.Equal(
+			row,
+			[]string{"ext.ops.active", "active", "ops", "sim"},
+		) {
+			t.Fatalf("localized panel = %q", row)
+		}
+		if row := OutputToon.sessionPanelRow(panel); row[3] != "true" {
+			t.Fatalf("TOON panel = %q", row)
+		}
+	})
+
+	t.Run("Should keep the structured panel error and localize only host templates", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const body = `{"error":{"code":"panel_not_found","message":"session active has no panel \"ext.ops.active\""}}`
+		err := readAPIErrorBody(404, "404 Not Found", []byte(body))
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "panel_not_found: a sessão active não tem o painel \"ext.ops.active\"") ||
+			!strings.Contains(err.Error(), "has no panel") {
+			t.Fatalf("panel error = %q, %v", message, err)
+		}
+		failure := sessionpanel.PanelError{Code: "panel_failed", Message: "active"}
+		if got := sessionPanelMessage(failure); got != failure.Message {
+			t.Fatalf("extension diagnostic changed to %q", got)
 		}
 	})
 }

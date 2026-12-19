@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -36,16 +35,29 @@ func newSessionPanelCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			row := func(item sessionpanel.PanelDescriptor) []string {
-				return []string{item.ID, item.Title, item.Extension, strconv.FormatBool(item.Healthy)}
-			}
-			return writeCommandOutput(cmd, listBundle(value, value.Panels, "Session Panels",
-				[]string{"ID", "TITLE", "EXTENSION", "HEALTHY"}, "panels",
-				[]string{"id", cliOutputTitleKey, "extension", "healthy"}, row, row))
+			return writeCommandOutput(cmd, listBundle(
+				value,
+				value.Panels,
+				"Session Panels",
+				[]string{"ID", "TITLE", "EXTENSION", "HEALTHY"},
+				"panels",
+				[]string{
+					"id",
+					cliOutputTitleKey,
+					"extension",
+					"healthy",
+				},
+				OutputHuman.sessionPanelRow,
+				OutputToon.sessionPanelRow,
+			))
 		},
 	})
 	cmd.AddCommand(newSessionPanelReadCommand(deps))
 	return cmd
+}
+
+func (format OutputFormat) sessionPanelRow(item sessionpanel.PanelDescriptor) []string {
+	return []string{item.ID, item.Title, item.Extension, format.label(strconv.FormatBool(item.Healthy))}
 }
 
 func panelClient(deps commandDeps) (sessionPanelClient, error) {
@@ -55,7 +67,7 @@ func panelClient(deps commandDeps) (sessionPanelClient, error) {
 	}
 	panels, ok := client.(sessionPanelClient)
 	if !ok {
-		return nil, errors.New("cli: session panel client is unavailable")
+		return nil, cliErrorf("cli: session panel client is unavailable")
 	}
 	return panels, nil
 }
@@ -133,4 +145,60 @@ func parseSessionPanelAPIError(_ int, _ string, body []byte) (bool, error) {
 	default:
 		return false, nil
 	}
+}
+
+func renderSessionPanelExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	panel, ok := errors.AsType[*sessionPanelAPIError](err)
+	if !ok || panel.Error() != err.Error() {
+		return "", false
+	}
+	failure := panel.payload.Error
+	message := sessionPanelMessage(failure)
+	if message == failure.Message {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + failure.Code + ": " + message, true
+}
+
+// The daemon supplies some identifiers only in the error message.
+// Translate exact host templates and leave extension diagnostics intact.
+func sessionPanelMessage(failure sessionpanel.PanelError) string {
+	source := failure.Message
+	switch failure.Code {
+	case "panel_not_found":
+		if source == "panel not found" {
+			return humanLabel(source)
+		}
+		const pattern = "session %s has no panel %q"
+		var id, panel string
+		if _, err := fmt.Sscanf(source, pattern, &id, &panel); err == nil && fmt.Sprintf(pattern, id, panel) == source {
+			return fmt.Sprintf(humanLabel(pattern), id, panel)
+		}
+	case "extension_unavailable":
+		const pattern = "extension %q is unavailable"
+		var extension string
+		if _, err := fmt.Sscanf(source, pattern, &extension); err == nil && fmt.Sprintf(pattern, extension) == source {
+			return fmt.Sprintf(humanLabel(pattern), extension)
+		}
+	case "protocol_mismatch":
+		const pattern = "panel protocol v%d is incompatible with v%d"
+		var requested, host int
+		if _, err := fmt.Sscanf(
+			source,
+			pattern,
+			&requested,
+			&host,
+		); err == nil &&
+			fmt.Sprintf(pattern, requested, host) == source {
+			return fmt.Sprintf(humanLabel(pattern), requested, host)
+		}
+	case "panel_open_timeout", "panel_failed":
+		if source == "panel open exceeded 5 seconds" || source == "session panel request failed" {
+			return humanLabel(source)
+		}
+	}
+	return source
 }
