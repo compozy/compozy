@@ -7,6 +7,7 @@ export const meta = definePrototype({
   surface: "S2",
   route: "/browser/brw_checkout",
   states: [
+    { id: "dormant", label: "Dormant" },
     { id: "closed", label: "Closed" },
     { id: "failed", label: "Failed" },
     { id: "unavailable", label: "Unavailable" },

@@ -34,6 +34,16 @@ export function startFixture(state: string, readOnly = false): StartProps {
       canClose: !readOnly,
     };
   });
+  if (state === "idle")
+    tabs.push({
+      id: "tab-dormant",
+      title: "Deployment preview",
+      url: origin + "/preview",
+      group: "Dormant",
+      status: "Dormant",
+      tone: "faint",
+      canClose: !readOnly,
+    });
   return {
     tabs,
     readOnly,

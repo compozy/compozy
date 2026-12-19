@@ -1,9 +1,10 @@
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import type { BrowserWindowOptions } from "@/systems/browser";
+import { browserQueries, type BrowserWindowOptions } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   getSessionDisplayTitle,
@@ -43,6 +44,7 @@ function browserWindowMode(
 
 export function useBrowserWindowController(windowId: string) {
   const { coordinator, manager } = useOsShell();
+  const client = useQueryClient();
   const route = useDesktop(state => state.windows[windowId]?.route);
   const computerId = sessionWindowRouteComputer(route);
   const windowScope = useWindowDataWorkspace();
@@ -116,7 +118,18 @@ export function useBrowserWindowController(windowId: string) {
     },
     onOpenTab: tabId => {
       const target = browserTabTarget(tabId, search);
-      if (target) void coordinator.userOpen(target);
+      if (!target) return;
+      const tabs = browserQueries.tabs(scope).queryKey;
+      const saved = client
+        .getQueryData(tabs)
+        ?.pages.some(page =>
+          page.tabs?.some(tab => tab.tab_id === tabId && tab.state === "dormant")
+        );
+      if (saved && !aggregate) {
+        // A selection in Start or Journal also resumes an already mounted window.
+        void client.prefetchQuery({ ...browserQueries.tab(scope, tabId), staleTime: 0 });
+      }
+      void coordinator.userOpen(target);
     },
     onOpenSettings: () => {
       void coordinator.userOpen({

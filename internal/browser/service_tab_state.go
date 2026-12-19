@@ -164,7 +164,8 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 	var checkpointErr error
 	if reason != "" && !t.profile.Ephemeral {
 		release, err := m.prepareTabClose(ctx, t)
-		if err != nil {
+		switch {
+		case err != nil:
 			if reason != CloseCrashed && reason != CloseByPage && reason != CloseBlocked {
 				m.mu.Lock()
 				t.ready = true
@@ -173,10 +174,10 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 				return err
 			}
 			checkpointErr = err
-		} else if len(children) > 0 {
+		case len(children) > 0:
 			// Each child needs the same profile gate to close.
 			release()
-		} else {
+		default:
 			defer release()
 		}
 	}
