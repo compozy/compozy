@@ -2579,3 +2579,30 @@ func TestLoopTimeTravelLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopTurnsLanguage(t *testing.T) {
+	t.Run("Should count Goal turns without translating the node IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopTurnsOutputBundle(contract.GoalTurnPage{Turns: []contract.GoalTurn{{NodeID: "running"}}})
+		got, err := bundle.human()
+		if err != nil || got != "1 turno da Meta" {
+			t.Fatalf("human turn count = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "running") || strings.Contains(toon, "turno da Meta") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should explain the required node and keep the flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{getWorkspaceFn: resolveTestLoopWorkspace(t)})
+		_, _, err := executeRootCommand(t, deps, "loop", "turns", "--workspace", "alpha",
+			"--run", "run-goal", "--item", "1")
+		assertErrorContains(t, err, "--item requires --node")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--item exige --node") {
+			t.Fatalf("human item error = %q", got)
+		}
+	})
+}

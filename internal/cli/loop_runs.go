@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -145,21 +144,21 @@ func goalTurnListQueryFromFlags(
 ) (GoalTurnListQuery, error) {
 	nodeID = strings.TrimSpace(nodeID)
 	if cmd.Flags().Changed("node") && nodeID == "" {
-		return GoalTurnListQuery{}, fmt.Errorf("cli: --node must be nonempty when present")
+		return GoalTurnListQuery{}, cliErrorf("cli: --node must be nonempty when present")
 	}
 	if afterSeq < 0 {
-		return GoalTurnListQuery{}, fmt.Errorf("cli: --after-seq must be nonnegative")
+		return GoalTurnListQuery{}, cliErrorf("cli: --after-seq must be nonnegative")
 	}
 	if cmd.Flags().Changed("limit") && (limit < 1 || limit > 200) {
-		return GoalTurnListQuery{}, fmt.Errorf("cli: --limit must be between 1 and 200")
+		return GoalTurnListQuery{}, cliErrorf("cli: --limit must be between 1 and 200")
 	}
 	query := GoalTurnListQuery{NodeID: nodeID, AfterSeq: afterSeq, Limit: limit}
 	if cmd.Flags().Changed("item") {
 		if itemIndex < 0 {
-			return GoalTurnListQuery{}, fmt.Errorf("cli: --item must be nonnegative")
+			return GoalTurnListQuery{}, cliErrorf("cli: --item must be nonnegative")
 		}
 		if nodeID == "" {
-			return GoalTurnListQuery{}, fmt.Errorf("cli: --item requires --node")
+			return GoalTurnListQuery{}, cliErrorf("cli: --item requires --node")
 		}
 		query.ItemIndex = &itemIndex
 	}
@@ -167,7 +166,7 @@ func goalTurnListQueryFromFlags(
 }
 
 func loopTurnsOutputBundle(page contract.GoalTurnPage) outputBundle {
-	bundle := loopOutputBundle(page, fmt.Sprintf("%d Goal turns", len(page.Turns)))
+	bundle := loopOutputBundle(page, humanQuantity(int64(len(page.Turns)), "1 Goal turn", "%s Goal turns"))
 	bundle.jsonl = func(cmd *cobra.Command) error {
 		return writeJSONLines(cmd, page.Turns)
 	}

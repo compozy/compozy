@@ -4939,5 +4939,9 @@
     "1 node change": "1 alteração de nó",
     "%s node changes": "%s alterações de nós",
     "rerun · %s · generation %s": "nova execução · %s · geração %s",
-    "fork · %s · from %s generation %s": "bifurcação · %s · origem: %s, geração %s"
+    "fork · %s · from %s generation %s": "bifurcação · %s · origem: %s, geração %s",
+    "cli: --node must be nonempty when present": "cli: informe um valor para --node",
+    "cli: --after-seq must be nonnegative": "cli: --after-seq não pode ser negativo",
+    "1 Goal turn": "1 turno da Meta",
+    "%s Goal turns": "%s turnos da Meta"
 }
