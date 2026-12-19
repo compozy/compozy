@@ -250,7 +250,7 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 		return exitCode
 	}
-	if _, writeErr := fmt.Fprintf(stderr, "error: %v\n", err); writeErr != nil {
+	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", humanLabel("error: "), err); writeErr != nil {
 		return exitCode
 	}
 	return exitCode
@@ -263,7 +263,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
 		switch failure.payload.Code {
 		case "sign_in_required":
-			return accountSignInHint, true
+			return humanLabel(accountSignInHint), true
 		case "installation_linked_to_other_account", "logout_requires_unlink":
 			return failure.payload.Error, true
 		}
@@ -292,12 +292,12 @@ func renderHumanExecutionError(err error) (string, bool) {
 	if title == "" {
 		title = diagnosticspkg.Redact(err.Error())
 	}
-	lines := []string{"error: " + title}
+	lines := []string{humanLabel("error: ") + title}
 	if detail := strings.TrimSpace(item.Message); detail != "" && detail != title {
 		lines = append(lines, "  "+detail)
 	}
 	if command := strings.TrimSpace(item.SuggestedCommand); command != "" {
-		lines = append(lines, "try: "+command)
+		lines = append(lines, humanLabel("try: ")+command)
 	}
 	return strings.Join(lines, "\n"), true
 }

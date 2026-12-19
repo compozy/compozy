@@ -80,26 +80,26 @@ func runAccountStatus(cmd *cobra.Command, client accountCommandClient) error {
 	result := status.CLIStatus()
 	return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 		if !status.SignedIn {
-			return accountSignInHint, nil
+			return humanLabel(accountSignInHint), nil
 		}
 		if status.TokenName != nil {
-			return fmt.Sprintf("Signed in with account token %q", *status.TokenName), nil
+			return fmt.Sprintf(humanLabel("Signed in with account token %q"), *status.TokenName), nil
 		}
 		plan := accountPlanLabel(result.Plan)
 		if result.RemoteComputersLimit != nil {
 			plan += fmt.Sprintf(
-				" (%d of %d remote computers used)",
+				humanLabel(" (%d of %d remote computers used)"),
 				result.RemoteComputersUsed,
 				*result.RemoteComputersLimit,
 			)
 		} else if result.Plan != "" {
-			plan += fmt.Sprintf(" (%d remote computers used)", result.RemoteComputersUsed)
+			plan += fmt.Sprintf(humanLabel(" (%d remote computers used)"), result.RemoteComputersUsed)
 		}
-		text := fmt.Sprintf("Account   %s\nPlan      %s", result.Email, plan)
+		text := fmt.Sprintf(humanLabel("Account   %s\nPlan      %s"), result.Email, plan)
 		if result.Device != nil {
-			text += fmt.Sprintf("\nDevice    %s (%s)", result.Device.Name, result.Device.ID)
+			text += fmt.Sprintf(humanLabel("\nDevice    %s (%s)"), result.Device.Name, result.Device.ID)
 			if result.Device.Admin {
-				text += " — trusted for admin"
+				text += humanLabel(" — trusted for admin")
 			}
 		}
 		return text, nil
@@ -131,7 +131,7 @@ func newAccountLogoutCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return "Signed out. CompozyOS needs you to sign in again before it can be used on this computer.", nil
+				return humanLabel("Signed out. CompozyOS needs you to sign in again before it can be used on this computer."), nil
 			}})
 		},
 	)

@@ -272,6 +272,7 @@ func renderHumanSection(title string, rows []keyValue) string {
 }
 
 func renderHumanSectionResult(title string, rows []keyValue) (string, error) {
+	title = humanLabel(title)
 	var buffer bytes.Buffer
 	if title != "" {
 		if _, err := fmt.Fprintf(&buffer, "%s\n", title); err != nil {
@@ -284,7 +285,7 @@ func renderHumanSectionResult(title string, rows []keyValue) (string, error) {
 
 	writer := tabwriter.NewWriter(&buffer, 0, 0, 2, ' ', 0)
 	for _, row := range rows {
-		if _, err := fmt.Fprintf(writer, "%s:\t%s\n", row.Label, row.Value); err != nil {
+		if _, err := fmt.Fprintf(writer, "%s:\t%s\n", humanLabel(row.Label), row.Value); err != nil {
 			return "", fmt.Errorf("cli: write human section row %q: %w", row.Label, err)
 		}
 	}
@@ -296,6 +297,7 @@ func renderHumanSectionResult(title string, rows []keyValue) (string, error) {
 }
 
 func renderHumanTable(title string, headers []string, rows [][]string) string {
+	title, headers = humanTableLabels(title, headers)
 	var builder strings.Builder
 	if title != "" {
 		builder.WriteString(title)
@@ -315,7 +317,7 @@ func renderHumanTable(title string, headers []string, rows [][]string) string {
 	tableRows := make([][]string, 0, len(rows)+2)
 	tableRows = append(tableRows, headers, separators)
 	if len(rows) == 0 {
-		tableRows = append(tableRows, []string{"(empty)"})
+		tableRows = append(tableRows, []string{humanLabel("(empty)")})
 	} else {
 		tableRows = append(tableRows, rows...)
 	}
