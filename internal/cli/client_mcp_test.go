@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 )
 
 func TestUnixSocketClientMCPAuthRoutesCarryExactWorkspaceIdentity(t *testing.T) {
@@ -476,6 +477,34 @@ func TestMCPImportCommand(t *testing.T) {
 }
 
 // Invariant: session inventory supports machine formats and stable user-facing state labels; owner: CLI commands.
+func TestSessionMCPLanguage(t *testing.T) {
+	t.Run("Should localize MCP status and preserve external diagnostics and tool counts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionMCPBundle(contract.SessionMCPResponse{
+			SessionID: "sess-one", Runtime: "codex", MCPSummary: session.MCPSummary{Usable: 1},
+			CompozyServers: []session.MCPServerRow{
+				{Name: "running", State: "ready", CallableCount: 1},
+				{Name: "Docs", State: "needs_sign_in", Reason: "Sign in to Docs in CompozyOS"},
+				{Name: "Help", State: "failed", FailureClass: "transport", Reason: "No callable tools available"},
+			},
+		})
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"1 disponível", "running", "1 ferramenta", "Entre em Docs no CompozyOS", "No callable tools available"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("session MCP = %q, want %q", text, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "needs_sign_in") ||
+			!strings.Contains(toon, "Sign in to Docs in CompozyOS") {
+			t.Fatalf("session MCP TOON = %q, %v", toon, err)
+		}
+	})
+}
+
 func TestSessionMCPCommand(t *testing.T) {
 	t.Parallel()
 	t.Run("Should post a scoped check with the explicit owner", func(t *testing.T) {

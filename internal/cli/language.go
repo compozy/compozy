@@ -145,6 +145,14 @@ func humanNumber(value int64) string {
 	return strconv.FormatInt(value, 10)
 }
 
+// Some English reports use a fixed plural even for a single result.
+func humanQuantity(count int64, one, many string) string {
+	if count == 1 && usePortuguese() {
+		return humanLabel(one)
+	}
+	return fmt.Sprintf(humanLabel(many), humanNumber(count))
+}
+
 func humanBytes(value int64) string {
 	label := "%s bytes"
 	if value == 1 && usePortuguese() {

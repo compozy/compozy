@@ -2,13 +2,13 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/runtimemcp"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/spf13/cobra"
 )
 
@@ -38,7 +38,7 @@ func newSessionMCPCommand(deps commandDeps) *cobra.Command {
 			}
 			reader, ok := client.(sessionMCPClient)
 			if !ok {
-				return errors.New("session MCP client unavailable")
+				return cliErrorf("session MCP client unavailable")
 			}
 			result, err := reader.GetSessionMCP(cmd.Context(), args[0])
 			if err != nil {
@@ -80,33 +80,33 @@ func sessionMCPBundle(result contract.SessionMCPResponse) outputBundle {
 			}
 			fmt.Fprintf(
 				&out,
-				"SESSION %s · %s · %d usable\nCOMPOZYOS SERVERS\n",
+				humanLabel("SESSION %s · %s · %s\nCOMPOZYOS SERVERS\n"),
 				result.SessionID,
 				result.Runtime,
-				result.Usable,
+				humanQuantity(int64(result.Usable), "1 usable", "%s usable"),
 			)
 			for _, server := range result.CompozyServers {
 				fmt.Fprintf(
 					&out,
-					"  %-24s %-28s %d tools\n",
+					"  %-24s %-28s %s\n",
 					server.Name,
 					sessionMCPStateLabel(server.State),
-					server.CallableCount,
+					humanQuantity(int64(server.CallableCount), "1 tool", "%s tools"),
 				)
 				if server.Reason != "" {
-					fmt.Fprintf(&out, "    %s\n", server.Reason)
+					fmt.Fprintf(&out, "    %s\n", sessionMCPReason(&server))
 				}
 			}
-			fmt.Fprintf(&out, "RUNTIME SERVERS (%s)\n", runtimeName)
+			fmt.Fprintf(&out, humanLabel("RUNTIME SERVERS (%s)\n"), runtimeName)
 			for _, server := range result.RuntimeServers.Servers {
 				label := sessionMCPStateLabel(server.State)
 				switch server.State {
 				case "loaded_by_runtime":
-					label = "Loaded by " + runtimeName
+					label = fmt.Sprintf(humanLabel("Loaded by %s"), runtimeName)
 				case "off_in_runtime":
-					label = "Off in " + runtimeName
+					label = fmt.Sprintf(humanLabel("Off in %s"), runtimeName)
 				case "waiting_in_runtime":
-					label = "Waiting for approval in " + runtimeName
+					label = fmt.Sprintf(humanLabel("Waiting for approval in %s"), runtimeName)
 				}
 				fmt.Fprintf(&out, "  %-24s %s\n", server.Name, label)
 			}
@@ -115,30 +115,45 @@ func sessionMCPBundle(result contract.SessionMCPResponse) outputBundle {
 	}
 }
 
+// The provider can supply its own diagnostic. Only translate known daemon reasons.
+func sessionMCPReason(server *session.MCPServerRow) string {
+	if server.State == "needs_sign_in" && server.Reason == "Sign in to "+server.Name+" in CompozyOS" {
+		return fmt.Sprintf(humanLabel("Sign in to %s in CompozyOS"), server.Name)
+	}
+	if server.FailureClass == "" {
+		switch server.Reason {
+		case "Turned off in CompozyOS", "Project server waiting for approval", "Limited by the parent session",
+			"No callable tools available":
+			return humanLabel(server.Reason)
+		}
+	}
+	return server.Reason
+}
+
 func sessionMCPStateLabel(state string) string {
 	switch state {
 	case "ready":
-		return "Ready"
+		return humanLabel("Ready")
 	case "applies_next_message":
-		return "Applies on your next message"
+		return humanLabel("Applies on your next message")
 	case "needs_sign_in":
-		return "Needs sign-in"
+		return humanLabel("Needs sign-in")
 	case "waiting_approval":
-		return "Waiting for approval"
+		return humanLabel("Waiting for approval")
 	case string(bootstrapPhaseFailed):
-		return "Couldn't connect"
+		return humanLabel("Couldn't connect")
 	case "not_available":
-		return "Not available in this session"
+		return humanLabel("Not available in this session")
 	case mcpOffState:
-		return "Off"
+		return humanLabel("Off")
 	case "loaded_by_runtime":
-		return "Loaded by runtime"
+		return humanLabel("Loaded by runtime")
 	case "off_in_compozy_sessions":
-		return "Off in CompozyOS sessions"
+		return humanLabel("Off in CompozyOS sessions")
 	case "off_in_runtime":
-		return "Off in the runtime"
+		return humanLabel("Off in the runtime")
 	case "waiting_in_runtime":
-		return "Waiting for approval in the runtime"
+		return humanLabel("Waiting for approval in the runtime")
 	default:
 		return state
 	}
