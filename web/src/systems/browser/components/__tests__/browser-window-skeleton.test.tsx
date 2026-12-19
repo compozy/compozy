@@ -468,6 +468,30 @@ it("focuses the page when Take control succeeds", async () => {
   expect(page).toHaveFocus();
 });
 
+it("names the sign-in requester separately from the driver with the annotation panel closed", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const control = { ...tab.control, owner: "agent:review", login_req_id: "login" };
+  vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, control });
+  client.setQueryData(browserKeys.login(app, tab.tab_id, "login"), {
+    request_id: "login",
+    session_id: "checkout",
+    status: "pending",
+    url: "https://shop.example/login",
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp
+        {...app}
+        tabSessions={[
+          { id: "review", title: "Review changes" },
+          { id: "checkout", title: "Test checkout" },
+        ]}
+      />
+    </QueryClientProvider>
+  );
+  await screen.findByText("Test checkout needs you to sign in to shop.example");
+});
+
 it("confirms a streamed takeover before enabling Hand back without a second take", async () => {
   const client = new QueryClient();
   const agentTab = {
@@ -483,12 +507,13 @@ it("confirms a streamed takeover before enabling Hand back without a second take
     .mockReturnValue(snapshot.promise);
   const take = vi.spyOn(browserApi, "control");
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
-  render(
+  const { rerender } = render(
     <QueryClientProvider client={client}>
-      <BrowserWindowApp {...app} />
+      <BrowserWindowApp {...app} tabSessions={[{ id: "review", title: "Review changes" }]} />
     </QueryClientProvider>
   );
   await screen.findByRole("button", { name: "Take control" });
+  expect(screen.getByText("Review changes is driving")).toBeInTheDocument();
   act(() => {
     client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...agentTab, control });
   });
@@ -496,6 +521,12 @@ it("confirms a streamed takeover before enabling Hand back without a second take
   expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
   snapshot.resolve({ ...agentTab, control, viewer: { ...agentTab.viewer, driving: true } });
   expect(await screen.findByRole("button", { name: "Hand back" })).toBeEnabled();
+  rerender(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} tabSessions={[]} />
+    </QueryClientProvider>
+  );
+  expect(screen.getByText("You are driving. Review changes is paused.")).toBeInTheDocument();
   expect(get).toHaveBeenCalledTimes(2);
   expect(take).not.toHaveBeenCalled();
 });
