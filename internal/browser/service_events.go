@@ -224,6 +224,12 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	switch e.Method {
 	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
+		for id := range t.requests {
+			if strings.HasPrefix(id, p.SessionID+"/") {
+				delete(t.requests, id)
+				t.networkAt = time.Now()
+			}
+		}
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" && sid == "" {
 			t.info.URL = t.values.Scrub(p.Frame.URL)

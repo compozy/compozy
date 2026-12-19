@@ -1229,6 +1229,20 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("Should bound the number of annotations per prompt", func(t *testing.T) {
+		t.Parallel()
+		items := make([]PromptBrowserAnnotation, maxBrowserAnnotations+1)
+		for i := range items {
+			items[i] = PromptBrowserAnnotation{ID: fmt.Sprint(i), TabID: "tab", Kind: "browser-annotation"}
+		}
+		if err := ValidateBrowserAnnotations(items[:maxBrowserAnnotations]); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateBrowserAnnotations(items); !errors.Is(err, ErrValidation) {
+			t.Fatalf("annotation count error = %v", err)
+		}
+	})
+
 	t.Run("Should reject invalid annotation content before admission", func(t *testing.T) {
 		t.Parallel()
 		valid := PromptBrowserAnnotation{
@@ -1244,6 +1258,13 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 			t.Fatalf("duplicate IDs = %v", err)
 		}
 		for _, mutate := range []func(*PromptBrowserAnnotation){
+			func(item *PromptBrowserAnnotation) { item.PageURL = strings.Repeat("x", maxAnnotationURLBytes+1) },
+			func(item *PromptBrowserAnnotation) {
+				item.Elements = []BrowserAnnotationElementDetail{{Text: strings.Repeat("x", maxAnnotationElementBytes+1)}}
+			},
+			func(item *PromptBrowserAnnotation) {
+				item.Elements = []BrowserAnnotationElementDetail{{OuterHTML: strings.Repeat("x", maxAnnotationElementBytes+1)}}
+			},
 			func(item *PromptBrowserAnnotation) { item.Kind = "file" },
 			func(item *PromptBrowserAnnotation) { item.Comment += "x" },
 			func(item *PromptBrowserAnnotation) { item.Elements = make([]BrowserAnnotationElementDetail, 51) },

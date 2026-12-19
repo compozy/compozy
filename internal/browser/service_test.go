@@ -33,6 +33,16 @@ func (p *servicePage) FenceTakeover(context.Context, uint64) error              
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should discard only requests from the detached frame", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{requests: map[string]LogEntry{"a/1": {}, "a/2": {}, "ab/1": {}, "/1": {}}}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpTargetDetachedFromTarget}, pageEvent{SessionID: "a"}))
+		_, root := tab.requests["/1"]
+		_, sibling := tab.requests["ab/1"]
+		if len(tab.requests) != 2 || !root || !sibling {
+			t.Fatalf("remaining requests = %v", tab.requests)
+		}
+	})
 	t.Run("Should install guards before navigation and close partial pages on failure", func(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}
