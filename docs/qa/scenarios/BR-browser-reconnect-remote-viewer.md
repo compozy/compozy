@@ -29,5 +29,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 9. Delay the acknowledgment past 200 ms. Confirm that the viewer receives the sharp frame when credit returns.
 10. Revoke the remote session. Confirm immediate disconnection and no further input.
 11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
+12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.
+13. Hide both panes. Confirm capture stops. Reveal one pane and check that the first frame is sharp.
+14. Change displays during a retry. Check the new display dimensions and frame cap after reconnect.
+15. Disconnect the operator. Confirm the other viewer sees the updated owner and cannot send input until its first current frame.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

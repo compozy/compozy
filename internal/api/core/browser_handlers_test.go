@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,7 +112,9 @@ func TestBrowserStream(t *testing.T) {
 	})
 	t.Run("Should wake the writer for a sharp still before the next one FPS capture", func(t *testing.T) {
 		t.Parallel()
-		page := &probePage{frame: probeJPEG(t, 8), changes: make(chan []byte, 1)}
+		page := &probePage{
+			frame: probeJPEG(t, 8), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
+		}
 		conn := openProbeSocket(t, page)
 		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 			t.Fatal(err)
@@ -146,22 +149,47 @@ func TestBrowserStream(t *testing.T) {
 		read(8)
 		send(`{"type":"frame_cap","max_fps":1}`)
 		read(8)
-		page.changes <- probeJPEG(t, 24)
+		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24)}
 		read(12)
 		if err := conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond)); err != nil {
 			t.Fatal(err)
 		}
 		read(24)
+		if page.shots.Load() != 2 || page.acks.Load() != 1 {
+			t.Fatal("the still needs no new capture and one screencast ACK")
+		}
+		send(`{"type":"pause"}`)
+		select {
+		case <-page.stopped:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the last hidden pane did not stop the screencast")
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		send(`{"type":"resume"}`)
+		read(8)
+		if page.starts.Load() != 2 || page.shots.Load() != 3 {
+			t.Fatal("resume did not start one fresh capture")
+		}
 	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
-		conn := openProbeSocket(t, &probePage{frame: probeJPEG(t, 8)})
+		page := &probePage{frame: probeJPEG(t, 8)}
+		conn := openProbeSocket(t, page)
 		deadline := time.Now().Add(5 * time.Second)
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
 		if err := conn.SetWriteDeadline(deadline); err != nil {
 			t.Fatal(err)
+		}
+		for _, want := range []string{"control", "viewport"} {
+			kind, data, err := conn.ReadMessage()
+			var msg struct{ Type string }
+			if err != nil || kind != websocket.TextMessage || json.Unmarshal(data, &msg) != nil || msg.Type != want {
+				t.Fatalf("expected %s before any frame, got %s, %v", want, msg.Type, err)
+			}
 		}
 		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
 		for {
@@ -187,24 +215,42 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatalf("probe type = %d, bytes = %d, error = %v", kind, len(data), err)
 			}
 		}
+		if got := page.shots.Load(); got != 1 {
+			t.Fatalf("captures while paused or out of credit: %d", got)
+		}
 	})
 }
 
 type probePage struct {
+	shots, starts, acks atomic.Int32
+	stopped             chan struct{}
 	browser.PageDriver
-	frame   []byte
-	changes chan []byte
+	frame         []byte
+	events        chan browser.CDPEvent
+	subscriptions int
 }
 
-func (*probePage) DriverGeneration() uint64                                         { return 1 }
-func (*probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) { return nil, nil }
-func (*probePage) Close(context.Context) error                                      { return nil }
+func (*probePage) DriverGeneration() uint64 { return 1 }
+func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	p.subscriptions++
+	if p.subscriptions == 1 {
+		return nil, nil
+	}
+	return p.events, nil
+}
+func (*probePage) Close(context.Context) error { return nil }
 func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
-	if method == "Page.captureScreenshot" {
-		select {
-		case p.frame = <-p.changes:
-		default:
+	switch method {
+	case "Page.startScreencast":
+		p.starts.Add(1)
+	case "Page.screencastFrameAck":
+		p.acks.Add(1)
+	case "Page.stopScreencast":
+		if p.stopped != nil {
+			p.stopped <- struct{}{}
 		}
+	case "Page.captureScreenshot":
+		p.shots.Add(1)
 		return json.Unmarshal(p.frame, result)
 	}
 	return nil

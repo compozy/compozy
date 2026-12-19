@@ -1,8 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
-import { browserCanvasSize, browserPoint } from "../../lib/browser-input";
+import { renderFrame } from "../../hooks/use-headless-browser-surface";
+import {
+  browserCanvasSize,
+  browserCursor,
+  browserPoint,
+  installBrowserInput,
+} from "../../lib/browser-input";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
 function toolbar(readOnly = false) {
@@ -28,7 +34,12 @@ describe("BrowserDeviceToolbar", () => {
       width: 430,
       height: 932,
     });
-    await userEvent.click(screen.getByRole("button", { name: "Fill" }));
+    expect(screen.getAllByText("Fill")).toHaveLength(1);
+    expect(screen.getByText("Width")).toBeVisible();
+    expect(screen.getByText("Height")).toBeVisible();
+    expect(screen.getByRole("option", { name: /^Nest Hub · .*Size only/ })).toBeInTheDocument();
+    expect(screen.getByText(/640 × 320 · 100%/)).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("Device"), "fill");
     expect(onResize).toHaveBeenLastCalledWith({ ...viewport, mode: "fill" });
   });
   it("keeps an invalid size local and discards it on Escape", () => {
@@ -73,6 +84,129 @@ describe("BrowserDeviceToolbar", () => {
     expect(tall.height).toBe(Math.round(160.25 * dpr));
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("retries a failed Fill resize but leaves the agent viewport alone", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(
+          private report: (entries: { contentRect: { width: number; height: number } }[]) => void
+        ) {}
+        observe() {
+          this.report([{ contentRect: { width: 800, height: 400 } }]);
+        }
+        disconnect() {}
+      }
+    );
+    const onResize = vi.fn();
+    const props = {
+      viewport: { ...viewport, mode: "fill" },
+      onResize,
+      open: false,
+      zoom: 200,
+      onClose: vi.fn(),
+    };
+    const { rerender, container } = render(<BrowserDeviceToolbar {...props} autoFill={false} />);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onResize).not.toHaveBeenCalled();
+    rerender(<BrowserDeviceToolbar {...props} autoFill />);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(onResize).toHaveBeenCalledWith(
+      { mode: "fill", width: 800, height: 400 },
+      expect.anything()
+    );
+    act(() => {
+      onResize.mock.calls[0]?.[1].onError();
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(onResize).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[style*=transform]")).toBeNull();
+  });
+  it("keeps the old raster until the new revision decodes", async () => {
+    const { container } = render(<canvas width={200} height={100} />);
+    const canvas = container.querySelector("canvas")!;
+    const drawImage = vi.fn();
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage }) });
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close }));
+    const stale = new AbortController();
+    const pending = renderFrame(canvas, new ArrayBuffer(1), stale.signal, viewport);
+    stale.abort();
+    await pending;
+    expect(canvas.width).toBe(200);
+    expect(drawImage).not.toHaveBeenCalled();
+    const display = { cssWidth: 900, cssHeight: 320, deviceWidth: 1800, deviceHeight: 640, dpr: 2 };
+    const current = renderFrame(
+      canvas,
+      new ArrayBuffer(1),
+      new AbortController().signal,
+      viewport,
+      display
+    );
+    expect(canvas.width).toBe(200);
+    await current;
+    expect(canvas.width).toBe(1280);
+    expect(canvas.height).toBe(640);
+    expect(canvas.style.width).toBe("640px");
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+  it("sends one release on blur, one IME or paste commit and scaled wheel deltas", () => {
+    const canvas = document.createElement("canvas");
+    const proxy = document.createElement("textarea");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 160));
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 1)
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const send = vi.fn(() => true);
+    const dispose = installBrowserInput(canvas, viewport, send, proxy);
+    try {
+      const key = { key: "Tab", code: "Tab", keyCode: 9, shiftKey: true };
+      fireEvent.keyDown(proxy, key);
+      fireEvent.pointerDown(canvas, { button: 0, buttons: 1, clientX: 10, clientY: 20 });
+      fireEvent.wheel(canvas, { deltaX: 1, deltaY: 2, deltaMode: 2 });
+      fireEvent.wheel(canvas, { deltaX: 3, deltaY: 4 });
+      fireEvent.blur(window);
+      fireEvent.keyUp(proxy, key);
+      fireEvent.pointerUp(canvas, { button: 0 });
+      fireEvent.compositionStart(proxy);
+      fireEvent.compositionEnd(proxy, { data: "あ" });
+      fireEvent.input(proxy, { data: "あ" });
+      fireEvent.paste(proxy, { clipboardData: { getData: () => "value" } });
+      fireEvent.input(proxy, { data: "value" });
+      expect(send.mock.calls).toEqual([
+        [expect.objectContaining({ action: "rawKeyDown", modifiers: 8, windowsVirtualKeyCode: 9 })],
+        [expect.objectContaining({ action: "mousePressed" })],
+        [expect.objectContaining({ type: "wheel", deltaX: 646, deltaY: 648 })],
+        [expect.objectContaining({ action: "mouseReleased" })],
+        [expect.objectContaining({ action: "keyUp" })],
+        [{ type: "text", text: "あ" }],
+        [{ type: "text", text: "value" }],
+      ]);
+    } finally {
+      dispose();
+    }
+    expect(send).toHaveBeenCalledTimes(7);
+  });
+  it("accepts only local cursor keywords", () => {
+    expect(browserCursor("pointer")).toBe("pointer");
+    expect(browserCursor("url(https://example.org/icon), pointer")).toBe("default");
+  });
   it("translates scaled coordinates and clamps input to the viewport", () => {
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 30, 320, 160));

@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,57 @@ func TestViewport(t *testing.T) {
 				requireCode(t, err, ErrorCodeInvalidRequest)
 			} else {
 				requireOK(t, err)
+			}
+		}
+	})
+	t.Run("Should negotiate density separately from CSS size and page zoom", func(t *testing.T) {
+		t.Parallel()
+		box := Viewport{Mode: viewportFill, Width: 1000, Height: 600}
+		for _, tc := range []struct {
+			viewers []float64
+			zoom    float64
+			width   int
+			scale   float64
+		}{
+			{nil, 1, 1000, 1},
+			{[]float64{1, 2}, 1, 1000, 2},
+			{[]float64{1}, 1, 1000, 1},
+			{[]float64{2.4}, 1, 1000, 3},
+			{[]float64{2.6}, 1, 1000, 3},
+			{[]float64{4}, 1, 1000, 3},
+			{[]float64{1}, 1.25, 800, 1.25},
+			{[]float64{2}, 1.25, 800, 2.5},
+			{[]float64{1}, 2, 500, 2},
+			{[]float64{2}, 2, 500, 4},
+		} {
+			v := zoomViewport(box, tc.zoom)
+			if got := pageScale(v, tc.zoom, tc.viewers...); v.Width != tc.width || got != tc.scale {
+				t.Errorf("viewers %v zoom %v: width %d scale %v", tc.viewers, tc.zoom, v.Width, got)
+			}
+		}
+		if got := pageScale(Viewport{Mode: viewportFill, Width: 2048, Height: 2048}, 1, 3); got != 2 {
+			t.Errorf("density exceeds the frame budget: %v", got)
+		}
+		d := displayRequest{CSSWidth: 500, CSSHeight: 500, DPR: 2}
+		if w, h := d.frameSize(box, 0); w != 1000 || h != 600 {
+			t.Errorf("letterboxed frame = %d x %d", w, h)
+		}
+		for _, dpr := range []float64{math.NaN(), math.Inf(1), -1, 0} {
+			d.DPR = dpr
+			if d.valid() {
+				t.Errorf("accepted invalid density %v", dpr)
+			}
+		}
+	})
+	t.Run("Should clear phone emulation when leaving a device preset", func(t *testing.T) {
+		t.Parallel()
+		phone := Viewport{Mode: viewportPreset, PresetID: "iphone-12-pro", Width: 390, Height: 844}
+		if got := traits(phone); !got.touch || !got.mobile || pageScale(phone, 1, 1) != 3 {
+			t.Fatal(got)
+		}
+		for _, v := range []Viewport{{Mode: viewportFill}, {Mode: viewportFreeform}, {Mode: viewportPreset, PresetID: "nest-hub"}} {
+			if got := traits(v); got.touch || got.mobile || got.density != 1 {
+				t.Errorf("traits for %v: %v", v, got)
 			}
 		}
 	})

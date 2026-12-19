@@ -2,7 +2,10 @@ package browser
 
 import (
 	"context"
+	"math"
 	"sync"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 // CSS pixels in Chromium DevTools device order.
@@ -58,6 +61,7 @@ type ViewportState struct {
 	mu       sync.Mutex
 	revision uint64
 	current  Viewport
+	box      Viewport
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.
@@ -112,4 +116,77 @@ func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 		return invalidAction()
 	}
 	return nil
+}
+
+type displayRequest struct {
+	DPR       float64 `json:"dpr"`
+	CSSWidth  float64 `json:"css_width"`
+	CSSHeight float64 `json:"css_height"`
+	Theme     string  `json:"theme,omitempty"`
+}
+
+func (d displayRequest) valid() bool {
+	return d.DPR > 0 && d.DPR <= 32 && d.CSSWidth > 0 && d.CSSWidth <= 32768 &&
+		d.CSSHeight > 0 && d.CSSHeight <= 32768 && (d.Theme == "" || d.Theme == "light" || d.Theme == "dark")
+}
+
+type deviceTraits struct {
+	density       float64
+	mobile, touch bool
+}
+
+func traits(v Viewport) deviceTraits {
+	if v.Mode != viewportPreset {
+		return deviceTraits{density: 1}
+	}
+	switch v.PresetID {
+	case "nest-hub", "nest-hub-max":
+		return deviceTraits{density: 1}
+	case "surface-pro-7", "asus-zenbook-fold":
+		return deviceTraits{density: 2, touch: true}
+	case "iphone-se", "iphone-xr", "ipad-mini", "ipad-air", "ipad-pro", "surface-duo":
+		return deviceTraits{density: 2, mobile: true, touch: true}
+	default:
+		return deviceTraits{density: 3, mobile: true, touch: true}
+	}
+}
+
+func zoomViewport(box Viewport, zoom float64) Viewport {
+	if box.Mode == viewportFill && zoom > 0 {
+		box.Width = min(4096, max(100, int(math.Round(float64(box.Width)/zoom))))
+		box.Height = min(4096, max(100, int(math.Round(float64(box.Height)/zoom))))
+	}
+	return box
+}
+
+func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
+	step := traits(v).density
+	if v.Mode != viewportPreset {
+		for _, d := range densities {
+			step = max(step, min(3, math.Ceil(d)))
+		}
+	}
+	if v.Mode != viewportFill || zoom <= 0 {
+		zoom = 1
+	}
+	limit := math.Sqrt(wire.MaxFramePixels / float64(v.Width*v.Height))
+	for step > 1 && step*zoom > limit {
+		step--
+	}
+	return min(step*zoom, limit)
+}
+
+// Fit a shared page into the viewer box. Only the raster size includes DPR.
+func (d displayRequest) frameSize(v Viewport, capWidth int) (int, int) {
+	scale := 1.0
+	if d.DPR > 0 {
+		scale = d.DPR * min(d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
+	}
+	if capWidth > 0 {
+		scale = min(scale, float64(capWidth)/float64(v.Width))
+	}
+	scale = min(scale, math.Sqrt(wire.MaxFramePixels/float64(v.Width*v.Height)))
+	width := max(1, int(math.Round(float64(v.Width)*scale)))
+	height := max(1, int(math.Round(float64(v.Height)*scale)))
+	return width, min(height, wire.MaxFramePixels/width)
 }

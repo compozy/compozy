@@ -5,9 +5,18 @@ import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "../types";
 
+export interface StreamDisplay {
+  dpr: number;
+  cssWidth: number;
+  cssHeight: number;
+  deviceWidth: number;
+  theme?: string;
+}
+type FrameMeta = { revision: number; generation: number; scale: number };
 export type BrowserPoint = { x: number; y: number };
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
+  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
   | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
   | ({
       type: "mouse";
@@ -23,6 +32,7 @@ export type BrowserWireInput =
       action: "rawKeyDown" | "keyUp" | "keyDown";
       key: string;
       code: string;
+      windowsVirtualKeyCode?: number;
       text: string;
       modifiers: number;
     }
@@ -36,8 +46,10 @@ export type BrowserWireInput =
     ));
 
 export type BrowserWireEvent =
-  | ({ type: "control" } & BrowserControl)
-  | { type: "viewport"; viewport: BrowserViewport }
+  | ({ type: "control"; features?: string[] } & BrowserControl)
+  | { type: "viewport"; viewport: BrowserViewport; revision?: number; scale?: number }
+  | ({ type: "frame_meta" } & FrameMeta)
+  | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
   | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
   | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
@@ -64,7 +76,11 @@ export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
   readOnly: boolean;
-  onFrame: (jpeg: ArrayBuffer, signal: AbortSignal) => Promise<void> | void;
+  onFrame: (
+    jpeg: ArrayBuffer,
+    signal: AbortSignal,
+    viewport?: BrowserViewport
+  ) => Promise<void> | void;
   onEvent: (event: BrowserWireEvent) => void;
   onStatus: (state: BrowserStreamState, reason?: string) => void;
 }
@@ -88,6 +104,65 @@ export class BrowserWireClient {
   private failures = 0;
   private paused = false;
   private fps?: number;
+  private display?: StreamDisplay;
+  private supportsDisplay = false;
+  private painted = false;
+  private paint = new AbortController();
+  private meta?: FrameMeta;
+  private viewport?: BrowserViewport;
+  private revision = 0;
+  private scale?: number;
+  private watchdog?: ReturnType<typeof setTimeout>;
+
+  setDisplay(next: StreamDisplay) {
+    const last = this.display;
+    if (
+      last?.cssWidth === next.cssWidth &&
+      last.cssHeight === next.cssHeight &&
+      last.dpr === next.dpr &&
+      last.deviceWidth === next.deviceWidth &&
+      last.theme === next.theme
+    )
+      return;
+    this.display = next;
+    this.publishDisplay();
+  }
+  private publishDisplay() {
+    const display = this.display;
+    if (!display) return;
+    this.sendDisplay();
+    this.send({ type: "frame_cap", max_width: display.deviceWidth, max_fps: this.fps });
+  }
+  private sendDisplay() {
+    const display = this.display;
+    if (display && this.supportsDisplay) {
+      this.invalidatePaint();
+      this.send({
+        type: "display",
+        dpr: display.dpr,
+        css_width: display.cssWidth,
+        css_height: display.cssHeight,
+        theme: display.theme,
+      });
+    }
+  }
+  private invalidatePaint(paused = this.paused) {
+    this.paint.abort();
+    this.paint = new AbortController();
+    this.painted = false;
+    this.paused = paused;
+    this.watch();
+  }
+  private watch() {
+    clearTimeout(this.watchdog);
+    const signal = this.controller?.signal;
+    if (this.paused || !signal || signal.aborted || this.socket?.readyState !== WebSocket.OPEN)
+      return;
+    this.watchdog = setTimeout(() => {
+      this.send({ type: "probe" });
+      this.watchdog = setTimeout(() => this.reconnect(signal), 3000);
+    }, 10000);
+  }
   constructor(private readonly options: BrowserWireOptions) {}
 
   start() {
@@ -98,7 +173,16 @@ export class BrowserWireClient {
   }
   close() {
     clearTimeout(this.retry);
+    clearTimeout(this.watchdog);
     this.controller?.abort();
+    this.paint.abort();
+    this.paint = new AbortController();
+    this.painted = false;
+    this.meta = undefined;
+    this.viewport = undefined;
+    this.revision = 0;
+    this.scale = undefined;
+    this.supportsDisplay = false;
     this.socket?.close();
     this.socket = undefined;
   }
@@ -110,12 +194,19 @@ export class BrowserWireClient {
       socket.close(4000, "Backpressure");
       return false;
     }
-    socket.send(JSON.stringify(input));
+    const pageInput = ["mouse", "wheel", "text", "key"].includes(input.type);
+    if (pageInput && (!this.painted || this.paused)) return false;
+    const stamp = pageInput ? this.meta : undefined;
+    socket.send(
+      JSON.stringify(
+        stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
+      )
+    );
     return true;
   }
   pause(paused: boolean) {
     if (paused === this.paused) return;
-    this.paused = paused;
+    this.invalidatePaint(paused);
     this.send({ type: paused ? "pause" : "resume" });
   }
   setFrameCap(fps: number) {
@@ -166,12 +257,14 @@ export class BrowserWireClient {
       );
       if (signal.aborted) return;
       let url = browserStreamUrl(scope, tabId, ticket);
+      const initiallyPaused = this.paused;
+      if (initiallyPaused) url += "&paused=true";
       if (isHostedBrowserMode())
         url = appendHostedStreamTicket(url, await acquireHostedStreamTicket(url, signal));
       if (signal.aborted) return;
       const socket = new WebSocket(url);
       this.socket = socket;
-      this.listen(socket, signal);
+      this.listen(socket, signal, initiallyPaused);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
@@ -179,14 +272,16 @@ export class BrowserWireClient {
       } else this.reconnect(signal);
     }
   }
-  private listen(socket: WebSocket, signal: AbortSignal) {
+  private listen(socket: WebSocket, signal: AbortSignal, initiallyPaused: boolean) {
     const { onStatus, onEvent, onFrame } = this.options;
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
       if (signal.aborted) return;
-      onStatus("live");
+      this.watch();
       if (this.paused) this.send({ type: "pause" });
-      if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
+      else if (initiallyPaused) this.send({ type: "resume" });
+      if (this.display) this.publishDisplay();
+      else if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
     };
     socket.onclose = () => this.reconnect(signal);
     socket.onerror = () => {
@@ -205,16 +300,26 @@ export class BrowserWireClient {
           this.reconnect(signal);
           return;
         }
+        const paint = this.paint.signal;
+        const viewport = this.viewport;
         queue = queue.then(async () => {
           if (signal.aborted) return;
           try {
-            if (data.byteLength && !this.paused) await onFrame(data, signal);
-            if (!signal.aborted && data.byteLength) {
+            if (paint.aborted || this.paused) return;
+            if (data.byteLength) {
+              await onFrame(data, paint, viewport);
+              if (paint.aborted || signal.aborted) return;
+              this.painted = true;
               this.failures = 0;
               onStatus("live");
             }
+            if (this.painted) this.watch();
           } catch {
-            if (!signal.aborted) onStatus("degraded", "The last frame could not be displayed.");
+            if (!paint.aborted && !signal.aborted) {
+              this.painted = false;
+              this.watch();
+              onStatus("degraded", "The last frame could not be displayed.");
+            }
           } finally {
             outstanding--;
             if (!signal.aborted) this.send({ type: "ack" });
@@ -226,6 +331,43 @@ export class BrowserWireClient {
       try {
         const event = parseEvent(data);
         if (!event) return;
+        if (
+          event.type === "control" &&
+          event.features?.includes("display") &&
+          !this.supportsDisplay
+        ) {
+          this.supportsDisplay = true;
+          this.sendDisplay();
+        }
+        if (event.type === "viewport") {
+          if (event.revision !== undefined && event.revision < this.revision) return;
+          this.viewport = event.viewport;
+          this.revision = event.revision ?? 0;
+          this.scale = event.scale;
+          this.invalidatePaint();
+        }
+        if (event.type === "frame_meta") {
+          const previous = this.meta;
+          if (
+            (this.revision > 0 && event.revision !== this.revision) ||
+            (this.scale !== undefined && event.scale !== this.scale) ||
+            (previous && event.generation < previous.generation)
+          ) {
+            this.invalidatePaint();
+            this.paint.abort();
+            return;
+          }
+          if (
+            this.paint.signal.aborted ||
+            (previous &&
+              (event.revision !== previous.revision ||
+                event.generation !== previous.generation ||
+                event.scale !== previous.scale))
+          )
+            this.invalidatePaint();
+          this.meta = event;
+          return;
+        }
         if (event.type === "gone") {
           this.close();
           onStatus("gone", event.message);

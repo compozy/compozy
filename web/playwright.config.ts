@@ -14,6 +14,12 @@ const webShard = parseWebE2EShard(process.env.COMPOZY_E2E_WEB_SHARD);
 export default defineConfig({
   testDir: "./e2e",
   testMatch: webShard ? selectWebE2EShardTestMatch(e2eDir, webShard) : ["**/*.spec.ts"],
+  projects: [
+    { name: "chromium", use: { deviceScaleFactor: 1 } },
+    ...(!perfCensus
+      ? [{ name: "browser-retina", grep: /Streamed browser scale/, use: { deviceScaleFactor: 2 } }]
+      : []),
+  ],
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: perfCensus ? 0 : process.env.CI ? 1 : 0,

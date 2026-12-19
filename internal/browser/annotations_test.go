@@ -163,6 +163,14 @@ func TestCompositeStreamedAnnotationMarks(t *testing.T) {
 					t.Fatal("missing mark", p)
 				}
 			}
+			single, err := CompositeStreamedAnnotationMarks(buf.Bytes(), AnnotationRect{5, 5, 20, 20}, 1, marks)
+			requireOK(t, err)
+			preview, err := png.Decode(bytes.NewReader(single.PNG))
+			requireOK(t, err)
+			r, g, _, a = preview.At(3, 3).RGBA()
+			if preview.Bounds() != image.Rect(0, 0, 20, 20) || r <= g || a != 65535 {
+				t.Fatal("incorrect 1x mark or crop")
+			}
 			capture, err = CropAnnotationScreenshot(buf.Bytes(), AnnotationRect{50, 50, 10, 10}, 2)
 			requireOK(t, err)
 			if !capture.ScreenshotFailed || len(capture.PNG) != 0 {
