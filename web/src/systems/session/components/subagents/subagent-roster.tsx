@@ -17,7 +17,6 @@ import {
 import { SubagentBranch, type SubagentOpenOptions } from "./subagent-card";
 import { SubagentElapsed } from "./subagent-elapsed";
 import {
-  SUBAGENT_ROW_STOP_FAILED,
   isSubagentStoppable,
   subagentDisplay,
   subagentElapsedClock,
@@ -140,7 +139,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
   const stoppable = isSubagentStoppable(subagent) && onStop !== undefined;
   const { pending, stop } = useSubagentStop(
     stoppable ? () => onStop(subagent) : undefined,
-    SUBAGENT_ROW_STOP_FAILED,
+    m.session_subagents_could_not_stop_subagent({}, { locale }),
     [subagent]
   );
   const display = subagentDisplay(subagent, { stale });

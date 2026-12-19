@@ -55,5 +55,7 @@
     "transcript_cards_addition": "adição",
     "transcript_cards_additions": "adições",
     "transcript_cards_deletion": "exclusão",
-    "transcript_cards_deletions": "exclusões"
+    "transcript_cards_deletions": "exclusões",
+    "transcript_cards_failed_state": "falhou",
+    "transcript_cards_stopped_state": "interrompido"
 }
