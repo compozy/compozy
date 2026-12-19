@@ -200,7 +200,7 @@ func (t *liveTab) fetchIcon(ctx context.Context, location string) string {
 	if !ok {
 		return ""
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, http.NoBody)
 	if err != nil {
 		return ""
 	}
