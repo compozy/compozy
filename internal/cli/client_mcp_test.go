@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
 )
 
@@ -718,4 +719,51 @@ func TestMCPEnablementCommand(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMCPListLanguage(t *testing.T) {
+	t.Run("Should pluralize inventory counts while preserving runtime data and machine scopes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		inventory := contract.MCPListResponse{
+			CompozyServers: []contract.SettingsMCPServerItemPayload{{
+				Name: "active", Scope: contract.SettingsScopeUser, Transport: "stdio", Disabled: true,
+			}},
+			Runtimes: []runtimemcp.Snapshot{{
+				Runtime: "claude", DisplayName: "Claude Code",
+				Notes: []string{"claude.ai connectors appear inside sessions"},
+				Servers: []runtimemcp.Server{
+					{Name: "failed", Scope: "project", EnabledInRuntime: true, Approval: "pending"},
+					{Name: "running", Scope: "managed", SourceLabel: "/user/active"},
+				},
+			}},
+		}
+		bundle := mcpListBundle(inventory)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"COMPOZYOS · 1 servidor\n", "CLAUDE CODE · 2 servidores", "usuário", "Aguardando aprovação",
+			"failed", "projeto", "Desativado em Claude Code", "/user/active", "os conectores do claude.ai",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("inventory = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "project") || !strings.Contains(toon, "pending") {
+			t.Fatalf("inventory TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve file paths with separators and unknown read errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		got := renderMCPInventory(contract.MCPListResponse{Runtimes: []runtimemcp.Snapshot{
+			{DisplayName: "A", ReadError: "Couldn't read /home/user: active: invalid MCP configuration shape"},
+			{DisplayName: "B", ReadError: "Couldn't read /home/user: failed"},
+		}})
+		if !strings.Contains(got, "Não foi possível ler /home/user: active: estrutura de configuração MCP inválida") ||
+			!strings.Contains(got, "Couldn't read /home/user: failed") {
+			t.Fatalf("read errors = %q", got)
+		}
+	})
 }
