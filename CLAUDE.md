@@ -14,7 +14,7 @@ Real users run every release. Preserve the three regimes from SD-013 and L-040:
 ## Working Rules
 
 - Preserve unrelated work. Destructive Git (`restore`, `checkout`, `reset`, `clean`, `rm`, `stash`) requires explicit user permission.
-- Conversation in Brazilian Portuguese; code, docs, specs, commits, GitHub issues, and memory artifacts in English.
+- Use Brazilian Portuguese in conversation. Write code, docs, specs, commits, GitHub issues and memory artifacts in English. Write each translated public page and message catalog in its target language.
 - All file changes happen in a worktree and the root checkout stays clean. Gitignored runtime files such as spec directories under `.compozy/tasks` and `.compozy/work-log.md` live in the workspace root.
 - Use `go get` for Go dependencies and `bun add` for JS dependencies; generated files change through their owning generator.
 - Keep production source files cohesive and at most 500 lines; extract before growing an oversized file.
