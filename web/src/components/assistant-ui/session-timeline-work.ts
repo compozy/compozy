@@ -1,6 +1,7 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 

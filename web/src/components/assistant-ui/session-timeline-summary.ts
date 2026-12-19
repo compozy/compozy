@@ -8,6 +8,7 @@
 // categories derive from the same tool display the rows show, file identity
 // from the tool args the renderers already read.
 
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { resolveToolDisplay } from "@/systems/session/lib/tool-display";

@@ -64,8 +64,6 @@ export interface MCPStatusCell {
   code?: string;
 }
 
-export type MCPAuthorizeLabel = "Sign in" | "Reauthorize";
-
 export interface MCPRowStatus {
   /** One worst-of status for the row, in plain words; the four cells below are its breakdown. */
   summary: MCPStatusCell;
@@ -76,7 +74,7 @@ export interface MCPRowStatus {
   /** True only for OAuth-capable remotes that need repair (see isOAuthRepairable). */
   repairable: boolean;
   /** null unless `repairable`; "Sign in" for a first login, else "Reauthorize". */
-  authorizeLabel: MCPAuthorizeLabel | null;
+  authorizeLabel: string | null;
 }
 
 /** snake_case daemon value -> "Sentence case" label (matches the reference). */
@@ -152,7 +150,7 @@ export function endedSignInReason(server: SettingsMCPServerEntry): string | unde
   return refreshFailureReason(failure);
 }
 
-export function authorizeLabel(server: SettingsMCPServerEntry): MCPAuthorizeLabel | null {
+export function authorizeLabel(server: SettingsMCPServerEntry): string | null {
   if (!isOAuthRepairable(server)) return null;
   if (endedSignInReason(server)) return m.settings_mcp_reauthorize();
   const status = server.auth_status?.status;

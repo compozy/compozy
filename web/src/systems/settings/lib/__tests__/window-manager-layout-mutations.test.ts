@@ -5,6 +5,7 @@
 // when the edit would break a rule (a desktop without tabs, a window shown twice).
 // Owning layer: Settings layout lib (pure document functions).
 // Boundary IN: one v6 document + one edit. Boundary OUT: React state, transport.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import { layoutDocumentProblems } from "../window-manager-layout-problems";

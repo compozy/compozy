@@ -23,7 +23,7 @@ import { LayoutColumnsDiagram, LayoutRowsDiagram } from "./layout-node-diagrams"
  */
 const ORIENTATIONS: ReadonlyArray<{
   axis: WindowManagerLayoutAxis;
-  label: "Rows" | "Columns";
+  label: string;
   unit: string;
   Diagram: typeof LayoutRowsDiagram;
 }> = [
@@ -83,7 +83,7 @@ export function LayoutInspectorSplit({ root, split, onRootChange }: LayoutInspec
                   ? "bg-selected text-fg"
                   : "bg-card shadow-card hover:bg-surface-2 hover:text-fg"
               )}
-              data-testid={`layout-inspector-arrange-${orientation.label.toLowerCase()}`}
+              data-testid={`layout-inspector-arrange-${orientation.axis === "vertical" ? "rows" : "columns"}`}
               key={orientation.axis}
               type="button"
               onClick={() => onRootChange(setLayoutSplitAxis(root, split.id, orientation.axis))}
