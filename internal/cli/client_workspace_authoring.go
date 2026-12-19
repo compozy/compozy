@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 
-	"errors"
 	"fmt"
 
 	"net/http"
@@ -90,7 +89,7 @@ func (c *daemonClient) workspaceRouteRef(ctx context.Context, ref string) (strin
 	}
 	workspaces, err := c.ListWorkspaces(ctx)
 	if err != nil {
-		return "", fmt.Errorf("cli: list workspaces before resolving path %q: %w", target, err)
+		return "", wrapCLIError("cli: list workspaces before resolving path %q", err, target)
 	}
 	return nearestCLIWorkspaceRoute(target, workspaces)
 }
@@ -127,18 +126,18 @@ func workspaceRefLooksLikePath(ref string) bool {
 func canonicalCLIWorkspacePath(path string) (string, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
-		return "", errors.New("cli: workspace path is required")
+		return "", cliErrorf("cli: workspace path is required")
 	}
 	abs, err := filepath.Abs(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve workspace path %q: %w", path, err)
+		return "", wrapCLIError("cli: resolve workspace path %q", err, path)
 	}
 	cleaned := filepath.Clean(abs)
 	resolved, err := filepath.EvalSymlinks(cleaned)
 	if err == nil {
 		return resolved, nil
 	}
-	return "", fmt.Errorf("cli: resolve workspace path %q: %w", cleaned, err)
+	return "", wrapCLIError("cli: resolve workspace path %q", err, cleaned)
 }
 
 func (c *daemonClient) UpdateWorkspace(

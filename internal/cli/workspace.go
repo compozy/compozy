@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"path/filepath"
 
 	"strings"
@@ -252,7 +251,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if !workspaceEditFlagsChanged(cmd) {
-				return errors.New("cli: at least one edit flag is required")
+				return cliErrorf("cli: at least one edit flag is required")
 			}
 
 			registration, err := client.GetWorkspaceRegistration(cmd.Context(), args[0])
@@ -264,7 +263,7 @@ func newWorkspaceEditCommand(deps commandDeps) *cobra.Command {
 			if cmd.Flags().Changed(automationNameKey) {
 				trimmedName := strings.TrimSpace(name)
 				if trimmedName == "" {
-					return errors.New("cli: --name cannot be empty")
+					return cliErrorf("cli: --name cannot be empty")
 				}
 				request.Name = &trimmedName
 			}

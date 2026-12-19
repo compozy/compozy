@@ -1010,3 +1010,38 @@ func TestWorkspaceOutputLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkspaceResolutionLanguage(t *testing.T) {
+	t.Run("Should preserve causes, paths and setup syntax across nested failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const cwd = "/active/my workspace"
+		missing := &workspacePathNotRegisteredError{path: cwd}
+		client := &stubClient{getWorkspaceRegistrationFn: func(context.Context, string) (WorkspaceRecord, error) {
+			return WorkspaceRecord{}, missing
+		}}
+		_, err := resolveWorkspaceCandidate(t.Context(), nil, client, cwd, workspaceResolutionCWD)
+		failure := &workspaceResolutionError{CWD: cwd, Cause: err}
+		got, ok := renderHumanExecutionError(failure)
+		if !ok || !errors.Is(failure, missing) || !workspaceResolutionAllowsGlobalFallback(failure) ||
+			!strings.Contains(got, "usando o diretório atual") || !strings.Contains(got, "não está registrado") ||
+			!strings.Contains(
+				got,
+				"compozy workspace add \"/active/my workspace\"",
+			) || !strings.Contains(got, workspaceEnvName) {
+			t.Fatalf("workspace resolution = %q, %v", got, failure)
+		}
+		raw := failure.errorPayload().Error
+		if !strings.Contains(raw, "from cwd") || !strings.Contains(raw, "is not registered") || raw != failure.Error() {
+			t.Fatalf("workspace error payload = %q", raw)
+		}
+	})
+	t.Run("Should preserve external lookup failure messages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		err := workspaceCandidateError("active", workspaceResolutionFlag, cause)
+		if !strings.Contains(humanCLIErrorText(err), "\"active\" usando a flag --workspace: running") ||
+			!strings.Contains(err.Error(), "from flag: running") || !errors.Is(err, cause) {
+			t.Fatalf("workspace lookup = %v", err)
+		}
+	})
+}
