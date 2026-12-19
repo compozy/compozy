@@ -2519,6 +2519,7 @@ describe("session actions", () => {
         disposition: "steering",
         idempotency_key: "key",
         message_id: "message",
+        queue_position: 0,
         replayed: false,
         status: "steering",
       });

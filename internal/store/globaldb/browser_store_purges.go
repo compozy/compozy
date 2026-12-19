@@ -112,3 +112,8 @@ func (p BrowserPurges) WorkspaceExists(ctx context.Context, ws string) (bool, er
 	}
 	return err == nil, err
 }
+
+func (p BrowserPurges) PruneAcknowledged(ctx context.Context, cutoff int64) error {
+	_, err := sqlcgen.New(p.DB).PruneAcknowledgedDesktopPartitionPurges(ctx, cutoff)
+	return err
+}

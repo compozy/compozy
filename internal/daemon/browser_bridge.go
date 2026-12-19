@@ -69,6 +69,10 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
+	journal := &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }}
+	if registry, ok := s.registry.(extensionDBSource); ok {
+		journal.prunePurges = browserPurges{db: registry.DB()}.repo().PruneAcknowledged
+	}
 	options := browser.ServiceConfig{
 		LiveConfig:  b.settings.liveConfig,
 		Pool:        pool,
@@ -77,7 +81,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		Guard:       browser.NavGuard{Origins: origins},
 		Authorize:   s.authorizeBrowser,
 		Processes:   browserProcesses{s},
-		Journal:     &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }},
+		Journal:     journal,
 		PreNavigate: s.browserPreNavigate,
 		Observe:     s.browserObservation,
 	}

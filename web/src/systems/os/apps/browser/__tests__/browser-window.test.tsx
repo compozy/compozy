@@ -109,7 +109,7 @@ describe("Browser window", () => {
       const unsubscribe = vi.fn();
       const on = vi.fn((_event: string, receive: (data: Record<string, unknown>) => void) => {
         receive({ tab_id: "journal" });
-        receive({ tab_id: "brw_1" });
+        receive({ tab_id: "brw_1", workspace_id: "ws_b" });
         return unsubscribe;
       });
       vi.stubGlobal(bridge, { browser: { on } });
@@ -118,7 +118,7 @@ describe("Browser window", () => {
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",
         instanceKey: "brw_1",
-        route: { pathname: "/browser/brw_1", search: {} },
+        route: { pathname: "/browser/brw_1", search: { workspace: "ws_b" } },
       });
       stop?.();
       expect(unsubscribe).toHaveBeenCalledOnce();

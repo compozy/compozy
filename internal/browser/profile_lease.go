@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+type ProcessKey struct{ ProfileID, WorkspaceID, BrowserProfile string }
+
 // ProfileLeases owns one lease for each persistent browser profile.
 // Incognito contexts do not share a cookie jar or a lease.
 type ProfileLeases struct {

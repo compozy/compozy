@@ -53,7 +53,6 @@ export function BrowserProfiles({
         toast.success("Cleared cookies and cache for " + action.profile.name);
     },
   });
-  const remove = selected?.kind === "delete";
   return (
     <SettingsGroup
       title={<BrowserSettingLabel icon={Users}>Browser profiles</BrowserSettingLabel>}
@@ -89,60 +88,18 @@ export function BrowserProfiles({
         />
       )}
       {!viewer && (
-        <SettingRow
-          label={<BrowserSettingLabel icon={Globe}>Import cookies</BrowserSettingLabel>}
-          description={
-            importDisabled
-              ? "Cookie import is disabled on this computer."
-              : "Use a browser profile on this computer."
-          }
-          control={
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={importDisabled || !persistent.length}
-              onClick={() => setImporting(true)}
-            >
-              <Download />
-              Import cookies from another browser…
-            </Button>
-          }
+        <CookieImportRow
+          importDisabled={importDisabled}
+          hasProfiles={persistent.length > 0}
+          onImport={() => setImporting(true)}
         />
       )}
       {persistent.map(profile => (
-        <SettingRow
+        <PersistentProfileRow
           key={profile.id}
-          label={
-            <span className="flex items-center gap-2">
-              <BrowserSettingLabel icon={UserRound}>{profile.name}</BrowserSettingLabel>
-              {profile.id === "default" && <Pill size="xs">Default</Pill>}
-            </span>
-          }
-          description={profile.id === "default" ? "Default for new tabs" : profile.id}
-          control={
-            !viewer && (
-              <div className="flex items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSelected({ kind: "clear", profile })}
-                >
-                  <Eraser />
-                  Clear cookies and cache
-                </Button>
-                {profile.id !== "default" && (
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={"Delete " + profile.name}
-                    onClick={() => setSelected({ kind: "delete", profile })}
-                  >
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            )
-          }
+          profile={profile}
+          viewer={viewer}
+          onAction={setSelected}
         />
       ))}
       <SettingRow
@@ -151,29 +108,13 @@ export function BrowserProfiles({
         control={<Pill size="xs">Temporary</Pill>}
       />
       {!viewer && selected && (
-        <ConfirmDialog
-          open
-          title={
-            remove
-              ? "Delete " + selected.profile.name + "?"
-              : "Clear cookies and cache for " + selected.profile.name + "?"
-          }
-          description={
-            remove
-              ? "Browser deletes this profile and all of its site data. You cannot undo this action."
-              : "You must sign in to sites again in this profile. Other profiles keep their data."
-          }
-          tone="destructive"
-          confirmIcon={remove ? Trash2 : Eraser}
-          confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
-          cancelLabel="Cancel"
-          isPending={change.isPending}
+        <ProfileConfirmation
+          selected={selected}
+          pending={change.isPending}
           error={change.error?.message}
-          onOpenChange={open => {
-            if (!open && !change.isPending) {
-              change.reset();
-              setSelected(null);
-            }
+          onCancel={() => {
+            change.reset();
+            setSelected(null);
           }}
           onConfirm={() => change.mutate(selected)}
         />
@@ -188,6 +129,123 @@ export function BrowserProfiles({
         />
       )}
     </SettingsGroup>
+  );
+}
+
+function CookieImportRow({
+  importDisabled,
+  hasProfiles,
+  onImport,
+}: {
+  importDisabled: boolean;
+  hasProfiles: boolean;
+  onImport: () => void;
+}) {
+  return (
+    <SettingRow
+      label={<BrowserSettingLabel icon={Globe}>Import cookies</BrowserSettingLabel>}
+      description={
+        importDisabled
+          ? "Cookie import is disabled on this computer."
+          : "Use a browser profile on this computer."
+      }
+      control={
+        <div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={importDisabled || !hasProfiles}
+            onClick={onImport}
+          >
+            <Download />
+            Import cookies from another browser…
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+function PersistentProfileRow({
+  profile,
+  viewer,
+  onAction,
+}: {
+  profile: BrowserProfile;
+  viewer: boolean;
+  onAction: (action: Action) => void;
+}) {
+  return (
+    <SettingRow
+      label={
+        <span className="flex items-center gap-2">
+          <BrowserSettingLabel icon={UserRound}>{profile.name}</BrowserSettingLabel>
+          {profile.id === "default" && <Pill size="xs">Default</Pill>}
+        </span>
+      }
+      description={profile.id === "default" ? "Default for new tabs" : profile.id}
+      control={
+        !viewer && (
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={() => onAction({ kind: "clear", profile })}>
+              <Eraser />
+              Clear cookies and cache
+            </Button>
+            {profile.id !== "default" && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={"Delete " + profile.name}
+                onClick={() => onAction({ kind: "delete", profile })}
+              >
+                <Trash2 />
+              </Button>
+            )}
+          </div>
+        )
+      }
+    />
+  );
+}
+
+function ProfileConfirmation({
+  selected,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  selected: Action;
+  pending: boolean;
+  error?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const remove = selected.kind === "delete";
+  return (
+    <ConfirmDialog
+      open
+      title={
+        remove
+          ? "Delete " + selected.profile.name + "?"
+          : "Clear cookies and cache for " + selected.profile.name + "?"
+      }
+      description={
+        remove
+          ? "Browser deletes this profile and all of its site data. You cannot undo this action."
+          : "You must sign in to sites again in this profile. Other profiles keep their data."
+      }
+      tone="destructive"
+      confirmIcon={remove ? Trash2 : Eraser}
+      confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
+      cancelLabel="Cancel"
+      isPending={pending}
+      error={error}
+      onOpenChange={open => {
+        if (!open && !pending) onCancel();
+      }}
+      onConfirm={onConfirm}
+    />
   );
 }
 

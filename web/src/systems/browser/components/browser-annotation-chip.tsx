@@ -21,11 +21,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
       )
     : null;
   const image = url && failed !== url && !annotation.screenshot_failed ? url : null;
-  const count = annotation.elements?.length ?? 0;
-  const marks = (annotation.region_count ?? 0) + (annotation.stroke_count ?? 0);
-  const title =
-    annotation.target_summary ||
-    (count ? count + (count === 1 ? " element" : " elements") : "Marked region");
+  const title = annotationTitle(annotation);
   return (
     <div className="inline-flex max-w-full items-center rounded-md bg-surface-2 pr-1">
       <Popover>
@@ -66,23 +62,7 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
           ) : (
             <p className="text-meta text-muted-foreground">No image available</p>
           )}
-          <p className="break-all text-meta">{annotation.page_url}</p>
-          <p className="text-body font-medium">{title}</p>
-          <p className="whitespace-pre-wrap break-words text-small-body">{annotation.comment}</p>
-          {marks > 0 && <p className="text-meta">Visual marks · {marks}</p>}
-          {annotation.style_changes?.map(change => (
-            <p
-              key={change.target_id + "-" + change.property}
-              className="break-all font-mono text-meta"
-            >
-              {change.property} · {change.before} → {change.after}
-            </p>
-          ))}
-          {onOpenTab && (
-            <Button size="sm" variant="ghost" onClick={() => onOpenTab(annotation.tab_id)}>
-              Open tab
-            </Button>
-          )}
+          <AnnotationDetails annotation={annotation} title={title} onOpenTab={onOpenTab} />
         </PopoverContent>
       </Popover>
       {onRemove && (
@@ -96,5 +76,42 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
         </Button>
       )}
     </div>
+  );
+}
+
+function annotationTitle(annotation: PendingBrowserAnnotation["annotation"]) {
+  if (annotation.target_summary) return annotation.target_summary;
+  const count = annotation.elements?.length ?? 0;
+  if (!count) return "Marked region";
+  return count + (count === 1 ? " element" : " elements");
+}
+
+function AnnotationDetails({
+  annotation,
+  title,
+  onOpenTab,
+}: {
+  annotation: PendingBrowserAnnotation["annotation"];
+  title: string;
+  onOpenTab?: BrowserAnnotationChipProps["onOpenTab"];
+}) {
+  const marks = (annotation.region_count ?? 0) + (annotation.stroke_count ?? 0);
+  return (
+    <>
+      <p className="break-all text-meta">{annotation.page_url}</p>
+      <p className="text-body font-medium">{title}</p>
+      <p className="whitespace-pre-wrap break-words text-small-body">{annotation.comment}</p>
+      {marks > 0 && <p className="text-meta">Visual marks · {marks}</p>}
+      {annotation.style_changes?.map(change => (
+        <p key={change.target_id + "-" + change.property} className="break-all font-mono text-meta">
+          {change.property} · {change.before} → {change.after}
+        </p>
+      ))}
+      {onOpenTab && (
+        <Button size="sm" variant="ghost" onClick={() => onOpenTab(annotation.tab_id)}>
+          Open tab
+        </Button>
+      )}
+    </>
   );
 }

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 type rows struct {
@@ -53,11 +55,29 @@ func (r *rows) DeleteEntriesBefore(_ context.Context, ms int64) error {
 }
 func (r *rows) DeleteUnreferencedBefore(_ context.Context, ms int64) error {
 	for id, at := range r.assets {
-		if at < ms && !slices.ContainsFunc(r.entries, func(e Entry) bool { return e.ArtifactID == id }) {
+		if at <= ms && !slices.ContainsFunc(r.entries, func(e Entry) bool { return e.ArtifactID == id }) {
 			delete(r.assets, id)
 		}
 	}
 	return nil
+}
+
+type retentionWorkspace struct {
+	Workspace
+	db *workspacedb.DB
+}
+
+func (w retentionWorkspace) Database(context.Context, Scope) (*sql.DB, error) {
+	return w.db.DB(), nil
+}
+
+func (retentionWorkspace) DeleteEntry(ctx context.Context, tx *sql.Tx, scope Scope, id string) error {
+	return workspacedb.DeleteBrowserJournalEntry(ctx, tx, scope.ProfileID, id)
+}
+
+func (retentionWorkspace) DeleteArtifact(ctx context.Context, tx *sql.Tx, scope Scope, id string) error {
+	_, err := workspacedb.DeleteBrowserJournalArtifact(ctx, tx, scope.ProfileID, id)
+	return err
 }
 
 func TestJournalStore(t *testing.T) {
@@ -160,19 +180,65 @@ func TestJournalStore(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should delete only old entries and old orphan images", func(t *testing.T) {
+	t.Run("Should prune expired SQLite artifacts only when no entry references them", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := workspacedb.Open(ctx, workspacedb.Options{
+			HomeDir: t.TempDir(), WorkspaceID: "ws-browser", WorkspaceRoot: t.TempDir(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		now := time.Unix(10000000, 0).UTC()
+		for _, item := range []workspacedb.BrowserArtifact{
+			{ID: "expired", ProfileID: "a", CreatedAt: now.UnixMilli() - 1, ExpiresAt: now.UnixMilli()},
+			{ID: "active", ProfileID: "a", CreatedAt: 1, ExpiresAt: now.UnixMilli() + 1},
+			{ID: "linked", ProfileID: "a", CreatedAt: 1, ExpiresAt: 2},
+			{ID: "other", ProfileID: "b", CreatedAt: 1, ExpiresAt: 2},
+		} {
+			item.Kind = "screenshot"
+			item.Path = item.ID
+			if err := db.InsertBrowserArtifact(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.InsertBrowserJournalEntry(ctx, workspacedb.BrowserJournalEntry{
+			ID: "entry", ProfileID: "a", ArtifactID: "linked", CreatedAt: now.UnixMilli(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		pruner := Pruner{Retention: SQLite{Workspace: retentionWorkspace{db: db}}, Days: 30}
+		if err := pruner.Prune(ctx, Scope{"a", "ws-browser"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.GetBrowserArtifact(ctx, "a", "expired"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expired artifact error = %v", err)
+		}
+		for id, profile := range map[string]string{"linked": "a", "active": "a", "other": "b"} {
+			if _, err := db.GetBrowserArtifact(ctx, profile, id); err != nil {
+				t.Fatalf("artifact %s: %v", id, err)
+			}
+		}
+	})
+	t.Run("Should delete only old entries and expired orphan images", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(10000000, 0).UTC()
 		cutoff := now.AddDate(0, 0, -30).UnixMilli()
 		db := &rows{
 			entries: []Entry{{CreatedAt: cutoff, ArtifactID: "live"}, {CreatedAt: 1, ArtifactID: "old"}},
-			assets:  map[string]int64{"live": 1, "old": 1, "recent": cutoff},
+			assets:  map[string]int64{"live": 1, "old": 1, "recent": now.UnixMilli() + 1, "expired": now.UnixMilli()},
 		}
 		p := Pruner{db, 30}
 		if err := p.Prune(t.Context(), Scope{"p", "ws"}, now); err != nil {
 			t.Fatal(err)
 		}
-		if len(db.entries) != 1 || len(db.assets) != 2 || db.assets["live"] != 1 || db.assets["recent"] != cutoff {
+		if len(db.entries) != 1 || len(db.assets) != 2 || db.assets["live"] != 1 ||
+			db.assets["recent"] != now.UnixMilli()+1 {
 			t.Fatal(db)
 		}
 	})

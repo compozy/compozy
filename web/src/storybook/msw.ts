@@ -13,6 +13,7 @@ import { handlers as marketplaceHandlers } from "@/systems/marketplace/mocks";
 import { handlers as modelCatalogHandlers } from "@/systems/model-catalog/mocks";
 import { handlers as onboardingHandlers } from "@/systems/onboarding/mocks";
 import { handlers as osHandlers } from "@/systems/os/mocks";
+import { browserHandlers } from "@/systems/os/apps/browser/stories/browser-handlers";
 import { handlers as runtimeHandlers } from "@/systems/runtime/mocks";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import { handlers as providerUsageHandlers } from "@/systems/provider-usage/mocks";
@@ -27,6 +28,7 @@ import { handlers as workspaceHandlers } from "@/systems/workspace/mocks";
 export type StorybookHandlerGroupName =
   | "agent"
   | "automation"
+  | "browser"
   | "daemon"
   | "dashboard"
   | "design-system"
@@ -55,6 +57,7 @@ export type StorybookHandlerOverrides = Partial<StorybookHandlerGroups>;
 export const storybookSystemHandlerGroups: StorybookHandlerGroups = {
   agent: agentHandlers,
   automation: automationHandlers,
+  browser: browserHandlers,
   daemon: daemonHandlers,
   dashboard: dashboardHandlers,
   "design-system": [],

@@ -209,6 +209,24 @@ func (q *Queries) ListOpenBrowserTabs(ctx context.Context, profileID string) ([]
 	return items, nil
 }
 
+const pruneClosedBrowserTabs = `-- name: PruneClosedBrowserTabs :execrows
+DELETE FROM browser_tabs
+WHERE profile_id = ?1 AND closed_at < CAST(?2 AS INTEGER)
+`
+
+type PruneClosedBrowserTabsParams struct {
+	ProfileID string `json:"profile_id"`
+	Cutoff    int64  `json:"cutoff"`
+}
+
+func (q *Queries) PruneClosedBrowserTabs(ctx context.Context, arg PruneClosedBrowserTabsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneClosedBrowserTabs, arg.ProfileID, arg.Cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const taintBrowserTab = `-- name: TaintBrowserTab :execrows
 UPDATE browser_tabs
 SET vault_tainted = 1, tainted_secret_refs_json = ?1, updated_at = ?2

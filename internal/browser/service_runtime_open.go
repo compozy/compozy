@@ -126,6 +126,11 @@ func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p Profi
 			return err
 		}
 		if len(row.CookieSyncBlob) > 0 {
+			// A persistent driver can retain a newer jar than the last checkpoint.
+			current, err := t.driver.ExportCookies(ctx)
+			if err != nil || len(current) > 0 {
+				return err
+			}
 			cookies, err := s.cookies.Open(p.ProcessKey, p.Generation, row.CookieSyncBlob)
 			if err != nil {
 				return err

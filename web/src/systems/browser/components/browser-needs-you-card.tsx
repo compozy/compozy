@@ -22,16 +22,8 @@ const states: Record<string, string> = {
   tab_closed: "Tab closed",
   resolved: "Sign-in resolved",
 };
-export function BrowserNeedsYouCard({
-  request,
-  agentName = "Agent",
-  sessionTitle,
-  readOnly,
-  pending,
-  onOpenTab,
-  onResolve,
-  onAcknowledge,
-}: BrowserNeedsYouCardProps) {
+export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
+  const { request, agentName = "Agent", sessionTitle } = props;
   const active = request.status === "pending";
   const captcha = /captcha|human verification/i.test(request.reason);
   const deadline = new Date(request.deadline_at);
@@ -70,51 +62,56 @@ export function BrowserNeedsYouCard({
           )}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {request.status !== "tab_closed" && (
+      <LoginActions {...props} />
+    </section>
+  );
+}
+
+function LoginActions({
+  request,
+  readOnly,
+  pending,
+  onOpenTab,
+  onResolve,
+  onAcknowledge,
+}: BrowserNeedsYouCardProps) {
+  const disabled = readOnly || pending;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {request.status !== "tab_closed" && (
+        <Button size="sm" disabled={disabled} onClick={() => onOpenTab(request.tab_id)}>
+          Open tab
+        </Button>
+      )}
+      {request.status === "pending" ? (
+        <>
           <Button
             size="sm"
-            disabled={readOnly || pending}
-            onClick={() => onOpenTab(request.tab_id)}
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => onResolve("completed")}
           >
-            Open tab
+            Mark resolved
           </Button>
-        )}
-        {active ? (
-          <>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={readOnly || pending}
-              onClick={() => onResolve("completed")}
-            >
-              Mark resolved
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={() => onResolve("canceled")}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <Pill>{states[request.status] ?? request.status}</Pill>
+          {onAcknowledge && (
+            <Button size="sm" variant="ghost" disabled={disabled} onClick={onAcknowledge}>
+              Dismiss
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={readOnly || pending}
-              onClick={() => onResolve("canceled")}
-            >
-              Cancel
-            </Button>
-          </>
-        ) : (
-          <>
-            <Pill>{states[request.status] ?? request.status}</Pill>
-            {onAcknowledge && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={readOnly || pending}
-                onClick={onAcknowledge}
-              >
-                Dismiss
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+          )}
+        </>
+      )}
+    </div>
   );
 }

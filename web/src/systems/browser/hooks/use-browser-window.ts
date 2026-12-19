@@ -5,6 +5,7 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import type {
   BrowserNavigateRequest,
+  BrowserScope,
   BrowserTab,
   BrowserViewport,
   BrowserWindowAppProps,
@@ -29,58 +30,25 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const [confirm, setConfirm] = useState<"switch" | "clear">();
   const [zoom, setZoom] = useState(props.defaultZoom ?? 100);
   const [appearance, setAppearance] = useState(props.defaultAppearance ?? "System");
-  const [actor, setActor] = useState("");
-  const editor = useBrowserAnnotations(props, tab);
   const remote = isRemoteComputerId(computerId);
   const desktop = tab.runtime === "desktop";
   const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
-  const owner = tab.control.owner;
-  const driving = !readOnly && (owner === "human:operator" || Boolean(actor && owner === actor));
-  const agentName = props.sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
-  const controlPending = tab.control.draining || Boolean(editor.session) || tab.control.annotating;
-  const locked =
-    readOnly || controlPending || (!driving && owner !== "unclaimed") || tab.control.devtools;
+  const editor = useBrowserAnnotations(props, tab, desktop ? bridge : undefined);
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
-  const update = () => void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
-  const control = useMutation({
-    mutationFn: (action: "take" | "release") => browserApi.control(scope, id, { action }),
-    onSuccess: result => {
-      setActor(result.control.owner.startsWith("human:") ? result.control.owner : "");
-      client.setQueryData<BrowserTab>(
-        browserKeys.tab(scope, id),
-        current => current && { ...current, control: result.control }
-      );
-      refresh();
-    },
-    onError: showError,
-  });
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const nav = useMutation({
-    mutationFn: (options: Partial<BrowserNavigateRequest>) => {
-      abort.current?.abort();
-      abort.current = new AbortController();
-      return browserApi.navigate(
-        scope,
-        id,
-        { url: "", direction: "", readiness: "", timeout_ms: 30000, reload: false, ...options },
-        abort.current.signal
-      );
-    },
-    onSuccess: result => {
-      if (result.load_error) toast.error(result.load_error);
-      update();
-    },
-    onError: showError,
-  });
-  const navigate = (input: string) => {
-    const url = browserAddress(input, props.searchUrl);
-    if (!url) {
-      toast.error("Enter an HTTP or HTTPS address.");
-      return;
-    }
-    nav.mutate({ url });
-  };
+  const invalidateBrowser = () =>
+    void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
+  const { control, controlPending, driving, agentName, locked } = useBrowserControl(
+    props,
+    tab,
+    Boolean(editor.session),
+    refresh
+  );
+  const { nav, navigate, reload } = useBrowserNavigation(
+    scope,
+    id,
+    props.searchUrl,
+    invalidateBrowser
+  );
   const resize = useMutation({
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
     onSuccess: refresh,
@@ -90,6 +58,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     mutationFn: (mode: string) =>
       browserApi.act(scope, id, { action: "set_appearance", color_scheme: mode.toLowerCase() }),
     onSuccess: (_, mode) => setAppearance(mode),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
+    },
     onError: showError,
   });
   const profileAction = useMutation({
@@ -105,7 +76,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     },
     onSuccess: () => {
       setConfirm(undefined);
-      update();
+      invalidateBrowser();
     },
     onError: showError,
   });
@@ -116,7 +87,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
         description: result.screenshot_path,
         action: { label: "Journal", onClick: props.onOpenJournal },
       });
-      update();
+      invalidateBrowser();
     },
     onError: showError,
   });
@@ -168,7 +139,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
             .then(result => {
               if ("tab_id" in result) props.onOpenTab(result.tab_id);
               else toast.info("Chromium is installing.");
-              update();
+              invalidateBrowser();
             })
             .catch(showError);
         },
@@ -223,12 +194,84 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
       setAppearance: display.mutate,
       back: () => nav.mutate({ direction: "back" }),
       forward: () => nav.mutate({ direction: "forward" }),
-      reload: () => {
-        if (nav.isPending) abort.current?.abort();
-        else nav.mutate({ reload: true });
-      },
+      reload,
       navigate,
       more,
+    },
+  };
+}
+
+function useBrowserControl(
+  props: BrowserWindowAppProps,
+  tab: BrowserTab,
+  annotating: boolean,
+  refresh: () => void
+) {
+  const { readOnly = false, sessions, workspaceId, computerId, profile } = props;
+  const scope = { workspaceId, computerId, profile };
+  const client = useQueryClient();
+  const id = tab.tab_id;
+  const [actor, setActor] = useState("");
+  const owner = tab.control.owner;
+  const driving = !readOnly && (owner === "human:operator" || Boolean(actor && owner === actor));
+  const agentName = sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
+  const controlPending = tab.control.draining || annotating || tab.control.annotating;
+  const locked =
+    readOnly || controlPending || (!driving && owner !== "unclaimed") || tab.control.devtools;
+  const control = useMutation({
+    mutationFn: (action: "take" | "release") => browserApi.control(scope, id, { action }),
+    onSuccess: result => {
+      setActor(result.control.owner.startsWith("human:") ? result.control.owner : "");
+      client.setQueryData<BrowserTab>(
+        browserKeys.tab(scope, id),
+        current => current && { ...current, control: result.control }
+      );
+      refresh();
+    },
+    onError: showError,
+  });
+  return { control, controlPending, driving, agentName, locked };
+}
+
+function useBrowserNavigation(
+  scope: BrowserScope,
+  id: string,
+  searchUrl: string | undefined,
+  invalidateBrowser: () => void
+) {
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const nav = useMutation({
+    mutationFn: (options: Partial<BrowserNavigateRequest>) => {
+      abort.current?.abort();
+      abort.current = new AbortController();
+      return browserApi.navigate(
+        scope,
+        id,
+        { url: "", direction: "", readiness: "", timeout_ms: 30000, reload: false, ...options },
+        abort.current.signal
+      );
+    },
+    onSuccess: result => {
+      if (result.load_error) toast.error(result.load_error);
+      invalidateBrowser();
+    },
+    onError: showError,
+  });
+  const navigate = (input: string) => {
+    const url = browserAddress(input, searchUrl);
+    if (!url) {
+      toast.error("Enter an HTTP or HTTPS address.");
+      return;
+    }
+    nav.mutate({ url });
+  };
+  return {
+    nav,
+    navigate,
+    reload: () => {
+      if (nav.isPending) abort.current?.abort();
+      else nav.mutate({ reload: true });
     },
   };
 }

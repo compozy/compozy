@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"math"
 	"strings"
+
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 // Workspace binds the database and the generated insert and delete queries
@@ -124,33 +127,41 @@ func (s SQLite) PruneTransaction(ctx context.Context, scope Scope, run func(Prun
 }
 
 func (p pruneTx) DeleteEntriesBefore(ctx context.Context, ms int64) error {
-	return p.remove(ctx, ms, false)
+	if err := p.remove(ctx, ms, false); err != nil {
+		return err
+	}
+	return workspacedb.PruneClosedBrowserTabs(ctx, p.tx, p.scope.ProfileID, ms)
 }
 func (p pruneTx) DeleteUnreferencedBefore(ctx context.Context, ms int64) error {
 	return p.remove(ctx, ms, true)
 }
 
 func (p pruneTx) remove(ctx context.Context, ms int64, artifacts bool) error {
-	query := `SELECT id FROM browser_journal_entries
+	query := `SELECT id,created_at FROM browser_journal_entries
 WHERE profile_id=? AND created_at<? AND id>? ORDER BY id LIMIT 200`
 	remove := p.workspace.DeleteEntry
 	if artifacts {
-		query = `SELECT id FROM browser_artifacts
-WHERE profile_id=? AND created_at<? AND id>?
+		query = `SELECT id,expires_at FROM browser_artifacts INDEXED BY idx_browser_artifacts_expires
+WHERE profile_id=? AND expires_at<=? AND (expires_at,id)>(?,?)
 AND NOT EXISTS (SELECT 1 FROM browser_journal_entries j WHERE j.artifact_id=browser_artifacts.id)
-ORDER BY id LIMIT 200`
+ORDER BY expires_at,id LIMIT 200`
 		remove = p.workspace.DeleteArtifact
 	}
 	after := ""
+	expiry := int64(math.MinInt64)
 	for {
-		rows, err := p.tx.QueryContext(ctx, query, p.scope.ProfileID, ms, after)
+		args := []any{p.scope.ProfileID, ms, after}
+		if artifacts {
+			args = []any{p.scope.ProfileID, ms, expiry, after}
+		}
+		rows, err := p.tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err = rows.Scan(&id); err != nil {
+			if err = rows.Scan(&id, &expiry); err != nil {
 				return errors.Join(err, rows.Close())
 			}
 			ids = append(ids, id)

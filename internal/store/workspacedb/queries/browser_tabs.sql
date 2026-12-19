@@ -40,3 +40,7 @@ WHERE profile_id = sqlc.arg(profile_id) AND owner_loop_run_id = sqlc.arg(owner_l
 
 -- name: DeleteBrowserTab :execrows
 DELETE FROM browser_tabs WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
+
+-- name: PruneClosedBrowserTabs :execrows
+DELETE FROM browser_tabs
+WHERE profile_id = sqlc.arg(profile_id) AND closed_at < CAST(sqlc.arg(cutoff) AS INTEGER);

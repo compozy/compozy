@@ -15,8 +15,6 @@ import {
   toast,
 } from "@compozy/ui";
 import {
-  ArrowLeft,
-  ArrowRight,
   ChevronDown,
   ChevronUp,
   Ellipsis,
@@ -26,10 +24,10 @@ import {
   ImageIcon,
   Lock,
   MousePointerClick,
-  RotateCw,
   Smartphone,
   X,
 } from "@compozy/ui/icons";
+import { BrowserHistoryButtons } from "@/systems/browser/components/browser-chrome-bar";
 import { zoomSteps } from "@/systems/browser/mocks/browser-fixtures";
 import { visit } from "./navigation";
 
@@ -71,7 +69,7 @@ export function BrowserChromeRow(props: ChromeProps) {
   const devices = props.device;
   return (
     <div className="flex w-full min-w-fit items-center gap-1">
-      <HistoryButtons {...props} />
+      <BrowserHistoryButtons {...props} />
       {profile && (
         <Pill form="hollow" title="Browser profile">
           {profile}
@@ -121,41 +119,6 @@ export function BrowserChromeRow(props: ChromeProps) {
       </Button>
       <BrowserMenu {...props} />
     </div>
-  );
-}
-
-function HistoryButtons(props: ChromeProps) {
-  const { loading, locked, url } = props;
-  return (
-    <>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Back"
-        disabled={locked || !url}
-        onClick={props.back}
-      >
-        <ArrowLeft />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Forward"
-        disabled={locked || !props.forward}
-        onClick={props.forward}
-      >
-        <ArrowRight />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label={loading ? "Stop" : "Reload"}
-        disabled={locked || !url}
-        onClick={props.reload}
-      >
-        {loading ? <X /> : <RotateCw />}
-      </Button>
-    </>
   );
 }
 

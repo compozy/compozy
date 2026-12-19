@@ -219,7 +219,9 @@ func (m *Manager) removeRuntimeData(p ProfileRecord) error {
 		}
 		delete(s.leases.profiles, p.ProcessKey)
 	}
+	s.mu.Lock()
 	delete(s.saved, p.ProcessKey)
+	s.mu.Unlock()
 	pool := m.cfg.Pool
 	if pool == nil {
 		return nil
@@ -370,6 +372,12 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	if !live {
 		return nil
 	}
+	return s.saveCookies(ctx, t)
+}
+
+// The caller holds the profile lease until the checkpoint commits.
+func (s *runtimeState) saveCookies(ctx context.Context, t *liveTab) error {
+	l := t.lease
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cookies, err := t.driver.ExportCookies(ctx)
@@ -383,4 +391,30 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	s.saved[l.key] = time.Now()
 	s.mu.Unlock()
 	return nil
+}
+
+func (m *Manager) prepareTabClose(ctx context.Context, t *liveTab) (func(), error) {
+	s := m.cfg.Runtime.state
+	l := t.lease
+	if l == nil || s.cookies.Cipher == nil || m.cfg.Runtime.Purges == nil {
+		return func() {}, m.markClosed(ctx, t.owner, t.id)
+	}
+	// Serialize the final snapshot and lease release with the next first tab.
+	release, err := s.beginOpen(ctx, l.key)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	if len(l.tabs) == 1 {
+		err = s.saveCookies(ctx, t)
+	}
+	l.mu.Unlock()
+	if err == nil {
+		err = m.markClosed(ctx, t.owner, t.id)
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }

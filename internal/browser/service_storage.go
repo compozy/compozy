@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -76,6 +77,7 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 }
 
 type dormantTab struct {
+	closing            bool
 	loopRunID          string
 	profile, workspace string
 	request            OpenRequest
@@ -96,7 +98,8 @@ func (m *Manager) ReconcileWorkspace(
 		m.cfg.Journal.Watch(a)
 	}
 	if err := m.recoverLogin(ctx, a); err != nil {
-		return err
+		slog.WarnContext(ctx, "Cannot recover browser login requests", "workspace_id", a.WorkspaceID,
+			"profile_id", a.ProfileID, "error", err)
 	}
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
 	if err != nil || len(rows) == 0 {
@@ -251,18 +254,30 @@ func (m *Manager) RestorableTabs(
 }
 func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	var result error
+	pending := make(map[string]dormantTab)
 	for id, tab := range m.dormant {
-		if tab.loopRunID != runID {
-			continue
+		if tab.loopRunID == runID && !tab.closing {
+			tab.closing = true
+			m.dormant[id] = tab
+			pending[id] = tab
 		}
+	}
+	m.mu.Unlock()
+	var result error
+	for id, tab := range pending {
 		a := Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: tab.workspace, ProfileID: tab.profile}
-		if err := m.markClosed(ctx, a, id); err != nil {
-			result = errors.Join(result, err)
-			continue
+		err := m.markClosed(ctx, a, id)
+		m.mu.Lock()
+		if current, ok := m.dormant[id]; ok && current.closing {
+			if err == nil {
+				delete(m.dormant, id)
+			} else {
+				current.closing = false
+				m.dormant[id] = current
+			}
 		}
-		delete(m.dormant, id)
+		m.mu.Unlock()
+		result = errors.Join(result, err)
 	}
 	return result
 }

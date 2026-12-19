@@ -10,6 +10,7 @@ import {
   RefreshCw,
   TriangleAlert,
 } from "@compozy/ui/icons";
+import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -128,9 +129,11 @@ function BrowserSettingsContent({
           label="Browser profiles"
           error={profiles.error.message}
           control={
-            <Button size="sm" onClick={() => void profiles.refetch()}>
-              Retry
-            </Button>
+            <div>
+              <Button size="sm" onClick={() => void profiles.refetch()}>
+                Retry
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -157,13 +160,15 @@ function BrowserSettingsContent({
             }
             error={preferences.query.error?.message}
             control={
-              <Button
-                size="sm"
-                disabled={preferences.query.isFetching}
-                onClick={() => void preferences.query.refetch()}
-              >
-                Retry
-              </Button>
+              <div>
+                <Button
+                  size="sm"
+                  disabled={preferences.query.isFetching}
+                  onClick={() => void preferences.query.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
             }
           />
         ))}
@@ -187,77 +192,32 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
   });
   const engine = query.data?.engine;
   const installing = install.isPending || engine?.state === "installing";
-  const ready = engine?.state === "installed";
-  const setup =
-    install.error instanceof BrowserSettingsError &&
-    install.error.code === "browser_host_setup_required";
-  const pending = installing || query.isPending;
-  const progress =
-    engine && engine.bytes_total > 0
-      ? Math.min(100, (100 * engine.bytes_downloaded) / engine.bytes_total)
-      : null;
+  const status = engineStatus(installing, query.isPending, engine);
   return (
     <SettingsGroup
       title={<BrowserSettingLabel icon={Cpu}>Engine</BrowserSettingLabel>}
-      action={
-        <Pill size="xs" tone={pending || ready ? "neutral" : "warning"}>
-          {pending ? (
-            <Spinner className="size-3" />
-          ) : ready ? (
-            <CircleCheck aria-hidden className="size-3" />
-          ) : (
-            <TriangleAlert aria-hidden className="size-3" />
-          )}
-          {installing
-            ? "Installing"
-            : query.isPending
-              ? "Checking"
-              : ready
-                ? "Installed"
-                : "Setup required"}
-        </Pill>
-      }
+      action={<EngineBadge status={status} />}
     >
       <SettingRow
         label={<BrowserSettingLabel icon={AppWindow}>Chromium</BrowserSettingLabel>}
         description={engine?.version ? "Pinned version " + engine.version : undefined}
         error={install.error?.message ?? query.error?.message}
         control={
-          !viewer &&
-          (query.isError || installing ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              <RefreshCw />
-              Check status
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={query.isPending}
-              onClick={() => install.mutate()}
-            >
-              {ready ? <RefreshCw /> : <Download />}
-              {ready ? "Re-verify" : "Install"}
-            </Button>
-          ))
+          !viewer && (
+            <div>
+              <EngineAction
+                status={status}
+                checkOnly={query.isError || installing}
+                fetching={query.isFetching}
+                onCheck={() => void query.refetch()}
+                onInstall={() => install.mutate()}
+              />
+            </div>
+          )
         }
       />
-      {installing && (
-        <div className="px-4 pb-3">
-          <Progress aria-label="Installing Chromium" value={progress} />
-        </div>
-      )}
-      {(setup || engine?.remediation_command || engine?.state === "failed") && (
-        <p className="px-4 pb-3 text-form-hint text-muted-foreground">
-          On the computer that runs CompozyOS, run{" "}
-          <code>{engine?.remediation_command || "compozy browser setup"}</code>.
-        </p>
-      )}
+      {installing && <EngineProgress engine={engine} />}
+      <EngineSetup engine={engine} error={install.error} />
       <SettingRow
         label={<BrowserSettingLabel icon={FolderOpen}>Executable path</BrowserSettingLabel>}
         description="CompozyOS controls this path for every workspace."
@@ -268,5 +228,85 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
         }
       />
     </SettingsGroup>
+  );
+}
+
+type Engine = OperationResponse<"browserStatus", 200>["engine"];
+
+function engineStatus(installing: boolean, checking: boolean, engine: Engine | undefined) {
+  if (installing) return "Installing";
+  if (checking) return "Checking";
+  return engine?.state === "installed" ? "Installed" : "Setup required";
+}
+
+type EngineStatus = ReturnType<typeof engineStatus>;
+
+function EngineBadge({ status }: { status: EngineStatus }) {
+  const pending = status === "Installing" || status === "Checking";
+  const ready = status === "Installed";
+  return (
+    <Pill size="xs" tone={pending || ready ? "neutral" : "warning"}>
+      {pending ? (
+        <Spinner className="size-3" />
+      ) : ready ? (
+        <CircleCheck aria-hidden className="size-3" />
+      ) : (
+        <TriangleAlert aria-hidden className="size-3" />
+      )}
+      {status}
+    </Pill>
+  );
+}
+
+function EngineAction({
+  status,
+  checkOnly,
+  fetching,
+  onCheck,
+  onInstall,
+}: {
+  status: EngineStatus;
+  checkOnly: boolean;
+  fetching: boolean;
+  onCheck: () => void;
+  onInstall: () => void;
+}) {
+  if (checkOnly) {
+    return (
+      <Button variant="secondary" size="sm" disabled={fetching} onClick={onCheck}>
+        <RefreshCw /> Check status
+      </Button>
+    );
+  }
+  const ready = status === "Installed";
+  return (
+    <Button variant="secondary" size="sm" disabled={status === "Checking"} onClick={onInstall}>
+      {ready ? <RefreshCw /> : <Download />}
+      {ready ? "Re-verify" : "Install"}
+    </Button>
+  );
+}
+
+function EngineProgress({ engine }: { engine: Engine | undefined }) {
+  const progress =
+    engine && engine.bytes_total > 0
+      ? Math.min(100, (100 * engine.bytes_downloaded) / engine.bytes_total)
+      : null;
+  return (
+    <div className="px-4 pb-3">
+      <Progress aria-label="Installing Chromium" value={progress} />
+    </div>
+  );
+}
+
+function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Error | null }) {
+  const setup =
+    error instanceof BrowserSettingsError && error.code === "browser_host_setup_required";
+  if (!setup && !engine?.remediation_command && engine?.state !== "failed") return null;
+  return (
+    <p className="px-4 pb-3 text-form-hint text-muted-foreground">
+      On the computer that runs CompozyOS, run{" "}
+      <code>{engine?.remediation_command || "compozy browser setup"}</code>.
+    </p>
   );
 }

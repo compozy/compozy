@@ -59,7 +59,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const devices = props.device;
   return (
     <div className="flex w-full min-w-fit items-center gap-1">
-      <HistoryButtons {...props} />
+      <BrowserHistoryButtons {...props} />
       {profile && (
         <Pill form="hollow" title="Browser profile">
           {profile}
@@ -112,7 +112,9 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   );
 }
 
-function HistoryButtons(props: BrowserChromeBarProps) {
+export function BrowserHistoryButtons(
+  props: Pick<BrowserChromeBarProps, "loading" | "locked" | "url" | "back" | "forward" | "reload">
+) {
   const { loading, locked, url } = props;
   return (
     <>
@@ -207,18 +209,9 @@ function BrowserMenu(props: BrowserChromeBarProps) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <PageDisplayItems {...props} /> <DropdownMenuSeparator />
-        {props.canUseDesktop && props.desktop && active && !props.viewer && (
-          <DropdownMenuItem disabled={props.annotating} onClick={() => more("devtools")}>
-            {props.devtools ? "Close DevTools" : "Open DevTools"}
-          </DropdownMenuItem>
-        )}
-        {!props.viewer && !props.remote && active && (props.desktop || props.canUseDesktop) && (
-          <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
-            {props.desktop ? "Switch to headless" : "Switch to desktop"}
-          </DropdownMenuItem>
-        )}
+        <RuntimeMenuItems {...props} />
         <DropdownMenuItem
-          disabled={locked || profile === "Incognito"}
+          disabled={locked || props.profile === "Incognito"}
           onClick={() => more("clear")}
         >
           Clear cookies and cache
@@ -226,6 +219,25 @@ function BrowserMenu(props: BrowserChromeBarProps) {
         <DropdownMenuItem onClick={() => more("settings")}>Browser settings</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function RuntimeMenuItems(props: BrowserChromeBarProps) {
+  const { more, locked } = props;
+  if (!props.active || props.viewer) return null;
+  return (
+    <>
+      {props.canUseDesktop && props.desktop && (
+        <DropdownMenuItem disabled={props.annotating} onClick={() => more("devtools")}>
+          {props.devtools ? "Close DevTools" : "Open DevTools"}
+        </DropdownMenuItem>
+      )}
+      {!props.remote && (props.desktop || props.canUseDesktop) && (
+        <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
+          {props.desktop ? "Switch to headless" : "Switch to desktop"}
+        </DropdownMenuItem>
+      )}
+    </>
   );
 }
 

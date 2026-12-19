@@ -8,6 +8,7 @@ const channels = [
   "pointer",
   "viewer_size",
   "pick",
+  "pick_cancelled",
   "devtools",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
@@ -60,6 +61,8 @@ function validEvent(
     return false;
   const value = data as Record<string, unknown>;
   switch (event) {
+    case "pick_cancelled":
+      return validBrowserID(value.annotation_session_id);
     case "pick":
       return (
         validBrowserID(value.annotation_session_id) &&

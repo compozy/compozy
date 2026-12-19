@@ -27,10 +27,12 @@ function Screenshot({ image, name }: { image: Blob; name: string }) {
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const node = ref.current;
-    if (!node) return;
     const url = URL.createObjectURL(image);
-    node.src = url;
-    return () => URL.revokeObjectURL(url);
+    if (node) node.src = url;
+    return () => {
+      node?.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
   }, [image]);
   return (
     <SessionAttachmentImagePreview

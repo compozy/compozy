@@ -1,4 +1,5 @@
-import { browserToolTab, SessionBrowserToolAction } from "./session-browser-tool-action";
+import { browserToolTab } from "../lib/browser-tool-tab";
+import { SessionBrowserToolAction } from "./session-browser-tool-action";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 

@@ -3,7 +3,15 @@ export interface BrowserDesktopBridge {
   toggleDevTools: (tab: string) => Promise<void>;
   pick: (tab: string, session: string | null) => Promise<void>;
   on: (
-    event: "popup" | "crash" | "turn" | "pointer" | "pick" | "devtools",
+    event:
+      | "open_tab"
+      | "popup"
+      | "crash"
+      | "turn"
+      | "pointer"
+      | "pick"
+      | "pick_cancelled"
+      | "devtools",
     handler: (data: Record<string, unknown>) => void
   ) => () => void;
 }

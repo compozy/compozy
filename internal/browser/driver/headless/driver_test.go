@@ -188,6 +188,27 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should close a popup before the root and release the process once", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}, {"Target.closeTarget", "{}"}})
+		d.target = "page"
+		d.sessions["popup"] = "child"
+		d.eventsDone = make(chan struct{})
+		close(d.eventsDone)
+		d.cancel = func() {}
+		releases := 0
+		d.release = func() error { releases++; return nil }
+		for range 2 {
+			if err := d.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seen := <-calls
+		if len(seen) != 2 || seen[0].Params["targetId"] != "child" || seen[1].Params["targetId"] != "page" ||
+			releases != 1 {
+			t.Fatalf("calls = %v, releases = %d", seen, releases)
+		}
+	})
 	t.Run("Should route paused frames and popups only to their owner", func(t *testing.T) {
 		t.Parallel()
 		d := &Driver{
@@ -225,6 +246,44 @@ func TestDriverEvents(t *testing.T) {
 		}
 		if _, err := d.session("popup"); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+func TestPoolAcquire(t *testing.T) {
+	t.Run("Should reserve a process slot without blocking other profiles during launch", func(t *testing.T) {
+		t.Parallel()
+		p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})
+		cfg := p.launchConfig()
+		t.Cleanup(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		started := make(chan struct{})
+		release := make(chan struct{})
+		p.launch = func(ctx context.Context, _, _ string, _ bool) (*process, error) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+				return nil, context.Canceled
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { _, err := p.acquire(ctx, Profile{ProfileID: "a"}, "", cfg); result <- err }()
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, err := p.acquire(ctx, Profile{ProfileID: "b"}, "", cfg)
+		close(release)
+		if got := <-result; !errors.Is(got, context.Canceled) || !errors.Is(err, ErrProcessLimitReached) {
+			t.Fatalf("launch = %v, second profile = %v", got, err)
 		}
 	})
 }

@@ -40,7 +40,20 @@ type PromptBrowserAnnotation struct {
 	AttachmentID  string                           `json:"attachment_id,omitempty"` // validated att_<64hex>
 }
 
+const (
+	maxBrowserAnnotations     = 20
+	maxAnnotationElementBytes = 16 << 10
+	maxAnnotationURLBytes     = 8 << 10
+)
+
 func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
+	if len(items) > maxBrowserAnnotations {
+		return fmt.Errorf(
+			"%w: a prompt can contain at most %d browser annotations",
+			ErrValidation,
+			maxBrowserAnnotations,
+		)
+	}
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
 		if item.Kind != "browser-annotation" || strings.TrimSpace(item.ID) == "" || seen[item.ID] ||
@@ -50,6 +63,18 @@ func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
 		seen[item.ID] = true
 		if len(item.Elements) > 50 || len(item.StyleChanges) > 200 || utf8.RuneCountInString(item.Comment) > 8000 {
 			return fmt.Errorf("%w: browser annotation exceeds the size limit", ErrValidation)
+		}
+		if len(item.PageURL) > maxAnnotationURLBytes {
+			return fmt.Errorf("%w: browser annotation URL exceeds %d bytes", ErrValidation, maxAnnotationURLBytes)
+		}
+		for _, element := range item.Elements {
+			if len(element.OuterHTML) > maxAnnotationElementBytes || len(element.Text) > maxAnnotationElementBytes {
+				return fmt.Errorf(
+					"%w: browser annotation HTML or text exceeds %d bytes",
+					ErrValidation,
+					maxAnnotationElementBytes,
+				)
+			}
 		}
 		if item.AttachmentID != "" {
 			if _, err := attachments.ParseAttachmentID(item.AttachmentID); err != nil {

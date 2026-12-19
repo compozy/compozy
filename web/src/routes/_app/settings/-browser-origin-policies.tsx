@@ -64,12 +64,14 @@ export function BrowserOriginPolicies({ scope, workspaceName, api }: Props) {
           label="Origin policies"
           error={error.message}
           control={
-            <Button
-              size="sm"
-              onClick={() => void (policies.error ? policies.refetch() : secrets.refetch())}
-            >
-              Retry
-            </Button>
+            <div>
+              <Button
+                size="sm"
+                onClick={() => void (policies.error ? policies.refetch() : secrets.refetch())}
+              >
+                Retry
+              </Button>
+            </div>
           }
         />
       ) : policies.isPending || secrets.isPending ? (
@@ -152,15 +154,17 @@ function OriginEditor({
           label={<BrowserSettingLabel icon={Globe}>{origin}</BrowserSettingLabel>}
           description="Approved origin"
           control={
-            <Button
-              disabled={save.isPending}
-              size="sm"
-              variant="ghost"
-              onClick={() => save.mutate(allowed.filter(item => item !== origin))}
-            >
-              <X />
-              Remove
-            </Button>
+            <div>
+              <Button
+                disabled={save.isPending}
+                size="sm"
+                variant="ghost"
+                onClick={() => save.mutate(allowed.filter(item => item !== origin))}
+              >
+                <X />
+                Remove
+              </Button>
+            </div>
           }
         />
       ))}

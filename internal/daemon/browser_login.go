@@ -107,7 +107,13 @@ func (b browserLoginBridge) clear(ctx context.Context, r browser.LoginReceipt) e
 	return b.publish(commit)
 }
 
-func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string) error {
+func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string) (err error) {
+	defer func() {
+		if errors.Is(err, session.ErrSessionNotActive) || errors.Is(err, session.ErrSessionNotFound) ||
+			errors.Is(err, store.ErrSessionNotFound) {
+			err = errors.Join(browser.ErrLoginSessionEnded, err)
+		}
+	}()
 	sessions, ok := b.state.sessions.(interface {
 		monitorSessionManager
 		monitorWakeLedger

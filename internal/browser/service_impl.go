@@ -69,6 +69,8 @@ type liveTab struct {
 	status    int
 	ready     bool
 	activity  time.Time
+
+	loginEpoch uint64 // Protected by control.mu.
 }
 
 var _ Service = (*Manager)(nil)
@@ -256,12 +258,19 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, mark bool) error {
 		m.mu.Unlock()
 		return missingTab()
 	}
+	t.ready = false
+	m.mu.Unlock()
 	if mark && !t.profile.Ephemeral {
-		if err := m.markClosed(ctx, t.owner, t.id); err != nil {
+		release, err := m.prepareTabClose(ctx, t)
+		if err != nil {
+			m.mu.Lock()
+			t.ready = true
 			m.mu.Unlock()
 			return err
 		}
+		defer release()
 	}
+	m.mu.Lock()
 	delete(m.tabs, t.id)
 	m.mu.Unlock()
 	t.observe("browser_closed", "", 0)
