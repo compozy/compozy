@@ -69,7 +69,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function ChangelogReleasePage({ params }: PageProps) {
-  const [{ version }, result] = await Promise.all([params, loadChangelogReleases()]);
+  const [{ version, locale }, result] = await Promise.all([params, loadChangelogReleases()]);
   const lookup = await resolveRelease(result.status === "ready" ? result.releases : [], version);
   if (lookup.status === "unavailable") throwUnavailable(lookup.error);
   if (lookup.status === "missing") notFound();
@@ -105,5 +105,13 @@ export default async function ChangelogReleasePage({ params }: PageProps) {
     release.version
   );
 
-  return <ReleaseDetail release={view} line={line} record={record} back={back} />;
+  return (
+    <ReleaseDetail
+      locale={siteLocale(locale)}
+      release={view}
+      line={line}
+      record={record}
+      back={back}
+    />
+  );
 }

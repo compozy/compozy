@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_changelog";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /**
  * The list: a line of every release, then the releases themselves, newest first. The channel and
@@ -47,6 +49,7 @@ export function ChangelogList({
   /** The view the URL asks for. */
   state?: ListState;
 }) {
+  const locale = useSiteLocale();
   const { betas: showBetas, pages } = state;
   const [query, setQuery] = useUrlBackedValue(state.query);
   const update = (next: Partial<ListState>) =>
@@ -58,21 +61,23 @@ export function ChangelogList({
   const found = needle ? channel.filter(release => matchesSearch(release, needle)) : channel;
   const items =
     showBetas || needle
-      ? groupEras(found.slice(0, shown)).map(era => ({ kind: "era" as const, era }))
-      : stableLine(releases, shown);
+      ? groupEras(found.slice(0, shown), locale).map(era => ({ kind: "era" as const, era }))
+      : stableLine(releases, shown, locale);
   return (
     <div className="relative overflow-x-clip">
       <div className={cn(CONTAINER, "relative pt-32 pb-24 md:pt-40")}>
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
             <div className="[&_h1]:md:text-[80px]">
-              <H1>Changelog</H1>
+              <H1>{m.site_changelog_title({}, { locale })}</H1>
             </div>
             <Lead className="mt-4 max-w-[560px] md:text-[19px]">
-              What changed in CompozyOS, release by release.
+              {m.site_changelog_intro({}, { locale })}
             </Lead>
           </div>
-          <SecondaryCta href="/changelog/feed.xml">RSS feed</SecondaryCta>
+          <SecondaryCta href="/changelog/feed.xml">
+            {m.site_changelog_rss({}, { locale })}
+          </SecondaryCta>
         </div>
         <div className="mt-12">
           <ReleasePulse releases={releases} showBetas={showBetas} />
@@ -80,7 +85,7 @@ export function ChangelogList({
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
           <div
             role="group"
-            aria-label="Release channel"
+            aria-label={m.site_changelog_channel({}, { locale })}
             className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
           >
             {([false, true] as const).map(value => (
@@ -96,7 +101,9 @@ export function ChangelogList({
                     : "text-muted-foreground hover:text-fg"
                 )}
               >
-                {value ? "Include betas" : "Stable"}
+                {value
+                  ? m.site_changelog_betas({}, { locale })
+                  : m.site_changelog_stable({}, { locale })}
               </button>
             ))}
           </div>
@@ -106,8 +113,8 @@ export function ChangelogList({
               setQuery(value);
               update({ query: value });
             }}
-            placeholder="Search releases"
-            aria-label="Search releases"
+            placeholder={m.site_changelog_search({}, { locale })}
+            aria-label={m.site_changelog_search({}, { locale })}
             containerClassName="h-10 w-full sm:w-[280px] [&_input]:text-[14px]"
           />
         </div>
@@ -118,10 +125,10 @@ export function ChangelogList({
               icon={SearchX}
               title={
                 needle
-                  ? `No release mentions “${query.trim()}”`
-                  : "Releases from v0.3.0-beta.1 onward will appear here."
+                  ? m.site_changelog_no_match({ query: query.trim() }, { locale })
+                  : m.site_changelog_empty({}, { locale })
               }
-              description={needle ? "Try a feature name or a version number." : undefined}
+              description={needle ? m.site_changelog_suggestion({}, { locale }) : undefined}
             />
           ) : (
             <ReleaseTimeline
@@ -134,7 +141,7 @@ export function ChangelogList({
         {found.length > shown ? (
           <div className="mt-6 flex justify-center">
             <Button variant="outline" onClick={() => update({ pages: pages + 1 })}>
-              Older releases
+              {m.site_changelog_older({}, { locale })}
             </Button>
           </div>
         ) : null}

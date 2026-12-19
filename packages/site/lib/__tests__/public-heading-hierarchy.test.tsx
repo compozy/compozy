@@ -102,7 +102,7 @@ describe("public heading hierarchy", () => {
   });
 
   it("keeps changelog and fallback pages to one primary heading", async () => {
-    render(await ChangelogPage());
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Changelog");
     cleanup();
 

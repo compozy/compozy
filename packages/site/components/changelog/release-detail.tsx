@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_changelog";
+import type { Locale } from "@compozy/i18n";
 /** One release in full: what people need to know first, every merged change last. */
 import { Markdown, cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight, ChevronDown } from "@compozy/ui/icons";
@@ -9,7 +11,7 @@ import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { H1, H2, Muted, ProductWindow } from "@/components/site/primitives";
 import { releaseCapture } from "@/lib/changelog/captures";
 import {
-  COMMIT_TITLES,
+  sectionTitle,
   GROUP_ORDER,
   changeCounts,
   formatDate,
@@ -48,20 +50,22 @@ const PROSE = "text-[13.5px]";
 
 const ROW_LINK = "text-subtle underline-offset-4 hover:text-fg hover:underline";
 
-function ReleaseMeta({ release }: { release: ReleaseView }) {
+function ReleaseMeta({ release, locale }: { release: ReleaseView; locale: Locale }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:flex-col lg:items-start">
       <span className="font-mono text-[14px] text-fg">{release.version}</span>
-      <span className="text-[14px] text-subtle">{formatDate(release.date)}</span>
+      <span className="text-[14px] text-subtle">{formatDate(release.date, locale)}</span>
       {release.pre ? <span className="text-[13px] text-subtle">Beta</span> : null}
       {hasBreaking(release) ? (
-        <span className="text-[13px] text-warning">Breaking changes</span>
+        <span className="text-[13px] text-warning">
+          {m.site_changelog_breaking({}, { locale })}
+        </span>
       ) : null}
     </div>
   );
 }
 
-function Note({ note }: { note: ReleaseNote }) {
+function Note({ note, locale }: { note: ReleaseNote; locale: Locale }) {
   return (
     <div className="mt-9 first:mt-0">
       {note.title ? (
@@ -72,7 +76,9 @@ function Note({ note }: { note: ReleaseNote }) {
       </div>
       {note.migration ? (
         <div className="mt-5 max-w-[72ch] rounded-[14px] border border-site-light-100 bg-site-light-025 p-5">
-          <p className="m-0 mb-2 text-[14px] font-medium text-warning">Migration</p>
+          <p className="m-0 mb-2 text-[14px] font-medium text-warning">
+            {m.site_changelog_migration({}, { locale })}
+          </p>
           <Markdown className={PROSE}>{note.migration}</Markdown>
         </div>
       ) : null}
@@ -91,9 +97,17 @@ function ChangeGroup({ name, children }: { name: string; children: ReactNode }) 
 
 const ROW = "text-[14.5px]/[1.5] text-muted-foreground";
 
-function CommitGroup({ name, lines }: { name: string; lines: CommitLine[] }) {
+function CommitGroup({
+  name,
+  lines,
+  locale,
+}: {
+  name: string;
+  lines: CommitLine[];
+  locale: Locale;
+}) {
   return (
-    <ChangeGroup name={COMMIT_TITLES[name] ?? name}>
+    <ChangeGroup name={sectionTitle(name, locale)}>
       {lines.map(line => (
         <li key={`${line.text}-${line.prs.join(",")}`} className={ROW}>
           {line.text}
@@ -113,11 +127,11 @@ function CommitGroup({ name, lines }: { name: string; lines: CommitLine[] }) {
 }
 
 /** Every published file, folded: the full asset record without burying the change list. */
-function ReleaseFiles({ record }: { record: ReleaseRecord }) {
+function ReleaseFiles({ record, locale }: { record: ReleaseRecord; locale: Locale }) {
   return (
     <details className="group/files">
       <summary className="inline-flex cursor-pointer list-none items-center gap-2 text-[15px] font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
-        Release files · {record.assets.length + 2}
+        {m.site_changelog_files({}, { locale })} {record.assets.length + 2}
         <ChevronDown
           aria-hidden
           className="size-4 text-subtle transition-transform group-open/files:rotate-180"
@@ -130,18 +144,24 @@ function ReleaseFiles({ record }: { record: ReleaseRecord }) {
               {asset.name}
             </a>
             <span className="ml-2 text-[13px] text-subtle">
-              {formatBytes(asset.size)} · {asset.downloadCount} downloads
+              {formatBytes(asset.size, locale)} ·{" "}
+              {(asset.downloadCount === 1
+                ? m.site_changelog_one_download
+                : m.site_changelog_downloads)(
+                { count: asset.downloadCount.toLocaleString(locale) },
+                { locale }
+              )}
             </span>
           </li>
         ))}
         <li className={ROW}>
           <a href={record.sourceArchiveUrl} className={ROW_LINK}>
-            Source code (tar.gz)
+            {m.site_changelog_tar({}, { locale })}
           </a>
         </li>
         <li className={ROW}>
           <a href={record.sourceZipUrl} className={ROW_LINK}>
-            Source code (zip)
+            {m.site_changelog_zip({}, { locale })}
           </a>
         </li>
       </ul>
@@ -167,7 +187,9 @@ export function ReleaseDetail({
   line,
   record,
   back,
+  locale,
 }: {
+  locale: Locale;
   release: ReleaseView;
   /** Every release on the same channel as this one, newest first. */
   line: readonly TrailRelease[];
@@ -175,13 +197,13 @@ export function ReleaseDetail({
   /** The list, at this release's place in it. */
   back: string;
 }) {
-  const capture = releaseCapture(release.version);
+  const capture = releaseCapture(release.version, locale);
   const known = new Set<string>(GROUP_ORDER);
   const groups = [
     ...GROUP_ORDER.filter(group => release.notes.some(note => note.group === group)),
     ...new Set(release.notes.flatMap(note => (known.has(note.group) ? [] : [note.group]))),
   ];
-  const counts = changeCounts(release);
+  const counts = changeCounts(release, locale);
   const index = line.findIndex(item => item.version === release.version);
   const newer = index > 0 ? line[index - 1] : undefined;
   const older = index >= 0 ? line[index + 1] : undefined;
@@ -191,11 +213,11 @@ export function ReleaseDetail({
         href={back}
         className="inline-flex cursor-pointer items-center gap-2 bg-transparent p-0 text-[14px] text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:text-fg"
       >
-        <ArrowLeft aria-hidden className="size-4" /> Changelog
+        <ArrowLeft aria-hidden className="size-4" /> {m.site_changelog_title({}, { locale })}
       </Link>
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-16">
         <div className="min-w-0">
-          <ReleaseMeta release={release} />
+          <ReleaseMeta locale={locale} release={release} />
           <div
             className={cn(
               "mt-5 [&_h1]:text-[34px]",
@@ -204,7 +226,7 @@ export function ReleaseDetail({
                 : "[&_h1]:md:text-[40px] [&_h1]:md:leading-[1.1]"
             )}
           >
-            <H1>{title(release)}</H1>
+            <H1>{title(release, locale)}</H1>
           </div>
           {counts.length > 0 ? <Muted className="mt-5">{counts.join(" · ")}</Muted> : null}
           {release.intro.map(paragraph => (
@@ -225,11 +247,13 @@ export function ReleaseDetail({
           {groups.map(group => (
             <section key={group} id={sectionSlug(group)} className="mt-14 scroll-mt-6">
               <H2 className={cn(SECTION, group === "Breaking Changes" && "text-warning")}>
-                {group}
+                {sectionTitle(group, locale)}
               </H2>
               <div className="mt-6">
                 {release.notes.flatMap((note, noteIndex) =>
-                  note.group === group ? [<Note key={`${group}-${noteIndex}`} note={note} />] : []
+                  note.group === group
+                    ? [<Note locale={locale} key={`${group}-${noteIndex}`} note={note} />]
+                    : []
                 )}
               </div>
             </section>
@@ -244,10 +268,10 @@ export function ReleaseDetail({
           ))}
           <AllChanges total={totalChanges(release)} startOpen={groups.length === 0}>
             {Object.entries(release.commits).map(([name, lines]) => (
-              <CommitGroup key={name} name={name} lines={lines} />
+              <CommitGroup locale={locale} key={name} name={name} lines={lines} />
             ))}
             {record.otherPullRequests.length > 0 ? (
-              <ChangeGroup name="Other pull requests">
+              <ChangeGroup name={m.site_changelog_other_prs({}, { locale })}>
                 {record.otherPullRequests.map(pullRequest => (
                   <li key={pullRequest.number} className={ROW}>
                     {pullRequest.title}
@@ -261,10 +285,10 @@ export function ReleaseDetail({
                 ))}
               </ChangeGroup>
             ) : null}
-            <ReleaseFiles record={record} />
+            <ReleaseFiles locale={locale} record={record} />
           </AllChanges>
           <nav
-            aria-label="Other releases"
+            aria-label={m.site_changelog_other_versions({}, { locale })}
             className={cn("mt-16 flex items-center justify-between gap-4 border-t pt-8", HAIRLINE)}
           >
             <Neighbour release={older} newer={false} />
@@ -272,6 +296,7 @@ export function ReleaseDetail({
           </nav>
         </div>
         <ReleaseRail
+          locale={locale}
           version={release.version}
           line={line}
           groups={groups}
