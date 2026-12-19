@@ -99,8 +99,17 @@ describe("BrowserWireClient", () => {
     client.pause(false);
     expect(socket?.messages).toEqual([
       { type: "pause" },
-      { type: "frame_cap", fps: 15 },
+      { type: "frame_cap", max_fps: 15 },
       { type: "resume" },
+    ]);
+  });
+  it("sends a focused menu selection and restores negotiated limits", async () => {
+    const { socket } = await connect();
+    client.send({ type: "select_menu", index: 0, value: "small", selector: "#size" });
+    client.setFrameCap(0);
+    expect(socket?.messages).toEqual([
+      { type: "select_menu", index: 0, value: "small", selector: "#size" },
+      { type: "frame_cap", max_fps: 0 },
     ]);
   });
   it("renews the single-use ticket after disconnect and stops on gone", async () => {

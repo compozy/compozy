@@ -8,8 +8,12 @@ export interface BrowserDesktopBridge {
   ) => () => void;
 }
 export function browserDesktopBridge() {
-  return (window as Window & { compozyDesktop?: { browser?: BrowserDesktopBridge } }).compozyDesktop
-    ?.browser;
+  if (typeof window === "undefined") return undefined;
+  const host = window as Window & {
+    compozyShell?: { browser?: BrowserDesktopBridge };
+    compozyDesktop?: { browser?: BrowserDesktopBridge };
+  };
+  return host.compozyShell?.browser ?? host.compozyDesktop?.browser;
 }
 
 export function subscribeToBrowser(

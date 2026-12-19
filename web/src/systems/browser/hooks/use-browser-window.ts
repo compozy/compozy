@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -140,6 +140,14 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     if (action === "device") setDevice(prev => !prev);
     if (action === "screenshot" && !screenshot.isPending) screenshot.mutate();
   };
+  const toggleAnnotation = useEffectEvent(() => more("annotate"));
+  useEffect(() => {
+    function onAnnotate(event: Event) {
+      if (event instanceof CustomEvent && event.detail?.tabId === id) toggleAnnotation();
+    }
+    window.addEventListener("compozy:browser-annotate", onAnnotate);
+    return () => window.removeEventListener("compozy:browser-annotate", onAnnotate);
+  }, [id]);
   const openPopup = (url: string) => {
     if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url)) return;
     toast.info("Page requested a new tab", {

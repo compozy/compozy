@@ -8,7 +8,7 @@ import type { BrowserScope, BrowserTab, BrowserControl, BrowserViewport } from "
 export type BrowserPoint = { x: number; y: number };
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
-  | { type: "frame_cap"; fps: number }
+  | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
   | ({
       type: "mouse";
       action: "mouseMoved" | "mousePressed" | "mouseReleased";
@@ -30,7 +30,10 @@ export type BrowserWireInput =
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
   | { type: "dialog"; accept: boolean; prompt_text?: string; username?: string; password?: string }
-  | { type: "select_menu"; indices: number[]; cancel: boolean };
+  | ({ type: "select_menu"; selector?: string } & (
+      | { index: number; value?: string }
+      | { value: string; index?: number }
+    ));
 
 export type BrowserWireEvent =
   | ({ type: "control" } & BrowserControl)
@@ -40,8 +43,8 @@ export type BrowserWireEvent =
   | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
   | {
       type: "select_menu";
-      options: { label: string; disabled?: boolean; selected?: boolean }[];
-      multiple?: boolean;
+      options: { label: string; value?: string; disabled?: boolean; selected?: boolean }[];
+      selector?: string;
       x?: number;
       y?: number;
     }
@@ -117,8 +120,8 @@ export class BrowserWireClient {
   }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
-    this.fps = Math.max(1, Math.min(60, Math.round(fps)));
-    this.send({ type: "frame_cap", fps: this.fps });
+    this.fps = Math.max(0, Math.min(60, Math.round(fps)));
+    this.send({ type: "frame_cap", max_fps: this.fps });
   }
   private reconnect(signal: AbortSignal) {
     if (signal.aborted) return;
@@ -160,7 +163,7 @@ export class BrowserWireClient {
       if (signal.aborted) return;
       onStatus("live");
       if (this.paused) this.send({ type: "pause" });
-      if (this.fps) this.send({ type: "frame_cap", fps: this.fps });
+      if (this.fps) this.send({ type: "frame_cap", max_fps: this.fps });
     };
     socket.onclose = () => this.reconnect(signal);
     socket.onerror = () => {
