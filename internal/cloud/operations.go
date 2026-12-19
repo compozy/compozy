@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 func (a *App) RunOperationalMail(ctx context.Context) error {
@@ -35,20 +36,23 @@ func (a *App) RunOperationalMail(ctx context.Context) error {
 }
 
 func operationalMail(message store.OperationalMail) email.Message {
+	locale := uilocale.Locale(message.Locale)
 	mail := email.Message{To: message.Email}
 	date := message.DeleteAt.UTC().Format("January 2, 2006")
+	if locale == uilocale.Portuguese {
+		date = message.DeleteAt.UTC().Format("02/01/2006")
+	}
+	values := map[string]string{"date": date, "computer": message.ComputerName}
 	switch message.Kind {
 	case "pro_ended":
-		mail.Subject = "Pro ended"
-		mail.Text = "Your Compozy Pro subscription ended. Your hosted routes will be deleted on " + date +
-			" (UTC). Resubscribe before that date to keep them."
+		mail.Subject = locale.Text("native_cloud_mail_pro_ended_subject")
+		mail.Text = locale.Format("native_cloud_mail_pro_ended_body", values)
 	case "pro_reminder":
-		mail.Subject = "Your Compozy hosted routes will be deleted in 2 days"
-		mail.Text = "Your hosted routes will be deleted on " + date + " (UTC). Resubscribe to keep them."
+		mail.Subject = locale.Text("native_cloud_mail_pro_reminder_subject")
+		mail.Text = locale.Format("native_cloud_mail_pro_reminder_body", values)
 	case "offline":
-		mail.Subject = "A Compozy computer has been offline for 10 days"
-		mail.Text = fmt.Sprintf("%s has been offline for 10 days. Its hosted route will be deleted on %s (UTC). "+
-			"Reconnect the computer to keep its hosted route.", message.ComputerName, date)
+		mail.Subject = locale.Text("native_cloud_mail_offline_subject")
+		mail.Text = locale.Format("native_cloud_mail_offline_body", values)
 	}
 	return mail
 }

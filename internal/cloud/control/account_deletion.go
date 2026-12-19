@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const (
@@ -56,24 +57,24 @@ func (s *Service) runAccountDeletion(ctx context.Context, id string) error {
 
 func (s *Service) advanceAccountDeletion(ctx context.Context, id string, now time.Time) (bool, error) {
 	lease := now.Add(2 * lifecycleRetry)
-	step, claimed, err := s.db.ClaimAccountDeletion(ctx, id, now, lease)
+	claim, claimed, err := s.db.ClaimAccountDeletion(ctx, id, now, lease)
 	if err != nil || !claimed {
 		return false, err
 	}
 	work, cancel := context.WithTimeout(ctx, deletionTimeout)
 	defer cancel()
-	if err = s.runExternalDeletionStep(work, id, step); err == nil {
-		err = s.commitDeletionStep(work, id, step, lease)
+	if err = s.runExternalDeletionStep(work, id, claim); err == nil {
+		err = s.commitDeletionStep(work, id, claim.Step, lease)
 	}
 	if err != nil {
 		retryErr := s.db.RetryAccountDeletion(ctx, id, lease, s.config.Now().Add(lifecycleRetry))
-		return false, errors.Join(fmt.Errorf("account deletion step %d: %w", step, err), retryErr)
+		return false, errors.Join(fmt.Errorf("account deletion step %d: %w", claim.Step, err), retryErr)
 	}
-	return step != deletionFinalize, nil
+	return claim.Step != deletionFinalize, nil
 }
 
-func (s *Service) runExternalDeletionStep(ctx context.Context, id string, step int16) error {
-	switch step {
+func (s *Service) runExternalDeletionStep(ctx context.Context, id string, claim store.AccountDeletionClaim) error {
+	switch claim.Step {
 	case deletionBilling:
 		return s.config.Billing.CancelForDeletion(ctx, id)
 	case deletionTunnels:
@@ -83,7 +84,7 @@ func (s *Service) runExternalDeletionStep(ctx context.Context, id string, step i
 	case deletionStripeCustomer:
 		return s.config.Billing.RedactDeletingCustomer(ctx, id)
 	case deletionNotify:
-		return s.sendDeletionNotice(ctx, s.db.Queries, id)
+		return s.sendDeletionNotice(ctx, id, claim)
 	default:
 		return nil
 	}
@@ -143,17 +144,13 @@ func (s *Service) removeAccountContacts(ctx context.Context, id string) error {
 	})
 }
 
-func (s *Service) sendDeletionNotice(ctx context.Context, q *store.Queries, id string) error {
+func (s *Service) sendDeletionNotice(ctx context.Context, id string, claim store.AccountDeletionClaim) error {
 	if s.config.Email == nil {
 		return nil
 	}
-	account, err := q.LockAuthAccount(ctx, id)
-	if err != nil {
-		return err
-	}
-	const subject = "Your CompozyOS account was deleted"
+	locale := uilocale.Locale(claim.Locale)
 	return s.config.Email.Send(ctx, "account-deleted/"+id, email.Message{
-		To: account.Email, Subject: subject,
-		Text: subject + ". Your local sessions and projects are still on your computers.",
+		To: claim.Email, Subject: locale.Text("native_cloud_mail_deletion_subject"),
+		Text: locale.Text("native_cloud_mail_deletion_body"),
 	})
 }

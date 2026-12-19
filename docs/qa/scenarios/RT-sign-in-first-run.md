@@ -53,6 +53,15 @@ The daemon and Postgres integration suite covers enrollment, sign-out, cloud una
 
 The hosted browser backend integration covers key activation, account ownership, peer discovery, and approval retry (UT-114, IT-072, IT-073, IT-077, IT-080). The hosted sign-in screens are exercised by E2E-006 after UI integration.
 
+### Cloud email language
+
+1. Sign in with Brazilian Portuguese as the preferred browser language. Enroll a second device.
+2. Check the Portuguese sign-in email. Verify the device name, location, and link.
+3. Sign in again in English. Enroll another device and check the English sign-in email.
+4. On a Portuguese test account, check both Pro expiry notices and the offline computer notice. Verify the UTC deadlines.
+5. Suspend the account from an English admin session. Check that the account owner receives the suspension email in Portuguese.
+6. Restore the account, sign in again in Portuguese, and delete it. Check the Portuguese deletion email after account removal.
+
 ### Verification in a short window
 
 Use synthetic sign-in data. Compare waiting and browser activation at 320×480, 960×400 and on a tall desktop. At normal text size, confirm the wordmark, verification code, matching instruction and complete first provider button appear together before scrolling on the activation page. Tab to the legal links. Repeat with larger text and check that scrolling reaches every action. Read the full provider and code, reach Copy verification code without covering a character, then tab to Reopen browser and Cancel. Check left-to-right code order in a right-to-left document. Keep user codes out of recorded evidence except fixture values.

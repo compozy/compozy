@@ -91,6 +91,8 @@ O plano gratuito tem uma vaga. Um computador ativado ou uma reserva ativa ocupa 
 
 ## Ciclo de vida da conta
 
+O Cloud envia avisos da conta e das rotas hospedadas no idioma do último login ou em inglês quando não há idioma salvo.
+
 Use o token de acesso do dispositivo e DPoP com `PATCH /v1/account`. Envie `marketing_opt_in` e defina `source` como `sign_in`, `cli` ou `settings`. `GET /v1/account` inclui `recent_sign_ins` dos últimos sete dias. O link assinado em `GET /v1/email/unsubscribe?t=…` exibe um formulário de confirmação. Enviar o formulário ou usar o POST de um clique da RFC 8058 cancela a inscrição. O Compozy Cloud sincroniza o contato com o provedor de e-mail e repete as atualizações que falham.
 
 Um dispositivo administrador pode iniciar a exclusão com `DELETE /v1/account` e `{"confirm_email":"…"}`. O Cloud retorna `202` com `state: "deleting"`, `subscription_cancelled` e `refund`. A transação de aceite revoga sessões e tokens, desativa os links de pagamento existentes e interrompe o acesso remoto. Um job do Cloud expira os pagamentos em aberto na Stripe e cancela o Pro antes de remover os recursos conectados e os dados da conta. Durante a exclusão e pelos 90 dias de retenção do registro de exclusão, a renovação informa `reauth_required` com o motivo `account_deleted`.

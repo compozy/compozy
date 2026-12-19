@@ -19,6 +19,7 @@ COPY packages/i18n/src/locales.json ./packages/i18n/src/locales.json
 COPY packages/i18n/messages/native_admin ./packages/i18n/messages/native_admin
 COPY packages/i18n/messages/native_cloud ./packages/i18n/messages/native_cloud
 COPY packages/i18n/messages/native_cloud_error ./packages/i18n/messages/native_cloud_error
+COPY packages/i18n/messages/native_cloud_mail ./packages/i18n/messages/native_cloud_mail
 COPY packages/i18n/messages/native_oauth ./packages/i18n/messages/native_oauth
 COPY packages/brand/cloud_assets.go ./packages/brand/cloud_assets.go
 COPY packages/brand/public/brand/visuals/swarm-1280.jpg packages/brand/public/brand/visuals/swarm-portrait-1280.jpg ./packages/brand/public/brand/visuals/

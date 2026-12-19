@@ -62,10 +62,12 @@ func (q *Queries) AdvanceAccountDeletion(ctx context.Context, arg AdvanceAccount
 }
 
 const claimAccountDeletion = `-- name: ClaimAccountDeletion :one
-UPDATE account_deletion_jobs
+UPDATE account_deletion_jobs AS job
 SET retry_at = $1
-WHERE account_id = $2 AND retry_at <= $3
-RETURNING step
+FROM accounts AS a
+WHERE job.account_id = $2 AND job.retry_at <= $3
+  AND a.id = job.account_id
+RETURNING job.step, job.locale, a.email
 `
 
 type ClaimAccountDeletionParams struct {
@@ -74,15 +76,21 @@ type ClaimAccountDeletionParams struct {
 	AsOf       pgtype.Timestamptz
 }
 
-func (q *Queries) ClaimAccountDeletion(ctx context.Context, arg ClaimAccountDeletionParams) (int16, error) {
+type ClaimAccountDeletionRow struct {
+	Step   int16
+	Locale pgtype.Text
+	Email  string
+}
+
+func (q *Queries) ClaimAccountDeletion(ctx context.Context, arg ClaimAccountDeletionParams) (ClaimAccountDeletionRow, error) {
 	row := q.db.QueryRow(ctx, claimAccountDeletion, arg.LeaseUntil, arg.AccountID, arg.AsOf)
-	var step int16
-	err := row.Scan(&step)
-	return step, err
+	var i ClaimAccountDeletionRow
+	err := row.Scan(&i.Step, &i.Locale, &i.Email)
+	return i, err
 }
 
 const claimMarketingAccount = `-- name: ClaimMarketingAccount :one
-SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at FROM accounts
+SELECT id, email, name, state, suspended_at, first_sign_in_provider, marketing_opt_in, marketing_consent_at, marketing_consent_source, contact_synced_at, cloud_routes_max, security_epoch, created_at, last_seen_at, billing_reconciled_at, contact_retry_at, activated_at, pro_ended_at, locale FROM accounts
 WHERE id = $1 AND state <> 'deleting' AND marketing_consent_at IS NOT NULL
   AND (contact_retry_at IS NOT NULL OR contact_synced_at IS NULL)
   AND (contact_retry_at IS NULL OR contact_retry_at <= $2::timestamptz)
@@ -116,6 +124,7 @@ func (q *Queries) ClaimMarketingAccount(ctx context.Context, arg ClaimMarketingA
 		&i.ContactRetryAt,
 		&i.ActivatedAt,
 		&i.ProEndedAt,
+		&i.Locale,
 	)
 	return i, err
 }
@@ -606,17 +615,18 @@ func (q *Queries) RevokeLifecycleWebSessions(ctx context.Context, arg RevokeLife
 }
 
 const startAccountDeletion = `-- name: StartAccountDeletion :exec
-INSERT INTO account_deletion_jobs (account_id, requested_at, retry_at)
-VALUES ($1, $2, $2)
+INSERT INTO account_deletion_jobs (account_id, requested_at, retry_at, locale)
+SELECT id, $1::timestamptz, $1, locale
+FROM accounts WHERE id = $2
 `
 
 type StartAccountDeletionParams struct {
-	AccountID string
 	AsOf      pgtype.Timestamptz
+	AccountID string
 }
 
 func (q *Queries) StartAccountDeletion(ctx context.Context, arg StartAccountDeletionParams) error {
-	_, err := q.db.Exec(ctx, startAccountDeletion, arg.AccountID, arg.AsOf)
+	_, err := q.db.Exec(ctx, startAccountDeletion, arg.AsOf, arg.AccountID)
 	return err
 }
 
