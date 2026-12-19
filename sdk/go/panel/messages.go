@@ -137,7 +137,7 @@ func (m *Messages) Format(locale, key string, values map[string]any) string {
 		case nil:
 			result.WriteString("{" + name + "}")
 		default:
-			result.WriteString(fmt.Sprint(value))
+			fmt.Fprint(&result, value)
 		}
 		text = rest
 	}
