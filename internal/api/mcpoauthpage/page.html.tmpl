@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{.Locale.Text "en" "pt-BR"}}">
+<html lang="{{.Locale.Tag}}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -41,7 +41,7 @@
         <dl class="cb__facts">
           {{- with .Server}}
           <div>
-            <dt>{{$.Locale.Text "Server" "Servidor"}}</dt>
+            <dt>{{$.Locale.Text "native_oauth_server"}}</dt>
             <dd>
               <span class="cb__fact-strong">{{.Name}}</span>
               {{- if .Host}}
@@ -52,13 +52,13 @@
           {{- end}}
           {{- if .Availability}}
           <div>
-            <dt>{{$.Locale.Text "Available in" "Disponível em"}}</dt>
+            <dt>{{$.Locale.Text "native_oauth_availability"}}</dt>
             <dd>{{.Availability}}</dd>
           </div>
           {{- end}}
           {{- if .Scopes}}
           <div>
-            <dt>{{$.Locale.Text "Access" "Acesso"}}</dt>
+            <dt>{{$.Locale.Text "native_oauth_access"}}</dt>
             <dd class="cb__scopes">
               {{- range .Scopes}}<span class="cb__scope">{{.}}</span>{{end -}}
             </dd>
@@ -66,7 +66,7 @@
           {{- end}}
           {{- if .Renewal}}
           <div>
-            <dt>{{$.Locale.Text "Sign-in" "Login"}}</dt>
+            <dt>{{$.Locale.Text "native_oauth_sign_in"}}</dt>
             <dd>{{.Renewal}}</dd>
           </div>
           {{- end}}
@@ -74,14 +74,14 @@
         {{- end}}
         {{- if .Diagnostic}}
         <details class="cb__diagnostic">
-          <summary>{{$.Locale.Text "Technical details" "Detalhes técnicos"}}</summary>
+          <summary>{{$.Locale.Text "native_oauth_technical_details"}}</summary>
           <pre data-diagnostic>{{.Diagnostic}}</pre>
         </details>
         {{- end}}
         <div class="cb__actions">
-          <a class="cb__btn" data-variant="primary" href="{{.OpenURL}}">{{$.Locale.Text "Open CompozyOS" "Abrir CompozyOS"}}</a>
+          <a class="cb__btn" data-variant="primary" href="{{.OpenURL}}">{{$.Locale.Text "native_oauth_open_app"}}</a>
           {{- if .Diagnostic}}
-          <button class="cb__btn" type="button" data-copy data-success="{{.Locale.Text "Copied" "Copiado"}}" data-error="{{.Locale.Text "Couldn’t copy" "Não foi possível copiar"}}">{{$.Locale.Text "Copy details" "Copiar detalhes"}}</button>
+          <button class="cb__btn" type="button" data-copy data-success="{{.Locale.Text "native_oauth_copied"}}" data-error="{{.Locale.Text "native_oauth_copy_failed"}}">{{$.Locale.Text "native_oauth_copy_details"}}</button>
           {{- end}}
         </div>
       </div>

@@ -28,5 +28,22 @@
     "native_oauth_this_project": "This project",
     "native_oauth_all_projects": "All projects",
     "native_oauth_profile_projects": "All projects in this profile",
-    "native_oauth_project_profile": "{project}, this profile"
+    "native_oauth_project_profile": "{project}, this profile",
+    "native_oauth_unknown_server": "the server",
+    "native_oauth_connected_title": "The server is connected",
+    "native_oauth_connected_detail": "Agents in CompozyOS can use its tools now. You can close this tab.",
+    "native_oauth_connected_named": "{name} is connected",
+    "native_oauth_connected_detail_named": "Agents in CompozyOS can use {name}’s tools now. You can close this tab.",
+    "native_oauth_declined_title": "Access wasn’t granted",
+    "native_oauth_declined_named": "{name} didn’t grant access",
+    "native_oauth_declined_detail": "The sign-in was canceled or declined on {name}. Nothing changed in CompozyOS. Start again from the server’s settings when you’re ready.",
+    "native_oauth_expired_title": "This sign-in link has expired",
+    "native_oauth_expired_detail": "Sign-in links last {minutes} minutes and work only once. Start a new sign-in from the server’s settings in CompozyOS.",
+    "native_oauth_changed_title": "The server changed while you signed in",
+    "native_oauth_changed_named": "{name} changed while you signed in",
+    "native_oauth_changed_detail": "The server’s settings were edited during sign-in, so this one was set aside to keep the new settings. Sign in again to finish.",
+    "native_oauth_unavailable_title": "CompozyOS couldn’t finish signing in",
+    "native_oauth_unavailable_detail": "The runtime wasn’t ready to take this sign-in. Open CompozyOS, wait until it has started, and sign in again.",
+    "native_oauth_failed_title": "Sign-in didn’t finish",
+    "native_oauth_failed_detail": "CompozyOS couldn’t finish signing in to {name}. Try again, or use manual sign-in from the server’s settings."
 }
