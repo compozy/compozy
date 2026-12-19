@@ -1,5 +1,5 @@
 import { useDimensions } from "../hooks/use-browser-dimensions";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   Button,
   Input,
@@ -21,6 +21,7 @@ export interface BrowserDeviceToolbarProps {
   open?: boolean;
   children?: ReactNode;
   zoom?: number;
+  autoFill?: boolean;
 }
 type Dimensions = ReturnType<typeof useDimensions>;
 
@@ -30,6 +31,43 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   const { size, apply, preset, locked, setLocked, invalid, change, commit, reset } = dimensions;
   const [measure, box] = useMeasure<HTMLDivElement>();
   const { width, height } = invalid ? viewport : size;
+  const { autoFill, onResize } = props;
+  const lastFill = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !autoFill ||
+      readOnly ||
+      open ||
+      viewport.mode !== "fill" ||
+      box.width < 100 ||
+      box.height < 100
+    )
+      return;
+    const nextWidth = Math.min(4096, Math.round(box.width));
+    const nextHeight = Math.min(4096, Math.round(box.height));
+    const sizeId = nextWidth + "x" + nextHeight;
+    if (nextWidth === viewport.width && nextHeight === viewport.height) {
+      lastFill.current = undefined;
+      return;
+    }
+    if (lastFill.current === sizeId) return;
+
+    const timer = setTimeout(() => {
+      lastFill.current = sizeId;
+      onResize({ mode: "fill", width: nextWidth, height: nextHeight });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [
+    autoFill,
+    readOnly,
+    open,
+    viewport.mode,
+    viewport.width,
+    viewport.height,
+    box.width,
+    box.height,
+    onResize,
+  ]);
   const fit =
     width && height ? Math.min((box.width || width) / width, (box.height || height) / height) : 1;
   const scale = (Math.min(1, fit) * zoom) / 100;
@@ -138,7 +176,12 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
           className={cn("relative bg-canvas", fill && "size-full", open && "shadow-card")}
           style={fill ? undefined : { width: width * scale, height: height * scale }}
         >
-          <div className="relative size-full overflow-hidden">{children}</div>
+          <div
+            className="relative size-full origin-top-left overflow-hidden"
+            style={fill ? undefined : { width, height, transform: "scale(" + scale + ")" }}
+          >
+            {children}
+          </div>
           {open && (
             <>
               <ResizeHandles dimensions={dimensions} scale={scale} readOnly={readOnly} />

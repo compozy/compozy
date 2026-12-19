@@ -7,6 +7,9 @@ import {
   DialogTitle,
   Input,
   NativeSelect,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
   toast,
 } from "@compozy/ui";
 import type { BrowserTab, BrowserScope } from "../types";
@@ -146,40 +149,64 @@ export function BrowserPagePrompts({
     if (send({ type: "select_menu", indices: indices ?? [], cancel: !indices })) onDismissMenu();
   };
   return (
-    <form
-      className="absolute top-1/3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-line bg-popover p-2 shadow-pop"
-      onSubmit={event => {
-        event.preventDefault();
-        choose(new FormData(event.currentTarget).getAll("selection").map(Number));
+    <Popover
+      open
+      onOpenChange={open => {
+        if (!open) choose();
       }}
     >
-      <NativeSelect
-        name="selection"
-        aria-label="Page options"
-        multiple={menu.multiple}
-        defaultValue={
-          menu.multiple
-            ? menu.options.flatMap((entry, i) => (entry.selected ? [String(i)] : []))
-            : String(
-                Math.max(
-                  0,
-                  menu.options.findIndex(entry => entry.selected)
-                )
-              )
+      <PopoverTrigger
+        render={
+          <Button
+            className="absolute"
+            size="sm"
+            variant="secondary"
+            style={{
+              left: (100 * (menu.x ?? 0)) / Math.max(tab.viewport.width, 1) + "%",
+              top: (100 * (menu.y ?? 0)) / Math.max(tab.viewport.height, 1) + "%",
+            }}
+          />
         }
       >
-        {menu.options.map((entry, i) => (
-          <option key={i + "-" + entry.label} value={i} disabled={entry.disabled}>
-            {entry.label}
-          </option>
-        ))}
-      </NativeSelect>
-      <Button size="sm" variant="ghost" type="button" onClick={() => choose()}>
-        Cancel
-      </Button>
-      <Button size="sm" type="submit">
-        Select
-      </Button>
-    </form>
+        Page options
+      </PopoverTrigger>
+      <PopoverContent>
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={event => {
+            event.preventDefault();
+            choose(new FormData(event.currentTarget).getAll("selection").map(Number));
+          }}
+        >
+          <NativeSelect
+            name="selection"
+            aria-label="Page options"
+            multiple={menu.multiple}
+            defaultValue={
+              menu.multiple
+                ? menu.options.flatMap((entry, i) => (entry.selected ? [String(i)] : []))
+                : String(
+                    Math.max(
+                      0,
+                      menu.options.findIndex(entry => entry.selected)
+                    )
+                  )
+            }
+          >
+            {menu.options.map((entry, i) => (
+              <option key={i + "-" + entry.label} value={i} disabled={entry.disabled}>
+                {entry.label}
+              </option>
+            ))}
+          </NativeSelect>
+          <Button size="sm" variant="ghost" type="button" onClick={() => choose()}>
+            Cancel
+          </Button>
+          <Button size="sm" type="submit">
+            Select
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }

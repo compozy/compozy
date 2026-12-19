@@ -42,7 +42,10 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
   const [marks, setMarks] = useState<BrowserMark[]>([]);
   const [tool, setTool] = useState<BrowserAnnotationTool>("select");
   const [comment, setComment] = useState("");
-  const [target, setTarget] = useState(props.targetSessionId || props.sessions?.[0]?.id || "");
+  const [selectedSession, setTarget] = useState<string>();
+  const target =
+    selectedSession ??
+    (props.targetSessionId || props.sessions?.[0]?.id || (onStartSession ? "__new__" : ""));
   const [confirmed, setConfirmed] = useState(false);
   const [styles, setStyles] = useState<Record<string, string>>({});
   const incognito = tab.browser_profile === "incognito";

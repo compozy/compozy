@@ -81,7 +81,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
         size="icon"
         aria-label="Screenshot"
         title="Screenshot"
-        disabled={!active || props.viewer || props.protectedPage || profile === "Incognito"}
+        disabled={!active || locked || props.protectedPage || profile === "Incognito"}
         onClick={() => more("screenshot")}
       >
         <ImageIcon />
@@ -154,7 +154,7 @@ function AddressBar(props: BrowserChromeBarProps) {
     <InputGroup className="group/address mx-1 min-w-40 flex-1 bg-sunken">
       <InputGroupAddon>{url.startsWith("https://") ? <Lock /> : <Globe />}</InputGroupAddon>
       <InputGroupInput
-        id="browser-address"
+        data-browser-address=""
         aria-label="Address"
         value={input}
         readOnly={locked}
@@ -208,7 +208,7 @@ function BrowserMenu(props: BrowserChromeBarProps) {
         <DropdownMenuSeparator />
         <PageDisplayItems {...props} /> <DropdownMenuSeparator />
         {props.canUseDesktop && props.desktop && active && !props.viewer && (
-          <DropdownMenuItem onClick={() => more("devtools")}>
+          <DropdownMenuItem disabled={props.annotating} onClick={() => more("devtools")}>
             {props.devtools ? "Close DevTools" : "Open DevTools"}
           </DropdownMenuItem>
         )}
@@ -217,7 +217,10 @@ function BrowserMenu(props: BrowserChromeBarProps) {
             {props.desktop ? "Switch to headless" : "Switch to desktop"}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem disabled={props.viewer} onClick={() => more("clear")}>
+        <DropdownMenuItem
+          disabled={locked || profile === "Incognito"}
+          onClick={() => more("clear")}
+        >
           Clear cookies and cache
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => more("settings")}>Browser settings</DropdownMenuItem>

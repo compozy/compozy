@@ -23,7 +23,7 @@ import type {
 import { useBrowserJournal } from "../hooks/use-browser-journal";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import { saveBrowserFile } from "../lib/browser-download";
-import { browserApi } from "../adapters/browser-api";
+import { BrowserJournalArtifact } from "./browser-journal-artifact";
 
 export interface BrowserWorkspaceJournalProps extends BrowserScope {
   readOnly?: boolean;
@@ -42,9 +42,9 @@ function JournalKind({ value, onChange }: { value: string; onChange: (value: str
       <option value="">All events</option>
       <option value="navigate">Navigation</option>
       <option value="act">Action</option>
-      <option value="control_change">Control change</option>
-      <option value="snapshot">Screenshot</option>
-      <option value="login_request">Login request</option>
+      <option value="control">Control change</option>
+      <option value="save_screenshot">Screenshot</option>
+      <option value="request-login">Login request</option>
       <option value="error">Errors</option>
     </NativeSelect>
   );
@@ -307,20 +307,7 @@ function JournalTimeline({
           Filter by tab
         </Button>
       )}
-      {entry.artifact_id && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            void browserApi
-              .artifact(scope, entry.artifact_id)
-              .then(blob => saveBrowserFile(blob, entry.artifact_id))
-              .catch(() => toast.error("This artifact is unavailable."))
-          }
-        >
-          Save artifact
-        </Button>
-      )}
+      {entry.artifact_id && <BrowserJournalArtifact scope={scope} id={entry.artifact_id} />}
     </TimelineEvent>
   );
   if (entries.length > 60)

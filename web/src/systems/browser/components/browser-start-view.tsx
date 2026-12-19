@@ -206,7 +206,7 @@ function EngineNotice({
   busy: boolean;
 }) {
   if (error instanceof BrowserApiError && error.code === "browser_host_setup_required")
-    return <HostSetup />;
+    return <HostSetup cause={error.message} command={error.remediation || undefined} />;
   if (error)
     return <Empty icon={AlertCircle} title="Browser unavailable" description={error.message} />;
   if (engine?.state === "installing") {
@@ -214,6 +214,12 @@ function EngineNotice({
     return (
       <div role="status" className="mx-auto max-w-md space-y-3 p-5">
         Installing Chromium
+        {engine.bytes_total > 0 && (
+          <p className="text-meta tabular-nums">
+            {Math.round(engine.bytes_downloaded / 1048576)} MB of{" "}
+            {Math.ceil(engine.bytes_total / 1048576)} MB
+          </p>
+        )}
         <Progress aria-label="Installing Chromium" value={value} />
       </div>
     );

@@ -5,6 +5,7 @@ import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-
 import { VoiceModelDialog } from "@/components/assistant-ui/session-voice-model-dialog";
 import { MAX_RECORDING_MS } from "@/systems/session/hooks/use-voice-dictation";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
+import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
 
 const tools = [
@@ -35,6 +36,7 @@ interface PanelProps {
 
 export function BrowserAnnotationPanel({ editor }: PanelProps) {
   const voice = useBrowserDictation(editor);
+  const panel = useBrowserAnnotationKeys(editor, voice.dictation.phase === "idle");
   const [expanded, setExpanded] = useState(false);
   const {
     targets,
@@ -51,8 +53,10 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
   } = editor;
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       aria-label="Annotation tools"
-      className="flex min-h-0 max-h-full w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3"
+      className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
         {tools.map(([key, label, Icon]) => (
@@ -202,6 +206,7 @@ function LiveStyles({ editor }: PanelProps) {
               aria-label={label}
               className="mt-1"
               maxLength={4000}
+              key={previous ?? "original"}
               defaultValue={previous}
               placeholder={inherited.get(property) || "Inherited"}
               onKeyDown={event => {
@@ -213,6 +218,24 @@ function LiveStyles({ editor }: PanelProps) {
                   editor.preview({ targetId: element.target_id, property, value });
               }}
             />
+            {previous !== undefined && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={editor.busy}
+                aria-label={"Reset " + label}
+                onClick={() =>
+                  editor.preview({
+                    targetId: element.target_id,
+                    property,
+                    value: inherited.get(property) ?? "",
+                  })
+                }
+              >
+                Reset
+              </Button>
+            )}
           </label>
         );
       })}

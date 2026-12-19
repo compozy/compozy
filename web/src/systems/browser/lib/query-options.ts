@@ -5,6 +5,15 @@ import { browserKeys as keys } from "./query-keys";
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
 export const browserQueries = {
+  artifact: (scope: BrowserScope, id: string) =>
+    queryOptions({
+      queryKey: keys.artifact(scope, id),
+      queryFn: ({ signal }) => api.artifact(scope, id, signal),
+      enabled: active(scope) && Boolean(id),
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+    }),
   engine: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.engine(scope),

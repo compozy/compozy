@@ -49,6 +49,22 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
   return (
     <>
       <ControlBanner view={view} app={app} tab={tab} />
+      {view.navigationError && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 border-b border-line px-4 py-2 text-small-body"
+        >
+          <span className="min-w-0 flex-1 break-words">{view.navigationError}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={view.locked}
+            onClick={view.retryNavigation}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <BrowserTabDrawer
         scope={app}
         tab={tab}
@@ -57,7 +73,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         onClose={() => view.setDrawer(false)}
         onOpenJournal={app.onOpenJournal}
       >
-        <div className="relative flex size-full min-h-0 min-w-0 overflow-hidden">
+        <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <BrowserDeviceToolbar
               open={view.device}
@@ -65,6 +81,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
               readOnly={view.locked || view.resize.isPending}
               viewport={tab.viewport}
               onResize={view.resize.mutate}
+              autoFill={view.driving}
               onClose={() => view.setDevice(false)}
             >
               <ElectronBrowserHost

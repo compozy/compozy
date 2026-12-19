@@ -27,8 +27,8 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const [drawer, setDrawer] = useState(false);
   const [find, setFind] = useState(false);
   const [confirm, setConfirm] = useState<"switch" | "clear">();
-  const [zoom, setZoom] = useState(100);
-  const [appearance, setAppearance] = useState("System");
+  const [zoom, setZoom] = useState(props.defaultZoom ?? 100);
+  const [appearance, setAppearance] = useState(props.defaultAppearance ?? "System");
   const [actor, setActor] = useState("");
   const editor = useBrowserAnnotations(props, tab);
   const remote = isRemoteComputerId(computerId);
@@ -168,6 +168,11 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     });
   };
   return {
+    navigationError:
+      nav.error?.name === "AbortError" ? undefined : nav.error?.message || nav.data?.load_error,
+    retryNavigation: () => {
+      if (nav.variables) nav.mutate(nav.variables);
+    },
     editor,
     control,
     controlPending,
