@@ -1,22 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
-import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
-import { useState } from "react";
-import { toast, useTopbarSlot } from "@compozy/ui";
+import { useTopbarSlot } from "@compozy/ui";
 import { History } from "@compozy/ui/icons";
-import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import type {
   BrowserScope,
   BrowserSessionTarget,
   BrowserJournalFacets,
   BrowserJournalEntry,
 } from "../types";
-import { useBrowserJournal } from "../hooks/use-browser-journal";
+import { useJournalFilters } from "../hooks/use-journal-filters";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
-import { saveBrowserFile } from "../lib/browser-download";
 import { BrowserJournalArtifact, BrowserJournalThumbnail } from "./browser-journal-artifact";
 import { BrowserJournalPage } from "./browser-journal-page";
 import { journalDay, journalTitle, tabLabel, type JournalItem } from "./browser-journal-rows";
-import type { ExportFormat, JournalFilters, Choice } from "./browser-journal-toolbar";
+import type { Choice } from "./browser-journal-toolbar";
 
 export interface BrowserWorkspaceJournalProps extends BrowserScope {
   readOnly?: boolean;
@@ -57,28 +52,15 @@ function actorName(entry: BrowserJournalEntry) {
 }
 
 function JournalController(props: BrowserWorkspaceJournalProps) {
-  const [filters, setFilters] = useState<JournalFilters>({
+  const {
+    journal,
+    catalog: facets,
+    controls,
+  } = useJournalFilters(props, {
     tab_id: props.tabId,
     kind: props.journalKind,
   });
-  const { q, tab_id, session_id, actor_kind, kind, outcome, since, until } = filters;
-  const query = useDebouncedValue(q?.trim() ?? "");
-  const exportFilters: JournalFilters = {
-    tab_id,
-    session_id,
-    actor_kind,
-    kind,
-    outcome,
-    since,
-    until,
-    q: q?.trim() || undefined,
-  };
-  const applied = { ...exportFilters, q: q ? query || undefined : undefined };
-  const journal = useBrowserJournal(props, applied, true, exportFilters);
-  const facets = useQuery(browserQueries.facets(props, applied));
-  const noFacets = browserFeatureUnavailable(facets.error);
-  const unsupported = browserFeatureUnavailable(journal.error);
-  const catalog: (BrowserJournalFacets & { outcomes?: Choice[] }) | undefined = facets.data;
+  const catalog: (BrowserJournalFacets & { outcomes?: Choice[] }) | undefined = facets;
   const tabs = useBrowserTabs(props);
   const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
   const tabsKnown = tabs.isSuccess && !tabs.hasNextPage;
@@ -122,20 +104,9 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
     };
   });
   const total = catalog?.kinds?.reduce((sum, group) => sum + group.count, 0);
-  function download(format: ExportFormat) {
-    const filename = "browser-journal.zip";
-    journal.exportJournal.mutate(format, {
-      onSuccess: blob => {
-        saveBrowserFile(blob, filename);
-        toast.success("Saved " + filename);
-      },
-      onError: error => toast.error(error.message),
-    });
-  }
   return (
     <BrowserJournalPage
-      filters={filters}
-      onChange={setFilters}
+      {...controls}
       items={items}
       tabs={choices}
       sessions={sessions}
@@ -143,22 +114,9 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
       kinds={catalog?.kinds ?? []}
       outcomes={catalog?.outcomes}
       total={journal.hasNextPage && total && total > items.length ? total : undefined}
-      loading={journal.isPending}
-      failed={journal.isError || (facets.isError && !noFacets)}
-      noFacets={noFacets}
-      unsupported={unsupported}
-      fetching={journal.isFetching}
-      more={journal.hasNextPage}
-      onMore={() => void journal.fetchNextPage({ cancelRefetch: false })}
-      onRetry={() => {
-        if (journal.isError) void journal.refetch();
-        if (facets.isError && !noFacets) void facets.refetch();
-      }}
       onStart={props.onOpenStart}
       onOpenTab={props.onOpenTab}
       onOpenSession={props.onOpenSession}
-      exporting={journal.exportJournal.isPending}
-      onExport={props.readOnly || unsupported ? undefined : download}
       artifact={(id, full) =>
         full ? (
           <BrowserJournalArtifact scope={props} id={id} />
