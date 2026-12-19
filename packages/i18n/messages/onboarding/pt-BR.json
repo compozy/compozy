@@ -41,7 +41,7 @@
     "onboarding_choose_a_project_folder": "Escolha uma pasta de projeto",
     "onboarding_agents_can_read_and_change_files_in_the": "Os agentes podem ler e alterar arquivos nas pastas que você adicionar. Você pode adicionar outras depois.",
     "onboarding_failed_to_finish_onboarding": "Não foi possível concluir a configuração inicial.",
-    "onboarding_failed_to_save_your_default_model": "Não foi possível salvar seu modelo padrão.",
+    "onboarding_model_save_failed": "Não foi possível salvar seu modelo padrão.",
     "onboarding_failed_to_register_that_folder_as_a_workspace": "Não foi possível registrar essa pasta como projeto.",
     "onboarding_failed_to_remove_workspace": "Não foi possível remover o projeto.",
     "onboarding_failed_to_load_registered_workspaces": "Não foi possível carregar os projetos registrados.",
