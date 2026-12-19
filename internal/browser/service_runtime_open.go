@@ -186,10 +186,10 @@ func (cfg RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal, 
 	if cfg.Desktop == nil || !cfg.Desktop.Connected(a.ProfileID, "") {
 		return false, runtimeOffline
 	}
-	if !reveal && !(restored && a.IsOperator) && !cfg.desktopOperator(a) {
-		return false, runtimeUnattended
+	if reveal || (restored && a.IsOperator) || cfg.desktopOperator(a) {
+		return true, runtimeVisible
 	}
-	return true, runtimeVisible
+	return false, runtimeUnattended
 }
 
 // The relay authenticates the operator and keeps its transport ID separate.
