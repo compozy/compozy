@@ -1595,16 +1595,19 @@ describe("SessionChatRuntimeProvider", () => {
         );
       });
       const tile = await screen.findByTestId("composer-attachment-tile");
+      const textbox = within(input).getByRole("textbox");
       act(() => {
-        input.focus();
+        textbox.focus();
       });
-      expect(input).toHaveFocus();
+      expect(textbox).toHaveAccessibleName("Session prompt");
+      expect(textbox).toHaveFocus();
       act(() => {
         setLocalePreference("pt-BR");
       });
       expect(screen.getByTestId("composer-input")).toBe(input);
-      expect(input).toHaveAccessibleName("Prompt da sessão");
-      expect(input).toHaveFocus();
+      expect(within(input).getByRole("textbox")).toBe(textbox);
+      expect(textbox).toHaveAccessibleName("Prompt da sessão");
+      expect(textbox).toHaveFocus();
       expect(screen.getByTestId("composer-attachment-tile")).toBe(tile);
       expect(requireComposerAui()).toBe(runtime);
       expect(composerText()).toBe(text);
