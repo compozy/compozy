@@ -19,7 +19,7 @@ const (
 const defaultCLIDocsDir = "packages/site/content/docs/cli"
 
 func newDocCommand() *cobra.Command {
-	var outputDir string
+	var outputDir, language string
 
 	cmd := &cobra.Command{
 		Use:    docDocKey,
@@ -28,6 +28,13 @@ func newDocCommand() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
 			root := cmd.Root()
+			switch language {
+			case "en":
+			case cliPortuguese:
+				translateCommandTree(root)
+			default:
+				return fmt.Errorf("doc: unsupported language %q", language)
+			}
 
 			tmpDir, err := os.MkdirTemp("", "compozy-cli-docs-*")
 			if err != nil {
@@ -50,6 +57,7 @@ func newDocCommand() *cobra.Command {
 
 			if err := docpost.Process(cmd.Context(), tmpDir, absOutput, docpost.Options{
 				OutputProfiles: docOutputProfiles(root),
+				Portuguese:     language == cliPortuguese,
 			}); err != nil {
 				return fmt.Errorf("doc: post-process: %w", err)
 			}
@@ -59,6 +67,7 @@ func newDocCommand() *cobra.Command {
 		},
 	}
 
+	cmd.Flags().StringVar(&language, "language", "en", "Language for the generated reference (en or pt-BR)")
 	cmd.Flags().StringVar(&outputDir, "output-dir", defaultCLIDocsDir,
 		"Output directory for generated CLI reference MDX files")
 

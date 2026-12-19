@@ -1,0 +1,95 @@
+---
+title: "compozy session prompt"
+description: "Enviar um prompt a uma sessão"
+---
+
+## compozy session prompt
+
+Enviar um prompt a uma sessão
+
+```
+compozy session prompt <id> <message> [flags]
+```
+
+### Exemplos
+
+```
+  # Enviar outro prompt a uma sessão ativa
+  compozy session prompt sess_1234 "Summarize the current changes."
+
+  # Selecionar o snapshot do runtime para este prompt
+  compozy session prompt sess_1234 "Review the patch." \
+    --provider codex --model gpt-5.6-sol --reasoning-effort high --speed fast
+
+  # Colocar a entrada na fila enquanto a sessão estiver ocupada
+  compozy session prompt sess_1234 "Run the next check." --queue
+
+  # Substituir o turno ativo indicado por uma orientação
+  compozy session prompt sess_1234 "Prefer the smaller patch." --steer --expected-turn turn_1234
+
+  # Enviar uma captura de tela para orientar uma sessão em andamento
+  compozy session prompt sess_1234 "Use this screenshot." --steer --attachment ./screen.png
+
+  # Interromper o turno ativo indicado antes de enviar um substituto
+  compozy session prompt sess_1234 "Use this direction instead." --interrupt --expected-turn turn_1234
+
+  # Gerenciar uma entrada já na fila
+  compozy session input list sess_1234
+  compozy session input cancel sess_1234 queue_entry_1234
+
+  # Enviar como a própria sessão gerenciada para identificar o remetente
+  # responder explicitamente a uma mensagem com --in-reply-to
+  compozy session prompt sess_1234 "Plan approved." --from-session auto --in-reply-to msg_5678
+
+  # Repetir o mesmo envio com os identificadores originais
+  compozy session prompt sess_1234 "Run the next check." \
+    --message-id msg_1234 --idempotency-key idem_1234
+```
+
+### Opções
+
+```
+      --acp-option stringArray    Substituir seleção ACP como id=value (repetível)
+      --acp-toggle stringArray    Substituir valor booleano ACP como id=true|false (repetível)
+      --attachment stringArray    Anexar um caminho de arquivo (repetível)
+      --expected-turn string      Restrição estrita opcional ao turno ativo
+      --from-session string       Enviar como sessão de agente para identificar o autor e permitir resposta. Use um ID de sessão ou "auto" para a sessão gerenciada atual (COMPOZY_SESSION_ID). Omita ou use "none" para enviar como operador
+  -h, --help                      ajuda para prompt
+      --idempotency-key string    Chave de idempotência estável do comando para nova tentativa explícita
+      --in-reply-to string        ID da mensagem respondida por este prompt. Exige uma sessão de agente de origem
+      --interrupt                 Interromper o turno ativo antes de enviar este prompt
+      --message-id string         ID estável da mensagem original para nova tentativa explícita
+      --model string              Modelo do runtime para este prompt
+      --provider string           Provider do runtime para este prompt
+      --queue                     Colocar o prompt na fila se a sessão estiver ocupada
+      --reasoning-effort string   Nível de raciocínio do runtime para este prompt (none|minimal|low|medium|high|xhigh|max|ultra)
+      --speed string              Velocidade do runtime para este prompt (normal|fast)
+      --steer                     Enviar orientação ao turno ativo com alternativa automática
+      --supersede                 Substituir seu prompt anterior na fila da mesma sessão. Exige uma sessão de agente de origem
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session prompt <id> <message> -o json
+```

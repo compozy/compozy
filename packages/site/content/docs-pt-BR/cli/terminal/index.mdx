@@ -1,0 +1,51 @@
+---
+title: "compozy terminal"
+description: "Abrir e gerenciar terminais do workspace"
+---
+
+## compozy terminal
+
+Abrir e gerenciar terminais do workspace
+
+### Opções
+
+```
+  -h, --help   ajuda para terminal
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                              | Descrição                                                 |
+| -------------------------------------------------------------------- | --------------------------------------------------------- |
+| [compozy terminal attach](/docs/cli/terminal/attach)                 | Conectar a um terminal em execução                        |
+| [compozy terminal exec](/docs/cli/terminal/exec)                     | Executar um comando no workspace                          |
+| [compozy terminal get](/docs/cli/terminal/get)                       | Mostrar um terminal                                       |
+| [compozy terminal input-requests](/docs/cli/terminal/input-requests) | Listar solicitações pendentes de entrada no terminal      |
+| [compozy terminal journal](/docs/cli/terminal/journal)               | Consultar o histórico de comandos do terminal             |
+| [compozy terminal kill](/docs/cli/terminal/kill)                     | Encerrar um terminal                                      |
+| [compozy terminal list](/docs/cli/terminal/list)                     | Listar terminais do workspace                             |
+| [compozy terminal open](/docs/cli/terminal/open)                     | Abrir um terminal interativo                              |
+| [compozy terminal quote](/docs/cli/terminal/quote)                   | Imprimir um trecho do terminal para uma conversa          |
+| [compozy terminal record](/docs/cli/terminal/record)                 | Iniciar ou parar a gravação do terminal                   |
+| [compozy terminal respond](/docs/cli/terminal/respond)               | Responder ou rejeitar uma solicitação pendente de entrada |
+| [compozy terminal signal](/docs/cli/terminal/signal)                 | Enviar um sinal sem fechar o terminal                     |

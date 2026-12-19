@@ -1,0 +1,51 @@
+---
+title: "compozy mcp"
+description: "Gerenciar integrações MCP"
+---
+
+## compozy mcp
+
+Gerenciar integrações MCP
+
+```
+compozy mcp [flags]
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para mcp
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                      | Descrição                                                      |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| [compozy mcp allow](/docs/cli/mcp/allow)     | Permitir ou revogar uma definição MCP específica de um projeto |
+| [compozy mcp auth](/docs/cli/mcp/auth)       | Autenticar servidores MCP remotos pelo daemon                  |
+| [compozy mcp check](/docs/cli/mcp/check)     | Verificar novamente um servidor MCP configurado                |
+| [compozy mcp disable](/docs/cli/mcp/disable) | Desativar um servidor MCP configurado                          |
+| [compozy mcp enable](/docs/cli/mcp/enable)   | Ativar um servidor MCP configurado                             |
+| [compozy mcp import](/docs/cli/mcp/import)   | Copiar um servidor MCP do runtime para o CompozyOS             |
+| [compozy mcp list](/docs/cli/mcp/list)       | Listar os servidores MCP do CompozyOS e do runtime             |
+| [compozy mcp serve](/docs/cli/mcp/serve)     | Servir a Host API do CompozyOS vinculada ao workspace via MCP  |

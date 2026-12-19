@@ -1,0 +1,51 @@
+---
+title: "compozy session goal replace"
+description: "Substituir a Meta ativa esperada"
+---
+
+## compozy session goal replace
+
+Substituir a Meta ativa esperada
+
+```
+compozy session goal replace <id> <objective> [flags]
+```
+
+### Opções
+
+```
+      --acp-option stringArray    Substituir seleção ACP como id=value (repetível)
+      --acp-toggle stringArray    Substituir valor booleano ACP como id=true|false (repetível)
+      --expected-run-id string    ID da execução atual da Meta
+  -h, --help                      ajuda para replace
+      --model string              Modelo do runtime para este prompt
+      --provider string           Provider do runtime para este prompt
+      --reasoning-effort string   Nível de raciocínio do runtime para este prompt (none|minimal|low|medium|high|xhigh|max|ultra)
+      --speed string              Velocidade do runtime para este prompt (normal|fast)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session goal replace <id> <objective> -o json
+```

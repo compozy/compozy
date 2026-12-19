@@ -1,0 +1,56 @@
+---
+title: "compozy support bundle"
+description: "Criar e baixar um pacote de suporte com dados confidenciais ocultos"
+---
+
+## compozy support bundle
+
+Criar e baixar um pacote de suporte com dados confidenciais ocultos
+
+```
+compozy support bundle [flags]
+```
+
+### Exemplos
+
+```
+  # Criar um pacote e gravá-lo em $COMPOZY_HOME/support-bundles
+  compozy support bundle --yes
+
+  # Gravar o pacote criado pelo daemon em um caminho específico
+  compozy support bundle --yes --output /tmp/compozy-support-bundle.tar.gz
+```
+
+### Opções
+
+```
+  -h, --help            ajuda para bundle
+      --no-status       Omitir status.json, doctor.json, providers.json e snapshots de status do runtime
+      --output string   Caminho ou diretório do pacote baixado
+      --yes             Confirmar a criação do pacote de suporte sem pergunta interativa
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy support bundle -o json
+```

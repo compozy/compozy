@@ -1,0 +1,31 @@
+{
+    "title": "Extensão",
+    "pages": [
+        "index",
+        "build",
+        "commands",
+        "components",
+        "dev",
+        "disable",
+        "enable",
+        "exec",
+        "init",
+        "install",
+        "inventory",
+        "list",
+        "logs",
+        "provenance",
+        "publish",
+        "reload",
+        "remove",
+        "removed",
+        "restore",
+        "search",
+        "setup",
+        "status",
+        "update",
+        "validate",
+        "component",
+        "secrets"
+    ]
+}

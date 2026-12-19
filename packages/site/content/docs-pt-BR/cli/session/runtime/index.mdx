@@ -1,0 +1,41 @@
+---
+title: "compozy session runtime"
+description: "Gerenciar o runtime padrão dos próximos prompts da sessão"
+---
+
+## compozy session runtime
+
+Gerenciar o runtime padrão dos próximos prompts da sessão
+
+### Opções
+
+```
+  -h, --help   ajuda para runtime
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                        |
+| ---------------------------------------------------------------- | ------------------------------------------------ |
+| [compozy session runtime clear](/docs/cli/session/runtime/clear) | Remover o runtime padrão dos próximos prompts    |
+| [compozy session runtime set](/docs/cli/session/runtime/set)     | Selecionar o runtime padrão dos próximos prompts |

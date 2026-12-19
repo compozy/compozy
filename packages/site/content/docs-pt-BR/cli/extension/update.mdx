@@ -1,0 +1,51 @@
+---
+title: "compozy extension update"
+description: "Verificar ou instalar atualizações de extensões"
+---
+
+## compozy extension update
+
+Verificar ou instalar atualizações de extensões
+
+```
+compozy extension update [name] [flags]
+```
+
+### Opções
+
+```
+      --all                Atualizar todas as extensões do Marketplace instaladas no escopo selecionado
+      --allow-unverified   Permitir atualização se o registro não verificou o checksum da extensão
+      --check              Apenas verificar se há atualizações, sem instalar
+  -h, --help               ajuda para update
+      --scope string       Selecionar extensões instaladas: global, workspace
+      --version string     Atualizar para uma versão específica do registro
+      --workspace string   Substituir contexto do workspace
+      --yes                Dispensar confirmação ao usar --allow-unverified
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy extension update [name] -o json
+```

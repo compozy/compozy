@@ -1,0 +1,45 @@
+---
+title: "compozy session label"
+description: "Gerenciar etiquetas de sessão de um perfil"
+---
+
+## compozy session label
+
+Gerenciar etiquetas de sessão de um perfil
+
+### Opções
+
+```
+  -h, --help   ajuda para label
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                               |
+| ---------------------------------------------------------------- | --------------------------------------- |
+| [compozy session label archive](/docs/cli/session/label/archive) | Arquivar uma etiqueta de sessão         |
+| [compozy session label create](/docs/cli/session/label/create)   | Criar uma etiqueta de sessão            |
+| [compozy session label list](/docs/cli/session/label/list)       | Listar grupos e definições de etiquetas |
+| [compozy session label reorder](/docs/cli/session/label/reorder) | Reordenar uma etiqueta de sessão        |
+| [compozy session label restore](/docs/cli/session/label/restore) | Restaurar uma etiqueta de sessão        |
+| [compozy session label update](/docs/cli/session/label/update)   | Atualizar uma etiqueta de sessão        |

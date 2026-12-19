@@ -1,0 +1,44 @@
+---
+title: "compozy session input"
+description: "Gerenciar entradas pendentes da sessão"
+---
+
+## compozy session input
+
+Gerenciar entradas pendentes da sessão
+
+### Opções
+
+```
+  -h, --help   ajuda para input
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [compozy session input cancel](/docs/cli/session/input/cancel) | Cancelar uma entrada na fila da sessão                              |
+| [compozy session input clear](/docs/cli/session/input/clear)   | Limpar entradas suspensas e registrar cada uma na transcrição       |
+| [compozy session input edit](/docs/cli/session/input/edit)     | Substituir uma entrada na fila da sessão                            |
+| [compozy session input list](/docs/cli/session/input/list)     | Listar entradas pendentes de uma sessão                             |
+| [compozy session input steer](/docs/cli/session/input/steer)   | Promover uma entrada na fila a uma orientação com controle de turno |

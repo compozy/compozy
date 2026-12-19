@@ -1,0 +1,61 @@
+---
+title: "compozy session later"
+description: "Mover uma sessão e suas sessões filhas para Mais tarde"
+---
+
+## compozy session later
+
+Mover uma sessão e suas sessões filhas para Mais tarde
+
+### Sinopse
+
+Mova uma sessão para Mais tarde. O turno ativo e o runtime param. Os monitores e as reativações pendentes são cancelados. Os processos e terminais encerram, e as sessões filhas acompanham a principal. O histórico, a transcrição e a worktree permanecem. Com --return-at, a sessão volta a exigir sua atenção no horário indicado e gera uma notificação. Para a sessão principal de um agente sempre ativo, use compozy agent instance pause.
+
+```
+compozy session later <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Adiar uma sessão com uma nota
+  compozy session later sess-123 --reason "revisit after the billing spec"
+
+  # Adiar até uma data (meia-noite local) ou por uma duração
+  compozy session later sess-123 --return-at 2026-11-03
+  compozy session later sess-123 --return-at 72h
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para later
+      --reason string      Nota em Markdown exibida no cartão Mais tarde (até 1000 caracteres)
+      --return-at string   Quando a sessão volta a exigir sua atenção: horário RFC 3339, YYYY-MM-DD (meia-noite local) ou duração como 72h
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session later <id> -o json
+```

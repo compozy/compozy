@@ -1,0 +1,4 @@
+{
+    "title": "Política do Vault",
+    "pages": ["index", "delete", "list", "set"]
+}

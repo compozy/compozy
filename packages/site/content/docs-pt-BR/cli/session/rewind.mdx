@@ -1,0 +1,56 @@
+---
+title: "compozy session rewind"
+description: "Voltar ao ponto anterior a uma mensagem do usuário"
+---
+
+## compozy session rewind
+
+Voltar ao ponto anterior a uma mensagem do usuário
+
+```
+compozy session rewind <session-id> [flags]
+```
+
+### Opções
+
+```
+      --expected-epoch int           Época da transcrição na prévia
+      --expected-generation int      Geração da transcrição na prévia
+      --expected-max-sequence int    Sequência máxima de eventos na prévia
+      --expected-turn-id string      ID do turno ativo na prévia
+      --files-cursor string          Cursor de arquivos da página anterior da prévia
+      --files-limit int              Máximo de arquivos por página da prévia (1 a 500) (padrão 200)
+  -h, --help                         ajuda para rewind
+      --idempotency-key string       Chave estável para nova tentativa
+      --message-id string            Mensagem persistida do usuário à qual retroceder sem incluí-la
+      --preview                      Mostrar o efeito do retrocesso sem fazer alterações
+      --restore-files                Restaurar a cópia de trabalho para o checkpoint selecionado
+      --restore-plan-digest string   Digest do plano de restauração da prévia
+      --stop-if-running              Parar o turno ativo indicado antes de retroceder
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session rewind <session-id> -o json
+```

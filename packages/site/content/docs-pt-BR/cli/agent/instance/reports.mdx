@@ -1,0 +1,49 @@
+---
+title: "compozy agent instance reports"
+description: "Consultar relatórios de instâncias de agentes"
+---
+
+## compozy agent instance reports
+
+Consultar relatórios de instâncias de agentes
+
+```
+compozy agent instance reports <agent-or-instance-id> [flags]
+```
+
+### Opções
+
+```
+      --cursor string      Continuar a partir de next_cursor
+      --global             Usar o escopo global
+  -h, --help               ajuda para reports
+      --limit int          Tamanho da página (1-100) (padrão 50)
+      --state string       Filtrar por estado
+      --workspace string   ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent instance reports <agent-or-instance-id> -o json
+```

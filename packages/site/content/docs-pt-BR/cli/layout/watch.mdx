@@ -1,0 +1,47 @@
+---
+title: "compozy layout watch"
+description: "Acompanhar eventos de topologia e, opcionalmente, frames de apresentação do cliente"
+---
+
+## compozy layout watch
+
+Acompanhar eventos de topologia e, opcionalmente, frames de apresentação do cliente
+
+```
+compozy layout watch [flags]
+```
+
+### Opções
+
+```
+      --after-revision uint   Retomar estritamente após esta revisão
+      --client string         ID do cliente registrado para frames de apresentação
+  -h, --help                  ajuda para watch
+      --workspace string      Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando transmite dados em modo interativo ou JSON delimitado por quebras de linha. Ele recusa os modos herdados `json` e `toon`.
+
+| Formato | Saída em fluxo              |
+| ------- | --------------------------- |
+| `human` | Fluxo interativo de eventos |
+| `json`  | Sem suporte                 |
+| `jsonl` | Um evento JSON por linha    |
+| `toon`  | Sem suporte                 |
+
+Exemplo:
+
+```bash
+compozy layout watch -o jsonl
+```

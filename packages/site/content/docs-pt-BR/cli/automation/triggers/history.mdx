@@ -1,0 +1,50 @@
+---
+title: "compozy automation triggers history"
+description: "Mostrar o histórico de execuções de um gatilho de automação"
+---
+
+## compozy automation triggers history
+
+Mostrar o histórico de execuções de um gatilho de automação
+
+```
+compozy automation triggers history <id> [flags]
+```
+
+### Opções
+
+```
+      --all-profiles    Consultar todos os perfis e incluir os nomes dos responsáveis
+      --cursor string   Continuar após page.next_cursor (filtros de tempo em RFC3339)
+  -h, --help            ajuda para history
+      --last int        Máximo de execuções por página (0 usa 50, limite de 200) (padrão 50)
+      --since string    Mostrar execuções desde uma data RFC3339 ou duração relativa. Ao paginar, use o horário absoluto da primeira página
+      --status string   Filtrar por status da execução
+      --until string    Mostrar execuções até uma data RFC3339 ou duração relativa. Ao paginar, use o horário absoluto da primeira página
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation triggers history <id> -o json
+```

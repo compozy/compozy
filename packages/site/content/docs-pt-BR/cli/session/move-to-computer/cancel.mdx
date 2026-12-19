@@ -1,0 +1,53 @@
+---
+title: "compozy session move-to-computer cancel"
+description: "Cancelar uma transferência antes da confirmação definitiva"
+---
+
+## compozy session move-to-computer cancel
+
+Cancelar uma transferência antes da confirmação definitiva
+
+### Sinopse
+
+Cancele uma transferência antes da confirmação na origem. A sessão permanece no computador de origem e volta a aceitar gravações. Os processos interrompidos pela transferência não reiniciam. Após a confirmação, o cancelamento retorna move_committed e a transferência termina no destino.
+
+```
+compozy session move-to-computer cancel <move-id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session move-to-computer cancel mv_01JF8Q2Z7K4T
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para cancel
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session move-to-computer cancel <move-id> -o json
+```

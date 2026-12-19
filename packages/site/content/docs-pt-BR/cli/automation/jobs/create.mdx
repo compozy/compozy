@@ -1,0 +1,64 @@
+---
+title: "compozy automation jobs create"
+description: "Criar uma tarefa de automação"
+---
+
+## compozy automation jobs create
+
+Criar uma tarefa de automação
+
+```
+compozy automation jobs create [flags]
+```
+
+### Opções
+
+```
+      --agent string                Nome da definição do agente. Escolha --agent ou --loop
+      --catch-up-policy string      Política para execuções recorrentes perdidas: default, skip_missed, coalesce, replay ou run_once_on_catchup
+      --delivery-mode string        Modo de entrega da instância (check ou report_always)
+      --enabled                     Criar a tarefa ativada ou desativada
+      --expires-at string           Horário de expiração em RFC3339
+  -h, --help                        ajuda para create
+      --ignore-quiet-window         Executar esta tarefa fora dos dias e horários ativos
+      --loop string                 Nome do Loop. Escolha --loop ou --agent
+      --loop-input stringArray      Entrada estática do Loop como key=value. Repita para várias entradas
+      --loop-input-command string   Resolver entradas do Loop em cada disparo com um comando de shell no workspace
+      --loop-workspace string       Workspace responsável pelo Loop. Obrigatório para automações globais
+      --misfire-grace-seconds int   Tolerância em segundos para disparos recorrentes perdidos. 0 usa a variação de tempo padrão do daemon
+      --name string                 Nome da tarefa
+      --prompt string               Conteúdo do prompt do agente. Deixe vazio para destinos do tipo Loop
+      --require-read stringArray    Exigir id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repita para cada leitura.
+      --retry string                Política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"
+      --schedule string             Agendamento: <cron-expr>, every:<duration> ou at:<timestamp>
+      --scope string                Escopo da tarefa: user (aliases: @user, global) ou workspace
+      --target-kind string          Tipo de destino (agent, agent_instance ou loop)
+      --timezone string             Fuso horário IANA do agendamento
+      --workspace string            Substituir vínculo do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation jobs create -o json
+```

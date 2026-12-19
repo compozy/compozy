@@ -1,0 +1,4 @@
+{
+    "title": "Agendador",
+    "pages": ["index", "drain", "pause", "resume", "status"]
+}

@@ -1,0 +1,51 @@
+---
+title: "compozy browser open"
+description: "Abrir uma aba do navegador neste workspace. Use ephemeral para abrir uma aba privada."
+---
+
+## compozy browser open
+
+Abrir uma aba do navegador neste workspace. Use ephemeral para abrir uma aba privada.
+
+```
+compozy browser open [url] [flags]
+```
+
+### Opções
+
+```
+      --browser-profile string   perfil do navegador
+      --ephemeral                temporário
+  -h, --help                     ajuda para open
+      --reuse-existing           reutilizar existente
+      --reveal                   revelar
+      --runtime string           runtime
+      --viewport string          área de visualização em JSON
+      --workspace string         ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser open [url] -o json
+```

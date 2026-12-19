@@ -1,0 +1,54 @@
+---
+title: "compozy loop list"
+description: "Listar definições de Loops"
+---
+
+## compozy loop list
+
+Listar definições de Loops
+
+```
+compozy loop list [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar todos os projetos e o escopo do usuário
+      --category string    Filtrar por categoria exata do catálogo
+      --cursor string      Continuar a partir de um cursor opaco do catálogo de Loops
+  -h, --help               ajuda para list
+      --kind string        Filtrar por tipo: read_only ou workspace
+      --limit int          Máximo de Loops a retornar (padrão 50, máximo de 200)
+      --query string       Buscar pelo nome do Loop ou objetivo do contrato
+      --sort string        Ordenação estável: name (padrão "name")
+      --status string      Filtrar por status exato da última execução
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop list -o json
+```

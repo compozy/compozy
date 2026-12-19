@@ -1,0 +1,82 @@
+---
+title: "compozy session cleanup"
+description: "Excluir sessões arquivadas em lote, em segundo plano"
+---
+
+## compozy session cleanup
+
+Excluir sessões arquivadas em lote, em segundo plano
+
+### Sinopse
+
+Planeje a limpeza das sessões arquivadas do perfil. Use --yes para excluí-las em segundo plano pelo daemon. Sem --yes, o comando mostra apenas a prévia. Somente sessões arquivadas são excluídas. Sessões filhas ainda na lista ou em Mais tarde permanecem com todos os descendentes. As worktrees permanecem, como na exclusão individual. Por padrão, o comando exclui conversas inteiras arquivadas há mais de 7 dias no workspace atual.
+
+```
+compozy session cleanup [flags]
+```
+
+### Exemplos
+
+```
+  # Visualizar o que a limpeza do workspace atual excluiria
+  compozy session cleanup
+
+  # Excluir conversas arquivadas há mais de 30 dias em todos os workspaces
+  compozy session cleanup --older-than 30 --all-workspaces --yes
+
+  # Manter as sessões principais e excluir apenas seus subagentes arquivados
+  compozy session cleanup --subagents --any-time --yes
+
+  # Acompanhar ou parar a limpeza em andamento
+  compozy session cleanup status
+  compozy session cleanup stop
+```
+
+### Opções
+
+```
+      --all-workspaces     Limpar todos os projetos e o escopo do usuário
+      --any-time           Selecionar todas as conversas arquivadas, independentemente da data
+      --before string      Selecionar conversas arquivadas antes desta data: YYYY-MM-DD (meia-noite local) ou RFC 3339
+      --children           Excluir sessões filhas arquivadas e manter as sessões principais
+      --everything         Excluir conversas selecionadas inteiras: sessões principais, sessões filhas e subagentes (padrão)
+  -h, --help               ajuda para cleanup
+      --older-than int     Selecionar conversas arquivadas há mais dias que o número indicado (padrão 7)
+      --session strings    Limitar a limpeza a estas sessões principais arquivadas, como na nova tentativa após falhas
+      --subagents          Excluir subagentes arquivados e manter sessões principais
+      --workspace string   ID, nome ou caminho do workspace (padrão: workspace atual)
+      --yes                Excluir. Sem esta opção, o comando mostra apenas uma prévia
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session cleanup -o json
+```
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| [compozy session cleanup status](/docs/cli/session/cleanup/status) | Mostrar a limpeza atual ou mais recente do histórico arquivado                       |
+| [compozy session cleanup stop](/docs/cli/session/cleanup/stop)     | Interromper a limpeza do histórico arquivado. As exclusões já feitas são permanentes |

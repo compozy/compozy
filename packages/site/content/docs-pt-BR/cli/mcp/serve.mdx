@@ -1,0 +1,42 @@
+---
+title: "compozy mcp serve"
+description: "Servir a Host API do CompozyOS vinculada ao workspace via MCP"
+---
+
+## compozy mcp serve
+
+Servir a Host API do CompozyOS vinculada ao workspace via MCP
+
+```
+compozy mcp serve [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para serve
+      --listen string      host:port de loopback para transporte HTTP
+      --token-env string   Variável de ambiente com o token bearer HTTP (padrão "COMPOZY_MCP_SERVE_TOKEN")
+      --transport string   Transporte MCP: stdio ou http (padrão "stdio")
+      --workspace string   Substituir vínculo do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando reserva a saída padrão para o transporte MCP. As flags herdadas `-o, --output` e `--json` mantêm o fluxo do protocolo intacto.
+
+| Formato | Saída                                |
+| ------- | ------------------------------------ |
+| `human` | Fluxo de transporte MCP              |
+| `json`  | Não renderiza resultados de comandos |
+| `jsonl` | Não renderiza resultados de comandos |
+| `toon`  | Não renderiza resultados de comandos |

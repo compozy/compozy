@@ -1,0 +1,54 @@
+---
+title: "compozy loop nodes"
+description: "Listar o estado dos nós de Loops do workspace"
+---
+
+## compozy loop nodes
+
+Listar o estado dos nós de Loops do workspace
+
+```
+compozy loop nodes [flags]
+```
+
+### Opções
+
+```
+      --all                Mostrar a lista completa da execução. Exige --run e exclui --cursor
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --cursor string      Cursor opaco de continuação
+      --generation int     Filtrar a lista por geração. Exige --run
+  -h, --help               ajuda para nodes
+      --limit int          Tamanho da página: inventário de 1 a 200, lista (--run) de 1 a 500. Padrão de 50
+      --loop string        Filtrar por nome do Loop
+      --run string         ID da execução do Loop
+      --run-id string      Filtrar o inventário do workspace por ID da execução do Loop
+      --state string       Filtro de estado: inventário waiting|quarantined|attention|retrying, lista (--run) all|running|queued|waiting|retrying|paused|quarantined|succeeded|failed|canceled|not_taken
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop nodes -o json
+```

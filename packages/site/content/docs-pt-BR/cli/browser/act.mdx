@@ -1,0 +1,66 @@
+---
+title: "compozy browser act"
+description: "Interagir com uma aba. Use uma referência de um snapshot atual ou um seletor."
+---
+
+## compozy browser act
+
+Interagir com uma aba. Use uma referência de um snapshot atual ou um seletor.
+
+```
+compozy browser act <tab_id> [flags]
+```
+
+### Opções
+
+```
+      --action string           ação
+      --chooser-id string       ID do seletor
+      --color-scheme string     esquema de cores
+      --delta-x float           deslocamento em x
+      --delta-y float           deslocamento em y
+      --dialog string           diálogo em JSON
+  -h, --help                    ajuda para act
+      --key string              tecla
+      --modifiers stringArray   modificadores (repita para cada valor)
+      --paths stringArray       caminhos (repita para cada valor)
+      --ref string              referência
+      --secret-ref string       referência do segredo
+      --selector string         seletor
+      --source-ref string       referência de origem
+      --target-ref string       referência de destino
+      --text string             texto
+      --timeout-ms uint         tempo limite em ms
+      --values stringArray      valores (repita para cada valor)
+      --viewport string         área de visualização em JSON
+      --workspace string        ID, nome ou caminho do workspace
+      --x float                 x
+      --y float                 y
+      --zoom float              zoom
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser act <tab_id> -o json
+```

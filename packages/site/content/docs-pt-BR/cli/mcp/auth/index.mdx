@@ -1,0 +1,42 @@
+---
+title: "compozy mcp auth"
+description: "Autenticar servidores MCP remotos pelo daemon"
+---
+
+## compozy mcp auth
+
+Autenticar servidores MCP remotos pelo daemon
+
+### Opções
+
+```
+  -h, --help   ajuda para auth
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                                                   |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| [compozy mcp auth login](/docs/cli/mcp/auth/login)   | Autorizar um servidor MCP remoto pelo daemon                                |
+| [compozy mcp auth logout](/docs/cli/mcp/auth/logout) | Revogar ou excluir tokens de autenticação MCP remota pelo daemon            |
+| [compozy mcp auth status](/docs/cli/mcp/auth/status) | Mostrar o status da autenticação MCP remota com dados confidenciais ocultos |

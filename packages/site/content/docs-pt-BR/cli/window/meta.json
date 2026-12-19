@@ -1,0 +1,22 @@
+{
+    "title": "Janela",
+    "pages": [
+        "index",
+        "activate",
+        "close",
+        "float",
+        "focus",
+        "group",
+        "list",
+        "move",
+        "navigate",
+        "open",
+        "pin",
+        "reopen",
+        "reorder",
+        "resize",
+        "swap",
+        "unpin",
+        "zoom"
+    ]
+}

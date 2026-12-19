@@ -1,0 +1,53 @@
+---
+title: "compozy automation triggers update"
+description: "Atualizar um gatilho de automação"
+---
+
+## compozy automation triggers update
+
+Atualizar um gatilho de automação
+
+```
+compozy automation triggers update <id> [flags]
+```
+
+### Opções
+
+```
+      --enabled                       Atualizar o estado de ativação
+      --endpoint-slug string          Atualizar o slug do endpoint do webhook
+      --event string                  Evento do gatilho: session.created, session.stopped, hook.<hook_name>.completed, webhook ou ext.*
+      --filter stringArray            Substituir filtros por entradas key=value
+  -h, --help                          ajuda para update
+      --name string                   Atualizar o nome do gatilho
+      --prompt string                 Atualizar o conteúdo do modelo de prompt
+      --retry string                  Atualizar a política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"
+      --webhook-id string             Atualizar o identificador estável do webhook
+      --webhook-secret-value string   Valor do segredo do webhook protegido contra leitura
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation triggers update <id> -o json
+```

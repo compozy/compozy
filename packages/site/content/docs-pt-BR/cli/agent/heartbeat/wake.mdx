@@ -1,0 +1,55 @@
+---
+title: "compozy agent heartbeat wake"
+description: "Solicitar um aviso manual de orientação pelo Heartbeat"
+---
+
+## compozy agent heartbeat wake
+
+Solicitar um aviso manual de orientação pelo Heartbeat
+
+```
+compozy agent heartbeat wake <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent heartbeat wake coder --session sess_123 --dry-run --json
+```
+
+### Opções
+
+```
+      --dry-run                  Avaliar condições de reativação sem enviar um prompt
+  -h, --help                     ajuda para wake
+      --idempotency-key string   Chave de idempotência opcional
+      --session string           ID da sessão a reativar
+      --source string            Origem da reativação (padrão "manual")
+      --workspace string         Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent heartbeat wake <agent> -o json
+```
