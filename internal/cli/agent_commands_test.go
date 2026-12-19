@@ -931,6 +931,49 @@ func TestAgentUpdateCommand(t *testing.T) {
 	})
 }
 
+func TestAgentMutationLanguage(t *testing.T) {
+	t.Run("Should accept a Portuguese confirmation only with a Portuguese deletion prompt", func(t *testing.T) {
+		for _, tc := range []struct {
+			locale, answer, prompt string
+			confirmed              bool
+		}{
+			{cliPortuguese, "SIM", "Excluir o agente \"waiting\"? [s/N] ", true},
+			{cliPortuguese, "y", "Excluir o agente \"waiting\"? [s/N] ", true},
+			{cliPortuguese, "", "Excluir o agente \"waiting\"? [s/N] ", false},
+			{"en", "s", "Delete agent \"waiting\"? [y/N] ", false},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			cmd := newRootCommand(newWorkspaceTestDeps(t, &stubClient{}))
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			cmd.SetIn(strings.NewReader(tc.answer + "\n"))
+			err := confirmAgentDelete(cmd, "waiting", false, func(io.Reader) bool { return true })
+			if (err == nil) != tc.confirmed || stderr.String() != tc.prompt {
+				t.Fatalf("language %q answer %q: prompt %q, error %v", tc.locale, tc.answer, stderr.String(), err)
+			}
+		}
+	})
+	t.Run("Should localize a nested prompt error and keep its English cause for structured output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(
+			t,
+			newWorkspaceTestDeps(t, &stubClient{}),
+			"agent",
+			"create",
+			"coder",
+			"--provider",
+			"claude",
+		)
+		if err == nil || !strings.Contains(err.Error(), "cli: --prompt or --prompt-file is required") {
+			t.Fatalf("create error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "solicitação de criação do agente: cli: informe --prompt ou --prompt-file") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
 func TestAgentDeleteCommand(t *testing.T) {
 	t.Parallel()
 

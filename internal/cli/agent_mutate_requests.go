@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -176,7 +175,7 @@ func updateAgentRequestFromFlags(
 	}
 	expectedDigest = strings.TrimSpace(expectedDigest)
 	if expectedDigest == "" {
-		return contract.UpdateAgentRequest{}, errors.New("cli: --expected-digest is required")
+		return contract.UpdateAgentRequest{}, cliErrorf("cli: --expected-digest is required")
 	}
 	current, err := client.GetAgent(cmd.Context(), name, AgentQuery{Workspace: workspace})
 	if err != nil {
@@ -409,11 +408,11 @@ func agentPromptFromFlags(
 	promptChanged := cmd.Flags().Changed("prompt")
 	fileChanged := cmd.Flags().Changed("prompt-file")
 	if promptChanged && fileChanged {
-		return "", false, errors.New("cli: use either --prompt or --prompt-file, not both")
+		return "", false, cliErrorf("cli: use either --prompt or --prompt-file, not both")
 	}
 	if !promptChanged && !fileChanged {
 		if required {
-			return "", false, errors.New("cli: --prompt or --prompt-file is required")
+			return "", false, cliErrorf("cli: --prompt or --prompt-file is required")
 		}
 		return "", false, nil
 	}
@@ -421,16 +420,16 @@ func agentPromptFromFlags(
 	if fileChanged {
 		path := strings.TrimSpace(flags.promptFile)
 		if path == "" {
-			return "", false, errors.New("cli: --prompt-file cannot be empty")
+			return "", false, cliErrorf("cli: --prompt-file cannot be empty")
 		}
 		contents, err := os.ReadFile(path)
 		if err != nil {
-			return "", false, fmt.Errorf("cli: read prompt file %q: %w", path, err)
+			return "", false, wrapCLIError("cli: read prompt file %q", err, path)
 		}
 		prompt = strings.TrimSpace(string(contents))
 	}
 	if prompt == "" {
-		return "", false, errors.New("cli: agent prompt cannot be empty")
+		return "", false, cliErrorf("cli: agent prompt cannot be empty")
 	}
 	return prompt, true, nil
 }
