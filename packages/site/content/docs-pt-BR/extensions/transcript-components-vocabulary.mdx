@@ -1,0 +1,368 @@
+---
+title: Vocabulário dos componentes da transcrição
+description: Um exemplo de cada tipo de nó integrado a um TranscriptBlock v1.
+---
+
+> Recurso experimental nesta versão. Os nomes e as estruturas podem mudar na próxima versão sem um período de transição. Fixe a versão exata.
+
+Cada exemplo representa um nó. Inclua o nó em `children` de um `card` ou `stack` ou use-o como `root` do bloco. O CompozyOS usa o bloco de componentes compartilhado para exibir o nó nos temas claro e escuro e em telas estreitas. Os snapshots aparecem sem animação.
+
+<section id="node-examples">
+
+### card
+
+É a raiz da maioria dos blocos. O título aparece no cabeçalho do cartão. Um cartão aninhado aparece como uma seção com uma linha fina acima dela.
+
+```json
+{
+  "type": "card",
+  "props": {
+    "title": "ENG-142 Fix the login redirect loop",
+    "subtitle": "Web · Cycle 24",
+    "icon": "issue",
+    "badge": { "label": "In progress", "tone": "info" }
+  },
+  "children": []
+}
+```
+
+### stack
+
+Organiza os elementos filhos em coluna, linha ou grade. A grade usa uma coluna quando a largura do cartão é inferior a 420 px. Uma sequência horizontal de nós `stat` aparece em uma única faixa de indicadores.
+
+```json
+{
+  "type": "stack",
+  "props": { "direction": "horizontal", "gap": "md", "columns": 3 },
+  "children": []
+}
+```
+
+### text
+
+Texto simples. `variant: "callout"` exibe um aviso de uma linha na cor indicada por `tone`.
+
+```json
+{
+  "type": "text",
+  "props": {
+    "content": "Rollback window closes at 18:00.",
+    "tone": "warning",
+    "variant": "callout"
+  }
+}
+```
+
+### markdown
+
+Markdown seguro, sem HTML. Os marcadores `[n]` levam ao item `n` de um nó `sources` no mesmo nível.
+
+```json
+{ "type": "markdown", "props": { "content": "Retention rose **6 points** after the change [1]." } }
+```
+
+### badge
+
+```json
+{ "type": "badge", "props": { "label": "Canary", "tone": "warning" } }
+```
+
+### metadata
+
+Pares de rótulos e valores. `image` é uma URL `https:` que aponta para um avatar pequeno. `icon` é um token de ícone.
+
+```json
+{
+  "type": "metadata",
+  "props": {
+    "items": [
+      { "label": "Assignee", "value": "Ana Souza", "image": "https://example.com/ana.png" },
+      { "label": "Due", "value": "Jun 14", "icon": "clock" }
+    ]
+  }
+}
+```
+
+### table
+
+As colunas definem o tipo e o formato das células. A ação “Copiar como planilha” do CompozyOS copia a tabela com os valores separados por tabulações.
+
+```json
+{
+  "type": "table",
+  "props": {
+    "columns": [
+      { "key": "campaign", "label": "Campaign" },
+      {
+        "key": "spend",
+        "label": "Spend",
+        "kind": "number",
+        "format": "currency:USD",
+        "align": "end"
+      },
+      { "key": "change", "label": "Change", "kind": "delta", "format": "percent", "align": "end" },
+      { "key": "trend", "label": "Trend", "kind": "sparkline" }
+    ],
+    "rows": [
+      {
+        "cells": {
+          "campaign": "Spring launch",
+          "spend": 12400,
+          "change": 8.2,
+          "trend": [3, 4, 6, 5, 7, 9]
+        }
+      },
+      {
+        "cells": {
+          "campaign": "Retargeting",
+          "spend": 8100,
+          "change": -3.1,
+          "trend": [6, 6, 5, 5, 4, 4]
+        }
+      }
+    ],
+    "totals": { "cells": { "campaign": "Total", "spend": 20500 } },
+    "highlight": 0
+  }
+}
+```
+
+### stat
+
+Exibe um número. Com `previous`, o CompozyOS mostra a variação, como “−6”. `goodWhen` define a cor da variação. Com `"down"`, as reduções aparecem em verde.
+
+```json
+{
+  "type": "stat",
+  "props": {
+    "label": "Open bugs",
+    "value": 47,
+    "previous": 53,
+    "goodWhen": "down",
+    "spark": [58, 55, 53, 50, 47]
+  }
+}
+```
+
+### progress
+
+Use `value` de 0 a 1 ou `null` enquanto o valor for desconhecido. A barra usa a cor de aviso a partir de `warnAt`. Ao chegar a 1, exibe “Limite atingido”.
+
+```json
+{ "type": "progress", "props": { "value": 0.86, "label": "API calls", "warnAt": 0.8 } }
+```
+
+### image
+
+Só URLs `https:` exibem imagens. O CompozyOS descarta imagens sem URL válida.
+
+```json
+{
+  "type": "image",
+  "props": {
+    "url": "https://example.com/graph.png",
+    "alt": "Traffic after the rollout",
+    "aspect": "wide"
+  }
+}
+```
+
+### actions
+
+Botões. Ações `url` abrem um link e ações `copy` copiam texto. Os demais tipos só aparecem onde o host pode executá-los.
+
+```json
+{
+  "type": "actions",
+  "props": {
+    "items": [
+      {
+        "id": "open",
+        "title": "Open in Linear",
+        "kind": "url",
+        "url": "https://linear.app/acme/issue/ENG-142",
+        "primary": true
+      },
+      {
+        "id": "copy",
+        "title": "Copy link",
+        "kind": "copy",
+        "content": "https://linear.app/acme/issue/ENG-142"
+      }
+    ]
+  }
+}
+```
+
+### chart
+
+`line`, `area`, `bar`, `stacked`, `sparkline` ou `heatmap`. Os valores de `previous` aparecem em uma linha tracejada. `null` indica uma lacuna. `limit` traça uma linha de referência pontilhada.
+
+```json
+{
+  "type": "chart",
+  "props": {
+    "kind": "line",
+    "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "series": [
+      {
+        "label": "Visits",
+        "values": [820, 900, null, 1010, 1180],
+        "previous": [700, 760, 790, 810, 820]
+      }
+    ],
+    "format": "compact",
+    "limit": { "value": 1100, "label": "Capacity" },
+    "caption": "Dashed line: the previous week."
+  }
+}
+```
+
+### breakdown
+
+Mostra as partes de um todo em uma barra ou em um anel. Use esse nó no lugar de um gráfico de pizza.
+
+```json
+{
+  "type": "breakdown",
+  "props": {
+    "format": "currency:USD",
+    "items": [
+      { "label": "Compute", "value": 4200 },
+      { "label": "Storage", "value": 1800 },
+      { "label": "Overage", "value": 400, "tone": "warning" }
+    ]
+  }
+}
+```
+
+### list
+
+Linhas com valores opcionais no início e no fim. Use o controle “Mais N” para ver as linhas que excedem `max`.
+
+```json
+{
+  "type": "list",
+  "props": {
+    "max": 3,
+    "items": [
+      {
+        "title": "Ana Souza",
+        "subtitle": "Web",
+        "lead": { "kind": "rank", "value": 1 },
+        "trailing": { "kind": "value", "value": 38 }
+      },
+      {
+        "title": "Leo Park",
+        "lead": { "kind": "avatar", "value": "Leo Park" },
+        "trailing": { "kind": "delta", "value": 4.2, "format": "percent" }
+      }
+    ]
+  }
+}
+```
+
+### timeline
+
+Use `steps` para um processo e `agenda` para uma agenda.
+
+```json
+{
+  "type": "timeline",
+  "props": {
+    "variant": "steps",
+    "entries": [
+      { "time": "09:10", "title": "Build", "state": "done" },
+      { "time": "09:15", "title": "Integration tests", "state": "failed", "detail": "2 failures" },
+      { "title": "Publish", "state": "upcoming" }
+    ]
+  }
+}
+```
+
+### gallery
+
+Cartões com imagens em duas ou três colunas.
+
+```json
+{
+  "type": "gallery",
+  "props": {
+    "columns": 2,
+    "items": [
+      {
+        "image": "https://example.com/hero.png",
+        "title": "Hero banner",
+        "badge": { "label": "Approved", "tone": "success" }
+      },
+      {
+        "image": "https://example.com/social.png",
+        "title": "Social card",
+        "meta": ["1200×630", "PNG"]
+      }
+    ]
+  }
+}
+```
+
+### draft
+
+Uma mensagem para o operador enviar. A ação `copy` ou `prompt_session` com `"content": "$active_draft"` usa a variante selecionada pelo operador.
+
+```json
+{
+  "type": "draft",
+  "props": {
+    "kind": "email",
+    "fields": [{ "label": "To", "value": "ops@acme.com" }],
+    "body": "Hi team, the fix ships today.",
+    "variants": [
+      { "id": "short", "label": "Short", "body": "Hi team, the fix ships today." },
+      {
+        "id": "warm",
+        "label": "Warm",
+        "body": "Hello everyone, thanks for the patience. The fix ships today."
+      }
+    ]
+  }
+}
+```
+
+### sources
+
+Fontes numeradas para os marcadores `[n]` do conteúdo Markdown no mesmo nível.
+
+```json
+{
+  "type": "sources",
+  "props": {
+    "items": [
+      {
+        "id": "memo",
+        "title": "Onboarding change memo",
+        "site": "notion.so",
+        "url": "https://notion.so/acme/onboarding"
+      }
+    ]
+  }
+}
+```
+
+### choice
+
+Uma pergunta com duas a cinco opções. Quando o operador seleciona uma opção, o CompozyOS pede confirmação e envia o título da opção à mesma sessão.
+
+```json
+{
+  "type": "choice",
+  "props": {
+    "question": "What should the agent do next?",
+    "options": [
+      { "id": "deep", "title": "Break the lift down by plan", "recommended": true },
+      { "id": "stop", "title": "Stop here" }
+    ]
+  }
+}
+```
+
+</section>

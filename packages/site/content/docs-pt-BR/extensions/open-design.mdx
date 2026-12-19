@@ -1,0 +1,64 @@
+---
+title: Open Design
+description: Use a extensão integrada open-design para criar e refinar referências de design em HTML ou protótipos com sua biblioteca de componentes.
+---
+
+A extensão integrada `open-design` traz para o CompozyOS uma seleção de orientações de design do OpenDesign e o linter do projeto. Use a extensão para criar uma proposta de interface, um site, uma apresentação em HTML ou um documento visual.
+
+## Comece com uma sessão
+
+Selecione o perfil **open-design** e inicie uma sessão com **open-design-designer**. Descreva o design, anexe o contexto necessário ou indique um arquivo `_uiux.md` no workspace. Basta um pedido curto.
+
+> Crie uma pequena referência em HTML para ações em lote nas sessões em docs/design/session-bulk-actions/index.html.
+> Mostre a seleção, a barra de ações em lote e a confirmação de exclusão. Use o estilo atual do produto.
+
+O designer consulta a interface relevante do projeto e as referências de design selecionadas. Em seguida, grava o HTML em `docs/design/`. Se você especificar o nome do arquivo, ele terá prioridade. O caminho padrão é `docs/design/<slug>/index.html`. Você pode reunir estados relacionados no mesmo quadro. Abra o HTML diretamente e continue os ajustes na mesma sessão. O designer cria uma referência para a implementação e mantém intacto o código de produção do app.
+
+## Crie um protótipo com sua biblioteca de componentes
+
+O formato padrão é HTML. Se o projeto já tiver uma biblioteca de componentes, peça um protótipo que a utilize.
+
+> Crie um protótipo das ações em lote nas sessões com nossa biblioteca de componentes.
+
+Na primeira vez, o designer prepara um ambiente de prototipagem com a skill **open-design-setup**. Ele examina a biblioteca de componentes, a documentação dos componentes, o bundler, os estilos, os providers necessários e as ferramentas de prévia existentes. Em seguida, propõe a configuração mais simples. Pode reutilizar seu Storybook, adicionar uma rota de testes exclusiva para desenvolvimento ou criar um pequeno app de prototipagem. **Ele pede autorização antes de alterar o repositório.** Depois da aprovação, renderiza um pequeno protótipo de teste, verifica os tipos e registra o resultado em `docs/design/prototyping.md`.
+
+```markdown
+---
+target: library
+library: ["@acme/ui"]
+catalog: [packages/ui/src/components]
+prototypes: apps/prototypes/src/designs
+entry: "{slug}/index.tsx"
+dev: bun run --cwd apps/prototypes dev
+preview: "http://localhost:4400/{slug}"
+typecheck: bun run --cwd apps/prototypes typecheck
+evidence: snapshot
+verified: 2026-10-20
+---
+```
+
+Nas sessões seguintes, o designer lê esse arquivo e começa o design de imediato. Defina `target: library` para usar a biblioteca por padrão no projeto. Você ainda pode pedir HTML a qualquer momento. O designer grava os protótipos na pasta registrada, usa apenas os componentes e tokens da biblioteca e verifica os tipos. Também informa a URL da prévia que seu comando de desenvolvimento disponibiliza. O designer salva uma cópia renderizada em `docs/design/<slug>/index.html` para que o linter e o revisor examinem o que você vê. Os protótipos usam dados de exemplo e nunca chamam as APIs do produto.
+
+Se a configuração registrada parar de funcionar após uma atualização de dependência, por exemplo, o designer a corrige com a mesma skill e atualiza `verified`.
+
+## Peça uma revisão independente
+
+Para iniciar um ciclo de revisão completo, peça ao designer que use **open-design-review**. O Loop nativo executa uma rodada de design, o linter original, uma crítica independente e uma conferência final dos hashes dos arquivos. A revisão só termina com a aprovação dos mesmos arquivos que passaram pela verificação. O revisor avalia o layout, o acabamento, a finalidade, os estados, a fidelidade à marca, a acessibilidade e os textos. Ele pede correções ou justifica exceções específicas com base no design system aprovado por você.
+
+A skill de revisão permite até três rodadas completas e para assim que houver aprovação. Ao chamar o Loop diretamente, passe `config_overrides` com `iteration_cap: 3` e `reattempt_strategy: full_body`. Isso mantém o limite de três rodadas independentemente da configuração local e repete o corpo inteiro se uma ação falhar. Consulte o status e os resultados do Loop no inspetor de execuções do CompozyOS. Se o Loop falhar ou esgotar as rodadas, o último HTML permanece no disco com as pendências. O sistema não restaura uma versão anterior automaticamente. Pedidos comuns de design e a entrada `_uiux.md` não iniciam o Loop por conta própria.
+
+O Loop também revisa protótipos que usam a biblioteca. A entrada opcional `target` aceita `auto`, `html` ou `library`. Para esse tipo de protótipo, o revisor também lê os arquivos-fonte e verifica se usam apenas a sua biblioteca. Conclua a configuração do ambiente de prototipagem antes de iniciar o Loop. O Loop nunca altera essa configuração.
+
+## Lint e inspeção visual
+
+A ferramenta `ext__open_design__lint_artifact` lê o HTML no diretório `docs/design/` do workspace ativo. Ela informa os problemas originais de prioridade P0, P1 e P2, as correções propostas e os hashes dos arquivos examinados. Os arquivos permanecem intactos. Passar no lint significa apenas que as regras originais não encontraram problemas P0. Ainda é preciso revisar o visual e a acessibilidade. Interprete as heurísticas com base no pedido e no design system do projeto.
+
+O linter exige **Node.js** no PATH que o CompozyOS usa. Ele dispensa o daemon do OpenDesign e a instalação de pacotes JavaScript. Rejeita caminhos fora de `docs/design/`, links simbólicos nos caminhos dos artefatos, arquivos não regulares e entradas acima do limite. Cada chamada aceita até 32 arquivos HTML, com 1 MiB por arquivo, 8 MiB no total e 30 segundos de execução.
+
+A extensão também inclui a skill compacta **open-design-browser**, adaptada das orientações oficiais do agent-browser. Com a CLI e o navegador instalados, um agente capaz de ler imagens pode abrir o HTML e inspecionar uma captura de tela. A falta de suporte ao navegador não impede um esboço simples. O agente informa quais verificações executou. As capturas usam as ferramentas existentes e dispensam um app de prévia adicional.
+
+## Fontes e operação
+
+A extensão mantém seus próprios prompts, skills, duas referências específicas e o código do linter local. Parte das orientações e regras de lint vem do [OpenDesign](https://github.com/nexu-io/open-design/tree/933dc96038a4ee7a30c56d479f3497ad2716cbb3). A extensão inclui os créditos e as licenças. As referências abordam o acabamento e os quatro formatos de artefato. As diretrizes de design do projeto orientam as escolhas visuais. Você não precisa baixar o repositório de origem, manter um catálogo, executar uma tarefa de sincronização ou iniciar um serviço do OpenDesign.
+
+O perfil fornece dois agentes, quatro skills, um Loop e uma ferramenta. Ele usa o provider de agentes configurado no CompozyOS, sem criar credenciais nem fixar um modelo. Para ativar ou desativar a extensão e examinar os recursos, use o [ciclo de vida das extensões](/docs/extensions/install).
