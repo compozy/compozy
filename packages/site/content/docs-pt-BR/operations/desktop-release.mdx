@@ -1,0 +1,153 @@
+---
+title: "Operações de lançamento para desktop"
+description: "Publique ou corrija os canais de atualização do Electron com artefatos verificados das releases do GitHub e alterações de branch auditáveis."
+---
+
+As versões estáveis para desktop leem manifestos da branch `channel-stable`. As versões da série beta v0.3 leem `channel-beta`. `channel-beta` permanece na versão beta de transição (`0.3.0-beta.39`). O aplicativo dessa versão lê `channel-stable`. Assim, todas as versões beta anteriores podem chegar à versão estável. As versões estáveis publicam somente em `channel-stable`. Os pacotes de cada versão são artefatos imutáveis da release no GitHub. Ao publicar ou corrigir um canal, a operação cria um commit de auditoria e atualiza a branch com compare-and-swap (CAS). A atualização só ocorre se a branch ainda estiver na revisão consultada.
+
+O workflow de release faz as publicações de rotina. Use os comandos a seguir para ensaiar a publicação ou corrigir um canal publicado.
+
+## Dados obrigatórios
+
+Defina `GITHUB_TOKEN` com um token que permita ler a release, criar objetos Git e atualizar a branch do canal. Defina `GITHUB_REPOSITORY` como `owner/name`.
+
+O workspace de publicação contém os seguintes diretórios.
+
+- Um diretório de referência com os artefatos exatos da versão para desktop, `compat.json` e `checksums.txt`.
+- Um diretório de canal com `latest-mac.yml`, `latest-linux.yml` e `generation.json`. Adicione `latest.yml` se a versão incluir o Windows.
+
+O diretório de referência deve conter estes arquivos com os nomes e versões indicados.
+
+- `CompozyOS-<version>-mac-arm64.dmg`
+- `CompozyOS-<version>-mac-arm64.zip`
+- `CompozyOS-<version>-mac-x64.dmg`
+- `CompozyOS-<version>-mac-x64.zip`
+- `CompozyOS-<version>-linux-x64.AppImage`
+- `CompozyOS-<version>-linux-x64.deb`
+
+Se a versão incluir o Windows, adicione os arquivos a seguir.
+
+- `CompozyOS-<version>-win-x64.exe`
+- `CompozyOS-<version>-win-x64.exe.blockmap`
+
+## Assinatura e validação no Windows
+
+`WINDOWS_DESKTOP_RELEASE` controla os pacotes de desktop para Windows no workflow Release. Se a variável estiver ausente ou tiver o valor `false`, o workflow omite o build, a assinatura, o teste básico e o feed do aplicativo para Windows. A geração dos artefatos da CLI e os testes do instalador para Windows no CI continuam ativos.
+
+Depois que a Microsoft aprovar a identidade do Azure Artifact Signing, ative o Windows para a próxima versão.
+
+1. Crie o Certificate Profile na conta aprovada do Azure Artifact Signing.
+2. Defina `AZURE_CERTIFICATE_PROFILE` com o nome exato do Certificate Profile.
+3. Inicie o workflow Release com `windows_signing_check=true` e a referência, a versão e o canal desejados.
+4. Confirme que `Verify Windows Authenticode signatures` passou para o instalador, o aplicativo e o runtime incluído.
+5. Defina a variável `WINDOWS_DESKTOP_RELEASE` do repositório no GitHub Actions como `true`.
+
+A verificação de assinatura gera somente o build para Windows. Ela não cria uma release ou tag nem envia artefatos de desktop.
+
+Mantenha o mesmo valor durante a validação, a publicação e as novas tentativas da mesma versão. Para omitir o Windows em outra versão, remova a variável ou defina-a como `false` antes da validação.
+
+O build das versões para Windows usa `windows-latest` e as versões do Electron e do `electron-builder` fixadas no repositório. A assinatura de produção usa a integração nativa com o Azure Trusted Signing e os segredos da organização `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_CODE_SIGNING_ACCOUNT` e `AZURE_CERTIFICATE_PROFILE`. Conceda ao repositório acesso a esses segredos. Você não precisa criar um certificado PFX nem uma senha.
+
+Defina a variável `AZURE_SIGNING_ENDPOINT` do repositório com o endpoint HTTPS regional da conta. Defina `AZURE_PUBLISHER_NAME` com o Common Name (CN) exato do certificado. Esses metadados públicos identificam o signatário. O pacote inclui o nome do editor em `app-update.yml` para o Electron verificar os próximos instaladores. As credenciais de autenticação permanecem no ambiente do runner. O job de release falha se faltar uma configuração ou se a assinatura Authenticode do instalador, do executável do Electron ou do `compozy.exe` incluído for inválida. Nunca use o certificado temporário do CI em uma versão pública.
+
+Após assinar o runtime, o hook de empacotamento gera novamente o manifesto SHA-256 incluído no pacote. O canal publica `latest.yml`. O instalador exato e seu blockmap passam a integrar o catálogo de checksums e os artefatos imutáveis da release. A leitura de commits antigos do canal aceita a ausência do manifesto do Windows. As publicações com suporte ao Windows exigem esse manifesto.
+
+O CI de PRs instala pacotes NSIS de teste da versão de referência e da próxima versão, assinados com um certificado temporário confiável. Depois, testa a inicialização real do Electron, o controle da CLI por named pipe, a atualização nativa e a preservação dos dados. Os testes básicos da release e da simulação instalam o artefato transferido em um runner Windows novo.
+
+Para gerar um build local no Windows, instale as versões do Go, Bun e Git indicadas no repositório. Em seguida, execute o comando abaixo.
+
+```powershell
+bun install --frozen-lockfile
+bunx turbo run build --filter=compozy-web
+bun run --cwd desktop build
+```
+
+Os pacotes locais só recebem assinatura se você fornecer as credenciais. O job de produção exige assinatura e impede a publicação de pacotes para Windows sem assinatura.
+
+## Como publicar uma geração
+
+```bash
+go run ./cmd/compozy-desktop-release publish \
+  --operation-id "desktop-release-<version>-publish" \
+  --channel stable \
+  --version "<version>" \
+  --repository "$GITHUB_REPOSITORY" \
+  --asset-dir .artifacts/authority \
+  --channel-dir .artifacts/channel \
+  -o json
+```
+
+Passe `--without-windows` se a versão não incluir pacotes de desktop para Windows. A publicação verifica o inventário local exato e o catálogo de checksums. Depois, envia ou verifica cada artefato imutável da release. A operação cria um commit com os manifestos aplicáveis e `generation.json`, depois atualiza `channel-<channel>`. O resultado em JSON inclui `operation`, `channel_ref_before`, `channel_ref_after`, `verified_inventory`, `audit_commit` e `outcome`.
+
+Reutilize o ID da operação ao repetir uma publicação interrompida. Com o mesmo ID, a operação retorna `already_completed` e evita outra mudança de canal.
+
+O arquivo `compat.json` da release contém `min_app_version`, que identifica a versão mais antiga do aplicativo disponível nos canais atendidos. Uma versão estável também atende `channel-beta`, que permanece congelado. O aplicativo de transição instalado por esse canal lê `channel-stable`.
+
+```bash
+go run ./cmd/compozy-desktop-release compatibility-channels --channel stable
+# {"channels":["stable","beta"]}
+go run ./cmd/compozy-desktop-release min-app-version --version <version> \
+  --live <channel-stable version, empty when unpublished> --live <channel-beta version>
+```
+
+## Como migrar da versão beta para a estável
+
+O atualizador de uma versão beta instalada aceita apenas versões beta mais novas da mesma série. O aplicativo lê `channel-beta`. A versão de transição leva essas instalações para `channel-stable` em uma única etapa.
+
+1. Faça o merge das ferramentas da versão estável em `main` enquanto `RELEASE_AUTO_CHANNEL` ainda tiver o valor `beta`.
+2. Execute o workflow de release com `release_version=0.3.0-beta.39`, `release_channel=beta` e `desktop_feed=stable`. Ele publica uma versão preliminar beta e a geração `channel-beta` correspondente. O aplicativo dessa versão lê `channel-stable`.
+3. Defina `RELEASE_AUTO_CHANNEL=stable` e faça o merge da PR da versão estável. A geração fica em `channel-stable`.
+
+As versões beta anteriores passam para a versão de transição. Essa versão recebe a atualização estável. Nunca mais publique em `channel-beta`. Uma nova geração nesse canal impediria a migração das instalações que ainda não chegaram à versão de transição.
+
+## Como selecionar uma geração que já funcionou
+
+Só use um commit do canal com a linha de auditoria exata `known_good=true`. Consulte o histórico em ordem e o registro da geração.
+
+```bash
+git fetch origin channel-stable
+git log --format=fuller origin/channel-stable -- desktop/generation.json
+git show <commit>:desktop/generation.json
+```
+
+Confirme os valores solicitados de `version`, `operation_id`, `published_at` e `min_app_version`. Verifique também se a release da versão no GitHub ainda contém todos os pacotes e `compat.json`. O processo de reparo recusa uma geração com artefatos ausentes ou vazios.
+
+## Como corrigir o canal
+
+```bash
+go run ./cmd/compozy-desktop-release repair \
+  --operation-id "desktop-release-<version>-repair-<incident-id>" \
+  --channel stable \
+  --version "<known-good-version>" \
+  --repository "$GITHUB_REPOSITORY" \
+  -o json
+```
+
+O reparo copia os manifestos de uma geração verificada para um novo commit de auditoria. Em seguida, atualiza o canal para esse commit com CAS. Corrija cada canal afetado separadamente. O commit anterior e a release da versão permanecem intactos.
+
+## Como se recuperar de `channel_cas_conflict`
+
+`channel_cas_conflict` indica que outro processo de publicação atualizou a branch depois da leitura feita por esta operação. Não force o push nem repita a operação imediatamente com outro ID.
+
+1. Busque a branch `channel-<channel>` em conflito e consulte o último `desktop/generation.json`.
+2. Se o registro já contiver o ID da operação, repita o mesmo comando e aceite `already_completed`.
+3. Se outra operação válida tiver concluído a atualização, decida se essa geração deve continuar ativa.
+4. Publique a geração mais recente desejada ou execute `repair` com uma versão já verificada. Use um novo ID exclusivo para o incidente.
+
+As outras falhas determinísticas são `inventory_incomplete`, quando um artefato obrigatório falta ou está vazio, e `verification_failed`, quando há versões, manifestos, checksums, compatibilidade ou respostas do GitHub inválidos.
+
+## Como inspecionar o canal ativo
+
+```bash
+git fetch origin channel-stable channel-beta
+git rev-parse origin/channel-stable origin/channel-beta
+git show origin/channel-stable:desktop/generation.json
+git show origin/channel-stable:desktop/latest-mac.yml
+git show origin/channel-stable:desktop/latest-linux.yml
+# If the release includes Windows:
+git show origin/channel-stable:desktop/latest.yml
+```
+
+O SHA da branch deve coincidir com `channel_ref_after` e `audit_commit` do comando. Os manifestos devem indicar uma única versão e apontar apenas para artefatos imutáveis de `https://github.com/<owner>/<repo>/releases/download/v<version>/...`.
+
+A migração para o Electron já removeu o bucket de distribuição antigo e o registro DNS. As operações de rotina não usam esses recursos. Não os recrie como alternativa. As instalações desatualizadas continuam com falhas de verificação até o operador baixar a versão atual no GitHub.
