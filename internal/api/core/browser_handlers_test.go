@@ -108,9 +108,53 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatalf("settings failure returned %+v, %v", got, err)
 		}
 	})
+	t.Run("Should wake the writer for a sharp still before the next one FPS capture", func(t *testing.T) {
+		t.Parallel()
+		page := &probePage{frame: probeJPEG(t, 8), changes: make(chan []byte, 1)}
+		conn := openProbeSocket(t, page)
+		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		send := func(message string) {
+			t.Helper()
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func(width int) {
+			t.Helper()
+			for {
+				kind, data, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if kind != websocket.BinaryMessage {
+					continue
+				}
+				send(`{"type":"ack"}`)
+				if len(data) == 0 {
+					continue
+				}
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+				if err != nil || cfg.Width != width {
+					t.Fatalf("width = %d, want %d, %v", cfg.Width, width, err)
+				}
+				return
+			}
+		}
+		read(8)
+		send(`{"type":"frame_cap","max_fps":1}`)
+		read(8)
+		page.changes <- probeJPEG(t, 24)
+		read(12)
+		if err := conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		read(24)
+	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
-		conn := openProbeSocket(t)
+		conn := openProbeSocket(t, &probePage{frame: probeJPEG(t, 8)})
 		deadline := time.Now().Add(5 * time.Second)
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
@@ -147,7 +191,8 @@ func TestBrowserStream(t *testing.T) {
 
 type probePage struct {
 	browser.PageDriver
-	frame []byte
+	frame   []byte
+	changes chan []byte
 }
 
 func (*probePage) DriverGeneration() uint64                                         { return 1 }
@@ -155,18 +200,26 @@ func (*probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, err
 func (*probePage) Close(context.Context) error                                      { return nil }
 func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
 	if method == "Page.captureScreenshot" {
+		select {
+		case p.frame = <-p.changes:
+		default:
+		}
 		return json.Unmarshal(p.frame, result)
 	}
 	return nil
 }
 
-func openProbeSocket(t *testing.T) *websocket.Conn {
+func probeJPEG(t *testing.T, width int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, 8)), nil); err != nil {
 		t.Fatal(err)
 	}
-	page := &probePage{frame: []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)}
+	return []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+}
+
+func openProbeSocket(t *testing.T, page *probePage) *websocket.Conn {
+	t.Helper()
 	m := browser.NewService(browser.ServiceConfig{
 		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
 	})
