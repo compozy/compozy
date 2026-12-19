@@ -15,6 +15,7 @@ type runKey struct {
 }
 
 type panelView struct {
+	locale  panelLanguage
 	run     *panelRun
 	updates sdk.PanelSession
 
@@ -30,7 +31,8 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 		session.Annotation.Namespace != Name || session.Annotation.Kind != conductorRole {
 		return contracts.Panel{}, sdk.NewInvalidParamsError("A spec conductor session is required", nil)
 	}
-	tree := panel.New(panel.Empty(contracts.PanelBlock{Title: "Loading spec cycle"}))
+	locale := panelLanguage(req.Locale())
+	tree := panel.New(panel.Empty(contracts.PanelBlock{Title: locale.text("Loading spec cycle")}))
 	key := runKey{session.Workspace, session.ID}
 
 	p.mu.Lock()
@@ -48,7 +50,7 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 		p.runs[key] = run
 		go p.refreshRun(lifetime, run)
 	}
-	view := &panelView{run: run, updates: req.Updates, tree: tree}
+	view := &panelView{locale: locale, run: run, updates: req.Updates, tree: tree}
 	run.views[view] = true
 	p.views[req.ViewSession] = view
 	run.schedule()

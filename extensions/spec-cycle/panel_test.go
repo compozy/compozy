@@ -17,6 +17,24 @@ import (
 
 func TestSpecCyclePanelStates(t *testing.T) {
 	t.Parallel()
+	t.Run("Should translate panel labels without changing stage IDs or user titles", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		source.Title = "Review"
+		english, _ := buildPanel(&source, "", 0)
+		model := panelLanguage("pt-BR").derive(&source)
+		translated, _ := model.tree("", 0, nil)
+		if english.Tabs[0].Title != "Overview" || translated.Tabs[0].Title != "Visão geral" {
+			t.Fatalf("tab titles = %q and %q", english.Tabs[0].Title, translated.Tabs[0].Title)
+		}
+		if translated.Header.Title != "Review" || translated.Tabs[0].ID != english.Tabs[0].ID {
+			t.Fatal("translation changed a user title or tab ID")
+		}
+		track := model.stageTrack()
+		if len(track.Stages) == 0 || track.Stages[0].ID != "spec" || track.Stages[0].Label != "Especificação" {
+			t.Fatalf("unexpected stages: %+v", track.Stages)
+		}
+	})
 	t.Run("Should capitalize a Unicode build layer without corrupting its label", func(t *testing.T) {
 		t.Parallel()
 		source := samplePanelSnapshot()
