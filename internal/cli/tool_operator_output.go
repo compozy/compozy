@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -80,6 +81,16 @@ func (format OutputFormat) toolAvailability(tool *ToolRecord) string {
 	return status
 }
 
+func humanToolTitle(tool *ToolRecord) string {
+	title := tool.Descriptor.DisplayTitle
+	if tool.Descriptor.Source.Kind == toolspkg.SourceBuiltin && usePortuguese() {
+		if localized, found := portugueseOutput()["tool_title."+title]; found {
+			return localized
+		}
+	}
+	return title
+}
+
 func toolInfoBundle(response *ToolResponseRecord) outputBundle {
 	tool := &response.Tool
 	return outputBundle{
@@ -87,7 +98,7 @@ func toolInfoBundle(response *ToolResponseRecord) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: toolOperatorToolIDValue, Value: tool.Descriptor.ToolID.String()},
-				{Label: toolOperatorTitleValue, Value: stringOrDash(tool.Descriptor.DisplayTitle)},
+				{Label: toolOperatorTitleValue, Value: stringOrDash(humanToolTitle(tool))},
 				{Label: toolOperatorBackendValue, Value: string(tool.Descriptor.Backend.Kind)},
 				{Label: toolOperatorSourceValue, Value: toolSourceSummary(tool.Descriptor.Source)},
 				{Label: "Risk", Value: humanState("tool_risk.", string(tool.Descriptor.Risk))},

@@ -1577,3 +1577,32 @@ func TestToolInventoryLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestToolTitleLanguage(t *testing.T) {
+	t.Run("Should localize built-in titles without changing the descriptor", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]}
+		bundle := toolInfoBundle(&response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Ver skill") || !strings.Contains(got, "compozy__skill_view") ||
+			response.Tool.Descriptor.DisplayTitle != "Skill View" {
+			t.Fatalf("native tool = %q, %v", got, err)
+		}
+		response.Tool.Descriptor.DisplayTitle = "active"
+		if got := humanToolTitle(&response.Tool); got != "active" {
+			t.Fatalf("unknown title = %q", got)
+		}
+	})
+	t.Run("Should retain matching MCP and extension titles", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, source := range []toolspkg.SourceKind{toolspkg.SourceMCP, toolspkg.SourceExtension} {
+			response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[1]}
+			response.Tool.Descriptor.Source.Kind = source
+			response.Tool.Descriptor.DisplayTitle = "Skill View"
+			got, err := toolInfoBundle(&response).human()
+			if err != nil || !strings.Contains(got, "Skill View") || strings.Contains(got, "Ver skill") {
+				t.Fatalf("%s tool = %q, %v", source, got, err)
+			}
+		}
+	})
+}
