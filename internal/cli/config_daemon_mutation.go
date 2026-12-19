@@ -382,15 +382,24 @@ func configMutationPath(raw string) ([]string, configSetValueKind, bool, error) 
 func parseDottedConfigPath(raw string) ([]string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil, errors.New("cli: config path is required")
+		return nil, cliErrorf("cli: config path is required")
 	}
 	if strings.ContainsAny(trimmed, "[]") {
-		return nil, fmt.Errorf("cli: config set does not support array paths: %q", trimmed)
+		return nil, cliErrorf("cli: config set does not support array paths: %q", trimmed)
 	}
 	for part := range strings.SplitSeq(trimmed, ".") {
 		if strings.TrimSpace(part) == "" {
-			return nil, fmt.Errorf("cli: config path %q contains an empty segment", trimmed)
+			return nil, cliErrorf("cli: config path %q contains an empty segment", trimmed)
 		}
 	}
-	return compozyconfig.ParseDottedConfigPath(trimmed)
+	path, err := compozyconfig.ParseDottedConfigPath(trimmed)
+	if err != nil {
+		const removed = "removed config key %q: use %q"
+		var key, replacement string
+		if _, scanErr := fmt.Sscanf(err.Error(), removed, &key, &replacement); scanErr == nil &&
+			fmt.Sprintf(removed, key, replacement) == err.Error() {
+			return nil, cliErrorf(removed, key, replacement)
+		}
+	}
+	return path, err
 }

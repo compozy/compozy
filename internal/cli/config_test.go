@@ -3488,3 +3488,44 @@ func TestConfigValueLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestConfigScopeLanguage(t *testing.T) {
+	t.Run("Should preserve global config paths, command options and the policy error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateConfigMutationScope(compozyconfig.WriteScopeWorkspace, []string{"computers", "active"})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"computers.active\" é exclusivo do escopo global") ||
+			!strings.Contains(got, "--scope user") || !strings.Contains(err.Error(), "is global-only") ||
+			errors.Unwrap(err) == nil {
+			t.Fatalf("scope error = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should preserve quoted source and replacement keys", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseDottedConfigPath("agents.stays_on.active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"agents.stays_on.active\" foi removida. Use \"agents.always_on.active\"") ||
+			!strings.Contains(err.Error(), "removed config key") {
+			t.Fatalf("key migration = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should localize retired key warnings only in human mode", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const key = "raise_on_focus"
+		for _, format := range []string{"human", "json"} {
+			deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+			_, stderr, err := executeRootCommand(t, deps, "config", "set", "window_manager."+key,
+				"true", "--scope", "user", "-o", format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := windowmanager.RetiredConfigWarning(key, false)
+			if format == "human" {
+				want = "o sistema ignora a chave descontinuada window_manager.raise_on_focus"
+			}
+			if !strings.Contains(stderr, want) {
+				t.Fatalf("%s warning = %q, want %q", format, stderr, want)
+			}
+		}
+	})
+}
