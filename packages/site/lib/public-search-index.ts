@@ -211,11 +211,12 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
     structuredData: { headings: [], contents: [] },
   };
 
-  const entries = extensionEntries
-    .map(entry => localizedEntry(entry, locale))
-    .map<AdvancedIndex>(entry => ({
-      id: marketplaceEntryPath(entry),
-      url: marketplaceEntryPath(entry),
+  const entries = extensionEntries.map<AdvancedIndex>(source => {
+    const entry = localizedEntry(source, locale);
+    const url = marketplaceEntryPath(entry);
+    return {
+      id: url,
+      url,
       title: entry.name,
       description: entry.description,
       breadcrumbs: ["Marketplace"],
@@ -226,7 +227,8 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
           { heading: undefined, content: joinContent(entry.description, installCommand(entry)) },
         ],
       },
-    }));
+    };
+  });
 
   const plugins = marketplacePlugins.map<AdvancedIndex>(entry => ({
     id: marketplacePluginPath(entry),
@@ -246,9 +248,9 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
     },
   }));
 
-  const bundled = bundledExtensions
-    .map(extension => localizedBundle(extension, locale))
-    .map<AdvancedIndex>(extension => ({
+  const bundled = bundledExtensions.map<AdvancedIndex>(source => {
+    const extension = localizedBundle(source, locale);
+    return {
       id: extension.path,
       url: extension.path,
       title: `${extension.displayName} — Marketplace`,
@@ -271,7 +273,8 @@ function buildMarketplaceIndexes(locale: Locale): AdvancedIndex[] {
           },
         ],
       },
-    }));
+    };
+  });
 
   return [overview, ...entries, ...plugins, ...bundled];
 }

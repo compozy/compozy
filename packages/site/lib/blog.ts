@@ -16,9 +16,13 @@ const sortedPostsCache = posts.toSorted(
     a.slug.localeCompare(b.slug)
 );
 
-const englishToc = new Map(
-  sortedPostsCache.filter(post => post.locale === "en").map(post => [post.slug, post.toc])
-);
+const englishPosts: Post[] = [];
+const englishToc = new Map<Post["slug"], Post["toc"]>();
+for (const post of sortedPostsCache) {
+  if (post.locale !== "en") continue;
+  englishPosts.push(post);
+  englishToc.set(post.slug, post.toc);
+}
 
 function preservePostLinks(items: Post["toc"], base: Post["toc"]): Post["toc"] {
   return items.map((item, index) => {
@@ -33,10 +37,11 @@ function preservePostLinks(items: Post["toc"], base: Post["toc"]): Post["toc"] {
 }
 
 const localizedPosts = {
-  en: sortedPostsCache.filter(post => post.locale === "en"),
-  "pt-BR": sortedPostsCache
-    .filter(post => post.locale === "pt-BR")
-    .map(post => ({ ...post, toc: preservePostLinks(post.toc, englishToc.get(post.slug) ?? []) })),
+  en: englishPosts,
+  "pt-BR": sortedPostsCache.flatMap(post => {
+    if (post.locale !== "pt-BR") return [];
+    return [{ ...post, toc: preservePostLinks(post.toc, englishToc.get(post.slug) ?? []) }];
+  }),
 };
 
 export function allPosts(locale: Locale = "en"): Post[] {
