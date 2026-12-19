@@ -8,7 +8,7 @@ import type { Plugin } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const messages = join(root, "messages");
-const registry = join(root, "src", "locales.json");
+const registry = join(root, "src", "locale-registry.json");
 const generator = join(root, "scripts", "generate.ts");
 const execute = promisify(execFile);
 

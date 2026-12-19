@@ -1,7 +1,7 @@
 # Localize a feature
 
 Implement each human-facing change in every locale in the same commit or PR.
-See [the locale registry](src/locales.json) for the supported codes and language names.
+See [the locale registry](src/locale-registry.json) for the supported codes and language names.
 English is the base language. Brazilian Portuguese uses `pt-BR`.
 
 ## Author messages
@@ -58,7 +58,7 @@ Never change global state for a server request. The interface language does not 
 Preserve the React tree, active sessions, focus and drafts during a switch.
 Do not change route keys or reload windows. Never translate DOM text or stored data.
 
-To add a locale, add its tag and self-name to `names` in `src/locales.json`.
+To add a locale, add its tag and self-name to `names` in `src/locale-registry.json`.
 Supply each domain file and corresponding content for every affected surface.
 Language-only matches use the base locale first, then the other tags in lexical order.
 

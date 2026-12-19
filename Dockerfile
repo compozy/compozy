@@ -15,7 +15,7 @@ COPY internal/redact ./internal/redact
 COPY internal/actor ./internal/actor
 COPY internal/uilocale ./internal/uilocale
 COPY packages/i18n/native.go ./packages/i18n/native.go
-COPY packages/i18n/src/locales.json ./packages/i18n/src/locales.json
+COPY packages/i18n/src/locale-registry.json ./packages/i18n/src/locale-registry.json
 COPY packages/i18n/messages/native_admin ./packages/i18n/messages/native_admin
 COPY packages/i18n/messages/native_cloud ./packages/i18n/messages/native_cloud
 COPY packages/i18n/messages/native_cloud_error ./packages/i18n/messages/native_cloud_error

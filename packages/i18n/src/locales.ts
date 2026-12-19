@@ -1,4 +1,4 @@
-import registry from "./locales.json" with { type: "json" };
+import registry from "./locale-registry.json" with { type: "json" };
 
 export type Locale = keyof typeof registry.names;
 export type LocalePreference = Locale | "system";
@@ -8,7 +8,8 @@ export function isLocale(value: unknown): value is Locale {
   return typeof value === "string" && Object.hasOwn(localeNames, value);
 }
 
-if (!isLocale(registry.base)) throw new Error("Register the base language in locales.json.");
+if (!isLocale(registry.base))
+  throw new Error("Register the base language in locale-registry.json.");
 export const baseLocale: Locale = registry.base;
 // Keep the same fallback order for the browser, desktop and native catalog readers.
 export const locales = Object.freeze([
