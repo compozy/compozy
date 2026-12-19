@@ -6,35 +6,38 @@ description: "Referência para declarar hooks do CompozyOS, critérios de corres
 Uma declaração de hook vincula um evento a um executor. O matcher determina se o hook se aplica. O executor recebe o payload e escreve um patch. O CompozyOS normaliza as declarações dos arquivos de configuração, definições de agentes, skills e manifestos de extensões em um único fluxo determinístico.
 
 <OperatorNote>
-  Os tipos de executor atuais são `subprocess`, `native` e o tipo reservado `wasm`. Esta implementação não inclui executores próprios dos tipos `http` ou `agent`. Encapsule chamadas HTTP em um comando de subprocesso. Se o hook precisar da API do host do CompozyOS, crie uma extensão que execute em um subprocesso.
+  Os tipos de executor atuais são `subprocess`, `native` e o tipo reservado `wasm`. Esta
+  implementação não inclui executores próprios dos tipos `http` ou `agent`. Encapsule chamadas HTTP
+  em um comando de subprocesso. Se o hook precisar da API do host do CompozyOS, crie uma extensão
+  que execute em um subprocesso.
 </OperatorNote>
 
 ## Origens das declarações
 
-| Origem | Onde declarar | Observações |
-| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config` | `[[hooks.declarations]]` no TOML de configuração do CompozyOS | A resolução do workspace carrega declarações das configurações globais e do workspace. |
-| `agent_definition` | `hooks:` em YAML ou `[[hooks]]` em TOML no frontmatter de `AGENT.md` | O CompozyOS restringe o matcher ao nome do agente e recusa um `matcher.agent_name` conflitante. |
-| `skill` | `metadata.compozy.hooks` no frontmatter de `SKILL.md` | Hooks de skills do Marketplace ficam bloqueados, salvo autorização em `skills.allowed_marketplace_hooks`. |
-| `extension` | `[[resources.hooks]]` em `extension.toml` ou `extension.json` | Os hooks de extensões são executados na raiz da extensão e recebem `metadata.extension`. A lista é gerada a partir dos eventos de hooks aceitos pelo SDK para extensões em subprocessos. |
-| `native` | Apenas no código do daemon | Usado pelos hooks internos do runtime com executores em Go. Os usuários não devem declarar hooks `native`. |
+| Origem             | Onde declarar                                                        | Observações                                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`           | `[[hooks.declarations]]` no TOML de configuração do CompozyOS        | A resolução do workspace carrega declarações das configurações globais e do workspace.                                                                                                   |
+| `agent_definition` | `hooks:` em YAML ou `[[hooks]]` em TOML no frontmatter de `AGENT.md` | O CompozyOS restringe o matcher ao nome do agente e recusa um `matcher.agent_name` conflitante.                                                                                          |
+| `skill`            | `metadata.compozy.hooks` no frontmatter de `SKILL.md`                | Hooks de skills do Marketplace ficam bloqueados, salvo autorização em `skills.allowed_marketplace_hooks`.                                                                                |
+| `extension`        | `[[resources.hooks]]` em `extension.toml` ou `extension.json`        | Os hooks de extensões são executados na raiz da extensão e recebem `metadata.extension`. A lista é gerada a partir dos eventos de hooks aceitos pelo SDK para extensões em subprocessos. |
+| `native`           | Apenas no código do daemon                                           | Usado pelos hooks internos do runtime com executores em Go. Os usuários não devem declarar hooks `native`.                                                                               |
 
 ## Referência dos campos
 
-| Campo | Obrigatório | Significado |
-| --------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `name` | Sim | Nome estável do hook usado no catálogo e no histórico de execução. |
-| `event` | Sim | Um evento do [catálogo de eventos](/docs/hooks/event-catalog). |
-| `mode` | Não | O padrão é `async`. Use `sync` apenas para eventos que aceitem execução síncrona. |
-| `required` | Não | Se o valor for `true`, o hook deverá ser `sync`. Uma falha de execução interrompe o despacho. |
-| `priority` | Não | No mesmo grupo de origem, valores maiores têm precedência. |
-| `timeout` | Não | Duração no formato de Go, como `5s` ou `250ms`. O padrão para hooks de subprocessos é `5s`. |
-| `matcher` | Não | Filtros específicos da família. Campos vazios do matcher aceitam qualquer valor. |
-| `command` | Para hooks de subprocessos | Nome ou caminho do executável. Quando há um `command`, o tipo de executor inferido é `subprocess`. |
-| `args` | Não | Argumentos passados diretamente ao executável. O CompozyOS não inicia um shell de forma implícita. |
-| `env` | Não | Variáveis de ambiente adicionais para o processo do hook. |
-| `executor.kind` | Não para comandos de subprocessos | Tipo explícito do executor. Use `subprocess` para hooks declarados pelo usuário. |
-| `executor.command`, `executor.args`, `executor.env` | Não | Formato de executor aninhado. Não combine campos de executor aninhados com `command`, `args` ou `env` no nível superior. |
+| Campo                                               | Obrigatório                       | Significado                                                                                                              |
+| --------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `name`                                              | Sim                               | Nome estável do hook usado no catálogo e no histórico de execução.                                                       |
+| `event`                                             | Sim                               | Um evento do [catálogo de eventos](/docs/hooks/event-catalog).                                                           |
+| `mode`                                              | Não                               | O padrão é `async`. Use `sync` apenas para eventos que aceitem execução síncrona.                                        |
+| `required`                                          | Não                               | Se o valor for `true`, o hook deverá ser `sync`. Uma falha de execução interrompe o despacho.                            |
+| `priority`                                          | Não                               | No mesmo grupo de origem, valores maiores têm precedência.                                                               |
+| `timeout`                                           | Não                               | Duração no formato de Go, como `5s` ou `250ms`. O padrão para hooks de subprocessos é `5s`.                              |
+| `matcher`                                           | Não                               | Filtros específicos da família. Campos vazios do matcher aceitam qualquer valor.                                         |
+| `command`                                           | Para hooks de subprocessos        | Nome ou caminho do executável. Quando há um `command`, o tipo de executor inferido é `subprocess`.                       |
+| `args`                                              | Não                               | Argumentos passados diretamente ao executável. O CompozyOS não inicia um shell de forma implícita.                       |
+| `env`                                               | Não                               | Variáveis de ambiente adicionais para o processo do hook.                                                                |
+| `executor.kind`                                     | Não para comandos de subprocessos | Tipo explícito do executor. Use `subprocess` para hooks declarados pelo usuário.                                         |
+| `executor.command`, `executor.args`, `executor.env` | Não                               | Formato de executor aninhado. Não combine campos de executor aninhados com `command`, `args` ou `env` no nível superior. |
 
 O CompozyOS define os valores de `source` e `skill_source` na saída do catálogo conforme o local da declaração. Em geral, você não escreve esses campos.
 
@@ -67,13 +70,13 @@ O CompozyOS ordena os hooks por origem, depois por prioridade e, por fim, por no
 
 A tabela mostra as prioridades padrão.
 
-| Origem | Prioridade padrão |
-| ------------------ | ---------------: |
-| `native` | `1000` |
-| `config` | `500` |
-| `extension` | `300` |
-| `agent_definition` | `100` |
-| `skill` | `0` |
+| Origem             | Prioridade padrão |
+| ------------------ | ----------------: |
+| `native`           |            `1000` |
+| `config`           |             `500` |
+| `extension`        |             `300` |
+| `agent_definition` |             `100` |
+| `skill`            |               `0` |
 
 A origem é o primeiro critério de ordenação. Assim, os hooks de extensões sempre vêm depois de todos os hooks de configuração e antes dos hooks de definições de agentes, independentemente da `priority` declarada.
 
@@ -87,22 +90,22 @@ Campos de texto de um matcher aceitam valores exatos ou curingas de `path.Match`
 
 Cada família de eventos aceita apenas seus próprios campos de matcher.
 
-| Família | Campos de matcher permitidos |
+| Família      | Campos de matcher permitidos                                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `session` | `agent_name`, `workspace_id`, `workspace_root`, `session_type` |
-| `input` | `agent_name`, `workspace_id`, `workspace_root`, `input_class` |
-| `prompt` | `agent_name`, `workspace_id`, `workspace_root`, `input_class` |
-| `event` | `agent_name`, `workspace_id`, `acp_event_type`, `turn_id` |
-| `automation` | `agent_name`, `workspace_id` |
-| `agent` | `agent_name`, `workspace_id`, `workspace_root` |
-| `turn` | `agent_name`, `workspace_id`, `workspace_root`, `input_class` |
-| `tool` | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only` |
-| `permission` | `tool_name`, `decision_class` |
-| `message` | `workspace_id`, `message_role`, `message_delta_type` |
-| `context` | `workspace_id`, `compaction_trigger` |
-| `loop` | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id` |
-| `spawn` | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
-| `subagent` | `workspace_id` |
+| `session`    | `agent_name`, `workspace_id`, `workspace_root`, `session_type`                                                           |
+| `input`      | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
+| `prompt`     | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
+| `event`      | `agent_name`, `workspace_id`, `acp_event_type`, `turn_id`                                                                |
+| `automation` | `agent_name`, `workspace_id`                                                                                             |
+| `agent`      | `agent_name`, `workspace_id`, `workspace_root`                                                                           |
+| `turn`       | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
+| `tool`       | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only`                               |
+| `permission` | `tool_name`, `decision_class`                                                                                            |
+| `message`    | `workspace_id`, `message_role`, `message_delta_type`                                                                     |
+| `context`    | `workspace_id`, `compaction_trigger`                                                                                     |
+| `loop`       | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`                                                      |
+| `spawn`      | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
+| `subagent`   | `workspace_id`                                                                                                           |
 
 A estrutura interna do matcher contém `agent_type`, mas nenhuma família de eventos atual aceita esse campo. Usá-lo em uma declaração causa falha na validação.
 
@@ -110,12 +113,12 @@ O campo `compaction_trigger` aceita `requested` ou `agent`. Ele restringe um hoo
 
 O campo `compaction_trigger` substitui os matchers antigos `compaction_reason` e `compaction_strategy`. O tratamento de cada um depende da origem da declaração.
 
-| Origem | Tratamento |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config` (`[[hooks.declarations]]` em um `config.toml`) | Durante a leitura, as duas chaves saem do matcher e ficam arquivadas no fim do mesmo arquivo. Consulte [Arquivamento de configurações descontinuadas](/docs/configuration/config-toml#archived-retired-settings). |
-| `agent_definition` (`hooks` em `AGENT.md`) | O CompozyOS ignora as duas chaves e registra um aviso `agent.retired_entries_ignored` por carregamento, com o nome de `agent` e as `entries` ignoradas, como `hooks[0].matcher.compaction_reason`. Ele não reescreve `AGENT.md`. |
-| `extension` (`[[resources.hooks]]` em `extension.toml`/`.json`) | A declaração falha na validação. Essa extensão não é carregada. O CompozyOS e as demais extensões ainda iniciam. |
-| `skill` (`metadata.compozy.hooks` em `SKILL.md`) | A declaração falha na validação e a skill não é carregada. |
+| Origem                                                          | Tratamento                                                                                                                                                                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config` (`[[hooks.declarations]]` em um `config.toml`)         | Durante a leitura, as duas chaves saem do matcher e ficam arquivadas no fim do mesmo arquivo. Consulte [Arquivamento de configurações descontinuadas](/docs/configuration/config-toml#archived-retired-settings).                |
+| `agent_definition` (`hooks` em `AGENT.md`)                      | O CompozyOS ignora as duas chaves e registra um aviso `agent.retired_entries_ignored` por carregamento, com o nome de `agent` e as `entries` ignoradas, como `hooks[0].matcher.compaction_reason`. Ele não reescreve `AGENT.md`. |
+| `extension` (`[[resources.hooks]]` em `extension.toml`/`.json`) | A declaração falha na validação. Essa extensão não é carregada. O CompozyOS e as demais extensões ainda iniciam.                                                                                                                 |
+| `skill` (`metadata.compozy.hooks` em `SKILL.md`)                | A declaração falha na validação e a skill não é carregada.                                                                                                                                                                       |
 
 Uma declaração de `config.toml` ou `AGENT.md` continua ativa sem filtro de disparo. Assim, ela observa cada compactação, qualquer que seja o `trigger`. O restante do matcher ainda passa por validação. Um campo desconhecido ou malformado ao lado das chaves descontinuadas continua a ser recusado. O CompozyOS remove a camada de compatibilidade de `config.toml` e `AGENT.md` na versão v0.7.0. Antes disso, troque as duas chaves por `compaction_trigger`.
 
@@ -140,11 +143,11 @@ Declarações salvas com eventos descontinuados `task.*` ou `coordinator.*` ou c
 
 ## Executores
 
-| Tipo | Quem deve usar | Comportamento |
-| ------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Tipo         | Quem deve usar                                                               | Comportamento                                                                                 |
+| ------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `subprocess` | Declarações de hooks de usuários, configurações, agentes, skills e extensões | Executa um programa local. Recebe o payload JSON por stdin e devolve o patch JSON por stdout. |
-| `native` | Apenas hooks internos do daemon | Vincula um executor em Go fornecido pelo daemon. Fontes não nativas não podem usá-lo. |
-| `wasm` | Reservado | O tipo existe, mas a execução ainda informa que o recurso não foi implementado. |
+| `native`     | Apenas hooks internos do daemon                                              | Vincula um executor em Go fornecido pelo daemon. Fontes não nativas não podem usá-lo.         |
+| `wasm`       | Reservado                                                                    | O tipo existe, mas a execução ainda informa que o recurso não foi implementado.               |
 
 Detalhes de subprocessos
 
@@ -271,11 +274,11 @@ Matchers de eventos de ferramentas usam o `tool_id` canônico, como `compozy__wo
 
 Os tipos de executor HTTP e agente ainda não estão implementados para hooks. Use um dos padrões a seguir.
 
-| Necessidade | Padrão atual |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Chamar um endpoint HTTP em um hook | Use um hook `subprocess` que execute `curl`, `node`, `python` ou outro cliente. |
-| Iniciar ou inspecionar sessões do CompozyOS no código de uma extensão | Crie uma extensão de subprocesso e solicite ações da API do host, como `sessions/list` ou `sessions/create`. |
-| Manter uma integração de longa duração com uma plataforma | Crie um subprocesso de extensão. Quando os hooks precisarem alterar payloads do runtime, use comandos curtos que leiam stdin e escrevam em stdout. |
+| Necessidade                                                           | Padrão atual                                                                                                                                       |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chamar um endpoint HTTP em um hook                                    | Use um hook `subprocess` que execute `curl`, `node`, `python` ou outro cliente.                                                                    |
+| Iniciar ou inspecionar sessões do CompozyOS no código de uma extensão | Crie uma extensão de subprocesso e solicite ações da API do host, como `sessions/list` ou `sessions/create`.                                       |
+| Manter uma integração de longa duração com uma plataforma             | Crie um subprocesso de extensão. Quando os hooks precisarem alterar payloads do runtime, use comandos curtos que leiam stdin e escrevam em stdout. |
 
 Exemplo de wrapper HTTP
 
@@ -295,13 +298,13 @@ O CompozyOS salva as execuções de hooks por sessão. Cada execução registra 
 
 Resultados possíveis
 
-| Resultado | Significado |
-| ---------- | -------------------------------------------------------------------- |
-| `applied` | O hook foi executado e o patch foi aceito. |
-| `denied` | O hook retornou um patch de recusa. |
-| `failed` | O executor falhou ou gerou um patch inválido. |
-| `skipped` | O hook não foi executado porque o despacho excedeu o limite de profundidade. |
-| `dropped` | A fila assíncrona estava cheia. |
+| Resultado  | Significado                                                                    |
+| ---------- | ------------------------------------------------------------------------------ |
+| `applied`  | O hook foi executado e o patch foi aceito.                                     |
+| `denied`   | O hook retornou um patch de recusa.                                            |
+| `failed`   | O executor falhou ou gerou um patch inválido.                                  |
+| `skipped`  | O hook não foi executado porque o despacho excedeu o limite de profundidade.   |
+| `dropped`  | A fila assíncrona estava cheia.                                                |
 | `rejected` | Uma proteção recusou o patch, por exemplo, por tentativa de elevar permissões. |
 
 Examine o catálogo resolvido e o histórico de execução pelas interfaces equivalentes da CLI e das ferramentas.
