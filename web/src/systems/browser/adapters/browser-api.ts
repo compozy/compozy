@@ -163,6 +163,15 @@ export const browserApi = {
       signal,
     });
   },
+  previewProfileClear(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    // Older daemons reject this body but ignore the query on an empty clear request.
+    return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
+      method: "POST",
+      params: { preview: true },
+      body: { preview: true },
+      signal,
+    });
+  },
   clearProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
       method: "POST",

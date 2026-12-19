@@ -1,13 +1,14 @@
 import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { browserQueries, type BrowserWindowOptions } from "@/systems/browser";
+import { browserQueries, type BrowserScope, type BrowserWindowOptions } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   getSessionDisplayTitle,
+  sessionScopedDetailOptions,
   useSessionCatalog,
   useSessionCreateActions,
 } from "@/systems/session";
@@ -64,6 +65,7 @@ export function useBrowserWindowController(windowId: string) {
   const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const focused = useDesktop(state => state.focusedId === windowId);
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
+  const serverSessions = useServerSessions(scope, view.mode === "start" && !aggregate);
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
     workspace,
     profile,
@@ -108,7 +110,7 @@ export function useBrowserWindowController(windowId: string) {
     visible,
     onClose: () => void coordinator.userClose(windowId),
     readOnly: aggregate,
-    sessions,
+    sessions: view.mode === "start" ? serverSessions : sessions,
     targetSessionId,
     onOpenSession,
     onOpenStart: () => openStatic("/browser"),
@@ -145,6 +147,30 @@ export function useBrowserWindowController(windowId: string) {
     },
     onCreateSession: () => openForAgent("", { ...scope, fixedComputer: true }),
   } satisfies BrowserWindowOptions;
+}
+
+function useServerSessions(scope: BrowserScope, enabled: boolean) {
+  // Start owns discovery. Observe its cache without starting a second refresh interval.
+  const servers = useQuery({
+    ...browserQueries.servers(scope),
+    enabled: false,
+    subscribed: enabled,
+  });
+  const { workspaceId, profile, computerId } = scope;
+  const ids =
+    enabled && workspaceId && profile
+      ? [...new Set(servers.data?.servers.map(server => server.session_id).filter(Boolean))]
+      : [];
+  const details = useQueries({
+    queries: ids.map(id =>
+      sessionScopedDetailOptions(id, { profile: profile ?? "" }, { computerId, liveTail: false })
+    ),
+  });
+  return details.flatMap(({ data, isError }) =>
+    data && !isError && (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId
+      ? [{ id: data.id, title: getSessionDisplayTitle(data) }]
+      : []
+  );
 }
 
 function useBrowserSessions(

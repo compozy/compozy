@@ -95,6 +95,15 @@ export const browserQueries = {
       enabled: active(scope) && Boolean(id),
       retry: false,
     }),
+  clearPreview: (scope: BrowserScope, id: string) =>
+    queryOptions({
+      queryKey: keys.clearPreview(scope, id),
+      queryFn: ({ signal }) => api.previewProfileClear(scope, id, signal),
+      enabled: active(scope) && Boolean(id),
+      refetchOnMount: "always",
+      gcTime: 0,
+      retry: false,
+    }),
   profiles: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.profiles(scope),

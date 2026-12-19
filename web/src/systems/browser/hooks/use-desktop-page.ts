@@ -1,6 +1,11 @@
 import { leaseDesktopGuest, retryDesktopGuest } from "../lib/desktop-guest-layer";
-import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
+import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { browserKeys } from "../lib/query-keys";
+import { BrowserPageContext } from "./use-browser-page-events";
+import { useBrowserTabStream } from "./use-browser-tab-stream";
 import {
   acceptsDesktopInput,
   subscribeToBrowser,
@@ -49,6 +54,8 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
 
 export function useDesktopPage({
   bridge,
+  scope,
+  visible = true,
   tab,
   interactive,
   annotationSessionId,
@@ -59,6 +66,34 @@ export function useDesktopPage({
   const guest = useDesktopGuest(bridge, tab);
   const locked = !acceptsDesktopInput(tab, interactive, annotationSessionId);
   const id = tab.tab_id;
+  const client = useQueryClient();
+  const page = useContext(BrowserPageContext);
+  const documentVisible = useDocumentVisible();
+  const refresh = () =>
+    void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id), exact: true });
+  // The guest paints the page. The read viewer only signals changes to the operator's tab.
+  useBrowserTabStream({
+    scope,
+    tabId: id,
+    enabled: visible && documentVisible && !tab.control.draining,
+    readOnly: true,
+    paused: true,
+    onFrame: () => {},
+    onTabMissing: refresh,
+    onEvent(event) {
+      switch (event.type) {
+        case "control":
+        case "navigation":
+        case "dialog":
+        case "file_chooser":
+          refresh();
+          break;
+        case "annotation_ended":
+          page?.annotationEnded?.(event.annotation_session_id, event.document_seq);
+          break;
+      }
+    },
+  });
   const [cursor, setCursor] = useState<BrowserPoint>();
   const [turn, setTurn] = useState(false);
   const popup = useEffectEvent(onPopup);

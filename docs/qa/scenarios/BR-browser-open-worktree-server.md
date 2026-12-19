@@ -32,5 +32,8 @@ Integrated Browser · S8 · US-004 · E2E-003
 12. Ask an agent to open a persistent background tab. Record its ID and restart the test daemon.
 13. Find the muted **Dormant** label in **Open tabs** and in the matching address suggestion.
 14. Select the suggestion. Verify that the page resumes with the same tab ID and no duplicate.
+15. Release control of a background tab. Select **Close tab** in **Open tabs**. Cancel the confirmation.
+16. Repeat with a monitored tab. Verify that **Close idle tabs** preserves both tabs.
+17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.
