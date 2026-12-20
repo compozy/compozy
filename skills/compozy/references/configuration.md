@@ -413,8 +413,8 @@ requested through the surfaces in
 `[session.spawn] max_children` (default `5`, at least `1`) sets the live governed-child cap of a
 session whose stored spawn budget has no cap: user sessions and sessions created with `--parent`.
 A spawned child stores the cap of its parent at creation, so a changed value does not change
-existing children. The key is global-only: a workspace `config.toml` that sets it fails to load, and
-`compozy config set --scope workspace` refuses it. Changes require a daemon restart. Spawn refusals
+existing children. The key is global-only: a workspace or profile `config.toml` that sets it fails to
+load, and workspace-scope or profile-scope writes refuse it. Changes require a daemon restart. Spawn refusals
 for a default cap name `session.spawn.max_children` in their recovery text.
 
 ## Session Checkpoints

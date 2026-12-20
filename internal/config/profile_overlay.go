@@ -27,6 +27,7 @@ var profileOverlayDeniedPaths = [][]string{
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
+	sessionSpawnSegments,
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
