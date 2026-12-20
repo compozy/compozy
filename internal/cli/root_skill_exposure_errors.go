@@ -10,7 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 )
 
-func renderSkillExposureExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderSkillExposureExecutionError(err error) (string, bool) {
 	payload, ok := skillExposureErrorPayload(err)
 	if !ok {
 		return "", false
@@ -22,20 +22,28 @@ func renderSkillExposureExecutionError(err error) (string, bool) {
 			failures++
 		}
 	}
-	count := skillExposureFailureCount(failures, len(payload.Results))
+	count := format.skillExposureFailureCount(failures, len(payload.Results))
 	if payload.RolledBack != nil && *payload.RolledBack {
-		count += humanLabel("; completed targets rolled back")
+		count += format.label("; completed targets rolled back")
 	}
-	title := fmt.Sprintf(humanLabel("Error: skill exposure failed (%s)"), count)
+	title := fmt.Sprintf(format.label("Error: skill exposure failed (%s)"), count)
 	if createdErr, created := errors.AsType[*skillCreatedExposureError](err); created && createdErr != nil {
-		title += humanLabel(" — the skill was created; fix the cause and run `compozy skill expose`")
+		title += format.label(" — the skill was created; fix the cause and run `compozy skill expose`")
 	}
 	lines := []string{title}
 	for _, result := range payload.Results {
 		if result.OK || result.Error == nil {
 			continue
 		}
-		detail := exposureFailureDetail(*result.Error)
+		var detail string
+		switch {
+		case result.Error.OccupiedBy != "":
+			detail = format.label("occupied by ") + result.Error.OccupiedBy
+		case format == OutputHuman:
+			detail = exposureFailureDetail(*result.Error)
+		default:
+			detail = strings.TrimSpace(result.Error.Message)
+		}
 		line := "  " + result.Target + "  " + result.Error.Code
 		if detail != "" {
 			line += " — " + detail
@@ -45,20 +53,17 @@ func renderSkillExposureExecutionError(err error) (string, bool) {
 	return strings.Join(lines, "\n"), true
 }
 
-func skillExposureFailureCount(failures, total int) string {
+func (format OutputFormat) skillExposureFailureCount(failures, total int) string {
 	if total > 1 {
-		return fmt.Sprintf(humanLabel("%s of %s targets"), OutputHuman.count(failures), OutputHuman.count(total))
+		return fmt.Sprintf(format.label("%s of %s targets"), format.count(failures), format.count(total))
 	}
 	if failures == 1 {
-		return humanLabel("1 target")
+		return format.label("1 target")
 	}
-	return fmt.Sprintf(humanLabel("%s targets"), OutputHuman.count(failures))
+	return fmt.Sprintf(format.label("%s targets"), format.count(failures))
 }
 
 func exposureFailureDetail(payload contract.SkillExposureErrorPayload) string {
-	if payload.OccupiedBy != "" {
-		return humanLabel("occupied by ") + payload.OccupiedBy
-	}
 	message := strings.TrimSpace(payload.Message)
 	if !usePortuguese() {
 		return message

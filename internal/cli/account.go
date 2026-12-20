@@ -409,26 +409,26 @@ func accountLoginFailure(code string) error {
 	}
 }
 
-func renderAccountExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderAccountExecutionError(err error) (string, bool) {
 	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
 		switch failure.payload.Code {
 		case "sign_in_required":
-			return humanLabel(accountSignInHint), true
+			return format.label(accountSignInHint), true
 		case "installation_linked_to_other_account", "logout_requires_unlink":
-			return humanLabel(failure.payload.Error), true
+			return format.label(failure.payload.Error), true
 		case "account_login_expired", "account_operation_failed", "account_cloud_unreachable",
 			"account_suspended", "dpop_invalid", accountAccessDenied, "account_token_local_only",
 			"account_credentials_unavailable", "account_unavailable":
-			if usePortuguese() {
+			if format == OutputHuman && usePortuguese() {
 				if message, found := portugueseOutput()[failure.payload.Error]; found {
-					return humanLabel(humanErrorPrefix) + message, true
+					return format.label(humanErrorPrefix) + message, true
 				}
 			}
 		}
 	}
-	if _, ok := errors.AsType[accountExecutionError](err); ok && usePortuguese() {
+	if _, ok := errors.AsType[accountExecutionError](err); ok && format == OutputHuman && usePortuguese() {
 		if message, found := portugueseOutput()[err.Error()]; found {
-			return humanLabel(humanErrorPrefix) + message, true
+			return format.label(humanErrorPrefix) + message, true
 		}
 	}
 	return "", false

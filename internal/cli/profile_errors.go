@@ -57,7 +57,7 @@ func marshalProfileExecutionError(args []string, payload contract.ProfileErrorPa
 	}
 }
 
-func renderProfileExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderProfileExecutionError(err error) (string, bool) {
 	typed, ok := errors.AsType[interface {
 		error
 		profileErrorPayload() contract.ProfileErrorPayload
@@ -66,11 +66,11 @@ func renderProfileExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	payload := typed.profileErrorPayload().Error
-	message := humanLabel(cmp.Or(strings.TrimSpace(payload.Message), "profile operation failed"))
+	message := format.label(cmp.Or(strings.TrimSpace(payload.Message), "profile operation failed"))
 	if action := strings.TrimSpace(payload.Action); action != "" {
-		return fmt.Sprintf(humanLabel("Error: %s — %s"), message, humanLabel(action)), true
+		return fmt.Sprintf(format.label("Error: %s — %s"), message, format.label(action)), true
 	}
-	return humanLabel("Error: ") + message, true
+	return format.label("Error: ") + message, true
 }
 
 func newProfileSelectionError(code, message, action string) error {

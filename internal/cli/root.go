@@ -245,13 +245,21 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 	}
 
-	if rendered, ok := renderHumanExecutionError(err); ok {
+	// A machine format can still fall back to text when the error has no envelope.
+	format := OutputHuman
+	if usePortuguese() {
+		switch requested := requestedOutputFormat(args); requested {
+		case OutputJSON, OutputJSONL, OutputToon:
+			format = requested
+		}
+	}
+	if rendered, ok := format.renderExecutionError(err); ok {
 		if _, writeErr := fmt.Fprintln(stderr, rendered); writeErr != nil {
 			return exitCode
 		}
 		return exitCode
 	}
-	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", humanLabel(humanErrorPrefix), err); writeErr != nil {
+	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", format.label(humanErrorPrefix), err); writeErr != nil {
 		return exitCode
 	}
 	return exitCode

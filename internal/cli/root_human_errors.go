@@ -10,93 +10,109 @@ import (
 	"github.com/compozy/compozy/internal/service"
 )
 
-func renderHumanExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderExecutionError(err error) (string, bool) {
 	if removed, ok := errors.AsType[removedGatewayError](err); ok {
-		return removed.message(OutputHuman), true
+		return removed.message(format), true
 	}
-	if usage, ok := errors.AsType[*cliUsageError](err); ok && usePortuguese() && usage.Error() == err.Error() {
-		if message, found := portugueseOutput()[usage.message]; found {
-			return humanLabel(humanErrorPrefix) + message, true
-		}
+
+	// Keep the original renderer order for English diagnostics and recovery commands.
+	localize := format == OutputHuman && usePortuguese()
+	var renderers []func(error) (string, bool)
+	if localize {
+		renderers = append(renderers,
+			renderUsageAndPromptError,
+			renderRetiredTaskExecutionError,
+			renderComputerExecutionError,
+			renderBrowserSetupExecutionError,
+		)
 	}
-	if usePortuguese() {
-		for _, promptErr := range []error{errExtensionInputPromptAborted, errExtensionDependenciesDeclined} {
-			if errors.Is(err, promptErr) && err.Error() == promptErr.Error() {
-				return humanLabel(humanErrorPrefix) + humanLabel(promptErr.Error()), true
-			}
-		}
+	renderers = append(renderers,
+		format.renderAccountExecutionError,
+		format.renderAppTokenExecutionError,
+		format.renderSkillExposureExecutionError,
+		format.renderSkillSourceExecutionError,
+	)
+	if localize {
+		renderers = append(renderers, renderProviderUsageExecutionError)
 	}
-	renderers := []func(error) (string, bool){
-		renderRetiredTaskExecutionError,
-		renderComputerExecutionError,
-		renderBrowserSetupExecutionError,
-		renderAccountExecutionError,
-		renderAppTokenExecutionError,
-		renderSkillExposureExecutionError,
-		renderSkillSourceExecutionError,
-		renderProviderUsageExecutionError,
-		renderProfileExecutionError,
-		renderTerminalExecutionError,
-		renderSessionExecutionError,
-		renderSessionGoalExecutionError,
-		renderSessionPanelExecutionError,
-		renderHeartbeatExecutionError,
-		renderAutomationInputError,
-		renderToolApprovalExecutionError,
-		renderToolCommandExecutionError,
-		renderCmdPaletteExecutionError,
-		renderUpdateExecutionError,
-		renderLocalDatabaseExecutionError,
-		renderWorktreeRemovalExecutionError,
-		renderExtensionInputExecutionError,
-		renderExtensionManifestExecutionError,
-		renderExtensionComponentExecutionError,
-		renderExtensionAPIExecutionError,
-		renderCLIContextError,
+	renderers = append(renderers, format.renderProfileExecutionError, format.renderTerminalExecutionError)
+	if localize {
+		renderers = append(renderers,
+			renderSessionExecutionError,
+			renderSessionGoalExecutionError,
+			renderSessionPanelExecutionError,
+			renderHeartbeatExecutionError,
+			renderAutomationInputError,
+			renderToolApprovalExecutionError,
+			renderToolCommandExecutionError,
+			renderCmdPaletteExecutionError,
+			renderUpdateExecutionError,
+			renderLocalDatabaseExecutionError,
+			renderWorktreeRemovalExecutionError,
+			renderExtensionInputExecutionError,
+			renderExtensionManifestExecutionError,
+			renderExtensionComponentExecutionError,
+			renderExtensionAPIExecutionError,
+			renderCLIContextError,
+		)
 	}
 	for _, render := range renderers {
 		if rendered, ok := render(err); ok {
 			return rendered, true
 		}
 	}
-	return renderHumanDiagnosticError(err)
+	return format.renderDiagnosticError(err)
 }
 
-func renderHumanDiagnosticError(err error) (string, bool) {
+func renderUsageAndPromptError(err error) (string, bool) {
+	if usage, ok := errors.AsType[*cliUsageError](err); ok && usage.Error() == err.Error() {
+		if message, found := portugueseOutput()[usage.message]; found {
+			return humanLabel(humanErrorPrefix) + message, true
+		}
+	}
+	for _, promptErr := range []error{errExtensionInputPromptAborted, errExtensionDependenciesDeclined} {
+		if errors.Is(err, promptErr) && err.Error() == promptErr.Error() {
+			return humanLabel(humanErrorPrefix) + humanLabel(promptErr.Error()), true
+		}
+	}
+	return "", false
+}
+
+func (format OutputFormat) renderDiagnosticError(err error) (string, bool) {
 	item, ok := diagnosticspkg.ItemFromError(err)
 	if !ok {
 		return "", false
 	}
-	if item.ID == "cli.daemon_unavailable" && usePortuguese() {
-		item.Title = humanLabel(item.Title)
+	if item.ID == "cli.daemon_unavailable" && format == OutputHuman && usePortuguese() {
+		item.Title = format.label(item.Title)
 		socket, hasSocket := item.Evidence["socket_path"].(string)
 		method, hasMethod := item.Evidence["method"].(string)
 		path, hasPath := item.Evidence[automationPathKey].(string)
 		if hasSocket && hasMethod && hasPath {
-			item.Message = fmt.Sprintf(humanLabel(daemonUnavailableMessage), socket, method, path)
+			item.Message = fmt.Sprintf(format.label(daemonUnavailableMessage), socket, method, path)
 		}
 	}
 	if item.ID == "agentidentity."+item.Code {
-		item.Title = humanLabel(item.Title)
-		item.Message = humanLabel(item.Message)
-		item.SuggestedCommand = humanLabel(item.SuggestedCommand)
+		item.Title = format.label(item.Title)
+		item.Message = format.label(item.Message)
+		item.SuggestedCommand = format.label(item.SuggestedCommand)
 	}
 
 	if item.Category == diagnosticcontract.CategoryExtension {
-		item.Title = OutputHuman.extensionErrorText(item.Title)
-		item.Message = OutputHuman.extensionErrorText(item.Message)
+		item.Title = format.extensionErrorText(item.Title)
+		item.Message = format.extensionErrorText(item.Message)
 	}
 
 	title := strings.TrimSpace(item.Title)
 	if title == "" {
 		title = diagnosticspkg.Redact(err.Error())
 	}
-	lines := []string{humanLabel(humanErrorPrefix) + title}
+	lines := []string{format.label(humanErrorPrefix) + title}
 	if detail := strings.TrimSpace(item.Message); detail != "" && detail != title {
 		lines = append(lines, "  "+detail)
 	}
 	if command := strings.TrimSpace(item.SuggestedCommand); command != "" {
-		lines = append(lines, humanLabel("try: ")+command)
+		lines = append(lines, format.label("try: ")+command)
 	}
 	return strings.Join(lines, "\n"), true
 }

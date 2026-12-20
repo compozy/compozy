@@ -17,7 +17,7 @@ const (
 	skillSourceWorkspaceFieldCode = "workspace_scope_field_forbidden"
 )
 
-func renderSkillSourceExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderSkillSourceExecutionError(err error) (string, bool) {
 	payload, ok := skillSourceErrorPayload(err)
 	if !ok {
 		return "", false
@@ -27,9 +27,12 @@ func renderSkillSourceExecutionError(err error) (string, bool) {
 	if payload.Error.Code == skillSourceUnknownCode && len(payload.Error.Valid) > 0 {
 		message = strings.TrimSuffix(message, "; valid: "+strings.Join(payload.Error.Valid, ", "))
 		message = strings.TrimSuffix(message, " · valid: "+strings.Join(payload.Error.Valid, ", "))
-		valid = humanLabel(" · valid: ") + strings.Join(payload.Error.Valid, ", ")
+		valid = format.label(" · valid: ") + strings.Join(payload.Error.Valid, ", ")
 	}
-	return humanLabel("Error: ") + skillSourceErrorDetail(message) + valid, true
+	if format == OutputHuman {
+		message = skillSourceErrorDetail(message)
+	}
+	return format.label("Error: ") + message + valid, true
 }
 
 func skillSourceErrorDetail(message string) string {

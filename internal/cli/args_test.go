@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -9,6 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 )
+
+func renderHumanExecutionError(err error) (string, bool) {
+	return OutputHuman.renderExecutionError(err)
+}
 
 func TestExactOneNonBlankArgRejectsBlankArgument(t *testing.T) {
 	t.Parallel()
@@ -177,6 +182,58 @@ func TestCobraArgumentLanguage(t *testing.T) {
 		original := errors.New("accepts 2 arg(s), received 0")
 		if got := commandValidationError(cmd, original); !errors.Is(got, original) || errors.Unwrap(got) != nil {
 			t.Fatalf("provider message was wrapped: %v", got)
+		}
+	})
+}
+
+func TestMachineExecutionErrorLanguage(t *testing.T) {
+	for _, flags := range [][]string{{"--json"}, {"-o", "json"}, {"-o", "jsonl"}, {"-o", "toon"}} {
+		t.Run("Should keep English argument errors with "+strings.Join(flags, " "), func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			args := append([]string{"session", "status"}, flags...)
+			var stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), args, io.Discard, &stderr)
+			if code == 0 || stderr.String() != "error: accepts 1 arg(s), received 0\n" {
+				t.Fatalf("args = %v, error = %q, exit = %d", args, stderr.String(), code)
+			}
+		})
+	}
+
+	t.Run("Should keep both the tool JSON envelope and its English error line", func(t *testing.T) {
+		args := []string{"tool", "artifact", "read", "invalid", "-o", "json"}
+		deps := newTestDeps(t, &stubClient{})
+		var stdout, stderr bytes.Buffer
+		t.Setenv("COMPOZY_LANG", "")
+		code := executeContextWithDeps(t.Context(), deps, args, &stdout, &stderr)
+		wantOut, wantErr := stdout.String(), stderr.String()
+		if code == 0 || !json.Valid(stdout.Bytes()) ||
+			wantErr != "error: artifact URI is invalid: invalid tool artifact URI\n" {
+			t.Fatalf("tool output = %q, error = %q, exit = %d", wantOut, wantErr, code)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		stdout.Reset()
+		stderr.Reset()
+		got := executeContextWithDeps(t.Context(), deps, args, &stdout, &stderr)
+		if got != code || stdout.String() != wantOut || stderr.String() != wantErr {
+			t.Fatalf("tool output = %q, error = %q, exit = %d", stdout.String(), stderr.String(), got)
+		}
+	})
+
+	t.Run("Should retain the English recovery command for TOON diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := newDaemonUnavailableError(
+			"/tmp/compozy.sock",
+			"GET",
+			"/api/extensions",
+			errors.New("connection refused"),
+		)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, []string{"extension", "list", "-o", "toon"}, err)
+		const want = "error: Daemon unavailable\n" +
+			"  CompozyOS daemon is not reachable at /tmp/compozy.sock while requesting GET /api/extensions.\n" +
+			"try: compozy daemon start\n"
+		if code == 0 || stderr.String() != want {
+			t.Fatalf("diagnostic = %q, exit = %d", stderr.String(), code)
 		}
 	})
 }

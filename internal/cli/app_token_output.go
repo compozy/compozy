@@ -11,22 +11,23 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func renderAppTokenExecutionError(err error) (string, bool) {
+func (format OutputFormat) renderAppTokenExecutionError(err error) (string, bool) {
 	apiErr, ok := errors.AsType[*daemonAPIError](err)
 	if !ok {
 		return "", false
 	}
+	localize := format == OutputHuman && usePortuguese()
 	if !strings.HasPrefix(apiErr.payload.Code, "app_token_") &&
-		(apiErr.payload.Code != "app_origin_not_allowed" || !usePortuguese()) {
+		(apiErr.payload.Code != "app_origin_not_allowed" || !localize) {
 		return "", false
 	}
 	message := apiErr.Error()
-	if usePortuguese() {
+	if localize {
 		if translated, found := portugueseOutput()["app_token_error."+message]; found {
 			message = translated
 		}
 	}
-	return fmt.Sprintf(humanLabel("error: %s (%s)"), message, apiErr.payload.Code), true
+	return fmt.Sprintf(format.label("error: %s (%s)"), message, apiErr.payload.Code), true
 }
 
 func appTokenIssuedOutput(result contract.AppTokenIssuedResponse) outputBundle {

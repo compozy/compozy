@@ -60,10 +60,10 @@ func (e *terminalTransportError) TerminalErrorEnvelope() contract.TerminalErrorR
 	}}
 }
 
-func renderTerminalExecutionError(err error) (string, bool) {
-	if transport, ok := errors.AsType[*terminalTransportError](err); ok && usePortuguese() {
+func (format OutputFormat) renderTerminalExecutionError(err error) (string, bool) {
+	if transport, ok := errors.AsType[*terminalTransportError](err); ok && format == OutputHuman && usePortuguese() {
 		if text, found := portugueseOutput()[transport.message]; found && err.Error() == transport.message {
-			return humanLabel(humanErrorPrefix) + text, true
+			return format.label(humanErrorPrefix) + text, true
 		}
 	}
 	terminalErr, ok := errors.AsType[*terminalpkg.Error](err)
@@ -71,15 +71,18 @@ func renderTerminalExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	code := string(terminalErr.Code)
-	message := humanTerminalErrorMessage(terminalErr)
+	message := format.terminalErrorMessage(terminalErr)
 	if message == "" || message == code {
-		return humanLabel(humanErrorPrefix) + code, true
+		return format.label(humanErrorPrefix) + code, true
 	}
-	return humanLabel(humanErrorPrefix) + code + " — " + message, true
+	return format.label(humanErrorPrefix) + code + " — " + message, true
 }
 
-func humanTerminalErrorMessage(err *terminalpkg.Error) string {
+func (format OutputFormat) terminalErrorMessage(err *terminalpkg.Error) string {
 	message := strings.TrimSpace(err.Error())
+	if format != OutputHuman {
+		return message
+	}
 	switch err.Code {
 	case terminalpkg.ErrorCodeTimeoutOutOfRange:
 		return humanLabel(message)
