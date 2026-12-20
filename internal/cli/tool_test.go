@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -1687,6 +1689,36 @@ func TestToolInputLanguage(t *testing.T) {
 		got, ok := renderHumanExecutionError(err)
 		if !ok || !strings.Contains(got, "entrada da ferramenta") || strings.Contains(got+err.Error(), "super-secret") {
 			t.Fatal("tool input error was not localized and redacted")
+		}
+	})
+}
+
+func TestToolClientLanguage(t *testing.T) {
+	t.Run("Should explain a missing hosted binding without changing its sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newToolMCPCommand(commandDeps{})
+		if err := cmd.Flags().Set("session", "active"); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		if !errors.Is(err, mcppkg.ErrHostedNonceRequired) {
+			t.Fatalf("binding error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "nonce de vínculo do MCP hospedado com --bind-nonce") {
+			t.Fatalf("human binding error = %q", got)
+		}
+	})
+
+	t.Run("Should omit the rejected URI from the localized artifact error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		_, err := client.ReadToolArtifact(t.Context(), "ws", "private-value", 0, 10)
+		assertErrorContains(t, err, "cli: parse tool artifact URI: invalid tool artifact URI")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "URI de artefato de ferramenta inválido") ||
+			strings.Contains(got, "private-value") {
+			t.Fatalf("human artifact error = %q", got)
 		}
 	})
 }

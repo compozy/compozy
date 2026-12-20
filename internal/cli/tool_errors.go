@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/spf13/cobra"
 )
@@ -29,6 +30,11 @@ func (e *toolCommandError) Error() string {
 func renderToolCommandExecutionError(err error) (string, bool) {
 	if !usePortuguese() {
 		return "", false
+	}
+	for _, required := range []error{mcppkg.ErrHostedSessionRequired, mcppkg.ErrHostedNonceRequired} {
+		if errors.Is(err, required) && err.Error() == required.Error() {
+			return humanLabel(humanErrorPrefix) + humanLabel(required.Error()), true
+		}
 	}
 	command, ok := errors.AsType[*toolCommandError](err)
 	if !ok || command == nil || command.Error() != err.Error() {

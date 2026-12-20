@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -244,7 +243,7 @@ func (c *daemonClient) StreamHostedMCPProjection(
 			}
 			var snapshot mcppkg.HostedProjectionResponse
 			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
-				return fmt.Errorf("cli: decode hosted MCP projection event: %w", err)
+				return wrapCLIError("cli: decode hosted MCP projection event", err)
 			}
 			if handler == nil {
 				return nil
@@ -268,7 +267,7 @@ func (c *daemonClient) CallHostedMCP(
 	request mcppkg.HostedCallRequest,
 ) (mcppkg.HostedCallResponse, error) {
 	if ctx == nil {
-		return mcppkg.HostedCallResponse{}, errors.New("cli: context is required")
+		return mcppkg.HostedCallResponse{}, cliErrorf("cli: context is required")
 	}
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel func()
