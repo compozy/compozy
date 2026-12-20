@@ -12,8 +12,7 @@ var browserTabRoute = regexp.MustCompile(`^/browser/(brw_[0-9a-z]+)$`)
 // ReconcileBrowserWindows retains static views and tabs that the workspace can restore.
 func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, string) bool) (Snapshot, bool) {
 	keepRoute := func(route RouteIntent) bool {
-		switch route.Pathname {
-		case "/browser", "/browser/journal":
+		if staticBrowserView(route) {
 			return true
 		}
 		match := browserTabRoute.FindStringSubmatch(route.Pathname)
@@ -38,8 +37,7 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, str
 			}
 		}
 		// Static views can outlive the tab that opened them.
-		if window.InstanceKey != nil &&
-			(window.Route.Pathname == "/browser" || window.Route.Pathname == "/browser/journal") {
+		if window.InstanceKey != nil && staticBrowserView(window.Route) {
 			window.InstanceKey = nil
 			return true
 		}
@@ -48,8 +46,12 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(RouteIntent, str
 	return reconcileWindowBindings(snapshot, keep, repair)
 }
 
+func staticBrowserView(route RouteIntent) bool {
+	return route.Pathname == "/browser" || route.Pathname == "/browser/journal"
+}
+
 func unpinBrowserView(route RouteIntent) bool {
-	if route.Pathname != "/browser" && route.Pathname != "/browser/journal" {
+	if !staticBrowserView(route) {
 		return false
 	}
 	_, pinned := route.Search["workspace"]
