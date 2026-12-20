@@ -193,7 +193,7 @@ func resolveTaskArchiveExportFilter(
 	if !opts.allProfiles {
 		profileRef, err := commandProfileFlag(cmd)
 		if err != nil {
-			return globaldb.TaskArchiveExportFilter{}, wrapCLIError("cli: read profile flag", err)
+			return globaldb.TaskArchiveExportFilter{}, wrapCLIError(profileFlagReadError, err)
 		}
 		profileRef = strings.TrimSpace(profileRef)
 		if profileRef == "" && deps.getenv != nil {

@@ -70,7 +70,7 @@ func resolveCommandProfileWithArchived(
 	if cmd != nil && cmd.Flags().Lookup(allWorkspacesFlagName) != nil {
 		allWorkspaces, err := cmd.Flags().GetBool(allWorkspacesFlagName)
 		if err != nil {
-			return profileResolution{}, fmt.Errorf("cli: read all-workspaces flag: %w", err)
+			return profileResolution{}, wrapCLIError("cli: read all-workspaces flag", err)
 		}
 		if allWorkspaces {
 			return resolveProfileForWorkspaceWithArchived(
@@ -89,7 +89,7 @@ func resolveCommandProfileWithArchived(
 		var err error
 		workspaceRef, err = commandWorkspaceFlag(cmd)
 		if err != nil {
-			return profileResolution{}, fmt.Errorf("cli: read profile workspace: %w", err)
+			return profileResolution{}, wrapCLIError("cli: read profile workspace", err)
 		}
 	}
 	workspace, hasWorkspace, err := resolveContextualCommandWorkspace(ctx, cmd, deps, workspaces, workspaceRef)
@@ -272,7 +272,7 @@ func commandProfileFlagIsBlank(cmd *cobra.Command, value string) bool {
 func requestedProfileName(cmd *cobra.Command) (string, error) {
 	flag, err := commandProfileFlag(cmd)
 	if err != nil {
-		return "", fmt.Errorf("cli: read profile flag: %w", err)
+		return "", wrapCLIError(profileFlagReadError, err)
 	}
 	if commandProfileFlagIsBlank(cmd, flag) {
 		return "", newProfileSelectionError(

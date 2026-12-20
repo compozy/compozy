@@ -1,13 +1,12 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 )
 
 const (
 	profileFlagName                 = "profile"
+	profileFlagReadError            = "cli: read profile flag"
 	profileEnvName                  = "COMPOZY_PROFILE"
 	profileSelectionUnsupportedCode = "profile_selection_unsupported"
 )
@@ -40,7 +39,7 @@ func configureCompletionOutput(command *cobra.Command) {
 	command.RunE = func(cmd *cobra.Command, _ []string) error {
 		noDescriptions, err := cmd.Flags().GetBool("no-descriptions")
 		if err != nil {
-			return fmt.Errorf("cli: read completion description flag: %w", err)
+			return wrapCLIError("cli: read completion description flag", err)
 		}
 		output := cmd.OutOrStdout()
 		switch shell {
@@ -59,7 +58,7 @@ func configureCompletionOutput(command *cobra.Command) {
 			}
 			return cmd.Root().GenPowerShellCompletionWithDesc(output)
 		default:
-			return fmt.Errorf("cli: unsupported completion shell %q", shell)
+			return cliErrorf("cli: unsupported completion shell %q", shell)
 		}
 	}
 }

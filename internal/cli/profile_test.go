@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"strings"
 	"testing"
@@ -587,6 +588,48 @@ func TestUserWorkspaceReference(t *testing.T) {
 		)
 		if err != nil || got.ID != workspaceaccess.UserSelector || got.Source != workspaceResolutionFlag {
 			t.Fatalf("User reference = %#v, %v", got, err)
+		}
+	})
+}
+
+func TestProfileSelectionLanguage(t *testing.T) {
+	t.Run("Should keep the repository flag and selection keywords", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := profileRepoSelection(" , ")
+		assertErrorContains(t, err, "--repos requires all, none, or workspace IDs")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "use all, none ou IDs de workspaces com --repos") {
+			t.Fatalf("repository selection = %q", got)
+		}
+	})
+
+	t.Run("Should accept a Portuguese refusal without deleting the profile", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "delete"}
+		cmd.PersistentFlags().String(outputFlagName, string(OutputHuman), "")
+		cmd.SetIn(strings.NewReader("não\n"))
+		var prompt bytes.Buffer
+		cmd.SetErr(&prompt)
+		deps := commandDeps{inputIsTerminal: func(io.Reader) bool { return true }}
+		err := confirmProfileDelete(cmd, deps, "active", contract.DeleteProfilePlan{}, false)
+		assertErrorContains(t, err, "profile deletion declined")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "exclusão do perfil recusada") ||
+			!strings.Contains(prompt.String(), "active") {
+			t.Fatalf("profile refusal = %q, prompt = %q", got, prompt.String())
+		}
+	})
+
+	t.Run("Should keep the invalid shell name in a completion error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "active"}
+		cmd.Flags().Bool("no-descriptions", false, "")
+		configureCompletionOutput(cmd)
+		err := cmd.RunE(cmd, nil)
+		assertErrorContains(t, err, "unsupported completion shell \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não está disponível para o shell \"active\"") {
+			t.Fatalf("completion error = %q", got)
 		}
 	})
 }

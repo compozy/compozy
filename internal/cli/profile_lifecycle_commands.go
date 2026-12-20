@@ -79,20 +79,20 @@ func promptProfileRepoSelection(
 	candidates []contract.ProfileFolderRef,
 ) (string, error) {
 	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), humanLabel("Repository folders found:")); err != nil {
-		return "", fmt.Errorf("cli: write profile rename repository candidates: %w", err)
+		return "", wrapCLIError("cli: write profile rename repository candidates", err)
 	}
 	for _, candidate := range candidates {
 		workspace := firstNonEmpty(candidate.WorkspaceName, candidate.WorkspaceID)
 		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "  %s: %s\n", workspace, candidate.Path); err != nil {
-			return "", fmt.Errorf("cli: write profile rename repository candidate: %w", err)
+			return "", wrapCLIError("cli: write profile rename repository candidate", err)
 		}
 	}
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), humanLabel("Rename these repository folders? [Y/n] ")); err != nil {
-		return "", fmt.Errorf("cli: write profile rename confirmation: %w", err)
+		return "", wrapCLIError("cli: write profile rename confirmation", err)
 	}
 	line, readErr := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if readErr != nil && !errors.Is(readErr, io.EOF) {
-		return "", fmt.Errorf("cli: read profile rename repository selection: %w", readErr)
+		return "", wrapCLIError("cli: read profile rename repository selection", readErr)
 	}
 	return strings.TrimSpace(strings.ToLower(line)), nil
 }
@@ -120,7 +120,7 @@ func profileRepoSelection(value string) ([]string, error) {
 	}
 	values := trimmedUniqueStrings(strings.Split(trimmed, ","))
 	if len(values) == 0 {
-		return nil, errors.New("cli: --repos requires all, none, or workspace IDs")
+		return nil, cliErrorf("cli: --repos requires all, none, or workspace IDs")
 	}
 	return values, nil
 }
@@ -208,22 +208,22 @@ func confirmProfileDelete(
 		return err
 	}
 	if mode != OutputHuman {
-		return errors.New("cli: profile delete requires --yes for structured output")
+		return cliErrorf("cli: profile delete requires --yes for structured output")
 	}
 	if deps.inputIsTerminal == nil || !deps.inputIsTerminal(cmd.InOrStdin()) {
-		return errors.New(humanLabel("cli: profile delete requires --yes when stdin is not interactive"))
+		return cliErrorf("cli: profile delete requires --yes when stdin is not interactive")
 	}
 	preview := renderProfileDeletePreview(name, plan.Removed)
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), preview+humanLabel("\nDelete? [y/N] ")); err != nil {
-		return fmt.Errorf("cli: write profile delete confirmation: %w", err)
+		return wrapCLIError("cli: write profile delete confirmation", err)
 	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("cli: read profile delete confirmation: %w", err)
+		return wrapCLIError("cli: read profile delete confirmation", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {
-		return errors.New(humanLabel("cli: profile deletion declined"))
+		return cliErrorf("cli: profile deletion declined")
 	}
 	return nil
 }

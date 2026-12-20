@@ -5167,5 +5167,21 @@
     "cli: app update executor generation is required": "cli: informe a geração do executor da atualização do app",
     "cli: a new restart deadline requires an installer handoff and a future time": "cli: para definir um novo prazo de reinicialização, transfira o controle ao instalador e informe um horário futuro",
     "cli: parse app update watchdog deadline": "cli: falha ao interpretar o prazo de monitoramento da atualização do app",
-    "cli: resolve desktop app process identity": "cli: falha ao identificar o processo do app para desktop"
+    "cli: resolve desktop app process identity": "cli: falha ao identificar o processo do app para desktop",
+    "cli: write profile rename repository candidates": "cli: falha ao exibir as pastas de repositórios que podem mudar de nome",
+    "cli: write profile rename repository candidate": "cli: falha ao exibir a pasta do repositório que pode mudar de nome",
+    "cli: write profile rename confirmation": "cli: falha ao pedir a confirmação para renomear o perfil",
+    "cli: read profile rename repository selection": "cli: falha ao ler a seleção dos repositórios para renomear",
+    "cli: --repos requires all, none, or workspace IDs": "cli: use all, none ou IDs de workspaces com --repos",
+    "cli: profile delete requires --yes for structured output": "cli: use --yes para excluir o perfil com saída estruturada",
+    "cli: write profile delete confirmation": "cli: falha ao pedir a confirmação para excluir o perfil",
+    "cli: read profile delete confirmation": "cli: falha ao ler a confirmação para excluir o perfil",
+    "cli: resolve agent session profile": "cli: falha ao identificar o perfil da sessão do agente",
+    "cli: resolve profile read scope": "cli: falha ao determinar quais perfis consultar",
+    "cli: list profiles for agent session": "cli: falha ao listar os perfis da sessão do agente",
+    "cli: agent session profile %q was not found": "cli: o perfil %q da sessão do agente não foi encontrado",
+    "cli: read all-workspaces flag": "cli: falha ao ler a opção --all-workspaces",
+    "cli: read profile workspace": "cli: falha ao ler o workspace do perfil",
+    "cli: read completion description flag": "cli: falha ao ler a opção de descrições de preenchimento automático",
+    "cli: unsupported completion shell %q": "cli: o preenchimento automático não está disponível para o shell %q"
 }
