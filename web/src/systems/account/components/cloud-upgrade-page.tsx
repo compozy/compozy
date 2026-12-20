@@ -25,12 +25,14 @@ import { accountPlanOptions } from "../lib/plan-options";
 import {
   CloudUpgradeAccountStrip,
   CloudUpgradeAlreadyProView,
-  CloudUpgradeBlockedAccountView,
   CloudUpgradeComputerBadge,
   CloudUpgradeRedirectingView,
   CloudUpgradeSuccessView,
-  CloudUpgradeUnavailableView,
 } from "./cloud-upgrade-states";
+import {
+  CloudUpgradeBlockedAccountView,
+  CloudUpgradeUnavailableView,
+} from "./cloud-upgrade-failure-states";
 import {
   CloudPageChrome,
   LegalInlineLink,
