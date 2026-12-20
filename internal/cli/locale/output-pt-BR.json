@@ -5331,5 +5331,8 @@
     "Account service unavailable.": "Serviço de contas indisponível.",
     "Choose Google or GitHub.": "Escolha o Google ou o GitHub.",
     "Choose a monthly or annual checkout.": "Escolha o pagamento mensal ou anual.",
-    "Check the email preference and try again.": "Verifique a preferência de e-mail e tente novamente."
+    "Check the email preference and try again.": "Verifique a preferência de e-mail e tente novamente.",
+    "daemon client does not support computer commands": "o cliente do daemon não aceita comandos de computador",
+    "daemon client does not support remote commands": "o cliente do daemon não aceita comandos de acesso remoto",
+    "daemon client does not support selecting a computer": "o cliente do daemon não permite selecionar um computador"
 }

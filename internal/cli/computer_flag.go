@@ -74,7 +74,7 @@ func bridgeClientTarget(ctx context.Context, deps commandDeps, socketPath, selec
 	}
 	registry, ok := client.(computerListClient)
 	if !ok {
-		return ClientTarget{}, errors.New("daemon client does not support selecting a computer")
+		return ClientTarget{}, cliErrorf("daemon client does not support selecting a computer")
 	}
 	item, err := resolveComputer(ctx, registry, selection)
 	if err != nil {

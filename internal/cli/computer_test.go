@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"strings"
@@ -68,6 +69,30 @@ func TestComputerStatusShowsSessionMoveCapability(t *testing.T) {
 			out, _, err := executeRootCommand(t, newTestDeps(t, client), "computer", "status", "Build box")
 			if err != nil || !strings.Contains(out, "Session moves: "+tc.want) {
 				t.Fatalf("computer status = %q, %v, want %q", out, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestComputerClientLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Should explain the missing computer client", []string{computerFlagName, cliListVerb},
+			"não aceita comandos de computador"}, //nolint:misspell // pt-BR catalog text
+		{"Should explain the missing bridge", []string{openCommandKey, "--computer", "build"},
+			"não permite selecionar um computador"},
+		{"Should explain the missing account client", []string{remoteCommandName, "status"},
+			"não aceita comandos de conta"}, //nolint:misspell // pt-BR catalog text
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			var stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), item.args, io.Discard, &stderr)
+			if code == 0 || !strings.Contains(stderr.String(), item.want) {
+				t.Fatalf("args = %q, error = %q, exit = %d", item.args, stderr.String(), code)
 			}
 		})
 	}
