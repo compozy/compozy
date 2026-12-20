@@ -105,6 +105,7 @@ type BrowserTab struct {
 	UpdatedAt             int64          `json:"updated_at"`
 	Background            sql.NullInt64  `json:"background"`
 	LastUrlFailed         sql.NullInt64  `json:"last_url_failed"`
+	RequestedRuntime      sql.NullString `json:"requested_runtime"`
 }
 
 type LegacyImport struct {

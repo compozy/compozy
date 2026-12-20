@@ -32,13 +32,15 @@ type StreamHub struct {
 }
 
 type Viewer struct {
-	hub     *StreamHub
-	actor   Actor
-	mode    string
-	window  ViewerWindow
-	display displayRequest // Protected by the tab viewport lock.
-	mu      sync.Mutex
-	closed  bool
+	hub      *StreamHub
+	actor    Actor
+	mode     string
+	window   ViewerWindow
+	replaced chan struct{}
+	input    displayMutex
+	display  displayRequest // Protected by the tab viewport lock.
+	mu       sync.Mutex
+	closed   bool
 }
 
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
@@ -52,33 +54,43 @@ func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, 
 	}
 }
 
-func (h *StreamHub) mintTicket(a Actor, b AttachBinding) (AttachTicket, error) {
+func (h *StreamHub) mintTicket(a Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return AttachTicket{}, missingTab()
 	}
-	return h.tickets.Mint(a, b)
+	// WebSocket clients cannot read the response body of a failed upgrade.
+	if !takeover && h.sameOperator(a, b.Mode) != nil {
+		return AttachTicket{}, shownElsewhere()
+	}
+	return h.tickets.Mint(a, b, takeover)
+}
+
+func shownElsewhere() error {
+	return failure(ErrorCodeTabShownElsewhere, "This tab is shown in another window.")
+}
+
+// The caller holds h.mu. Read-only viewers never compete for the stream.
+func (h *StreamHub) sameOperator(a Actor, mode string) *Viewer {
+	if mode == AttachOperate {
+		for v := range h.viewers {
+			if v.mode == mode && v.actor.OwnerKey() == a.OwnerKey() {
+				return v
+			}
+		}
+	}
+	return nil
 }
 
 func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return nil, failure(ErrorCodeTabNotFound, "The browser tab is closed.")
-	}
-	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
-	t, err := h.tickets.Claim(token, b)
+	v, old, err := h.claim(token, mode, window)
 	if err != nil {
 		return nil, err
 	}
-	for viewer := range h.viewers {
-		if mode == AttachOperate && viewer.mode == mode && viewer.actor.OwnerKey() == t.Actor.OwnerKey() {
-			return nil, denied()
-		}
+	if err := v.publish(context.Background(), old); err != nil {
+		return nil, err
 	}
-	v := &Viewer{hub: h, actor: t.Actor, mode: b.Mode, window: window}
-	h.viewers[v] = struct{}{}
 	return v, nil
 }
 
@@ -194,7 +206,19 @@ func (v *Viewer) handle(
 	if state.Owner != v.actor.OwnerKey() || state.Draining {
 		return denied()
 	}
-	return c.mutate(ctx, v.actor, state.Epoch, dispatch)
+	return c.mutate(ctx, v.actor, state.Epoch, func(work context.Context, epoch uint64) error {
+		// Check again after the mutation queue. Disconnect can still cancel an active dispatch.
+		if err := v.input.LockContext(work); err != nil {
+			return err
+		}
+		defer v.input.Unlock()
+		select {
+		case <-v.replaced:
+			return shownElsewhere()
+		default:
+			return dispatch(work, epoch)
+		}
+	})
 }
 
 // Direct input can claim a free page. Only an explicit Take can interrupt its owner.
@@ -221,8 +245,12 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	if v.closed {
 		return nil
 	}
-	v.closed = true
 	h := v.hub
+	// Fill needs the viewer list to publish. Wait before locking the hub.
+	if v.mode == AttachOperate {
+		h.control.admission.Lock()
+	}
+	v.closed = true
 	h.mu.Lock()
 	delete(h.viewers, v)
 	if v.mode != AttachOperate {
@@ -234,6 +262,7 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	c := h.control
 	c.mu.Lock()
 	h.mu.Unlock()
+	c.admission.Unlock()
 	if !c.owns(v.actor) {
 		c.mu.Unlock()
 		return nil
@@ -333,6 +362,17 @@ type tabCast struct {
 	done        chan struct{}
 }
 
+type screencastSource interface {
+	SubscribeScreencast(context.Context) (<-chan CDPEvent, error)
+}
+
+func subscribeCast(ctx context.Context, page PageDriver) (<-chan CDPEvent, error) {
+	if source, ok := page.(screencastSource); ok {
+		return source.SubscribeScreencast(ctx)
+	}
+	return page.SubscribeEvents(ctx)
+}
+
 func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	t := s.tab
 	cast := &t.hub.cast
@@ -356,7 +396,7 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	}
 	if len(cast.subscribers) == 0 {
 		life, cancel := context.WithCancel(t.media.life)
-		events, err := t.driver.SubscribeEvents(life)
+		events, err := subscribeCast(life, t.driver)
 		if err != nil {
 			cancel()
 			return err
@@ -392,17 +432,17 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			if e.SessionID != "" || e.Method != headless.ScreencastFrameEvent {
 				continue
 			}
-			// A navigation can commit while Chromium processes the ACK.
+			// Capture the revision before the ACK. Fill can publish during the call.
+			rev, available := t.media.viewport.castRevision()
 			generation := t.control.Refs().annotationSequence()
 			data, err := headless.AcceptScreencastFrame(ctx, t.driver, e.Params)
 			if err != nil {
 				t.hub.failCast(ctx)
 				return
 			}
-			if t.vault.Tainted(t.id) {
+			if !available || t.vault.Tainted(t.id) {
 				continue
 			}
-			_, rev := t.media.viewport.Current()
 			frame := &castFrame{
 				data:       data,
 				revision:   rev,

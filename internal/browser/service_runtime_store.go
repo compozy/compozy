@@ -78,6 +78,8 @@ func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c 
 			int64(expected),
 			int64(generation),
 			c.Ciphertext,
+			string(c.Runtime),
+			c.TabIDs,
 		),
 	)
 }

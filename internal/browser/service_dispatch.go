@@ -42,7 +42,8 @@ type StatusResult struct {
 	DevServers    []DevServerInfo `json:"dev_servers"`
 }
 type TicketRequest struct {
-	Mode string `json:"mode"`
+	Mode     string `json:"mode"`
+	Takeover bool   `json:"takeover,omitempty"`
 }
 type TicketResult struct {
 	Ticket    string    `json:"ticket"`
@@ -284,7 +285,7 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		ticket, err := m.MintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, id, r.Mode})
+		ticket, err := m.mintAttachTicket(ctx, a, AttachBinding{a.ProfileID, a.WorkspaceID, id, r.Mode}, r.Takeover)
 		return TicketResult{ticket.Token, r.Mode, ticket.ExpiresAt}, err
 	default:
 		return nil, invalidAction()

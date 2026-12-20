@@ -352,6 +352,9 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	if op == opClose {
+		return m.executeClose(ctx, a, id, raw)
+	}
 	m.mu.Lock()
 	t := m.tabs[id]
 	if t != nil && (!t.ready || !t.same(a)) {
@@ -373,9 +376,6 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		t = m.tabs[opened.TabID]
 		m.mu.Unlock()
 	}
-	if errors.Is(err, errDormantCloseUnrecorded) {
-		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
-	}
 	if t == nil || errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) ||
 		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
 		return out, err
@@ -388,6 +388,33 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		}
 	}
 	return out, err
+}
+
+// Both explicit and automatic closes record the tab at retirement.
+func (m *Manager) executeClose(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
+	out, err := m.execute(ctx, a, opClose, id, raw)
+	if errors.Is(err, errCloseUnrecorded) {
+		return unrecordedResult(CloseResult{TabID: id, Closed: true}), nil
+	}
+	return out, err
+}
+
+// Only a failed checkpoint leaves the reserved tab open. Cleanup errors after retirement already have a close entry.
+func (t *liveTab) recordFailedClose(ctx context.Context, a Actor, reason CloseReason, started time.Time, cause error) {
+	if reason != CloseByUser && reason != CloseByAgent || t.manager.cfg.Journal == nil {
+		return
+	}
+	entry := journalOperation(opClose, nil)
+	entry.DurationMS = time.Since(started).Milliseconds()
+	journalResult(&entry, nil, cause)
+	entry.Detail = &JournalDetail{Action: string(reason)}
+	info := t.snapshot()
+	if info.VaultTainted || info.Control.LoginReqID != "" {
+		info.URL, info.Title = "", ""
+	}
+	if err := t.recordAt(ctx, a, info, entry); err != nil {
+		slog.WarnContext(ctx, "Cannot record the failed browser tab close.", fieldTabID, t.id, "error", err)
+	}
 }
 
 func unrecordedResult(out any) UnrecordedResult {

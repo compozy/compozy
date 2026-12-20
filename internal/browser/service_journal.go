@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -24,14 +25,47 @@ func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
 
 func (t *liveTab) recordAt(ctx context.Context, a Actor, info TabSnapshot, e JournalEntry) error {
 	a.LoopRunID = t.owner.LoopRunID
+	return t.manager.recordJournalEntry(ctx, a, info, t.values, e)
+}
+
+var errCloseUnrecorded = errors.New("browser tab closed without a journal entry")
+
+func (m *Manager) recordClose(
+	ctx context.Context, a Actor, info TabSnapshot, values *RedactedValues, reason CloseReason,
+) error {
+	if info.VaultTainted || info.Control.LoginReqID != "" {
+		info.URL, info.Title = "", ""
+	}
+	entry := journalOperation(opClose, nil)
+	entry.Detail = &JournalDetail{Action: string(reason)}
+	switch reason {
+	case CloseLoopCanceled:
+		entry.Summary = "The tab closed because the Loop was canceled."
+	case CloseLoopEnded:
+		entry.Summary = "The tab closed because the Loop ended."
+	case CloseIdle:
+		entry.Summary = "The tab closed after the idle timeout."
+	}
+	if err := m.recordJournalEntry(ctx, a, info, values, entry); err != nil {
+		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, info.TabID, "error", err)
+		if reason == CloseByUser || reason == CloseByAgent {
+			return errCloseUnrecorded
+		}
+	}
+	return nil
+}
+
+func (m *Manager) recordJournalEntry(
+	ctx context.Context, a Actor, info TabSnapshot, values *RedactedValues, e JournalEntry,
+) error {
 	if e.URL == "" {
 		e.URL = info.URL
 	}
-	e.URL = journalLocation(e.URL, t.values)
-	if !info.VaultTainted && e.URL == journalLocation(info.URL, t.values) {
-		e.TabTitle = capChars(t.values.Scrub(info.Title), 160)
+	e.URL = journalLocation(e.URL, values)
+	if !info.VaultTainted && e.URL == journalLocation(info.URL, values) {
+		e.TabTitle = capChars(values.Scrub(info.Title), 160)
 	}
-	e.TabID = t.id
+	e.TabID = info.TabID
 	e.ActorKind = a.Kind
 	e.ActorLabel = journalActorLabel(a.Kind)
 	if e.CreatedAt.IsZero() {
@@ -40,7 +74,7 @@ func (t *liveTab) recordAt(ctx context.Context, a Actor, info TabSnapshot, e Jou
 	if a.Kind == ActorAgent {
 		e.SessionID = a.ID
 	}
-	return t.manager.cfg.Journal.Record(ctx, a, info, t.values, e)
+	return m.cfg.Journal.Record(ctx, a, info, values, e)
 }
 
 func journalLocation(raw string, values *RedactedValues) string {

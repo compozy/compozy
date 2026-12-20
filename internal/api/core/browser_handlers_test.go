@@ -159,6 +159,91 @@ func TestBrowserHandlers(t *testing.T) {
 
 func TestBrowserStream(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the owner and stream after a failed handover upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		before, err := m.SetControl(ctx, owner, id, browser.ControlTake)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := m.MintAttachTicket(ctx, owner, browser.AttachBinding{
+			WorkspaceID: owner.WorkspaceID, ProfileID: owner.ProfileID, TabID: id, Mode: browser.AttachOperate,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := dialProbeSocket(t, m, owner, id, ticket.Token)
+		if err := first.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		var control browser.ControlState
+		if err := first.ReadJSON(&control); err != nil || control != before {
+			t.Fatalf("Initial control = %+v, error = %v", control, err)
+		}
+		result, err := m.Execute(ctx, owner, "attach-ticket", id, []byte(`{"mode":"operate","takeover":true}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := NewBaseHandlers(nil)
+		h.Browser = m
+		router := gin.New()
+		router.GET("/:workspace_id/:tab_id", h.StreamBrowser)
+		rec := httptest.NewRecorder()
+		url := "/ws/" + id + "?ticket=" + result.(browser.TicketResult).Ticket
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("Invalid upgrade returned %d.", rec.Code)
+		}
+		tab, err := m.Get(ctx, owner, id)
+		if err != nil || tab.Control != before {
+			t.Fatalf("Control after failure = %+v, error = %v", tab.Control, err)
+		}
+		if err := first.WriteMessage(websocket.TextMessage, []byte(`{"type":"probe"}`)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			kind, data, err := first.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == websocket.BinaryMessage && len(data) == 0 {
+				break
+			}
+		}
+	})
+	t.Run("Should tell the previous window why its WebSocket closed", func(t *testing.T) {
+		t.Parallel()
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		connect := func(body string) *websocket.Conn {
+			t.Helper()
+			result, err := m.Execute(t.Context(), owner, "attach-ticket", id, []byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return dialProbeSocket(t, m, owner, id, result.(browser.TicketResult).Ticket)
+		}
+		first := connect(`{"mode":"operate"}`)
+		if err := first.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := first.ReadMessage(); err != nil {
+			t.Fatal(err)
+		}
+		connect(`{"mode":"operate","takeover":true}`)
+		for {
+			_, _, err := first.ReadMessage()
+			if err == nil {
+				continue
+			}
+			closed, ok := errors.AsType[*websocket.CloseError](err)
+			if !ok || closed.Code != websocket.CloseNormalClosure ||
+				closed.Text != string(browser.ErrorCodeTabShownElsewhere) {
+				t.Fatalf("Unexpected browser handover close: %v", err)
+			}
+			break
+		}
+	})
 	t.Run("Should use current remote caps for each viewer and fail closed on a settings error", func(t *testing.T) {
 		t.Parallel()
 		h := NewBaseHandlers(nil)
@@ -311,7 +396,8 @@ type probePage struct {
 	subscriptions int
 }
 
-func (*probePage) DriverGeneration() uint64 { return 1 }
+func (*probePage) DriverGeneration() uint64                    { return 1 }
+func (*probePage) FenceTakeover(context.Context, uint64) error { return nil }
 func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
 	p.subscriptions++
 	if p.subscriptions == 1 {
@@ -346,7 +432,7 @@ func probeJPEG(t *testing.T, width int) []byte {
 	return []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
 }
 
-func openProbeSocket(t *testing.T, page *probePage) *websocket.Conn {
+func newProbeTab(t *testing.T, page *probePage) (*browser.Manager, browser.Actor, string) {
 	t.Helper()
 	m := browser.NewService(browser.ServiceConfig{
 		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
@@ -365,27 +451,39 @@ func openProbeSocket(t *testing.T, page *probePage) *websocket.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := owner
+	return m, owner, tab.TabID
+}
+
+func openProbeSocket(t *testing.T, page *probePage) *websocket.Conn {
+	t.Helper()
+	m, app, id := newProbeTab(t, page)
 	app.Kind, app.ID, app.AppAllowed = browser.ActorApp, "probe-client", true
 	ticket, err := m.MintAttachTicket(t.Context(), app, browser.AttachBinding{
-		WorkspaceID: app.WorkspaceID, ProfileID: app.ProfileID, TabID: tab.TabID, Mode: browser.AttachRead,
+		WorkspaceID: app.WorkspaceID, ProfileID: app.ProfileID, TabID: id, Mode: browser.AttachRead,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return dialProbeSocket(t, m, app, id, ticket.Token)
+}
+
+func dialProbeSocket(t *testing.T, m *browser.Manager, actor browser.Actor, id, ticket string) *websocket.Conn {
+	t.Helper()
 	h := NewBaseHandlers(nil)
 	h.Browser = m
 	router := gin.New()
 	done := make(chan struct{})
 	router.GET("/:workspace_id/:tab_id", func(c *gin.Context) {
 		defer close(done)
-		ctx := ContextWithAppToken(c.Request.Context(), apptoken.Token{ID: app.ID})
-		c.Request = c.Request.WithContext(ctx)
+		if actor.Kind == browser.ActorApp {
+			ctx := ContextWithAppToken(c.Request.Context(), apptoken.Token{ID: actor.ID})
+			c.Request = c.Request.WithContext(ctx)
+		}
 		h.StreamBrowser(c)
 	})
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
-	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/" + tab.TabID + "?ticket=" + ticket.Token
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/" + id + "?ticket=" + ticket
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	if resp != nil {
 		if closeErr := resp.Body.Close(); closeErr != nil {

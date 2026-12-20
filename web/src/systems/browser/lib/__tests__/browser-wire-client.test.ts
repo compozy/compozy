@@ -20,7 +20,7 @@ class TestSocket {
   bufferedAmount = 0;
   binaryType = "";
   onopen?: () => void;
-  onclose?: () => void;
+  onclose?: (event: { reason: string }) => void;
   onmessage?: (message: { data: unknown }) => void;
   messages: unknown[] = [];
   constructor(readonly url: string) {
@@ -29,9 +29,9 @@ class TestSocket {
   send(raw: string) {
     this.messages.push(JSON.parse(raw));
   }
-  close() {
+  close(_code?: number, reason = "") {
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.({ reason });
   }
   receive(data: unknown) {
     this.onmessage?.({ data });
@@ -333,7 +333,7 @@ describe("BrowserWireClient", () => {
     expect(browserApi.attachTicket).toHaveBeenCalledWith(
       expect.anything(),
       "tab",
-      "read",
+      { mode: "read" },
       expect.any(AbortSignal)
     );
     expect(client.send({ type: "take_control" })).toBe(false);
@@ -377,6 +377,24 @@ describe("BrowserWireClient", () => {
     expect(onTabMissing).toHaveBeenCalledTimes(1);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(3);
     expect(TestSocket.sockets).toHaveLength(2);
+  });
+  it("stops after handover and spends the takeover flag only on the explicit request", async () => {
+    const wake = wakeSources();
+    const { socket, onStatus } = await connect({ wake });
+    socket?.close(1000, "browser_tab_shown_elsewhere");
+    wake.events.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(onStatus).toHaveBeenLastCalledWith("elsewhere");
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
+    client.start({ takeover: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(browserApi.attachTicket).mock.calls[1]?.[2]).toEqual({
+      mode: "operate",
+      takeover: true,
+    });
+    TestSocket.sockets[1]?.close();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(vi.mocked(browserApi.attachTicket).mock.calls[2]?.[2]).toEqual({ mode: "operate" });
   });
   it("keeps the scheduled retry when the page becomes hidden", async () => {
     const wake = wakeSources();

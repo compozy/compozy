@@ -209,11 +209,17 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	if info.Origin != nil {
 		req.origin = *info.Origin
 	}
+	// The restore request keeps the private address. A dormant view has no login pin.
+	if info.Control.LoginReqID != "" {
+		info.URL, info.Title = "", ""
+	}
 	// Publish the recovery intent before dropping the lease. A close that already
 	// reserved this binding wins. Recovery must not emit a user-close event.
 	t.ready = false
 	m.dormant[t.id] = dormantTab{
+		relayLost: true,
 		publicURL: dormantPublicURL(info.URL, failed),
+		title:     t.values.Scrub(info.Title),
 		tainted:   info.VaultTainted,
 		loopRunID: t.owner.LoopRunID,
 		profile:   t.owner.ProfileID,
@@ -241,7 +247,7 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 	m.mu.Lock()
 	pending := make(map[string]dormantTab)
 	for id, d := range m.dormant {
-		if d.profile == operator.ProfileID && d.request.Runtime == RuntimeDesktop && !d.closing && m.tabs[id] == nil {
+		if d.profile == operator.ProfileID && d.relayLost && !d.closing && m.tabs[id] == nil {
 			pending[id] = d
 		}
 	}

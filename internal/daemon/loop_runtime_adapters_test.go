@@ -188,6 +188,20 @@ func TestLoopActionToolWorkspaceRootResolverShouldRequireReadyWorktrees(t *testi
 
 func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the run-agent binding without a queued input owner", func(t *testing.T) {
+		t.Parallel()
+		var runID string
+		sessions := loopPromptResultSessionManager{
+			events:   []acp.AgentEvent{{Text: "done"}},
+			onPrompt: func(ctx context.Context) { runID = session.ManagedRunID(ctx) },
+		}
+		binder := loopActionSessionBinder{sessions: sessions}
+		binding := looppkg.ActionSessionBinding{SessionID: "sess-loop", LoopRunID: "loop-run"}
+		_, err := binder.PromptActionSession(t.Context(), binding, looppkg.ActionPromptRequest{Message: "Open a tab"})
+		if err != nil || runID != string(binding.LoopRunID) {
+			t.Fatalf("PromptActionSession() Loop = %q, %v", runID, err)
+		}
+	})
 
 	t.Run("Should bind run-agent sessions with workspace policy and allowed tools", func(t *testing.T) {
 		t.Parallel()
@@ -2065,7 +2079,8 @@ func loopActionBinderWorkspace(t *testing.T, agents []compozyconfig.AgentDef) wo
 }
 
 type loopPromptResultSessionManager struct {
-	events []acp.AgentEvent
+	events   []acp.AgentEvent
+	onPrompt func(context.Context)
 }
 
 func (m loopPromptResultSessionManager) Create(context.Context, *session.CreateOpts) (*session.Session, error) {
@@ -2081,6 +2096,9 @@ func (m loopPromptResultSessionManager) Prompt(
 	_ string,
 	_ string,
 ) (<-chan acp.AgentEvent, error) {
+	if m.onPrompt != nil {
+		m.onPrompt(ctx)
+	}
 	events := make(chan acp.AgentEvent, len(m.events))
 	for _, event := range m.events {
 		select {

@@ -239,12 +239,78 @@ func TestDriverEvents(t *testing.T) {
 			t.Fatalf("calls = %v, releases = %d", seen, releases)
 		}
 	})
+	t.Run("Should route page events while Chromium delays the screencast ACK", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		d, calls := scriptedPage(t, []step{{"Page.screencastFrameAck", "stall"}})
+		d.subscribers = make(map[chan cdp.Event]string)
+		d.sessions["child"] = "iframe"
+		events, err := d.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames, err := d.SubscribeScreencast(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		route := func(event cdp.Event) {
+			t.Helper()
+			if !d.route(event) {
+				t.Fatalf("The driver closed during %s", event.Method)
+			}
+			select {
+			case got := <-events:
+				if got.Method != event.Method {
+					t.Fatalf("Unexpected event: %s", got.Method)
+				}
+			default:
+				t.Fatalf("The page missed %s", event.Method)
+			}
+		}
+		frame := cdp.Event{
+			SessionID: "root", Method: ScreencastFrameEvent,
+			Params: json.RawMessage(`{"sessionId":42,"data":"image"}`),
+		}
+		route(frame)
+		if len(frames) != 1 {
+			t.Fatal("The first frame did not reach the viewer.")
+		}
+		params := (<-frames).Params
+		work, stop := context.WithCancel(ctx)
+		defer stop()
+		done := make(chan error, 1)
+		go func() {
+			_, err := AcceptScreencastFrame(work, d, params)
+			done <- err
+		}()
+		select {
+		case <-calls:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		for range cap(frames) + 1 {
+			route(cdp.Event{SessionID: "root", Method: "Page.loadEventFired"})
+		}
+		route(cdp.Event{SessionID: "child", Method: ScreencastFrameEvent})
+		if len(frames) != 0 {
+			t.Fatal("Unrelated events entered the screencast queue.")
+		}
+		route(frame)
+		if len(frames) != 1 {
+			t.Fatal("The next frame did not reach the viewer.")
+		}
+		stop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("Expected the pending ACK to stop with the viewer, got %v", err)
+		}
+	})
 	t.Run("Should route paused frames and popups only to their owner", func(t *testing.T) {
 		t.Parallel()
 		d := &Driver{
 			root:        "r",
 			sessions:    map[string]string{"r": "page"},
-			subscribers: make(map[chan cdp.Event]struct{}),
+			subscribers: make(map[chan cdp.Event]string),
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

@@ -5,16 +5,31 @@ import (
 	"log/slog"
 
 	"github.com/compozy/compozy/internal/browser"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 )
 
 type browserControlReleaser interface {
 	TurnSettled(context.Context, browser.Actor) error
 	SessionStopped(context.Context, string) error
+	CloseLoopRunTabs(context.Context, string, browser.CloseReason) error
 }
 
 type browserLifecycleObserver struct {
 	controls browserControlReleaser
+}
+
+func (o browserLifecycleObserver) OnLoopTerminal(ctx context.Context, payload hookspkg.LoopTerminalPayload) error {
+	status := looppkg.Status(payload.Status)
+	if payload.LoopRunID == "" || !status.Terminal() {
+		return nil
+	}
+	reason := browser.CloseLoopEnded
+	if status == looppkg.StatusCanceled {
+		reason = browser.CloseLoopCanceled
+	}
+	return o.controls.CloseLoopRunTabs(ctx, payload.LoopRunID, reason)
 }
 
 func (o browserLifecycleObserver) turnEnded(ctx context.Context, run session.PromptRunIdentity) {

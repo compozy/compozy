@@ -111,16 +111,34 @@ func (j *serviceJournal) Record(
 	return j.err
 }
 
-func (j *serviceJournal) requireClose(t *testing.T, id string, actor ActorKind, reason CloseReason) {
+func (j *serviceJournal) requireClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
 	t.Helper()
 	if len(j.operations) != 1 {
 		t.Fatalf("Expected one close entry, got %+v", j.operations)
 	}
-	entry := j.operations[0]
-	if entry.TabID != id || entry.Kind != opClose || entry.ActorKind != actor || entry.Outcome != journalOK ||
-		entry.Detail == nil || entry.Detail.Action != string(reason) || entry.TabTitle != "" || entry.URL != "" {
-		t.Fatalf("Dormant close = %+v, expected %s for %s", entry, reason, id)
+	j.requireTabClose(t, tab, actor, reason)
+}
+
+func (j *serviceJournal) requireTabClose(t *testing.T, tab TabSnapshot, actor ActorKind, reason CloseReason) {
+	t.Helper()
+	for _, entry := range j.operations {
+		if entry.TabID != tab.TabID {
+			continue
+		}
+		if entry.Kind != opClose || entry.ActorKind != actor || entry.Outcome != journalOK ||
+			entry.Detail == nil || entry.Detail.Action != string(reason) || entry.TabTitle != tab.Title || entry.URL != tab.URL {
+			t.Fatalf(
+				"Close = %+v, expected %s for %s at %q with title %q",
+				entry,
+				reason,
+				tab.TabID,
+				tab.URL,
+				tab.Title,
+			)
+		}
+		return
 	}
+	t.Fatalf("Missing close entry for %s", tab.TabID)
 }
 
 func TestBrowserService(t *testing.T) {
@@ -207,7 +225,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		popup := &popupPage{
 			PageDriver: opener.driver, opener: opener, sid: "child", target: "target",
-			subs: make(map[chan CDPEvent]struct{}),
+			subs: make(map[chan CDPEvent]string),
 		}
 		requireOK(t, opener.registerPopup(ctx, popup))
 		failed, cancel := context.WithCancel(ctx)
@@ -291,8 +309,10 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, operator, view.TabID)
 		requireOK(t, err)
-		first := tab.beginNavigation()
-		second := tab.beginNavigation()
+		first, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
+		second, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
 		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: first})
 		requireCode(t, err, ErrorCodeStaleRef)
 		_, err = tab.navigationResult(ctx, NavigateRequest{URL: "https://old.invalid"},
@@ -308,7 +328,8 @@ func TestBrowserService(t *testing.T) {
 		if len(calls) == 0 || calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
 			t.Fatalf("Stop calls = %v", calls)
 		}
-		finished := tab.beginNavigation()
+		finished, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
 		tab.finishNavigation(finished, true)
 		result, err := m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: finished})
 		requireOK(t, err)
@@ -380,7 +401,9 @@ func TestBrowserService(t *testing.T) {
 		} {
 			const location = "https://example.test/page"
 			req := NavigateRequest{URL: location + "?token=private#section"}
-			_, err := tab.navigationResult(ctx, req, NavigateResult{}, 0, tab.beginNavigation(), tc.err)
+			revision, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			_, err = tab.navigationResult(ctx, req, NavigateResult{}, 0, revision, tc.err)
 			requireOK(t, err)
 			got := tab.snapshot().LoadError
 			if got == nil || got.Code != tc.code || got.URL != location {
@@ -781,7 +804,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Get(ctx, operator, personal.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, personal.TabID, ActorHuman, CloseByUser)
+		j.requireClose(t, personal, ActorHuman, CloseByUser)
 		restored, err := m.Get(ctx, operator, tab.TabID)
 		requireOK(t, err)
 		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
@@ -908,7 +931,7 @@ func TestBrowserService(t *testing.T) {
 		}
 		_, err = m.Get(ctx, operator, stopped.TabID)
 		requireCloseReason(t, err, CloseLoopCanceled)
-		j.requireClose(t, stopped.TabID, ActorSystem, CloseLoopCanceled)
+		j.requireClose(t, stopped, ActorSystem, CloseLoopCanceled)
 	})
 	t.Run("Should keep a visible desktop tab without claiming control or capturing frames", func(t *testing.T) {
 		t.Parallel()
@@ -950,9 +973,50 @@ func TestBrowserService(t *testing.T) {
 		if !view.LastActivityAt.Equal(tab.LastActivityAt) || view.LastActivityAt.IsZero() {
 			t.Fatal("GET changed tab activity.")
 		}
+		j := new(serviceJournal)
+		m.cfg.Journal = j
 		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Minute)))
+		requireOK(t, m.Sweep(ctx, tab.LastActivityAt.Add(time.Hour)))
 		_, err = m.Get(ctx, agent, tab.TabID)
 		requireCloseReason(t, err, CloseIdle)
+		j.requireClose(t, tab, ActorSystem, CloseIdle)
+	})
+	t.Run("Should close only the finished Loop tabs and record the saved page once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		agent.LoopRunID = "finished"
+		saved, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, agent, saved.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.info.URL = "https://example.com/report?token=private#part"
+		live.info.Title = "Report"
+		live.mu.Unlock()
+		requireOK(t, m.persist(ctx, live, false))
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, map[string]bool{agent.LoopRunID: true}))
+		active, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		agent.LoopRunID = "running"
+		other, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.CloseLoopRunTabs(ctx, "finished", CloseLoopEnded))
+		requireOK(t, m.CloseLoopRunTabs(ctx, "finished", CloseLoopEnded))
+		if len(j.operations) != 2 {
+			t.Fatalf("Loop close entries = %+v", j.operations)
+		}
+		saved.URL, saved.Title = "https://example.com/report", "Report"
+		for _, tab := range []TabSnapshot{saved, active} {
+			_, err = m.Get(ctx, operator, tab.TabID)
+			requireCloseReason(t, err, CloseLoopEnded)
+			j.requireTabClose(t, tab, ActorSystem, CloseLoopEnded)
+		}
+		_, err = m.Get(ctx, operator, other.TabID)
+		requireOK(t, err)
 	})
 	t.Run("Should keep action details free of text and expressions", func(t *testing.T) {
 		t.Parallel()
@@ -1182,6 +1246,29 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("driver failure = %v", err)
 		}
 	})
+	t.Run("Should record one explicit close with the agent identity and omit incognito tabs", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, _, _ := loginService(t)
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		private, err := m.Open(ctx, agent, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, agent, private.TabID))
+		tab, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		j.err = errors.New("journal unavailable")
+		out, err := m.Execute(ctx, agent, opClose, tab.TabID, nil)
+		requireOK(t, err)
+		warning, ok := out.(UnrecordedResult)
+		if !ok || warning.Warning.Retryable || warning.Result != (CloseResult{TabID: tab.TabID, Closed: true}) {
+			t.Fatalf("Live close result = %+v", out)
+		}
+		j.requireClose(t, tab, ActorAgent, CloseByAgent)
+		if j.operations[0].SessionID != agent.ID {
+			t.Fatalf("Closing session = %q", j.operations[0].SessionID)
+		}
+	})
 	t.Run("Should report a journal failure after a dormant close without reopening the tab", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1209,7 +1296,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.RestoreWorkspace(ctx, operator, nil, nil))
 		_, err = m.Get(ctx, operator, tab.TabID)
 		requireCloseReason(t, err, CloseByUser)
-		j.requireClose(t, tab.TabID, ActorHuman, CloseByUser)
+		j.requireClose(t, tab, ActorHuman, CloseByUser)
 	})
 	t.Run("Should omit passive display changes from the journal", func(t *testing.T) {
 		t.Parallel()
@@ -1282,7 +1369,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.Sweep(ctx, later))
 		_, err = m.Get(ctx, a, global.TabID)
 		requireCloseReason(t, err, CloseIdle)
-		j.requireClose(t, global.TabID, ActorSystem, CloseIdle)
+		j.requireClose(t, global, ActorSystem, CloseIdle)
 		_, err = m.Get(ctx, a, local.TabID)
 		requireOK(t, err)
 	})
@@ -1317,9 +1404,23 @@ func TestBrowserService(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].State != "dormant" {
+			t.Fatalf("The restore hid the saved tab = %+v", page)
+		}
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead}
+		wait, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer stop()
+		if _, err := m.MintAttachTicket(wait, a, binding); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Ticket during page launch = %v", err)
+		}
+		ticketDone := make(chan error, 1)
+		go func() { _, err := m.MintAttachTicket(ctx, a, binding); ticketDone <- err }()
 		_, err = m.Get(ctx, a, tab.TabID)
 		close(release)
 		requireOK(t, <-done)
+		requireOK(t, <-ticketDone)
 		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 		restored, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
@@ -1349,7 +1450,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
 			return map[string]bool{tab.TabID: true}, nil
 		}, func(string) (bool, error) { return true, nil }))
-		requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID))
+		requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID, CloseLoopCanceled))
 		db, err := database(ctx, a.WorkspaceID)
 		requireOK(t, err)
 		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)

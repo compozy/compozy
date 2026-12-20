@@ -1621,6 +1621,7 @@ export type BrowserError = {
     | "navigation_blocked"
     | "idle"
     | "loop_cancelled"
+    | "loop_ended"
     | "profile_cleared"
     | "runtime_switch"
     | "crashed";
@@ -14119,6 +14120,7 @@ export type TerminateSessionProcessesResponse = {
 
 export type TicketRequest = {
   mode: string;
+  takeover?: boolean;
 };
 
 export type TicketResult = {

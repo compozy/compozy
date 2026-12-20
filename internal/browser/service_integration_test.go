@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,6 +71,94 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should hold window requests until the workspace index is complete", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		tab, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		binding := AttachBinding{operator.ProfileID, operator.WorkspaceID, tab.TabID, AttachOperate}
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			other := operator
+			other.ProfileID = "another-profile"
+			page, err := m.List(ctx, other, ListRequest{})
+			requireOK(t, err)
+			if len(page.Tabs) != 0 {
+				t.Fatalf("Another profile saw the saved tab = %+v", page)
+			}
+			listCtx, cancelList := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancelList()
+			if _, err := m.List(listCtx, operator, ListRequest{}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("List during reconciliation = %v", err)
+			}
+			ticketCtx, cancelTicket := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancelTicket()
+			if _, err := m.MintAttachTicket(ticketCtx, operator, binding); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Ticket during reconciliation = %v", err)
+			}
+			return map[string]bool{tab.TabID: true}, nil
+		}, nil))
+		m.cfg.IdleTimeout = time.Second
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		requireOK(t, m.Sweep(ctx, time.Now().Add(2*time.Second)))
+		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		later := time.Now().Add(time.Hour)
+		requireOK(t, m.Sweep(ctx, later))
+		view, err := m.Get(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		if view.State != "ready" || view.Control.Owner != Unclaimed {
+			t.Fatalf("Restored viewer changed the tab = %+v", view)
+		}
+		requireOK(t, stream.Close(ctx))
+		requireOK(t, m.Sweep(ctx, later))
+		_, err = m.Get(ctx, operator, tab.TabID)
+		requireCloseReason(t, err, CloseIdle)
+	})
+	t.Run("Should restore the requested headless runtime and keep legacy tabs automatic", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		opened, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless, Reveal: true})
+		requireOK(t, err)
+		db, _, err := m.storage(ctx, operator)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, operator.ProfileID, opened.TabID)
+		requireOK(t, err)
+		if row.RequestedRuntime != string(RuntimeHeadless) {
+			t.Fatalf("Saved runtime = %q", row.RequestedRuntime)
+		}
+		row.ID, row.RequestedRuntime = "brw_legacy", ""
+		requireOK(t, db.SaveBrowserTab(ctx, row, true))
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			return map[string]bool{opened.TabID: true, row.ID: true}, nil
+		}, nil))
+		page, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		want := map[string]RuntimeKind{opened.TabID: RuntimeHeadless, row.ID: RuntimeAuto}
+		for _, tab := range page.Tabs {
+			if tab.State != "dormant" || tab.Runtime != want[tab.TabID] || tab.RuntimeReason != "" {
+				t.Fatalf("Dormant tab = %+v", tab)
+			}
+			delete(want, tab.TabID)
+		}
+		if len(want) != 0 {
+			t.Fatalf("Missing dormant tabs = %v", want)
+		}
+		restored, err := m.Get(ctx, operator, opened.TabID)
+		requireOK(t, err)
+		if restored.Runtime != RuntimeHeadless || restored.RuntimeReason != "" {
+			t.Fatalf("Restored tab = %+v", restored)
+		}
+		legacy, err := m.Get(ctx, operator, row.ID)
+		requireOK(t, err)
+		if legacy.Runtime != RuntimeHeadless || legacy.RuntimeReason != runtimeLeased {
+			t.Fatalf("Legacy tab did not join the active lease = %+v", legacy)
+		}
+	})
 	t.Run("Should stop a pending resource without stopping a later load", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)

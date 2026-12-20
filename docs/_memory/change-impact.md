@@ -15,6 +15,15 @@
   `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
   `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
   Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
+  A run-agent prompt retains its Loop run ID. The browser stores it in the existing tab owner column.
+  A completed Loop closes its tabs with the new 404 reason `loop_ended`. Cancellation and restart cleanup keep `loop_cancelled`.
+  The Web client shows the reason. OpenAPI and the generated SDK include the new enum value.
+  `compozy__browser_journal` shows one close per persistent tab with the actor, reason, redacted URL and title.
+  The existing Loop terminal hook triggers cleanup. No new tool, hook, config key or official skill change is required.
+  The HTTP and UDS attach-ticket request accepts optional `takeover` for an `operate` ticket. Omission keeps the current viewer.
+  A second window for the same operator receives HTTP 409 with `browser_tab_shown_elsewhere`. The stream checks the owner again on attach.
+  An explicit handover closes the previous WebSocket with the same reason. Read tickets and other operators keep their own connections.
+  The handover changes no stored data, native tools, hooks, configuration, extension methods or official skill instructions.
   A tab close during a runtime switch returns 409 `browser_profile_runtime_conflict`, not 404. Other scopes still get 404.
   An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
   `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
@@ -22,6 +31,7 @@
 - **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
   Hook names, hook payloads and config keys are unchanged.
 - **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.
+  A window that loses the stream waits for **Show here**. Automatic retries never request a handover.
   The stream wire removes the `gone` message and adds the `navigation` and `annotation_ended` events.
   The `viewport` event adds optional `zoom`, so a frame paints and places the cursor with its own zoom.
   A page dialog or HTTP sign-in answer must send `dialog_id` and `document_gen`. The web client and daemon change together.

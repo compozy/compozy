@@ -32,7 +32,13 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 	}
 	blocked.lookup = m.sessionCheckoutRoot
 	resumable := slices.DeleteFunc(slices.Clone(infos), func(info *Info) bool {
-		return info != nil && blocked.blocks(ctx, info.ID)
+		if info == nil || !blocked.blocks(ctx, info.ID) {
+			return false
+		}
+		if info.StopReason == store.StopShutdown {
+			blocked.markUnrecovered(info.ID)
+		}
+		return true
 	})
 	ctx = blocked.WithContext(ctx)
 	waiting := m.restartWaitingSessions(ctx, resumable)
@@ -44,6 +50,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 				resumed = err == nil
 			}
 			if err != nil && ctx.Err() == nil {
+				blocked.markUnrecovered(id)
 				m.logger.WarnContext(ctx, "session: restart continuation unavailable", "session_id", id, "error", err)
 			} else if !resumed && ctx.Err() == nil {
 				m.logger.InfoContext(ctx, "session: restart continuation skipped", "session_id", id,

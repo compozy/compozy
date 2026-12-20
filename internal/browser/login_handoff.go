@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+var ErrLoginSessionPending = errors.New("browser: session recovery is pending")
 var ErrLoginSessionEnded = errors.New("browser: the login session ended")
 
 // LoginReceipt retains the authenticated requester even if its session stops.
@@ -40,6 +41,7 @@ type LoginHandoff struct {
 	Attention    AttentionNotifier
 	Waker        SessionWaker
 	Now          func() time.Time
+	retryWake    func(Actor)
 	mu           sync.Mutex
 	disconnected map[string]bool
 }
@@ -289,7 +291,10 @@ func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
 		r.SessionID,
 		"browser-login-"+r.ID,
 		"Browser login "+r.ID+" "+r.Status,
-	); errors.Is(err, ErrLoginSessionEnded) {
+	); errors.Is(err, ErrLoginSessionPending) && h.retryWake != nil {
+		h.retryWake(r.Requester)
+		return nil
+	} else if errors.Is(err, ErrLoginSessionEnded) {
 		state = loginAcknowledged
 	} else if err != nil {
 		return err
