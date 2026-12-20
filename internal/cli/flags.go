@@ -50,7 +50,7 @@ func commandFlagError(err error) error {
 	}
 	const pattern = "invalid argument %q for %q flag: "
 	var value, flag string
-	if n, _ := fmt.Sscanf(message, pattern, &value, &flag); n != 2 {
+	if n, scanErr := fmt.Sscanf(message, pattern, &value, &flag); scanErr != nil || n != 2 {
 		return err
 	}
 	reason, ok := strings.CutPrefix(message, fmt.Sprintf(pattern, value, flag))
