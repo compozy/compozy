@@ -15,6 +15,16 @@ import (
 
 const maxCapturePixels = 32 << 20
 
+// Retire an unacknowledged target after releasing the metrics lock.
+func (t *liveTab) unlockMetrics() {
+	state := &t.media.viewport
+	failed := state.metricsErr != nil
+	state.metricsMu.Unlock()
+	if failed && t.media.life != nil {
+		t.failEventWorker(t.media.life)
+	}
+}
+
 func (t *liveTab) captureScreenshot(
 	ctx context.Context,
 	params map[string]any,
@@ -24,6 +34,7 @@ func (t *liveTab) captureScreenshot(
 	if err := state.lockMetrics(ctx); err != nil {
 		return "", TabSnapshot{}, err
 	}
+	defer t.unlockMetrics()
 	info := t.snapshot()
 	scale := info.Scale
 	if scale <= 0 {
@@ -48,13 +59,7 @@ func (t *liveTab) captureScreenshot(
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		// Do not admit another capture or resize on an unacknowledged target.
 		state.metricsErr = err
-		state.metricsMu.Unlock()
-		if t.media.life != nil {
-			t.failEventWorker(t.media.life)
-		}
-		return "", info, err
 	}
-	state.metricsMu.Unlock()
 	if err != nil {
 		return "", info, err
 	}
