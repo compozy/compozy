@@ -8,12 +8,6 @@ import { BEAM, COLORS, FONTS, SIZE, GLOW } from "../tokens";
 
 const EYEBROW = "COMPOZYOS";
 
-const FOOTER_RAIL = [
-  { label: "OPERATING SYSTEM FOR AI AGENTS", color: COLORS.brandText, lowercase: false },
-  { label: "compozy.com", color: COLORS.textSecondary, lowercase: true },
-  { label: "KEEP EVERY AGENT RUNNING", color: COLORS.textSecondary, lowercase: false },
-] as const;
-
 const canvasStyle: CSSProperties = {
   width: "100%",
   height: "100%",
@@ -60,6 +54,19 @@ const footerRailItemStyle: CSSProperties = {
 
 export async function renderLandingOG(locale: Locale = "en"): Promise<ImageResponse> {
   const fonts = await loadOGFonts();
+  const footerRail = [
+    {
+      label: m.site_landing_og_category({}, { locale }),
+      color: COLORS.brandText,
+      lowercase: false,
+    },
+    { label: "compozy.com", color: COLORS.textSecondary, lowercase: true },
+    {
+      label: m.site_landing_og_tagline({}, { locale }),
+      color: COLORS.textSecondary,
+      lowercase: false,
+    },
+  ] as const;
 
   return new ImageResponse(
     <div style={canvasStyle}>
@@ -128,25 +135,19 @@ export async function renderLandingOG(locale: Locale = "en"): Promise<ImageRespo
           paddingTop: "28px",
         }}
       >
-        {FOOTER_RAIL.map((entry, idx) => (
+        {footerRail.map((entry, idx) => (
           <div
             key={entry.label}
             style={{
               ...footerRailItemStyle,
               paddingLeft: idx === 0 ? "0" : "32px",
-              paddingRight: idx === FOOTER_RAIL.length - 1 ? "0" : "32px",
+              paddingRight: idx === footerRail.length - 1 ? "0" : "32px",
               borderLeft: idx === 0 ? "none" : `1px solid ${COLORS.hairline}`,
               color: entry.color,
               textTransform: entry.lowercase ? "lowercase" : "uppercase",
             }}
           >
-            {locale === "en"
-              ? entry.label
-              : [
-                  "SISTEMA OPERACIONAL PARA AGENTES DE IA",
-                  "compozy.com",
-                  "MANTENHA SEUS AGENTES EM EXECUÇÃO",
-                ][idx]}
+            {entry.label}
           </div>
         ))}
       </div>

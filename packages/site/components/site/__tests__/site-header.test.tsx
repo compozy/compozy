@@ -60,7 +60,7 @@ describe("SiteHeader", () => {
         <SiteHeader />
       </LocaleProvider>
     );
-    const nav = screen.getByRole("navigation", { name: "Site" });
+    const nav = screen.getByRole("navigation", { name: "Navegação do site" });
     const link = within(nav).getByRole("link", { name: "Preços" });
     expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
     expect(link.getAttribute("aria-current")).toBe("page");

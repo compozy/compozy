@@ -128,7 +128,10 @@ export function DocsHeader({ tabs }: { tabs: readonly DocsTab[] }) {
           <Logo variant="logo" decorative className="h-[22px]" />
         </Link>
         <SearchTrigger onSearch={openSearch} />
-        <nav aria-label="Site" className="ml-auto hidden items-center gap-4 self-stretch xl:flex">
+        <nav
+          aria-label={messages.site_navigation({}, { locale })}
+          className="ml-auto hidden items-center gap-4 self-stretch xl:flex"
+        >
           <Link
             href="/docs"
             aria-current="page"

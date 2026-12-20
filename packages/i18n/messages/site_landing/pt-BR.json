@@ -1,5 +1,7 @@
 {
     "site_landing_category": "Um sistema operacional para agentes de IA",
+    "site_landing_og_category": "SISTEMA OPERACIONAL PARA AGENTES DE IA",
+    "site_landing_og_tagline": "MANTENHA SEUS AGENTES EM EXECUÇÃO",
     "site_landing_headline": "O centro de controle autônomo dos seus agentes.",
     "site_landing_subhead": "Acompanhe e oriente cada sessão do Claude Code, Codex e Cursor. Os agentes sempre ativos fazem verificações por conta própria. Você só intervém quando precisam de ajuda.",
     "site_landing_sessions": "Sessões",
