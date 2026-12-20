@@ -265,5 +265,7 @@
     "design_showcase_token_one": "{count} token",
     "design_showcase_token_many": "{count} tokens",
     "design_showcase_idle_lower": "inativo",
-    "design_showcase_motion_lower": "movimento"
+    "design_showcase_motion_lower": "movimento",
+    "design_showcase_state_badge": "estado",
+    "design_showcase_sessions_badge": "sessões"
 }

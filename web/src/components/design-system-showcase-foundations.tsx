@@ -25,7 +25,7 @@ export function FoundationsTokenSection({ groups }: { groups: TokenGroup[] }) {
       id="foundations"
       data-testid="section-foundations"
       label={
-        <SectionLink section={sectionById("foundations")}>
+        <SectionLink section={sectionById("foundations", locale)}>
           {m.design_showcase_foundations_tokens({}, { locale })}
         </SectionLink>
       }
@@ -128,7 +128,7 @@ export function TypographySection() {
       id="typography"
       data-testid="section-typography"
       label={
-        <SectionLink section={sectionById("typography")}>
+        <SectionLink section={sectionById("typography", locale)}>
           {m.design_showcase_foundations_typography({}, { locale })}
         </SectionLink>
       }

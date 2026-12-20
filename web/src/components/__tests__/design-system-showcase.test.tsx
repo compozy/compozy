@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { UIProvider } from "@compozy/ui";
 
 import { DesignSystemShowcase } from "@/components/design-system-showcase";
-import { SECTIONS } from "@/components/design-system-showcase-sections";
+import { showcaseSections } from "@/components/design-system-showcase-sections";
 import { tokenGroups } from "@/components/design-system-showcase-tokens";
 
 async function renderShowcase() {
@@ -44,6 +44,11 @@ describe("DesignSystemShowcase", () => {
         "Em andamento ou concluído"
       );
       expect(screen.queryByTestId("section-inputs")).not.toBeInTheDocument();
+      fireEvent.change(search, { target: { value: "Botões e indicadores" } });
+      expect(screen.getByTestId("section-buttons")).toBeInTheDocument();
+      fireEvent.change(search, { target: { value: "" } });
+      expect(within(screen.getByTestId("section-feedback")).getByText("estado")).toBeVisible();
+      expect(within(screen.getByTestId("section-listing-row")).getByText("sessões")).toBeVisible();
     } finally {
       view.unmount();
       setLocalePreference(previous);
@@ -63,11 +68,8 @@ describe("DesignSystemShowcase", () => {
       "https://github.com/compozy/compozy/blob/main/DESIGN.md"
     );
 
-    for (const section of SECTIONS) {
+    for (const section of showcaseSections("en")) {
       expect(screen.getByTestId(`section-${section.id}`)).toBeInTheDocument();
-    }
-
-    for (const section of SECTIONS) {
       const link = screen.getByTestId(`section-link-${section.id}`);
       expect(link.getAttribute("href")).toBe(
         `https://github.com/compozy/compozy/blob/main/DESIGN.md${section.anchor}`
