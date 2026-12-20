@@ -146,6 +146,9 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 			return err
 		}
 	}
+	state := &t.media.viewport
+	state.metricsMu.Lock()
+	defer state.metricsMu.Unlock()
 	if info.Runtime == RuntimeDesktop {
 		if v.Mode == viewportFill {
 			return t.driver.Call(ctx, "", epoch, "Emulation.clearDeviceMetricsOverride", nil, nil)

@@ -58,10 +58,13 @@ func ValidateViewport(v Viewport) (Viewport, error) {
 }
 
 type ViewportState struct {
-	mu       sync.Mutex
-	revision uint64
-	current  Viewport
-	box      Viewport
+	// Chromium restores the metrics it saved when a screenshot started.
+	// Serialize only those CDP calls so input can still read the CSS revision.
+	metricsMu sync.Mutex
+	mu        sync.Mutex
+	revision  uint64
+	current   Viewport
+	box       Viewport
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.

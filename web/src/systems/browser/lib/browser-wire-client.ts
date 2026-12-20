@@ -126,6 +126,7 @@ export class BrowserWireClient {
   private fps?: number;
   private display?: StreamDisplay;
   private supportsDisplay = false;
+  private awaitingControl = false;
   private painted = false;
   private paint = new AbortController();
   private meta?: FrameMeta;
@@ -203,6 +204,7 @@ export class BrowserWireClient {
     this.revision = 0;
     this.scale = undefined;
     this.supportsDisplay = false;
+    this.awaitingControl = false;
     this.socket?.close();
     this.socket = undefined;
   }
@@ -227,7 +229,7 @@ export class BrowserWireClient {
   pause(paused: boolean) {
     if (paused === this.paused) return;
     this.invalidatePaint(paused);
-    this.send({ type: paused ? "pause" : "resume" });
+    if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
   setFrameCap(fps: number) {
     if (!Number.isFinite(fps)) return;
@@ -279,8 +281,10 @@ export class BrowserWireClient {
       );
       if (signal.aborted) return;
       let url = browserStreamUrl(scope, tabId, ticket);
+      // Receive the daemon's capabilities and apply the display before the first capture.
+      this.awaitingControl = this.display !== undefined;
       const initiallyPaused = this.paused;
-      if (initiallyPaused) url += "&paused=true";
+      if (initiallyPaused || this.awaitingControl) url += "&paused=true";
       if (isHostedBrowserMode())
         url = appendHostedStreamTicket(url, await acquireHostedStreamTicket(url, signal));
       if (signal.aborted) return;
@@ -302,7 +306,7 @@ export class BrowserWireClient {
       if (signal.aborted) return;
       this.watch();
       if (this.paused) this.send({ type: "pause" });
-      else if (initiallyPaused) this.send({ type: "resume" });
+      else if (initiallyPaused && !this.awaitingControl) this.send({ type: "resume" });
       if (this.display) this.publishDisplay();
       else if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
     };
@@ -354,13 +358,15 @@ export class BrowserWireClient {
       try {
         const event = parseEvent(data);
         if (!event) return;
-        if (
-          event.type === "control" &&
-          event.features?.includes("display") &&
-          !this.supportsDisplay
-        ) {
-          this.supportsDisplay = true;
-          this.sendDisplay();
+        if (event.type === "control") {
+          if (event.features?.includes("display") && !this.supportsDisplay) {
+            this.supportsDisplay = true;
+            this.sendDisplay();
+          }
+          if (this.awaitingControl) {
+            this.awaitingControl = false;
+            if (!this.paused) this.send({ type: "resume" });
+          }
         }
         if (event.type === "viewport") {
           if (event.revision !== undefined && event.revision < this.revision) return;

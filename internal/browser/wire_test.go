@@ -316,6 +316,62 @@ func TestStreamInput(t *testing.T) {
 			t.Fatalf("actions = %v, want %v", actions, want)
 		}
 	})
+	t.Run("Should apply new metrics after a pending screenshot restores the old display", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		started := make(chan struct{})
+		display := make(chan struct{})
+		restored := make(chan struct{})
+		frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
+		page := mockPage{call: func(ctx context.Context, _ string, _ uint64, method string, _, result any) error {
+			switch method {
+			case "Page.captureScreenshot":
+				close(started)
+				defer close(restored)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-display:
+					return json.Unmarshal(frame, result)
+				}
+			case "Emulation.setEmulatedMedia":
+				// The theme and metrics arrive in the same display request.
+				close(display)
+			case "Emulation.setDeviceMetricsOverride":
+				select {
+				case <-restored:
+				default:
+					t.Error("The screenshot can overwrite the new device metrics.")
+				}
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		s.tab.info.Viewport.Mode = viewportFill
+		s.tab.info.Scale = 1
+		s.tab.info.ColorScheme = systemColorScheme
+		s.SetCaptureLimits(0, 92, 30)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Next(ctx, time.Now())
+			done <- err
+		}()
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		requireOK(
+			t,
+			s.Handle(ctx, []byte(`{"type":"display","dpr":2,"css_width":1379,"css_height":728,"theme":"dark"}`)),
+		)
+		requireOK(t, <-done)
+		if s.tab.snapshot().Scale != 2 || !s.window.NeedsFrame() {
+			t.Fatal("The stream did not request a new frame at 2×.")
+		}
+	})
 	t.Run("Should keep the last display and accept a later update after a driver failure", func(t *testing.T) {
 		t.Parallel()
 		var theme string

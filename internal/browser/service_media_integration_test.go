@@ -35,6 +35,65 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run(
+		"Should apply the fill size and density before the first frame on both tabs of a profile",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _ := chromiumService(t)
+			ctx := t.Context()
+			human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+			site := browserForm(t)
+			ids := make(map[string]string)
+			for _, path := range []string{"/form", "/dpr?fresh=1"} {
+				tab, err := m.Open(ctx, human, OpenRequest{
+					URL: site + path, Runtime: RuntimeHeadless, Viewport: Viewport{Mode: viewportFill},
+				})
+				requireOK(t, err)
+				ids[path] = tab.TabID
+				binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate}
+				ticket, err := m.MintAttachTicket(ctx, human, binding)
+				requireOK(t, err)
+				window := wire.NewFrameWindow(nil)
+				stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, window)
+				requireOK(t, err)
+				t.Cleanup(func() { requireOK(t, stream.Close(context.WithoutCancel(ctx))) })
+				window.Pause(true)
+				_, active, err := stream.CaptureDelay(ctx)
+				requireOK(t, err)
+				if active {
+					t.Fatal("The stream started capture before display negotiation.")
+				}
+				requireOK(t, stream.Handle(ctx, []byte(`{"type":"frame_cap","max_width":2758}`)))
+				requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":728,"dpr":2}`)))
+				requireOK(t, stream.Handle(ctx, []byte(`{"type":"resume"}`)))
+				_, active, err = stream.CaptureDelay(ctx)
+				requireOK(t, err)
+				if !active {
+					t.Fatal("The stream did not schedule the first frame.")
+				}
+				messages, err := stream.Next(ctx, time.Now())
+				requireOK(t, err)
+				if len(messages) == 0 || !messages[len(messages)-1].Binary {
+					t.Fatal("The stream did not send a frame.")
+				}
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+				requireOK(t, err)
+				if cfg.Width != 2758 || cfg.Height != 1456 {
+					t.Fatalf("First frame on %s = %d × %d", path, cfg.Width, cfg.Height)
+				}
+			}
+			for path, id := range ids {
+				result, err := m.Evaluate(ctx, human, id, EvaluateRequest{
+					Expression: `[location.pathname + location.search, devicePixelRatio, innerWidth, innerHeight,
+						matchMedia("(resolution: 2dppx)").matches]`,
+				})
+				requireOK(t, err)
+				if want := fmt.Sprintf("[%q,2,1379,728,true]", path); string(result.Value) != want {
+					t.Fatalf("Page metrics on %s = %s, want %s", id, result.Value, want)
+				}
+			}
+		},
+	)
 	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

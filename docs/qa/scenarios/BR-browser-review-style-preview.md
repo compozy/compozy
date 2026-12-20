@@ -41,5 +41,8 @@ Integrated Browser · S7 · US-013 · E2E-013
 21. On a 2× display, open a native page at 100% zoom. Set Freeform to 800 × 600.
 22. Request an agent snapshot with an image. Save a screenshot of the same page.
 23. Check that the snapshot measures 800 × 600 pixels and the saved screenshot measures 1600 × 1200 pixels.
+24. On a 2× display, open two streamed tabs in the same profile. Use Fill at 100% zoom.
+25. Before you interact with either page, compare each page's `innerWidth` and `innerHeight` with its reported viewport.
+26. Check that both pages report `devicePixelRatio === 2`. Check that the first frame in each tab shows sharp text.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

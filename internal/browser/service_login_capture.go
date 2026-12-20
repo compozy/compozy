@@ -249,7 +249,6 @@ func (t *liveTab) castJPEG(
 }
 
 func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
-	var shot struct{ Data string }
 	params := map[string]any{"format": "jpeg", "quality": quality}
 	vp := info.pageViewport()
 	scale := info.Scale
@@ -266,10 +265,11 @@ func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, he
 			fieldScale:  target / scale,
 		}
 	}
-	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
+	encoded, err := t.captureScreenshot(ctx, params)
+	if err != nil {
 		return nil, err
 	}
-	raw, err := base64.StdEncoding.DecodeString(shot.Data)
+	raw, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,20 @@ import (
 
 const maxCapturePixels = 32 << 20
 
+func (t *liveTab) captureScreenshot(ctx context.Context, params map[string]any) (string, error) {
+	state := &t.media.viewport
+	state.metricsMu.Lock()
+	defer state.metricsMu.Unlock()
+	var shot struct{ Data string }
+	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
+		return "", err
+	}
+	if shot.Data == "" {
+		return "", errors.New("no image returned by Chromium")
+	}
+	return shot.Data, nil
+}
+
 func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
 	info := t.snapshot()
 
@@ -28,14 +42,11 @@ func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, err
 			fieldScale:  targetScale / info.Scale,
 		}
 	}
-	var shot struct{ Data string }
-	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
+	encoded, err := t.captureScreenshot(ctx, params)
+	if err != nil {
 		return nil, err
 	}
-	if shot.Data == "" {
-		return nil, errors.New("no image returned by Chromium")
-	}
-	data, err := t.loginCapture(shot.Data)
+	data, err := t.loginCapture(encoded)
 	if err != nil || targetScale != 1 || info.Runtime != RuntimeDesktop {
 		return data, err
 	}
