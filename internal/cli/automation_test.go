@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -2186,6 +2188,37 @@ func TestAutomationInputLanguage(t *testing.T) {
 		got, ok = renderHumanExecutionError(filterErr)
 		if !ok || !strings.Contains(got, "caminho de filtro") || !strings.Contains(got, "\"completed\"") {
 			t.Fatalf("filter guidance = %q", got)
+		}
+	})
+}
+
+func TestAutomationDeadlineLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should keep the invalid deadline code and identify the flag", func(t *testing.T) {
+		cmd := &cobra.Command{Use: "create"}
+		var flags responsibilityFlags
+		flags.bind(cmd, false)
+		if err := cmd.ParseFlags([]string{"--expires-at", "tomorrow"}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := flags.expiry(cmd)
+		if err == nil || err.Error() != "invalid_expires_at: use an RFC3339 timestamp" {
+			t.Fatalf("deadline error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "use o formato RFC3339 para --expires-at") {
+			t.Fatalf("deadline guidance = %q", text)
+		}
+	})
+	t.Run("Should identify the schedule field and keep the timezone code", func(t *testing.T) {
+		input := automationJobCreateInput{ScheduleRaw: "every:1h", Timezone: "Local"}
+		_, err := input.schedule(&cobra.Command{})
+		if err == nil || !strings.Contains(err.Error(), "invalid_schedule_timezone: schedule.timezone") {
+			t.Fatalf("timezone error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "fuso horário da IANA em schedule.timezone") {
+			t.Fatalf("timezone guidance = %q", text)
 		}
 	})
 }

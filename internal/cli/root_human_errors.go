@@ -40,6 +40,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderSessionGoalExecutionError,
 		renderSessionPanelExecutionError,
 		renderHeartbeatExecutionError,
+		renderAutomationInputError,
 		renderToolApprovalExecutionError,
 		renderToolCommandExecutionError,
 		renderCmdPaletteExecutionError,

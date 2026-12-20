@@ -5349,5 +5349,11 @@
     "doc: missing pt-BR translation for %s %s: %q": "doc: falta a tradução em pt-BR de %s (%s): %q",
     "doc_field.description": "descrição",
     "doc_field.synopsis": "sinopse",
-    "doc_field.example": "exemplo"
+    "doc_field.example": "exemplo",
+    "conflicting_check_mode": "conflicting_check_mode: use --read-preview ou --dry-run, uma opção por vez.",
+    "preview_fields_require_read_preview": "preview_fields_require_read_preview: inclua --read-preview para usar --instruction ou --require-read.",
+    "automation_input.invalid_required_read_spec": "invalid_required_read_spec: verifique o ID, a tool e os parâmetros de --require-read.",
+    "automation_input.invalid_expires_at: use an RFC3339 timestamp": "invalid_expires_at: use o formato RFC3339 para --expires-at.",
+    "automation_input.invalid_schedule_timezone: schedule.timezone": "invalid_schedule_timezone: use um fuso horário da IANA em schedule.timezone.",
+    "automation_input.invalid_schedule_timezone": "invalid_schedule_timezone: defina uma programação antes de informar --timezone."
 }

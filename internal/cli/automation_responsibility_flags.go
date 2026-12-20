@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"strings"
 	"time"
 
 	model "github.com/compozy/compozy/internal/automation/model"
@@ -89,4 +91,22 @@ func (f responsibilityFlags) apply(
 	}
 	req.Schedule.Timezone = f.Timezone
 	return req.Schedule.Validate(automationScheduleKey)
+}
+
+// Agent previews and scheduled checks share the required-read validator.
+func renderAutomationInputError(err error) (string, bool) {
+	if !usePortuguese() || (!errors.Is(err, model.ErrInvalidRequiredRead) &&
+		!errors.Is(err, model.ErrInvalidExpiresAt) && !errors.Is(err, model.ErrInvalidScheduleTimezone)) {
+		return "", false
+	}
+	const prefix = "cli: "
+	detail, prefixed := strings.CutPrefix(err.Error(), prefix)
+	message := OutputHuman.domainLabel("automation_input.", detail)
+	if message == detail {
+		return "", false
+	}
+	if prefixed {
+		message = prefix + message
+	}
+	return humanLabel(humanErrorPrefix) + message, true
 }

@@ -2558,3 +2558,30 @@ func TestAgentKindFlagAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentReadPreviewLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	for _, item := range []struct {
+		name       string
+		flags      []string
+		code, hint string
+	}{
+		{"Should separate preview and dry run", []string{"--read-preview", "--dry-run"},
+			"conflicting_check_mode", "use --read-preview ou --dry-run"},
+		{"Should require preview for instructions", []string{"--instruction", "active"},
+			"preview_fields_require_read_preview", "inclua --read-preview"},
+		{"Should identify an invalid read rule", []string{"--read-preview", "--require-read", "id=one,id=two"},
+			"invalid_required_read_spec", "verifique o ID"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			args := append([]string{"agent", "instance", "check", "ainst-test", "--global"}, item.flags...)
+			_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), args...)
+			if err == nil || err.Error() != item.code || cliExitCodeForError(err) != 2 {
+				t.Fatalf("check error = %v", err)
+			}
+			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, item.code+": "+item.hint) {
+				t.Fatalf("check guidance = %q", text)
+			}
+		})
+	}
+}

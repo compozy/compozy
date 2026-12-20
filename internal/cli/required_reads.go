@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -61,10 +60,10 @@ func (options *agentInstanceOptions) bindPreview(cmd *cobra.Command) {
 
 func (options *agentInstanceOptions) validatePreview(cmd *cobra.Command) error {
 	if options.readPreview && options.dryRun {
-		return withCommandExitCode(2, errors.New("conflicting_check_mode"))
+		return withCommandExitCode(2, cliErrorf("conflicting_check_mode"))
 	}
 	if !options.readPreview && (cmd.Flags().Changed("instruction") || cmd.Flags().Changed("require-read")) {
-		return withCommandExitCode(2, errors.New("preview_fields_require_read_preview"))
+		return withCommandExitCode(2, cliErrorf("preview_fields_require_read_preview"))
 	}
 	options.request.DryRun = options.dryRun
 	if options.readPreview {
