@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -71,6 +72,25 @@ function amendedOutput(
   return newest.amended ?? newest.original;
 }
 
+type NodeControlError =
+  | { kind: "request"; message?: string }
+  | { kind: "invalidPayload"; message?: string }
+  | { kind: "closedWait" };
+
+function nodeControlErrorMessage(error: NodeControlError, locale: Locale): string {
+  switch (error.kind) {
+    case "request":
+      return error.message ?? m.shell_apps_the_request_did_not_go_through({}, { locale });
+    case "invalidPayload":
+      return m.shell_apps_that_payload_isnt_valid_json(
+        { value: error.message ?? m.shell_apps_unparseable({}, { locale }) },
+        { locale }
+      );
+    case "closedWait":
+      return m.shell_apps_this_wait_is_no_longer_open({}, { locale });
+  }
+}
+
 type AnswerInput = Parameters<typeof loopControlAnswer>[0];
 
 function timetravelAnswerInput(failure: unknown, subject: string): AnswerInput | null {
@@ -102,7 +122,7 @@ export function useLoopNodeControls(
   const locale = useLocale();
   const [request, setRequest] = useState<LoopNodeVerbRequest | null>(null);
   const [answer, setAnswer] = useState<AnswerInput | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<NodeControlError>();
   const [quarantineNodeId, setQuarantineNodeId] = useState<string | null>(null);
   const [timetravel, setTimetravel] = useState<LoopNodeTimetravelRequest | null>(null);
   const [timetravelRefusal, setTimetravelRefusal] = useState<AnswerInput | null>(null);
@@ -161,13 +181,13 @@ export function useLoopNodeControls(
       setError(undefined);
       return;
     }
-    const message =
-      failure instanceof Error
-        ? failure.message
-        : m.shell_apps_the_request_did_not_go_through({}, { locale });
-    toast.error(message);
+    const issue: NodeControlError = {
+      kind: "request",
+      ...(failure instanceof Error ? { message: failure.message } : {}),
+    };
+    toast.error(nodeControlErrorMessage(issue, locale));
     setAnswer(undefined);
-    setError(message);
+    setError(issue);
   };
 
   const onVerb = (verb: LoopNodeVerb, node: LoopNodeLifecycle) => {
@@ -307,23 +327,16 @@ export function useLoopNodeControls(
           parsed = payload && payload.trim() !== "" ? JSON.parse(payload) : {};
         } catch (parseError) {
           setAnswer(undefined);
-          setError(
-            m.shell_apps_that_payload_isnt_valid_json(
-              {
-                value:
-                  parseError instanceof Error
-                    ? parseError.message
-                    : m.shell_apps_unparseable({}, { locale }),
-              },
-              { locale }
-            )
-          );
+          setError({
+            kind: "invalidPayload",
+            ...(parseError instanceof Error ? { message: parseError.message } : {}),
+          });
           return;
         }
         const itemIndex = loopNodeWaitResumeItemIndex(node);
         if (itemIndex === undefined) {
           setAnswer(undefined);
-          setError(m.shell_apps_this_wait_is_no_longer_open({}, { locale }));
+          setError({ kind: "closedWait" });
           return;
         }
         resumeNode.mutate(
@@ -370,7 +383,7 @@ export function useLoopNodeControls(
   return {
     request,
     answer: answer && loopControlAnswer(answer, locale),
-    error,
+    error: error && nodeControlErrorMessage(error, locale),
     isPending,
 
     isBusy: isPending || isTimetravelPending,
