@@ -194,3 +194,28 @@ func TestSessionLabelManageAvailabilityRequiresLabelStore(t *testing.T) {
 		t.Fatalf("ReasonCodes = %v, want %s", v.Decision.ReasonCodes, toolspkg.ReasonDependencyMissing)
 	}
 }
+
+// TestSessionLabelManageHandlerPropagatesAuthorityError calls the handler
+// directly, bypassing the registry availability gate, so the root-cause
+// propagation inside sessionLabels is covered on its own.
+func TestSessionLabelManageHandlerPropagatesAuthorityError(t *testing.T) {
+	t.Parallel()
+
+	sessions := &sessionLabelManageSessions{access: ""}
+	native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+
+	_, err := native.sessionLabels(
+		t.Context(),
+		toolspkg.Scope{SessionID: "sess-denied", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"},
+		toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionLabelManage,
+			Input:  json.RawMessage(`{"expected_revision":"c1","op":"create_label","name":"Type"}`),
+		},
+	)
+
+	requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonWorkspaceAccessDenied)
+	requireToolCode(t, err, toolspkg.ErrorCodeDenied)
+	if sessions.editCalls != 0 {
+		t.Fatalf("EditLabelCatalog calls = %d, want 0 after denial", sessions.editCalls)
+	}
+}
