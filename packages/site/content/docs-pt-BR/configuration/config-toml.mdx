@@ -46,6 +46,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
 | `[session.derive]`                                         | Limites de tamanho de cada reprodução de transcrição em uma nova sessão de agente.                                                 | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                                                                                              |
+| `[session.spawn]`                                          | Limite padrão de sessões filhas ativas de uma sessão sem limite salvo. Só na configuração global.                                  | `max_children = 5`                                                                                                                                                    |
 | `[session.checkpoints]`                                    | Captura e retenção do estado da árvore de trabalho para voltar a um ponto anterior da sessão.                                      | ativada, 5 segundos, 2 MiB por arquivo não rastreado, 100 pontos de restauração por sessão e 14 dias                                                                  |
 | `[session.move]`                                           | Limites de tamanho e tempo para transferir uma sessão para outro computador.                                                       | pacote de 200 MiB, transcrição de 8 MiB, retenção de 14 dias e limite de 10 minutos por fase                                                                          |
 | `[subagents]`                                              | Tamanho máximo da resposta que um subagente devolve à sessão de origem.                                                            | `result_max_chars = 60000`                                                                                                                                            |
@@ -327,6 +328,12 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.spawn]
+# Global-only. Live governed children a session may hold when its stored budget has no cap
+# (user sessions and sessions created with --parent). At least 1. Spawned children store the
+# cap of their parent at creation. Restart the daemon to apply a change.
+max_children = 5
 
 [session.checkpoints]
 # Global only. These limits apply live to file snapshots.
