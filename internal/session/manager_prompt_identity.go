@@ -11,7 +11,10 @@ var ErrPromptNotActive = errors.New("session: prompt is not active")
 
 // ManagedRunID returns the run that the daemon bound to this prompt.
 func ManagedRunID(ctx context.Context) string {
-	id, _ := ctx.Value(instanceManagedRunKey{}).(string)
+	id, ok := ctx.Value(instanceManagedRunKey{}).(string)
+	if !ok {
+		return ""
+	}
 	return id
 }
 

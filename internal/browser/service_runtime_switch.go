@@ -277,12 +277,13 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		m.mu.Lock()
 		for _, t := range op.source {
 			t.attaching = nil
-			if t.loopClose != "" {
+			switch {
+			case t.loopClose != "":
 				t.closing = true
 				op.retiring = append(op.retiring, t)
-			} else if t.driverStopped() {
+			case t.driverStopped():
 				m.retireFailedTabLocked(ctx, t)
-			} else {
+			default:
 				t.ready = true
 			}
 		}
