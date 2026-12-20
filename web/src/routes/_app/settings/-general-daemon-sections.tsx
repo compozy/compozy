@@ -158,7 +158,7 @@ const FALLBACK_COPY = (
     unset: zone => m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }, { locale }),
   },
   utc: {
-    note: "default",
+    note: m.web_routes_timezone_default_note({}, { locale }),
     option: () => m.web_routes_use_default_utc({}, { locale }),
     unset: () => m.web_routes_not_set_agents_and_scheduled_automations_use_utc({}, { locale }),
   },

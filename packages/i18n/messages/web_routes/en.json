@@ -518,5 +518,6 @@
     "web_routes_select_a_computer_to_manage_browser_label": "Select a computer to manage Browser",
     "web_routes_check_status_label": "Check status",
     "web_routes_verify_installation": "Verify installation",
-    "web_routes_profiles_could_not_load": "Profiles could not load"
+    "web_routes_profiles_could_not_load": "Profiles could not load",
+    "web_routes_timezone_default_note": "default"
 }

@@ -37,11 +37,6 @@ import type { SessionReportData } from "../../../types";
 import { ReportEventSourceLine, ReportItemSourcesLine } from "./report-event-source";
 import { Notice, ShoulderTap, type ProposalChoice } from "./report-entry";
 
-const MAYBE_NOT_PICKED = (label: string) => {
-  const locale = useLocale();
-  return m.session_background_this_may_not_have_reached_label_if_you({ label }, { locale });
-};
-
 /** Why an action-tagged proposal still waits for you. */
 const WAITING_NOTE = (locale: Locale): Record<string, string> => ({
   get inactive() {
@@ -185,7 +180,8 @@ function reportDispositionState(
 }
 
 function proposalFootnote(unsure: boolean, allDone: boolean, label: string, locale: Locale) {
-  if (unsure) return MAYBE_NOT_PICKED(label);
+  if (unsure)
+    return m.session_background_this_may_not_have_reached_label_if_you({ label }, { locale });
   if (allDone)
     return m.session_background_auto_accepted_actions_run_in_the_agents_main({}, { locale });
   return undefined;

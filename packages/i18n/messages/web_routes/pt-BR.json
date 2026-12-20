@@ -518,5 +518,6 @@
     "web_routes_select_a_computer_to_manage_browser_label": "Selecione um computador para gerenciar o Navegador",
     "web_routes_check_status_label": "Verificar status",
     "web_routes_verify_installation": "Verificar instalação",
-    "web_routes_profiles_could_not_load": "Não foi possível carregar os perfis"
+    "web_routes_profiles_could_not_load": "Não foi possível carregar os perfis",
+    "web_routes_timezone_default_note": "padrão"
 }

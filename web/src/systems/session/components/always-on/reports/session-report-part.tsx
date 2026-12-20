@@ -45,11 +45,6 @@ import { SkillReviewCard } from "./skill-review-card";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
-const MAYBE_NOT_RECEIVED = (label: string) => {
-  const locale = useLocale();
-  return m.session_background_this_may_not_have_reached_label({ label }, { locale });
-};
-
 function AskButton({ prompt, children }: { prompt: string; children: ReactNode }) {
   const send = use(SessionReportSendContext);
   if (!send) return null;
@@ -391,6 +386,7 @@ function ReportBody({
 }
 
 export function SessionReportPart({ data: published }: { data: SessionReportData }) {
+  const locale = useLocale();
   const { data, instance, instances, agent, digest, resumable, leads, unsure } =
     useSessionReportPart(published);
   return (
@@ -415,7 +411,9 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
         />
       )}
       {unsure && data.kind !== "proposal" ? (
-        <p className="text-eyebrow text-subtle">{MAYBE_NOT_RECEIVED(agent.label)}</p>
+        <p className="text-eyebrow text-subtle">
+          {m.session_background_this_may_not_have_reached_label({ label: agent.label }, { locale })}
+        </p>
       ) : null}
     </div>
   );
