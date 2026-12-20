@@ -393,7 +393,7 @@ export function BrowserProfileConfirm({
   onConfirm,
 }: {
   profile?: string;
-  count: number;
+  count: number | undefined;
   clear: boolean;
   desktop?: boolean;
   disabled: boolean;
@@ -402,7 +402,7 @@ export function BrowserProfileConfirm({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const affected = count + " " + (count === 1 ? "tab" : "tabs");
+  const affected = (count ?? 0) + " " + (count === 1 ? "tab" : "tabs");
   const description = clear
     ? "This closes " +
       affected +
@@ -422,7 +422,11 @@ export function BrowserProfileConfirm({
       }}
       title={clear ? "Clear browser data?" : "Switch all tabs in this browser profile?"}
       description={
-        count && profile ? description : error ? undefined : "Checking which tabs use this profile…"
+        count != null && profile
+          ? description
+          : error
+            ? undefined
+            : "Checking which tabs use this profile…"
       }
       note="Save changes on each page before you continue."
       noteTone="warning"

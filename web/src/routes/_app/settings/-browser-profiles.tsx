@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from "@compozy/ui/icons";
+import { BrowserProfileConfirm, useProfileActionScope } from "@/systems/browser";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import type { BrowserProfile, BrowserScope, BrowserSettingsApi } from "./-browser-settings-api";
 import { BrowserSettingLabel } from "./-browser-setting-label";
@@ -55,6 +56,11 @@ export function BrowserProfiles({
         toast.success("Cleared cookies and cache for " + action.profile.name);
     },
   });
+  function cancelChange() {
+    if (change.isPending) return;
+    change.reset();
+    setSelected(null);
+  }
   return (
     <SettingsGroup
       title={<BrowserSettingLabel icon={Users}>Profiles and sign-ins</BrowserSettingLabel>}
@@ -110,14 +116,29 @@ export function BrowserProfiles({
         description="Browser discards site data when the last tab closes."
         control={<Pill size="xs">Temporary</Pill>}
       />
-      {!viewer && selected && (
+      {!viewer && selected?.kind === "clear" && (
         <ProfileConfirmation
-          selected={selected}
+          scope={scope}
+          profile={selected.profile}
           pending={change.isPending}
           error={change.error?.message}
-          onCancel={() => {
-            change.reset();
-            setSelected(null);
+          onCancel={cancelChange}
+          onConfirm={() => change.mutate(selected)}
+        />
+      )}
+      {!viewer && selected?.kind === "delete" && (
+        <ConfirmDialog
+          open
+          title={"Delete " + selected.profile.name + "?"}
+          description="Browser deletes this profile and all of its site data. You cannot undo this action."
+          tone="destructive"
+          confirmIcon={Trash2}
+          confirmLabel="Delete profile"
+          cancelLabel="Cancel"
+          isPending={change.isPending}
+          error={change.error?.message}
+          onOpenChange={open => {
+            if (!open) cancelChange();
           }}
           onConfirm={() => change.mutate(selected)}
         />
@@ -212,42 +233,34 @@ function PersistentProfileRow({
 }
 
 function ProfileConfirmation({
-  selected,
+  scope,
+  profile,
   pending,
   error,
   onCancel,
   onConfirm,
 }: {
-  selected: Action;
+  scope: BrowserScope;
+  profile: BrowserProfile;
   pending: boolean;
   error?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const remove = selected.kind === "delete";
+  const preview = useProfileActionScope(scope, profile.id, true);
+  const disabled = preview.count == null || Boolean(preview.error) || pending;
   return (
-    <ConfirmDialog
-      open
-      title={
-        remove
-          ? "Delete " + selected.profile.name + "?"
-          : "Clear cookies and cache for " + selected.profile.name + "?"
-      }
-      description={
-        remove
-          ? "Browser deletes this profile and all of its site data. You cannot undo this action."
-          : "You must sign in to sites again in this profile. Other profiles keep their data."
-      }
-      tone="destructive"
-      confirmIcon={remove ? Trash2 : Eraser}
-      confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
-      cancelLabel="Cancel"
-      isPending={pending}
-      error={error}
-      onOpenChange={open => {
-        if (!open && !pending) onCancel();
+    <BrowserProfileConfirm
+      clear
+      profile={profile.id === "default" ? "Default" : profile.name}
+      count={preview.count}
+      disabled={disabled}
+      pending={pending}
+      error={error ?? preview.error}
+      onClose={onCancel}
+      onConfirm={() => {
+        if (!disabled) onConfirm();
       }}
-      onConfirm={onConfirm}
     />
   );
 }

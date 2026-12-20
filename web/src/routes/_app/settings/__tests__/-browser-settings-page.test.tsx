@@ -49,6 +49,15 @@ const ref = "vault:browser/checkout";
 const profilePath = "/api/workspaces/ws-one/browser-profiles";
 const policiesPath = "/api/workspaces/ws-one/browser-vault-policies";
 const profile = (id: string) => ({ id, name: id, kind: "persistent", cookie_count: 0 });
+const clearPreview: OperationResponse<"browserProfileClearPreview", 200> = {
+  id: "default",
+  affected_tabs: 0,
+  closed_tabs: 0,
+  blockers: [],
+  cleared: false,
+  deleted: false,
+  partial: false,
+};
 const engineStatus: OperationResponse<"browserStatus", 200> = {
   active_tabs: 0,
   desktop_bridge: true,
@@ -80,6 +89,7 @@ function renderPage({
   viewer = false,
   disabled = false,
   policyOutage = false,
+  preview = clearPreview,
 } = {}) {
   let profiles = [
     profile("default"),
@@ -92,6 +102,7 @@ function renderPage({
     browser: { ...browser, cookie_import_enabled: !disabled },
   };
   const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
+  const previewReads: string[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
     const path = url.pathname;
@@ -106,6 +117,10 @@ function renderPage({
       return Response.json({ ...settingsGeneralSectionFixture, config, revision: "r1" });
     }
     if (path.startsWith("/api/browser/engine")) return Response.json(engineStatus);
+    if (method === "GET" && path.endsWith("/clear-preview")) {
+      previewReads.push(path + url.search);
+      return Response.json(preview);
+    }
     if (path === profilePath) {
       if (method === "POST") {
         profiles = [...profiles, profile(body.id)];
@@ -163,7 +178,7 @@ function renderPage({
       <RouterProvider router={router} />
     </UIProvider>
   );
-  return { writes, user: userEvent.setup(), policyReads: () => policyReads };
+  return { writes, previewReads, user: userEvent.setup(), policyReads: () => policyReads };
 }
 
 describe("BrowserSettingsPage", () => {
@@ -198,16 +213,48 @@ describe("BrowserSettingsPage", () => {
     );
   });
 
-  it("Should require confirmation before clearing site data", async () => {
-    const { user, writes } = renderPage();
+  it("Should preview the selected profile once and leave its tabs intact on Cancel", async () => {
+    const { user, writes, previewReads } = renderPage({
+      preview: { ...clearPreview, id: "qa-0", affected_tabs: 2 },
+    });
+    const controls = await screen.findAllByRole("button", { name: "Clear cookies and cache" });
+    expect(previewReads).toHaveLength(0);
+    await user.click(controls[1]);
+    const dialog = await screen.findByRole("dialog", { name: "Clear browser data?" });
+    await within(dialog).findByText(/This closes 2 tabs in qa-0/);
+    expect(within(dialog).getByRole("button", { name: "Clear data" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(previewReads).toEqual([profilePath + "/qa-0/clear-preview?profile=work"]);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("Should require confirmation before clearing a profile with no tabs", async () => {
+    const { user, writes, previewReads } = renderPage();
     const controls = await screen.findAllByRole("button", { name: "Clear cookies and cache" });
     await user.click(controls[0]);
-    expect(writes).toHaveLength(0);
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Clear cookies and cache" }));
+    await within(dialog).findByText(/This closes 0 tabs in Default/);
+    expect(previewReads).toEqual([profilePath + "/default/clear-preview?profile=work"]);
+    expect(writes).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Clear data" }));
     await waitFor(() =>
       expect(writes[0]).toMatchObject({ method: "POST", path: profilePath + "/default/clear" })
     );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].params.get("profile")).toBe("work");
+  });
+
+  it("Should prevent clearing when the preview reports an active monitor", async () => {
+    const { user, writes } = renderPage({
+      preview: { ...clearPreview, affected_tabs: 1, blockers: ["monitor"] },
+    });
+    const controls = await screen.findAllByRole("button", { name: "Clear cookies and cache" });
+    await user.click(controls[0]);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/Stop the active browser monitor/);
+    expect(within(dialog).getByRole("button", { name: "Clear data" })).toBeDisabled();
+    expect(writes).toHaveLength(0);
   });
 
   it("Should reject paths and wildcards and delete the last exact origin", async () => {
