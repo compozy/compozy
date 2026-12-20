@@ -59,6 +59,12 @@ Integrated Browser · S10 · US-017 · IT-017
 37. List tabs as another agent and as a remote operator. Confirm both see only `/report` for the dormant tab.
 38. List tabs as the local operator. Confirm the full address appears. Make the page available and restore it.
 39. Confirm the request includes `id=42` and the address bar retains `#details`. Restart again and verify the full URL.
+   - Save a desktop tab without a window in a separate profile. Restart the daemon. Connect the desktop.
+   - Confirm the tab stays dormant. Disconnect the desktop. Open a remote headless tab in that profile.
+   - In another profile, open a headless window and an automatic window. Restart with the desktop connected.
+   - Restore the automatic window first. Verify both windows use headless. Repeat in reverse order.
+   - Use a legacy tab without a saved runtime. Set the default to headless and restart with the desktop connected.
+   - Confirm the dormant list shows `auto`. Open the tab and verify it uses headless.
 40. Open two tabs with `compozy browser open <url> --runtime headless --workspace <workspace>`. Record both IDs.
 41. Leave one tab without a window. View the other tab once. Keep its window in the saved layout.
 42. Restart the daemon before the idle timeout. List the tabs before you connect a viewer.

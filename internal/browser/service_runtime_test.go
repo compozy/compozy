@@ -894,6 +894,78 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("A late crash reopened a closed tab.")
 		}
 	})
+	t.Run("Should leave a saved windowless desktop tab dormant on relay connect", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return nil, nil }, nil))
+		m.restoreDesktop(ctx, a)
+		page, err := m.List(ctx, a, ListRequest{})
+		requireOK(t, err)
+		if len(desktop.pages) != 1 || len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID ||
+			page.Tabs[0].State != "dormant" || page.Tabs[0].Runtime != RuntimeDesktop {
+			t.Fatalf("Tabs after relay connect = %+v", page.Tabs)
+		}
+		desktop.offline = true
+		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+		remote, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		if remote.Runtime != RuntimeHeadless {
+			t.Fatalf("Remote runtime = %q", remote.Runtime)
+		}
+	})
+	for _, first := range []RuntimeKind{RuntimeAuto, RuntimeHeadless} {
+		t.Run("Should restore a shared headless lease with "+string(first)+" first", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, desktop, _ := runtimeService(t)
+			head, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless, Reveal: true})
+			requireOK(t, err)
+			auto, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto, Reveal: true})
+			requireOK(t, err)
+			requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+			requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+				return map[string]bool{head.TabID: true, auto.TabID: true}, nil
+			}, nil))
+			ids := []string{head.TabID, auto.TabID}
+			if first == RuntimeAuto {
+				slices.Reverse(ids)
+			}
+			for _, id := range ids {
+				tab, err := m.Get(ctx, a, id)
+				requireOK(t, err)
+				if tab.Runtime != RuntimeHeadless || len(desktop.pages) != 0 {
+					t.Fatalf("Restored tab = %+v", tab)
+				}
+			}
+		})
+	}
+	t.Run("Should apply the configured default to a visible legacy tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		initial, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, initial.TabID))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, initial.TabID)
+		requireOK(t, err)
+		row.ID, row.RequestedRuntime = "brw_legacy", ""
+		requireOK(t, db.SaveBrowserTab(ctx, row, true))
+		m.cfg.Runtime.Default = RuntimeHeadless
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{row.ID: true}, nil
+		}, nil))
+		tab, err := m.Get(ctx, a, row.ID)
+		requireOK(t, err)
+		if tab.Runtime != RuntimeHeadless || len(desktop.pages) != 0 {
+			t.Fatalf("Legacy tab = %+v", tab)
+		}
+	})
 	t.Run("Should choose the local desktop for a restored visible window without a transport ID", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)

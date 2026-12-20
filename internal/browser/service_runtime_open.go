@@ -68,8 +68,8 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 	if kind != RuntimeAuto && kind != RuntimeHeadless && kind != RuntimeDesktop {
 		return "", false, invalidAction()
 	}
-	restored, pending := m.desktopRestoreIntent(t)
-	if pending {
+	intent := m.desktopRestoreIntent(t)
+	if intent.relayLost {
 		if cfg.Remote != nil && cfg.Remote(ctx) {
 			return "", false, denied()
 		}
@@ -81,7 +81,10 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 		}
 		kind = RuntimeDesktop
 	}
-	desktop, reason := cfg.desktopChoice(ctx, t, r.Reveal, restored)
+	desktop, reason := cfg.desktopChoice(ctx, t, r.Reveal, intent.restored)
+	if intent.restored && kind == RuntimeAuto && intent.headlessSibling {
+		desktop, reason = false, runtimeLeased
+	}
 	if kind != RuntimeAuto {
 		reason = runtimeRequested
 	}
@@ -199,19 +202,32 @@ func (cfg RuntimeConfig) desktopOperator(a Actor) bool {
 		cfg.Desktop.Connected(a.ProfileID, a.ID)
 }
 
-func (m *Manager) desktopRestoreIntent(t *liveTab) (bool, bool) {
+type restoreIntent struct {
+	restored        bool
+	relayLost       bool
+	headlessSibling bool
+}
+
+func (m *Manager) desktopRestoreIntent(t *liveTab) restoreIntent {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	_, restored := m.dormant[t.id]
-	pending := false
-	if !t.profile.Ephemeral {
-		for _, other := range m.dormant {
-			if !other.closing && other.profile == t.owner.ProfileID && other.workspace == t.owner.WorkspaceID &&
-				other.request.BrowserProfile == t.profile.BrowserProfile && other.request.Runtime == RuntimeDesktop {
-				pending = true
-				break
-			}
+	intent := restoreIntent{restored: restored}
+	if t.profile.Ephemeral {
+		return intent
+	}
+	for id, other := range m.dormant {
+		if other.closing || other.request.Ephemeral || other.profile != t.owner.ProfileID ||
+			other.workspace != t.owner.WorkspaceID || other.request.BrowserProfile != t.profile.BrowserProfile {
+			continue
+		}
+		if other.relayLost {
+			intent.relayLost = true
+		}
+		// An auto window can restore before the explicit tab that selected its lease.
+		if id != t.id && other.request.Runtime == RuntimeHeadless {
+			intent.headlessSibling = true
 		}
 	}
-	m.mu.Unlock()
-	return restored, pending
+	return intent
 }

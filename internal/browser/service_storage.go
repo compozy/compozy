@@ -84,6 +84,7 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 }
 
 type dormantTab struct {
+	relayLost          bool
 	idleEligible       bool
 	activity           time.Time
 	title              string
@@ -166,7 +167,7 @@ func (m *Manager) reconcileTab(
 		profile:      a.ProfileID,
 		workspace:    a.WorkspaceID,
 		request: OpenRequest{
-			Runtime: cmp.Or(RuntimeKind(r.RequestedRuntime), RuntimeAuto),
+			Runtime: RuntimeKind(r.RequestedRuntime),
 			Reveal:  visible, origin: TabOrigin{CreatorKind: creator, Background: r.Background},
 			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
 			zoom: r.Zoom, colorScheme: r.ColorScheme,

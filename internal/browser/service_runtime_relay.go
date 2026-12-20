@@ -213,6 +213,7 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	// reserved this binding wins. Recovery must not emit a user-close event.
 	t.ready = false
 	m.dormant[t.id] = dormantTab{
+		relayLost: true,
 		publicURL: dormantPublicURL(info.URL, failed),
 		title:     t.values.Scrub(info.Title),
 		tainted:   info.VaultTainted,
@@ -242,7 +243,7 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 	m.mu.Lock()
 	pending := make(map[string]dormantTab)
 	for id, d := range m.dormant {
-		if d.profile == operator.ProfileID && d.request.Runtime == RuntimeDesktop && !d.closing && m.tabs[id] == nil {
+		if d.profile == operator.ProfileID && d.relayLost && !d.closing && m.tabs[id] == nil {
 			pending[id] = d
 		}
 	}
