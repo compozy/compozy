@@ -32,7 +32,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
     view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
   );
   useTopbarSlot({
-    tabLabel: tab.title || "Browser",
+    tabLabel: tab.load_error?.url || tab.title || "Browser",
     status: tab.vault_tainted ? (
       <Pill>Vault protected</Pill>
     ) : view.remote ? (
