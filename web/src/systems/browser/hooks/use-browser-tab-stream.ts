@@ -66,6 +66,7 @@ export function useBrowserTabStream({
     ...status,
     send,
     retry: () => client.current?.start(),
+    showHere: () => client.current?.start({ takeover: true }),
     setFrameCap: (fps: number) => client.current?.setFrameCap(fps),
   };
 }

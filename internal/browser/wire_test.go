@@ -50,7 +50,7 @@ func TestStreamHub(t *testing.T) {
 		r := NewAttachTickets()
 		now := time.Unix(1, 0)
 		r.now = func() time.Time { return now }
-		ticket, err := r.Mint(actor, b)
+		ticket, err := r.Mint(actor, b, false)
 		requireOK(t, err)
 		wrong := b
 		wrong.Mode = AttachRead
@@ -63,7 +63,7 @@ func TestStreamHub(t *testing.T) {
 		}
 		_, err = r.Claim(ticket.Token, b)
 		requireCode(t, err, ErrorCodePermissionDenied)
-		ticket, err = r.Mint(actor, b)
+		ticket, err = r.Mint(actor, b, false)
 		requireOK(t, err)
 		now = now.Add(30 * time.Second)
 		_, err = r.Claim(ticket.Token, b)
@@ -71,7 +71,7 @@ func TestStreamHub(t *testing.T) {
 		app := actor
 		app.Kind = ActorApp
 		app.AppAllowed = true
-		_, err = r.Mint(app, b)
+		_, err = r.Mint(app, b, false)
 		requireCode(t, err, ErrorCodePermissionDenied)
 	})
 	t.Run("Should revoke only the retired hub's tickets when the new hub reuses the tab ID", func(t *testing.T) {
@@ -79,17 +79,17 @@ func TestStreamHub(t *testing.T) {
 		tickets := NewAttachTickets()
 		old := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
 		next := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
-		before, err := old.mintTicket(actor, b)
+		before, err := old.mintTicket(actor, b, false)
 		requireOK(t, err)
 		old.retire()
 		_, err = next.Attach(before.Token, b.Mode, &viewerBuffer{})
 		requireCode(t, err, ErrorCodePermissionDenied)
-		stale, err := old.mintTicket(actor, b)
+		stale, err := old.mintTicket(actor, b, false)
 		requireCode(t, err, ErrorCodeTabNotFound)
 		if stale.Token != "" {
 			t.Fatal("The retired hub issued a ticket.")
 		}
-		fresh, err := next.mintTicket(actor, b)
+		fresh, err := next.mintTicket(actor, b, false)
 		requireOK(t, err)
 		_, err = old.Attach(fresh.Token, b.Mode, &viewerBuffer{})
 		requireCode(t, err, ErrorCodeTabNotFound)
@@ -97,6 +97,63 @@ func TestStreamHub(t *testing.T) {
 		_, err = next.Attach(fresh.Token, b.Mode, &viewerBuffer{})
 		requireOK(t, err)
 		requireOK(t, next.Close(t.Context()))
+	})
+	t.Run("Should move an operate viewer only on request and preserve control and Fill", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		mint := func(body string) string {
+			t.Helper()
+			result, err := m.Execute(ctx, op, "attach-ticket", tab.TabID, []byte(body))
+			requireOK(t, err)
+			return result.(TicketResult).Ticket
+		}
+		attach := func(token string) (*Stream, error) {
+			return m.Attach(ctx, op, tab.TabID, token, wire.NewFrameWindow(nil))
+		}
+		const operate = `{"mode":"operate"}`
+		racing := mint(operate)
+		first, err := attach(mint(operate))
+		requireOK(t, err)
+		requireOK(t, first.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		requireOK(t, first.setDisplay(ctx, displayRequest{CSSWidth: 820, CSSHeight: 610, DPR: 2}))
+		control := first.tab.control.Observe()
+		viewport, revision := first.tab.media.viewport.Current()
+		_, err = attach(racing)
+		requireCode(t, err, ErrorCodeTabShownElsewhere)
+		_, err = m.Execute(ctx, op, "attach-ticket", tab.TabID, []byte(operate))
+		requireCode(t, err, ErrorCodeTabShownElsewhere)
+		_, err = m.Execute(ctx, op, "attach-ticket", tab.TabID, []byte(`{"mode":"read","takeover":true}`))
+		requireCode(t, err, ErrorCodePermissionDenied)
+		reader, err := attach(mint(`{"mode":"read"}`))
+		requireOK(t, err)
+		token := mint(`{"mode":"operate","takeover":true}`)
+		requireOK(t, first.Handle(ctx, []byte(`{"type":"ack"}`)))
+		next, err := attach(token)
+		requireOK(t, err)
+		select {
+		case <-first.Replaced():
+		default:
+			t.Fatal("The old window did not receive the handover.")
+		}
+		requireCode(t, first.Handle(ctx, []byte(`{"type":"release_control"}`)), ErrorCodeTabShownElsewhere)
+		requireOK(t, reader.Handle(ctx, []byte(`{"type":"ack"}`)))
+		requireOK(t, first.Close(ctx))
+		if got, rev := next.tab.media.viewport.Current(); got != viewport || rev != revision ||
+			next.tab.snapshot().Scale != 2 {
+			t.Fatalf("The handover changed the display to %+v at revision %d.", got, rev)
+		}
+		requireOK(t, next.setDisplay(ctx, displayRequest{CSSWidth: 950, CSSHeight: 700, DPR: 1}))
+		if got, rev := next.tab.media.viewport.Current(); got.Width != 950 || got.Height != 700 || rev != revision+1 {
+			t.Fatalf("Fill used %+v at revision %d.", got, rev)
+		}
+		if got := next.tab.control.Observe(); got != control || got.Owner != op.OwnerKey() {
+			t.Fatalf("The handover changed control from %+v to %+v.", control, got)
+		}
+		requireOK(t, reader.Close(ctx))
+		requireOK(t, next.Close(ctx))
 	})
 	t.Run("Should gate every mutation and release held keys on owner disconnect", func(t *testing.T) {
 		t.Parallel()
@@ -110,7 +167,7 @@ func TestStreamHub(t *testing.T) {
 			a.ID = id
 			binding := b
 			binding.Mode = mode
-			ticket, err := r.Mint(a, binding)
+			ticket, err := r.Mint(a, binding, false)
 			requireOK(t, err)
 			v, err := h.Attach(ticket.Token, mode, w)
 			requireOK(t, err)
@@ -212,7 +269,7 @@ func TestStreamHub(t *testing.T) {
 			hub := stream.tab.hub
 			reader := &heldReleaseWindow{wire.NewFrameWindow(nil), make(chan struct{}), make(chan struct{})}
 			binding := AttachBinding{hub.profileID, hub.workspaceID, hub.tabID, AttachRead}
-			ticket, err := hub.mintTicket(stream.viewer.actor, binding)
+			ticket, err := hub.mintTicket(stream.viewer.actor, binding, false)
 			requireOK(t, err)
 			_, err = hub.Attach(ticket.Token, AttachRead, reader)
 			requireOK(t, err)
@@ -250,7 +307,7 @@ func TestStreamHub(t *testing.T) {
 	t.Run("Should cancel blocked input when the viewer disconnects", func(t *testing.T) {
 		t.Parallel()
 		tickets := NewAttachTickets()
-		ticket, err := tickets.Mint(actor, b)
+		ticket, err := tickets.Mint(actor, b, false)
 		requireOK(t, err)
 		control := NewSessionControl(fenceDriver{})
 		hub := NewStreamHub("p", "ws", "tab", tickets, control)

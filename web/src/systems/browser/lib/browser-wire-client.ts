@@ -84,7 +84,14 @@ export type BrowserWireEvent =
   | { type: "clipboard"; text: string }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
 
-export type BrowserStreamState = "connecting" | "live" | "degraded" | "reconnecting" | "error";
+const shownElsewhere = "browser_tab_shown_elsewhere";
+export type BrowserStreamState =
+  | "connecting"
+  | "live"
+  | "degraded"
+  | "reconnecting"
+  | "elsewhere"
+  | "error";
 export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
@@ -188,11 +195,11 @@ export class BrowserWireClient {
   }
   constructor(private readonly options: BrowserWireOptions) {}
 
-  start() {
+  start(options?: { takeover: true }) {
     this.close();
     this.failures = 0;
     this.options.onStatus("connecting");
-    void this.connect();
+    void this.connect(options?.takeover);
   }
   close() {
     clearTimeout(this.retry);
@@ -270,7 +277,11 @@ export class BrowserWireClient {
     );
     this.retry = setTimeout(retry, delay);
   }
-  private async connect() {
+  private showElsewhere() {
+    this.close();
+    this.options.onStatus("elsewhere");
+  }
+  private async connect(takeover = false) {
     const { scope, tabId, readOnly, onStatus } = this.options;
     this.controller = new AbortController();
     const { signal } = this.controller;
@@ -278,7 +289,7 @@ export class BrowserWireClient {
       const { ticket } = await browserApi.attachTicket(
         scope,
         tabId,
-        readOnly ? "read" : "operate",
+        readOnly ? { mode: "read" } : { mode: "operate", ...(takeover && { takeover }) },
         signal
       );
       if (signal.aborted) return;
@@ -295,6 +306,10 @@ export class BrowserWireClient {
       this.listen(socket, signal, initiallyPaused);
     } catch (error) {
       if (signal.aborted) return;
+      if (error instanceof BrowserApiError && error.code === shownElsewhere) {
+        this.showElsewhere();
+        return;
+      }
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
         onStatus("error", browserStreamError(error.message));
         if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
@@ -312,7 +327,11 @@ export class BrowserWireClient {
       if (this.display) this.publishDisplay();
       else if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
     };
-    socket.onclose = () => this.reconnect(signal);
+    socket.onclose = event => {
+      if (signal.aborted) return;
+      if (event.reason === shownElsewhere) this.showElsewhere();
+      else this.reconnect(signal);
+    };
     socket.onerror = () => {
       if (!signal.aborted) socket.close();
     };

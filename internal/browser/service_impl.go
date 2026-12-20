@@ -307,6 +307,10 @@ func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action Con
 }
 
 func (m *Manager) MintAttachTicket(ctx context.Context, a Actor, b AttachBinding) (AttachTicket, error) {
+	return m.mintAttachTicket(ctx, a, b, false)
+}
+
+func (m *Manager) mintAttachTicket(ctx context.Context, a Actor, b AttachBinding, takeover bool) (AttachTicket, error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return AttachTicket{}, err
 	}
@@ -320,7 +324,7 @@ func (m *Manager) MintAttachTicket(ctx context.Context, a Actor, b AttachBinding
 		return AttachTicket{}, m.missingLocked(a, b.TabID)
 	}
 	t.activity = time.Now()
-	return t.hub.mintTicket(a, b)
+	return t.hub.mintTicket(a, b, takeover)
 }
 
 func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string, reason CloseReason) error {

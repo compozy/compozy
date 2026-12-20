@@ -24309,6 +24309,7 @@ export interface components {
     };
     TicketRequest: {
       mode: string;
+      takeover?: boolean;
     };
     TicketResult: {
       /** Format: date-time */
