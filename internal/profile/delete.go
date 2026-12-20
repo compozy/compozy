@@ -147,8 +147,7 @@ func deleteProfileOwnedRows(
 		{label: "browser retirements", statement: `DELETE FROM browser_profile_retirements WHERE profile_id = ?`},
 		{label: "browser visits", statement: `DELETE FROM browser_recent_urls WHERE profile_id = ?`},
 		{label: "browser resets", statement: `DELETE FROM browser_profile_resets WHERE profile_id = ?`},
-		// Pending Chromium cleanup survives the profile row. Startup retries it by storage key.
-		{label: "desktop purges", statement: `DELETE FROM pending_desktop_partition_purges WHERE profile_id = ?`},
+		// Keep pending purges until Chromium cleanup completes or Electron acknowledges the partition.
 		{label: "browser Vault policies", statement: `DELETE FROM vault_browser_policies WHERE profile_id = ?`},
 		{label: "profile selections", statement: `DELETE FROM profile_selections WHERE profile_id = ?`},
 	} {

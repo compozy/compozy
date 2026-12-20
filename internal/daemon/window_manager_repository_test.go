@@ -399,6 +399,15 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		if err != nil || live.Revision != s.Revision || live.Windows[id].ID != id {
 			t.Fatalf("fresh tab lost on reload, revision=%d, error=%v", live.Revision, err)
 		}
+		f.repository.service = workspaceDeletingClientState{Service: f.engine}
+		if err := f.repository.DeleteWorkspace(ctx, ws); !errors.Is(err, windowmanager.ErrWorkspaceNotFound) {
+			t.Fatalf("purge error = %v", err)
+		}
+		f.repository.service = f.engine
+		live, err = f.repository.Load(ctx, ws)
+		if err != nil || live.Windows[id].ID != id {
+			t.Fatalf("failed purge discarded a resolving link: %v", err)
+		}
 		restarted, err := newWindowManagerRepository(f.engine, testWindowManagerProfileID)
 		if err != nil {
 			t.Fatal(err)
@@ -407,6 +416,56 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		cold, err := restarted.Load(ctx, ws)
 		if err != nil || len(cold.Windows) != 0 {
 			t.Fatalf("stale tab survived restart, windows=%v, error=%v", cold.Windows, err)
+		}
+	})
+
+	t.Run("Should prune a confirmed project tab after an external close on either desktop", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		project := windowmanager.WorkspaceID(f.workspace.ID)
+		for _, desktop := range []windowmanager.WorkspaceID{project, windowmanager.GlobalDesktopWorkspaceID} {
+			t.Run("Should consult the owner after focus on "+string(desktop), func(t *testing.T) {
+				const id = "project-tab"
+				const browserID = "brw_project"
+				open := map[string]bool{browserID: true}
+				f.repository.browserTabs = func(
+					_ context.Context, _ string, owner windowmanager.WorkspaceID,
+				) (map[string]bool, error) {
+					if owner != project {
+						t.Fatalf("unexpected tab owner %q", owner)
+					}
+					return open, nil
+				}
+				s := daemonWindowManagerSnapshot(desktop, 1, "Primary")
+				tab := daemonTestTab(id)
+				s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+				s.Desktops[0].ActiveTabID = tab.ID
+				search := windowmanager.RouteSearch{}
+				if desktop == windowmanager.GlobalDesktopWorkspaceID {
+					search["workspace"] = json.RawMessage(fmt.Sprintf("%q", project))
+				}
+				s.Windows[id] = windowmanager.Window{
+					ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID,
+					Route: windowmanager.RouteIntent{Pathname: "/browser/" + browserID, Search: search},
+				}
+				if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+					t.Fatal(err)
+				}
+				live, err := f.repository.Load(ctx, desktop)
+				if err != nil || live.Windows[id].ID != id {
+					t.Fatalf("live tab missing: %v", err)
+				}
+				live.Revision++
+				if err := f.repository.Commit(ctx, daemonWindowManagerCommit(live, s.Revision)); err != nil {
+					t.Fatal(err)
+				}
+				delete(open, browserID)
+				closed, err := f.repository.Load(ctx, desktop)
+				if err != nil || len(closed.Windows) != 0 {
+					t.Fatalf("closed tab survived reload: windows=%v error=%v", closed.Windows, err)
+				}
+			})
 		}
 	})
 

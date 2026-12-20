@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/clientstate"
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
@@ -156,20 +157,51 @@ func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
 	return false
 }
 
+func (r *windowManagerRepository) pendingBrowserLinks(ws windowmanager.WorkspaceID) map[string]bool {
+	value, _ := r.liveBrowserLayouts.Load(ws)
+	links, ok := value.(map[string]bool)
+	if !ok {
+		return nil
+	}
+	return links
+}
+
+// A direct project link can open before the renderer resolves the tab. A focus
+// commit must not renew that exception after the catalog has confirmed the tab.
+func (r *windowManagerRepository) trackBrowserLinks(before, after *windowmanager.Snapshot) {
+	ws := after.WorkspaceID
+	if r.browserTabs == nil || ws == windowmanager.GlobalDesktopWorkspaceID {
+		return
+	}
+	pending := r.pendingBrowserLinks(ws)
+	links := make(map[string]bool)
+	for id, win := range after.Windows {
+		path := win.Route.Pathname
+		if win.App != windowmanager.BrowserAppID || !strings.HasPrefix(path, "/browser/brw_") ||
+			win.Route.Search["workspace"] != nil || browserWindowWorkspace(ws, win.Route) != ws {
+			continue
+		}
+		if pending[path] || before.Windows[id].Route.Pathname != path {
+			links[path] = true
+		}
+	}
+	if len(links) == 0 {
+		r.liveBrowserLayouts.Delete(ws)
+		return
+	}
+	r.liveBrowserLayouts.Store(ws, links)
+}
+
 func (r *windowManagerRepository) reconcileBrowserWindows(
 	ctx context.Context, workspaceID windowmanager.WorkspaceID, snapshot windowmanager.Snapshot,
 ) (windowmanager.Snapshot, bool, error) {
 	if r.browserTabs == nil || (workspaceID != windowmanager.GlobalDesktopWorkspaceID && !hasBrowserWindow(snapshot)) {
 		return snapshot, false, nil
 	}
-	_, live := r.liveBrowserLayouts.Load(workspaceID)
+	pending := r.pendingBrowserLinks(workspaceID)
 	var readErr error
 	byWorkspace := make(map[windowmanager.WorkspaceID]map[string]bool)
 	keep := func(route windowmanager.RouteIntent, id string) bool {
-		// An explicit tab link may still be resolving its owner or attaching its guest.
-		if live {
-			return true
-		}
 		ws := browserWindowWorkspace(workspaceID, route)
 		if ws == "" || readErr != nil {
 			return true
@@ -186,7 +218,12 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 			}
 			byWorkspace[ws] = ids
 		}
-		return ids == nil || ids[id]
+		// The catalog includes attaching guests. Once an ID appears, its absence means closure.
+		if ids[id] {
+			delete(pending, route.Pathname)
+			return true
+		}
+		return ids == nil || (route.Search["workspace"] == nil && pending[route.Pathname])
 	}
 	out, changed := windowmanager.ReconcileBrowserWindows(snapshot, keep)
 	return out, changed, readErr

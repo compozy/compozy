@@ -44,23 +44,7 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
 		handlers.BrowserOperation("cookie-batch"),
 	)
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
-		handlers.BrowserOperation("annotation-start"),
-	)
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
-		handlers.BrowserOperation("style-preview"),
-	)
-	w.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
-		handlers.BrowserOperation("annotation-commit"),
-	)
-	w.DELETE(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
-		handlers.BrowserOperation("annotation-cancel"),
-	)
+	registerBrowserAnnotationRoutes(w, handlers)
 	r.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id", handlers.BrowserMedia("download"))
@@ -107,4 +91,24 @@ func registerProfileBrowserRoutes(r, admin gin.IRouter, handlers *Handlers) {
 	r.GET("/browser-journal", handlers.BrowserOperation("all-journal-list"))
 	r.GET("/browser-journal/facets", handlers.BrowserOperation("all-journal-facets"))
 	r.GET("/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
+}
+
+func registerBrowserAnnotationRoutes(w gin.IRouter, handlers *Handlers) {
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		handlers.BrowserOperation("annotation-start"),
+	)
+	w.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		handlers.BrowserOperation("style-preview"),
+	)
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		handlers.BrowserOperation("annotation-commit"),
+	)
+	w.DELETE(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		handlers.BrowserOperation("annotation-cancel"),
+	)
 }

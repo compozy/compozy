@@ -16,6 +16,7 @@ type ProfileCatalog interface {
 	SaveBrowserCheckpoint(context.Context, string, string, int64, int64, []byte, string) error
 	ClearBrowserProfile(context.Context, browserdata.BrowserProfile, bool, *browserdata.DesktopPartitionPurge) error
 	RecordVisit(context.Context, string, string, int64, browserdata.BrowserVisit) error
+	UpdateVisitTitle(context.Context, string, string, int64, browserdata.BrowserVisit) error
 	Visits(context.Context, string) ([]browserdata.BrowserVisit, error)
 	ResetDone(context.Context, string, string) (bool, error)
 	ResetLegacy(

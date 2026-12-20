@@ -18,9 +18,9 @@ func TestBrowserCommands(t *testing.T) {
 			if legacy {
 				args = append(args, "--workspace", "unused")
 			}
-			_, stderr, err := executeRootCommand(t, newTestDeps(t, client), args...)
-			if err != nil || strings.Contains(stderr, "--workspace") != legacy {
-				t.Fatalf("legacy=%t stderr=%q err=%v", legacy, stderr, err)
+			stdout, stderr, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil || strings.Contains(stderr, "--workspace") != legacy || !json.Valid([]byte(stdout)) {
+				t.Fatalf("legacy=%t stdout=%q stderr=%q err=%v", legacy, stdout, stderr, err)
 			}
 		}
 	})

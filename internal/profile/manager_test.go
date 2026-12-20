@@ -1236,7 +1236,7 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 	})
 
-	t.Run("Should delete the browser catalog and preserve pending Chromium cleanup", func(t *testing.T) {
+	t.Run("Should delete the browser catalog and preserve pending Chromium and Electron cleanup", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, database, _ := newTestManager(t)
@@ -1255,7 +1255,9 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			`INSERT INTO browser_recent_urls VALUES(?,'https://example.test','Title','qa',1)`,
 			`INSERT INTO browser_profile_resets VALUES(?,'ws_a',1)`,
 			`INSERT INTO pending_headless_profile_purges VALUES(?,'retired')`,
-			`INSERT INTO pending_desktop_partition_purges(purge_id,partition,profile_id,workspace_id,profile_gen,requested_at) VALUES('retire','jar',?,'',1,1)`,
+			`INSERT INTO pending_desktop_partition_purges
+				(purge_id,partition,profile_id,workspace_id,profile_gen,status,requested_at)
+				VALUES('retire','jar',?,'',1,'pending',1)`,
 			`INSERT INTO vault_browser_policies VALUES(?,'vault:browser/shared','[]',1,1)`,
 		} {
 			if _, err := db.ExecContext(ctx, q, p.ID); err != nil {
@@ -1273,7 +1275,6 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
 			SELECT profile_id FROM browser_profiles UNION ALL SELECT profile_id FROM browser_recent_urls
 			UNION ALL SELECT profile_id FROM browser_profile_retirements UNION ALL SELECT profile_id FROM browser_profile_resets
-			UNION ALL SELECT profile_id FROM pending_desktop_partition_purges
 			UNION ALL SELECT profile_id FROM vault_browser_policies
 		) WHERE profile_id=?`, p.ID).Scan(&n)
 		if err != nil || n != 0 {
@@ -1282,6 +1283,11 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		const pending = `SELECT COUNT(*) FROM pending_headless_profile_purges WHERE profile_id=? AND id='retired'`
 		if err := db.QueryRowContext(ctx, pending, p.ID).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("pending Chromium cleanup=%d, error=%v", n, err)
+		}
+		const desktop = `SELECT COUNT(*) FROM pending_desktop_partition_purges
+			WHERE profile_id=? AND purge_id='retire' AND status='pending'`
+		if err := db.QueryRowContext(ctx, desktop, p.ID).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("pending Electron cleanup=%d, error=%v", n, err)
 		}
 	})
 

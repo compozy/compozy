@@ -47,8 +47,7 @@ type windowManagerRepository struct {
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
-	// A focus command or subscription can reload a layout that this process just committed.
-	// Only a cold restore can prune Browser windows against the durable tab catalog.
+	// Each partition lock protects its unconfirmed direct Browser links across focus commits.
 	liveBrowserLayouts sync.Map
 
 	// writeMu guards the durable-write section, not just the flag: a commit holds
@@ -236,9 +235,7 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if len(entries) != len(ops) || entries[0].Deleted {
 		return errors.New("daemon: window-manager snapshot commit returned an invalid result")
 	}
-	if r.browserTabs != nil {
-		r.liveBrowserLayouts.Store(commit.WorkspaceID, struct{}{})
-	}
+	r.trackBrowserLinks(&current, &snapshot)
 	r.emptyDesktopsSettled.Store(commit.WorkspaceID, struct{}{})
 	return nil
 }
@@ -257,9 +254,12 @@ func (r *windowManagerRepository) DeleteWorkspace(
 		return nil
 	}
 
+	if err := r.purgePartition(ctx, workspaceID); err != nil {
+		return err
+	}
 	r.liveBrowserLayouts.Delete(workspaceID)
 	r.emptyDesktopsSettled.Delete(workspaceID)
-	return r.purgePartition(ctx, workspaceID)
+	return nil
 }
 
 func (r *windowManagerRepository) loadCurrent(

@@ -11,6 +11,7 @@ import (
 
 const (
 	browserListID        = "browserList"
+	browserServersID     = "browserServers"
 	browserWorkspacePath = "/api/workspaces/{workspace_id}"
 	browserTabsPath      = browserWorkspacePath + "/browsers"
 	browserTabPath       = browserTabsPath + "/{tab_id}"
@@ -76,14 +77,14 @@ func browserOperations() []OperationSpec {
 			spec.OperationID += "ForProfile"
 		}
 		switch entry.id {
-		case browserListID, "browserServers", browserJournalListID, browserFacetsID:
+		case browserListID, browserServersID, browserJournalListID, browserFacetsID:
 			all := spec
 			all.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
 			all.OperationID += "All"
 			all.Summary += " across all projects and User"
 			all.AppAccess = AppAccessDenied
 			parameterSource := entry.id
-			if entry.id == "browserServers" {
+			if entry.id == browserServersID {
 				parameterSource = browserListID
 			}
 			all.Parameters = append(browserParameters(all.Path, parameterSource),
@@ -262,7 +263,7 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessDenied, nil, contract.BrowserOK{},
 		},
 		{
-			httpMethodGet, browserWorkspacePath + "/browser-servers", "browserServers", "Browser servers",
+			httpMethodGet, browserWorkspacePath + "/browser-servers", browserServersID, "Browser servers",
 			AppAccessAllowed, nil, contract.BrowserServersResult{},
 		},
 		{

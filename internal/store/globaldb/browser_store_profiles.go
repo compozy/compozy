@@ -186,6 +186,33 @@ func (d *BrowserCatalog) RecordVisit(
 	return catalogError("save visit", sqlcgen.New(d.DB).UpsertBrowserVisit(ctx, params))
 }
 
+// UpdateVisitTitle keeps the position of a previously visited address. Read the bounded
+// catalog and update it in one transaction so an eviction or clear cannot reinsert the URL.
+func (d *BrowserCatalog) UpdateVisitTitle(
+	ctx context.Context,
+	profile, slug string,
+	generation int64,
+	v BrowserVisit,
+) error {
+	err := store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
+		q := sqlcgen.New(tx)
+		rows, err := q.ListBrowserVisits(ctx, profile)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.Url == v.URL && row.BrowserProfile == slug && row.Title != v.Title {
+				return q.UpsertBrowserVisit(ctx, sqlcgen.UpsertBrowserVisitParams{
+					ProfileID: profile, BrowserProfile: slug, ProfileGen: generation,
+					Url: row.Url, Title: v.Title, VisitedAt: row.VisitedAt,
+				})
+			}
+		}
+		return nil
+	})
+	return catalogError("update visit title", err)
+}
+
 func (d *BrowserCatalog) Visits(ctx context.Context, profile string) ([]BrowserVisit, error) {
 	rows, err := sqlcgen.New(d.DB).ListBrowserVisits(ctx, profile)
 	if err != nil {

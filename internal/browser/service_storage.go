@@ -32,6 +32,7 @@ type tabSave uint8
 const (
 	saveNewTab tabSave = iota
 	saveNavigation
+	saveTitle
 	saveDisplay
 )
 
@@ -92,13 +93,11 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error
 				Title:     capChars(t.values.Scrub(info.Title), 160),
 				VisitedAt: visited,
 			}
-			if err := catalog.RecordVisit(
-				ctx,
-				row.ProfileID,
-				row.BrowserProfile,
-				t.profileGeneration,
-				visit,
-			); err != nil {
+			save := catalog.RecordVisit
+			if reason == saveTitle {
+				save = catalog.UpdateVisitTitle
+			}
+			if err := save(ctx, row.ProfileID, row.BrowserProfile, t.profileGeneration, visit); err != nil {
 				slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID)
 			}
 		}

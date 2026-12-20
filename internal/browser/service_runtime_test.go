@@ -214,6 +214,50 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("the recent URL failure rolled back the tab")
 		}
 	})
+	t.Run("Should update the title of a background page without changing its visit time", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, actor, _, _ := runtimeService(t)
+		const address = "https://example.test/first"
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page := &runtimeTestPage{runtime: RuntimeHeadless}
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					if reply, ok := out.(*evaluateReply); ok && method == cdpEvaluate {
+						reply.Result.Value = []byte(`{"url":"` + address + `","title":"New title"}`)
+						return nil
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		tab, err := m.Open(ctx, actor, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, actor, tab.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.info.URL = address
+		live.mu.Unlock()
+		catalog := m.cfg.Runtime.Catalog
+		for i, url := range []string{address, "https://example.test/second"} {
+			visit := globaldb.BrowserVisit{URL: url, Title: "Original", VisitedAt: int64(i + 1)}
+			requireOK(t, catalog.RecordVisit(ctx, actor.ProfileID, profileDefault, live.profileGeneration, visit))
+		}
+		live.refreshCommittedPage(ctx)
+		rows, err := catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 2 || rows[1].URL != address || rows[1].VisitedAt != 1 || rows[1].Title != "New title" {
+			t.Fatalf("title refresh reordered the recent addresses or lost the title: %+v", rows)
+		}
+		db, _, err := m.storage(ctx, actor)
+		requireOK(t, err)
+		saved, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if saved.Title != rows[1].Title {
+			t.Fatalf("saved title = %q", saved.Title)
+		}
+	})
 	t.Run("Should authorize the profile without granting workspace tab access", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
@@ -458,6 +502,17 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.CreateProfile(ctx, a, CreateProfileRequest{ID: "new", Name: "New"})
 		requireCode(t, err, ErrorCodeProfileLimitReached)
+	})
+	t.Run("Should require an explicit owner for a non-operator runtime switch", func(t *testing.T) {
+		t.Parallel()
+		op := runtimeSwitch{actor: Actor{Kind: ActorAgent}}
+		if op.canSwitch("") || op.canSwitch(userWorkspace) {
+			t.Fatal("an unbound caller could switch a runtime")
+		}
+		op.actor.WorkspaceID = userWorkspace
+		if op.canSwitch("") || !op.canSwitch(userWorkspace) {
+			t.Fatal("User scope must match its explicit owner")
+		}
 	})
 	t.Run("Should share a lease across projects and User while retaining tab ownership", func(t *testing.T) {
 		t.Parallel()

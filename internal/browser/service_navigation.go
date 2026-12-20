@@ -305,6 +305,7 @@ type tabNavigation struct {
 	documentRequest string
 	command         displayMutex
 	refresh         chan struct{}
+	pendingVisit    bool // Protected by liveTab.mu. A title notice can share the queued refresh.
 	awaitingStart   bool
 }
 
@@ -455,14 +456,24 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 		t.mu.Unlock()
 		return
 	}
-	t.info.Title = t.values.Scrub(state.Title)
+	reason := saveTitle
+	if t.nav.pendingVisit || firstPopup {
+		reason = saveNavigation
+		t.nav.pendingVisit = false
+	}
+	title := t.values.Scrub(state.Title)
+	if reason == saveTitle && title == t.info.Title {
+		t.mu.Unlock()
+		return
+	}
+	t.info.Title = title
 	t.info.URL = url
 	t.mu.Unlock()
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
 	if current {
-		if err := m.persist(ctx, t, saveNavigation); err != nil && ctx.Err() == nil {
+		if err := m.persist(ctx, t, reason); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
 		}
 	}

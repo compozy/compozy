@@ -372,7 +372,10 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 }
 
 func (op *runtimeSwitch) canSwitch(workspace string) bool {
-	return op.actor.Kind == ActorHuman && op.actor.IsOperator || op.actor.WorkspaceID == workspace
+	if op.actor.Kind == ActorHuman && op.actor.IsOperator {
+		return true
+	}
+	return op.actor.WorkspaceID != "" && op.actor.WorkspaceID == workspace
 }
 
 func (m *Manager) storeTabRuntime(ctx context.Context, a Actor, id, slug, runtime string) error {

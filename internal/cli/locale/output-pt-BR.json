@@ -2565,6 +2565,7 @@
     "needs two windows on this desktop": "requer duas janelas neste desktop",
     "needs a window in a split": "requer uma janela em uma divisão",
     "requires an attached shell": "requer um shell conectado",
+    "--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.": "A opção --workspace está obsoleta. Omita essa opção antes da v0.8.15. Os dados do navegador pertencem ao perfil do CompozyOS.",
     "warning: command %q is deprecated; %s Remove before %s.\n": "aviso: o comando %q está obsoleto. %s Remova-o antes da versão %s.\n",
     "warning: command %q is deprecated and will be removed in %s; use %q\n": "aviso: o comando %q está obsoleto e será removido na versão %s. Use %q.\n",
     "Minimize was removed. The window remains open; close it when finished.": "A opção de minimizar foi removida. A janela continua aberta. Feche-a quando terminar.",
