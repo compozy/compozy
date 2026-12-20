@@ -385,6 +385,9 @@ func denialErrorForView(view *ToolView) error {
 			reasons...,
 		)
 	}
+	if slices.Contains(reasons, ReasonWorkspaceAccessDenied) {
+		return workspaceAccessDeniedError(id)
+	}
 	if !view.Availability.Executable {
 		return NewToolError(
 			ErrorCodeUnavailable,

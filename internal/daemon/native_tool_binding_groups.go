@@ -319,7 +319,7 @@ func (n *daemonNativeTools) sessionLayoutToolBindings(
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionLabelCatalog: {call: n.sessionLabels, availability: availability},
-		toolspkg.ToolIDSessionLabelManage:  {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelManage:  {call: n.sessionLabels, availability: n.sessionLabelManageAvailability()},
 		toolspkg.ToolIDSessionLabelsGet:    {call: n.sessionLabels, availability: availability},
 		toolspkg.ToolIDSessionLabelsUpdate: {call: n.sessionLabels, availability: availability},
 		toolspkg.ToolIDSessionFolderList: {
