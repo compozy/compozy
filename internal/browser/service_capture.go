@@ -8,41 +8,68 @@ import (
 	"image/png"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
 
 const maxCapturePixels = 32 << 20
 
-func (t *liveTab) captureScreenshot(ctx context.Context, params map[string]any) (string, error) {
+func (t *liveTab) captureScreenshot(
+	ctx context.Context,
+	params map[string]any,
+	targetScale float64,
+) (string, TabSnapshot, error) {
 	state := &t.media.viewport
-	state.metricsMu.Lock()
-	defer state.metricsMu.Unlock()
-	var shot struct{ Data string }
-	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
-		return "", err
+	if err := state.lockMetrics(ctx); err != nil {
+		return "", TabSnapshot{}, err
 	}
-	if shot.Data == "" {
-		return "", errors.New("no image returned by Chromium")
-	}
-	return shot.Data, nil
-}
-
-func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
 	info := t.snapshot()
-
-	params := map[string]any{"format": "png", "fromSurface": true}
-	if targetScale > 0 && info.Scale > 0 && info.Scale != targetScale {
+	scale := info.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	if targetScale > 0 && scale != targetScale {
 		page := info.pageViewport()
 		params["clip"] = map[string]any{
 			"x":         0,
 			"y":         0,
 			fieldWidth:  page.Width,
 			fieldHeight: page.Height,
-			fieldScale:  targetScale / info.Scale,
+			fieldScale:  targetScale / scale,
 		}
 	}
-	encoded, err := t.captureScreenshot(ctx, params)
+	// Canceling a CDP read drops its reply. Chromium can still restore the
+	// previous metrics, so wait for its reply even if the viewer leaves.
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var shot struct{ Data string }
+	err := t.driver.Call(work, "", 0, "Page.captureScreenshot", params, &shot)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		// Do not admit another capture or resize on an unacknowledged target.
+		state.metricsErr = err
+		state.metricsMu.Unlock()
+		if t.media.life != nil {
+			t.failEventWorker(t.media.life)
+		}
+		return "", info, err
+	}
+	state.metricsMu.Unlock()
+	if err != nil {
+		return "", info, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", info, err
+	}
+	if shot.Data == "" {
+		return "", info, errors.New("no image returned by Chromium")
+	}
+	return shot.Data, info, nil
+}
+
+func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
+	params := map[string]any{"format": "png", "fromSurface": true}
+	encoded, info, err := t.captureScreenshot(ctx, params, targetScale)
 	if err != nil {
 		return nil, err
 	}

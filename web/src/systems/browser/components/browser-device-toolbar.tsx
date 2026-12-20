@@ -27,9 +27,11 @@ type Dimensions = ReturnType<typeof useDimensions>;
 
 export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
   const { readOnly, open = true, children, onClose, viewport, zoom = 100 } = props;
-  const dimensions = useDimensions(props);
-  const { size, invalid } = dimensions;
   const [measure, box] = useMeasure<HTMLDivElement>();
+  const nextWidth = Math.min(4096, Math.round(box.width));
+  const nextHeight = Math.min(4096, Math.round(box.height));
+  const dimensions = useDimensions(props, { mode: "fill", width: nextWidth, height: nextHeight });
+  const { size, invalid } = dimensions;
   const { width, height } = invalid ? viewport : size;
   const { driving, onResize } = props;
   const [attempt, setAttempt] = useState(0);
@@ -41,12 +43,10 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
       readOnly ||
       open ||
       viewport.mode !== "fill" ||
-      box.width < 100 ||
-      box.height < 100
+      nextWidth < 100 ||
+      nextHeight < 100
     )
       return;
-    const nextWidth = Math.min(4096, Math.round(box.width));
-    const nextHeight = Math.min(4096, Math.round(box.height));
     const sizeId = nextWidth + "x" + nextHeight;
     const css = (n: number) => Math.min(4096, Math.max(100, Math.round((n * 100) / zoom)));
     if (css(nextWidth) === viewport.width && css(nextHeight) === viewport.height) {
@@ -81,12 +81,13 @@ export function BrowserDeviceToolbar(props: BrowserDeviceToolbarProps) {
     viewport.mode,
     viewport.width,
     viewport.height,
-    box.width,
-    box.height,
+    nextWidth,
+    nextHeight,
     onResize,
   ]);
   const scale = viewportScale(box, width, height);
-  const fill = viewport.mode === "fill" && !open;
+  // A zoomed Fill viewport reports page CSS pixels. Never measure that preview as the pane.
+  const fill = size.mode === "fill";
   return (
     <>
       {open && <DeviceControls dimensions={dimensions} readOnly={readOnly} onClose={onClose} />}
@@ -143,7 +144,9 @@ function DeviceControls({
           disabled={readOnly}
           onChange={event => preset(event.target.value)}
         >
-          <option value="fill">Fill</option>
+          <option value="fill" disabled={!dimensions.canFill}>
+            Fill
+          </option>
           <option value="freeform">Responsive</option>
           {["Phone", "Tablet", "Desktop"].map(group => (
             <NativeSelectOptGroup key={group} label={group}>

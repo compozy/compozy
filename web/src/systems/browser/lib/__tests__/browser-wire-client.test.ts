@@ -241,6 +241,32 @@ describe("BrowserWireClient", () => {
     expect(onEvent).toHaveBeenCalledWith(event);
     expect(onFrame.mock.calls[0]?.[2]).toEqual({ ...viewport, width: 512, height: 300 });
   });
+  it("discards a late decode and waits for the new document before accepting input", async () => {
+    const gate = createDeferred<void>();
+    const onFrame = vi.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(gate.promise);
+    const { socket } = await connect({ onFrame });
+    const text = { type: "text" as const, text: "a" };
+    const frame = (generation: number) => {
+      socket?.receive(JSON.stringify({ type: "frame_meta", generation, revision: 2, scale: 1 }));
+      socket?.receive(new ArrayBuffer(8));
+    };
+    frame(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.send(text)).toBe(true);
+    frame(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const pending = onFrame.mock.calls[1]?.[1] as AbortSignal;
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(pending.aborted).toBe(true);
+    gate.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket?.messages.at(-1)).toEqual({ type: "ack" });
+    expect(client.send(text)).toBe(false);
+    frame(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.send(text)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 2, generation: 2 });
+  });
   it("rejects input until the current revision has finished painting", async () => {
     const gate = createDeferred<void>();
     const onFrame = vi

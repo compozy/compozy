@@ -198,7 +198,9 @@ func (v *Viewer) handle(
 
 // Direct input can claim a free page. Only an explicit Take can interrupt its owner.
 func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
-	c.mu.Lock()
+	if err := c.lockAdmission(ctx); err != nil {
+		return err
+	}
 	if c.state.Draining || !c.sameScope(a) || c.state.Owner != Unclaimed && !c.owns(a) {
 		c.mu.Unlock()
 		return denied()
@@ -381,6 +383,8 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			if e.SessionID != "" || e.Method != headless.ScreencastFrameEvent {
 				continue
 			}
+			// A navigation can commit while Chromium processes the ACK.
+			generation := t.control.Refs().annotationSequence()
 			data, err := headless.AcceptScreencastFrame(ctx, t.driver, e.Params)
 			if err != nil {
 				t.hub.failCast(ctx)
@@ -393,7 +397,7 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 			frame := &castFrame{
 				data:       data,
 				revision:   rev,
-				generation: t.control.Refs().annotationSequence(),
+				generation: generation,
 				scale:      t.snapshot().Scale,
 			}
 			t.hub.cast.publish(frame)

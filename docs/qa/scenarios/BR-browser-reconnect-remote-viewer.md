@@ -46,5 +46,10 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 26. Release the delayed answer. Check that only the operator receives one error. The replacement prompt must remain open.
 27. Cancel the new prompt. Confirm the socket stays open and the viewer requests no new ticket.
 28. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
+29. Open a streamed page at `/mobile`. Select Freeform at 800 × 600. Select Fill.
+30. Enter `/form?ann=1` in the address bar. Do not move the pointer or scroll.
+31. Check that the canvas shows the form within 200 ms of the last page change.
+32. Check that the heading matches the tab title. Confirm that the old page never replaces the form.
+33. Navigate back and forward without page input. Check that each destination receives a sharp frame.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

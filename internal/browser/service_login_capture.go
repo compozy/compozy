@@ -52,6 +52,13 @@ type captureLimits struct {
 	width, quality, fps int
 }
 
+func (l captureLimits) jpegQuality() int {
+	if l.quality <= 0 {
+		return DefaultStreamQuality
+	}
+	return l.quality
+}
+
 func (s *Stream) SetCaptureLimits(width, quality, fps int) {
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
@@ -137,11 +144,14 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 }
 
 func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
+	version := s.window.CaptureVersion()
 	t := s.tab
 	v := t.vault
 	var raw, masked []byte
 	state := &t.media.viewport
-	state.mu.Lock()
+	if err := state.mu.LockContext(ctx); err != nil {
+		return err
+	}
 	display, revision := s.viewer.display, state.revision
 	info := t.snapshot()
 	state.mu.Unlock()
@@ -150,10 +160,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	s.viewer.mu.Lock()
 	limits := s.limits
 	s.viewer.mu.Unlock()
-	quality := limits.quality
-	if quality <= 0 {
-		quality = DefaultStreamQuality
-	}
+	quality := limits.jpegQuality()
 	vp := info.pageViewport()
 	width, height := display.frameSize(vp, limits.width)
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
@@ -186,7 +193,9 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	// Use the same lock order when the frame enters the queue.
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
-	state.mu.Lock()
+	if err := state.mu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer state.mu.Unlock()
 	if revision != state.revision || display != s.viewer.display || gen != t.control.Refs().annotationSequence() ||
 		info.Scale != t.snapshot().Scale {
@@ -198,7 +207,8 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		// Only changed, unmasked captures can enter motion mode.
-		return s.window.OfferFrame(data, len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth), now, meta)
+		motion := len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth)
+		return s.window.OfferFrame(data, motion, now, meta, version)
 	})
 }
 
@@ -252,22 +262,8 @@ func (t *liveTab) castJPEG(
 
 func (t *liveTab) captureStream(ctx context.Context, info TabSnapshot, width, height, quality int) ([]byte, error) {
 	params := map[string]any{"format": "jpeg", "quality": quality}
-	vp := info.pageViewport()
-	scale := info.Scale
-	if scale <= 0 {
-		scale = 1
-	}
-	target := float64(width) / float64(vp.Width)
-	if width > 0 && target != scale {
-		params["clip"] = map[string]any{
-			"x":         0,
-			"y":         0,
-			fieldWidth:  vp.Width,
-			fieldHeight: vp.Height,
-			fieldScale:  target / scale,
-		}
-	}
-	encoded, err := t.captureScreenshot(ctx, params)
+	target := float64(width) / float64(info.pageViewport().Width)
+	encoded, _, err := t.captureScreenshot(ctx, params, target)
 	if err != nil {
 		return nil, err
 	}

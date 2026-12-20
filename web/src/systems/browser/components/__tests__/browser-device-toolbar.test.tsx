@@ -12,6 +12,25 @@ import {
 } from "../../lib/browser-input";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
+function measurePane(width: number, height: number) {
+  type Entry = { contentRect: { width: number; height: number } };
+  let report: (entries: Entry[]) => void;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: typeof report) {
+        report = callback;
+      }
+      observe() {
+        report([{ contentRect: { width, height } }]);
+      }
+      disconnect() {}
+    }
+  );
+  return (width: number, height: number) => {
+    act(() => report([{ contentRect: { width, height } }]));
+  };
+}
 function toolbar(readOnly = false) {
   const onResize = vi.fn();
   render(
@@ -26,6 +45,7 @@ function toolbar(readOnly = false) {
 }
 describe("BrowserDeviceToolbar", () => {
   it("uses daemon preset ids and resets to fill", async () => {
+    measurePane(640, 320);
     const onResize = toolbar();
     expect(screen.getAllByRole("option")).toHaveLength(19);
     await userEvent.selectOptions(screen.getByLabelText("Device"), "iphone-14-pro-max");
@@ -97,18 +117,7 @@ describe("BrowserDeviceToolbar", () => {
 
   function measuredFill() {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(
-          private report: (entries: { contentRect: { width: number; height: number } }[]) => void
-        ) {}
-        observe() {
-          this.report([{ contentRect: { width: 800, height: 400 } }]);
-        }
-        disconnect() {}
-      }
-    );
+    measurePane(800, 400);
     const onResize = vi.fn();
     const props = {
       viewport: { ...viewport, mode: "fill" },
@@ -119,6 +128,46 @@ describe("BrowserDeviceToolbar", () => {
     };
     return props;
   }
+
+  it.each([
+    { mode: "preset", preset_id: "iphone-se", width: 375, height: 667 },
+    { mode: "freeform", width: 800, height: 600 },
+  ])("uses the measured pane for Fill after $mode and after the toolbar closes", preview => {
+    vi.useFakeTimers();
+    const resizePane = measurePane(1300, 640);
+    const props = { onResize: vi.fn(), onClose: vi.fn(), zoom: 125, driving: true };
+    const { rerender } = render(<BrowserDeviceToolbar {...props} viewport={preview} open />);
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "fill" } });
+    expect(props.onResize).toHaveBeenCalledExactlyOnceWith({
+      mode: "fill",
+      width: 1300,
+      height: 640,
+    });
+    const fill = { mode: "fill", width: 1040, height: 512 };
+    rerender(<BrowserDeviceToolbar {...props} viewport={fill} open />);
+    fireEvent.click(screen.getByRole("button", { name: "Close device toolbar" }));
+    expect(props.onClose).toHaveBeenCalledOnce();
+    rerender(<BrowserDeviceToolbar {...props} viewport={fill} open={false} />);
+    resizePane(1379, 728);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(props.onResize).toHaveBeenLastCalledWith(
+      { mode: "fill", width: 1379, height: 728 },
+      expect.anything()
+    );
+    rerender(
+      <BrowserDeviceToolbar
+        {...props}
+        viewport={{ mode: "fill", width: 1103, height: 582 }}
+        open={false}
+      />
+    );
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(props.onResize).toHaveBeenCalledTimes(2);
+  });
 
   it("leaves automatic Fill to the stream on a free page but allows an explicit resize", () => {
     const props = measuredFill();

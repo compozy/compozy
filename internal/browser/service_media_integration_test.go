@@ -229,6 +229,62 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should use the measured Fill pane after a preset or Freeform at 125 percent zoom", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		operator := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		tab, err := m.Open(ctx, operator, OpenRequest{URL: browserForm(t), Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, operator, tab.TabID)
+		requireOK(t, err)
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, operator, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, operator, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		zoom := 1.25
+		_, err = m.Act(ctx, operator, tab.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		resize := func(box Viewport) {
+			t.Helper()
+			_, err := m.Act(ctx, operator, tab.TabID, ActRequest{Action: actionResize, Viewport: &box})
+			requireOK(t, err)
+		}
+		display := func(width, height int) {
+			t.Helper()
+			msg := fmt.Appendf(nil, `{"type":"display","css_width":%d,"css_height":%d,"dpr":2}`, width, height)
+			requireOK(t, stream.Handle(ctx, msg))
+		}
+		checkFill := func(width, height int) {
+			t.Helper()
+			var metrics [3]float64
+			requireOK(t, live.read(ctx, "[innerWidth, innerHeight, devicePixelRatio]", &metrics))
+			want := Viewport{Mode: viewportFill, Width: width, Height: height}
+			if got := live.snapshot().Viewport; got != want ||
+				metrics != [3]float64{float64(width), float64(height), 2.5} {
+				t.Fatalf("Fill viewport = %+v, page metrics = %v, want %+v at 2.5x", got, metrics, want)
+			}
+		}
+		for _, preview := range []Viewport{
+			{Mode: viewportPreset, PresetID: "iphone-se", Width: 375, Height: 667},
+			{Mode: viewportFreeform, Width: 800, Height: 600},
+		} {
+			resize(preview)
+			display(preview.Width, preview.Height)
+			resize(Viewport{Mode: viewportFill, Width: 1300, Height: 640})
+			checkFill(1040, 512)
+			display(1300, 640)
+			_, before := live.media.viewport.Current()
+			display(1379, 728)
+			resize(Viewport{Mode: viewportFill, Width: 1379, Height: 728})
+			checkFill(1103, 582)
+			if _, after := live.media.viewport.Current(); after != before+1 {
+				t.Fatalf("Closing the toolbar changed the Fill revision from %d to %d", before, after)
+			}
+		}
+	})
 	t.Run("Should preserve the document and CSS revision across display changes", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

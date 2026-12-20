@@ -54,5 +54,14 @@ Integrated Browser · S7 · US-013 · E2E-013
 34. Save an operator screenshot. Check that its dimensions are twice the viewport width and height.
 35. Open a separate agent tab without a viewer. Check that its page density is 1×.
 36. Attach only a read-only viewer on a 2× display. Check that the page density and CSS size stay unchanged.
+37. Set page zoom to 125%. Open the device toolbar. Select iPhone SE, then Fill.
+38. Check that the page fills the available pane while the toolbar stays open. Close the toolbar.
+39. Compare `innerWidth` and `innerHeight` with the reported Fill viewport. A 1379 × 728 pane gives 1103 × 582 CSS pixels.
+40. Repeat steps 37 to 39 from an 800 × 600 Freeform viewport. Check that no narrow column remains.
+41. At 100% zoom, attach two operators to a streamed tab. Give an agent control.
+42. Resize the first panel to 900 × 600. Resize the second panel to 700 × 400. Disconnect the second operator.
+43. End the agent turn. Check that Fill uses the first panel's 900 × 600 size.
+44. Move the first panel from a 1× display to a 2× display during an agent snapshot.
+45. Check that the snapshot matches the CSS size. Check that the page uses 2× density after the move.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

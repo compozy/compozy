@@ -123,7 +123,9 @@ func (w *FrameWindow) Control(data []byte) error {
 		w.mu.Unlock()
 		return ErrBackpressure
 	}
-	if kind == "viewport" {
+	// A static document may never send a screencast event. Its first
+	// screenshot must not compete with a still from the previous page.
+	if kind == "viewport" || kind == "navigation" {
 		w.clearFrames()
 	}
 	switch kind {
@@ -162,13 +164,20 @@ func (w *FrameWindow) Pause(paused bool) {
 	}
 }
 
+// CaptureVersion identifies the window state before a capture starts.
+func (w *FrameWindow) CaptureVersion() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.version
+}
+
 // Offer retains only the newest full-resolution frame. Motion frames are
 // reduced on send, so discarded frames do not consume encoder time.
 func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error {
-	return w.OfferFrame(data, allowMotion, now, FrameMeta{})
+	return w.OfferFrame(data, allowMotion, now, FrameMeta{}, w.CaptureVersion())
 }
 
-func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, meta FrameMeta) error {
+func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64) error {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
 		return ErrInvalidFrame
 	}
@@ -177,7 +186,7 @@ func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, m
 	if w.closed {
 		return ErrBackpressure
 	}
-	if w.paused || meta == w.meta && bytes.Equal(data, w.last) {
+	if w.paused || version != w.version || meta == w.meta && bytes.Equal(data, w.last) {
 		return nil
 	}
 	motion := allowMotion && w.last != nil && w.meta == meta
