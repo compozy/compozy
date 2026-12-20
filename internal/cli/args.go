@@ -69,7 +69,8 @@ func commandValidationError(cmd *cobra.Command, err error) error {
 func unknownCommandError(cmd *cobra.Command, err error) error {
 	const suggestions = "\n\nDid you mean this?\n"
 	var name, path string
-	if n, _ := fmt.Sscanf(err.Error(), unknownCommandPattern, &name, &path); n != 2 || path != cmd.CommandPath() {
+	n, scanErr := fmt.Sscanf(err.Error(), unknownCommandPattern, &name, &path)
+	if scanErr != nil || n != 2 || path != cmd.CommandPath() {
 		return err
 	}
 	rest, found := strings.CutPrefix(err.Error(), fmt.Sprintf(unknownCommandPattern, name, path))
@@ -92,7 +93,8 @@ func positionalCountError(err error, received int) error {
 	switch {
 	case strings.HasPrefix(message, "accepts between "):
 		const pattern = "accepts between %d and %d arg(s), received %d"
-		if n, _ := fmt.Sscanf(message, pattern, &minArgs, &maxArgs, &actual); n == 3 && actual == received {
+		n, scanErr := fmt.Sscanf(message, pattern, &minArgs, &maxArgs, &actual)
+		if scanErr == nil && n == 3 && actual == received {
 			return commandValidationMessage(err, "accepts between %s and %s arg(s), received %s",
 				OutputHuman.count(minArgs), OutputHuman.count(maxArgs), got)
 		}
@@ -102,7 +104,8 @@ func positionalCountError(err error, received int) error {
 		return commandValidationMessage(err, "accepts at most 1 arg(s), received %s", got)
 	default:
 		const pattern = "accepts %d arg(s), received %d"
-		if n, _ := fmt.Sscanf(message, pattern, &minArgs, &actual); n == 2 && actual == received {
+		n, scanErr := fmt.Sscanf(message, pattern, &minArgs, &actual)
+		if scanErr == nil && n == 2 && actual == received {
 			if minArgs == 1 {
 				return commandValidationMessage(err, "accepts 1 arg(s), received %s", got)
 			}
