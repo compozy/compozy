@@ -218,6 +218,32 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should dispose the private context without closing individual targets", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(t, []step{{"Target.disposeBrowserContext", "{}"}})
+		d.contextID = "private"
+		d.target = "page"
+		d.sessions["popup"] = "child"
+		if err := d.dispose(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if seen := <-calls; len(seen) != 1 || seen[0].Params["browserContextId"] != "private" {
+			t.Fatalf("unexpected context disposal: %v", seen)
+		}
+	})
+	t.Run("Should skip a closed popup before Chromium sends its detach event", func(t *testing.T) {
+		t.Parallel()
+		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}})
+		d.target = "page"
+		d.sessions["popup"] = "child"
+		d.PopupClosed("child")
+		if err := d.dispose(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if seen := <-calls; len(seen) != 1 || seen[0].Params["targetId"] != "page" {
+			t.Fatalf("expected only the root close: %v", seen)
+		}
+	})
 	t.Run("Should close a popup before the root and release the process once", func(t *testing.T) {
 		t.Parallel()
 		d, calls := scriptedPage(t, []step{{"Target.closeTarget", "{}"}, {"Target.closeTarget", "{}"}})
