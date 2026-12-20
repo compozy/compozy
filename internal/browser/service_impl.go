@@ -305,13 +305,13 @@ func (m *Manager) MintAttachTicket(ctx context.Context, a Actor, b AttachBinding
 	return t.hub.mintTicket(a, b)
 }
 
-func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {
-	if id == "" {
+func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string, reason CloseReason) error {
+	if id == "" || (reason != CloseLoopCanceled && reason != CloseLoopEnded) {
 		return invalidAction()
 	}
 	return errors.Join(
-		m.closeDormantRun(ctx, id),
-		m.retireMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, CloseLoopCanceled),
+		m.closeDormantRun(ctx, id, reason),
+		m.retireMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, reason),
 	)
 }
 

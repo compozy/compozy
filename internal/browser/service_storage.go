@@ -334,8 +334,8 @@ func (d dormantTab) snapshot(id string, localOperator bool) TabSnapshot {
 	}
 }
 
-func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
-	return m.retireDormant(ctx, CloseLoopCanceled, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
+func (m *Manager) closeDormantRun(ctx context.Context, runID string, reason CloseReason) error {
+	return m.retireDormant(ctx, reason, func(_ string, d dormantTab) bool { return d.loopRunID == runID })
 }
 
 func (m *Manager) sweepDormant(ctx context.Context, now time.Time, idle time.Duration) error {
@@ -370,8 +370,6 @@ func (d dormantTab) systemActor() Actor {
 	return Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: d.workspace, ProfileID: d.profile}
 }
 
-var errDormantCloseUnrecorded = errors.New("browser tab closed without a journal entry")
-
 // The caller reserves the row under Manager.mu. Never hold that lock across a database write.
 func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dormantTab, reason CloseReason) error {
 	var err error
@@ -384,7 +382,7 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		case err == nil:
 			delete(m.dormant, id)
 			m.rememberCloseLocked(a, id, reason)
-		case reason == CloseLoopCanceled:
+		case reason == CloseLoopCanceled || reason == CloseLoopEnded:
 			// The next reconciliation can retry the write. A stopped run cannot resume a tab.
 			delete(m.dormant, id)
 		default:
@@ -396,37 +394,6 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 	if err != nil || tab.request.Ephemeral || m.cfg.Journal == nil {
 		return err
 	}
-	if recordErr := m.recordDormantClose(ctx, a, id, tab, reason); recordErr != nil {
-		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, id, "error", recordErr)
-		if reason == CloseByUser || reason == CloseByAgent {
-			return errDormantCloseUnrecorded
-		}
-	}
-	return nil
-}
-
-// The operation recorder has no live tab for these closes. Do not copy saved page data into the journal.
-func (m *Manager) recordDormantClose(
-	ctx context.Context,
-	a Actor,
-	id string,
-	tab dormantTab,
-	reason CloseReason,
-) error {
 	a.LoopRunID = tab.loopRunID
-	entry := journalOperation(opClose, nil)
-	entry.TabID, entry.CreatedAt = id, time.Now().UTC()
-	entry.ActorKind, entry.ActorLabel = a.Kind, journalActorLabel(a.Kind)
-	if a.Kind == ActorAgent {
-		entry.SessionID = a.ID
-	}
-	entry.Detail = &JournalDetail{Action: string(reason)}
-	switch reason {
-	case CloseLoopCanceled:
-		entry.Summary = "The tab closed because the Loop run ended."
-	case CloseIdle:
-		entry.Summary = "The tab closed after the idle timeout."
-	}
-	info := TabSnapshot{TabID: id, BrowserProfile: tab.request.BrowserProfile}
-	return m.cfg.Journal.Record(ctx, a, info, nil, entry)
+	return m.recordClose(ctx, a, tab.snapshot(id, false), nil, reason)
 }

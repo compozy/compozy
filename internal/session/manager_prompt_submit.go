@@ -167,6 +167,7 @@ func (m *Manager) dispatchReservedPromptRequest(
 		return nil, err
 	}
 	turnState := newPromptRequestDispatchState(session, req, message)
+	turnState.loopRunID = ManagedRunID(ctx)
 	turnState.turnTrace = turnTrace
 	if err := m.dispatchTurnStartWithToolGrants(ctx, turnState, &req); err != nil {
 		return nil, err

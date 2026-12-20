@@ -17,6 +17,7 @@ type promptTurnDispatchState struct {
 	session          *Session
 	turnID           string
 	runID            string
+	loopRunID        string
 	generation       int64
 	turnSource       TurnSource
 	inputClass       string

@@ -459,6 +459,39 @@ func (s *permissionTransitionFailOnce) TransitionPendingInteraction(
 // TestManagerLifecycleCatalogTransitions keeps memory, persisted metadata, and catalog transitions consistent.
 func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should expose the managed Loop only during its own prompt", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newHarness(t)
+		catalog := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, catalog, h)
+		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionPromptAdmissionStore(catalog))
+		cleanupTestManager(t, h.manager)
+		target := createSession(t, h)
+		for _, want := range []string{"loop-run", ""} {
+			source := make(chan acp.AgentEvent, 1)
+			h.driver.mu.Lock()
+			h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return source, nil
+			}
+			h.driver.mu.Unlock()
+			promptCtx := ctx
+			if want != "" {
+				promptCtx = WithManagedRun(ctx, want)
+			}
+			output, err := h.manager.Prompt(promptCtx, target.ID, "Read the page")
+			if err != nil {
+				t.Fatalf("Prompt() error = %v", err)
+			}
+			run, err := h.manager.ActivePromptRun(ctx, target.ID)
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: run.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(source)
+			drainPromptEvents(t, output)
+			if err != nil || run.LoopRunID != want {
+				t.Fatalf("ActivePromptRun() Loop = %q, %v, want %q", run.LoopRunID, err, want)
+			}
+		}
+	})
 	// Owner: lifecycle catalog boundary; absence stays distinguishable from transient storage failure.
 	t.Run("Should preserve typed lifecycle snapshot lookup errors", func(t *testing.T) {
 		t.Parallel()

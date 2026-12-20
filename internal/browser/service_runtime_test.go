@@ -800,6 +800,29 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should close live and saved profile tabs once even if the journal fails", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		saved, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, a, nil, nil))
+		live, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		j := &serviceJournal{err: errors.New("journal unavailable")}
+		m.cfg.Journal = j
+		result, err := m.ProfileClear(ctx, a, profileDefault, false)
+		requireOK(t, err)
+		if !result.Cleared || result.ClosedTabs != 2 || len(j.operations) != 2 {
+			t.Fatalf("Profile clear = %+v, journal = %+v", result, j.operations)
+		}
+		for _, tab := range []TabSnapshot{saved, live} {
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseProfileCleared)
+			j.requireTabClose(t, tab, ActorSystem, CloseProfileCleared)
+		}
+	})
 	t.Run(
 		"Should scope profile deletion and stage workspace purges without dispatch before commit",
 		func(t *testing.T) {

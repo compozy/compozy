@@ -9,6 +9,12 @@ import (
 // ErrPromptNotActive reports that no authoritative prompt run is published for the session.
 var ErrPromptNotActive = errors.New("session: prompt is not active")
 
+// ManagedRunID returns the run that the daemon bound to this prompt.
+func ManagedRunID(ctx context.Context) string {
+	id, _ := ctx.Value(instanceManagedRunKey{}).(string)
+	return id
+}
+
 // ActivePromptRun returns the complete identity of the session's active prompt.
 func (m *Manager) ActivePromptRun(ctx context.Context, sessionID string) (PromptRunIdentity, error) {
 	if ctx == nil {
@@ -129,6 +135,7 @@ func promptRunIdentity(session *Session, state *promptTurnDispatchState) (Prompt
 		ProfileID:   strings.TrimSpace(info.ProfileID),
 		SessionID:   strings.TrimSpace(info.ID),
 		RunID:       strings.TrimSpace(state.runID),
+		LoopRunID:   state.loopRunID,
 		Generation:  state.generation,
 	}
 	if state.managed != nil {

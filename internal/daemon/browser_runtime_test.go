@@ -16,14 +16,22 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
 
 type browserReleaseRecorder struct {
-	turn    browser.Actor
-	stopped string
+	turn      browser.Actor
+	stopped   string
+	loopRunID string
+	reason    browser.CloseReason
+}
+
+func (r *browserReleaseRecorder) CloseLoopRunTabs(_ context.Context, id string, reason browser.CloseReason) error {
+	r.loopRunID, r.reason = id, reason
+	return nil
 }
 
 func (r *browserReleaseRecorder) TurnSettled(_ context.Context, owner browser.Actor) error {
@@ -82,6 +90,26 @@ func TestBrowserControlLifecycle(t *testing.T) {
 		if payload.Timestamp.IsZero() || payload.SessionID != actor.ID || payload.ProfileID != actor.ProfileID ||
 			payload.WorkspaceID != actor.WorkspaceID || payload.TabID != "tab" {
 			t.Fatalf("browser hook payload = %+v", payload)
+		}
+	})
+	t.Run("Should close browser tabs on Loop completion and distinguish cancellation", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			status looppkg.Status
+			reason browser.CloseReason
+		}{
+			{looppkg.StatusDone, browser.CloseLoopEnded},
+			{looppkg.StatusCanceled, browser.CloseLoopCanceled},
+		} {
+			controls := &browserReleaseRecorder{}
+			notifier := newHooksNotifier(nil, nil)
+			notifier.AddLoopTerminalObserver(browserLifecycleObserver{controls: controls})
+			payload := hookspkg.LoopTerminalPayload{Status: string(tc.status)}
+			payload.LoopRunID = "loop-run"
+			notifier.notifyLoopTerminalObservers(t.Context(), payload)
+			if controls.loopRunID != payload.LoopRunID || controls.reason != tc.reason {
+				t.Fatalf("Loop %s closed %q with reason %q", tc.status, controls.loopRunID, controls.reason)
+			}
 		}
 	})
 	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
