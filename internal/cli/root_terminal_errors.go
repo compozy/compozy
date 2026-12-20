@@ -71,14 +71,25 @@ func renderTerminalExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	code := string(terminalErr.Code)
-	message := strings.TrimSpace(terminalErr.Error())
-	if terminalErr.Code == terminalpkg.ErrorCodeTimeoutOutOfRange {
-		message = humanLabel(message)
-	}
+	message := humanTerminalErrorMessage(terminalErr)
 	if message == "" || message == code {
 		return humanLabel(humanErrorPrefix) + code, true
 	}
 	return humanLabel(humanErrorPrefix) + code + " — " + message, true
+}
+
+func humanTerminalErrorMessage(err *terminalpkg.Error) string {
+	message := strings.TrimSpace(err.Error())
+	switch err.Code {
+	case terminalpkg.ErrorCodeTimeoutOutOfRange:
+		return humanLabel(message)
+	case terminalpkg.ErrorCodeInputRequestNotFound:
+		ref, found := strings.CutPrefix(message, "expected one pending request on ")
+		if id, ok := strings.CutSuffix(ref, ", found 0"); found && ok {
+			return fmt.Sprintf(humanLabel("expected one pending request on %s, found 0"), id)
+		}
+	}
+	return message
 }
 
 func terminalExecutionErrorPayload(err *terminalpkg.Error) contract.TerminalErrorResponse {

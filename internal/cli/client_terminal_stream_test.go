@@ -945,3 +945,37 @@ func TestTerminalResponseLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestTerminalInputLanguage(t *testing.T) {
+	t.Run("Should keep the invalid environment entry in the original error and JSON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := terminalEnvironment([]string{"active"})
+		assertErrorContains(t, err, "invalid --env \"active\"; expected K=V")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "valor inválido para --env: \"active\". Use K=V") {
+			t.Fatalf("environment error = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"terminal", "exec", "-o", "json"}, err)
+		var payload contract.TerminalErrorResponse
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Error.Message != err.Error() ||
+			payload.Error.Code != terminalTransportCodeInvalidRequest {
+			t.Fatalf("environment JSON = %s", data)
+		}
+	})
+
+	t.Run("Should retain the terminal ID and request flag on selection failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := selectTerminalRequestID("active", nil)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, terminalpkg.ErrInputNotFound) ||
+			!strings.Contains(got, "não há solicitações de entrada pendentes no terminal active") {
+			t.Fatalf("empty selection = %q", got)
+		}
+		_, err = selectTerminalRequestID("active", []terminalpkg.PendingInputRequest{{ID: "1"}, {ID: "2"}})
+		assertErrorContains(t, err, "terminal active has multiple pending input requests")
+		got, ok = renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "terminal active tem várias") || !strings.HasSuffix(got, "com --request") {
+			t.Fatalf("ambiguous selection = %q", got)
+		}
+	})
+}
