@@ -2433,3 +2433,48 @@ func TestWindowManagerFrameLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerWarningLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should name both app IDs and keep the requested route", func(t *testing.T) {
+		client := newWindowManagerCommandStub()
+		client.executeFn = func(_ context.Context, _ string, request contract.WindowManagerCommandRequest) (
+			contract.WindowManagerResult, error,
+		) {
+			if !strings.Contains(string(request.Payload), `"app":"jobs"`) ||
+				!strings.Contains(string(request.Payload), `"pathname":"/jobs"`) {
+				t.Fatalf("open payload = %s", request.Payload)
+			}
+			return windowManagerTestResult(), nil
+		}
+		_, warning, err := executeRootCommand(t, newTestDeps(t, client), "window", "open",
+			"--workspace", "w1", "--revision", "7", "--app", "jobs", "--pathname", "/jobs", "--search-json", "{}",
+		)
+		if err != nil || !strings.Contains(warning, `o app "jobs" está obsoleto`) ||
+			!strings.Contains(warning, `Use "automations".`) {
+			t.Fatalf("app warning = %q, error = %v", warning, err)
+		}
+	})
+	t.Run("Should preserve retired layout keys and their wire values", func(t *testing.T) {
+		cmd := newRootCommand(newTestDeps(t, &stubClient{}))
+		if err := cmd.ParseFlags(nil); err != nil {
+			t.Fatal(err)
+		}
+		var warning strings.Builder
+		cmd.SetErr(&warning)
+		cmd.SetIn(strings.NewReader(`{"version":6,"overrides":{"raise_on_focus":true,"new_window_policy":"floating"}}`))
+		document, err := readWindowManagerDocument(cmd, "-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(warning.String(), "chave descontinuada window_manager.raise_on_focus") ||
+			!strings.Contains(warning.String(), `window_manager.new_window_policy = "floating" está obsoleto`) {
+			t.Fatalf("layout warnings = %q", warning.String())
+		}
+		payload, err := json.Marshal(document)
+		if err != nil || !strings.Contains(string(payload), `"raise_on_focus":true`) ||
+			!strings.Contains(string(payload), `"new_window_policy":"floating"`) {
+			t.Fatalf("layout = %s, error = %v", payload, err)
+		}
+	})
+}

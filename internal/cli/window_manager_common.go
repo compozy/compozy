@@ -282,7 +282,12 @@ func readWindowManagerDocument(cmd *cobra.Command, file string) (contract.Window
 		return contract.WindowManagerLayoutDocument{}, wrapCLIError("cli: decode layout document", err)
 	}
 	for _, entry := range document.InputDeprecations {
-		cmd.PrintErrln(entry.Message)
+		key, config := strings.CutPrefix(entry.Surface, configWindowManagerKey+".")
+		if config && entry.Message == windowmanager.RetiredConfigWarning(key, false) {
+			warnRetiredWindowManagerConfig(cmd, key, false)
+			continue
+		}
+		cmd.PrintErrln(commandLabel(cmd, entry.Message))
 	}
 	return document, nil
 }
