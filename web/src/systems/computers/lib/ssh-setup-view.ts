@@ -10,72 +10,50 @@ import type { ComputerSetupStatusPayload } from "../types";
 export const SSH_SETUP_STEPS = [
   {
     id: "admit",
-    get title() {
-      return m.computers_checking_your_plan();
-    },
+    title: m.computers_checking_your_plan,
   },
   {
     id: "verify",
-    get title() {
-      return m.computers_verifying_release();
-    },
+    title: m.computers_verifying_release,
   },
   {
     id: "connect",
-    get title() {
-      return m.computers_connecting_over_ssh();
-    },
+    title: m.computers_connecting_over_ssh,
   },
   {
     id: "install",
-    get title() {
-      return m.computers_installing_compozyos();
-    },
+    title: m.computers_installing_compozyos,
   },
   {
     id: "service",
-    get title() {
-      return m.computers_starting_compozyos_service();
-    },
+    title: m.computers_starting_compozyos_service,
   },
   {
     id: "link",
-    get title() {
-      return m.computers_linking_to_your_account();
-    },
+    title: m.computers_linking_to_your_account,
   },
   {
     id: "forward",
-    get title() {
-      return m.computers_opening_the_connection();
-    },
+    title: m.computers_opening_the_connection,
   },
 ] as const;
 
 export const SSH_UPDATE_STEPS = [
   {
     id: "verify",
-    get title() {
-      return m.computers_verifying_release();
-    },
+    title: m.computers_verifying_release,
   },
   {
     id: "install",
-    get title() {
-      return m.computers_installing_compozyos();
-    },
+    title: m.computers_installing_compozyos,
   },
   {
     id: "service",
-    get title() {
-      return m.computers_restarting_service();
-    },
+    title: m.computers_restarting_service,
   },
   {
     id: "forward",
-    get title() {
-      return m.computers_opening_the_connection();
-    },
+    title: m.computers_opening_the_connection,
   },
 ] as const;
 
@@ -223,7 +201,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "done") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "done",
         detail:
           step.id === "link"
@@ -237,7 +215,7 @@ export function buildLiveSshSetupSteps(
     if (idx < currentIdx) {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "done",
       };
     }
@@ -245,7 +223,7 @@ export function buildLiveSshSetupSteps(
     if (idx > currentIdx) {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "pending",
       };
     }
@@ -254,7 +232,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "trust_host") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "needs_input",
         detail: targetAddress,
         caption: m.computers_verify_this_computers_host_key_before_continuing({}, { locale }),
@@ -265,7 +243,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "host_key_changed") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "failed",
         detail: targetAddress,
         prompt: trustPromptNode,
@@ -275,7 +253,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "password" || stage === "agent_secret") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "needs_input",
         detail: targetAddress,
         caption: m.computers_host_label_asked_for_a_password_or_one(
@@ -289,7 +267,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "plan_limit") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "failed",
         caption:
           status.error?.error || m.computers_free_includes_1_remote_computer_9({}, { locale }),
@@ -300,7 +278,7 @@ export function buildLiveSshSetupSteps(
     if (stage === "unsupported") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "failed",
         caption:
           status.error?.error ||
@@ -315,12 +293,12 @@ export function buildLiveSshSetupSteps(
     if (stage === "failed") {
       return {
         id: step.id,
-        title: step.title,
+        title: step.title({}, { locale }),
         status: "failed",
         caption:
           status.error?.error ||
           m.computers_step_title_failed_on_host_label(
-            { title: step.title, host_label: hostLabel },
+            { title: step.title({}, { locale }), host_label: hostLabel },
             { locale }
           ),
         outputLine,
@@ -329,7 +307,7 @@ export function buildLiveSshSetupSteps(
 
     return {
       id: step.id,
-      title: step.title,
+      title: step.title({}, { locale }),
       status: "running",
       detail: step.id === "connect" ? targetAddress : undefined,
     };
@@ -359,7 +337,7 @@ export function buildLiveUpdateSteps(
               { computer_name: computerName },
               { locale }
             )
-          : step.title,
+          : step.title({}, { locale }),
       status: "pending",
     }));
   }
@@ -378,7 +356,7 @@ export function buildLiveUpdateSteps(
             { computer_name: computerName },
             { locale }
           )
-        : step.title;
+        : step.title({}, { locale });
     if (status.state === "done") {
       return { id: step.id, title, status: "done" };
     }

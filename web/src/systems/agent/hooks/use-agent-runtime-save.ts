@@ -1,4 +1,3 @@
-import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,6 +15,8 @@ import {
   runtimeSaveBlocked,
   type RuntimeIntended,
   type RuntimeSaveIO,
+  type RuntimeSaveNotice,
+  describeError,
 } from "../stores/agent-runtime-save-store";
 import type { AgentPayload } from "../types";
 import { useAgentWindowScope } from "./use-agent-window-scope";
@@ -24,7 +25,7 @@ import { type RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeSelectorValue } from "@/systems/runtime";
 import { useProfileReadScope } from "@/systems/profiles";
 
-export { describeError } from "../stores/agent-runtime-save-store";
+export { describeError };
 
 const DEFAULT_RUNTIME: Partial<AgentSettingsDraft> = {
   provider: "",
@@ -44,11 +45,6 @@ function runtimeView(agent: AgentPayload | undefined, pending: RuntimeIntended |
   const overridden = agent ? hasAgentRuntimeOverride(buildSettingsDraftFromAgent(agent)) : false;
   return { value, speed, overridden };
 }
-
-const speedNotice = (next: RuntimeSpeed, locale: Locale = getLocale()) =>
-  next === "fast"
-    ? m.agent_fast_turned_on({}, { locale })
-    : m.agent_fast_turned_off({}, { locale });
 
 /**
  * Immediate saves for the agent's runtime. The save flow lives in `agentRuntimeSaveLogic`; this
@@ -99,7 +95,7 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
   const choose = (
     intended: RuntimeIntended,
     patch: Partial<AgentSettingsDraft>,
-    notice: string
+    notice: RuntimeSaveNotice
   ) => {
     if (!agent) return;
     store.trigger.chosen({ owner: key, base: agent, intended, patch, notice, io: io(agent.name) });
@@ -115,7 +111,7 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
         acpOptions: next.acp_options ?? [],
         ...(normalizedSpeed ? { speed: normalizedSpeed } : {}),
       },
-      m.agent_model_updated({}, { locale })
+      "model"
     );
 
   const onReload = () => {
@@ -128,14 +124,20 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
     overridden,
     onChange,
     onSpeedChange: (next: RuntimeSpeed) =>
-      choose({ value, speed: next }, { speed: next }, speedNotice(next, locale)),
+      choose({ value, speed: next }, { speed: next }, next === "fast" ? "fastOn" : "fastOff"),
     // The server resolves the default's speed, so the current one stays until the reread.
-    onUseDefault: () =>
-      choose({ value: null, speed }, DEFAULT_RUNTIME, m.agent_back_to_your_default({}, { locale })),
+    onUseDefault: () => choose({ value: null, speed }, DEFAULT_RUNTIME, "default"),
     /** A return to the default or a conflict reread is running or failed; picks wait for it. */
     isPending: runtimeSaveBlocked(entry),
-    error: feedback?.error ?? null,
-    conflictMessage: feedback?.conflict ?? null,
+    error:
+      feedback?.reread === "failed"
+        ? m.agent_couldnt_load_this_agents_latest_version({}, { locale })
+        : feedback?.failure
+          ? describeError(m.agent_couldnt_update_the_model({}, { locale }), feedback.failure.cause)
+          : null,
+    conflictMessage: feedback?.conflict
+      ? m.agent_this_agent_changed_somewhere_else_pick_the_model({}, { locale })
+      : null,
     /** Retries a failed conflict reread; null when nothing needs it. */
     onReload: feedback?.reread === "failed" ? onReload : null,
     onDismissError: () => store.trigger.dismissed({ owner: key }),

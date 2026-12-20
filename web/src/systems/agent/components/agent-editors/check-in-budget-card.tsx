@@ -27,7 +27,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  USD_BUDGET_PRESETS,
+  dailyBudgetPresets,
   buildPairedDailyBudgetPatch,
   dailyBudgetDraftFromInstance,
   formatDailyBudgetMeter,
@@ -158,14 +158,14 @@ function BudgetPresetsSection({
         role="group"
         aria-label={m.agent_editors_spend_cap_presets({}, { locale })}
       >
-        {USD_BUDGET_PRESETS.map(preset => {
+        {dailyBudgetPresets(locale).map(preset => {
           const active = usdCap === preset.value;
           return (
             <Button
               aria-pressed={active}
               className={cn(active && "bg-selected text-fg-strong shadow-inset-strong")}
               disabled={disabled}
-              key={preset.label}
+              key={preset.value ?? "unlimited"}
               onClick={() => onSelectUsd(preset.value)}
               size="sm"
               type="button"
@@ -320,7 +320,7 @@ function DailyBudgetFormBody({
           </h3>
           <HelpTip label={m.agent_editors_about_daily_budget({}, { locale })}>
             {m.agent_editors_spend_figures_follow_provider_rate_cards_turns_already({}, { locale })}{" "}
-            {agentScopeLabel(instance.scope)}.
+            {agentScopeLabel(instance.scope, locale)}.
           </HelpTip>
         </FieldHeader>
         <Button

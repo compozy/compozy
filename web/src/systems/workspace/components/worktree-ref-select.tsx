@@ -133,7 +133,7 @@ export function WorktreeRefSelect({
   disabled,
   emptyOption,
   footer,
-  placeholder = m.workspace_select_a_worktree(),
+  placeholder: placeholderProp,
   testId,
   triggerId,
   displayValue,
@@ -142,6 +142,8 @@ export function WorktreeRefSelect({
   className,
 }: WorktreeRefSelectProps) {
   const locale = useLocale();
+  const placeholder =
+    placeholderProp === undefined ? m.workspace_select_a_worktree({}, { locale }) : placeholderProp;
 
   const [open, setOpen] = useState(false);
   const selection = resolveWorktreeRefSelection(value, worktrees, emptyOption);

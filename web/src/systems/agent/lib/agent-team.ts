@@ -196,7 +196,7 @@ export function agentPlaceFromInstance(
     label:
       scope === GLOBAL_SCOPE
         ? m.agent_user({}, { locale })
-        : (names.get(scope) ?? agentScopeLabel(instance.scope)),
+        : (names.get(scope) ?? agentScopeLabel(instance.scope, locale)),
     state: agentInstanceAvatarState(instance),
     ...(instance.pause_reason ? { pauseReason: instance.pause_reason } : {}),
     ...(instance.now ? { now: instance.now } : {}),

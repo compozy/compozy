@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { LucideIcon } from "@compozy/ui/icons";
 
@@ -114,34 +114,37 @@ function stateNote(state: string, locale = getLocale()): string | null {
  * then something that broke, then whatever is moving. A run with none of those
  * is calm, and saying so is more useful than centring on nothing in particular.
  */
-const FOCUS_RULES: { states: string[]; reason: (nodeId: string) => string }[] = [
+const FOCUS_RULES: { states: string[]; reason: (nodeId: string, locale: Locale) => string }[] = [
   {
     states: ["control_pending", "quarantined"],
-    reason: nodeId =>
-      m.loops_centred_on_nodeid_the_step_waiting_on_you({ nodeId }, { locale: getLocale() }),
+    reason: (nodeId, locale) =>
+      m.loops_centred_on_nodeid_the_step_waiting_on_you({ nodeId }, { locale }),
   },
   {
     states: ["failed"],
-    reason: nodeId =>
-      m.loops_centred_on_nodeid_the_step_that_failed({ nodeId }, { locale: getLocale() }),
+    reason: (nodeId, locale) =>
+      m.loops_centred_on_nodeid_the_step_that_failed({ nodeId }, { locale }),
   },
   {
     states: ["running"],
-    reason: nodeId => m.loops_centred_on_nodeid_running_now({ nodeId }, { locale: getLocale() }),
+    reason: (nodeId, locale) => m.loops_centred_on_nodeid_running_now({ nodeId }, { locale }),
   },
   {
     states: ["retrying", "waiting"],
-    reason: nodeId => m.loops_centred_on_nodeid_waiting({ nodeId }, { locale: getLocale() }),
+    reason: (nodeId, locale) => m.loops_centred_on_nodeid_waiting({ nodeId }, { locale }),
   },
 ];
 
-function resolveFocus(nodes: readonly LoopDagNode[]): {
+function resolveFocus(
+  nodes: readonly LoopDagNode[],
+  locale: Locale
+): {
   focusNodeId: string | null;
   focusReason: string | null;
 } {
   for (const rule of FOCUS_RULES) {
     const match = nodes.find(node => rule.states.includes(node.chip.state));
-    if (match) return { focusNodeId: match.nodeId, focusReason: rule.reason(match.nodeId) };
+    if (match) return { focusNodeId: match.nodeId, focusReason: rule.reason(match.nodeId, locale) };
   }
   return { focusNodeId: null, focusReason: null };
 }
@@ -297,7 +300,7 @@ export function buildRunDag(
   );
   const laneNodes = dagNodes.filter(node => !claimed.has(node.nodeId));
 
-  const { focusNodeId, focusReason } = resolveFocus(laneNodes);
+  const { focusNodeId, focusReason } = resolveFocus(laneNodes, locale);
 
   const byId = new Map(laneNodes.map(node => [node.nodeId, node]));
   const visible = new Set(laneNodes.map(node => node.nodeId));

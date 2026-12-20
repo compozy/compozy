@@ -79,13 +79,17 @@ export function AgentCommandList({
   agents,
   isSelected,
   onSelect,
-  emptyState = m.agent_no_agents_match_your_search(),
+  emptyState: emptyStateProp,
   itemTestId,
   leadingItems,
   loading = false,
   showProvider = true,
 }: AgentCommandListProps) {
   const locale = useLocale();
+  const emptyState =
+    emptyStateProp === undefined
+      ? m.agent_no_agents_match_your_search({}, { locale })
+      : emptyStateProp;
 
   const groups = collectGroups(buildAgentCategoryTree(agents), locale);
 

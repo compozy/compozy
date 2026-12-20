@@ -76,10 +76,12 @@ export interface AutomationRunView {
  */
 export function automationRunProject(
   run: Pick<AutomationRun, "attribution" | "workspace_id">,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale = getLocale()
 ): WorkspaceBadgeIdentity {
-  if (run.attribution === "unknown" || run.workspace_id == null) return unknownProjectIdentity();
-  return workspaceBadgeIdentity(run.workspace_id, names);
+  if (run.attribution === "unknown" || run.workspace_id == null)
+    return unknownProjectIdentity(locale);
+  return workspaceBadgeIdentity(run.workspace_id, names, locale);
 }
 
 const skipTextForLocale = (locale = getLocale()) =>

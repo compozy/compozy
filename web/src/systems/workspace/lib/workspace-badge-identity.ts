@@ -1,5 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import { ownerDataScope } from "./destination";
-import { DESTINATION_COPY } from "./workspace-scope-copy";
+import { destinationCopy } from "./workspace-scope-copy";
 
 export interface WorkspaceBadgeIdentity {
   /** `unknown`: an item whose project could not be established (never shown as User). */
@@ -13,17 +14,18 @@ export interface WorkspaceBadgeIdentity {
  */
 export function workspaceBadgeIdentity(
   workspaceId: string | null | undefined,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale = getLocale()
 ): WorkspaceBadgeIdentity {
   const scope = ownerDataScope(workspaceId);
   if (scope.kind === "user") {
-    return { kind: "user", name: DESTINATION_COPY.user };
+    return { kind: "user", name: destinationCopy(locale).user };
   }
   const name = names.get(scope.workspaceId) ?? scope.workspaceId;
   return { kind: "project", name };
 }
 
 /** The badge of an item whose project could not be established: muted, never "User". */
-export function unknownProjectIdentity(): WorkspaceBadgeIdentity {
-  return { kind: "unknown", name: DESTINATION_COPY.unknownProject };
+export function unknownProjectIdentity(locale: Locale = getLocale()): WorkspaceBadgeIdentity {
+  return { kind: "unknown", name: destinationCopy(locale).unknownProject };
 }

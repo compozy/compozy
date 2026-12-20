@@ -86,11 +86,12 @@ export function ExtensionInstallDialog({
     preview?.digest_sha256,
   ]);
   const inputForm = useExtensionInputForm(preview?.inputs ?? [], acquisitionIdentity);
-  const [fieldErrors, setFieldErrors] = useState<ExtensionInstallFieldError>({});
+  const [submitted, setSubmitted] = useState(false);
+  const fieldErrors = submitted ? validateExtensionInstallForm(form, locale) : {};
   // A dependency Install cannot add (below its version, or another instance's copy) blocks it.
   const blocked = preview !== null && blockedExtensionDependencies(preview).length > 0;
   const patch = (next: Partial<ExtensionInstallForm>) => {
-    setFieldErrors({});
+    setSubmitted(false);
     onFormChange?.();
     setForm(current => ({ ...current, ...next }));
   };
@@ -100,7 +101,7 @@ export function ExtensionInstallDialog({
       onOpenChange={next => {
         if (!next) {
           setForm(createExtensionInstallForm(initialSource));
-          setFieldErrors({});
+          setSubmitted(false);
         }
         onOpenChange(next);
       }}
@@ -115,8 +116,8 @@ export function ExtensionInstallDialog({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={event => {
             event.preventDefault();
-            const errors = validateExtensionInstallForm(form);
-            setFieldErrors(errors);
+            const errors = validateExtensionInstallForm(form, locale);
+            setSubmitted(true);
             if (Object.keys(errors).length > 0 || !inputForm.valid || blocked) return;
             onSubmit({
               ...buildExtensionInstallRequest(form),

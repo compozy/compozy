@@ -246,7 +246,7 @@ export function useAgentProfile(input: {
     fresh:
       work.length === 0 &&
       findings.length === 0 &&
-      (activity ? agentActivityView(activity, ACTIVITY_DAYS).empty : false),
+      (activity ? agentActivityView(activity, ACTIVITY_DAYS, locale).empty : false),
     capacity,
     add: useAddPlace(agent, capacity),
     newSessionDisabled: projectId === null,
@@ -256,7 +256,7 @@ export function useAgentProfile(input: {
       checkIns: checkInsSummary(places, locale),
       memory: input.memorySummary,
       tools: agentToolsSummary(agent, locale),
-      permissions: agentPermissionSummary(agent),
+      permissions: agentPermissionSummary(agent, locale),
     },
     placeActions: {
       onOpen: (place: AgentTeamPlace) => void openSession(place),

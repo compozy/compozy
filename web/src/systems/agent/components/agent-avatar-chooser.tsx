@@ -22,7 +22,7 @@ import {
 
 import {
   PROFILE_EMOJIBASE_URL,
-  PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
   useProfileIconCatalog,
 } from "@/systems/profiles";
@@ -123,7 +123,7 @@ function CharacterPane({
         >
           {m.agent_auto({}, { locale })}
         </Button>
-        {PROFILE_IDENTITY_SWATCHES.map(swatch => (
+        {profileIdentitySwatches(locale).map(swatch => (
           <button
             aria-label={swatch.label}
             aria-pressed={color === swatch.value}
@@ -168,7 +168,7 @@ function SymbolPane({
       onSymbolChange={next => commit(next, color)}
       spriteUrl={PROFILE_SPRITE_URL}
       surface={identitySurfaceFor(resolvedTheme)}
-      swatches={PROFILE_IDENTITY_SWATCHES}
+      swatches={profileIdentitySwatches(locale)}
       symbol={symbol}
     />
   );

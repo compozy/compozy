@@ -15,9 +15,10 @@ export interface RuntimeIntended {
   speed: RuntimeSpeed;
 }
 
+export type RuntimeSaveNotice = "model" | "fastOn" | "fastOff" | "default";
 export interface RuntimeSaveFeedback {
-  error?: string;
-  conflict?: string;
+  failure?: { cause: unknown };
+  conflict?: true;
   /**
    * After a conflict, picks wait for the server reread to bring the fresh digest;
    * a failed reread keeps them waiting until a retry succeeds.
@@ -37,7 +38,7 @@ export interface RuntimeSaveEntry {
   /** The choice made while a save runs; it applies on that save's result. */
   queued: Partial<AgentSettingsDraft> | null;
   /** What the latest choice changed, named in the toast once its save lands. */
-  notice: string | null;
+  notice: RuntimeSaveNotice | null;
   feedback: RuntimeSaveFeedback | null;
   io: RuntimeSaveIO | null;
 }
@@ -53,7 +54,7 @@ type RuntimeSaveEvents = {
     base: AgentPayload;
     intended: RuntimeIntended;
     patch: Partial<AgentSettingsDraft>;
-    notice: string;
+    notice: RuntimeSaveNotice;
     io: RuntimeSaveIO;
   };
   saveSucceeded: { owner: string; agent: AgentPayload };
@@ -140,8 +141,18 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         enqueue.effect(runSave(event.owner, entry.io, event.agent, entry.queued));
         return put(context, event.owner, { ...entry, queued: null });
       }
-      const notice = entry.notice ?? m.agent_model_updated({}, { locale: getLocale() });
-      enqueue.effect(() => void toast.success(notice));
+      enqueue.effect(() => {
+        const locale = getLocale();
+        const notice =
+          entry.notice === "fastOn"
+            ? m.agent_fast_turned_on({}, { locale })
+            : entry.notice === "fastOff"
+              ? m.agent_fast_turned_off({}, { locale })
+              : entry.notice === "default"
+                ? m.agent_back_to_your_default({}, { locale })
+                : m.agent_model_updated({}, { locale });
+        toast.success(notice);
+      });
       return put(context, event.owner, { ...entry, saving: false, intended: null, notice: null });
     },
     saveFailed: (context, event, enqueue) => {
@@ -154,19 +165,15 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         return put(context, event.owner, {
           ...settled,
           feedback: {
-            conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model(
-              {},
-              { locale: getLocale() }
-            ),
+            conflict: true,
             reread: "running",
           },
         });
       }
-      const error = describeError(
-        m.agent_couldnt_update_the_model({}, { locale: getLocale() }),
-        event.error
-      );
-      return put(context, event.owner, { ...settled, feedback: { error } });
+      return put(context, event.owner, {
+        ...settled,
+        feedback: { failure: { cause: event.error } },
+      });
     },
     rereadRequested: (context, event, enqueue) => {
       const entry = entryOf(context, event.owner);
@@ -176,10 +183,7 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         ...entry,
         io: event.io,
         feedback: {
-          conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model(
-            {},
-            { locale: getLocale() }
-          ),
+          conflict: true,
           reread: "running",
         },
       });
@@ -189,13 +193,9 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
       if (entry.feedback?.reread !== "running") return;
       const feedback: RuntimeSaveFeedback = event.ok
         ? {
-            conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model(
-              {},
-              { locale: getLocale() }
-            ),
+            conflict: true,
           }
         : {
-            error: m.agent_couldnt_load_this_agents_latest_version({}, { locale: getLocale() }),
             reread: "failed",
           };
       return put(context, event.owner, { ...entry, feedback });

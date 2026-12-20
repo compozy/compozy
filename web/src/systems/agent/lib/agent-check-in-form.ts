@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentHeartbeatPayload } from "../types";
 import { serializeAgentHeartbeatSource } from "./agent-authored-file-source";
@@ -21,25 +21,19 @@ import {
 } from "./agent-frontmatter";
 
 export const HOW_OFTEN = [
-  { label: "5 min", minutes: 5 },
-  { label: "15 min", minutes: 15 },
-  { label: "30 min", minutes: 30 },
+  { label: () => "5 min", minutes: 5 },
+  { label: () => "15 min", minutes: 15 },
+  { label: () => "30 min", minutes: 30 },
   {
-    get label() {
-      return m.agent_editors_1_hr();
-    },
+    label: (locale: Locale) => m.agent_editors_1_hr({}, { locale }),
     minutes: 60,
   },
   {
-    get label() {
-      return m.agent_editors_2_hr();
-    },
+    label: (locale: Locale) => m.agent_editors_2_hr({}, { locale }),
     minutes: 120,
   },
   {
-    get label() {
-      return m.agent_editors_4_hr();
-    },
+    label: (locale: Locale) => m.agent_editors_4_hr({}, { locale }),
     minutes: 240,
   },
 ] as const;
@@ -90,7 +84,7 @@ export interface CheckInDefaults {
 }
 
 export function localTimezone() {
-  return Intl.DateTimeFormat(getLocale()).resolvedOptions().timeZone;
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /** No file means the daemon's own timer policy: all day, every built-in. */

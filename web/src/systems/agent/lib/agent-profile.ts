@@ -74,9 +74,12 @@ export function agentHeadline(
       ? m.agent_paused_in_length_projects({ length: stopped.length }, { locale })
       : m.agent_paused_in_where({ where }, { locale });
   }
-  return (places.length === 1 ? m.agent_resting_projects_one : m.agent_resting_projects_many)({
-    count: places.length.toLocaleString(getLocale()),
-  });
+  return (places.length === 1 ? m.agent_resting_projects_one : m.agent_resting_projects_many)(
+    {
+      count: places.length.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 const PLACE_ATTENTION: Partial<Record<AgentAvatarState, number>> = {
@@ -116,10 +119,10 @@ export function agentPlaceTimes(
   return `${last ? m.agent_checked_in_last({ last }, { locale }) : m.agent_no_heartbeats_yet({}, { locale })}${next ? m.agent_next_next({ next }, { locale }) : ""}`;
 }
 
-function dayLabel(day: string) {
+function dayLabel(day: string, locale: Locale) {
   const date = new Date(`${day}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return day;
-  return date.toLocaleDateString(getLocale(), { day: "numeric", month: "short", timeZone: "UTC" });
+  return date.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 export interface AgentActivityView {
@@ -131,11 +134,12 @@ export interface AgentActivityView {
 
 export function agentActivityView(
   activity: AgentActivityPayload,
-  window: number
+  window: number,
+  locale: Locale
 ): AgentActivityView {
   const rows = activity.reports_by_day.slice(-window);
   const days = rows.map(row => ({
-    date: dayLabel(row.day),
+    date: dayLabel(row.day, locale),
     quiet: row.quiet,
     reported: row.told,
     needed: row.needed_you,
@@ -150,8 +154,7 @@ export function agentActivityView(
   };
 }
 
-function compactCount(tokens: number) {
-  const locale = getLocale();
+function compactCount(tokens: number, locale: Locale) {
   if (locale !== "en")
     return tokens.toLocaleString(locale, { notation: "compact", maximumFractionDigits: 1 });
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -160,7 +163,10 @@ function compactCount(tokens: number) {
 }
 
 function compactTokens(tokens: number, locale: Locale = getLocale()) {
-  return m.agent_compact_count_tokens({ compact_count: String(compactCount(tokens)) }, { locale });
+  return m.agent_compact_count_tokens(
+    { compact_count: String(compactCount(tokens, locale)) },
+    { locale }
+  );
 }
 
 /**
@@ -174,7 +180,7 @@ export function agentCostView(activity: AgentActivityPayload, locale: Locale = g
   const unpriced = usd === 0 && tokens > 0;
   const total = unpriced ? tokens : usd;
   return {
-    cost: unpriced ? compactTokens(tokens, locale) : `≈ ${formatUsd(usd)}`,
+    cost: unpriced ? compactTokens(tokens, locale) : `≈ ${formatUsd(usd, locale)}`,
     tokens: compactTokens(tokens, locale),
     note: unpriced
       ? m.agent_no_price_available({}, { locale })
@@ -189,7 +195,9 @@ export function agentCostView(activity: AgentActivityPayload, locale: Locale = g
         label: row.scope === "@user" ? m.agent_user({}, { locale }) : row.scope,
         value: total > 0 ? amount / total : 0,
         // The headline says tokens; the narrow value column holds the count alone.
-        formattedValue: unpriced ? compactCount(row.tokens) : formatUsd(row.usd_estimate),
+        formattedValue: unpriced
+          ? compactCount(row.tokens, locale)
+          : formatUsd(row.usd_estimate, locale),
       };
     }),
   };
@@ -201,9 +209,12 @@ export function agentToolsSummary(
 ) {
   const count = (agent.tools?.length ?? 0) + (agent.toolsets?.length ?? 0);
   if (count === 0) return m.agent_everything_its_allowed({}, { locale });
-  return (count === 1 ? m.agent_tools_count_one : m.agent_tools_count_many)({
-    count: count.toLocaleString(getLocale()),
-  });
+  return (count === 1 ? m.agent_tools_count_one : m.agent_tools_count_many)(
+    {
+      count: count.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /** The first line of what it does, for the setup list. */

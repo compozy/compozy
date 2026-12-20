@@ -15,7 +15,7 @@ import { useThemePreference } from "@/systems/theme";
 import type { ProfileIconCatalogViewModel } from "../hooks/use-profile-icon-catalog";
 import {
   PROFILE_EMOJIBASE_URL,
-  PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
 } from "../lib/profile-identity";
 import { ProfileGlyph } from "./profile-glyph";
@@ -100,7 +100,7 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
         iconsLoading={catalog.loading}
         spriteUrl={PROFILE_SPRITE_URL}
         emojibaseUrl={PROFILE_EMOJIBASE_URL}
-        swatches={PROFILE_IDENTITY_SWATCHES}
+        swatches={profileIdentitySwatches(locale)}
         surface={identitySurfaceFor(resolvedTheme)}
         data-testid={`${testIdPrefix}-symbol-picker`}
       />

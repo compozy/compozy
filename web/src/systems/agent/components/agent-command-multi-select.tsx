@@ -24,7 +24,7 @@ export function AgentCommandMultiSelect({
   agents,
   value,
   onToggle,
-  placeholder = m.agent_select_agents(),
+  placeholder: placeholderProp,
   disabled,
   triggerTestId,
   triggerId,
@@ -33,6 +33,8 @@ export function AgentCommandMultiSelect({
   countTestId,
 }: AgentCommandMultiSelectProps) {
   const locale = useLocale();
+  const placeholder =
+    placeholderProp === undefined ? m.agent_select_agents({}, { locale }) : placeholderProp;
 
   const [open, setOpen] = useState(false);
   const selectedSet = new Set(value);

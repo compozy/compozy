@@ -102,7 +102,7 @@ function waitReason(item: LoopNodeInventoryItem, nowMs: number, locale = getLoca
   const kind = waitReasonForLocale(locale)[wait.kind] ?? wait.kind;
   if (wait.kind === "timer" && wait.resume_at) {
     return m.loops_kind_resumes_value(
-      { kind, value: formatRelativeTime(wait.resume_at, nowMs) },
+      { kind, value: formatRelativeTime(wait.resume_at, nowMs, locale) },
       { locale }
     );
   }
@@ -145,7 +145,10 @@ function retryReason(item: LoopNodeInventoryItem, nowMs: number, locale = getLoc
       ? m.loops_failure_class_failure({ failure_class: output.failure_class }, { locale })
       : null,
     output.next_attempt_at
-      ? m.loops_next_value({ value: formatRelativeTime(output.next_attempt_at, nowMs) }, { locale })
+      ? m.loops_next_value(
+          { value: formatRelativeTime(output.next_attempt_at, nowMs, locale) },
+          { locale }
+        )
       : null,
   ].filter(Boolean);
   return parts.length === 0 ? m.loops_retrying({}, { locale }) : parts.join(" · ");

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { toast } from "@compozy/ui";
 
@@ -27,12 +28,16 @@ function formatStepHeading(target: LoopExecutionTarget | null): string {
 
 function notifyIncompleteSave(outcome: SaveExecutionResultOutcome): void {
   if (outcome.status !== "incomplete") return;
-  toast.warning(m.loops_saved_file_is_incomplete(), {
+  const locale = getLocale();
+  toast.warning(m.loops_saved_file_is_incomplete({}, { locale }), {
     description: outcome.partialSaved
-      ? m.loops_stopped_after_byteswritten_bytes_error({
-          bytesWritten: outcome.bytesWritten,
-          error: outcome.error,
-        })
+      ? m.loops_stopped_after_byteswritten_bytes_error(
+          {
+            bytesWritten: outcome.bytesWritten,
+            error: outcome.error,
+          },
+          { locale }
+        )
       : outcome.error,
   });
 }

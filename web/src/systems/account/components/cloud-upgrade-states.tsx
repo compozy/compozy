@@ -304,13 +304,19 @@ export function CloudUpgradeAlreadyProView({
   email,
   provider,
   interval,
-  renewsLabel = m.account_dec_22_2026(),
-  hostedRoutesSummary = m.account_3_of_10_used(),
+  renewsLabel: renewsLabelProp,
+  hostedRoutesSummary: hostedRoutesSummaryProp,
   onManageBilling,
   onOpenApp,
   onSignOut,
 }: CloudUpgradeAlreadyProViewProps) {
   const locale = useLocale();
+  const hostedRoutesSummary =
+    hostedRoutesSummaryProp === undefined
+      ? m.account_3_of_10_used({}, { locale })
+      : hostedRoutesSummaryProp;
+  const renewsLabel =
+    renewsLabelProp === undefined ? m.account_dec_22_2026({}, { locale }) : renewsLabelProp;
 
   const plan = findPlanOption(interval, locale);
 

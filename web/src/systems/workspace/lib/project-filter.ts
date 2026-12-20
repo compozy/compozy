@@ -1,8 +1,9 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import type { Filter, FilterFieldConfig } from "@compozy/ui";
 
 import { USER_SCOPE, type ProjectFilterValue } from "./breadth-query";
-import { DESTINATION_COPY } from "./workspace-scope-copy";
+import { destinationCopy } from "./workspace-scope-copy";
 
 /** The listing-toolbar field key of the shared Project filter. */
 export const PROJECT_FILTER_FIELD = "project";
@@ -10,12 +11,8 @@ export const PROJECT_FILTER_FIELD = "project";
 const PROJECT_FILTER_OPERATOR = "is_any_of";
 
 export const PROJECT_FILTER_COPY = {
-  get label() {
-    return m.workspace_project();
-  },
-  get operator() {
-    return m.workspace_is_any_of();
-  },
+  label: m.workspace_project,
+  operator: m.workspace_is_any_of,
 } as const;
 
 /**
@@ -24,18 +21,21 @@ export const PROJECT_FILTER_COPY = {
  * offered, because the daemon narrows to the selected scopes and nothing else.
  */
 export function projectFilterField(
-  projects: ReadonlyArray<{ id: string; name: string }>
+  projects: ReadonlyArray<{ id: string; name: string }>,
+  locale: Locale = getLocale()
 ): FilterFieldConfig<string> {
   return {
     key: PROJECT_FILTER_FIELD,
-    label: PROJECT_FILTER_COPY.label,
+    label: PROJECT_FILTER_COPY.label({}, { locale }),
     type: "multiselect",
     searchable: true,
-    operators: [{ value: PROJECT_FILTER_OPERATOR, label: PROJECT_FILTER_COPY.operator }],
+    operators: [
+      { value: PROJECT_FILTER_OPERATOR, label: PROJECT_FILTER_COPY.operator({}, { locale }) },
+    ],
     defaultOperator: PROJECT_FILTER_OPERATOR,
     options: [
       ...projects.map(project => ({ value: project.id, label: project.name })),
-      { value: USER_SCOPE, label: DESTINATION_COPY.user },
+      { value: USER_SCOPE, label: destinationCopy(locale).user },
     ],
   };
 }

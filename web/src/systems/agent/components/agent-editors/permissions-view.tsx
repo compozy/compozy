@@ -18,7 +18,7 @@ import type { ProviderReviewer } from "@/systems/providers";
 
 import type { PermissionRuleDraft } from "../../lib/agent-permission-rules";
 import {
-  AGENT_PERMISSION_LEVELS,
+  agentPermissionLevels,
   followSettingsLabel,
   isAgentPermissionLevel,
   permissionLabel,
@@ -77,7 +77,10 @@ function LevelNote({
           {m.agent_editors_no_reviewer({ provider: providerName }, { locale })}
         </AlertTitle>
         <AlertDescription>
-          {m.agent_editors_fallback_mode({ mode: permissionLabel("approve-edits") }, { locale })}
+          {m.agent_editors_fallback_mode(
+            { mode: permissionLabel("approve-edits", locale) },
+            { locale }
+          )}
         </AlertDescription>
       </Alert>
     );
@@ -89,7 +92,10 @@ function LevelNote({
           {m.agent_editors_the_reviewer_isnt_available_right_now({}, { locale })}
         </AlertTitle>
         <AlertDescription>
-          {m.agent_editors_current_mode({ mode: permissionLabel("approve-edits") }, { locale })}
+          {m.agent_editors_current_mode(
+            { mode: permissionLabel("approve-edits", locale) },
+            { locale }
+          )}
         </AlertDescription>
       </Alert>
     );
@@ -117,7 +123,7 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
             selectedValue === FOLLOW_SETTINGS
               ? settingsLevel
                 ? m.agent_editors_uses_your_settings_right_now_permission_label(
-                    { permission_label: String(permissionLabel(settingsLevel)) },
+                    { permission_label: String(permissionLabel(settingsLevel, locale)) },
                     { locale }
                   )
                 : m.agent_editors_uses_your_settings({}, { locale })
@@ -126,7 +132,7 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
           "data-testid": "agent-permissions-level-settings",
         },
       ];
-  const levels: RadioCardGroupOption<string>[] = AGENT_PERMISSION_LEVELS.map(option => ({
+  const levels: RadioCardGroupOption<string>[] = agentPermissionLevels(locale).map(option => ({
     value: option.value,
     title: option.label,
     description: selectedValue === option.value ? option.description : undefined,

@@ -139,7 +139,7 @@ export function AgentActivitySection({
   const locale = useLocale();
 
   const [days, setDays] = useState("30");
-  const view = agentActivityView(activity, Number(days));
+  const view = agentActivityView(activity, Number(days), locale);
   const cost = agentCostView(activity, locale);
   return (
     <>

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   isActiveWorkspaceStoreHydrated,
   useBreadthMode,
@@ -22,17 +23,21 @@ import {
  * catalog's load state and the actions that move the destination.
  */
 export function useActiveWorkspace(options: { enabled?: boolean } = {}) {
+  const locale = useLocale();
   const selectedWorkspaceId = useSelectedWorkspaceId();
   const requestedBreadthMode = useBreadthMode();
   const requestedFocus = useFocus();
   const query = useWorkspaces(options);
-  const resolution = resolveActiveWorkspace({
-    workspaces: query.data ?? [],
-    breadthMode: requestedBreadthMode,
-    focus: requestedFocus,
-    // Until the catalog has data, "deleted" and "still loading" are indistinguishable.
-    pending: query.data === undefined,
-  });
+  const resolution = resolveActiveWorkspace(
+    {
+      workspaces: query.data ?? [],
+      breadthMode: requestedBreadthMode,
+      focus: requestedFocus,
+      // Until the catalog has data, "deleted" and "still loading" are indistinguishable.
+      pending: query.data === undefined,
+    },
+    locale
+  );
 
   return {
     // Named reads only: spreading the query would read every field, so each

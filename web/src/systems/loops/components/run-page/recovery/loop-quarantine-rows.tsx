@@ -205,7 +205,7 @@ export function LoopQuarantineRows({
             <span className="flex shrink-0 items-center gap-2 pt-0.5">
               {node.quarantinedAt ? (
                 <span className="font-mono text-mono-id whitespace-nowrap text-subtle">
-                  {formatRelativeTime(node.quarantinedAt)}
+                  {formatRelativeTime(node.quarantinedAt, undefined, locale)}
                 </span>
               ) : null}
               {onOpenQuarantine ? (

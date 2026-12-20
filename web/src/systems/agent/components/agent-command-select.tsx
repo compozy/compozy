@@ -290,7 +290,7 @@ export function AgentCommandSelect({
   agents,
   value,
   onChange,
-  placeholder = m.agent_select_an_agent(),
+  placeholder: placeholderProp,
   clearLabel,
   disabled,
   loading = false,
@@ -301,6 +301,8 @@ export function AgentCommandSelect({
   variant = "field",
 }: AgentCommandSelectProps) {
   const locale = useLocale();
+  const placeholder =
+    placeholderProp === undefined ? m.agent_select_an_agent({}, { locale }) : placeholderProp;
 
   const [open, setOpen] = useState(false);
   const selectedName = value?.trim() ? value : null;

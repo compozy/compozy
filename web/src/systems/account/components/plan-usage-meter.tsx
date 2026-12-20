@@ -48,14 +48,20 @@ export function PlanUsageMeter({
   used,
   limit,
   unitLabel,
-  lockedLabel = m.account_part_of_pro(),
-  unlimitedLabel = m.account_unlimited_on_pro(),
+  lockedLabel: lockedLabelProp,
+  unlimitedLabel: unlimitedLabelProp,
   needsProCount = 0,
   action,
   compact = false,
   className,
 }: PlanUsageMeterProps) {
   const locale = useLocale();
+  const unlimitedLabel =
+    unlimitedLabelProp === undefined
+      ? m.account_unlimited_on_pro({}, { locale })
+      : unlimitedLabelProp;
+  const lockedLabel =
+    lockedLabelProp === undefined ? m.account_part_of_pro({}, { locale }) : lockedLabelProp;
 
   const unitSuffix = unitLabel ? ` ${unitLabel}` : "";
   const ariaPrefix = typeof label === "string" ? label : m.account_plan_usage({}, { locale });

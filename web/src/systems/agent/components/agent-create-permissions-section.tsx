@@ -6,7 +6,7 @@ import { Field, FormSection, Pill, RadioCardGroup, type RadioCardGroupOption } f
 
 import type { AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import {
-  AGENT_PERMISSION_LEVELS,
+  agentPermissionLevels,
   followSettingsLabel,
   isAgentPermissionLevel,
   ALWAYS_ON_DEFAULT_PERMISSION,
@@ -45,7 +45,7 @@ export function AgentCreatePermissionsSection({
             "data-testid": "agent-create-permissions-inherit",
           },
         ]),
-    ...AGENT_PERMISSION_LEVELS.map(option => ({
+    ...agentPermissionLevels(locale).map(option => ({
       value: option.value,
       title: option.label,
       description: option.description,

@@ -79,7 +79,7 @@ export function CheckInCadenceCard({ model, disabled }: CheckInCadenceCardProps)
             patch({ stop });
           }}
           onLimit={() => model.setLimit(true)}
-          stops={HOW_OFTEN.map(item => item.label)}
+          stops={HOW_OFTEN.map(item => item.label(locale))}
           value={settings.stop}
         />
         {limit ? (

@@ -29,7 +29,7 @@ export function useAddMarketplaceDialog(): AddMarketplaceDialogController {
     toast.success(m.marketplace_name_added({ name: source.name }, { locale }), {
       description: m.marketplace_value_listed_installable_can_be_installed(
         {
-          value: pluralPlugins(source.plugins),
+          value: pluralPlugins(source.plugins, locale),
           installable: source.installable,
         },
         { locale }

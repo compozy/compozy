@@ -150,7 +150,7 @@ export function CheckInSchedulesSection({
           className="flex flex-col divide-y divide-line-soft"
         >
           {schedules.jobs.map(job => {
-            const readBadge = automationReadStatusBadge(job.last_read_status);
+            const readBadge = automationReadStatusBadge(job.last_read_status, locale);
             const nextRunAt = job.scheduler?.next_run_at ?? job.next_run;
             const zone = job.schedule?.timezone?.trim() || defaultTimezone;
             const isDynamic = job.source === "dynamic";
