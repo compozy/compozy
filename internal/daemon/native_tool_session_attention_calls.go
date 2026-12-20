@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -13,8 +14,9 @@ type operatorNotificationPublisher interface {
 }
 
 type nativeNotifyInput struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Title           string `json:"title"`
+	Body            string `json:"body"`
+	TargetSessionID string `json:"target_session_id"`
 }
 
 func (n *daemonNativeTools) sessionAttentionToolBindings(
@@ -50,13 +52,29 @@ func (n *daemonNativeTools) notifyOperator(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	target, err := session.ResolveOperatorNotificationTarget(
+		ctx,
+		n.deps.Sessions.Status,
+		info,
+		input.TargetSessionID,
+	)
+	if err != nil {
+		if errors.Is(err, session.ErrInvalidNotification) {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+		}
+		return toolspkg.ToolResult{}, fmt.Errorf("daemon: resolve notification target: %w", err)
+	}
 	publisher, ok := n.deps.Sessions.(operatorNotificationPublisher)
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("daemon: operator notification service is required")
 	}
 	result, err := publisher.PublishOperatorNotification(ctx, session.NotifyRequest{
-		SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
-		Title: input.Title, Body: input.Body,
+		SessionID:          target.ID,
+		RateLimitSessionID: info.ID,
+		ProfileID:          target.ProfileID,
+		WorkspaceID:        target.WorkspaceID,
+		Title:              input.Title,
+		Body:               input.Body,
 	})
 	if err != nil {
 		return toolspkg.ToolResult{}, err

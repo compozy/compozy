@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -109,6 +110,102 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			t.Fatalf("status/body = %d/%s, want 401", response.Code, response.Body.String())
 		}
 	})
+
+	t.Run("Should allow escalating a descendant child session and reject unrelated targets", func(t *testing.T) {
+		t.Parallel()
+		var got session.NotifyRequest
+		manager := &notifyStubSessionManager{}
+		sessions := map[string]*session.Info{
+			"sess-parent": agentSpawnCallerInfo(),
+			"sess-child": {
+				ID:          "sess-child",
+				ProfileID:   store.DefaultProfileID,
+				AgentName:   "coder",
+				WorkspaceID: "ws-1",
+				Type:        session.SessionTypeSpawned,
+				State:       session.StateActive,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindSpawn,
+				},
+			},
+			"sess-other": {
+				ID:          "sess-other",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+			},
+			"sess-continued": {
+				ID:          "sess-continued",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindContinue,
+				},
+			},
+			"sess-triage": {
+				ID:          "sess-triage",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+				Type:        session.SessionTypeTriage,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindSpawn,
+				},
+			},
+		}
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			info, ok := sessions[id]
+			if !ok {
+				return nil, session.ErrSessionNotFound
+			}
+			return info, nil
+		}
+		manager.publish = func(_ context.Context, req session.NotifyRequest) (session.NotifyResult, error) {
+			got = req
+			return session.NotifyResult{Outcome: session.NotifyOutcomeDelivered}, nil
+		}
+
+		okResp := performAgentNotify(
+			t, manager,
+			[]byte(`{"title":"Child blocked","body":"Approve deploy","target_session_id":"sess-child"}`),
+			true,
+		)
+		assertAgentNotifyOutcome(t, okResp, session.NotifyOutcomeDelivered)
+		if got.SessionID != "sess-child" || got.RateLimitSessionID != "sess-parent" {
+			t.Fatalf("escalated request = %#v, want child target + parent rate limit", got)
+		}
+
+		for _, rejected := range []string{"sess-other", "sess-continued", "sess-triage", "sess-missing"} {
+			resp := performAgentNotify(
+				t, manager,
+				[]byte(`{"title":"Nope","target_session_id":"`+rejected+`"}`),
+				true,
+			)
+			if resp.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("target %s status/body = %d/%s, want 422", rejected, resp.Code, resp.Body.String())
+			}
+			var errPayload contract.ErrorPayload
+			if err := json.Unmarshal(resp.Body.Bytes(), &errPayload); err != nil {
+				t.Fatalf("target %s json.Unmarshal(error) = %v", rejected, err)
+			}
+			if !strings.Contains(errPayload.Error, "target_session_id must be the caller session or a descendant") {
+				t.Fatalf("target %s error = %q, want target validation explanation", rejected, errPayload.Error)
+			}
+		}
+
+		childResp := performAgentNotifyAs(t, manager, []byte(`{"title":"Direct from child"}`), "sess-child")
+		if childResp.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("child caller status/body = %d/%s, want 422", childResp.Code, childResp.Body.String())
+		}
+		var childErr contract.ErrorPayload
+		if err := json.Unmarshal(childResp.Body.Bytes(), &childErr); err != nil {
+			t.Fatalf("child caller json.Unmarshal(error) = %v", err)
+		}
+		if !strings.Contains(childErr.Error, "report to the parent session to escalate") {
+			t.Fatalf("child caller error = %q, want parent escalation instruction", childErr.Error)
+		}
+	})
 }
 
 type notifyStubSessionManager struct {
@@ -130,6 +227,20 @@ func performAgentNotify(
 	withIdentity bool,
 ) *httptest.ResponseRecorder {
 	t.Helper()
+	sessionID := ""
+	if withIdentity {
+		sessionID = "sess-parent"
+	}
+	return performAgentNotifyAs(t, manager, body, sessionID)
+}
+
+func performAgentNotifyAs(
+	t *testing.T,
+	manager *notifyStubSessionManager,
+	body []byte,
+	sessionID string,
+) *httptest.ResponseRecorder {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
@@ -140,8 +251,8 @@ func performAgentNotify(
 	req := httptest.NewRequestWithContext(
 		t.Context(), http.MethodPost, "/api/agent/notify", bytes.NewReader(body),
 	)
-	if withIdentity {
-		req.Header.Set(agentidentity.HeaderSessionID, "sess-parent")
+	if sessionID != "" {
+		req.Header.Set(agentidentity.HeaderSessionID, sessionID)
 		req.Header.Set(agentidentity.HeaderAgent, "coder")
 	}
 	router.ServeHTTP(recorder, req)

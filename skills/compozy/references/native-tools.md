@@ -183,12 +183,17 @@ turn. Omit `type` when the full execution history is needed. A turn limit is not
 if the answer itself exceeds the result budget, page its returned artifact normally to `eof`.
 
 `compozy__notify` sends one operator notification from the bound session and workspace. Pass a
-required `title` of at most 80 characters and an optional `body` of at most 240 characters. The
-daemon sanitizes and redacts both fields before delivery, then returns exactly one provable outcome:
-`delivered` when at least one live operator catalog-stream subscriber accepted the event,
-`no-client` when the notice was saved for the sender profile's attention bell, `muted-workspace`,
-or `rate-limited` with `retry_after_ms`. The per-session limit is one send per second, including
-sends suppressed by a workspace mute. CLI fallback: `compozy notify`.
+required `title` of at most 80 characters, an optional `body` of at most 240 characters, and an
+optional `target_session_id` naming a hierarchy descendant session (child or subagent in the same
+workspace) when a parent session escalates an important child blocker directly to the operator so
+clicking the toast opens that child session. Child sessions and subagents do not fire pop-up
+toasts directly; their needs-you state stays in the bell and parent dock until the parent handles
+it or escalates with `compozy__notify`. The daemon sanitizes and redacts title and body before
+delivery, enforces the per-caller-session rate limit (one send per second, including workspace
+mutes), and returns exactly one provable outcome: `delivered` when at least one live operator
+catalog-stream subscriber accepted the event, `no-client` when the notice was saved for the sender
+profile's attention bell, `muted-workspace`, or `rate-limited` with `retry_after_ms`. CLI
+fallback: `compozy notify` (`--target-session <id>` for child escalation).
 
 Monitor tools, also in the `sessions` toolset: `compozy__monitor_create`, `compozy__monitor_list`,
 `compozy__monitor_cancel`. A monitor is a daemon-owned watch that wakes the bound session with a new

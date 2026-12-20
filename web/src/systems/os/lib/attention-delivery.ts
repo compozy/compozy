@@ -1,69 +1,56 @@
-import { type Locale, getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/shell_commands";
-import type {
-  MCPAuthGrantRejectedEventPayload,
-  OperatorNotificationEventPayload,
-  SessionAttentionEventPayload,
+import {
+  isNeedsYouBadge,
+  type MCPAuthGrantRejectedEventPayload,
+  type OperatorNotificationEventPayload,
+  type SessionAttentionEventPayload,
 } from "@/systems/session";
 
 import type { OsSessionAttentionRow } from "./attention-model";
 
 /**
- * The delivery engine: it decides *whether* an attention edge becomes a
- * notification, and *how many* notifications a burst becomes. Rendering
- * (toast, sound, system) is the notifier's job — this module is pure policy
- * with injected timers, which is why every rule below is directly testable.
+ * The delivery engine: it decides *whether* an attention edge or operator
+ * notification becomes a pop-up alert, and *how many* alerts a burst becomes.
+ * Rendering (toast, sound, system) is the notifier's job — this module is pure
+ * policy with injected timers, which is why every rule below is directly
+ * testable.
  *
- * The rules exist to defeat the two documented ways this feature class dies:
- * volume fatigue (a fleet finishing at once) and precision loss (a number that
- * stops meaning "you are blocked"). So completions coalesce, needs-you never
- * does, and the session you are already looking at stays silent.
+ * Finished sessions remain silent in the bell and session list rather than
+ * firing pop-up alerts. Only actionable items (needs-you, explicit agent
+ * notifications, and ended MCP sign-ins) trigger live alerts, micro-batched
+ * and deduplicated so bursts collapse into one stacked update and one chime.
  */
 
 /** Absorbs any needs-you flap from the same session. */
-export const NEEDS_YOU_DEDUP_MS = 5_000;
-/** Completions inside one window become a single grouped delivery. */
-export const COMPLETION_COALESCE_MS = 5_000;
+export const NEEDS_YOU_DEDUP_MS = 15_000;
+/** Absorbs duplicate explicit agent notifications for the same session and copy. */
+export const AGENT_NOTIFICATION_DEDUP_MS = 15_000;
+/** Micro-batches near-simultaneous alerts into one stacked delivery and chime. */
+export const DELIVERY_BATCH_MS = 350;
 /**
  * How long an edge waits for the catalog refetch that names its session. An
  * edge that never resolves is dropped rather than rendered with invented copy.
  */
 export const RESOLVE_GRACE_MS = 5_000;
+/** Polling cadence for edges waiting on a catalog refetch to land. */
+const RESOLVE_RETRY_MS = 250;
+/** Upper bound on remembered operator notification ids for long-lived tabs. */
+export const SEEN_NOTIFICATION_IDS_CAP = 512;
+/** Stable Sonner toast id prefix for needs-you session alerts. */
+export const NEEDS_YOU_TOAST_PREFIX = "needs-you:";
+
+export function needsYouToastKey(sessionId: string): string {
+  return `${NEEDS_YOU_TOAST_PREFIX}${sessionId}`;
+}
 
 export type AttentionDeliveryTarget = Pick<
   OsSessionAttentionRow,
   "id" | "title" | "agentName" | "workspaceId" | "workspaceLabel" | "badge" | "reason"
-> & {
-  /** The session's open PR, as the session read model last reported it. */
-  openPullRequestNumber?: number;
-};
-
-/**
- * The single finished toast's body line (`_uiux.md` S7): an open PR is named
- * as ready for review; otherwise the session simply finished.
- */
-export function finishedDeliveryBody(
-  target: AttentionDeliveryTarget,
-  locale: Locale = getLocale()
-): string {
-  return target.openPullRequestNumber === undefined
-    ? m.shell_commands_finished_while_you_were_away({}, { locale })
-    : m.shell_commands_ready_for_review(
-        { openPullRequestNumber: target.openPullRequestNumber },
-        { locale }
-      );
-}
+>;
 
 export interface NeedsYouDelivery {
   kind: "needs-you";
   key: string;
   target: AttentionDeliveryTarget;
-}
-
-export interface FinishedDelivery {
-  kind: "finished";
-  key: string;
-  targets: AttentionDeliveryTarget[];
 }
 
 export interface AgentDelivery {
@@ -80,11 +67,7 @@ export interface MCPAuthDelivery {
   notice: MCPAuthGrantRejectedEventPayload;
 }
 
-export type AttentionDelivery =
-  | NeedsYouDelivery
-  | FinishedDelivery
-  | AgentDelivery
-  | MCPAuthDelivery;
+export type AttentionDelivery = NeedsYouDelivery | AgentDelivery | MCPAuthDelivery;
 
 /**
  * The live notice for one ended MCP sign-in, at most once per occurrence. The occurrence id is the
@@ -116,12 +99,20 @@ export interface AttentionDeliveryPorts {
   now: () => number;
   /**
    * Read at decision time, not at ingest time. Muting a workspace or focusing a
-   * session while a coalescing window is open must change what that window
-   * delivers (US-015.EC-1).
+   * session while a batch window is open must change what that window delivers
+   * (US-015.EC-1).
    */
   getContext: () => AttentionDeliveryContext;
   /** One call per batch — the notifier plays at most one sound per call. */
   deliver: (batch: AttentionDelivery[]) => void;
+  /** Called immediately when a session leaves needs-you so active toasts dismiss promptly. */
+  onResolveNeedsYou?: (sessionId: string) => void;
+  /**
+   * Optional client-lifetime set of delivered operator notification ids.
+   * Preserved across stream reconnects so replay recovers missed notices
+   * without re-toasting notices this client already presented.
+   */
+  seenNotificationIds?: Set<string>;
 }
 
 export interface AttentionDeliveryEngine {
@@ -133,9 +124,27 @@ export interface AttentionDeliveryEngine {
 }
 
 interface PendingEdge {
+  seq: number;
   sessionId: string;
   workspaceId: string;
   at: number;
+  waitingOnResolve: boolean;
+}
+
+interface PendingAgentNotification {
+  seq: number;
+  notification: OperatorNotificationEventPayload;
+}
+
+interface OrderedDelivery {
+  seq: number;
+  delivery: AttentionDelivery;
+}
+
+function pruneExpired(entries: Map<string, number>, now: number, windowMs: number): void {
+  for (const [key, timestamp] of entries) {
+    if (now - timestamp >= windowMs) entries.delete(key);
+  }
 }
 
 /**
@@ -155,168 +164,233 @@ function suppressed(edge: PendingEdge, context: AttentionDeliveryContext): boole
   return isFocusSuppressed(edge.sessionId, context) || isMuted(edge.workspaceId, context);
 }
 
+function agentNotificationSignature(notification: OperatorNotificationEventPayload): string {
+  return [
+    notification.session_id,
+    notification.kind ?? "",
+    notification.action ?? "",
+    notification.resource ?? "",
+    notification.title,
+    notification.body,
+  ].join("\0");
+}
+
 export function createAttentionDeliveryEngine(
   ports: AttentionDeliveryPorts
 ): AttentionDeliveryEngine {
   let disposed = false;
+  let nextSeq = 0;
+  let batchClosesAt = Number.POSITIVE_INFINITY;
   const lastDelivered = new Map<string, number>();
-  const pendingNeedsYou: Array<PendingEdge & { badge: string }> = [];
-  const pendingFinished: PendingEdge[] = [];
-  const pendingAgent: OperatorNotificationEventPayload[] = [];
+  const ownsSeenNotificationIds = ports.seenNotificationIds === undefined;
+  const seenNotificationIds = ports.seenNotificationIds ?? new Set<string>();
+  const lastAgentSignature = new Map<string, number>();
+  const pendingNeedsYou: PendingEdge[] = [];
+  const pendingAgent: PendingAgentNotification[] = [];
   let flushHandle: ReturnType<typeof setTimeout> | null = null;
-  let flushDelay = Number.POSITIVE_INFINITY;
-  let coalesceHandle: ReturnType<typeof setTimeout> | null = null;
+  let flushAt = Number.POSITIVE_INFINITY;
 
   // A sooner flush always wins: an edge waiting to be named must deliver the
-  // moment the refetch lands, not at the end of the retry poll it happens to
-  // share a timer with.
-  const scheduleFlush = (delay = 0) => {
-    if (disposed || delay >= flushDelay) return;
+  // moment the refetch lands, without cutting short a separate micro-batch
+  // window for newly arrived alerts.
+  const scheduleFlushAt = (targetAt: number) => {
+    if (disposed || targetAt >= flushAt) return;
     if (flushHandle !== null) clearTimeout(flushHandle);
-    flushDelay = delay;
+    flushAt = targetAt;
+    const delay = Math.max(0, targetAt - ports.now());
     flushHandle = setTimeout(() => {
       flushHandle = null;
-      flushDelay = Number.POSITIVE_INFINITY;
+      flushAt = Number.POSITIVE_INFINITY;
       flush();
     }, delay);
   };
 
+  const openBatchWindow = (now: number) => {
+    if (batchClosesAt === Number.POSITIVE_INFINITY) {
+      batchClosesAt = now + DELIVERY_BATCH_MS;
+    }
+    scheduleFlushAt(batchClosesAt);
+  };
+
   const drainNeedsYou = (
-    batch: AttentionDelivery[],
+    ordered: OrderedDelivery[],
+    now: number,
+    context: AttentionDeliveryContext,
+    batchClosed: boolean
+  ) => {
+    const remaining: PendingEdge[] = [];
+    for (const edge of pendingNeedsYou) {
+      if (!batchClosed && !edge.waitingOnResolve) {
+        remaining.push(edge);
+        continue;
+      }
+      const target = context.resolve(edge.sessionId);
+      if (target === null || !isNeedsYouBadge(target.badge)) {
+        // Give the catalog refetch a moment to name the session (or refresh a
+        // previously finished row), then drop it rather than render stale copy.
+        if (now - edge.at < RESOLVE_GRACE_MS) {
+          edge.waitingOnResolve = true;
+          remaining.push(edge);
+        }
+        continue;
+      }
+      const previous = lastDelivered.get(edge.sessionId);
+      if (previous !== undefined && now - previous < NEEDS_YOU_DEDUP_MS) continue;
+      if (suppressed(edge, context)) continue;
+      lastDelivered.set(edge.sessionId, now);
+      ordered.push({
+        seq: edge.seq,
+        delivery: {
+          kind: "needs-you",
+          key: needsYouToastKey(edge.sessionId),
+          target,
+        },
+      });
+    }
+    pendingNeedsYou.length = 0;
+    pendingNeedsYou.push(...remaining);
+  };
+
+  const drainAgent = (
+    ordered: OrderedDelivery[],
     now: number,
     context: AttentionDeliveryContext
   ) => {
-    for (let index = pendingNeedsYou.length - 1; index >= 0; index -= 1) {
-      const edge = pendingNeedsYou[index];
-      if (edge === undefined) continue;
-      const target = context.resolve(edge.sessionId);
-      if (target === null) {
-        // Give the catalog refetch a moment to name the session, then give up
-        // rather than render a toast we cannot describe.
-        if (now - edge.at >= RESOLVE_GRACE_MS) pendingNeedsYou.splice(index, 1);
-        continue;
-      }
-      pendingNeedsYou.splice(index, 1);
-      if (suppressed(edge, context)) continue;
-      batch.push({
-        kind: "needs-you",
-        key: `needs-you:${edge.sessionId}:${edge.badge}`,
-        target,
-      });
-    }
-  };
-
-  const drainAgent = (batch: AttentionDelivery[], context: AttentionDeliveryContext) => {
-    while (pendingAgent.length > 0) {
-      const notification = pendingAgent.shift();
-      if (notification === undefined) continue;
+    for (const item of pendingAgent) {
+      const { notification } = item;
       if (
         isFocusSuppressed(notification.session_id, context) ||
         isMuted(notification.workspace_id, context)
       ) {
         continue;
       }
-      batch.push({
-        kind: "agent",
-        key: `agent:${notification.notification_id}`,
-        notification,
-        target: context.resolve(notification.session_id),
+      const signature = agentNotificationSignature(notification);
+      const previous = lastAgentSignature.get(signature);
+      if (previous !== undefined && now - previous < AGENT_NOTIFICATION_DEDUP_MS) continue;
+      lastAgentSignature.set(signature, now);
+      ordered.push({
+        seq: item.seq,
+        delivery: {
+          kind: "agent",
+          key: `agent:${notification.notification_id}`,
+          notification,
+          target: context.resolve(notification.session_id),
+        },
       });
     }
+    pendingAgent.length = 0;
   };
 
   const flush = () => {
     if (disposed) return;
     const now = ports.now();
+    pruneExpired(lastDelivered, now, NEEDS_YOU_DEDUP_MS);
+    pruneExpired(lastAgentSignature, now, AGENT_NOTIFICATION_DEDUP_MS);
+    const batchClosed = batchClosesAt <= now;
+    if (batchClosed) batchClosesAt = Number.POSITIVE_INFINITY;
     const context = ports.getContext();
-    const batch: AttentionDelivery[] = [];
-    drainNeedsYou(batch, now, context);
-    drainAgent(batch, context);
-    if (batch.length > 0) ports.deliver(batch);
+    const ordered: OrderedDelivery[] = [];
+    drainNeedsYou(ordered, now, context, batchClosed);
+    if (batchClosed) drainAgent(ordered, now, context);
+    if (ordered.length > 0) {
+      ordered.sort((a, b) => a.seq - b.seq);
+      ports.deliver(ordered.map(entry => entry.delivery));
+    }
     // Needs-you edges still waiting on a name keep the flush alive so they are
     // delivered as soon as the refetch lands.
-    if (pendingNeedsYou.length > 0) scheduleFlush(250);
-  };
-
-  const flushFinished = () => {
-    coalesceHandle = null;
-    if (disposed) return;
-    const context = ports.getContext();
-    const targets: AttentionDeliveryTarget[] = [];
-    while (pendingFinished.length > 0) {
-      const edge = pendingFinished.shift();
-      if (edge === undefined) continue;
-      // A session seen (or restarted) before the window closes drops out of the
-      // group: a group of one collapses to the single form, a group of zero
-      // fires nothing at all.
-      if (suppressed(edge, context)) continue;
-      const target = context.resolve(edge.sessionId);
-      if (target === null || target.badge !== "done") continue;
-      targets.push(target);
+    const hasWaitingResolve = pendingNeedsYou.some(edge => edge.waitingOnResolve);
+    let nextFlushAt = batchClosesAt;
+    if (hasWaitingResolve) {
+      nextFlushAt = Math.min(nextFlushAt, now + RESOLVE_RETRY_MS);
     }
-    if (targets.length === 0) return;
-    ports.deliver([
-      {
-        kind: "finished",
-        key: `finished:${targets.map(target => target.id).join(",")}`,
-        targets,
-      },
-    ]);
+    if (nextFlushAt < Number.POSITIVE_INFINITY) scheduleFlushAt(nextFlushAt);
   };
 
   const ingestEdge = (edge: SessionAttentionEventPayload) => {
     if (disposed) return;
-    const now = ports.now();
-    if (edge.class === "needs-you") {
-      const key = edge.session_id;
-      const previous = lastDelivered.get(key);
-      // A session owns one needs-you notification inside the window even when
-      // the requested interaction changes from input to auth (or vice versa).
-      if (previous !== undefined && now - previous < NEEDS_YOU_DEDUP_MS) return;
-      lastDelivered.set(key, now);
-      pendingNeedsYou.push({
-        sessionId: edge.session_id,
-        workspaceId: edge.workspace_id,
-        badge: edge.to,
-        at: now,
-      });
-      scheduleFlush();
+    if (edge.class !== "needs-you") {
+      for (let index = pendingNeedsYou.length - 1; index >= 0; index -= 1) {
+        if (pendingNeedsYou[index]?.sessionId === edge.session_id) {
+          pendingNeedsYou.splice(index, 1);
+        }
+      }
+      if (pendingAgent.length === 0 && !pendingNeedsYou.some(item => !item.waitingOnResolve)) {
+        batchClosesAt = Number.POSITIVE_INFINITY;
+      }
+      ports.onResolveNeedsYou?.(edge.session_id);
       return;
     }
-    if (edge.class !== "finished") return;
-    pendingFinished.push({
-      sessionId: edge.session_id,
+    const now = ports.now();
+    const key = edge.session_id;
+    const previous = lastDelivered.get(key);
+    // A session owns one needs-you notification inside the window even when
+    // the requested interaction changes from input to auth (or vice versa).
+    // Only short-circuit at ingest when the window will still hold at flush
+    // time; drainNeedsYou enforces the exact delivery-time boundary.
+    if (previous !== undefined && now + DELIVERY_BATCH_MS - previous < NEEDS_YOU_DEDUP_MS) return;
+    const existing = pendingNeedsYou.find(item => item.sessionId === key);
+    if (existing !== undefined) {
+      existing.workspaceId = edge.workspace_id;
+      return;
+    }
+    nextSeq += 1;
+    pendingNeedsYou.push({
+      seq: nextSeq,
+      sessionId: key,
       workspaceId: edge.workspace_id,
       at: now,
+      waitingOnResolve: false,
     });
-    // The window never extends itself: a later completion joins the open window
-    // rather than pushing its close out, so the signal cannot starve.
-    if (coalesceHandle === null) {
-      coalesceHandle = setTimeout(flushFinished, COMPLETION_COALESCE_MS);
+    openBatchWindow(now);
+  };
+
+  const ingestNotification = (notification: OperatorNotificationEventPayload) => {
+    if (disposed) return;
+    if (seenNotificationIds.has(notification.notification_id)) return;
+    seenNotificationIds.add(notification.notification_id);
+    if (seenNotificationIds.size > SEEN_NOTIFICATION_IDS_CAP) {
+      const oldest = seenNotificationIds.values().next().value;
+      if (oldest !== undefined) seenNotificationIds.delete(oldest);
     }
+    const now = ports.now();
+    const signature = agentNotificationSignature(notification);
+    const previous = lastAgentSignature.get(signature);
+    if (
+      previous !== undefined &&
+      now + DELIVERY_BATCH_MS - previous < AGENT_NOTIFICATION_DEDUP_MS
+    ) {
+      return;
+    }
+    nextSeq += 1;
+    pendingAgent.push({ seq: nextSeq, notification });
+    openBatchWindow(now);
   };
 
   return {
     refresh: () => {
-      if (pendingNeedsYou.length > 0 || pendingAgent.length > 0) scheduleFlush();
+      if (pendingNeedsYou.some(edge => edge.waitingOnResolve)) {
+        scheduleFlushAt(ports.now());
+      }
     },
     ingestEdge,
-    ingestNotification: notification => {
-      if (disposed) return;
-      pendingAgent.push(notification);
-      scheduleFlush();
-    },
+    ingestNotification,
     dispose: () => {
       disposed = true;
+      batchClosesAt = Number.POSITIVE_INFINITY;
       if (flushHandle !== null) clearTimeout(flushHandle);
-      if (coalesceHandle !== null) clearTimeout(coalesceHandle);
       flushHandle = null;
-      flushDelay = Number.POSITIVE_INFINITY;
-      coalesceHandle = null;
+      flushAt = Number.POSITIVE_INFINITY;
+      if (ownsSeenNotificationIds) {
+        seenNotificationIds.clear();
+      } else {
+        for (const item of pendingAgent) {
+          seenNotificationIds.delete(item.notification.notification_id);
+        }
+      }
       pendingNeedsYou.length = 0;
-      pendingFinished.length = 0;
       pendingAgent.length = 0;
       lastDelivered.clear();
+      lastAgentSignature.clear();
     },
   };
 }

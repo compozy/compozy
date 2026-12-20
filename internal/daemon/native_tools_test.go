@@ -2679,6 +2679,74 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should allow compozy__notify to escalate a descendant child session and refuse unrelated targets",
+		func(t *testing.T) {
+			t.Parallel()
+			base := nativeTestSessionManager("ws-native")
+			sessions := map[string]*session.Info{
+				"sess-parent": {ID: "sess-parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-native"},
+				"sess-child": {
+					ID: "sess-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-native",
+					Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn},
+				},
+				"sess-triage": {
+					ID: "sess-triage", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-native",
+					Type:    session.SessionTypeTriage,
+					Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn},
+				},
+				"sess-other": {ID: "sess-other", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-native"},
+			}
+			base.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+				info, ok := sessions[id]
+				if !ok {
+					return nil, session.ErrSessionNotFound
+				}
+				return info, nil
+			}
+			manager := &nativeNotificationSessionManager{
+				StubSessionManager: *base,
+				result:             session.NotifyResult{Outcome: session.NotifyOutcomeDelivered},
+			}
+			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+				Sessions: manager, Workspaces: nativeTestWorkspaceService(t),
+			}, nativeApproveAllPolicyInputs())
+			scope := toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-parent", AgentName: "coder"}
+
+			_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDNotify,
+				Input: json.RawMessage(
+					`{"title":"Child needs approval","body":"Confirm deploy","target_session_id":"sess-child"}`,
+				),
+			})
+			if err != nil {
+				t.Fatalf("Registry.Call(compozy__notify child target) error = %v", err)
+			}
+			if len(manager.requests) != 1 || manager.requests[0].SessionID != "sess-child" ||
+				manager.requests[0].RateLimitSessionID != "sess-parent" {
+				t.Fatalf("escalated notify requests = %#v, want child target + parent rate limit", manager.requests)
+			}
+
+			for _, badTarget := range []string{"sess-other", "sess-triage"} {
+				_, err = registry.Call(t.Context(), scope, toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDNotify,
+					Input:  json.RawMessage(`{"title":"Rejected","target_session_id":"` + badTarget + `"}`),
+				})
+				requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+			}
+
+			childScope := toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-child", AgentName: "coder"}
+			_, err = registry.Call(t.Context(), childScope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDNotify,
+				Input:  json.RawMessage(`{"title":"Child direct"}`),
+			})
+			requireToolCode(t, err, toolspkg.ErrorCodeInvalidInput)
+			if len(manager.requests) != 1 {
+				t.Fatalf("requests after rejected targets/callers = %d, want 1", len(manager.requests))
+			}
+		},
+	)
+
 	t.Run("Should read a native session prompt attachment path within its workspace", func(t *testing.T) {
 		t.Parallel()
 

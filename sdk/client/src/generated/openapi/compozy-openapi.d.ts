@@ -11002,6 +11002,7 @@ export interface components {
     };
     AgentNotifyRequest: {
       body?: string;
+      target_session_id?: string;
       title: string;
     };
     AgentNotifyResponse: {

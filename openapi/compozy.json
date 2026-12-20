@@ -3420,6 +3420,10 @@
             "maxLength": 240,
             "type": "string"
           },
+          "target_session_id": {
+            "minLength": 1,
+            "type": "string"
+          },
           "title": {
             "maxLength": 80,
             "minLength": 1,

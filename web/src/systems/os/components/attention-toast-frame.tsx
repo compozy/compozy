@@ -1,10 +1,10 @@
 import { Button, cn } from "@compozy/ui";
 
 /**
- * Attention toast content. One anatomy for all three kinds: mark, what
+ * Attention toast content. One anatomy across attention toast kinds: mark, what
  * happened, and where it happened. The toast body itself is the jump, so
- * needs-you toasts carry no buttons — only the coalesced completion has an
- * action, because its landing is a list rather than a session.
+ * needs-you and agent toasts carry no buttons — an optional action button is
+ * reserved for notices whose landing is not a single session.
  */
 
 export function ToastFrame({
@@ -27,7 +27,7 @@ export function ToastFrame({
   return (
     <div
       data-testid={testId}
-      className="pointer-events-auto relative flex w-full items-start gap-2.5 rounded-lg bg-popover p-3 text-start shadow-pop"
+      className="relative flex w-full items-start gap-2.5 rounded-lg bg-popover p-3 text-start shadow-pop"
     >
       {mark}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
@@ -47,7 +47,7 @@ export function ToastFrame({
         ) : (
           <span className="line-clamp-2 text-small-body font-medium text-fg-strong">{title}</span>
         )}
-        {body ? <span className="text-small-body text-fg">{body}</span> : null}
+        {body ? <span className="line-clamp-2 text-small-body text-fg">{body}</span> : null}
         {meta ? (
           <span className="mt-0.5 font-mono text-eyebrow text-muted-foreground">{meta}</span>
         ) : null}

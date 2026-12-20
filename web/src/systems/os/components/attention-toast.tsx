@@ -3,13 +3,13 @@ import { useLocale } from "@compozy/i18n/react";
 import { Megaphone } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Button, Icon, type AgentAvatarState } from "@compozy/ui";
+import { Icon, type AgentAvatarState } from "@compozy/ui";
 
 import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { SessionBadgeGlyph } from "@/systems/session/components/session-badge-mark";
 
-import { finishedDeliveryBody, type AttentionDelivery } from "../lib/attention-delivery";
+import type { AttentionDelivery } from "../lib/attention-delivery";
 import { mcpAuthNoticeContent } from "../lib/attention-notification-content";
 import { McpAuthMark } from "./attention-bell-row";
 
@@ -20,33 +20,7 @@ export interface AttentionToastProps {
   onActivate: () => void;
 }
 
-export interface AttentionToastOverflowLedgeProps {
-  count: number;
-  onActivate: () => void;
-}
-
-/** The quiet fifth row in a needs-you burst; older actions remain in the bell. */
-export function AttentionToastOverflowLedge({
-  count,
-  onActivate,
-}: AttentionToastOverflowLedgeProps) {
-  const locale = useLocale();
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      className="pointer-events-auto w-full justify-center shadow-pop"
-      data-testid="os-attention-toast-overflow"
-      onClick={onActivate}
-    >
-      {m.shell_more_need_you({ count: count.toLocaleString(locale) }, { locale })}
-    </Button>
-  );
-}
-
 function attentionDeliveryWorkspace(delivery: AttentionDelivery) {
-  if (delivery.kind === "finished") return delivery.targets[0]?.workspaceId;
   if (delivery.kind === "mcp-auth") return delivery.notice.workspace_id || undefined;
   return delivery.target?.workspaceId;
 }
@@ -98,36 +72,6 @@ function NeedsYouToast({ delivery, identityOf, onActivate }: DeliveryToastProps<
       title={label ? m.shell_needs_you_2({ label }, { locale }) : target.title}
       body={label ? `${target.title}: ${target.reason}` : target.reason}
       meta={target.workspaceLabel}
-      onActivate={onActivate}
-    />
-  );
-}
-
-function FinishedToast({ delivery, identityOf, onActivate }: DeliveryToastProps<"finished">) {
-  const locale = useLocale();
-  const { targets } = delivery;
-  const single = targets.length === 1 ? targets[0] : undefined;
-  if (!single) {
-    return (
-      <ToastFrame
-        testId="os-attention-toast-finished"
-        mark={<SessionBadgeGlyph badge="done" />}
-        title={m.shell_sessions_finished(
-          { count: targets.length.toLocaleString(locale) },
-          { locale }
-        )}
-        meta={[...new Set(targets.map(target => target.workspaceLabel))].join(" · ")}
-        action={{ label: m.shell_review_finished({}, { locale }), onClick: onActivate }}
-      />
-    );
-  }
-  return (
-    <ToastFrame
-      testId="os-attention-toast-finished"
-      mark={<AttentionAgentMark fallback={<SessionBadgeGlyph badge="done" />} target={single} />}
-      title={single.title}
-      body={finishedDeliveryBody(single, locale)}
-      meta={[single.workspaceLabel, identityOf(single.agentName).label].filter(Boolean).join(" · ")}
       onActivate={onActivate}
     />
   );
@@ -187,7 +131,6 @@ export function AttentionToast({ delivery, onActivate }: AttentionToastProps) {
   });
   const shared = { identityOf, onActivate };
   if (delivery.kind === "needs-you") return <NeedsYouToast delivery={delivery} {...shared} />;
-  if (delivery.kind === "finished") return <FinishedToast delivery={delivery} {...shared} />;
   if (delivery.kind === "mcp-auth")
     return <McpAuthToast delivery={delivery} onActivate={onActivate} />;
   return <AgentNoticeToast delivery={delivery} {...shared} />;

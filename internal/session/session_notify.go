@@ -12,6 +12,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/notifications"
 	redactpkg "github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -36,14 +37,15 @@ const NotifyKindHeartbeatSourceUnapproved = "heartbeat_source_unapproved"
 const NotifyKindHeartbeatAuthorityUnapproved = "heartbeat_authority_unapproved"
 
 type NotifyRequest struct {
-	Kind        string
-	Action      string
-	Resource    string
-	SessionID   string
-	ProfileID   string
-	WorkspaceID string
-	Title       string
-	Body        string
+	Kind               string
+	Action             string
+	Resource           string
+	SessionID          string
+	RateLimitSessionID string
+	ProfileID          string
+	WorkspaceID        string
+	Title              string
+	Body               string
 }
 
 type NotifyResult struct {
@@ -67,6 +69,92 @@ func (m *Manager) SetAttentionConfig(cfg compozyconfig.AttentionConfig) error {
 	m.notifyConfig = cfg
 	m.notifyMu.Unlock()
 	return nil
+}
+
+// ResolveOperatorNotificationTarget validates caller eligibility and an optional
+// target_session_id for explicit operator notifications. Both HTTP and native MCP
+// surfaces share this rule: child/subagent callers cannot notify the operator
+// directly, and target_session_id must identify either the caller or a public
+// hierarchy descendant in the same profile and workspace.
+func ResolveOperatorNotificationTarget(
+	ctx context.Context,
+	lookup func(context.Context, string) (*Info, error),
+	caller *Info,
+	targetSessionID string,
+) (*Info, error) {
+	if caller == nil || strings.TrimSpace(caller.ID) == "" {
+		return nil, fmt.Errorf("%w: caller session is required", ErrInvalidNotification)
+	}
+	if isChildOrSubagentSession(caller) {
+		return nil, fmt.Errorf(
+			"%w: child sessions cannot notify the operator directly; report to the parent session to escalate",
+			ErrInvalidNotification,
+		)
+	}
+	targetID := strings.TrimSpace(targetSessionID)
+	if targetID == "" || targetID == caller.ID {
+		return caller, nil
+	}
+	if lookup == nil {
+		return nil, errors.New("session: session lookup is required")
+	}
+	target, err := lookup(ctx, targetID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil, fmt.Errorf(
+			"%w: target_session_id must be the caller session or a descendant",
+			ErrInvalidNotification,
+		)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("session: lookup notification target %s: %w", targetID, err)
+	}
+	if !operatorNotificationTargetAllowed(caller, target) {
+		return nil, fmt.Errorf(
+			"%w: target_session_id must be the caller session or a descendant",
+			ErrInvalidNotification,
+		)
+	}
+	current := target
+	visited := make(map[string]struct{})
+	for current != nil && current.ID != "" {
+		if _, seen := visited[current.ID]; seen {
+			break
+		}
+		visited[current.ID] = struct{}{}
+		if current.ID == caller.ID {
+			return target, nil
+		}
+		if !operatorNotificationTargetAllowed(caller, current) {
+			break
+		}
+		parentID := strings.TrimSpace(store.HierarchyParentSessionID(current.Lineage))
+		if parentID == "" {
+			break
+		}
+		if parentID == caller.ID {
+			return target, nil
+		}
+		next, nextErr := lookup(ctx, parentID)
+		if errors.Is(nextErr, ErrSessionNotFound) {
+			break
+		}
+		if nextErr != nil {
+			return nil, fmt.Errorf("session: lookup notification ancestor %s: %w", parentID, nextErr)
+		}
+		current = next
+	}
+	return nil, fmt.Errorf(
+		"%w: target_session_id must be the caller session or a descendant",
+		ErrInvalidNotification,
+	)
+}
+
+func operatorNotificationTargetAllowed(caller, target *Info) bool {
+	return target != nil &&
+		target.ProfileID == caller.ProfileID &&
+		target.WorkspaceID == caller.WorkspaceID &&
+		isPublicSessionCatalogInfo(target) &&
+		!isInternalVerificationSession(target)
 }
 
 // PublishOperatorNotification validates, rate-limits, and publishes one sanitized event.
@@ -102,9 +190,13 @@ func (m *Manager) publishOperatorNotification(
 	if err != nil {
 		return NotifyResult{}, fmt.Errorf("session: read attention workspace mute: %w", err)
 	}
+	rateLimitSessionID := strings.TrimSpace(req.RateLimitSessionID)
+	if rateLimitSessionID == "" {
+		rateLimitSessionID = notification.SessionID
+	}
 	m.notifyMu.Lock()
 	if retryAfter := m.notificationRetryAfterLocked(
-		notification.SessionID,
+		rateLimitSessionID,
 		notification.At,
 	); rateLimit &&
 		retryAfter > 0 {
@@ -116,7 +208,7 @@ func (m *Manager) publishOperatorNotification(
 		return result, nil
 	}
 	if rateLimit {
-		m.notifyLastBySession[notification.SessionID] = notification.At
+		m.notifyLastBySession[rateLimitSessionID] = notification.At
 	}
 	m.notifyMu.Unlock()
 	if muted {
@@ -136,7 +228,7 @@ func (m *Manager) publishOperatorNotification(
 		if m.operatorNoticeOutbox != nil {
 			if err := m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notification); err != nil {
 				if rateLimit {
-					m.releaseNotificationRateSlot(notification.SessionID, notification.At)
+					m.releaseNotificationRateSlot(rateLimitSessionID, notification.At)
 				}
 				return NotifyResult{}, fmt.Errorf("session: queue operator notification: %w", err)
 			}

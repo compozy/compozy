@@ -60,20 +60,20 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
       ]),
   });
   const agentLabelOf = useSessionAgentLabelOf();
-  const sections: OsAttentionSections = { needsYou: [], finished: [] };
   const stale = query.isError || query.data === undefined;
-  for (const item of query.data?.items ?? []) {
-    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf, locale);
-    if (row === null) continue;
-    // The daemon marks what asks nothing of the operator finished; only those kinds go there.
-    if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
-      sections.finished.push(row);
-    } else sections.needsYou.push(row);
-  }
+  const sections = buildBellSections(
+    query.data?.items,
+    mutedWorkspaceIds,
+    stale,
+    agentLabelOf,
+    locale
+  );
   const clearable = hasBulkClearableNotifications(sections);
+  const complete = isBellListComplete(stale, query.data);
   return {
     sections,
     clearable,
+    complete,
     count: stale ? 0 : (query.data?.needs_you ?? 0),
     total: query.data?.total ?? 0,
     snapshot: query.data?.snapshot,
@@ -88,6 +88,33 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
       mutation.mutate({ snapshot, id: row?.notificationId, profile: destination });
     },
   };
+}
+
+function isBellListComplete(
+  stale: boolean,
+  data: { items: readonly unknown[]; total: number } | undefined
+): boolean {
+  return !stale && data !== undefined && data.items.length >= data.total;
+}
+
+function buildBellSections(
+  items: readonly AttentionNotification[] | undefined,
+  mutedWorkspaceIds: ReadonlySet<string>,
+  stale: boolean,
+  agentLabelOf: SessionAgentLabelOf,
+  locale: Locale
+): OsAttentionSections {
+  const sections: OsAttentionSections = { needsYou: [], finished: [] };
+  if (!items) return sections;
+  for (const item of items) {
+    const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf, locale);
+    if (row === null) continue;
+    // The daemon marks what asks nothing of the operator finished; only those kinds go there.
+    if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
+      sections.finished.push(row);
+    } else sections.needsYou.push(row);
+  }
+  return sections;
 }
 
 function notificationRow(

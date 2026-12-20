@@ -17,6 +17,9 @@ compozy notify <title> [flags]
   # Notificar o operador a partir da sessão gerenciada atual do agente
   compozy notify "Deps audit done" --body "3 findings, 1 high severity"
 
+  # Escalar diretamente ao operador um bloqueio de sessão filha
+  compozy notify "Child needs approval" --body "Approve deploy step" --target-session sess-child-1
+
   # Inspecionar o resultado de entrega que o daemon pode comprovar
   compozy notify "Deps audit done" -o json
 ```
@@ -24,8 +27,9 @@ compozy notify <title> [flags]
 ### Opções
 
 ```
-      --body string   Conteúdo opcional da notificação
-  -h, --help          ajuda para notify
+      --body string             Conteúdo opcional da notificação
+  -h, --help                    ajuda para notify
+      --target-session string   ID opcional de uma sessão descendente a abrir quando o operador clicar na notificação
 ```
 
 ### Opções herdadas dos comandos superiores

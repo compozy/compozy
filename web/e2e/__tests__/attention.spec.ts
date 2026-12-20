@@ -308,8 +308,8 @@ test.describe("E2E-010 needs-you toasts", () => {
   });
 });
 
-test.describe("E2E-011 coalesced completions", () => {
-  test("Should group near-simultaneous completions into one toast opening the bell", async ({
+test.describe("E2E-011 silent completions in the bell", () => {
+  test("Should record near-simultaneous completions in the bell without popping up toasts", async ({
     appPage: page,
     runtime,
   }) => {
@@ -326,15 +326,19 @@ test.describe("E2E-011 coalesced completions", () => {
       waitForBadge(runtime, second.id, "done"),
     ]);
 
-    const grouped = page.getByTestId("os-attention-toast-finished").first();
-    await expect(grouped).toContainText("2 sessions finished");
-    await grouped.getByRole("button", { name: "Review finished" }).click();
+    await page.waitForTimeout(1_500);
+    await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
+    await page.locator(bell.trigger).click();
     await expect(page.getByTestId(bell.finished)).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${first.id}`)).toBeVisible();
+    await expect(page.getByTestId(`os-attention-session-${second.id}`)).toBeVisible();
   });
 });
 
 test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
-  test("Should hold the finished toast while a child works, then fire it once", async ({
+  test("Should keep the parent waiting while a child works, then settle quietly in the bell", async ({
     appPage: page,
     runtime,
   }) => {
@@ -365,20 +369,22 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     await expect(row.locator("..")).toContainText("Waiting on sessions");
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
-    // A whole coalescing window passes without a finished delivery.
-    await page.waitForTimeout(6_000);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
 
-    // The last child stops: the coordinator becomes done by itself and announces it once.
+    // The last child stops: the coordinator becomes done silently in the bell without a toast.
     const stopped = await fetch(
       runtime.url(sessionAPIPath(workspace.id, created.session.id, "/stop")),
       { method: "POST" }
     );
     expect(stopped.ok).toBe(true);
     await waitForBadge(runtime, coordinator.id, "done");
-    const toast = page.getByTestId("os-attention-toast-finished");
-    await expect(toast).toHaveCount(1);
-    await expect(toast).toContainText("Finished while you were away");
+    await page.waitForTimeout(1_500);
+    await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
+    await page.locator(bell.trigger).click();
+    await expect(page.getByTestId(`os-attention-session-${coordinator.id}`)).toBeVisible();
   });
 });
 

@@ -538,6 +538,221 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep attention edges live-only while recovering operator notices on replay", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		h.manager.publishSessionCatalogEvent(CatalogEvent{
+			Name:        CatalogEventNameChanged,
+			Kind:        CatalogEventUpserted,
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			SessionID:   "sess-replay-row",
+		})
+		h.manager.publishSessionCatalogEvent(sessionAttentionCatalogEvent(AttentionEvent{
+			SessionID:   "sess-replay-row",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			From:        BadgeRunning,
+			To:          BadgeWaitingForAuth,
+			Class:       AttentionNeedsYou,
+			At:          time.Now().UTC(),
+		}))
+		h.manager.publishSessionCatalogEvent(CatalogEvent{
+			Name:        CatalogEventNameOperatorNotification,
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			SessionID:   "sess-replay-row",
+			OperatorNotification: &OperatorNotification{
+				NotificationID: "ntf-recover-on-replay",
+				SessionID:      "sess-replay-row",
+				ProfileID:      store.DefaultProfileID,
+				WorkspaceID:    h.workspaceID,
+				Title:          "Escalated blocker",
+			},
+		})
+		replay, cancel, err := h.manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+			ReadScope:   store.ReadScope{AllProfiles: true},
+			WorkspaceID: h.workspaceID,
+			Replay:      true,
+			ReplayAfter: 0,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		first := assertCatalogEventName(t, replay, CatalogEventNameChanged)
+		if first.SessionID != "sess-replay-row" {
+			t.Fatalf("replayed catalog event = %#v, want sess-replay-row", first)
+		}
+		second := assertCatalogEventName(t, replay, CatalogEventNameOperatorNotification)
+		if second.OperatorNotification == nil || second.OperatorNotification.NotificationID != "ntf-recover-on-replay" {
+			t.Fatalf("replayed operator notification = %#v, want ntf-recover-on-replay", second)
+		}
+		select {
+		case event := <-replay:
+			t.Fatalf("attention edge should not replay on reconnect: %#v", event)
+		default:
+		}
+	})
+
+	t.Run(
+		"Should suppress live attention toasts for child, subagent, triage, and internal sessions",
+		func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			ctx := testutil.Context(t)
+			events, cancel, err := h.manager.SubscribeSessionCatalogEvents(ctx, CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+
+			cases := []struct {
+				name        string
+				info        Info
+				wantPublish bool
+			}{
+				{
+					name: "root user session",
+					info: Info{
+						ID:          "sess-root",
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: h.workspaceID,
+						State:       StateActive,
+					},
+					wantPublish: true,
+				},
+				{
+					name: "continued user session",
+					info: Info{
+						ID:          "sess-continued",
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: h.workspaceID,
+						State:       StateActive,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: "sess-root",
+							Kind:            store.LineageKindContinue,
+						},
+					},
+					wantPublish: true,
+				},
+				{
+					name: "spawned child session",
+					info: Info{
+						ID:          "sess-child",
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: h.workspaceID,
+						State:       StateActive,
+						Lineage:     &store.SessionLineage{ParentSessionID: "sess-root", Kind: store.LineageKindSpawn},
+					},
+					wantPublish: false,
+				},
+				{
+					name: "subagent session",
+					info: Info{
+						ID:          "sess-subagent",
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: h.workspaceID,
+						State:       StateActive,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: "sess-root",
+							SpawnRole:       store.SubagentSpawnRole,
+						},
+					},
+					wantPublish: false,
+				},
+				{
+					name: "triage session",
+					info: Info{
+						ID: "sess-triage", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+						Type: SessionTypeTriage, State: StateActive,
+					},
+					wantPublish: false,
+				},
+				{
+					name: "auto-title internal session",
+					info: Info{
+						ID:          "sess-auto-title",
+						ProfileID:   store.DefaultProfileID,
+						WorkspaceID: h.workspaceID,
+						State:       StateActive,
+						Lineage:     &store.SessionLineage{SpawnRole: SpawnRoleAutoTitle},
+					},
+					wantPublish: false,
+				},
+			}
+			for _, tc := range cases {
+				t.Run("Should enforce live attention visibility for "+tc.name, func(t *testing.T) {
+					before := tc.info
+					after := tc.info
+					after.PendingClarifyCount = 1
+					h.manager.publishLifecycleAttentionTransition(ctx, &before, &after)
+					gotAttention := false
+					for len(events) > 0 {
+						if event := <-events; event.Name == CatalogEventNameAttention && event.SessionID == tc.info.ID {
+							gotAttention = true
+						}
+					}
+					if gotAttention != tc.wantPublish {
+						t.Fatalf("%s: published attention = %v, want %v", tc.name, gotAttention, tc.wantPublish)
+					}
+				})
+			}
+		},
+	)
+
+	t.Run("Should settle subagents as seen while preserving done state on spawned children", func(t *testing.T) {
+		t.Parallel()
+		h, db := newMentionHarness(t)
+		ctx := testutil.Context(t)
+		registerMentionCatalogSession(t, db, "sess-subagent-settle", h.workspaceID)
+		registerMentionCatalogSession(t, db, "sess-child-settle", h.workspaceID)
+		h.manager.sessions["sess-subagent-settle"] = &Session{
+			ID:          "sess-subagent-settle",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			State:       StateActive,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "sess-parent",
+				SpawnRole:       store.SubagentSpawnRole,
+			},
+		}
+		h.manager.sessions["sess-child-settle"] = &Session{
+			ID:          "sess-child-settle",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: h.workspaceID,
+			State:       StateActive,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "sess-parent",
+				Kind:            store.LineageKindSpawn,
+			},
+		}
+		now := time.Now().UTC()
+		if err := h.manager.settleSessionAttention(ctx, "sess-subagent-settle", now); err != nil {
+			t.Fatalf("settleSessionAttention(subagent) error = %v", err)
+		}
+		if err := h.manager.settleSessionAttention(ctx, "sess-child-settle", now); err != nil {
+			t.Fatalf("settleSessionAttention(child) error = %v", err)
+		}
+		subagentAtt, err := db.GetSessionAttention(ctx, "sess-subagent-settle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subagentAtt.LastSettledRevision == 0 || subagentAtt.LastSeenRevision != subagentAtt.LastSettledRevision {
+			t.Fatalf("subagent attention = %+v, want positive seen == settled", subagentAtt)
+		}
+		childAtt, err := db.GetSessionAttention(ctx, "sess-child-settle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if childAtt.LastSettledRevision == 0 || childAtt.LastSeenRevision >= childAtt.LastSettledRevision {
+			t.Fatalf("child attention = %+v, want settled > seen so supervision preserves done state", childAtt)
+		}
+	})
+
 	t.Run("Should wake the owning workspace catalog for every attention event type", func(t *testing.T) {
 		t.Parallel()
 

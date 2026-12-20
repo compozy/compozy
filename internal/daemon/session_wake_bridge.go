@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type sessionWakeSessionManager interface {
@@ -121,9 +122,10 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 		return nil
 	}
 
+	canNotifyOperator := !sessionWakeRecipientIsChild(creator)
 	events, err := sessions.PromptSynthetic(deliveryCtx, creatorID, session.SyntheticPromptOpts{
 		MessageID: normalized.WakeEventID,
-		Message:   sessionWakePromptMessage(normalized),
+		Message:   sessionWakePromptMessage(normalized, canNotifyOperator),
 		Metadata: acp.PromptSyntheticMeta{
 			Kind:           sessionWakeKind(normalized),
 			ChildSessionID: normalized.ChildSessionID,
@@ -198,15 +200,27 @@ func childWakeAdmitted(
 	return admitted, nil
 }
 
-func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
+func sessionWakeRecipientIsChild(creator *session.Info) bool {
+	if creator == nil || creator.Lineage == nil {
+		return false
+	}
+	return strings.TrimSpace(store.HierarchyParentSessionID(creator.Lineage)) != "" ||
+		creator.Lineage.SpawnRole == store.SubagentSpawnRole
+}
+
+func sessionWakePromptMessage(event session.SpawnWakeEvent, canNotifyOperator bool) string {
 	child := event.ChildSessionID
 	if event.ChildAgentName != "" {
-		child += " (" + event.ChildAgentName + ")"
+		name := event.ChildAgentName
+		if !event.EndedEarly {
+			name = truncateWakeRunes(name, 28)
+		}
+		child += " (" + name + ")"
 	}
 	lines := []string{
 		"Session wake: child session " + child + " reported " + string(event.Badge) + ".",
 		"Reason: " + string(event.Reason) + ".",
-		sessionWakeAction(event),
+		sessionWakeAction(event, canNotifyOperator),
 	}
 	if event.EndedEarly {
 		// The answer and detail are already redacted and bounded; sanitizing the whole
@@ -224,6 +238,14 @@ func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
 	return session.SanitizeSpawnWakeText(strings.Join(lines, "\n"))
 }
 
+func truncateWakeRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
 func sessionWakeKind(event session.SpawnWakeEvent) string {
 	if event.Automatic {
 		return session.SpawnWakeKindChildSettled
@@ -234,7 +256,7 @@ func sessionWakeKind(event session.SpawnWakeEvent) string {
 	return ""
 }
 
-func sessionWakeAction(event session.SpawnWakeEvent) string {
+func sessionWakeAction(event session.SpawnWakeEvent, canNotifyOperator bool) string {
 	if event.EndedEarly {
 		if event.FinalAnswer == "" {
 			return "The final answer is unavailable. Inspect the child with compozy__session_history or " +
@@ -242,15 +264,19 @@ func sessionWakeAction(event session.SpawnWakeEvent) string {
 		}
 		return "Review its answer and decide whether to prompt it again or stop it with compozy__session_stop."
 	}
+	escalate := "or compozy__notify to escalate."
+	if !canNotifyOperator {
+		escalate = "or report to your parent."
+	}
 	switch event.Badge {
 	case session.BadgeWaitingForInput:
-		return "Use compozy__session_clarify_answer or compozy__session_events to act."
+		return "Use compozy__session_clarify_answer or compozy__session_events, " + escalate
 	case session.BadgeWaitingForAuth:
-		return "Use compozy__session_approve or compozy__session_events to act."
+		return "Use compozy__session_approve or compozy__session_events, " + escalate
 	case session.BadgeDone:
 		return "Read its answer with compozy__session_history limit 1; notify_on_complete returns answers inline."
 	default:
-		return "Use compozy__session_events to inspect the child."
+		return "Use compozy__session_events to inspect the child, " + escalate
 	}
 }
 

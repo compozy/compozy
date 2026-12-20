@@ -133,8 +133,7 @@ func (m *Manager) publishAttentionEdge(ctx context.Context, before *Info, after 
 		At:          at,
 	}
 	m.publishWaitBadgeEdge(after, to)
-	if !isInternalVerificationSession(after) &&
-		!m.sideFamilyMember(ctx, after.ID, after.WorkspaceID, after.ProfileID, after.Lineage) {
+	if m.shouldPublishOperatorAttentionEvent(ctx, after) {
 		m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(event))
 	}
 	m.dispatchSessionAttentionChanged(ctx, after, event)
@@ -238,4 +237,24 @@ func errorsForAttentionSnapshot(sessionID string) error {
 
 func isInternalVerificationSession(info *Info) bool {
 	return info != nil && normalizeSessionType(info.Type) == SessionTypeSystem && info.VerdictOnly
+}
+
+func isChildOrSubagentSession(info *Info) bool {
+	if info == nil || info.Lineage == nil {
+		return false
+	}
+	return info.Lineage.SpawnRole == store.SubagentSpawnRole ||
+		store.HierarchyParentSessionID(info.Lineage) != ""
+}
+
+// shouldPublishOperatorAttentionEvent gates live desktop attention signals.
+// Non-public sessions (triage, side chats, internal spawn roles, verification)
+// and child/subagent sessions stay quiet on the live toast stream; child
+// blockers remain visible in the bell and parent dock, and the parent decides
+// whether to escalate them via compozy__notify.
+func (m *Manager) shouldPublishOperatorAttentionEvent(ctx context.Context, info *Info) bool {
+	return isPublicSessionCatalogInfo(info) &&
+		!isInternalVerificationSession(info) &&
+		!isChildOrSubagentSession(info) &&
+		!m.sideFamilyMember(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
 }

@@ -127,7 +127,11 @@ func renderCompozyRuntimeEnvelope(startup session.StartupPromptContext) string {
 				"and lack its provider, model, and effort overrides, worktree isolation, and monitor wakes. " +
 				"Use provider-native delegation, such as Claude `Task`/`Agent` or Codex agent spawning, only for " +
 				"read-only work, and only if the operator explicitly asks for the provider's own tool or the CompozyOS " +
-				"subagent tools are withheld or unavailable.\n\n",
+				"subagent tools are withheld or unavailable. " +
+				"Child sessions and subagents do not trigger pop-up toasts directly; their needs-you state stays in " +
+				"the bell and parent dock. When a child blocker or result genuinely needs the operator, escalate it " +
+				"from the root session with `compozy__notify` (pass `target_session_id` to jump straight to that " +
+				"child); child sessions report to their parent instead.\n\n",
 		)
 		builder.WriteString(
 			"Never wait on external work from a shell or a provider-internal task, inside or outside your turn. " +

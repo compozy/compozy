@@ -196,8 +196,9 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("wake prompt leaked claim token: %q", promptOpts.Message)
 		}
 		if !strings.Contains(promptOpts.Message, "compozy__session_clarify_answer") ||
-			!strings.Contains(promptOpts.Message, "compozy__session_events") {
-			t.Fatalf("wake prompt = %q, want actionable native tools", promptOpts.Message)
+			!strings.Contains(promptOpts.Message, "compozy__session_events") ||
+			!strings.Contains(promptOpts.Message, "compozy__notify") {
+			t.Fatalf("wake prompt = %q, want actionable native tools and escalation hint", promptOpts.Message)
 		}
 		if promptOpts.Metadata.ChildSessionID != "child-1" ||
 			promptOpts.Metadata.ChildAgentName != "researcher" ||
@@ -209,6 +210,100 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("shutdown() error = %v", err)
 		}
 	})
+
+	t.Run("Should keep compozy__notify guidance within 240 runes for long child agent names", func(t *testing.T) {
+		t.Parallel()
+
+		prompt := sessionWakePromptMessage(session.SpawnWakeEvent{
+			ChildSessionID: "sess_0123456789abcdef012345",
+			ChildAgentName: strings.Repeat("agent-name-", 10),
+			Reason:         session.SpawnWakeReasonNeedsAttention,
+			Badge:          session.BadgeWaitingForInput,
+			Detail:         strings.Repeat("waiting for confirmation ", 10),
+		}, true)
+		if got := len([]rune(prompt)); got > 240 {
+			t.Fatalf("wake prompt runes = %d, want <= 240 (%q)", got, prompt)
+		}
+		if !strings.Contains(prompt, "compozy__notify to escalate.") ||
+			!strings.Contains(prompt, "compozy__session_clarify_answer") {
+			t.Fatalf("wake prompt = %q, want full escalation and clarify guidance preserved", prompt)
+		}
+	})
+
+	t.Run(
+		"Should instruct child wake recipients to report to their parent instead of compozy__notify",
+		func(t *testing.T) {
+			t.Parallel()
+
+			cases := []struct {
+				name           string
+				recipient      *session.Info
+				wantEscalation string
+				forbidNotify   bool
+			}{
+				{
+					name:           "root recipient",
+					recipient:      &session.Info{ID: "parent-root", State: session.StateActive},
+					wantEscalation: "compozy__notify to escalate.",
+				},
+				{
+					name: "spawned child recipient",
+					recipient: &session.Info{
+						ID:    "parent-child",
+						State: session.StateActive,
+						Lineage: &store.SessionLineage{
+							ParentSessionID: "parent-root",
+							Kind:            store.LineageKindSpawn,
+						},
+					},
+					wantEscalation: "report to your parent.",
+					forbidNotify:   true,
+				},
+			}
+			for _, tc := range cases {
+				t.Run("Should classify "+tc.name, func(t *testing.T) {
+					t.Parallel()
+					manager := &sessionWakeManagerStub{
+						status: tc.recipient,
+						events: make(chan acp.AgentEvent),
+					}
+					bridge, err := newSessionWakeBridge(
+						testutil.Context(t),
+						func() sessionWakeSessionManager { return manager },
+						slog.New(slog.NewTextHandler(io.Discard, nil)),
+					)
+					if err != nil {
+						t.Fatalf("newSessionWakeBridge() error = %v", err)
+					}
+					t.Cleanup(func() {
+						if err := bridge.shutdown(testutil.Context(t)); err != nil {
+							t.Errorf("shutdown() error = %v", err)
+						}
+					})
+					err = bridge.WakeSpawnCreator(testutil.Context(t), tc.recipient.ID, session.SpawnWakeEvent{
+						ChildSessionID: "sess-grandchild",
+						ChildAgentName: "worker",
+						Reason:         session.SpawnWakeReasonNeedsAttention,
+						Badge:          session.BadgeWaitingForAuth,
+						Detail:         "needs deploy approval",
+						WakeEventID:    "wake-classify-" + tc.recipient.ID,
+					})
+					if err != nil {
+						t.Fatalf("WakeSpawnCreator() error = %v", err)
+					}
+					manager.mu.Lock()
+					prompt := manager.promptOpts.Message
+					manager.mu.Unlock()
+					if !strings.Contains(prompt, tc.wantEscalation) {
+						t.Fatalf("%s wake prompt = %q, want %q", tc.name, prompt, tc.wantEscalation)
+					}
+					if tc.forbidNotify && strings.Contains(prompt, "compozy__notify") {
+						t.Fatalf("%s wake prompt = %q, must not suggest compozy__notify", tc.name, prompt)
+					}
+				})
+			}
+		},
+	)
 
 	earlyStopWakePrompt := func(t *testing.T, event session.SpawnWakeEvent) string {
 		t.Helper()
