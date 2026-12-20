@@ -157,7 +157,7 @@ func extensionHumanDetail(item *ExtensionRecord, includeFormat bool) string {
 		keyValue{Label: "Requires Env", Value: stringOrDash(strings.Join(item.RequiresEnv, ", "))},
 		keyValue{Label: "Missing Env", Value: stringOrDash(strings.Join(item.MissingEnv, ", "))},
 		keyValue{Label: "Consecutive Failures", Value: humanNumber(int64(item.ConsecutiveFailures))},
-		keyValue{Label: "Restart Backoff", Value: formatExtensionBackoff(item.RestartBackoffMS)},
+		keyValue{Label: "Restart Backoff", Value: OutputHuman.extensionBackoff(item.RestartBackoffMS)},
 		keyValue{Label: "Summary", Value: extensionRuntimeSummary(item, OutputHuman)},
 		keyValue{Label: "Last Error", Value: stringOrDash(item.LastError)},
 	)
@@ -254,20 +254,24 @@ func extensionUpdateLabel(available bool, remoteVersion string) string {
 	return extensionUpdateAvailable
 }
 
-func formatExtensionBackoff(milliseconds int64) string {
+func (format OutputFormat) extensionBackoff(milliseconds int64) string {
 	if milliseconds <= 0 {
 		return "0s"
 	}
 	if milliseconds > math.MaxInt64/int64(time.Millisecond) {
-		return fmt.Sprintf("%dms", milliseconds)
+		return format.number(milliseconds) + "ms"
 	}
-	return (time.Duration(milliseconds) * time.Millisecond).String()
+	duration := (time.Duration(milliseconds) * time.Millisecond).String()
+	if format == OutputHuman {
+		return humanDuration(duration)
+	}
+	return duration
 }
 
 func extensionRuntimeSummary(item *ExtensionRecord, format OutputFormat) string {
 	localized := format == OutputHuman && usePortuguese()
 	if item.ConsecutiveFailures > 0 {
-		wait := formatExtensionBackoff(item.RestartBackoffMS)
+		wait := format.extensionBackoff(item.RestartBackoffMS)
 		if !localized {
 			return fmt.Sprintf("crash-looping (%d failures, backoff %s)", item.ConsecutiveFailures, wait)
 		}
@@ -317,9 +321,9 @@ func formatExtensionUptime(seconds int64) string {
 	hours := seconds / int64(time.Hour/time.Second)
 	minutes := seconds % int64(time.Hour/time.Second) / int64(time.Minute/time.Second)
 	if minutes == 0 {
-		return fmt.Sprintf("%dh", hours)
+		return humanNumber(hours) + "h"
 	}
-	return fmt.Sprintf("%dh %dm", hours, minutes)
+	return fmt.Sprintf("%sh %dm", humanNumber(hours), minutes)
 }
 
 func joinExtensionHealth(health string, message string) string {
