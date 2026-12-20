@@ -84,9 +84,19 @@
         "oxc/number-arg-out-of-range": "warn",
         "oxc/only-used-in-recursion": "warn",
         "oxc/uninvoked-array-callback": "warn",
+        "typescript/await-thenable": "error",
         "typescript/no-duplicate-enum-values": "warn",
         "typescript/no-extra-non-null-assertion": "warn",
+        "typescript/no-floating-promises": "error",
         "typescript/no-misused-new": "warn",
+        "typescript/no-misused-promises": [
+            "error",
+            {
+                "checksVoidReturn": {
+                    "attributes": false
+                }
+            }
+        ],
         "typescript/no-non-null-asserted-optional-chain": "warn",
         "typescript/no-this-alias": "off",
         "typescript/no-unnecessary-parameter-property-assignment": "warn",

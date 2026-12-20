@@ -17,7 +17,7 @@
         "dev:next": "next dev",
         "build": "next build",
         "start": "next start",
-        "lint": "bunx oxfmt --check && bunx oxlint --deny-warnings",
+        "lint": "bun ../i18n/scripts/generate.ts --ensure && bunx oxfmt --check && bunx oxlint --type-aware --deny-warnings",
         "test": "vitest run",
         "typecheck": "bun ../i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },
