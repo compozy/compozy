@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,7 +28,7 @@ func newAgentFillStream(t *testing.T) (*Stream, Actor) {
 		Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
 		ProfileID: s.viewer.actor.ProfileID, WorkspaceID: s.viewer.actor.WorkspaceID,
 	}
-	tab.control.onTransfer = tab.resumeFill
+	tab.control.setOnTransfer(tab.controlTransferred)
 	t.Cleanup(tab.control.Close)
 	requireOK(t, tab.control.Take(t.Context(), agent))
 	requireOK(t, s.setDisplay(t.Context(), displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}))
@@ -110,23 +111,25 @@ func TestViewport(t *testing.T) {
 			s, agent := newAgentFillStream(t)
 			tab := s.tab
 			control := tab.control
-			var transfers int
-			control.onTransfer = func(ctx context.Context, epoch uint64) {
-				transfers++
-				tab.resumeFill(ctx, epoch)
-			}
+			var transfers atomic.Int32
+			control.setOnTransfer(func(ctx context.Context, epoch uint64) {
+				transfers.Add(1)
+				tab.controlTransferred(ctx, epoch)
+			})
 			time.Sleep(AgentIdleTimeout)
 			synctest.Wait()
 			info := tab.snapshot()
-			if transfers != 1 || info.Control.Owner != Unclaimed || info.Scale != 2 ||
+			if count := transfers.Load(); count != 1 || info.Control.Owner != Unclaimed || info.Scale != 2 ||
 				info.Viewport != (Viewport{Mode: viewportFill, Width: 900, Height: 600}) {
-				t.Fatalf("Idle release sent %d notifications with viewport %+v", transfers, info.Viewport)
+				t.Fatalf("Idle release sent %d notifications with viewport %+v", count, info.Viewport)
 			}
+			control.mu.Lock()
 			control.driver = fenceDriver{fence: func(context.Context, uint64) error { return context.DeadlineExceeded }}
+			control.mu.Unlock()
 			requireOK(t, control.Take(ctx, agent))
 			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 800, CSSHeight: 500, DPR: 2}))
 			requireCode(t, control.Release(ctx, agent), ErrorCodeControlLost)
-			if transfers != 1 || tab.snapshot().Viewport != info.Viewport {
+			if transfers.Load() != 1 || tab.snapshot().Viewport != info.Viewport {
 				t.Fatal("A failed fence applied the pending Fill box.")
 			}
 		})
@@ -248,7 +251,9 @@ func TestViewport(t *testing.T) {
 		hub := s.tab.hub
 		other := &Viewer{hub: hub, actor: s.viewer.actor, mode: AttachOperate, window: &viewerBuffer{}}
 		other.actor.ID = "other"
+		hub.mu.Lock()
 		hub.viewers[other] = struct{}{}
+		hub.mu.Unlock()
 		last := &Stream{tab: s.tab, viewer: other}
 		requireOK(t, last.setDisplay(ctx, displayRequest{CSSWidth: 700, CSSHeight: 400, DPR: 2}))
 		requireOK(t, other.Disconnect(ctx))
@@ -267,7 +272,9 @@ func TestViewport(t *testing.T) {
 			requireOK(t, tab.control.Release(ctx, agent))
 			other := &Viewer{hub: tab.hub, actor: s.viewer.actor, mode: AttachOperate, window: &viewerBuffer{}}
 			other.actor.ID = "departing"
+			tab.hub.mu.Lock()
 			tab.hub.viewers[other] = struct{}{}
+			tab.hub.mu.Unlock()
 			last := &Stream{tab: tab, viewer: other}
 			if owner {
 				requireOK(t, tab.control.Take(ctx, other.actor))

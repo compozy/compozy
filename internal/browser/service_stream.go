@@ -48,9 +48,7 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
-	t.control.mu.Lock()
-	t.control.onTransfer = t.controlTransferred
-	t.control.mu.Unlock()
+	t.control.setOnTransfer(t.controlTransferred)
 	control, err := t.hub.controlMessage()
 	if err == nil {
 		err = window.Control(control)
@@ -60,6 +58,9 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	}
 	if err == nil {
 		err = t.replayMedia(viewer)
+	}
+	if err == nil && t.media.life != nil && t.media.life.Err() != nil {
+		err = missingTab()
 	}
 	if err != nil {
 		return nil, errors.Join(err, viewer.Disconnect(ctx))
