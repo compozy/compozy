@@ -1,4 +1,5 @@
 import { type Locale, getLocale } from "@compozy/i18n";
+import * as loops from "@compozy/i18n/messages/loops";
 import * as m from "@compozy/i18n/messages/web_core";
 import type { AutomationJob, AutomationTrigger } from "@/systems/automation";
 import { describeSchedule, formatRelativeTime, type SentenceContext } from "@/systems/automation";
@@ -10,18 +11,14 @@ export interface LoopBindingIndexEntry {
   rows: LoopBindingRow[];
 }
 
-function scheduleMeta(
-  job: AutomationJob,
-  ctx: SentenceContext,
-  locale: Locale = getLocale()
-): string {
-  const cadence = describeSchedule(job.schedule, ctx);
+function scheduleMeta(job: AutomationJob, ctx: SentenceContext, locale: Locale): string {
+  const cadence = describeSchedule(job.schedule, ctx, locale);
   const nextRun = job.next_run ?? job.scheduler?.next_run_at ?? null;
   return nextRun
     ? m.web_core_cadence_next_format_relative_time(
         {
           cadence,
-          format_relative_time: String(formatRelativeTime(nextRun)),
+          format_relative_time: String(formatRelativeTime(nextRun, locale)),
         },
         { locale }
       )
@@ -54,17 +51,13 @@ function triggerBindingKind(trigger: AutomationTrigger): LoopBindingKind {
   return trigger.webhook_id || trigger.endpoint_slug ? "webhook" : "trigger";
 }
 
-function triggerMeta(
-  trigger: AutomationTrigger,
-  kind: LoopBindingKind,
-  locale: Locale = getLocale()
-): string {
+function triggerMeta(trigger: AutomationTrigger, kind: LoopBindingKind, locale: Locale): string {
   if (kind === "webhook") {
     return trigger.endpoint_slug
       ? m.web_core_endpoint_endpoint_slug({ endpoint_slug: trigger.endpoint_slug }, { locale })
-      : "webhook";
+      : loops.loops_binding_webhook({}, { locale });
   }
-  return trigger.event || "event";
+  return trigger.event || loops.loops_binding_event({}, { locale });
 }
 
 /**

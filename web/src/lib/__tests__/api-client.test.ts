@@ -12,6 +12,12 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
+const catalogLoaded = vi.hoisted(() => vi.fn());
+vi.mock("@compozy/i18n/messages/daemon_errors", async importOriginal => {
+  catalogLoaded();
+  return importOriginal<typeof import("@compozy/i18n/messages/daemon_errors")>();
+});
+
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-00$/;
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -173,15 +179,36 @@ describe("api client trace propagation", () => {
 });
 
 describe("api client helpers", () => {
-  it("localizes known daemon codes, keeps their detail, and preserves provider and unknown errors", () => {
+  it("loads the catalog only on a non-English failure and preserves provider and daemon detail", async () => {
     const previous = getLocalePreference();
     const payload = {
       code: "session_not_found",
       error: "Unknown session 27",
       diagnostic: { code: "config_invalid", title: "Configuration", message: "Wrong key" },
     };
+    const failure = () => Response.json(payload, { status: 404 });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(failure())
+        .mockResolvedValueOnce(Response.json({}))
+        .mockImplementation(async () => failure())
+    );
     try {
+      setLocalePreference("en");
+      await daemonFetch("/api/status");
       setLocalePreference("pt-BR");
+      await daemonFetch("/api/status");
+      expect(catalogLoaded).not.toHaveBeenCalled();
+
+      const [typed, raw] = await Promise.all([
+        apiClient.GET("/api/status"),
+        daemonFetch("/api/status"),
+      ]);
+      expect(catalogLoaded).toHaveBeenCalledTimes(1);
+      expect(apiErrorMessage(typed.error)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(await raw.json()).toEqual(payload);
       expect(apiErrorMessage(payload)).toBe("Sessão não encontrada. Unknown session 27");
       expect(apiErrorDiagnosticMessage(payload)).toBe(
         "A configuração é inválida. Configuration: Wrong key"
@@ -208,6 +235,7 @@ describe("api client helpers", () => {
       expect(apiErrorMessage(payload)).toBe("Unknown session 27");
       expect(apiErrorDiagnosticMessage(payload)).toBe("Configuration: Wrong key");
     } finally {
+      vi.unstubAllGlobals();
       setLocalePreference(previous);
     }
   });
