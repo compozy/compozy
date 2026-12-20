@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { windowManagerStore } from "../stores/window-manager-store";
 import {
   activePaletteViewId,
@@ -27,6 +28,7 @@ export interface OsPaletteViewStackModel {
  * every dismissal path has to remember.
  */
 export function useOsPaletteViewStack(): OsPaletteViewStackModel {
+  const locale = useLocale();
   const stack = useWindowPaletteViewStack();
   return {
     stack,
@@ -34,7 +36,7 @@ export function useOsPaletteViewStack(): OsPaletteViewStackModel {
     // An id without a renderer still gets a crumb — its own id — so the path
     // stays readable instead of collapsing around the level that is unavailable.
     breadcrumb: paletteBreadcrumb(
-      stack.map(frame => paletteViewDefinition(frame.viewId)?.title ?? frame.viewId)
+      stack.map(frame => paletteViewDefinition(frame.viewId, locale)?.title ?? frame.viewId)
     ),
     push: viewId => windowManagerStore.trigger.paletteViewPushed({ viewId }),
     pop: () => windowManagerStore.trigger.paletteViewPopped(),

@@ -51,6 +51,7 @@ export function OsPaletteSessionChips({
       >
         {PALETTE_SESSION_FILTER_LIST.map(filter => {
           const count = counts?.[filter.id];
+          const label = filter.label(locale);
           const active = filter.id === filterId;
           return (
             <Pill
@@ -60,13 +61,13 @@ export function OsPaletteSessionChips({
               active={active}
               data-testid={`os-palette-session-filter-${filter.id}`}
               render={<button type="button" />}
-              aria-label={count === undefined ? filter.label : `${filter.label} ${count}`}
+              aria-label={count === undefined ? label : `${label} ${count}`}
               onClick={() => {
                 if (active) return;
                 onFilterChange(filter.id);
               }}
             >
-              {filter.label}
+              {label}
               <span className="tabular-nums text-subtle">{count}</span>
             </Pill>
           );

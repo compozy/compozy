@@ -36,7 +36,7 @@ export function layoutWindowFace(
   const appId = osAppId(window.app);
   const app = appId === null ? null : getOsAppDescriptor(appId);
   return {
-    title: app?.title ?? window.app,
+    title: app?.title(locale) ?? window.app,
     detail: window.route.pathname,
     icon: app?.icon ?? AppWindow,
   };
