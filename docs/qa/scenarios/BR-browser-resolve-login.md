@@ -28,5 +28,11 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
    Keep the annotation panel closed. Verify that the sign-in banner names the session that requested access.
 8. Select **Done signing in** twice. Confirm that the agent receives only one outcome.
 9. Close the window during sign-in. Reopen the tab from Browser and complete the same request.
+10. Request login on a project tab. Select **All projects** with **User** as the previous focus.
+11. Open `/browser/<tab-id>` without a project in the URL. Verify that the cached tab opens in its own project.
+12. Repeat with an empty cache. Confirm that Browser asks for the project and sends no tab request to `@user`.
+13. Choose a different project. Verify that Browser keeps the picker open and does not report a closed tab.
+14. Choose the correct project. Verify the sign-in request appears and **All projects** remains selected.
+15. Repeat on a remote computer. Verify that Browser uses only that computer and the current profile.
 
 2026-12-19 · Local scope. The fixture accepted a synthetic account. TestLoginHandoff covered outcomes. No live agent waited for Needs you.
