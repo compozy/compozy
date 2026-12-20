@@ -1,5 +1,4 @@
 import { getLocale } from "@compozy/i18n";
-import * as daemon from "@compozy/i18n/messages/daemon_errors";
 import * as m from "@compozy/i18n/messages/web_core";
 import createClient, { type Client } from "openapi-fetch";
 
@@ -95,14 +94,7 @@ async function fetchWithHostedDPoP(
   return response;
 }
 
-/**
- * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
- * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
- * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
- * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
- * (openapi-fetch captures its fetch at client creation).
- */
-export const daemonFetch: typeof globalThis.fetch = (input, init) => {
+const fetchDaemonResponse: typeof globalThis.fetch = (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (shouldAttachBrowserDPoP(url)) {
     return fetchWithHostedDPoP(input, init);
@@ -116,6 +108,32 @@ export const daemonFetch: typeof globalThis.fetch = (input, init) => {
   );
   applyTraceparent(url, headers);
   return globalThis.fetch(input, { ...init, headers });
+};
+
+type DaemonCatalog = typeof import("@compozy/i18n/messages/daemon_errors");
+let daemon: DaemonCatalog | undefined;
+let pendingCatalog: Promise<DaemonCatalog> | undefined;
+
+/**
+ * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
+ * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
+ * per-request browser DPoP proof on hosted origins, keeps the caller's `(input, init)` shape,
+ * and delegates through `globalThis.fetch` at call time so tests can stub it after module import
+ * (openapi-fetch captures its fetch at client creation).
+ */
+export const daemonFetch: typeof globalThis.fetch = async (input, init) => {
+  const response = await fetchDaemonResponse(input, init);
+  if (response.ok || daemon || getLocale() === "en") return response;
+
+  // The adapters read error messages synchronously as soon as fetch resolves.
+  try {
+    pendingCatalog ??= import("@compozy/i18n/messages/daemon_errors");
+    daemon = await pendingCatalog;
+  } catch {
+    // Preserve the original response if the chunk is unavailable. Retry on the next error.
+    pendingCatalog = undefined;
+  }
+  return response;
 };
 
 function attachClientMiddleware(client: Client<compozyPaths>): Client<compozyPaths> {
@@ -174,8 +192,8 @@ export function clearRemoteApiClients(): void {
 
 onAccountScopeEvicted(clearRemoteApiClients);
 
-function isDaemonMessage(key: string): key is keyof typeof daemon {
-  return Object.hasOwn(daemon, key);
+function isDaemonMessage(catalog: DaemonCatalog, key: string): key is keyof DaemonCatalog {
+  return Object.hasOwn(catalog, key);
 }
 
 function localizedDaemonMessage(
@@ -184,11 +202,11 @@ function localizedDaemonMessage(
   detail: string | undefined
 ) {
   const locale = getLocale();
-  if (!code || locale === "en") return undefined;
+  if (!daemon || !code || locale === "en") return undefined;
   const providerError = Reflect.get(payload, "provider_error");
   if (providerError != null && providerError !== "") return undefined;
   const key = "daemon_errors_" + code;
-  if (!isDaemonMessage(key)) return undefined;
+  if (!isDaemonMessage(daemon, key)) return undefined;
   const summary = daemon[key]({}, { locale });
   // The daemon detail is English, but it often tells the user what to fix, so keep it after the summary.
   if (!detail || detail === daemon[key]({}, { locale: "en" })) return summary;

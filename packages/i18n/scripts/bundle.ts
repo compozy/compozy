@@ -43,6 +43,8 @@ export function localeBundleReport(): Plugin {
           if (compilerPattern.test(id))
             this.error("Remove the Paraglide compiler from the client.");
           const name = domainPattern.exec(id)?.[1];
+          if (name === "daemon_errors" && initial)
+            this.error("Load the daemon error catalog only after a failed request.");
           if (name?.startsWith("native_"))
             this.error(`Remove the native catalog ${name} from the client.`);
           if (name)
