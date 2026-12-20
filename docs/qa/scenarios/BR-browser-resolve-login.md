@@ -29,6 +29,8 @@ Integrated Browser · S9 · US-014 · E2E-009 · IT-014
    - Restart with two pending logins in separate sessions. Block recovery for only the first session.
    - Verify the second session receives its result. Confirm the first receipt stays pending.
    - Resume the first session. Verify it receives its original result once. Repeat with an individual resume failure.
+   - Repeat with a canceled session in the blocked checkout. Confirm the daemon acknowledges the receipt without a wake.
+   - Delete a blocked session after the first sweep. Confirm the next sweep acknowledges its receipt without a wake.
 7. Compare the session card and the tab. Check the host, reason and remaining time.
    Keep the annotation panel closed. Verify that the sign-in banner names the session that requested access.
 8. Select **Done signing in** twice. Confirm that the agent receives only one outcome.

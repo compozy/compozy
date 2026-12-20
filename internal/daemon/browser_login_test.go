@@ -108,13 +108,23 @@ func runDeferredLoginRecovery(t *testing.T, state *bootState) error {
 func TestBrowserLoginBridge(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name      string
-		skip      bool
-		partial   bool
-		resumeErr error
-		want      string
+		name             string
+		skip             bool
+		partial          bool
+		stopReason       store.StopReason
+		deleteAfterSweep bool
+		resumeErr        error
+		want             string
 	}{
 		{name: "Should deliver only the recovered session wake after a partial resume", partial: true, want: "pending"},
+		{
+			name:    "Should acknowledge a canceled requester in a blocked checkout",
+			partial: true, stopReason: store.StopUserCanceled, want: "acknowledged",
+		},
+		{
+			name:    "Should acknowledge a blocked requester deleted after the first sweep",
+			partial: true, stopReason: store.StopShutdown, deleteAfterSweep: true, want: "pending",
+		},
 		{name: "Should retain a login receipt after a skipped deferred resume", skip: true, want: "pending"},
 		{name: "Should retain a login receipt after a failed deferred resume", resumeErr: context.DeadlineExceeded, want: "pending"},
 		{name: "Should acknowledge a stopped session only after a successful deferred resume", want: "acknowledged"},
@@ -130,7 +140,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 			}
 			db := pendingLoginDB(t, a)
 			sessions := &loginRecoverySessions{skip: tc.skip, partial: tc.partial, resumeErr: tc.resumeErr}
-			sessions.wake.status = &session.Info{ID: a.ID, State: session.StateStopped}
+			sessions.wake.status = &session.Info{ID: a.ID, State: session.StateStopped, StopReason: tc.stopReason}
 			if tc.partial {
 				if err := db.InsertBrowserLoginRequest(ctx, workspacedb.BrowserLoginRequest{
 					ID: "blr_other", ProfileID: a.ProfileID, TabID: "brw_other", SessionID: "sess-other",
@@ -141,7 +151,7 @@ func TestBrowserLoginBridge(t *testing.T) {
 				}
 				sessions.wake.statusFn = func(_ context.Context, id string) (*session.Info, error) {
 					if id == a.ID {
-						return sessions.wake.status, nil
+						return sessions.wake.status, sessions.wake.statusErr
 					}
 					return &session.Info{ID: id, State: session.StateActive}, nil
 				}
@@ -188,13 +198,31 @@ func TestBrowserLoginBridge(t *testing.T) {
 				if sessions.wake.calls != 1 || sessions.wake.id != "sess-other" {
 					t.Fatalf("Unrelated wake calls = %d, destination = %q", sessions.wake.calls, sessions.wake.id)
 				}
-				sessions.wake.status.State = session.StateActive
+				if tc.want == "acknowledged" {
+					return
+				}
+				if tc.deleteAfterSweep {
+					sessions.wake.status = nil
+					sessions.wake.statusErr = session.ErrSessionNotFound
+				} else {
+					sessions.wake.status = &session.Info{ID: a.ID, State: session.StateActive}
+				}
 				if err := m.Sweep(ctx, time.Now()); err != nil {
 					t.Fatal(err)
 				}
 				retried, err := db.GetBrowserLoginRequest(ctx, a.ProfileID, "blr_pending")
 				if err != nil {
 					t.Fatal(err)
+				}
+				if tc.deleteAfterSweep {
+					if retried.DeliveryState != "acknowledged" || sessions.wake.calls != 1 {
+						t.Fatalf(
+							"Deleted requester delivery = %s, wake calls = %d",
+							retried.DeliveryState,
+							sessions.wake.calls,
+						)
+					}
+					return
 				}
 				if retried.DeliveryState != "delivered" || sessions.wake.calls != 2 ||
 					sessions.wake.id != a.ID || sessions.wake.opts.MessageID != "browser-login-blr_pending" {
