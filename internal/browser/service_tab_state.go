@@ -199,7 +199,13 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 		release, err := m.prepareTabClose(ctx, t)
 		switch {
 		case err != nil:
-			if reason != CloseCrashed && reason != CloseByPage && reason != CloseBlocked {
+			switch reason {
+			case CloseLoopCanceled, CloseLoopEnded:
+				// A terminal run cannot reclaim the tab. Keep the previous cookie checkpoint.
+				checkpointErr = errors.Join(err, m.markClosed(ctx, t.owner, t.id))
+			case CloseCrashed, CloseByPage, CloseBlocked:
+				checkpointErr = err
+			default:
 				t.recordFailedClose(ctx, a, reason, started, err)
 				m.mu.Lock()
 				t.ready = true
@@ -207,7 +213,6 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 				m.mu.Unlock()
 				return err
 			}
-			checkpointErr = err
 		case len(children) > 0:
 			// Each child needs the same profile gate to close.
 			release()

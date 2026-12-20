@@ -93,7 +93,7 @@ func (m *Manager) open(
 		return view, nil
 	}
 	defer func() {
-		if err != nil {
+		if err != nil && t.opening {
 			m.mu.Lock()
 			delete(m.tabs, id)
 			m.mu.Unlock()
@@ -123,8 +123,14 @@ func (m *Manager) open(
 	}
 	delete(m.dormant, id)
 	t.attaching = nil
-	t.ready = true
 	t.opening = false
+	if t.loopClose != "" {
+		closed := &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: t.loopClose}
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return TabSnapshot{}, errors.Join(closed, m.closeTabLocked(clean, t, t.loopClose))
+	}
+	t.ready = true
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
 	return view, nil

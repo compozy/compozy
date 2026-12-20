@@ -12,6 +12,7 @@ type runtimeSwitch struct {
 	profile        ProfileRecord
 	source, target []*liveTab
 	paused         []*liveTab
+	retiring       []*liveTab
 }
 
 var _ RuntimeSwitch = (*runtimeSwitch)(nil)
@@ -56,13 +57,18 @@ func (m *Manager) SwitchRuntime(
 		}
 	}()
 	result, err := tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
+	// Finish holds the lease. Only now can the selected driver save its final cookies and release it.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	defer cancel()
+	for _, t := range op.retiring {
+		m.mu.Lock()
+		err = errors.Join(err, m.closeTabLocked(cleanup, t, t.loopClose))
+	}
 	if len(result.MigratedTabs) == 0 {
 		return result, err
 	}
 	// A popup worker can wait in Acquire. Join it after the lease unlocks.
 	// The replacements retain the lease, so stop only the old drivers.
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
-	defer cancel()
 	for _, old := range op.source {
 		err = errors.Join(err, old.stopDriver(cleanup))
 	}
@@ -79,7 +85,8 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	tabs := make([]*liveTab, 0, len(ids))
 	for _, id := range ids {
 		t := m.tabs[id]
-		if t == nil || !t.ready || !t.same(op.actor) || t.profile.BrowserProfile != op.profile.BrowserProfile {
+		if t == nil || !t.ready || t.loopClose != "" || !t.same(op.actor) ||
+			t.profile.BrowserProfile != op.profile.BrowserProfile {
 			return missingTab()
 		}
 		tabs = append(tabs, t)
@@ -270,7 +277,10 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		m.mu.Lock()
 		for _, t := range op.source {
 			t.attaching = nil
-			if t.driverStopped() {
+			if t.loopClose != "" {
+				t.closing = true
+				op.retiring = append(op.retiring, t)
+			} else if t.driverStopped() {
 				m.retireFailedTabLocked(ctx, t)
 			} else {
 				t.ready = true
@@ -288,6 +298,12 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		t.lease = old.lease
 		m.tabs[t.id] = t
 		m.replaceLogin(t)
+		if old.loopClose != "" {
+			t.loopClose = old.loopClose
+			t.closing = true
+			op.retiring = append(op.retiring, t)
+			continue
+		}
 		// A worker can stop while the final cookie checkpoint commits.
 		if t.driverStopped() {
 			m.retireFailedTabLocked(ctx, t)

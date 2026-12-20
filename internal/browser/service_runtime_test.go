@@ -590,6 +590,100 @@ func TestServiceRuntime(t *testing.T) {
 		_, err = m.Get(ctx, a, first.TabID)
 		requireCloseReason(t, err, CloseByUser)
 	})
+	for _, tc := range []struct {
+		name     string
+		rollback bool
+	}{
+		{"Should close a finished Loop tab on switch commit", false},
+		{"Should close a finished Loop tab on switch rollback", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, operator, desktop, _ := runtimeService(t)
+			agent := Actor{
+				Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1, LoopRunID: "finished",
+				ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
+			}
+			tab, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			other, err := m.Open(ctx, operator, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			j := new(serviceJournal)
+			m.cfg.Journal = j
+			desktop.reject = tc.rollback
+			desktop.onAttach = func(ctx context.Context, binding DesktopTab) {
+				if binding.ID != tab.TabID {
+					return
+				}
+				// The profile lease is locked and neither driver is available for this tab.
+				requireOK(t, m.CloseLoopRunTabs(ctx, agent.LoopRunID, CloseLoopEnded))
+			}
+			_, err = m.SwitchRuntime(
+				ctx,
+				operator,
+				tab.TabID,
+				SwitchRuntimeRequest{Runtime: RuntimeDesktop, Scope: "profile"},
+			)
+			if (err != nil) != tc.rollback {
+				t.Fatalf("Switch rollback = %v, error = %v", tc.rollback, err)
+			}
+			_, err = m.Get(ctx, operator, tab.TabID)
+			requireCloseReason(t, err, CloseLoopEnded)
+			_, err = m.Get(ctx, operator, other.TabID)
+			requireOK(t, err)
+			requireOK(t, m.CloseLoopRunTabs(ctx, agent.LoopRunID, CloseLoopEnded))
+			j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+		})
+	}
+	t.Run("Should retire a finished Loop tab even when the switch cannot export cookies", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		a.LoopRunID = "finished"
+		page := &runtimeTestPage{runtime: RuntimeHeadless}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		page.exportErr = errors.New("cookie export failed")
+		page.onExport = func(ctx context.Context) {
+			page.onExport = nil
+			requireOK(t, m.CloseLoopRunTabs(ctx, a.LoopRunID, CloseLoopEnded))
+		}
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		if !errors.Is(err, page.exportErr) {
+			t.Fatalf("Switch error = %v", err)
+		}
+		_, err = m.Get(ctx, a, tab.TabID)
+		requireCloseReason(t, err, CloseLoopEnded)
+		j.requireClose(t, tab, ActorSystem, CloseLoopEnded)
+	})
+	t.Run("Should retire a fresh tab when its Loop finishes before publication", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		agent := Actor{
+			Kind: ActorAgent, ID: "agent", RunID: "turn", RunGeneration: 1, LoopRunID: "finished",
+			ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID,
+		}
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		var id string
+		desktop.onAttach = func(ctx context.Context, binding DesktopTab) {
+			id = binding.ID
+			requireOK(t, m.CloseLoopRunTabs(ctx, agent.LoopRunID, CloseLoopEnded))
+		}
+		_, err := m.Open(ctx, agent, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireCloseReason(t, err, CloseLoopEnded)
+		_, err = m.Get(ctx, operator, id)
+		requireCloseReason(t, err, CloseLoopEnded)
+		j.requireClose(t, TabSnapshot{TabID: id, URL: blankURL}, ActorSystem, CloseLoopEnded)
+		if len(desktop.pages) != 1 || !desktop.pages[0].isClosed() {
+			t.Fatal("The unpublished desktop driver remained open.")
+		}
+	})
 	t.Run("Should retire a failed source instead of resuming it on rollback", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

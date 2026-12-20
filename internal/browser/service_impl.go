@@ -79,6 +79,7 @@ type liveTab struct {
 	blocked          uint64
 	status           int
 	opening, closing bool
+	loopClose        CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
 	ready            bool
 	attaching        *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
 	activity         time.Time
@@ -310,6 +311,14 @@ func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string, reason CloseR
 	if id == "" || (reason != CloseLoopCanceled && reason != CloseLoopEnded) {
 		return invalidAction()
 	}
+	// A reserved tab cannot retire until its current driver and lease are known.
+	m.mu.Lock()
+	for _, t := range m.tabs {
+		if t.owner.LoopRunID == id && !t.closing && t.loopClose == "" {
+			t.loopClose = reason
+		}
+	}
+	m.mu.Unlock()
 	return errors.Join(
 		m.closeDormantRun(ctx, id, reason),
 		m.retireMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, reason),
