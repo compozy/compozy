@@ -63,7 +63,11 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 	t.Run("denied session reports workspace access denial, not schema invalid", func(t *testing.T) {
 		t.Parallel()
 		sessions := &sessionLabelManageSessions{access: ""}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Sessions: sessions}, nativeApproveAllPolicyInputs())
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: sessions},
+			nativeApproveAllPolicyInputs(),
+		)
 
 		_, err := registry.Call(t.Context(), toolspkg.Scope{
 			SessionID: "sess-denied", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
@@ -79,7 +83,11 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 	t.Run("unrestricted session is allowed", func(t *testing.T) {
 		t.Parallel()
 		sessions := &sessionLabelManageSessions{access: workspaceaccess.Unrestricted}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Sessions: sessions}, nativeApproveAllPolicyInputs())
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: sessions},
+			nativeApproveAllPolicyInputs(),
+		)
 
 		if _, err := registry.Call(t.Context(), toolspkg.Scope{
 			SessionID: "sess-open", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
@@ -94,7 +102,11 @@ func TestSessionLabelManageWorkspaceAuthorityError(t *testing.T) {
 	t.Run("operator scope is allowed", func(t *testing.T) {
 		t.Parallel()
 		sessions := &sessionLabelManageSessions{access: ""}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Sessions: sessions}, nativeApproveAllPolicyInputs())
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: sessions},
+			nativeApproveAllPolicyInputs(),
+		)
 
 		if _, err := registry.Call(t.Context(), toolspkg.Scope{
 			Operator: true, ProfileID: store.DefaultProfileID,
@@ -113,7 +125,11 @@ func TestSessionLabelManageToolInfoReflectsAuthority(t *testing.T) {
 	view := func(t *testing.T, access string, scope toolspkg.Scope) toolspkg.ToolView {
 		t.Helper()
 		sessions := &sessionLabelManageSessions{access: access}
-		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{Sessions: sessions}, nativeApproveAllPolicyInputs())
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: sessions},
+			nativeApproveAllPolicyInputs(),
+		)
 		v, err := registry.DiagnosticGet(t.Context(), scope, toolspkg.ToolIDSessionLabelManage)
 		if err != nil {
 			t.Fatalf("DiagnosticGet error = %v", err)
@@ -134,7 +150,11 @@ func TestSessionLabelManageToolInfoReflectsAuthority(t *testing.T) {
 
 	t.Run("unrestricted session is callable", func(t *testing.T) {
 		t.Parallel()
-		v := view(t, workspaceaccess.Unrestricted, toolspkg.Scope{SessionID: "sess-open", ProfileID: store.DefaultProfileID})
+		v := view(
+			t,
+			workspaceaccess.Unrestricted,
+			toolspkg.Scope{SessionID: "sess-open", ProfileID: store.DefaultProfileID},
+		)
 		if !v.Decision.Callable {
 			t.Fatalf("Callable = false, want true; reasons=%v", v.Decision.ReasonCodes)
 		}
