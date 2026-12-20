@@ -1,6 +1,7 @@
 import { messageCatalogs } from "../packages/i18n/scripts/vite";
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
-import viteReact from "@vitejs/plugin-react";
+import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -106,7 +107,17 @@ const webDomTsTests = [
 ];
 
 export default defineConfig({
-  plugins: [messageCatalogs(), viteReact(), tailwindcss()],
+  plugins: [
+    messageCatalogs(),
+    viteReact(),
+    // The sign-in test switches languages on the same button and retains consent.
+    // Vitest uses the server environment. The Vite preset wrapper only runs on clients.
+    babel({
+      include: /[/\\]account[/\\]components[/\\]sign-in-(?:screen|provider-buttons)\.tsx(?:$|\?)/,
+      presets: [reactCompilerPreset().preset],
+    }),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
