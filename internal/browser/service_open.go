@@ -144,7 +144,11 @@ func (m *Manager) open(
 	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
 		return TabSnapshot{}, err
 	}
-	if err := m.persist(ctx, t, !restore); err != nil {
+	save := saveNewTab
+	if restore {
+		save = saveDisplay
+	}
+	if err := m.persist(ctx, t, save); err != nil {
 		return TabSnapshot{}, err
 	}
 	m.mu.Lock()

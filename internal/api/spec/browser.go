@@ -61,6 +61,34 @@ func browserOperations() []OperationSpec {
 			spec.Transports = []Transport{TransportUDS}
 			spec.Auth = map[Transport]OperationAuth{TransportUDS: OperationAuthLocalSocket}
 		}
+		if strings.HasPrefix(entry.path, browserWorkspacePath+"/browser-profiles") ||
+			strings.HasPrefix(
+				entry.path,
+				browserWorkspacePath+"/browser-vault-policies",
+			) || entry.id == browserVisitsID {
+			alias := spec
+			alias.Summary += " (deprecated, remove in v0.8.15)"
+			result = append(result, alias)
+			spec.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
+			spec.Path = strings.Replace(spec.Path, "/{id}/import", "/{id}/cookies/import", 1)
+			spec.Parameters = browserParameters(spec.Path, entry.id)
+			spec.OperationID += "ForProfile"
+		}
+		switch entry.id {
+		case "browserList", "browserServers", browserJournalListID, browserFacetsID:
+			all := spec
+			all.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
+			all.OperationID += "All"
+			all.Summary += " across all projects and User"
+			all.AppAccess = AppAccessDenied
+			parameterSource := entry.id
+			if entry.id == "browserServers" {
+				parameterSource = "browserList"
+			}
+			all.Parameters = append(browserParameters(all.Path, parameterSource),
+				boolQueryParam("all_workspaces", "Set to true for All Projects"))
+			result = append(result, all)
+		}
 		result = append(result, spec)
 	}
 	return result

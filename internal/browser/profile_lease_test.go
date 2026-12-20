@@ -59,10 +59,10 @@ func (f *switchFixture) Finish(_ context.Context, commit bool) error {
 
 func TestProfileLease(t *testing.T) {
 	t.Parallel()
-	t.Run("Should join the active lease and isolate workspace profiles", func(t *testing.T) {
+	t.Run("Should join the active lease and isolate CompozyOS profiles", func(t *testing.T) {
 		t.Parallel()
 		var registry ProfileLeases
-		key := ProcessKey{"p", "ws", "default"}
+		key := ProcessKey{"p", "default"}
 		l, err := registry.For(key, 7)
 		requireOK(t, err)
 		_, err = l.Acquire("a", RuntimeDesktop, true)
@@ -90,7 +90,7 @@ func TestProfileLease(t *testing.T) {
 		requireOK(t, err)
 		for _, fail := range []string{"launch", "import", "save", ""} {
 			var registry ProfileLeases
-			key := ProcessKey{"p", "ws", "default"}
+			key := ProcessKey{"p", "default"}
 			l, err := registry.For(key, 7)
 			requireOK(t, err)
 			for _, tab := range []string{"a", "b"} {
@@ -126,6 +126,10 @@ func TestProfileLease(t *testing.T) {
 				requireOK(t, err)
 				if !slices.Equal(saved, op.target) {
 					t.Fatal("cookie drift")
+				}
+				other := ProcessKey{ProfileID: "other", BrowserProfile: key.BrowserProfile}
+				if _, err = syncer.Open(other, cp.Generation, cp.Ciphertext); err == nil {
+					t.Fatal("accepted cookies from another CompozyOS profile")
 				}
 				if _, err = syncer.Open(key, 9, cp.Ciphertext); err == nil {
 					t.Fatal("accepted stale generation")

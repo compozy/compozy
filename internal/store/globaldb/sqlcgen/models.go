@@ -866,6 +866,35 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type BrowserProfile struct {
+	ProfileID        string        `json:"profile_id"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Kind             string        `json:"kind"`
+	PartitionHash    string        `json:"partition_hash"`
+	ProfileGen       int64         `json:"profile_gen"`
+	CookieSyncBlob   []byte        `json:"cookie_sync_blob"`
+	CookieSyncedAt   sql.NullInt64 `json:"cookie_synced_at"`
+	RequestedRuntime string        `json:"requested_runtime"`
+	ClearedAt        int64         `json:"cleared_at"`
+	CreatedAt        int64         `json:"created_at"`
+	UpdatedAt        int64         `json:"updated_at"`
+}
+
+type BrowserProfileReset struct {
+	ProfileID   string `json:"profile_id"`
+	StorageID   string `json:"storage_id"`
+	CompletedAt int64  `json:"completed_at"`
+}
+
+type BrowserRecentUrl struct {
+	ProfileID      string `json:"profile_id"`
+	Url            string `json:"url"`
+	Title          string `json:"title"`
+	BrowserProfile string `json:"browser_profile"`
+	VisitedAt      int64  `json:"visited_at"`
+}
+
 type CheckoutRewindRecovery struct {
 	IdempotencyKey         string `json:"idempotency_key"`
 	SessionID              string `json:"session_id"`
@@ -2083,6 +2112,11 @@ type PendingDesktopPartitionPurge struct {
 	AcknowledgedAt sql.NullInt64 `json:"acknowledged_at"`
 }
 
+type PendingHeadlessProfilePurge struct {
+	ProfileID string `json:"profile_id"`
+	ID        string `json:"id"`
+}
+
 type PermissionLog struct {
 	InitiatorKind string `json:"initiator_kind"`
 	InitiatorID   string `json:"initiator_id"`
@@ -3032,7 +3066,6 @@ type UserScopeMigrationArchive struct {
 
 type VaultBrowserPolicy struct {
 	ProfileID          string `json:"profile_id"`
-	WorkspaceID        string `json:"workspace_id"`
 	Ref                string `json:"ref"`
 	AllowedOriginsJson string `json:"allowed_origins_json"`
 	CreatedAt          int64  `json:"created_at"`

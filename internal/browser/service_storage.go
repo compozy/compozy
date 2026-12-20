@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -19,18 +20,23 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 	if m.cfg.Database == nil {
 		return nil, "", denied()
 	}
-	ws := a.WorkspaceID
-	if ws == userWorkspace {
-		ws = userWorkspacePrefix + a.ProfileID
-	}
-	db, err := m.cfg.Database(ctx, ws)
+	db, err := m.cfg.Database(ctx, WorkspaceStorageID(a.ProfileID, a.WorkspaceID))
 	if err != nil {
 		return nil, "", err
 	}
 	return db, filepath.Dir(db.Path()), nil
 }
 
-func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
+type tabSave uint8
+
+const (
+	saveNewTab tabSave = iota
+	saveNavigation
+	saveDisplay
+)
+
+func (m *Manager) persist(ctx context.Context, t *liveTab, reason tabSave) error {
+	create := reason == saveNewTab
 	if t.profile.Ephemeral {
 		return nil
 	}
@@ -72,7 +78,25 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 			return err
 		}
 	}
-	return q.SaveBrowserTab(ctx, row, create)
+	visited := time.Now().UnixMilli()
+	if err := q.SaveBrowserTab(ctx, row, create); err != nil {
+		return err
+	}
+	catalog := m.cfg.Runtime.Catalog
+	if catalog != nil && reason != saveDisplay && !failed && !info.VaultTainted && info.Control.LoginReqID == "" {
+		url := journalLocation(info.URL, t.values)
+		if url != "" && url != blankURL {
+			visit := globaldb.BrowserVisit{
+				URL:       url,
+				Title:     capChars(t.values.Scrub(info.Title), 160),
+				VisitedAt: visited,
+			}
+			if err := catalog.RecordVisit(ctx, row.ProfileID, row.BrowserProfile, visit); err != nil {
+				slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID)
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
@@ -103,6 +127,9 @@ func (m *Manager) ReconcileWorkspace(
 	windowIDs func() (map[string]bool, error),
 	liveRun func(string) (bool, error),
 ) error {
+	gate := &m.cfg.Runtime.state.gate
+	gate.RLock()
+	defer gate.RUnlock()
 	defer m.beginIndex(a)()
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
@@ -132,6 +159,15 @@ func (m *Manager) ReconcileWorkspace(
 	return errors.Join(readErr, reconcileErr)
 }
 
+func (m *Manager) discardRetiredTab(ctx context.Context, a Actor, id string) error {
+	m.mu.Lock()
+	if saved, ok := m.dormant[id]; ok && saved.profile == a.ProfileID && saved.workspace == a.WorkspaceID {
+		delete(m.dormant, id)
+	}
+	m.mu.Unlock()
+	return m.markClosed(ctx, a, id)
+}
+
 func (m *Manager) reconcileTab(
 	ctx context.Context,
 	a Actor,
@@ -139,6 +175,28 @@ func (m *Manager) reconcileTab(
 	visible, layoutComplete bool,
 	liveRun func(string) (bool, error),
 ) error {
+	if m.cfg.Runtime.Catalog != nil {
+		profile, err := m.cfg.Runtime.Catalog.GetBrowserProfile(ctx, a.ProfileID, r.BrowserProfile)
+		if errors.Is(err, sql.ErrNoRows) {
+			pending := m.cfg.Runtime.ResetPending
+			if pending != nil && pending(a.ProfileID, WorkspaceStorageID(a.ProfileID, a.WorkspaceID)) {
+				return nil
+			}
+			return m.discardRetiredTab(ctx, a, r.ID)
+		}
+		if err == nil && profile.ClearedAt > 0 && r.UpdatedAt <= profile.ClearedAt {
+			return m.discardRetiredTab(ctx, a, r.ID)
+		}
+		if err != nil {
+			return err
+		}
+		if profile.RequestedRuntime != "" && r.RequestedRuntime != profile.RequestedRuntime {
+			r.RequestedRuntime = profile.RequestedRuntime
+			if err := m.storeTabRuntime(ctx, a, r.ID, r.BrowserProfile, r.RequestedRuntime); err != nil {
+				return err
+			}
+		}
+	}
 	tracked := (r.Autonomous || r.Background) && r.OwnerLoopRunID != ""
 	stopped := false
 	if tracked && liveRun != nil {
@@ -387,8 +445,8 @@ func (m *Manager) closeDormant(ctx context.Context, a Actor, id string, tab dorm
 		case err == nil:
 			delete(m.dormant, id)
 			m.rememberCloseLocked(a, id, reason)
-		case reason == CloseLoopCanceled || reason == CloseLoopEnded:
-			// The next reconciliation can retry the write. A stopped run cannot resume a tab.
+		case reason == CloseLoopCanceled || reason == CloseLoopEnded || reason == CloseProfileCleared:
+			// Reconciliation retries a retired tab. It must not resume.
 			delete(m.dormant, id)
 		default:
 			current.closing = false

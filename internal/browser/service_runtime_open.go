@@ -22,13 +22,12 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 	s := cfg.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
-	if err := m.runtimeAccess(ctx, t.owner); err != nil {
+	if err := m.authorize(ctx, t.owner); err != nil {
 		return err
 	}
 	if !t.profile.Ephemeral {
 		key := ProcessKey{
 			ProfileID:      t.owner.ProfileID,
-			WorkspaceID:    WorkspaceStorageID(t.owner.ProfileID, t.owner.WorkspaceID),
 			BrowserProfile: r.BrowserProfile,
 		}
 		release, err := s.beginOpen(ctx, key)
@@ -120,6 +119,13 @@ func (m *Manager) openProfilePage(
 		if err != nil {
 			return err
 		}
+		// Only a restore can carry a saved runtime that predates the active lease.
+		if t.restore != nil {
+			if active, _, _ := l.State(); active != "" && kind != active {
+				kind = RuntimeAuto
+				auto = true
+			}
+		}
 		kind, err = l.Acquire(t.id, kind, desktop)
 		if err != nil {
 			return err
@@ -140,6 +146,12 @@ func (m *Manager) openProfilePage(
 	}
 	if auto && !first {
 		t.info.RuntimeReason = runtimeLeased
+		if t.restore != nil && t.requestedRuntime != RuntimeAuto && t.requestedRuntime != kind {
+			if err := m.storeTabRuntime(ctx, t.owner, t.id, p.BrowserProfile, string(kind)); err != nil {
+				return err
+			}
+			t.requestedRuntime = kind
+		}
 	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
 		return err
@@ -222,7 +234,7 @@ func (m *Manager) desktopRestoreIntent(t *liveTab) restoreIntent {
 	}
 	for id, other := range m.dormant {
 		if other.closing || other.request.Ephemeral || other.profile != t.owner.ProfileID ||
-			other.workspace != t.owner.WorkspaceID || other.request.BrowserProfile != t.profile.BrowserProfile {
+			other.request.BrowserProfile != t.profile.BrowserProfile {
 			continue
 		}
 		if other.relayLost {

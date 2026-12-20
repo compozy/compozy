@@ -60,6 +60,8 @@ func TestBrowserHandlers(t *testing.T) {
 		const path = "/workspaces/:workspace_id/browser-profiles/:id/clear"
 		router.GET(path+"-preview", h.BrowserOperation("profile-clear"))
 		router.POST(path, h.BrowserOperation("profile-clear"))
+		router.GET("/browser-profiles/:id/clear-preview", h.BrowserOperation("profile-clear"))
+		router.POST("/browser-profiles/:id/clear", h.BrowserOperation("profile-clear"))
 		const target = "/workspaces/ws/browser-profiles/work/clear"
 		for i, tc := range []struct {
 			method, path string
@@ -67,9 +69,15 @@ func TestBrowserHandlers(t *testing.T) {
 		}{
 			{http.MethodGet, target + "-preview", false},
 			{http.MethodPost, target, true},
+			{http.MethodGet, "/browser-profiles/work/clear-preview", false},
+			{http.MethodPost, "/browser-profiles/work/clear", true},
 		} {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			if deprecated := rec.Header().Get("Deprecation") == "true" &&
+				rec.Header().Get("Warning") != ""; deprecated != (i < 2) {
+				t.Fatalf("deprecation headers for %s: %v", tc.path, rec.Header())
+			}
 			var result browser.ProfileClearResult
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
 				result.ID != "work" || result.Cleared != tc.cleared || result.AffectedTabs != 2 || stub.calls != i+1 {

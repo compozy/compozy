@@ -16,6 +16,7 @@ import { useBrowserWindowController } from "./hooks/use-browser-window-controlle
 
 export function BrowserWindow({ windowId }: { windowId: string }) {
   const props = useBrowserWindowController(windowId);
+  if (props.loadingScope && !props.workspaceId) return <Spinner />;
   if (!props.workspaceId) {
     if (props.mode === "tab" && props.tabId) {
       return (

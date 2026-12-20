@@ -95,7 +95,9 @@ type BrowserOK struct {
 type BrowserRelayTicketRequest = browser.RelayTicketRequest
 type BrowserRelayTicket = browser.RelayTicketResult
 type BrowserServersResult struct {
-	Servers []browser.DevServerInfo `json:"servers"`
+	NextCursor string                  `json:"next_cursor,omitempty"`
+	Total      int                     `json:"total,omitempty"`
+	Servers    []browser.DevServerInfo `json:"servers"`
 }
 type BrowserVaultPolicies struct {
 	Policies []browser.VaultBrowserPolicy `json:"policies"`

@@ -34,7 +34,7 @@ func browserVaultRef(ref string) bool {
 }
 
 func browserVaultPolicy(row globaldb.BrowserVaultPolicy) (browser.VaultBrowserPolicy, error) {
-	p := browser.VaultBrowserPolicy{ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Ref: row.Ref}
+	p := browser.VaultBrowserPolicy{ProfileID: row.ProfileID, Ref: row.Ref}
 	if err := json.Unmarshal([]byte(row.AllowedOriginsJSON), &p.AllowedOrigins); err != nil {
 		return browser.VaultBrowserPolicy{}, browserVaultDenied()
 	}
@@ -43,10 +43,10 @@ func browserVaultPolicy(row globaldb.BrowserVaultPolicy) (browser.VaultBrowserPo
 
 func (v browserVault) BrowserPolicy(
 	ctx context.Context,
-	profile, workspace, ref string,
+	profile, ref string,
 ) (browser.VaultBrowserPolicy, bool, error) {
 	var empty browser.VaultBrowserPolicy
-	if !browserVaultRef(ref) || profile == "" || workspace == "" || v.state.providerVault == nil {
+	if !browserVaultRef(ref) || profile == "" || v.state.providerVault == nil {
 		return empty, false, browserVaultDenied()
 	}
 	if _, err := v.state.providerVault.GetMetadata(ctx, ref); err != nil {
@@ -55,7 +55,7 @@ func (v browserVault) BrowserPolicy(
 		}
 		return empty, false, err
 	}
-	row, err := globaldb.GetBrowserVaultPolicy(ctx, v.db.ReadDB(), profile, workspace, ref)
+	row, err := globaldb.GetBrowserVaultPolicy(ctx, v.db.ReadDB(), profile, ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return empty, true, nil
 	}
@@ -72,7 +72,7 @@ func (v browserVault) BrowserPolicy(
 }
 
 func (v browserVault) list(ctx context.Context, a browser.Actor) ([]browser.VaultBrowserPolicy, error) {
-	rows, err := globaldb.ListBrowserVaultPolicies(ctx, v.db.ReadDB(), a.ProfileID, a.WorkspaceID)
+	rows, err := globaldb.ListBrowserVaultPolicies(ctx, v.db.ReadDB(), a.ProfileID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (v browserVault) SaveBrowserPolicy(ctx context.Context, p browser.VaultBrow
 		return err
 	}
 	err = globaldb.SaveBrowserVaultPolicy(ctx, v.db.DB(), globaldb.BrowserVaultPolicy{
-		ProfileID: p.ProfileID, WorkspaceID: p.WorkspaceID, Ref: p.Ref, AllowedOriginsJSON: string(origins),
+		ProfileID: p.ProfileID, Ref: p.Ref, AllowedOriginsJSON: string(origins),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return browserVaultMissing()
@@ -104,15 +104,15 @@ func (v browserVault) SaveBrowserPolicy(ctx context.Context, p browser.VaultBrow
 	return err
 }
 
-func (v browserVault) RemoveBrowserPolicy(ctx context.Context, profile, workspace, ref string) error {
-	return globaldb.DeleteBrowserVaultPolicy(ctx, v.db.DB(), profile, workspace, ref)
+func (v browserVault) RemoveBrowserPolicy(ctx context.Context, profile, ref string) error {
+	return globaldb.DeleteBrowserVaultPolicy(ctx, v.db.DB(), profile, ref)
 }
 
 func (v browserVault) ReadBrowserSecret(ctx context.Context, a browser.Actor, ref, origin string) ([]byte, error) {
 	if origin == "" || a.Kind == browser.ActorApp {
 		return nil, browserVaultDenied()
 	}
-	return v.resolve(ctx, a.ProfileID, a.WorkspaceID, ref, origin)
+	return v.resolve(ctx, a.ProfileID, ref, origin)
 }
 
 // Restore only rebuilds the redaction set. It never inserts a value.
@@ -120,11 +120,11 @@ func (v browserVault) restore(ctx context.Context, key browser.ProcessKey, ref s
 	if key.BrowserProfile == "incognito" {
 		return nil, browserVaultDenied()
 	}
-	return v.resolve(ctx, key.ProfileID, key.WorkspaceID, ref, "")
+	return v.resolve(ctx, key.ProfileID, ref, "")
 }
 
-func (v browserVault) resolve(ctx context.Context, profile, workspace, ref, origin string) ([]byte, error) {
-	if !browserVaultRef(ref) || profile == "" || workspace == "" || v.state.providerVault == nil {
+func (v browserVault) resolve(ctx context.Context, profile, ref, origin string) ([]byte, error) {
+	if !browserVaultRef(ref) || profile == "" || v.state.providerVault == nil {
 		return nil, browserVaultDenied()
 	}
 	allowed := v.state.browserConfig().VaultAllowedOrigins
@@ -138,7 +138,6 @@ func (v browserVault) resolve(ctx context.Context, profile, workspace, ref, orig
 		ctx,
 		v.db.DB(),
 		profile,
-		workspace,
 		ref,
 		func(ctx context.Context, row globaldb.BrowserVaultPolicy) error {
 			policy, err := browserVaultPolicy(row)

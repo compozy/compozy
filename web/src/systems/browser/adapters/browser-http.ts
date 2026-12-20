@@ -2,8 +2,8 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
-import { isAutoComputerId } from "@/lib/computer-scope";
-import type { BrowserCloseReason, BrowserScope } from "../types";
+import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
+import type { BrowserCloseReason, BrowserScope, BrowserProfileScope } from "../types";
 
 export class BrowserApiError extends Error {
   constructor(
@@ -36,17 +36,28 @@ type Options = {
   params?: Params;
   signal?: AbortSignal;
 };
-export function browserPath(scope: BrowserScope, path: string, params?: Params) {
+export function browserPath(
+  scope: BrowserProfileScope & { workspaceId?: string },
+  path: string,
+  params?: Params
+) {
   if (isAutoComputerId(scope.computerId))
     throw new BrowserApiError(
       m.browser_select_a_computer({}, { locale: getLocale() }),
       400,
       "invalid_request"
     );
+  const aggregate =
+    scope.workspaceId === "global" &&
+    ["/browsers", "/browser-servers", "/browser-journal", "/browser-journal/facets"].includes(path);
   const root = path.startsWith("/api/")
     ? ""
-    : "/api/workspaces/" + (scope.workspaceId === "@user" ? "@user" : segment(scope.workspaceId));
+    : aggregate
+      ? "/api"
+      : "/api/workspaces/" +
+        (scope.workspaceId === "@user" ? "@user" : segment(scope.workspaceId ?? ""));
   const query = new URLSearchParams();
+  if (aggregate) query.set("all_workspaces", "true");
   for (const [key, value] of Object.entries({ ...params, profile: scope.profile })) {
     if (value !== undefined && value !== "") query.set(key, String(value));
   }
@@ -80,7 +91,7 @@ async function failure(response: Response) {
 }
 
 async function request(
-  scope: BrowserScope,
+  scope: BrowserProfileScope & { workspaceId?: string },
   path: string,
   { method, body, params, signal }: Options
 ) {
@@ -93,11 +104,33 @@ async function request(
     body: payload,
     headers: typeof payload === "string" ? { "Content-Type": "application/json" } : undefined,
   });
+  if (
+    isRemoteComputerId(scope.computerId) &&
+    [404, 405, 501].includes(response.status) &&
+    (scope.workspaceId === "global" ||
+      path.startsWith("/api/browser-profiles") ||
+      path.startsWith("/api/browser-vault-policies") ||
+      path === "/api/browser-journal/recent-visits")
+  ) {
+    const error = await failure(response);
+    if (error.code === "browser_failed" || response.status === 501) {
+      throw new BrowserApiError(
+        m.browser_update_remote_profile_scope({}, { locale: getLocale() }),
+        501,
+        "browser_scope_unavailable"
+      );
+    }
+    throw error;
+  }
   if (!response.ok) throw await failure(response);
   return response;
 }
 
-export async function json<T>(scope: BrowserScope, path: string, options: Options): Promise<T> {
+export async function json<T>(
+  scope: BrowserProfileScope & { workspaceId?: string },
+  path: string,
+  options: Options
+): Promise<T> {
   const response = await request(scope, path, options);
   const value: unknown = await response.json().catch(() => null);
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -110,6 +143,10 @@ export async function json<T>(scope: BrowserScope, path: string, options: Option
   return value as T;
 }
 
-export async function binary(scope: BrowserScope, path: string, options: Options) {
+export async function binary(
+  scope: BrowserProfileScope & { workspaceId?: string },
+  path: string,
+  options: Options
+) {
   return (await request(scope, path, options)).blob();
 }

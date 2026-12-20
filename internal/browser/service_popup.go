@@ -363,7 +363,7 @@ func (t *liveTab) registerPopup(ctx context.Context, p *popupPage) (err error) {
 	if err := child.startWorkers(ctx, m.cfg); err != nil {
 		return err
 	}
-	if err := m.persist(ctx, child, true); err != nil {
+	if err := m.persist(ctx, child, saveNewTab); err != nil {
 		return err
 	}
 	m.mu.Lock()

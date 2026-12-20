@@ -52,6 +52,19 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	}
 	purges := browserPurges{db: db.DB()}
 	r.Purges = purges
+	r.Catalog = &globaldb.BrowserCatalog{DB: db.DB()}
+	r.AuthorizeProfile = s.authorizeBrowserProfile
+	r.WorkspaceIDs = func(ctx context.Context) ([]string, error) {
+		workspaces, err := s.workspaceResolver.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		ids := []string{"@user"}
+		for _, ws := range workspaces {
+			ids = append(ids, ws.ID)
+		}
+		return ids, nil
+	}
 	r.ProfileIDs = func(ctx context.Context) ([]string, error) {
 		if s.profiles == nil {
 			return nil, errors.New("the profile registry is unavailable")

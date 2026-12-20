@@ -4,94 +4,41 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// ClearSessionRuntime Clear the default runtime for future prompts
-func (c *Client) ClearSessionRuntime(ctx context.Context, params ClearSessionRuntimeParams) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/runtime"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	query.Set("expected_revision", strconv.FormatInt(params.ExpectedRevision, 10))
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
+// CancelComputerSetupParams carries the path, query, and header parameters.
+type CancelComputerSetupParams struct {
+	SetupID string `url:"setup_id"`
+}
+
+// CancelComputerSetup Cancel an unlinked SSH setup
+func (c *Client) CancelComputerSetup(ctx context.Context, params CancelComputerSetupParams) (*ComputerSetupCanceled, error) {
+	path := "/api/computers/setups/{setup_id}"
+	path = strings.ReplaceAll(path, "{setup_id}", url.PathEscape(params.SetupID))
+	var out ComputerSetupCanceled
 	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CloseCmdPaletteViewSessionParams carries the path, query, and header parameters.
-type CloseCmdPaletteViewSessionParams struct {
-	Session             string `url:"session"`
-	XCompozyClientToken string `url:"X-Compozy-Client-Token"`
-}
-
-// CloseCmdPaletteViewSession Close one programmable command palette view
-func (c *Client) CloseCmdPaletteViewSession(ctx context.Context, params CloseCmdPaletteViewSessionParams) (*CmdPaletteViewSessionClosed, error) {
-	path := "/api/cmd-palette/view-sessions/{session}"
-	path = strings.ReplaceAll(path, "{session}", url.PathEscape(params.Session))
-	headers := http.Header{}
-	headers.Set("X-Compozy-Client-Token", params.XCompozyClientToken)
-	var out CmdPaletteViewSessionClosed
-	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CloseSessionComponentLiveParams carries the path, query, and header parameters.
-type CloseSessionComponentLiveParams struct {
-	SessionID         string  `url:"session_id"`
-	BlockID           string  `url:"block_id"`
-	Profile           *string `url:"profile"`
-	ViewSession       string  `url:"view_session"`
-	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
-}
-
-// CloseSessionComponentLive Close a live transcript component Experimental: pin the exact SDK version.
-func (c *Client) CloseSessionComponentLive(ctx context.Context, params CloseSessionComponentLiveParams) (*CloseSessionComponentLiveResponse, error) {
-	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
-	headers := http.Header{}
-	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CloseSessionComponentLiveResponse
-	if err := c.doContent(ctx, "DELETE", path, headers, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompactSessionParams carries the path, query, and header parameters.
-type CompactSessionParams struct {
+// CancelLoopNodeParams carries the path, query, and header parameters.
+type CancelLoopNodeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
+	RunID       string  `url:"run_id"`
+	NodeID      string  `url:"node_id"`
 	Profile     *string `url:"profile"`
 }
 
-// CompactSession Request advertised native agent compaction (experimental) Experimental: pin the exact SDK version.
-func (c *Client) CompactSession(ctx context.Context, params CompactSessionParams, body SessionCompactRequest) (*SessionCompactResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/compact"
+// CancelLoopNode Cancel one Loop node
+func (c *Client) CancelLoopNode(ctx context.Context, params CancelLoopNodeParams, body LoopNodeMutationRequest) (*LoopMutationResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/{node_id}/cancel"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{node_id}", url.PathEscape(params.NodeID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -99,95 +46,25 @@ func (c *Client) CompactSession(ctx context.Context, params CompactSessionParams
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionCompactResponse
+	var out LoopMutationResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CompleteMCPAuthCallbackParams carries the path, query, and header parameters.
-type CompleteMCPAuthCallbackParams struct {
-	Code  *string `url:"code"`
-	State string  `url:"state"`
-	Error *string `url:"error"`
-}
-
-// CompleteMCPAuthCallback Complete a loopback MCP OAuth browser redirect
-func (c *Client) CompleteMCPAuthCallback(ctx context.Context, params CompleteMCPAuthCallbackParams) (*string, error) {
-	path := "/api/mcp/oauth/callback"
-	query := url.Values{}
-	if params.Code != nil {
-		query.Set("code", *params.Code)
-	}
-	query.Set("state", params.State)
-	if params.Error != nil {
-		query.Set("error", *params.Error)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out string
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "text/html"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompleteOnboarding Mark first-run onboarding as completed
-func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
-	path := "/api/onboarding/complete"
-	var out OnboardingStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CompletePeerComputerMoveParams carries the path, query, and header parameters.
-type CompletePeerComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// CompletePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
-func (c *Client) CompletePeerComputerMove(ctx context.Context, params CompletePeerComputerMoveParams, body CompleteRequest) (*AbortPeerComputerMoveResponse, error) {
-	path := "/api/session-moves/peer/{move_id}/complete"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out AbortPeerComputerMoveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ConfirmComputerMoveParams carries the path, query, and header parameters.
-type ConfirmComputerMoveParams struct {
-	MoveID string `url:"move_id"`
-}
-
-// ConfirmComputerMove Confirm a changed writer list
-func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputerMoveParams, body ConfirmComputerMoveRequest) (*ComputerMoveStatusResponse, error) {
-	path := "/api/session-moves/{move_id}/confirm"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	var out ComputerMoveStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ContinueSessionParams carries the path, query, and header parameters.
-type ContinueSessionParams struct {
+// CancelLoopRunParams carries the path, query, and header parameters.
+type CancelLoopRunParams struct {
 	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
+	RunID       string  `url:"run_id"`
 	Profile     *string `url:"profile"`
 }
 
-// ContinueSession Continue a session with another agent, runtime, or declared route
-func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionParams, body ContinueSessionRequest) (*SessionDeriveResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/continue"
+// CancelLoopRun Cancel one Loop run
+func (c *Client) CancelLoopRun(ctx context.Context, params CancelLoopRunParams, body map[string]any) (*LoopMutationResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/cancel"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -195,24 +72,22 @@ func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionPara
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionDeriveResponse
+	var out LoopMutationResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ControlTerminalRecordingParams carries the path, query, and header parameters.
-type ControlTerminalRecordingParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
+// CancelPendingToolApprovalParams carries the path, query, and header parameters.
+type CancelPendingToolApprovalParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
 }
 
-// ControlTerminalRecording Start or stop terminal recording
-func (c *Client) ControlTerminalRecording(ctx context.Context, params ControlTerminalRecordingParams, body TerminalRecordingRequest) (*TerminalRecordingResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/recording"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+// CancelPendingToolApproval Cancel one pending tool approval
+func (c *Client) CancelPendingToolApproval(ctx context.Context, params CancelPendingToolApprovalParams) (*ToolApprovalStatusResponse, error) {
+	path := "/api/tools/approvals/{id}/cancel"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
 	if params.Profile != nil {
@@ -221,31 +96,27 @@ func (c *Client) ControlTerminalRecording(ctx context.Context, params ControlTer
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out TerminalRecordingResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out ToolApprovalStatusResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateAccountToken Create an account token for local use
-func (c *Client) CreateAccountToken(ctx context.Context, body AccountTokenCreate) (*AccountTokenCreated, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenCreated
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
+// CancelQueuedSessionPromptParams carries the path, query, and header parameters.
+type CancelQueuedSessionPromptParams struct {
+	WorkspaceID  string  `url:"workspace_id"`
+	SessionID    string  `url:"session_id"`
+	QueueEntryID string  `url:"queue_entry_id"`
+	Profile      *string `url:"profile"`
 }
 
-// CreateAgentParams carries the path, query, and header parameters.
-type CreateAgentParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAgent Create a global or workspace-local AGENT.md definition
-func (c *Client) CreateAgent(ctx context.Context, params CreateAgentParams, body CreateAgentRequest) (*AgentResponse, error) {
-	path := "/api/agents"
+// CancelQueuedSessionPrompt Cancel a queued session prompt entry
+func (c *Client) CancelQueuedSessionPrompt(ctx context.Context, params CancelQueuedSessionPromptParams) (*SendPromptResultResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue/{queue_entry_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{queue_entry_id}", url.PathEscape(params.QueueEntryID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -253,99 +124,27 @@ func (c *Client) CreateAgent(ctx context.Context, params CreateAgentParams, body
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out SendPromptResultResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateAgentInstanceParams carries the path, query, and header parameters.
-type CreateAgentInstanceParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAgentInstance Create an always-on agent instance
-func (c *Client) CreateAgentInstance(ctx context.Context, params CreateAgentInstanceParams, body AgentInstanceCreateRequest) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAppToken Create an app token and reveal its bearer secret once Experimental: pin the exact SDK version.
-func (c *Client) CreateAppToken(ctx context.Context, body CreateAppTokenRequest) (*AppTokenIssuedResponse, error) {
-	path := "/api/app-tokens"
-	var out AppTokenIssuedResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAutomationJobParams carries the path, query, and header parameters.
-type CreateAutomationJobParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAutomationJob Create an automation job
-func (c *Client) CreateAutomationJob(ctx context.Context, params CreateAutomationJobParams, body CreateJobRequest) (*JobResponse, error) {
-	path := "/api/automation/jobs"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JobResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAutomationTriggerParams carries the path, query, and header parameters.
-type CreateAutomationTriggerParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAutomationTrigger Create an automation trigger
-func (c *Client) CreateAutomationTrigger(ctx context.Context, params CreateAutomationTriggerParams, body CreateTriggerRequest) (*TriggerResponse, error) {
-	path := "/api/automation/triggers"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TriggerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateLoopParams carries the path, query, and header parameters.
-type CreateLoopParams struct {
+// CancelSessionMonitorParams carries the path, query, and header parameters.
+type CancelSessionMonitorParams struct {
 	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	MonitorID   string  `url:"monitor_id"`
 	Profile     *string `url:"profile"`
 }
 
-// CreateLoop Create or fork a Loop definition
-func (c *Client) CreateLoop(ctx context.Context, params CreateLoopParams, body CreateLoopRequest) (*LoopResponse, error) {
-	path := "/api/workspaces/{workspace_id}/loops"
+// CancelSessionMonitor Cancel a session monitor without waking the session
+func (c *Client) CancelSessionMonitor(ctx context.Context, params CancelSessionMonitorParams) (*SessionMonitorResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/monitors/{monitor_id}/cancel"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{monitor_id}", url.PathEscape(params.MonitorID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -353,31 +152,259 @@ func (c *Client) CreateLoop(ctx context.Context, params CreateLoopParams, body C
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out LoopResponse
+	var out SessionMonitorResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSessionPromptParams carries the path, query, and header parameters.
+type CancelSessionPromptParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// CancelSessionPrompt Cancel the active session prompt
+func (c *Client) CancelSessionPrompt(ctx context.Context, params CancelSessionPromptParams) (*SessionPromptCancelResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionPromptCancelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSettingsUpdate Cancel and archive a dormant software update operation
+func (c *Client) CancelSettingsUpdate(ctx context.Context) (*SettingsUpdateCancelResponse, error) {
+	path := "/api/settings/update/cancel"
+	var out SettingsUpdateCancelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSubagentParams carries the path, query, and header parameters.
+type CancelSubagentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SubagentID  string  `url:"subagent_id"`
+	Profile     *string `url:"profile"`
+}
+
+// CancelSubagent Cancel a delegated subagent
+func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams, body SubagentCancelRequest) (*SubagentCancelPayload, error) {
+	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SubagentCancelPayload
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateProfile Create a profile
-func (c *Client) CreateProfile(ctx context.Context, body ContractCreateProfileRequest) (*Profile, error) {
-	path := "/api/profiles"
-	var out Profile
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+// CancelWorktreeCreateParams carries the path, query, and header parameters.
+type CancelWorktreeCreateParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	WorktreeID  string `url:"worktree_id"`
+}
+
+// CancelWorktreeCreate Cancel a pending worktree creation
+func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
+}
+
+// CancelWorktreeExitActionParams carries the path, query, and header parameters.
+type CancelWorktreeExitActionParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	WorktreeID  string `url:"worktree_id"`
+}
+
+// CancelWorktreeExitAction Cancel a worktree exit action
+func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// CaptureDaemonProfileParams carries the path, query, and header parameters.
+type CaptureDaemonProfileParams struct {
+	Kind    string `url:"kind"`
+	Seconds *int   `url:"seconds"`
+}
+
+// CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
+func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
+	path := "/api/daemon/profile/{kind}"
+	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
+	query := url.Values{}
+	if params.Seconds != nil {
+		query.Set("seconds", strconv.Itoa(*params.Seconds))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateSessionParams carries the path, query, and header parameters.
-type CreateSessionParams struct {
+// CheckAgentInstanceParams carries the path, query, and header parameters.
+type CheckAgentInstanceParams struct {
+	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
 }
 
-// CreateSession Create a session
-func (c *Client) CreateSession(ctx context.Context, params CreateSessionParams, body CreateSessionRequest) (*SessionResponse, error) {
-	path := "/api/sessions"
+// CheckAgentInstance Run a check, inspect gates or preview read-only tools
+func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstanceParams, body AgentInstanceCheckRequest) (*AgentInstanceCheckResponse, error) {
+	path := "/api/agent-instances/{id}/check"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceCheckResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckComputerMoveTarget Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) CheckComputerMoveTarget(ctx context.Context, body CheckTargetRequest) (*MoveTargetInspection, error) {
+	path := "/api/session-moves/peer/check-target"
+	var out MoveTargetInspection
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSessionMCPParams carries the path, query, and header parameters.
+type CheckSessionMCPParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Name        string  `url:"name"`
+	Owner       *string `url:"owner"`
+	Profile     *string `url:"profile"`
+}
+
+// CheckSessionMCP Retry discovery for one session MCP server without restarting the runtime
+func (c *Client) CheckSessionMCP(ctx context.Context, params CheckSessionMCPParams) (*MCP, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/mcp/servers/{name}/check"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MCP
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSettingsMCPServerParams carries the path, query, and header parameters.
+type CheckSettingsMCPServerParams struct {
+	Name        string  `url:"name"`
+	Scope       string  `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	Owner       *string `url:"owner"`
+}
+
+// CheckSettingsMCPServer Retry one scoped MCP server runtime probe
+func (c *Client) CheckSettingsMCPServer(ctx context.Context, params CheckSettingsMCPServerParams) (*SettingsMCPServerItemPayload, error) {
+	path := "/api/settings/mcp-servers/{name}/check"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPServerItemPayload
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSettingsUpdate Refresh update discovery, limited to one upstream check per minute
+func (c *Client) CheckSettingsUpdate(ctx context.Context) (*SettingsUpdateResponse, error) {
+	path := "/api/settings/update/check"
+	var out SettingsUpdateResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckoutAccount Start a Pro checkout
+func (c *Client) CheckoutAccount(ctx context.Context, body AccountCheckoutRequest) (*AccountBillingResponse, error) {
+	path := "/api/account/checkout"
+	var out AccountBillingResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ClearSessionConversationParams carries the path, query, and header parameters.
+type ClearSessionConversationParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ClearSessionConversation Clear conversation history and restart the session context
+func (c *Client) ClearSessionConversation(ctx context.Context, params ClearSessionConversationParams) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clear"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -386,50 +413,38 @@ func (c *Client) CreateSession(ctx context.Context, params CreateSessionParams, 
 		path += "?" + query.Encode()
 	}
 	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateSessionFolderParams carries the path, query, and header parameters.
-type CreateSessionFolderParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
+// ClearSessionInputsParams carries the path, query, and header parameters.
+type ClearSessionInputsParams struct {
+	WorkspaceID       string  `url:"workspace_id"`
+	SessionID         string  `url:"session_id"`
+	ExpectedQueuedIds *string `url:"expected_queued_ids"`
+	Profile           *string `url:"profile"`
 }
 
-// CreateSessionFolder Create a session folder
-func (c *Client) CreateSessionFolder(ctx context.Context, params CreateSessionFolderParams, body CreateSessionFolderRequest) (*SessionFolderResponse, error) {
-	path := "/api/workspaces/{workspace_id}/session-folders"
+// ClearSessionInputs Clear queued input with attributed per-entry traces
+func (c *Client) ClearSessionInputs(ctx context.Context, params ClearSessionInputsParams) (*SessionInputClearResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
+	if params.ExpectedQueuedIds != nil {
+		query.Set("expected_queued_ids", *params.ExpectedQueuedIds)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out SessionFolderResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	var out SessionInputClearResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CreateSupportBundle Create a support bundle
-func (c *Client) CreateSupportBundle(ctx context.Context, body CreateSupportBundleRequest) (*SupportBundleOperationResponse, error) {
-	path := "/api/support/bundles"
-	var out SupportBundleOperationResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateTerminalParams carries the path, query, and header parameters.
-type CreateTerminalParams struct {
-	WorkspaceID             string  `url:"workspace_id"`
-	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
-	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
-	Profile                 *string `url:"profile"`
 }

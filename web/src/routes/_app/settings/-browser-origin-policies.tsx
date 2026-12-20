@@ -33,12 +33,11 @@ function validOrigin(text: string) {
 
 interface Props {
   scope: BrowserScope;
-  workspaceName: string;
   api: BrowserSettingsApi;
   policies: UseQueryResult<OperationResponse<"browserVaultPolicies", 200>>;
 }
 
-export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: Props) {
+export function BrowserOriginPolicies({ scope, api, policies }: Props) {
   const locale = useLocale();
 
   const secrets = useQuery({
@@ -61,7 +60,7 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
         </BrowserSettingLabel>
       }
       description={m.web_routes_choose_which_sites_can_use_secrets_from_profile(
-        { profile: scope.profile, workspace: workspaceName },
+        { profile: scope.profile },
         { locale }
       )}
       action={

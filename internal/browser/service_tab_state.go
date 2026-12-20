@@ -216,7 +216,10 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	}
 	m.mu.Unlock()
 	var checkpointErr error
-	if reason != "" && !t.profile.Ephemeral {
+	if reason == CloseProfileCleared {
+		// Never export old cookies into a generation that replaced this tab.
+		checkpointErr = m.markClosed(ctx, t.owner, t.id)
+	} else if reason != "" && !t.profile.Ephemeral {
 		started := time.Now()
 		release, err := m.prepareTabClose(ctx, t)
 		switch {

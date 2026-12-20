@@ -15,7 +15,8 @@ export interface BrowserWorkspaceJournalProps extends BrowserScope {
   sessions?: readonly BrowserSessionTarget[];
   tabId?: string;
   journalKind?: string;
-  onOpenTab?: (id: string) => void;
+  projectNames?: Record<string, string>;
+  onOpenTab?: (id: string, owner?: string) => void;
   onOpenStart?: () => void;
   onOpenSession?: (id: string) => void;
 }
@@ -86,12 +87,24 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
           : undefined,
     };
   });
+  function artifactScope(id: string) {
+    return props.workspaceId === "global"
+      ? {
+          ...props,
+          workspaceId: journal.entries.find(entry => entry.artifact_id === id)?.workspace_id ?? "",
+        }
+      : props;
+  }
   const now = new Date(journal.dataUpdatedAt);
   const items = journal.entries.map((entry): JournalItem => {
     const tab = live.get(entry.tab_id);
     const sessionId = entry.session_id;
     return {
       entry,
+      project:
+        props.workspaceId === "global" && entry.workspace_id
+          ? (props.projectNames?.[entry.workspace_id] ?? entry.workspace_id)
+          : undefined,
       day: journalDay(entry.created_at, now, locale),
       actor: actorName(entry, locale),
       sessionId,
@@ -122,13 +135,22 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
       outcomes={catalog?.outcomes}
       total={journal.hasNextPage && total && total > items.length ? total : undefined}
       onStart={props.onOpenStart}
-      onOpenTab={props.onOpenTab}
+      onOpenTab={
+        props.onOpenTab
+          ? id =>
+              props.onOpenTab?.(
+                id,
+                live.get(id)?.workspace_id ??
+                  journal.entries.find(entry => entry.tab_id === id)?.workspace_id
+              )
+          : undefined
+      }
       onOpenSession={props.onOpenSession}
       artifact={(id, full) =>
         full ? (
-          <BrowserJournalArtifact scope={props} id={id} />
+          <BrowserJournalArtifact scope={artifactScope(id)} id={id} />
         ) : (
-          <BrowserJournalThumbnail scope={props} id={id} />
+          <BrowserJournalThumbnail scope={artifactScope(id)} id={id} />
         )
       }
     />

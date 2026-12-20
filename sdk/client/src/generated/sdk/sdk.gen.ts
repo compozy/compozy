@@ -147,6 +147,9 @@ import type {
   BrowserControlResponses,
   BrowserCookieBatchData,
   BrowserCookieBatchErrors,
+  BrowserCookieBatchForProfileData,
+  BrowserCookieBatchForProfileErrors,
+  BrowserCookieBatchForProfileResponses,
   BrowserCookieBatchResponses,
   BrowserDownloadData,
   BrowserDownloadDismissData,
@@ -175,12 +178,21 @@ import type {
   BrowserJournalExportData,
   BrowserJournalExportErrors,
   BrowserJournalExportResponses,
+  BrowserJournalFacetsAllData,
+  BrowserJournalFacetsAllErrors,
+  BrowserJournalFacetsAllResponses,
   BrowserJournalFacetsData,
   BrowserJournalFacetsErrors,
   BrowserJournalFacetsResponses,
+  BrowserJournalListAllData,
+  BrowserJournalListAllErrors,
+  BrowserJournalListAllResponses,
   BrowserJournalListData,
   BrowserJournalListErrors,
   BrowserJournalListResponses,
+  BrowserListAllData,
+  BrowserListAllErrors,
+  BrowserListAllResponses,
   BrowserListData,
   BrowserListErrors,
   BrowserListResponses,
@@ -210,24 +222,45 @@ import type {
   BrowserPickResponses,
   BrowserProfileClearData,
   BrowserProfileClearErrors,
+  BrowserProfileClearForProfileData,
+  BrowserProfileClearForProfileErrors,
+  BrowserProfileClearForProfileResponses,
   BrowserProfileClearPreviewData,
   BrowserProfileClearPreviewErrors,
+  BrowserProfileClearPreviewForProfileData,
+  BrowserProfileClearPreviewForProfileErrors,
+  BrowserProfileClearPreviewForProfileResponses,
   BrowserProfileClearPreviewResponses,
   BrowserProfileClearResponses,
   BrowserProfileCreateData,
   BrowserProfileCreateErrors,
+  BrowserProfileCreateForProfileData,
+  BrowserProfileCreateForProfileErrors,
+  BrowserProfileCreateForProfileResponses,
   BrowserProfileCreateResponses,
   BrowserProfileDeleteData,
   BrowserProfileDeleteErrors,
+  BrowserProfileDeleteForProfileData,
+  BrowserProfileDeleteForProfileErrors,
+  BrowserProfileDeleteForProfileResponses,
   BrowserProfileDeleteResponses,
   BrowserProfileImportData,
   BrowserProfileImportErrors,
+  BrowserProfileImportForProfileData,
+  BrowserProfileImportForProfileErrors,
+  BrowserProfileImportForProfileResponses,
   BrowserProfileImportResponses,
   BrowserProfilesData,
   BrowserProfilesErrors,
+  BrowserProfilesForProfileData,
+  BrowserProfilesForProfileErrors,
+  BrowserProfilesForProfileResponses,
   BrowserProfilesResponses,
   BrowserRecentVisitsData,
   BrowserRecentVisitsErrors,
+  BrowserRecentVisitsForProfileData,
+  BrowserRecentVisitsForProfileErrors,
+  BrowserRecentVisitsForProfileResponses,
   BrowserRecentVisitsResponses,
   BrowserRelayTicketData,
   BrowserRelayTicketErrors,
@@ -241,6 +274,9 @@ import type {
   BrowserSaveScreenshotData,
   BrowserSaveScreenshotErrors,
   BrowserSaveScreenshotResponses,
+  BrowserServersAllData,
+  BrowserServersAllErrors,
+  BrowserServersAllResponses,
   BrowserServersData,
   BrowserServersErrors,
   BrowserServersResponses,
@@ -258,12 +294,21 @@ import type {
   BrowserUploadsResponses,
   BrowserVaultDeleteData,
   BrowserVaultDeleteErrors,
+  BrowserVaultDeleteForProfileData,
+  BrowserVaultDeleteForProfileErrors,
+  BrowserVaultDeleteForProfileResponses,
   BrowserVaultDeleteResponses,
   BrowserVaultPoliciesData,
   BrowserVaultPoliciesErrors,
+  BrowserVaultPoliciesForProfileData,
+  BrowserVaultPoliciesForProfileErrors,
+  BrowserVaultPoliciesForProfileResponses,
   BrowserVaultPoliciesResponses,
   BrowserVaultPutData,
   BrowserVaultPutErrors,
+  BrowserVaultPutForProfileData,
+  BrowserVaultPutForProfileErrors,
+  BrowserVaultPutForProfileResponses,
   BrowserVaultPutResponses,
   BrowserWaitData,
   BrowserWaitErrors,
@@ -4740,6 +4785,339 @@ export class automation extends HeyApiClient {
 
 export class workspaces extends HeyApiClient {
   /**
+   * Browser journal list across all projects and User
+   */
+  public browserJournalListAll<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserJournalListAllData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalListAllResponses,
+    BrowserJournalListAllErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserJournalListAllResponses,
+      BrowserJournalListAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal",
+      ...options,
+    });
+  }
+
+  /**
+   * List journal facets across all projects and User
+   */
+  public browserJournalFacetsAll<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserJournalFacetsAllData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalFacetsAllResponses,
+    BrowserJournalFacetsAllErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserJournalFacetsAllResponses,
+      BrowserJournalFacetsAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal/facets",
+      ...options,
+    });
+  }
+
+  /**
+   * List up to 32 recent visits
+   */
+  public browserRecentVisitsForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserRecentVisitsForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserRecentVisitsForProfileResponses,
+    BrowserRecentVisitsForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserRecentVisitsForProfileResponses,
+      BrowserRecentVisitsForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-journal/recent-visits",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profiles
+   */
+  public browserProfilesForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserProfilesForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfilesForProfileResponses,
+    BrowserProfilesForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserProfilesForProfileResponses,
+      BrowserProfilesForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile create
+   */
+  public browserProfileCreateForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileCreateForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileCreateForProfileResponses,
+    BrowserProfileCreateForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileCreateForProfileResponses,
+      BrowserProfileCreateForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser profile delete
+   */
+  public browserProfileDeleteForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileDeleteForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileDeleteForProfileResponses,
+    BrowserProfileDeleteForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserProfileDeleteForProfileResponses,
+      BrowserProfileDeleteForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile clear
+   */
+  public browserProfileClearForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearForProfileResponses,
+    BrowserProfileClearForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileClearForProfileResponses,
+      BrowserProfileClearForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/clear",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a browser profile clear
+   */
+  public browserProfileClearPreviewForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileClearPreviewForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileClearPreviewForProfileResponses,
+    BrowserProfileClearPreviewForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserProfileClearPreviewForProfileResponses,
+      BrowserProfileClearPreviewForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/clear-preview",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser profile import
+   */
+  public browserProfileImportForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserProfileImportForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserProfileImportForProfileResponses,
+    BrowserProfileImportForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserProfileImportForProfileResponses,
+      BrowserProfileImportForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/cookies/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser cookie batch
+   */
+  public browserCookieBatchForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserCookieBatchForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserCookieBatchForProfileResponses,
+    BrowserCookieBatchForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserCookieBatchForProfileResponses,
+      BrowserCookieBatchForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-profiles/{id}/cookies/import-batch",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Browser servers across all projects and User
+   */
+  public browserServersAll<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserServersAllData, ThrowOnError>
+  ): RequestResult<BrowserServersAllResponses, BrowserServersAllErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      BrowserServersAllResponses,
+      BrowserServersAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-servers",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault delete
+   */
+  public browserVaultDeleteForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultDeleteForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultDeleteForProfileResponses,
+    BrowserVaultDeleteForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      BrowserVaultDeleteForProfileResponses,
+      BrowserVaultDeleteForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault policies
+   */
+  public browserVaultPoliciesForProfile<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserVaultPoliciesForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultPoliciesForProfileResponses,
+    BrowserVaultPoliciesForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserVaultPoliciesForProfileResponses,
+      BrowserVaultPoliciesForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser vault put
+   */
+  public browserVaultPutForProfile<ThrowOnError extends boolean = true>(
+    options: Options<BrowserVaultPutForProfileData, ThrowOnError>
+  ): RequestResult<
+    BrowserVaultPutForProfileResponses,
+    BrowserVaultPutForProfileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).put<
+      BrowserVaultPutForProfileResponses,
+      BrowserVaultPutForProfileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser-vault-policies",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Browser relay ticket
    */
   public browserRelayTicket<ThrowOnError extends boolean = true>(
@@ -4816,6 +5194,24 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/browser/import-sources",
+      ...options,
+    });
+  }
+
+  /**
+   * Browser list across all projects and User
+   */
+  public browserListAll<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserListAllData, ThrowOnError>
+  ): RequestResult<BrowserListAllResponses, BrowserListAllErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      BrowserListAllResponses,
+      BrowserListAllErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browsers",
       ...options,
     });
   }
@@ -5248,7 +5644,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * List up to 32 recent visits
+   * List up to 32 recent visits (deprecated, remove in v0.8.15)
    */
   public browserRecentVisits<ThrowOnError extends boolean = true>(
     options: Options<BrowserRecentVisitsData, ThrowOnError>
@@ -5266,7 +5662,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profiles
+   * Browser profiles (deprecated, remove in v0.8.15)
    */
   public browserProfiles<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfilesData, ThrowOnError>
@@ -5284,7 +5680,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile create
+   * Browser profile create (deprecated, remove in v0.8.15)
    */
   public browserProfileCreate<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileCreateData, ThrowOnError>
@@ -5311,7 +5707,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile delete
+   * Browser profile delete (deprecated, remove in v0.8.15)
    */
   public browserProfileDelete<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileDeleteData, ThrowOnError>
@@ -5334,7 +5730,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile clear
+   * Browser profile clear (deprecated, remove in v0.8.15)
    */
   public browserProfileClear<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileClearData, ThrowOnError>
@@ -5352,7 +5748,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Preview a browser profile clear
+   * Preview a browser profile clear (deprecated, remove in v0.8.15)
    */
   public browserProfileClearPreview<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileClearPreviewData, ThrowOnError>
@@ -5375,7 +5771,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser cookie batch
+   * Browser cookie batch (deprecated, remove in v0.8.15)
    */
   public browserCookieBatch<ThrowOnError extends boolean = true>(
     options: Options<BrowserCookieBatchData, ThrowOnError>
@@ -5397,7 +5793,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile import
+   * Browser profile import (deprecated, remove in v0.8.15)
    */
   public browserProfileImport<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileImportData, ThrowOnError>
@@ -5442,7 +5838,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser vault delete
+   * Browser vault delete (deprecated, remove in v0.8.15)
    */
   public browserVaultDelete<ThrowOnError extends boolean = true>(
     options: Options<BrowserVaultDeleteData, ThrowOnError>
@@ -5460,7 +5856,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser vault policies
+   * Browser vault policies (deprecated, remove in v0.8.15)
    */
   public browserVaultPolicies<ThrowOnError extends boolean = true>(
     options: Options<BrowserVaultPoliciesData, ThrowOnError>
@@ -5483,7 +5879,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser vault put
+   * Browser vault put (deprecated, remove in v0.8.15)
    */
   public browserVaultPut<ThrowOnError extends boolean = true>(
     options: Options<BrowserVaultPutData, ThrowOnError>

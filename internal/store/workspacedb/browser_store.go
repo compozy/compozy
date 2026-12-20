@@ -52,7 +52,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 	}
 }
 
-// SaveBrowserTab commits the tab and its recent URL together. Updates preserve the creator and Vault binding.
+// SaveBrowserTab commits the workspace tab. Updates preserve the creator and Vault binding.
 func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) error {
 	if tab.Zoom == 0 {
 		tab.Zoom = 1
@@ -109,12 +109,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				return sql.ErrNoRows
 			}
 		}
-		if tab.LastURL == "about:blank" {
-			return nil
-		}
-		return q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{
-			ProfileID: tab.ProfileID, Url: tab.LastURL, Title: tab.Title, VisitedAt: now,
-		})
+		return nil
 	})
 }
 

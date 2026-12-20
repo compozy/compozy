@@ -17,6 +17,7 @@ export { browserQueries } from "./lib/query-options";
 export { pendingBrowserAnnotationsStore } from "./stores/pending-browser-annotations-store";
 export {
   type BrowserScope,
+  type BrowserProfileScope,
   type BrowserStatus,
   type BrowserInstalling,
   type BrowserTab,

@@ -3,6 +3,7 @@ import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi as api } from "../adapters/browser-api";
 import type {
   BrowserScope,
+  BrowserProfileScope,
   BrowserFacetFilters,
   BrowserJournalFilters,
   BrowserLogFilters,
@@ -38,13 +39,12 @@ export const browserQueries = {
       retry: false,
       enabled: active(scope),
     }),
-  recentVisits: (scope: BrowserScope) =>
+  recentVisits: (scope: BrowserProfileScope) =>
     queryOptions({
       queryKey: keys.recentVisits(scope),
       queryFn: ({ signal }) => api.recentVisits(scope, signal),
       refetchInterval: journalRecovery,
       retry: false,
-      enabled: active(scope),
     }),
   downloads: (scope: BrowserScope, tab: string) =>
     queryOptions({
@@ -70,11 +70,10 @@ export const browserQueries = {
       staleTime: Infinity,
       retry: false,
     }),
-  engine: (scope: BrowserScope) =>
+  engine: (scope: BrowserProfileScope) =>
     queryOptions({
       queryKey: keys.engine(scope),
       queryFn: ({ signal }) => api.status(scope, signal),
-      enabled: active(scope),
       refetchInterval: query => (query.state.data?.engine.state === "installing" ? 1200 : false),
     }),
   tabs: (scope: BrowserScope) =>
@@ -95,26 +94,24 @@ export const browserQueries = {
       enabled: active(scope) && Boolean(id),
       retry: false,
     }),
-  clearPreview: (scope: BrowserScope, id: string) =>
+  clearPreview: (scope: BrowserProfileScope, id: string) =>
     queryOptions({
       queryKey: keys.clearPreview(scope, id),
       queryFn: ({ signal }) => api.previewProfileClear(scope, id, signal),
-      enabled: active(scope) && Boolean(id),
+      enabled: Boolean(id),
       refetchOnMount: "always",
       gcTime: 0,
       retry: false,
     }),
-  profiles: (scope: BrowserScope) =>
+  profiles: (scope: BrowserProfileScope) =>
     queryOptions({
       queryKey: keys.profiles(scope),
       queryFn: ({ signal }) => api.profiles(scope, signal),
-      enabled: active(scope),
     }),
-  importSources: (scope: BrowserScope) =>
+  importSources: (scope: BrowserProfileScope) =>
     queryOptions({
       queryKey: keys.importSources(scope),
       queryFn: ({ signal }) => api.importSources(scope, signal),
-      enabled: active(scope),
       retry: false,
     }),
   servers: (scope: BrowserScope) =>
@@ -124,11 +121,10 @@ export const browserQueries = {
       enabled: active(scope),
       refetchInterval: 15000,
     }),
-  policies: (scope: BrowserScope) =>
+  policies: (scope: BrowserProfileScope) =>
     queryOptions({
       queryKey: keys.policies(scope),
       queryFn: ({ signal }) => api.vaultPolicies(scope, signal),
-      enabled: active(scope),
     }),
   login: (scope: BrowserScope, tab: string, id: string) =>
     queryOptions({

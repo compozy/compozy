@@ -1,6 +1,7 @@
 import type { OperationRequestBody as Body, OperationResponse as Result } from "@/lib/api-contract";
 import type {
   BrowserScope,
+  BrowserProfileScope,
   BrowserFacetFilters,
   BrowserDialogAnswer,
   BrowserThumbnailWidth,
@@ -13,25 +14,24 @@ import type {
 import { binary, json, segment } from "./browser-http";
 
 const tab = (id: string) => "/browsers/" + segment(id);
-const profile = (id: string) => "/browser-profiles/" + segment(id);
+const profile = (id: string) => "/api/browser-profiles/" + segment(id);
 const annotation = (tabId: string, id: string) => tab(tabId) + "/annotations/" + segment(id);
 const login = (tabId: string, id: string) => tab(tabId) + "/login-requests/" + segment(id);
 
 export const browserApi = {
-  status(scope: BrowserScope, signal?: AbortSignal) {
+  status(scope: BrowserProfileScope, signal?: AbortSignal) {
     return json<Result<"browserStatus", 200>>(scope, "/api/browser/engine", {
-      params: { workspace_id: scope.workspaceId },
       signal,
     });
   },
-  install(scope: BrowserScope, signal?: AbortSignal) {
+  install(scope: BrowserProfileScope, signal?: AbortSignal) {
     return json<Result<"browserInstall", 200> | Result<"browserInstall", 202>>(
       scope,
       "/api/browser/engine/install",
       { method: "POST", body: {}, signal }
     );
   },
-  importSources(scope: BrowserScope, signal?: AbortSignal) {
+  importSources(scope: BrowserProfileScope, signal?: AbortSignal) {
     return json<Result<"browserImportSources", 200>>(scope, "/api/browser/import-sources", {
       signal,
     });
@@ -43,8 +43,22 @@ export const browserApi = {
       signal,
     });
   },
-  servers(scope: BrowserScope, signal?: AbortSignal) {
-    return json<Result<"browserServers", 200>>(scope, "/browser-servers", { signal });
+  async servers(scope: BrowserScope, signal?: AbortSignal) {
+    const page = (cursor?: string) =>
+      json<Result<"browserServers", 200>>(scope, "/browser-servers", {
+        signal,
+        params: { cursor },
+      });
+    const first = await page();
+    if (scope.workspaceId !== "global" || !first.next_cursor) return first;
+    const servers = [...first.servers];
+    let cursor: string | undefined = first.next_cursor;
+    while (cursor) {
+      const more = await page(cursor);
+      servers.push(...more.servers);
+      cursor = more.next_cursor;
+    }
+    return { ...first, servers, next_cursor: "" };
   },
   list(scope: BrowserScope, filters: BrowserTabFilters = {}, signal?: AbortSignal) {
     return json<Result<"browserList", 200>>(scope, "/browsers", { params: filters, signal });
@@ -165,48 +179,52 @@ export const browserApi = {
       signal,
     });
   },
-  profiles(scope: BrowserScope, signal?: AbortSignal) {
-    return json<Result<"browserProfiles", 200>>(scope, "/browser-profiles", { signal });
+  profiles(scope: BrowserProfileScope, signal?: AbortSignal) {
+    return json<Result<"browserProfiles", 200>>(scope, "/api/browser-profiles", { signal });
   },
-  createProfile(scope: BrowserScope, body: Body<"browserProfileCreate">, signal?: AbortSignal) {
-    return json<Result<"browserProfileCreate", 200>>(scope, "/browser-profiles", {
+  createProfile(
+    scope: BrowserProfileScope,
+    body: Body<"browserProfileCreate">,
+    signal?: AbortSignal
+  ) {
+    return json<Result<"browserProfileCreate", 200>>(scope, "/api/browser-profiles", {
       method: "POST",
       body,
       signal,
     });
   },
-  previewProfileClear(scope: BrowserScope, id: string, signal?: AbortSignal) {
+  previewProfileClear(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileClearPreview", 200>>(scope, profile(id) + "/clear-preview", {
       signal,
     });
   },
-  clearProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
+  clearProfile(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
       method: "POST",
       body: {},
       signal,
     });
   },
-  deleteProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
+  deleteProfile(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileDelete", 200>>(scope, profile(id), {
       method: "DELETE",
       signal,
     });
   },
   importCookies(
-    scope: BrowserScope,
+    scope: BrowserProfileScope,
     id: string,
     body: Body<"browserProfileImport">,
     signal?: AbortSignal
   ) {
-    return json<Result<"browserProfileImport", 200>>(scope, profile(id) + "/import", {
+    return json<Result<"browserProfileImport", 200>>(scope, profile(id) + "/cookies/import", {
       method: "POST",
       body,
       signal,
     });
   },
   importBatch(
-    scope: BrowserScope,
+    scope: BrowserProfileScope,
     id: string,
     body: Body<"browserCookieBatch">,
     signal?: AbortSignal
@@ -217,18 +235,20 @@ export const browserApi = {
       signal,
     });
   },
-  vaultPolicies(scope: BrowserScope, signal?: AbortSignal) {
-    return json<Result<"browserVaultPolicies", 200>>(scope, "/browser-vault-policies", { signal });
+  vaultPolicies(scope: BrowserProfileScope, signal?: AbortSignal) {
+    return json<Result<"browserVaultPolicies", 200>>(scope, "/api/browser-vault-policies", {
+      signal,
+    });
   },
-  putVaultPolicy(scope: BrowserScope, body: Body<"browserVaultPut">, signal?: AbortSignal) {
-    return json<Result<"browserVaultPut", 200>>(scope, "/browser-vault-policies", {
+  putVaultPolicy(scope: BrowserProfileScope, body: Body<"browserVaultPut">, signal?: AbortSignal) {
+    return json<Result<"browserVaultPut", 200>>(scope, "/api/browser-vault-policies", {
       method: "PUT",
       body,
       signal,
     });
   },
-  deleteVaultPolicy(scope: BrowserScope, ref: string, signal?: AbortSignal) {
-    return json<Result<"browserVaultDelete", 200>>(scope, "/browser-vault-policies", {
+  deleteVaultPolicy(scope: BrowserProfileScope, ref: string, signal?: AbortSignal) {
+    return json<Result<"browserVaultDelete", 200>>(scope, "/api/browser-vault-policies", {
       method: "DELETE",
       params: { ref },
       signal,
@@ -326,8 +346,8 @@ export const browserApi = {
     );
     return { ...facets, outcomes: facets.outcomes ?? [] };
   },
-  recentVisits(scope: BrowserScope, signal?: AbortSignal) {
-    return json<Result<"browserRecentVisits", 200>>(scope, "/browser-journal/recent-visits", {
+  recentVisits(scope: BrowserProfileScope, signal?: AbortSignal) {
+    return json<Result<"browserRecentVisits", 200>>(scope, "/api/browser-journal/recent-visits", {
       signal,
     });
   },

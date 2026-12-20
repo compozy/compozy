@@ -54,6 +54,25 @@ describe("browserApi", () => {
       expect(browserKeys.tab({ ...scope, ...other }, "tab")).not.toEqual(key);
     }
   });
+  it("reports an unsupported remote route without a workspace fallback", async () => {
+    const request = respond({}, 404);
+    await expect(browserApi.profiles(scope)).rejects.toMatchObject({
+      status: 501,
+      code: "browser_scope_unavailable",
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it("shares the profile catalog and queries All Projects without a project pin", async () => {
+    const all = { ...scope, workspaceId: "global" };
+    expect(browserKeys.profiles(all)).toEqual(browserKeys.profiles(scope));
+    expect(browserKeys.engine(all)).toEqual(browserKeys.engine(scope));
+    expect(browserKeys.tabs(all)).not.toEqual(browserKeys.tabs(scope));
+    const request = respond({ tabs: [], total: 0, pending_logins: 0 });
+    await browserApi.list(all, { limit: 1 });
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/c/runner/api/browsers");
+    expect(url.searchParams.get("all_workspaces")).toBe("true");
+  });
   it("scopes journal facets and encodes the active search without a page cursor", async () => {
     const result = { tabs: [], sessions: [], actors: [], kinds: [], outcomes: [] };
     const request = respond(result);
@@ -110,8 +129,7 @@ describe("browserApi", () => {
     const request = respond(preview);
     const signal = new AbortController().signal;
     await expect(browserApi.previewProfileClear(scope, "work", signal)).resolves.toEqual(preview);
-    const path =
-      api.computerApiBaseUrl("runner") + "/api/workspaces/store%202/browser-profiles/work/clear";
+    const path = api.computerApiBaseUrl("runner") + "/api/browser-profiles/work/clear";
     expect(request).toHaveBeenCalledExactlyOnceWith(
       path + "-preview?profile=testing",
       expect.objectContaining({ signal })

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -227,23 +228,34 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	}
 	var ids []string
 	for id, t := range m.tabs {
-		if t.ready && t.same(a) && id > r.Cursor {
+		if t.ready && t.same(a) {
 			ids = append(ids, id)
 		}
 	}
 	for id, d := range m.dormant {
-		if t := m.tabs[id]; id > r.Cursor && (t == nil || t.opening) && d.listed(a) {
+		if t := m.tabs[id]; (t == nil || t.opening) && d.listed(a) {
 			ids = append(ids, id)
 		}
 	}
 	slices.Sort(ids)
-	page := TabPage{Tabs: []TabSnapshot{}}
+	page := TabPage{Tabs: []TabSnapshot{}, Total: len(ids)}
+	for _, id := range ids {
+		if t := m.tabs[id]; t != nil && t.ready && t.control.Observe().LoginReqID != "" {
+			page.PendingLogins++
+		}
+	}
+	if r.Cursor != "" {
+		ids = ids[sort.Search(len(ids), func(i int) bool { return ids[i] > r.Cursor }):]
+	}
 	for _, id := range ids[:min(len(ids), r.Limit)] {
 		if t := m.tabs[id]; t != nil && t.ready {
 			page.Tabs = append(page.Tabs, t.viewLocked(ctx, a))
 		} else {
 			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id, m.isLocalOperator(ctx, a)))
 		}
+	}
+	for i := range page.Tabs {
+		page.Tabs[i].WorkspaceID = a.WorkspaceID
 	}
 	if len(ids) > r.Limit {
 		page.NextCursor = ids[r.Limit-1]
@@ -360,17 +372,10 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 }
 
 func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
-	h, err := m.reserveRemoval(ws)
-	if err != nil {
-		return h, err
-	}
-	if err = m.prepareRuntimeRemoval(ctx, ws); err != nil {
-		m.mu.Lock()
-		delete(m.removing, ws)
-		m.mu.Unlock()
-		return RemovalHandle{}, err
-	}
-	return h, nil
+	gate := &m.cfg.Runtime.state.gate
+	gate.Lock()
+	defer gate.Unlock()
+	return m.reserveRemoval(ws)
 }
 
 func (m *Manager) reserveRemoval(ws string) (RemovalHandle, error) {
@@ -415,9 +420,6 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 	}
 	if commit && m.cfg.Journal != nil {
 		m.cfg.Journal.ForgetWorkspace(h.WorkspaceID)
-	}
-	if err := m.finishRuntimeRemoval(ctx, h.WorkspaceID, commit); err != nil {
-		return err
 	}
 	m.mu.Lock()
 	for id, d := range m.dormant {

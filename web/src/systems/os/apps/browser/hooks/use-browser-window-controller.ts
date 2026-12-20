@@ -51,14 +51,14 @@ export function useBrowserWindowController(windowId: string) {
   const computerId = sessionWindowRouteComputer(route);
   const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const windowScope = useWindowDataWorkspace();
-  const { focus, pending } = useActiveWorkspace();
-  // A bare tab link has no owner yet. The remembered focus only selects a catalog.
-  const workspace =
-    windowScope?.kind === "all" ? (pending || view.mode === "tab" ? null : focus) : windowScope;
-  const workspaceId = focusedWorkspaceSelector(workspace);
+  const { dataScope, pending, workspaces } = useActiveWorkspace();
+  const global = dataScope?.kind === "all" || windowScope?.kind === "all";
+  const workspace = windowScope?.kind === "all" ? null : windowScope;
+  const workspaceId =
+    global && view.mode !== "tab" ? "global" : focusedWorkspaceSelector(workspace);
   const binding = useWindowBindingSearch();
   const search = {
-    ...(windowScope?.kind === "all" ? { workspace: workspaceId } : binding),
+    ...(global ? {} : binding),
     ...(isRemoteComputerId(computerId) ? { computer: computerId } : {}),
   };
   const { destination: profile, aggregate } = useProfileReadScope();
@@ -86,7 +86,12 @@ export function useBrowserWindowController(windowId: string) {
     const ids: Record<string, string> = {};
     for (const win of Object.values(state.windows)) {
       if (win.app !== "browser" || sessionWindowRouteComputer(win.route) !== computerId) continue;
-      if ((win.route.search.workspace ?? workspaceId) !== workspaceId) continue;
+      if (
+        global
+          ? win.route.search.workspace
+          : (win.route.search.workspace ?? workspaceId) !== workspaceId
+      )
+        continue;
       if (win.route.pathname === "/browser" || win.route.pathname === "/browser/journal")
         ids[win.route.pathname] = win.id;
     }
@@ -106,14 +111,20 @@ export function useBrowserWindowController(windowId: string) {
     void coordinator.userOpen({
       app: "browser",
       route: target,
-      instanceKey: [computerId, workspaceId, pathname === "/browser" ? "start" : "journal"].join(
-        ":"
-      ),
+      instanceKey: [
+        computerId,
+        global ? "global" : workspaceId,
+        pathname === "/browser" ? "start" : "journal",
+      ].join(":"),
     });
   }
   return {
     ...scope,
     ...view,
+    projectNames: global
+      ? Object.fromEntries((workspaces ?? []).map(project => [project.id, project.name]))
+      : undefined,
+    loadingScope: pending,
     ...preferences,
     resolvedTheme,
     focused,
@@ -130,8 +141,12 @@ export function useBrowserWindowController(windowId: string) {
     onReveal: async () => {
       await coordinator.userFocus(windowId);
     },
-    onOpenTab: tabId => {
-      const target = browserTabTarget(tabId, search);
+    onOpenTab: (tabId, owner) => {
+      const ownerId = owner ?? (workspaceId === "global" ? undefined : workspaceId);
+      const target = browserTabTarget(
+        tabId,
+        global && ownerId ? { ...search, workspace: ownerId } : search
+      );
       if (!target) return;
       const tabs = browserQueries.tabs(scope).queryKey;
       const saved = client
@@ -139,9 +154,12 @@ export function useBrowserWindowController(windowId: string) {
         ?.pages.some(page =>
           page.tabs?.some(tab => tab.tab_id === tabId && tab.state === "dormant")
         );
-      if (saved && !aggregate) {
+      if (saved && !aggregate && ownerId) {
         // A selection in Start or Journal also resumes an already mounted window.
-        void client.prefetchQuery({ ...browserQueries.tab(scope, tabId), staleTime: 0 });
+        void client.prefetchQuery({
+          ...browserQueries.tab({ ...scope, workspaceId: ownerId }, tabId),
+          staleTime: 0,
+        });
       }
       void coordinator.userOpen(target);
     },
@@ -157,7 +175,12 @@ export function useBrowserWindowController(windowId: string) {
         route: { pathname: "/vault", search: { ...search, namespace: "browser" } },
       });
     },
-    onCreateSession: () => openForAgent("", { ...scope, fixedComputer: true }),
+    onCreateSession: () =>
+      openForAgent("", {
+        ...scope,
+        workspaceId: workspaceId === "global" ? USER_SCOPE_SELECTOR : workspaceId,
+        fixedComputer: true,
+      }),
   } satisfies BrowserWindowOptions;
 }
 
@@ -224,7 +247,9 @@ function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
     ),
   });
   return details.flatMap(({ data, isError }) =>
-    data && !isError && (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId
+    data &&
+    !isError &&
+    (workspaceId === "global" || (data.workspace_id || USER_SCOPE_SELECTOR) === workspaceId)
       ? [{ id: data.id, title: getSessionDisplayTitle(data, undefined, locale) }]
       : []
   );

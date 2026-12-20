@@ -1,4 +1,5 @@
 {
+    "browser_update_remote_profile_scope": "Update CompozyOS on the remote computer to use shared browser profiles and All Projects.",
     "browser_64_mb_of_100_mb": "64 MB of 100 MB",
     "browser_action": "Action",
     "browser_address": "Address",
@@ -247,7 +248,7 @@
     "browser_visual_marks": "Visual marks ·",
     "browser_weight": "Weight",
     "browser_width": "Width",
-    "browser_workspace_journal": "Workspace Journal",
+    "browser_workspace_journal": "Browser Journal",
     "browser_you_are_driving": "You are driving",
     "browser_zoom_in": "Zoom in ·",
     "browser_zoom_out": "Zoom out",

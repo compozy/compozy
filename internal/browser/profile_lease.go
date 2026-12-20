@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-type ProcessKey struct{ ProfileID, WorkspaceID, BrowserProfile string }
+type ProcessKey struct{ ProfileID, BrowserProfile string }
 
 // ProfileLeases owns one lease for each persistent browser profile.
 // Incognito contexts do not share a cookie jar or a lease.
@@ -20,19 +20,18 @@ type ProfileLeases struct {
 }
 
 type ProfileLease struct {
-	mu         sync.Mutex
-	key        ProcessKey
-	generation uint64
-	runtime    RuntimeKind
-	tabs       map[string]struct{}
+	digest          [32]byte
+	savedGeneration uint64
+	mu              sync.Mutex
+	key             ProcessKey
+	generation      uint64
+	runtime         RuntimeKind
+	tabs            map[string]struct{}
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {
 	if key.ProfileID == "" || key.BrowserProfile == "" || key.BrowserProfile == profileIncognito || generation == 0 {
 		return nil, failure(ErrorCodeInvalidRequest, "Select an existing persistent browser profile.")
-	}
-	if key.WorkspaceID == userWorkspace {
-		key.WorkspaceID = ""
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -163,7 +162,7 @@ func (l *ProfileLease) SwitchRuntime(
 	if report.SkippedCount > 0 {
 		return result, failure(ErrorCodeProfileRuntimeConflict, "The new driver could not import all browser cookies.")
 	}
-	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime, TabIDs: tabs}
+	checkpoint := CookieCheckpoint{Profile: l.key, Generation: old + 1, Runtime: req.Runtime}
 	if err := s.save(ctx, old, checkpoint, cookies); err != nil {
 		return result, err
 	}

@@ -19,10 +19,10 @@ const ErrorCodeVaultSecretNotFound ErrorCode = "vault_secret_not_found"
 type VaultPolicyStore interface {
 	BrowserPolicy(
 		ctx context.Context,
-		profileID, workspaceID, ref string,
+		profileID, ref string,
 	) (policy VaultBrowserPolicy, secretExists bool, err error)
 	SaveBrowserPolicy(context.Context, VaultBrowserPolicy) error
-	RemoveBrowserPolicy(ctx context.Context, profileID, workspaceID, ref string) error
+	RemoveBrowserPolicy(ctx context.Context, profileID, ref string) error
 }
 
 type VaultPolicy struct {
@@ -45,7 +45,7 @@ func (v VaultPolicy) SetVaultPolicy(ctx context.Context, a Actor, r SetVaultPoli
 	if err := profileOperator(a); err != nil {
 		return empty, err
 	}
-	if a.WorkspaceID == "" || !browserSecretRef(r.Ref) || len(r.AllowedOrigins) == 0 {
+	if !browserSecretRef(r.Ref) || len(r.AllowedOrigins) == 0 {
 		return empty, invalidAction()
 	}
 	for _, o := range r.AllowedOrigins {
@@ -64,24 +64,24 @@ func (v VaultPolicy) DeleteVaultPolicy(ctx context.Context, a Actor, ref string)
 	if err := profileOperator(a); err != nil {
 		return err
 	}
-	if a.WorkspaceID == "" || !browserSecretRef(ref) {
+	if !browserSecretRef(ref) {
 		return invalidAction()
 	}
-	return v.Store.RemoveBrowserPolicy(ctx, a.ProfileID, a.WorkspaceID, ref)
+	return v.Store.RemoveBrowserPolicy(ctx, a.ProfileID, ref)
 }
 
 func originMismatch() error {
 	return failure(ErrorCodeSecretOriginMismatch, "The focused field does not match the approved origin and document.")
 }
 func (v VaultPolicy) authorize(ctx context.Context, a Actor, ref, origin string) error {
-	p, exists, err := v.Store.BrowserPolicy(ctx, a.ProfileID, a.WorkspaceID, ref)
+	p, exists, err := v.Store.BrowserPolicy(ctx, a.ProfileID, ref)
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
 	}
-	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != ref || !exactVaultOrigin(origin) ||
+	if p.ProfileID != a.ProfileID || p.Ref != ref || !exactVaultOrigin(origin) ||
 		!slices.Contains(p.AllowedOrigins, origin) ||
 		len(v.AllowedOrigins) > 0 && !slices.Contains(v.AllowedOrigins, origin) {
 		return originMismatch()
@@ -309,8 +309,7 @@ func (v *VaultFill) OfferFrame(tab string, viewer *Viewer, raw, masked []byte, o
 
 func (v *VaultFill) validateTarget(a Actor, target VaultTarget) error {
 	if !validActor(a) || a.Kind == ActorApp || a.ProfileID == "" || v.Key.BrowserProfile == "" ||
-		a.ProfileID != v.Key.ProfileID ||
-		WorkspaceStorageID(a.ProfileID, a.WorkspaceID) != WorkspaceStorageID(v.Key.ProfileID, v.Key.WorkspaceID) {
+		a.ProfileID != v.Key.ProfileID {
 		return denied()
 	}
 	b := target.Binding

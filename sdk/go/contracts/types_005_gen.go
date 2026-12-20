@@ -154,7 +154,7 @@ type BrowserProfileSummary struct {
 }
 
 type BrowserProfilesListParams struct {
-	WorkspaceID string `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 type BrowserProfilesResult struct {

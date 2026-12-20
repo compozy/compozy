@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { getLocale, type Locale } from "@compozy/i18n";
 import {
   Button,
+  Pill,
   formatDuration,
   TimelineEvent,
   Tooltip,
@@ -131,6 +132,7 @@ export function JournalEvent({
         >
           {run && (expanded ? <ChevronDown /> : <ChevronRight />)}
           <span className="truncate">{name}</span>
+          {item.project && <Pill size="xs">{item.project}</Pill>}
         </Button>
       }
       description={[item.actor, item.session].filter(Boolean).join(" · ")}

@@ -67,6 +67,7 @@ vi.mock("@/systems/workspace", async importOriginal => ({
   useWindowBindingSearch: () => (harness.allProjects ? harness.filters : { workspace: "ws_a" }),
   useActiveWorkspace: () => ({
     focus: { kind: "user" },
+    dataScope: harness.allProjects ? { kind: "all" } : undefined,
     pending: false,
     workspaces: [{ id: "ws_a", name: "Checkout" }],
     setActiveWorkspaceId: harness.choose,
@@ -353,6 +354,20 @@ describe("Browser window", () => {
     await props.onReveal?.();
     expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps All Projects Start and Journal unbound and routes tabs to their owners", () => {
+    harness.allProjects = true;
+    const props = mount("/browser");
+    expect(props.workspaceId).toBe("global");
+    props.onOpenTab("brw_a", "ws_a");
+    props.onOpenTab("brw_b", "@user");
+    props.onOpenJournal();
+    expect(harness.open.mock.calls.map(([target]) => target.route)).toEqual([
+      { pathname: "/browser/brw_a", search: { workspace: "ws_a", computer: "remote-a" } },
+      { pathname: "/browser/brw_b", search: { workspace: "@user", computer: "remote-a" } },
+      { pathname: "/browser/journal", search: { computer: "remote-a" } },
+    ]);
   });
 
   it("offers the project picker before starting a browser without a workspace", async () => {

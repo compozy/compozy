@@ -83,4 +83,20 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
 		handlers.BrowserOperation("download-dismiss"),
 	)
+
+	api.GET("/browsers", handlers.BrowserOperation("all-list"))
+	api.GET("/browser-profiles", handlers.BrowserOperation("profiles"))
+	api.POST("/browser-profiles", handlers.BrowserOperation("profile-create"))
+	api.GET("/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
+	api.POST("/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
+	api.DELETE("/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
+	api.POST("/browser-profiles/:id/cookies/import", handlers.BrowserOperation("profile-import"))
+	api.POST("/browser-profiles/:id/cookies/import-batch", handlers.BrowserOperation("cookie-batch"))
+	api.GET("/browser-servers", handlers.BrowserOperation("all-servers"))
+	api.GET("/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
+	api.PUT("/browser-vault-policies", handlers.BrowserOperation("vault-put"))
+	api.DELETE("/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
+	api.GET("/browser-journal", handlers.BrowserOperation("all-journal-list"))
+	api.GET("/browser-journal/facets", handlers.BrowserOperation("all-journal-facets"))
+	api.GET("/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
 }

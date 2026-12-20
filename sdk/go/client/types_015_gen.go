@@ -7,6 +7,70 @@ import (
 	"time"
 )
 
+// LoopNodeControlPayload is a daemon API value.
+type LoopNodeControlPayload struct {
+	LoopRunID               string                        `json:"loop_run_id"`
+	NodeID                  string                        `json:"node_id"`
+	Paused                  bool                          `json:"paused"`
+	PauseProvenance         *LoopControlProvenancePayload `json:"pause_provenance,omitzero"`
+	Quarantined             bool                          `json:"quarantined"`
+	QuarantineEntry         json.RawMessage               `json:"quarantine_entry,omitempty"`
+	QuarantinedAt           *time.Time                    `json:"quarantined_at,omitempty"`
+	AttentionFlag           string                        `json:"attention_flag,omitempty"`
+	AttentionReason         string                        `json:"attention_reason,omitempty"`
+	AttentionProducerNodeID string                        `json:"attention_producer_node_id,omitempty"`
+	CancelState             string                        `json:"cancel_state,omitempty"`
+	CancelProvenance        *LoopControlProvenancePayload `json:"cancel_provenance,omitzero"`
+	LastEvidenceAt          *time.Time                    `json:"last_evidence_at,omitempty"`
+	DeathResumeStreak       int                           `json:"death_resume_streak"`
+	Revision                int64                         `json:"revision"`
+	UpdatedAt               time.Time                     `json:"updated_at"`
+}
+
+// LoopNodeInventoryItem is a daemon API value.
+type LoopNodeInventoryItem struct {
+	WorkspaceID string                  `json:"workspace_id,omitempty"`
+	State       LoopNodeInventoryState  `json:"state"`
+	LoopRunID   string                  `json:"loop_run_id"`
+	LoopName    string                  `json:"loop_name"`
+	Generation  int                     `json:"generation"`
+	NodeID      string                  `json:"node_id"`
+	ItemIndex   int                     `json:"item_index"`
+	StateAt     time.Time               `json:"state_at"`
+	Wait        *LoopNodeWaitPayload    `json:"wait,omitzero"`
+	Control     *LoopNodeControlPayload `json:"control,omitzero"`
+	Output      *LoopGenerationOutput   `json:"output,omitzero"`
+}
+
+// LoopNodeInventoryResponse is a daemon API value.
+type LoopNodeInventoryResponse struct {
+	Items      []LoopNodeInventoryItem `json:"items"`
+	NextCursor string                  `json:"next_cursor,omitempty"`
+}
+
+// LoopNodeInventoryState is a daemon API value.
+type LoopNodeInventoryState string
+
+// LoopNodeMutationRequest is a daemon API value.
+type LoopNodeMutationRequest struct {
+	Reason    string `json:"reason,omitempty"`
+	ItemIndex *int   `json:"item_index,omitzero"`
+}
+
+// LoopNodePauseRequest is a daemon API value.
+type LoopNodePauseRequest struct {
+	Mode      string `json:"mode"`
+	Reason    string `json:"reason,omitempty"`
+	ItemIndex *int   `json:"item_index,omitzero"`
+}
+
+// LoopNodeResumeRequest is a daemon API value.
+type LoopNodeResumeRequest struct {
+	Mode      string          `json:"mode"`
+	ItemIndex *int            `json:"item_index,omitzero"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
+}
+
 // LoopNodeWaitPayload is a daemon API value.
 type LoopNodeWaitPayload struct {
 	LoopRunID         string          `json:"loop_run_id"`
@@ -381,59 +445,4 @@ type MCPAuthNoticePayload struct {
 	Target     MCPAuthNoticeTarget `json:"target"`
 	HTTPStatus int                 `json:"http_status"`
 	OAuthError string              `json:"oauth_error"`
-}
-
-// MCPAuthNoticeTarget is a daemon API value.
-type MCPAuthNoticeTarget struct {
-	Owner      string `json:"owner"`
-	ServerName string `json:"server_name"`
-	Scope      string `json:"scope"`
-	ScopeID    string `json:"scope_id,omitempty"`
-}
-
-// MCPAuthSummary is a daemon API value.
-type MCPAuthSummary struct {
-	Method       string   `json:"method"`
-	Registration string   `json:"registration,omitempty"`
-	IssuerURL    string   `json:"issuer_url,omitempty"`
-	Scopes       []string `json:"scopes,omitempty"`
-}
-
-// MCPReloadRecord is a daemon API value.
-type MCPReloadRecord struct {
-	At      time.Time `json:"at"`
-	Outcome string    `json:"outcome"`
-	Reason  string    `json:"reason"`
-}
-
-// MCPServerApproval is a daemon API value.
-type MCPServerApproval struct {
-	Reason           string `json:"reason,omitempty"`
-	DefinitionDigest string `json:"definition_digest"`
-}
-
-// MCPServerRow is a daemon API value.
-type MCPServerRow struct {
-	Scope         string             `json:"scope,omitempty"`
-	WorkspaceID   string             `json:"workspace_id,omitempty"`
-	Profile       string             `json:"profile,omitempty"`
-	Transport     string             `json:"transport,omitempty"`
-	Command       string             `json:"command,omitempty"`
-	Args          []string           `json:"args,omitempty"`
-	URL           string             `json:"url,omitempty"`
-	Source        MCPServerSource    `json:"source"`
-	Approval      *MCPServerApproval `json:"approval,omitempty"`
-	Name          string             `json:"name"`
-	Owner         string             `json:"owner"`
-	State         string             `json:"state"`
-	ToolCount     int                `json:"tool_count"`
-	CallableCount int                `json:"callable_count"`
-	Reason        string             `json:"reason"`
-	FailureClass  string             `json:"failure_class,omitempty"`
-}
-
-// MCPServerSource is a daemon API value.
-type MCPServerSource struct {
-	Kind string `json:"kind"`
-	Path string `json:"path,omitempty"`
 }

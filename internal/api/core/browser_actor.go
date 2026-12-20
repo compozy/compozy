@@ -114,6 +114,12 @@ func (h *BaseHandlers) browserAgentActor(
 		ws != "" && run.WorkspaceID != ws && (ws != userScopeWorkspaceRef || run.WorkspaceID != "") {
 		return a, browserDenied(browser.ErrorCodePermissionDenied)
 	}
+	if browser.ProfileOperation(op) && ws == "" {
+		a.WorkspaceID = run.WorkspaceID
+		if a.WorkspaceID == "" {
+			a.WorkspaceID = userScopeWorkspaceRef
+		}
+	}
 	a.Kind = browser.ActorAgent
 	a.ID = run.SessionID
 	a.LoopRunID = run.LoopRunID

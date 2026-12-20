@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/wire"
@@ -128,6 +129,22 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		if h.Browser == nil {
 			browserError(c, browserDenied(browser.ErrorCodeDisabled))
 			return
+		}
+		if strings.HasPrefix(op, "all-") && c.Query("all_workspaces") != "true" {
+			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
+			return
+		}
+		if c.Param("workspace_id") != "" && browser.ProfileOperation(op) {
+			// Remove the workspace aliases in v0.8.15.
+			replacement := "/api/browser-profiles"
+			if strings.HasPrefix(op, "vault-") {
+				replacement = "/api/browser-vault-policies"
+			}
+			if op == "recent-visits" {
+				replacement = "/api/browser-journal/recent-visits"
+			}
+			c.Header("Deprecation", "true")
+			c.Header("Warning", `299 CompozyOS "Use `+replacement+` without a workspace before v0.8.15."`)
 		}
 		actor, err := h.browserActor(c, op)
 		if err != nil {

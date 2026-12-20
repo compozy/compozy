@@ -34,4 +34,12 @@ Integrated Browser · S6 · US-012 · E2E-008
 14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
 15. Open two tabs. Verify only the visible annotation panel requests session destinations. Close it and check that pagination stops.
 
+## Profile and All Projects coverage
+
+- Open a project tab from All Projects. Send a fixture annotation to its session and inspect the attachment.
+- Repeat with User. Verify each image loads from the original owner after a desktop change.
+- Remove the owner during selection. Verify the application discards the unresolved selection without a crash.
+
+## Previous evidence
+
 2026-12-19 · Local scope. The operator opened and canceled annotation mode. No prompt or queued steer reached a live provider.

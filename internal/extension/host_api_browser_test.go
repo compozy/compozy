@@ -22,6 +22,29 @@ func (s *browserHostStub) Execute(_ context.Context, a browser.Actor, op, _ stri
 }
 
 func TestBrowserHostAPI(t *testing.T) {
+	t.Run("Should list browser profiles with or without the retired workspace selector", func(t *testing.T) {
+		t.Parallel()
+		checker := &CapabilityChecker{}
+		checker.Register(
+			"fixture",
+			SourceUser,
+			&Manifest{Permissions: PermissionsConfig{Requires: []string{"browser/profiles/list"}}},
+		)
+		service := new(browserHostStub)
+		h := NewHostAPIHandler(
+			nil,
+			nil,
+			nil,
+			WithHostAPICapabilityChecker(checker),
+			WithHostAPIBrowser(func() HostAPIBrowser { return service }),
+		)
+		for _, raw := range []string{"{}", `{"workspace_id":"ws"}`} {
+			_, err := h.Handle(t.Context(), "fixture", "browser/profiles/list", json.RawMessage(raw))
+			if err != nil || service.actor.WorkspaceID != "" || service.operation != "profiles" {
+				t.Fatalf("profiles = %+v, %v", service, err)
+			}
+		}
+	})
 	t.Run("Should derive separate consent and deny undeclared methods before dispatch", func(t *testing.T) { // IT-008
 		t.Parallel()
 		checker := &CapabilityChecker{}

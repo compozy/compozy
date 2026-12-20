@@ -2,14 +2,15 @@ package browser
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"sync"
 	"time"
 
-	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
@@ -54,15 +55,20 @@ type DesktopRuntime interface {
 }
 
 type RuntimeConfig struct {
-	Policy     DesktopPolicy
-	Remote     func(context.Context) bool
-	Desktop    DesktopRuntime
-	Default    RuntimeKind
-	Purges     PurgeRepository
-	Cipher     CookieCipher
-	ProfileIDs func(context.Context) ([]string, error)
-	Importer   *importer.CookieImporter
-	state      *runtimeState
+	// Keep tabs whose legacy profile metadata must be retried at the next boot.
+	ResetPending     func(profile, storage string) bool
+	AuthorizeProfile func(context.Context, Actor) error
+	Catalog          *globaldb.BrowserCatalog
+	WorkspaceIDs     func(context.Context) ([]string, error)
+	Policy           DesktopPolicy
+	Remote           func(context.Context) bool
+	Desktop          DesktopRuntime
+	Default          RuntimeKind
+	Purges           PurgeRepository
+	Cipher           CookieCipher
+	ProfileIDs       func(context.Context) ([]string, error)
+	Importer         *importer.CookieImporter
+	state            *runtimeState
 }
 
 type runtimeState struct {
@@ -74,13 +80,12 @@ type runtimeState struct {
 	mu       sync.Mutex
 	tickets  map[[32]byte]relayTicket
 	saved    map[ProcessKey]time.Time
-	staged   map[string][]ProfileRecord
 	opening  map[ProcessKey]chan struct{}
 }
 
 func (cfg *ServiceConfig) initRuntime() {
 	r := &cfg.Runtime
-	db := runtimeProfiles{open: cfg.Database}
+	db := runtimeProfiles{catalog: r.Catalog}
 	r.state = &runtimeState{
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
 		store:    db,
@@ -89,7 +94,6 @@ func (cfg *ServiceConfig) initRuntime() {
 			map[[32]byte]relayTicket,
 		),
 		saved:   make(map[ProcessKey]time.Time),
-		staged:  make(map[string][]ProfileRecord),
 		opening: make(map[ProcessKey]chan struct{}),
 	}
 }
@@ -99,13 +103,29 @@ func (m *Manager) desktopConnected(profile string) bool {
 	return d != nil && d.Connected(profile, "")
 }
 
+func (m *Manager) authorizeProfile(ctx context.Context, a Actor) error {
+	if m.liveConfig().Disabled {
+		return browserDisabled()
+	}
+	if !validActor(a) || a.ProfileID == "" {
+		return denied()
+	}
+	if m.cfg.Runtime.AuthorizeProfile != nil {
+		return m.cfg.Runtime.AuthorizeProfile(ctx, a)
+	}
+	if m.cfg.Authorize != nil {
+		return m.cfg.Authorize(ctx, a)
+	}
+	return ctx.Err()
+}
+
 func (m *Manager) runtimeAccess(ctx context.Context, a Actor) error {
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.removing[a.WorkspaceID] != "" {
+	if m.closed {
 		return denied()
 	}
 	return nil
@@ -137,6 +157,15 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		t.driver = driver
 		return nil
 	}
+	if catalog := m.cfg.Runtime.Catalog; catalog != nil && !t.profile.Ephemeral {
+		pending, err := catalog.HasHeadlessPurge(ctx, p.ProfileID, p.BrowserProfile)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return failure(ErrorCodeProfileRuntimeConflict, "The browser has not cleared the Chromium data yet.")
+		}
+	}
 	if m.cfg.OpenPage != nil {
 		var err error
 		t.driver, err = m.cfg.OpenPage(ctx, t.profile)
@@ -146,7 +175,6 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		return failure(ErrorCodeDisabled, "The browser runtime is unavailable.")
 	}
 	profile := t.profile
-	profile.WorkspaceID = p.WorkspaceID
 	page, err := m.cfg.Pool.Open(ctx, profile)
 	if err != nil {
 		return err
@@ -222,28 +250,28 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err != nil {
 		return err
 	}
-	if err := m.closeMatching(
-		ctx,
-		func(t *liveTab) bool { return t.same(a) && t.profile.BrowserProfile == id },
-		true,
-	); err != nil {
-		return err
+	if _, blockers := m.profileTabs(a, id); len(blockers) > 0 {
+		return failure(
+			ErrorCodeProfileRuntimeConflict,
+			"Resolve the browser profile blockers before you clear the data.",
+		)
 	}
-	if err := m.retireDormant(ctx, CloseProfileCleared, func(_ string, d dormantTab) bool {
-		return d.workspace == a.WorkspaceID && d.profile == a.ProfileID && d.request.BrowserProfile == id
-	}); err != nil {
-		return err
-	}
-	if err := m.removeRuntimeData(p); err != nil {
-		return err
-	}
+	// The global transaction retires the generation before any workspace drops a tab.
 	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
 		return err
 	}
-	return m.dispatchPurges(ctx)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	liveErr := m.closeMatching(cleanup, func(t *liveTab) bool {
+		return t.owner.ProfileID == a.ProfileID && t.profile.BrowserProfile == id
+	}, true)
+	dormantErr := m.retireDormant(cleanup, CloseProfileCleared, func(_ string, d dormantTab) bool {
+		return d.profile == a.ProfileID && d.request.BrowserProfile == id
+	})
+	return errors.Join(liveErr, dormantErr, m.removeRuntimeData(cleanup, p), m.dispatchPurges(cleanup))
 }
 
-func (m *Manager) removeRuntimeData(p ProfileRecord) error {
+func (m *Manager) removeRuntimeData(ctx context.Context, p ProfileRecord) error {
 	s := m.cfg.Runtime.state
 	s.leases.mu.Lock()
 	defer s.leases.mu.Unlock()
@@ -256,74 +284,7 @@ func (m *Manager) removeRuntimeData(p ProfileRecord) error {
 	s.mu.Lock()
 	delete(s.saved, p.ProcessKey)
 	s.mu.Unlock()
-	pool := m.cfg.Pool
-	if pool == nil {
-		return nil
-	}
-	ws := p.WorkspaceID
-	profile := headless.Profile{ProfileID: p.ProfileID, WorkspaceID: ws, BrowserProfile: p.BrowserProfile}
-	if err := pool.CloseIdleProcess(profile); err != nil {
-		return err
-	}
-	return os.RemoveAll(pool.ProfileDir(profile))
-}
-
-func (m *Manager) prepareRuntimeRemoval(ctx context.Context, ws string) error {
-	cfg := m.cfg.Runtime
-	if cfg.Purges == nil {
-		return nil
-	}
-	s := cfg.state
-	s.gate.Lock()
-	defer s.gate.Unlock()
-	if cfg.ProfileIDs == nil {
-		return denied()
-	}
-	ids, err := cfg.ProfileIDs(ctx)
-	if err != nil {
-		return err
-	}
-	var rows []ProfileRecord
-	for _, id := range ids {
-		profiles, err := s.store.Profiles(ctx, id, ws)
-		if err != nil {
-			return err
-		}
-		rows = append(rows, profiles...)
-	}
-	if err := s.profiles.PrepareWorkspaceRemoval(ctx, ws, rows); err != nil {
-		return err
-	}
-	s.staged[ws] = rows
-	return nil
-}
-
-func (m *Manager) finishRuntimeRemoval(ctx context.Context, ws string, commit bool) error {
-	cfg := m.cfg.Runtime
-	if cfg.Purges == nil {
-		return nil
-	}
-	s := cfg.state
-	s.gate.Lock()
-	defer s.gate.Unlock()
-	if !commit {
-		if err := s.profiles.RollbackWorkspaceRemoval(ctx, ws); err != nil {
-			return err
-		}
-		delete(s.staged, ws)
-		return nil
-	}
-	if err := s.profiles.CommitWorkspaceRemoval(ctx, ws); err != nil {
-		return err
-	}
-	var err error
-	for _, p := range s.staged[ws] {
-		err = errors.Join(err, m.removeRuntimeData(p))
-	}
-	if err == nil {
-		delete(s.staged, ws)
-	}
-	return errors.Join(err, m.dispatchPurges(ctx))
+	return m.cfg.finishHeadlessPurge(ctx, p.ProfileID, p.BrowserProfile)
 }
 
 func (m *Manager) dispatchPurges(ctx context.Context) error {
@@ -418,9 +379,23 @@ func (s *runtimeState) saveCookies(ctx context.Context, t *liveTab) error {
 	if err != nil {
 		return err
 	}
-	if err := s.cookies.Save(ctx, l.key, l.generation, l.generation, liveCookies(cookies, time.Now())); err != nil {
+	cookies = liveCookies(cookies, time.Now())
+	raw, err := json.Marshal(cookies)
+	if err != nil {
 		return err
 	}
+	digest := sha256.Sum256(raw)
+	clear(raw)
+	if l.savedGeneration == l.generation && l.digest == digest {
+		s.mu.Lock()
+		s.saved[l.key] = time.Now()
+		s.mu.Unlock()
+		return nil
+	}
+	if err := s.cookies.Save(ctx, l.key, l.generation, l.generation, cookies); err != nil {
+		return err
+	}
+	l.savedGeneration, l.digest = l.generation, digest
 	s.mu.Lock()
 	s.saved[l.key] = time.Now()
 	s.mu.Unlock()

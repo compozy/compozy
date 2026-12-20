@@ -1302,6 +1302,7 @@ export interface JournalDetail {
 }
 
 export interface JournalEntry {
+  workspace_id?: string;
   actor_kind?: ActorKind;
   actor_label?: string;
   session_id?: string;
@@ -1426,7 +1427,7 @@ export interface BrowserPayload {
 }
 
 export interface BrowserProfilesListParams {
-  workspace_id: string;
+  workspace_id?: string;
 }
 
 export interface BrowserProfileSummary {
@@ -1525,6 +1526,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  workspace_id?: string;
   monitor_pinned?: boolean;
   navigation_id?: number;
   opener_tab_id?: string;
@@ -1554,6 +1556,8 @@ export interface BrowserTabSnapshot {
 }
 
 export interface BrowserTabPage {
+  total?: number;
+  pending_logins?: number;
   tabs: BrowserTabSnapshot[];
   next_cursor: string;
 }

@@ -246,7 +246,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		if err != nil {
 			return err
 		}
-		return m.persist(ctx, t, false)
+		return m.persist(ctx, t, saveNavigation)
 	})
 	return out, err
 }
@@ -462,7 +462,7 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
 	if current {
-		if err := m.persist(ctx, t, false); err != nil && ctx.Err() == nil {
+		if err := m.persist(ctx, t, saveNavigation); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
 		}
 	}

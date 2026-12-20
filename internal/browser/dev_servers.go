@@ -47,14 +47,13 @@ func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes Process
 
 func (m *Manager) recentVisits(ctx context.Context, a Actor) (RecentVisits, error) {
 	out := RecentVisits{Visits: []RecentVisit{}}
-	if err := m.authorize(ctx, a); err != nil {
+	if err := m.authorizeProfile(ctx, a); err != nil {
 		return out, err
 	}
-	db, _, err := m.storage(ctx, a)
-	if err != nil {
-		return out, err
+	if m.cfg.Runtime.Catalog == nil {
+		return out, denied()
 	}
-	rows, err := db.ListCommittedBrowserVisits(ctx, a.ProfileID)
+	rows, err := m.cfg.Runtime.Catalog.Visits(ctx, a.ProfileID)
 	if err != nil {
 		return out, err
 	}

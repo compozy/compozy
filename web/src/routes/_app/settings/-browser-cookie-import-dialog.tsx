@@ -60,29 +60,19 @@ export function BrowserCookieImportDialog(props: ImportProps) {
       error={model.error}
     >
       {!review && !discovering && !failed ? (
-        <ImportFields
-          model={model}
-          profiles={props.profiles}
-          scope={props.scope}
-          workspaceName={props.workspaceName}
-        />
+        <ImportFields model={model} profiles={props.profiles} scope={props.scope} />
       ) : (
-        <ImportReview model={model} scope={props.scope} workspaceName={props.workspaceName} />
+        <ImportReview model={model} scope={props.scope} />
       )}
     </SettingsEditorDialog>
   );
 }
 
-type ImportViewProps = Pick<ImportProps, "scope" | "workspaceName"> & {
+type ImportViewProps = Pick<ImportProps, "scope"> & {
   model: ReturnType<typeof useBrowserCookieImport>;
 };
 
-function ImportFields({
-  model,
-  profiles,
-  scope,
-  workspaceName,
-}: ImportViewProps & Pick<ImportProps, "profiles">) {
+function ImportFields({ model, profiles, scope }: ImportViewProps & Pick<ImportProps, "profiles">) {
   const locale = useLocale();
 
   const {
@@ -168,10 +158,6 @@ function ImportFields({
             control={<span className="truncate text-small-body">{scope.profile}</span>}
           />
           <ModalSettingsFieldRow
-            label={m.web_routes_workspace({}, { locale })}
-            control={<span className="truncate text-small-body">{workspaceName}</span>}
-          />
-          <ModalSettingsFieldRow
             label={m.web_routes_browser_profile({}, { locale })}
             control={
               <Select
@@ -204,7 +190,7 @@ function ImportFields({
   );
 }
 
-function ImportReview({ model, scope, workspaceName }: ImportViewProps) {
+function ImportReview({ model, scope }: ImportViewProps) {
   const locale = useLocale();
 
   const { review, consent, back, computer, busy, discovering, expired, remote, result } = model;
@@ -231,7 +217,7 @@ function ImportReview({ model, scope, workspaceName }: ImportViewProps) {
               {review.request.host_filter || m.web_routes_all_hosts({}, { locale })}
             </MetadataList.Row>
             <MetadataList.Row label={m.web_routes_destination({}, { locale })}>
-              {[computer, scope.profile, workspaceName, review.target.name].join(" / ")}
+              {[computer, scope.profile, review.target.name].join(" / ")}
             </MetadataList.Row>
           </MetadataList>
         </FormSection>

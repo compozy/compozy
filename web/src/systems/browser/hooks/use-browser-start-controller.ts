@@ -22,7 +22,7 @@ function storedProfile(key: string) {
 export function useStartController(props: BrowserWindowAppProps) {
   const locale = useLocale();
 
-  const key = JSON.stringify([...browserKeys.all(props), "start-profile"]);
+  const key = JSON.stringify([...browserKeys.profile(props), "start-profile"]);
   const [selected, setSelected] = useState(() => storedProfile(key));
   const engine = useBrowserEngine(props);
   const tabs = useBrowserTabs(props);
@@ -53,19 +53,22 @@ export function useStartController(props: BrowserWindowAppProps) {
   const client = useQueryClient();
   const status = engine.data?.engine;
   const installing = status?.state === "installing";
-  function send(request: BrowserOpenRequest) {
+  function send(request: BrowserOpenRequest & { ownerWorkspaceId?: string }) {
     if (tabs.open.isPending || props.readOnly) return;
     stopWaiting.current?.();
     setQueued(false);
     tabs.open.mutate(request, {
       onSuccess: result => {
-        if ("tab_id" in result) props.onOpenTab(result.tab_id);
-        else waitForEngine(request);
+        if (!("tab_id" in result)) return waitForEngine(request);
+        if (props.workspaceId === "global")
+          props.onOpenTab(result.tab_id, request.ownerWorkspaceId ?? "@user");
+        else props.onOpenTab(result.tab_id);
       },
     });
   }
-  function open(url: string) {
+  function open(url: string, ownerWorkspaceId?: string) {
     const request = {
+      ownerWorkspaceId,
       url,
       browser_profile: profile,
       ephemeral: profile === "incognito",
@@ -77,7 +80,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     if (installing) waitForEngine(request);
     else send(request);
   }
-  function waitForEngine(request: BrowserOpenRequest) {
+  function waitForEngine(request: BrowserOpenRequest & { ownerWorkspaceId?: string }) {
     stopWaiting.current?.();
     setQueued(true);
     const cache = client.getQueryCache();

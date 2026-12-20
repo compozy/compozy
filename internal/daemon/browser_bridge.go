@@ -52,7 +52,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	pool := headless.NewPool(headless.Config{
 		Installer:    installer,
 		LaunchConfig: b.settings.launchConfig,
-		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
+		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles-v2"),
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
 		return errors.Join(err, pool.Close(), installer.Close())
@@ -99,6 +99,10 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	// A session can look stopped until recovery runs, including after deferred sign-in.
 	options.Login.WakeReady = func() bool {
 		return b.sessionRecovery.Load() != nil && d.admission.State() == admission.StateActive
+	}
+	d.resetBrowserProfiles(ctx, s, &options)
+	if err := options.RecoverHeadlessPurges(ctx); err != nil {
+		s.logger.WarnContext(ctx, "Chromium profile cleanup remains pending.", "error", err)
 	}
 	mgr := browser.NewService(options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -194,10 +198,9 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 			if ctx.Err() != nil {
 				return
 			}
-			key := ws
+			key := browser.WorkspaceStorageID(p.ID, ws)
 			desktop := windowmanager.WorkspaceID(ws)
 			if ws == workspaceaccess.UserSelector {
-				key = "user-" + p.ID
 				desktop = windowmanager.UserDesktopWorkspaceID
 			}
 			if _, err := os.Stat(
@@ -236,13 +239,20 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 	}
 }
 
+func (s *bootState) authorizeBrowserProfile(ctx context.Context, a browser.Actor) error {
+	return s.browserAccess(ctx, a, true)
+}
+
 func (s *bootState) authorizeBrowser(ctx context.Context, a browser.Actor) error {
+	return s.browserAccess(ctx, a, false)
+}
+func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileOnly bool) error {
 	denied := &browser.Error{
 		Code:    browser.ErrorCodePermissionDenied,
 		Message: "The caller cannot access this browser workspace.",
 	}
 	var enabled bool
-	if a.WorkspaceID == workspaceaccess.UserSelector {
+	if profileOnly || a.WorkspaceID == workspaceaccess.UserSelector {
 		resolved, err := s.workspaceResolver.ResolveUser(ctx, a.ProfileID)
 		if err != nil {
 			return denied

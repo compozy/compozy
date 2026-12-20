@@ -247,7 +247,7 @@
     "shell_apps_loading_projects": "Loading projects",
     "shell_apps_finding_tab": "Finding tab",
     "shell_apps_could_not_load_projects": "Could not load projects",
-    "shell_apps_choose_the_project_or_user_for_this_tab": "Choose the project or User for this tab",
+    "shell_apps_choose_the_project_or_user_for_this_tab": "Select the project or User that owns this tab",
     "shell_apps_could_not_load_tabs_here": "Could not load tabs here.",
     "shell_apps_this_tab_was_not_found_here_choose_another": "This tab was not found here. Choose another project or User.",
     "shell_apps_opening_tab": "Opening tab",

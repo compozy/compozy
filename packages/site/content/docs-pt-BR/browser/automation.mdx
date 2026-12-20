@@ -35,6 +35,11 @@ Abas anônimas não permitem salvar capturas de tela nem exportar o Histórico.
 
 Use `--workspace` e `--computer` para selecionar o destino. Use `-o json` para obter uma saída estruturada. Defina `TAB_ID` com um ID da lista antes de executar comandos em uma página aberta.
 
+Os comandos de perfil e de políticas do Vault ignoram `--workspace` e emitem um aviso até a versão 0.8.15.
+Use `/api/browser-profiles` e `/api/browser-vault-policies`. As rotas antigas também alteram o perfil inteiro.
+Omita `workspace_id` em `browser/profiles/list`. O hook `browser.pre_navigate` de um projeto não se aplica às abas de `@user`.
+
+
 | Tarefa                                                                  | CLI                                                                                          |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Localizar uma página                                                    | `compozy browser list --limit 20`                                                            |
@@ -163,7 +168,7 @@ Confira o campo `outcome` da operação antes de decidir o próximo passo.
 
 Chame `compozy__browser_request_login` com `tab_id` e `reason` para solicitar login, MFA ou CAPTCHA. O operador conclui a solicitação em **Precisa de você**. Cada aba aceita uma solicitação pendente. O tempo limite padrão é de 900 segundos. Somente `completed` indica que o operador confirmou a transferência.
 
-Para preencher um campo com o Vault, armazene primeiro um segredo de teste em `vault:browser/`. Um operador precisa autorizar a origem do frame de destino no perfil e no workspace atuais.
+Para preencher um campo com o Vault, armazene primeiro um segredo de teste em `vault:browser/`. Um operador precisa autorizar a origem do frame de destino no perfil atual do CompozyOS.
 
 ```bash
 compozy browser vault-policy set vault:browser/staging-password --allow-origin https://staging.acme.dev

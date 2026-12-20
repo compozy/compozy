@@ -10,6 +10,20 @@ import (
 
 func TestBrowserCommands(t *testing.T) {
 	t.Parallel()
+	t.Run("Should list profiles without a workspace and warn about the old flag", func(t *testing.T) {
+		t.Parallel()
+		for _, legacy := range []bool{false, true} {
+			client, _ := newRenameDaemonClient(t, map[string]string{"GET /api/browser-profiles": `{"profiles":[]}`})
+			args := []string{"browser", "profiles", "list", "-o", "json"}
+			if legacy {
+				args = append(args, "--workspace", "unused")
+			}
+			_, stderr, err := executeRootCommand(t, newTestDeps(t, client), args...)
+			if err != nil || strings.Contains(stderr, "--workspace") != legacy {
+				t.Fatalf("legacy=%t stderr=%q err=%v", legacy, stderr, err)
+			}
+		}
+	})
 	t.Run("Should keep engine status as structured JSON", func(t *testing.T) {
 		t.Parallel()
 		client, _ := newRenameDaemonClient(

@@ -3,6 +3,7 @@ package globaldb
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ import (
 func TestGlobalDBBrowserPolicies(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should scope policies to a profile, workspace and secret until secret deletion", func(t *testing.T) {
+	t.Run("Should scope policies to a profile and secret until secret deletion", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		g := openTestGlobalDB(t)
@@ -27,9 +28,9 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 			VALUES (?, 'sealed', '2026-12-01', '2026-12-01')`, ref); err != nil {
 			t.Fatal(err)
 		}
-		for _, owner := range []struct{ profile, workspace string }{{"p1", ws}, {"p2", ws}, {"p1", "ws2"}} {
+		for _, owner := range []string{"p1", "p2"} {
 			err := q.UpsertVaultBrowserPolicy(ctx, sqlcgen.UpsertVaultBrowserPolicyParams{
-				ProfileID: owner.profile, WorkspaceID: owner.workspace, Ref: ref,
+				ProfileID: owner, Ref: ref,
 				AllowedOriginsJson: `["https://first.example"]`, CreatedAt: 1, UpdatedAt: 1,
 			})
 			if err != nil {
@@ -37,7 +38,7 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 			}
 		}
 		update := sqlcgen.UpsertVaultBrowserPolicyParams{
-			ProfileID: "p1", WorkspaceID: "ws2", Ref: ref,
+			ProfileID: "p1", Ref: ref,
 			AllowedOriginsJson: `["https://second.example"]`, CreatedAt: 2, UpdatedAt: 2,
 		}
 		invalid := update
@@ -52,12 +53,12 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, profile := range []string{"p1", "p2"} {
-			key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: ws, Ref: ref}
-			if _, err := q.GetVaultBrowserPolicy(ctx, key); !errors.Is(err, sql.ErrNoRows) {
+			key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, Ref: ref}
+			if _, err := q.GetVaultBrowserPolicy(ctx, key); err != nil {
 				t.Fatalf("policy for %s after workspace deletion: %v", profile, err)
 			}
 		}
-		key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: "p1", WorkspaceID: "ws2", Ref: ref}
+		key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: "p1", Ref: ref}
 		got, err := q.GetVaultBrowserPolicy(ctx, key)
 		if err != nil || got.CreatedAt != 1 || got.UpdatedAt != 2 ||
 			got.AllowedOriginsJson != update.AllowedOriginsJson {
@@ -165,6 +166,54 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 func TestGlobalDBBrowserMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should merge only string origins per profile across projects and User", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		db, err := openGlobalMigrationPrefixDatabase(
+			t,
+			filepath.Join(t.TempDir(), GlobalDatabaseName),
+			globalMigrationPrefixBefore(t, "00263_schema.sql"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		_, err = db.ExecContext(ctx, `INSERT INTO vault_secrets(ref,encrypted_value,created_at,updated_at)
+			VALUES('vault:browser/test','sealed','2026-12-01','2026-12-01');
+			INSERT INTO vault_browser_policies VALUES
+			('p','one','vault:browser/test','["https://z.test","https://a.test"]',3,7),
+			('p','two','vault:browser/test','["https://a.test"]',1,4),
+			('p','@user','vault:browser/test','["https://u.test"]',2,9),
+			('p','three','vault:browser/test','{"other":"https://ignored.test"}',4,5),
+			('q','one','vault:browser/test','true',2,3)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := applyGlobalMigrationUpgradeWithSlots(
+			ctx,
+			t,
+			db,
+			MigrationStream(),
+			globalMigrationTestTimeout,
+			globalMigrationTestUpgradeSlots,
+		); err != nil {
+			t.Fatal(err)
+		}
+		q := sqlcgen.New(db)
+		for profile, want := range map[string]string{"p": `["https://a.test","https://u.test","https://z.test"]`, "q": "[]"} {
+			p, err := q.GetVaultBrowserPolicy(
+				ctx,
+				sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, Ref: "vault:browser/test"},
+			)
+			if err != nil || p.AllowedOriginsJson != want || profile == "p" && (p.CreatedAt != 1 || p.UpdatedAt != 9) {
+				t.Fatalf("policy=%+v err=%v", p, err)
+			}
+		}
+	})
 	t.Run("Should retain monitors and queue rowids across the browser upgrade", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -237,4 +286,50 @@ func TestGlobalDBBrowserMigration(t *testing.T) {
 			t.Fatalf("browser monitors = %+v, error = %v", monitors, err)
 		}
 	})
+}
+
+func TestBrowserCatalog(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	catalog := BrowserCatalog{DB: openTestGlobalDB(t).DB()}
+	p := BrowserProfile{ProfileID: "p", ID: "qa", Name: "QA", PartitionHash: "fixture", ProfileGen: 1}
+	if err := catalog.InsertBrowserProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.DB.ExecContext(ctx, "UPDATE browser_profiles SET profile_id='q'"); err == nil {
+		t.Fatal("changed profile owner")
+	}
+	for i := range 34 {
+		v := BrowserVisit{URL: fmt.Sprintf("https://example.test/%d", i), Title: "visit", VisitedAt: int64(i)}
+		if err := catalog.RecordVisit(ctx, "p", "qa", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := catalog.RecordVisit(ctx, "p", "qa", BrowserVisit{"https://example.test/33", "older", 1}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := catalog.Visits(ctx, "p")
+	if err != nil || len(rows) != 32 || rows[0].Title != "visit" || rows[31].VisitedAt != 2 {
+		t.Fatalf("visits=%v err=%v", rows, err)
+	}
+	if err := catalog.SaveBrowserCheckpoint(ctx, "p", "qa", 1, 2, []byte("sealed"), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.ClearBrowserProfile(ctx, p, false, nil); !errors.Is(err, ErrBrowserProfileConflict) {
+		t.Fatalf("stale clear = %v", err)
+	}
+	if pending, err := catalog.HasHeadlessPurge(ctx, p.ProfileID, p.ID); err != nil || pending {
+		t.Fatalf("stale clear scheduled cleanup = %t, error = %v", pending, err)
+	}
+	p.ProfileGen = 2
+	if err := catalog.ClearBrowserProfile(ctx, p, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := catalog.GetBrowserProfile(ctx, "p", "qa")
+	if err != nil || got.ProfileGen != 3 || len(got.CookieSyncBlob) > 0 || got.RequestedRuntime != "" {
+		t.Fatalf("clear=%+v err=%v", got, err)
+	}
+	if rows, err = catalog.Visits(ctx, "p"); err != nil || len(rows) != 0 {
+		t.Fatalf("visits after clear=%v err=%v", rows, err)
+	}
 }

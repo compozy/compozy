@@ -203,7 +203,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
-	t.Run("Should roll back a tab update when the recent URL write fails", func(t *testing.T) {
+	t.Run("Should save a tab independently of the retired workspace visit table", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db := openWorkspaceTestDB(
@@ -224,16 +224,11 @@ func TestBrowserStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 		tab.LastURL = "https://example.org/"
-		if err := db.SaveBrowserTab(
-			ctx,
-			tab,
-			false,
-		); err == nil ||
-			!strings.Contains(err.Error(), "recent URL rejected") {
+		if err := db.SaveBrowserTab(ctx, tab, false); err != nil {
 			t.Fatalf("save error = %v", err)
 		}
 		stored, err := db.GetBrowserTab(ctx, tab.ProfileID, tab.ID)
-		if err != nil || stored.LastURL != "about:blank" {
+		if err != nil || stored.LastURL != tab.LastURL {
 			t.Fatalf("stored URL = %q, error = %v", stored.LastURL, err)
 		}
 	})

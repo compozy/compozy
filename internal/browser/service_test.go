@@ -828,7 +828,7 @@ func TestBrowserService(t *testing.T) {
 		m, operator, _, _ := runtimeService(t)
 		preview, err := m.ProfileClear(ctx, operator, profileDefault, true)
 		requireOK(t, err)
-		rows, err := m.cfg.Runtime.state.store.Profiles(ctx, operator.ProfileID, operator.WorkspaceID)
+		rows, err := m.cfg.Runtime.state.store.Profiles(ctx, operator.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 0 || preview.AffectedTabs != 0 || preview.Cleared {
 			t.Fatal("The preview changed an empty profile store.")
@@ -994,7 +994,7 @@ func TestBrowserService(t *testing.T) {
 		live.info.URL = "https://example.com/report?token=private#part"
 		live.info.Title = "Report"
 		live.mu.Unlock()
-		requireOK(t, m.persist(ctx, live, false))
+		requireOK(t, m.persist(ctx, live, saveNavigation))
 		j := new(serviceJournal)
 		m.cfg.Journal = j
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))

@@ -364,8 +364,18 @@ func TestBrowserLoginBridge(t *testing.T) {
 				t.Fatal("The Vault reader accepted a stale or foreign grant.")
 			}
 		}
+		for _, owner := range []string{"other", "@user"} {
+			peer := a
+			peer.WorkspaceID = owner
+			value, err := cfg.Login.Reader.ReadBrowserSecret(ctx, peer, ref, origin)
+			equal := string(value) == "rotated"
+			clear(value)
+			if err != nil || !equal {
+				t.Fatal("The shared origin grant did not apply to the other owner.")
+			}
+		}
 		foreign := a
-		foreign.WorkspaceID = "other"
+		foreign.ProfileID = "other"
 		deny(foreign, origin)
 		deny(a, "https://other.test")
 		if err := secrets.DeleteSecret(ctx, ref); err != nil {

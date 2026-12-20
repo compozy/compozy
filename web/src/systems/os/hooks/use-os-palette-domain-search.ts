@@ -61,6 +61,7 @@ export function useOsPaletteDomainSearch({
     rootEnabled: isPaletteDomainSearchEnabled(settled, query, signals?.weights ?? null),
     scope,
     scopedWorkspace,
+    browserWorkspaceId: settled && all ? "global" : (scopedWorkspace ?? undefined),
     signals,
     targetDomain,
     workspaceId,

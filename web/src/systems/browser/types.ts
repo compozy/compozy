@@ -1,8 +1,10 @@
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 import type { ComputerId } from "@/lib/computer-scope";
 
-export interface BrowserScope {
+export interface BrowserScope extends BrowserProfileScope {
   workspaceId: string;
+}
+export interface BrowserProfileScope {
   computerId?: ComputerId;
   profile?: string;
 }
@@ -48,10 +50,12 @@ export interface BrowserSessionTarget {
   title: string;
 }
 export interface BrowserWindowAppProps extends BrowserScope {
+  projectNames?: Record<string, string>;
+  loadingScope?: boolean;
   mode: "start" | "tab" | "journal";
   tabId?: string;
   readOnly?: boolean;
-  onOpenTab: (tabId: string) => void;
+  onOpenTab: (tabId: string, owner?: string) => void;
   onReveal?: () => Promise<void>;
   onOpenJournal: () => void;
   onOpenSettings: () => void;

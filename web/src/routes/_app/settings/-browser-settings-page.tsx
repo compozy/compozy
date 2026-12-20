@@ -1,21 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_routes";
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import {
-  Button,
-  Empty,
-  ListingRowSkeleton,
-  Switch,
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  Pill,
-  Progress,
-  Spinner,
-} from "@compozy/ui";
+import { Button, Empty, ListingRowSkeleton, Switch, Pill, Progress, Spinner } from "@compozy/ui";
 import {
   AppWindow,
   CircleCheck,
@@ -38,7 +24,6 @@ import {
   SettingsSaveBar,
   useSettingsTopbar,
 } from "@/systems/settings";
-import { useActiveWorkspace } from "@/systems/workspace";
 import { BrowserSettingLabel } from "./-browser-setting-label";
 import {
   browserSettingsApi,
@@ -56,9 +41,7 @@ export function BrowserSettingsPage() {
 
   useSettingsTopbar();
   const computerId = useCurrentComputerId();
-  const workspace = useActiveWorkspace();
   const { destination } = useProfileReadScope();
-  const [choice, setChoice] = useState("");
   if (isAutoComputerId(computerId))
     return (
       <SettingsPageFrame slug="browser">
@@ -68,68 +51,11 @@ export function BrowserSettingsPage() {
         />
       </SettingsPageFrame>
     );
-  if (workspace.isError)
-    return (
-      <SettingsPageState
-        state="error"
-        slug="browser"
-        error={workspace.error}
-        onRetry={() => void workspace.refetch()}
-      />
-    );
-  if (workspace.pending) return <SettingsPageState state="loading" slug="browser" />;
-  const all = workspace.dataScope?.kind === "all";
-  const project = all
-    ? workspace.workspaces.find(item => item.id === choice)
-    : workspace.activeWorkspace;
-  const scope = { computerId, profile: destination, workspaceId: project?.id ?? "@user" };
-  const label = project?.name ?? m.web_routes_user({}, { locale });
-  return (
-    <BrowserSettingsContent
-      key={JSON.stringify(scope)}
-      scope={scope}
-      workspaceName={label}
-      workspacePicker={
-        all && (
-          <SettingRow
-            label={m.web_routes_workspace({}, { locale })}
-            control={
-              <Select
-                value={scope.workspaceId}
-                onValueChange={next => next !== null && setChoice(next)}
-              >
-                <SelectTrigger aria-label={m.web_routes_workspace({}, { locale })}>
-                  <SelectValue>
-                    {workspace.workspaces.find(item => item.id === scope.workspaceId)?.name ??
-                      m.web_routes_user({}, { locale })}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="@user">{m.web_routes_user({}, { locale })}</SelectItem>
-                  {workspace.workspaces.map(item => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
-          />
-        )
-      }
-    />
-  );
+  const scope = { computerId, profile: destination };
+  return <BrowserSettingsContent key={JSON.stringify(scope)} scope={scope} />;
 }
 
-function BrowserSettingsContent({
-  scope,
-  workspaceName,
-  workspacePicker,
-}: {
-  scope: BrowserScope;
-  workspaceName: string;
-  workspacePicker: React.ReactNode;
-}) {
+function BrowserSettingsContent({ scope }: { scope: BrowserScope }) {
   const locale = useLocale();
 
   const api = browserSettingsApi(scope, locale);
@@ -147,11 +73,10 @@ function BrowserSettingsContent({
       description={
         denied
           ? m.web_routes_only_operators_can_change_browser_settings({}, { locale })
-          : m.web_routes_manage_browser_for_workspace({ workspace: workspaceName }, { locale })
+          : m.web_routes_manage_browser_for_workspace({ profile: scope.profile }, { locale })
       }
       saveBar={!denied && <SettingsSaveBar slug="browser" {...preferences.saveBar} />}
     >
-      {workspacePicker}
       {!denied &&
         (preferences.fields ? (
           <BrowserPreferences {...preferences.fields} />
@@ -180,19 +105,11 @@ function BrowserSettingsContent({
       <ProfileSettings
         api={api}
         scope={scope}
-        workspaceName={workspaceName}
         profiles={profiles}
         preferences={preferences}
         denied={denied}
       />
-      {!denied && (
-        <BrowserOriginPolicies
-          policies={policy}
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-        />
-      )}
+      {!denied && <BrowserOriginPolicies policies={policy} api={api} scope={scope} />}
       {!denied && preferences.fields && <JournalPreferences {...preferences.fields} />}
       <BrowserEngine api={api} viewer={denied} />
     </SettingsPageFrame>
@@ -374,14 +291,12 @@ function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Err
 function ProfileSettings({
   api,
   scope,
-  workspaceName,
   profiles,
   preferences,
   denied,
 }: {
   api: BrowserSettingsApi;
   scope: BrowserScope;
-  workspaceName: string;
   profiles: UseQueryResult<OperationResponse<"browserProfiles", 200>>;
   preferences: ReturnType<typeof useBrowserPreferences>;
   denied: boolean;
@@ -417,7 +332,6 @@ function ProfileSettings({
     <BrowserProfiles
       api={api}
       scope={scope}
-      workspaceName={workspaceName}
       profiles={profiles.data.profiles}
       viewer={denied}
       importDisabled={preferences.cookieImportEnabled === false}
