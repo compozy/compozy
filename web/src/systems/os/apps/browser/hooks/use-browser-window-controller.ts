@@ -48,9 +48,12 @@ export function useBrowserWindowController(windowId: string) {
   const client = useQueryClient();
   const route = useDesktop(state => state.windows[windowId]?.route);
   const computerId = sessionWindowRouteComputer(route);
+  const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const windowScope = useWindowDataWorkspace();
   const { focus, pending } = useActiveWorkspace();
-  const workspace = windowScope?.kind === "all" ? (pending ? null : focus) : windowScope;
+  // A bare tab link has no owner yet. The remembered focus only selects a catalog.
+  const workspace =
+    windowScope?.kind === "all" ? (pending || view.mode === "tab" ? null : focus) : windowScope;
   const workspaceId = focusedWorkspaceSelector(workspace);
   const binding = useWindowBindingSearch();
   const search = {
@@ -62,7 +65,6 @@ export function useBrowserWindowController(windowId: string) {
   const { openForAgent } = useSessionCreateActions();
   const { resolvedTheme } = useThemePreference();
   const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
-  const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const focused = useDesktop(state => state.focusedId === windowId);
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const [annotationTab, setAnnotationTab] = useState<string>();

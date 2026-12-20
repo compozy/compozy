@@ -393,6 +393,7 @@ function displayTab(current: BrowserTab) {
   return render(
     <QueryClientProvider client={client}>
       <TopbarSlotProvider>
+        <WindowTabLabel />
         <WindowToolbar />
         <BrowserWindowApp {...app} focused visible />
       </TopbarSlotProvider>
@@ -645,7 +646,13 @@ it.each([
         retry_url,
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const failedAddress = "https://shop.example/order";
+    expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+      retry_url ?? failedAddress
+    );
+    expect(screen.getByText(failedAddress)).toBeInTheDocument();
+    await userEvent.click(retry);
     expect(navigate).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ workspaceId: app.workspaceId }),
       tab.tab_id,

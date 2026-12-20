@@ -71,7 +71,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       Boolean(tab.state && tab.state !== "ready"),
     refresh
   );
-  const { nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
+  const { address, nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
     useBrowserNavigation(scope, tab, props.searchUrl);
   const resize = useMutation({
     scope: viewportScope,
@@ -117,7 +117,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh,
     resize,
     chrome: {
-      url: tab.url,
+      url: address,
       favicon: tab.favicon_url,
       desktop,
       canUseDesktop: Boolean(bridge),
@@ -322,7 +322,10 @@ function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: s
     allowed === true || (!tab.state && allowed === undefined)
       ? () => nav.mutate({ direction })
       : undefined;
+  // A failed link can leave the previous page active. Only the local operator gets the full URL.
+  const retryUrl = tab.load_error?.retry_url && browserLocation(tab.load_error.retry_url).href;
   return {
+    address: retryUrl || tab.load_error?.url || tab.url,
     back: historyAction("back", tab.can_go_back),
     forward: historyAction("forward", tab.can_go_forward),
     navigationError:
@@ -334,9 +337,7 @@ function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: s
             : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
     retryNavigation: () => {
       if (!tab.load_error) return nav.mutate(nav.variables ?? { reload: true });
-      // The journal address omits the query and fragment. Only the local operator gets a retry URL.
-      const url = browserLocation(tab.load_error.retry_url ?? "").href;
-      nav.mutate(url ? { url } : { reload: true });
+      nav.mutate(retryUrl ? { url: retryUrl } : { reload: true });
     },
     nav,
     navigate,

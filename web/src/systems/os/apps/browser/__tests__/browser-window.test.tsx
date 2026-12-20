@@ -4,6 +4,7 @@ import { sessionScopedDetailOptions, type SessionPayload } from "@/systems/sessi
 import * as sessionOwnerApi from "@/systems/session/adapters/session-owner-api";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
+import { workspaceKeys, windowDataScope } from "@/systems/workspace";
 import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWindow } from "../../../lib/os-types";
@@ -32,6 +33,7 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   filters: {} as Record<string, string>,
   hasProject: true,
+  allProjects: false,
   aggregate: false,
   renderTab: false,
   choose: vi.fn(),
@@ -58,9 +60,11 @@ vi.mock("@/systems/browser/components/electron-browser-host", () => ({
 }));
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useWindowDataWorkspace: () =>
-    harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null,
-  useWindowBindingSearch: () => ({ workspace: "ws_a" }),
+  useWindowDataWorkspace: () => {
+    if (harness.allProjects) return windowDataScope("global", harness.filters.workspace);
+    return harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null;
+  },
+  useWindowBindingSearch: () => (harness.allProjects ? harness.filters : { workspace: "ws_a" }),
   useActiveWorkspace: () => ({
     focus: { kind: "user" },
     pending: false,
@@ -159,6 +163,7 @@ function mount(
 
 afterEach(() => {
   harness.hasProject = true;
+  harness.allProjects = false;
   harness.aggregate = false;
   harness.renderTab = false;
   harness.filters = {};
@@ -363,6 +368,87 @@ describe("Browser window", () => {
     await user.click(screen.getByRole("button", { name: "Project: No project" }));
     await user.click(await screen.findByText("Checkout"));
     expect(harness.choose).toHaveBeenCalledExactlyOnceWith("ws_a");
+  });
+
+  function allProjectsTab(client: QueryClient) {
+    harness.allProjects = true;
+    harness.pathname = "/browser/brw_1";
+    client.setQueryData(settingsKeys.forComputer(scope.computerId).section("general"), {
+      config: {},
+    });
+    client.setQueryData(workspaceKeys.forComputer(scope.computerId).list(), [
+      { id: "ws_a", name: "Checkout" },
+      { id: "ws_b", name: "Docs" },
+    ]);
+    harness.navigate.mockReturnValueOnce({ accepted: true, completion: Promise.resolve(true) });
+    return (
+      <QueryClientProvider client={client}>
+        <BrowserWindow windowId="browser" />
+      </QueryClientProvider>
+    );
+  }
+
+  it.each(["detail", "list"])(
+    "binds a bare All projects link to its cached tab %s on the same computer and profile",
+    async source => {
+      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+      const get = vi.spyOn(browserApi, "get");
+      const list = vi.spyOn(browserApi, "list");
+      const other = { ...scope, workspaceId: "ws_b" };
+      client.setQueryData(browserKeys.tab({ ...other, computerId: "remote-b" }, page.tab_id), page);
+      client.setQueryData(browserKeys.tab({ ...other, profile: "other" }, page.tab_id), page);
+      if (source === "detail") client.setQueryData(browserKeys.tab(scope, page.tab_id), page);
+      else cacheDormantPage(client);
+      const view = render(allProjectsTab(client));
+      const search = { workspace: scope.workspaceId, computer: scope.computerId };
+      await waitFor(() =>
+        expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+          "browser",
+          { pathname: "/browser/brw_1", search },
+          "replace"
+        )
+      );
+      expect(harness.app).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+      harness.filters = search;
+      view.rerender(
+        <QueryClientProvider client={client}>
+          <BrowserWindow windowId="browser" />
+        </QueryClientProvider>
+      );
+      expect(harness.app.mock.calls.at(-1)?.[0]).toMatchObject({ ...scope, tabId: page.tab_id });
+      expect(harness.choose).not.toHaveBeenCalled();
+    }
+  );
+
+  it("asks for the tab's project when All projects cannot resolve a bare link", async () => {
+    const client = new QueryClient();
+    const user = userEvent.setup();
+    const get = vi.spyOn(browserApi, "get");
+    const list = vi
+      .spyOn(browserApi, "list")
+      .mockResolvedValueOnce({ tabs: [], next_cursor: "" })
+      .mockResolvedValueOnce({ tabs: [page], next_cursor: "" });
+    render(allProjectsTab(client));
+    expect(screen.queryByText("This tab closed")).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Project: No project" }));
+    await user.click(await screen.findByText("Docs"));
+    await screen.findByText(/This tab was not found here/);
+    expect(harness.navigate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Project: Docs" }));
+    await user.click(await screen.findByText("Checkout"));
+    await waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+        "browser",
+        { pathname: "/browser/brw_1", search: { workspace: "ws_a", computer: "remote-a" } },
+        "replace"
+      )
+    );
+    expect(list.mock.calls.map(([target]) => target.workspaceId)).toEqual(["ws_b", "ws_a"]);
+    expect(get).not.toHaveBeenCalled();
+    expect(harness.choose).not.toHaveBeenCalled();
   });
 
   it("focuses the existing Journal in the same workspace and computer", () => {
