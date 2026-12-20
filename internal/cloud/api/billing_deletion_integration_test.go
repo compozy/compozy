@@ -354,13 +354,13 @@ func TestTransactionalOperationsMail(t *testing.T) {
 		deliverStripeEvent(t, f, "evt_renew_notice", stripeSubUpdated, resubscribed.ID)
 		f.clock.Advance(2 * 24 * time.Hour)
 		runMail()
-		const reminder = "Your Compozy hosted routes will be deleted in 2 days"
+		const reminder = "Your CompozyOS hosted routes will be deleted in 2 days"
 		assertOperationalMessage(t, resend, "pro-ended@example.test", reminder, deadline, 1)
 		assertOperationalMessage(t, resend, "pro-renewed@example.test", reminder, "", 0)
 
 		f.clock.Advance(4 * 24 * time.Hour)
 		runMail()
-		const offlineSubject = "A Compozy computer has been offline for 10 days"
+		const offlineSubject = "A CompozyOS computer has been offline for 10 days"
 		assertOperationalMessage(t, resend, "offline@example.test", offlineSubject, "", 0)
 		f.clock.Advance(24 * time.Hour)
 		runMail()
@@ -395,9 +395,9 @@ func testRouteMailLanguages(t *testing.T) {
 	deadline := now.AddDate(0, 0, 2)
 	assertOperationalMessage(t, resend, legacy, "Pro ended", deadline.Format("January 2, 2006"), 1)
 	assertOperationalMessage(t, resend, localized, "Seu plano Pro terminou", deadline.Format("02/01/2006"), 1)
-	assertOperationalMessage(t, resend, localized, "Suas rotas hospedadas no Compozy serão excluídas em 2 dias",
+	assertOperationalMessage(t, resend, localized, "Suas rotas hospedadas no CompozyOS serão excluídas em 2 dias",
 		deadline.Format("02/01/2006")+" (UTC)", 1)
-	assertOperationalMessage(t, resend, localized, "Um computador do Compozy está offline há 10 dias",
+	assertOperationalMessage(t, resend, localized, "Um computador do CompozyOS está offline há 10 dias",
 		string(computer)+" está offline há 10 dias", 1)
 }
 

@@ -16,6 +16,7 @@ public_paths=(
   .release-notes
   .goreleaser.release-footer.md.tmpl
   docs/_memory/glossary.md
+  packages/i18n/messages
   packages/site
   web
   skills/compozy

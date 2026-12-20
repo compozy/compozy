@@ -1,9 +1,9 @@
 {
     "native_cloud_mail_pro_ended_subject": "Seu plano Pro terminou",
     "native_cloud_mail_pro_ended_body": "Sua assinatura do Compozy Pro terminou. Suas rotas hospedadas serão excluídas em {date} (UTC). Para mantê-las, assine novamente antes dessa data.",
-    "native_cloud_mail_pro_reminder_subject": "Suas rotas hospedadas no Compozy serão excluídas em 2 dias",
+    "native_cloud_mail_pro_reminder_subject": "Suas rotas hospedadas no CompozyOS serão excluídas em 2 dias",
     "native_cloud_mail_pro_reminder_body": "Suas rotas hospedadas serão excluídas em {date} (UTC). Assine novamente para mantê-las.",
-    "native_cloud_mail_offline_subject": "Um computador do Compozy está offline há 10 dias",
+    "native_cloud_mail_offline_subject": "Um computador do CompozyOS está offline há 10 dias",
     "native_cloud_mail_offline_body": "O computador {computer} está offline há 10 dias. A rota hospedada dele será excluída em {date} (UTC). Reconecte o computador para manter a rota.",
     "native_cloud_mail_suspension_subject": "Sua conta do CompozyOS foi suspensa",
     "native_cloud_mail_suspension_body": "Esta conta está suspensa. Entre em contato pelo e-mail support@compozy.com.",
