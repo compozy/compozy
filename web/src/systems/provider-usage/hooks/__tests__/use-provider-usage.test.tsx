@@ -135,12 +135,20 @@ describe("provider usage hooks", () => {
   });
 
   it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
-    const { wrapper } = setup();
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+    const { queryClient, wrapper } = setup();
+    const queryKey = providerUsageKeys.envelope("default");
+    // Keep the query's two retries, but remove the delay and return a fresh body for each read.
+    queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
       jsonResponse({ code: "provider_usage_unavailable", error: "Internal service detail" }, 503)
     );
     const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
     await waitFor(() => expect(result.current.errorMessage).toBe("provider usage is unavailable"));
+    expect(queryClient.getQueryState(queryKey)?.error).toMatchObject({
+      code: "provider_usage_unavailable",
+      status: 503,
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     const previous = getLocalePreference();
     try {
       act(() => {
@@ -150,7 +158,7 @@ describe("provider usage hooks", () => {
         "Os dados de uso dos provedores estão indisponíveis."
       );
       expect(result.current.daemonUnavailable).toBe(false);
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     } finally {
       act(() => {
         setLocalePreference(previous);
