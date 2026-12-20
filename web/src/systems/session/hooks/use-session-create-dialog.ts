@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import type { EntityMode } from "@compozy/ui";
@@ -17,7 +18,11 @@ import type { SessionCreateDialogDraft } from "../lib/session-create-draft";
 import { ROOT_ENVIRONMENT_TARGET } from "../lib/session-environment-target";
 import { restorePendingTerminalQuoteAfterFailedCreate } from "../lib/session-terminal-quote";
 import { resolveSessionCreateDestination } from "../lib/session-create-destination";
-import { sessionCreateStoreLogic, type SessionCreateStore } from "../stores/session-create-store";
+import {
+  sessionCreateErrorMessage,
+  sessionCreateStoreLogic,
+  type SessionCreateStore,
+} from "../stores/session-create-store";
 import { useSessionEnvironment, type SessionEnvironmentModel } from "./use-session-environment";
 import { type AgentPayload, useAgents } from "@/systems/agent";
 import {
@@ -173,6 +178,7 @@ export function useSessionCreateDialogViewModel(
   store: SessionCreateStore
 ): SessionCreateDialogApi {
   const userHomeDir = useUserHomeDir();
+  const locale = useLocale();
   const flow = useSelector(store, snapshot => snapshot.context);
   const { draft, pendingSubmit } = flow;
   const pendingOp = pendingCreateOperation(flow.operation);
@@ -272,7 +278,8 @@ export function useSessionCreateDialogViewModel(
     sessionName: draft.sessionName,
     selectedAgentName: draft.agentName,
     isSubmitting: pendingOp.isSubmitting,
-    submitError: flow.submitError,
+    submitError:
+      flow.submitError === null ? null : sessionCreateErrorMessage(flow.submitError, locale),
     pendingAgentName: pendingOp.pendingAgentName,
     pendingWorkspaceId: pendingOp.pendingWorkspaceId,
     userHomeDir,

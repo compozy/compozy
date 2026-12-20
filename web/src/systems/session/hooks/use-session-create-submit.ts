@@ -1,6 +1,5 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
-import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowInstanceKey } from "@/systems/os/lib/session-window-identity";
 import { use, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -31,7 +30,7 @@ import {
 } from "../lib/session-terminal-quote";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionStore } from "../stores/session-store";
-import type { SessionCreateStore } from "../stores/session-create-store";
+import type { SessionCreateStore, SessionCreateError } from "../stores/session-create-store";
 import type { CreateSessionParams } from "../types";
 import { useCreateSession } from "./use-session-actions";
 import type { SessionEnvironmentModel } from "./use-session-environment";
@@ -71,7 +70,7 @@ interface SessionLanding {
 type SessionCreateFlow = ReturnType<SessionCreateStore["getSnapshot"]>["context"];
 
 type ValidatedSessionCreate =
-  | { ok: false; message: string }
+  | { ok: false; message: SessionCreateError }
   | {
       ok: true;
       agentName: string;
@@ -92,8 +91,6 @@ export function useSessionCreateSubmit({
   store,
   target,
 }: UseSessionCreateSubmitOptions): () => void {
-  const locale = useLocale();
-
   const navigate = useNavigate();
   const shell = use(OsShellContext);
   const fallbackScopeId = useWorktreeScopeId();
@@ -168,7 +165,7 @@ export function useSessionCreateSubmit({
 
   return () => {
     if (flow.operation.status !== "idle" || pendingSubmit !== null) return;
-    const validated = validateSessionCreate(flow, binding, agents, locale);
+    const validated = validateSessionCreate(flow, binding, agents);
     if (!validated.ok) {
       store.trigger.validationFailed({ message: validated.message });
       return;
@@ -177,10 +174,7 @@ export function useSessionCreateSubmit({
       const readiness = environment.ensureReady();
       if (readiness === "blocked") {
         store.trigger.validationFailed({
-          message: m.session_actions_choose_an_available_environment_before_starting_the_session(
-            {},
-            { locale }
-          ),
+          message: { code: "environment" },
         });
         return;
       }
@@ -273,19 +267,18 @@ function stripLocalOnlyAutoFields(request: CreateSessionParams): CreateSessionPa
 function validateSessionCreate(
   flow: SessionCreateFlow,
   binding: ReturnType<typeof sessionCreateBinding>,
-  agents: readonly AgentPayload[],
-  locale: Locale = getLocale()
+  agents: readonly AgentPayload[]
 ): ValidatedSessionCreate {
   if (!binding)
     return {
       ok: false,
-      message: m.session_actions_choose_a_destination_before_starting_the_session({}, { locale }),
+      message: { code: "destination" },
     };
   const agentName = flow.draft.agentName.trim();
   if (agentName.length === 0 || !agents.some(agent => agent.name === agentName)) {
     return {
       ok: false,
-      message: m.session_actions_select_an_agent_before_starting_the_session({}, { locale }),
+      message: { code: "agent" },
     };
   }
   const sessionName = flow.draft.sessionName.trim();
