@@ -205,7 +205,7 @@ export function getToolLabel(
   locale: Locale = getLocale()
 ): string {
   const labels = TOOL_LABELS[toolName];
-  if (labels) return labels[tense]();
+  if (labels) return labels[tense]({}, { locale });
 
   const heading = toolHeadingName(toolName);
   // Fallback for unknown tools: a readable name, never the raw id.
@@ -226,7 +226,7 @@ export function getToolLabel(
  * when the call failed and the family names the attempt.
  */
 export function getToolSettledLabel(toolName: string, failed: boolean, locale: Locale): string {
-  const tried = failed ? TOOL_LABELS[toolName]?.tried?.() : undefined;
+  const tried = failed ? TOOL_LABELS[toolName]?.tried?.({}, { locale }) : undefined;
   return tried ?? getToolLabel(toolName, "past", locale);
 }
 
@@ -239,7 +239,7 @@ const RAW_TOOL_ID = /^[\w.:-]+$/u;
 export function toolAskPhrase(toolName: string, locale: Locale): string | null {
   const resolved = resolveRegisteredToolName(toolName);
   const labels = TOOL_LABELS[resolved];
-  if (labels) return labels.failure();
+  if (labels) return labels.failure({}, { locale });
   const trimmed = toolName.trim();
   if (trimmed === "" || !RAW_TOOL_ID.test(trimmed) || !/[_]/.test(trimmed)) return null;
   return m.transcript_tools_use_name({ name: humanizeToolId(trimmed) }, { locale });

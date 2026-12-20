@@ -313,7 +313,10 @@ function RuntimeActivityMarker({
 }
 
 /** Fallback copy for the daemon restart events when the event carries no text. */
-const RESTART_FALLBACK_TEXT: ReadonlyMap<string, () => string> = new Map([
+const RESTART_FALLBACK_TEXT: ReadonlyMap<
+  string,
+  typeof m.transcript_interrupted_by_compozy_os_restart
+> = new Map([
   ["session.restart_interrupted", m.transcript_interrupted_by_compozy_os_restart],
   ["session.restart_resumed", m.transcript_resumed_after_compozy_os_restart],
   ["session.restart_skipped", m.transcript_automatic_continuation_paused_review_this_session],
@@ -339,7 +342,7 @@ export function RuntimeActivityNotice({
     const reload = parseMCPReloadEvent(event);
     return reload ? <SessionMCPReloadMarker reload={reload} /> : null;
   }
-  const restartText = RESTART_FALLBACK_TEXT.get(event.type)?.();
+  const restartText = RESTART_FALLBACK_TEXT.get(event.type)?.({}, { locale });
   if (restartText !== undefined) {
     return (
       <Marker role="status" tone="neutral" icon={<Info />}>

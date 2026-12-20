@@ -313,8 +313,9 @@ export function useSessionSubagentActions(
             : settleRemoved([entry], false)
         )
         .catch(error => {
-          toast.error(SINGLE_FAILED[verb](), {
-            description: subagentActionErrorMessage(error, SINGLE_FAILED[verb](), locale),
+          const fallback = SINGLE_FAILED[verb]({}, { locale });
+          toast.error(fallback, {
+            description: subagentActionErrorMessage(error, fallback, locale),
           });
         });
     },
@@ -403,7 +404,10 @@ export function useSessionSubagentActions(
   };
 }
 
-const SINGLE_FAILED: Record<Exclude<SubagentBulkVerb, "stop">, () => string> = {
+const SINGLE_FAILED: Record<
+  Exclude<SubagentBulkVerb, "stop">,
+  typeof m.session_actions_could_not_archive_subagent
+> = {
   archive: m.session_actions_could_not_archive_subagent,
   unarchive: m.session_actions_could_not_unarchive_subagent,
   "mark-seen": m.session_actions_could_not_mark_subagent_as_seen,

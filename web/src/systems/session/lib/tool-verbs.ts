@@ -1,15 +1,17 @@
 import * as m from "@compozy/i18n/messages/transcript_tools";
 
+type ToolVerb = typeof m.transcript_tools_running_active;
+
 interface ToolLabels {
-  active: () => string;
-  past: () => string;
-  failure: () => string;
+  active: ToolVerb;
+  past: ToolVerb;
+  failure: ToolVerb;
   /**
    * A settled call that failed, for families whose copy names the attempt
    * (COPY.md "Subagent Terms": "Tried to check subagent capabilities"). Absent
    * everywhere else: the verb keeps its tense and the × glyph carries the failure.
    */
-  tried?: () => string;
+  tried?: ToolVerb;
 }
 
 export const TOOL_LABELS: Record<string, ToolLabels> = {

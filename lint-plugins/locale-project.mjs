@@ -5,7 +5,7 @@ import ts from "typescript";
 
 import { i18nImports, nonProduct, scopes, visit } from "./locale-source.mjs";
 
-export function project(inputs) {
+export function project(inputs, { indexMessages = false } = {}) {
   const paths = inputs
     ? [...inputs.keys()]
     : execFileSync("git", ["ls-files", "-z", "--", ...scopes], {
@@ -60,7 +60,11 @@ export function project(inputs) {
     let value = ts.isShorthandPropertyAssignment(node.parent)
       ? checker.getShorthandAssignmentValueSymbol(node.parent)
       : checker.getSymbolAtLocation(node);
-    if (value?.flags & ts.SymbolFlags.Alias) value = checker.getAliasedSymbol(value);
+    if (value?.flags & ts.SymbolFlags.Alias) {
+      const target = checker.getAliasedSymbol(value);
+      // External modules have no declarations in this project. Keep their import symbols distinct.
+      if (target.declarations?.length) value = target;
+    }
     return value;
   }
   // Index references once. A separate language-service search for each helper revisits the entire graph.
@@ -100,7 +104,11 @@ export function project(inputs) {
   }
   for (const source of sources) {
     visit(source, node => {
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node))
+      if (
+        ts.isImportDeclaration(node) ||
+        ts.isExportDeclaration(node) ||
+        (!indexMessages && ts.isTypeNode(node))
+      )
         return false;
       if (!ts.isIdentifier(node)) return;
       const parent = node.parent;
@@ -116,7 +124,15 @@ export function project(inputs) {
         !ts.isIdentifier(parent.expression)
       )
         return;
-      const list = refs.get(symbol(node));
+      const key = symbol(node);
+      if (
+        indexMessages &&
+        key &&
+        !refs.has(key) &&
+        (parent.name !== node || ts.isShorthandPropertyAssignment(parent))
+      )
+        refs.set(key, []);
+      const list = refs.get(key);
       if (list)
         list.push(ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : node);
     });
@@ -136,7 +152,7 @@ export function project(inputs) {
         omitted.set(call, index);
     }
   }
-  return { sources, omitted, references: name => refs.get(symbol(name)) ?? [] };
+  return { sources, omitted, symbol, references: name => refs.get(symbol(name)) ?? [] };
 }
 
 export const pathOf = node => relative(process.cwd(), node.getSourceFile().fileName);

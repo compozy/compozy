@@ -43,9 +43,12 @@ export interface AgentMCPPickerDialogProps {
 
 function saveLabel(count: number, locale: Locale = getLocale()) {
   if (count === 0) return m.agent_save({}, { locale });
-  return (count === 1 ? m.agent_save_servers_one : m.agent_save_servers_many)({
-    count: count.toLocaleString(getLocale()),
-  });
+  return (count === 1 ? m.agent_save_servers_one : m.agent_save_servers_many)(
+    {
+      count: count.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /** Searchable checklist of the person's configured servers for one agent. */

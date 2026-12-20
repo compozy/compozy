@@ -147,18 +147,25 @@ export function skillReviewChangeCounts(files: readonly SkillReviewFile[]) {
 type AutomaticCounts = AgentSkillReviewPayload["runs_automatically"];
 
 /** "1 hook, 0 MCP servers, 2 scripts": the counts an edit compares, proposed against installed. */
-export function skillAutomaticSummary(counts: AutomaticCounts) {
+export function skillAutomaticSummary(counts: AutomaticCounts, locale: Locale = getLocale()) {
   return [
-    (counts.hooks === 1 ? m.agent_editors_skill_hooks_one : m.agent_editors_skill_hooks_many)({
-      count: counts.hooks.toLocaleString(getLocale()),
-    }),
+    (counts.hooks === 1 ? m.agent_editors_skill_hooks_one : m.agent_editors_skill_hooks_many)(
+      {
+        count: counts.hooks.toLocaleString(locale),
+      },
+      { locale }
+    ),
     (counts.mcp_servers === 1
       ? m.agent_editors_skill_mcp_servers_one
-      : m.agent_editors_skill_mcp_servers_many)({
-      count: counts.mcp_servers.toLocaleString(getLocale()),
-    }),
+      : m.agent_editors_skill_mcp_servers_many)(
+      {
+        count: counts.mcp_servers.toLocaleString(locale),
+      },
+      { locale }
+    ),
     (counts.scripts === 1 ? m.agent_editors_skill_scripts_one : m.agent_editors_skill_scripts_many)(
-      { count: counts.scripts.toLocaleString(getLocale()) }
+      { count: counts.scripts.toLocaleString(locale) },
+      { locale }
     ),
   ].join(", ");
 }
@@ -173,7 +180,8 @@ export function skillReviewWhy(review: AgentSkillReviewPayload) {
 /** Hooks and MCP servers first, then scripts, each naming the files that declare it. */
 export function skillAutomaticItems(
   review: AgentSkillReviewPayload,
-  files: readonly SkillReviewFile[] = skillReviewFiles(review)
+  files: readonly SkillReviewFile[] = skillReviewFiles(review),
+  locale: Locale = getLocale()
 ): SkillAutomaticItem[] {
   const counts = review.runs_automatically;
   const where = (match: (file: SkillReviewFile) => boolean) =>
@@ -184,9 +192,12 @@ export function skillAutomaticItems(
       kind: "hook",
       label: (counts.hooks === 1
         ? m.agent_editors_skill_automatic_hooks_one
-        : m.agent_editors_skill_automatic_hooks_many)({
-        count: counts.hooks.toLocaleString(getLocale()),
-      }),
+        : m.agent_editors_skill_automatic_hooks_many)(
+        {
+          count: counts.hooks.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail: where(file => file.path === SKILL_DEFINITION_FILE) || SKILL_DEFINITION_FILE,
     });
   }
@@ -195,9 +206,12 @@ export function skillAutomaticItems(
       kind: "mcp",
       label: (counts.mcp_servers === 1
         ? m.agent_editors_skill_automatic_mcp_servers_one
-        : m.agent_editors_skill_automatic_mcp_servers_many)({
-        count: counts.mcp_servers.toLocaleString(getLocale()),
-      }),
+        : m.agent_editors_skill_automatic_mcp_servers_many)(
+        {
+          count: counts.mcp_servers.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail:
         where(
           file => baseName(file.path) === MCP_JSON_NAME || file.path === SKILL_DEFINITION_FILE
@@ -209,9 +223,12 @@ export function skillAutomaticItems(
       kind: "script",
       label: (counts.scripts === 1
         ? m.agent_editors_skill_automatic_scripts_one
-        : m.agent_editors_skill_automatic_scripts_many)({
-        count: counts.scripts.toLocaleString(getLocale()),
-      }),
+        : m.agent_editors_skill_automatic_scripts_many)(
+        {
+          count: counts.scripts.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail: where(file => file.path.startsWith(SCRIPTS_DIR)),
     });
   }

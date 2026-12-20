@@ -88,7 +88,7 @@ function checkedAgo(iso: string | undefined, now: number, locale: Locale = getLo
   const days = Math.floor(hours / 24);
   return (
     days === 1 ? m.agent_editors_checked_days_ago_one : m.agent_editors_checked_days_ago_many
-  )({ count: days.toLocaleString(getLocale()) });
+  )({ count: days.toLocaleString(locale) }, { locale });
 }
 
 const ERROR_WORDS = (locale: Locale): Record<string, string> => ({

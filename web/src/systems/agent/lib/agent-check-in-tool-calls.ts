@@ -141,13 +141,19 @@ export function toolCallLine(
   const changes = summary.writes_done + summary.writes_maybe;
   const errors = summary.errors ?? 0;
   return [
-    (summary.total === 1 ? m.agent_editors_used_tools_one : m.agent_editors_used_tools_many)({
-      count: summary.total.toLocaleString(getLocale()),
-    }),
+    (summary.total === 1 ? m.agent_editors_used_tools_one : m.agent_editors_used_tools_many)(
+      {
+        count: summary.total.toLocaleString(locale),
+      },
+      { locale }
+    ),
     changes > 0
-      ? (changes === 1 ? m.agent_editors_tools_changes_one : m.agent_editors_tools_changes_many)({
-          count: changes.toLocaleString(getLocale()),
-        })
+      ? (changes === 1 ? m.agent_editors_tools_changes_one : m.agent_editors_tools_changes_many)(
+          {
+            count: changes.toLocaleString(locale),
+          },
+          { locale }
+        )
       : "",
     errors > 0 ? m.agent_editors_errors_failed({ errors }, { locale }) : "",
     summary.denied > 0

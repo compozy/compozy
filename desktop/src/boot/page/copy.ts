@@ -5,7 +5,7 @@ import { publicSafeText } from "../../state/public-safe-text";
 import type { JourneyView, StepId } from "./journey";
 import { readinessLine, waitLine } from "./readiness-copy";
 
-const TITLES: Record<ShellStateName, () => string> = {
+const TITLES: Record<ShellStateName, typeof m.desktop_boot_resolving> = {
   resolving: m.desktop_boot_resolving,
   provisioning: m.desktop_boot_provisioning,
   starting: m.desktop_boot_starting,
@@ -17,7 +17,7 @@ const TITLES: Record<ShellStateName, () => string> = {
   error: m.desktop_boot_error,
 };
 
-const WORK_NAMES: Record<StepId, () => string> = {
+const WORK_NAMES: Record<StepId, typeof m.desktop_boot_download_runtime> = {
   download: m.desktop_boot_download_runtime,
   verify: m.desktop_boot_verify_runtime,
   install: m.desktop_boot_install_runtime,
@@ -26,7 +26,7 @@ const WORK_NAMES: Record<StepId, () => string> = {
   connect: m.desktop_boot_connecting,
 };
 
-const ERROR_TITLES: Readonly<Record<string, () => string>> = {
+const ERROR_TITLES: Readonly<Record<string, typeof m.desktop_boot_disk_space>> = {
   database_upgrade_disk_space: m.desktop_boot_disk_space,
   database_in_use: m.desktop_boot_in_use,
   database_upgrade_failed: m.desktop_boot_upgrade_failed,
@@ -42,16 +42,20 @@ export function formatUpgradeStep(step: unknown): string {
 
 /** The headline: errors name their cause; journeys that upgrade data read as an update. */
 export function titleFor(snapshot: ShellSnapshot, view: JourneyView): string {
+  const locale = getLocale();
   if (snapshot.state === "error") {
     const code = snapshot.error?.code;
-    return (code && Object.hasOwn(ERROR_TITLES, code) && ERROR_TITLES[code]?.()) || TITLES.error();
+    return (
+      (code && Object.hasOwn(ERROR_TITLES, code) && ERROR_TITLES[code]?.({}, { locale })) ||
+      TITLES.error({}, { locale })
+    );
   }
   const inJourney = view.layout === "journey";
   if (inJourney && (snapshot.from_version || (view.current === "migrate" && view.work === null))) {
-    return m.desktop_boot_updating({}, { locale: getLocale() });
+    return m.desktop_boot_updating({}, { locale });
   }
-  if (inJourney && snapshot.state !== "updating") return TITLES.provisioning();
-  return TITLES[snapshot.state]();
+  if (inJourney && snapshot.state !== "updating") return TITLES.provisioning({}, { locale });
+  return TITLES[snapshot.state]({}, { locale });
 }
 
 function skewMessage(snapshot: ShellSnapshot): string {
@@ -122,7 +126,7 @@ export function workNameFor(step: StepId, unit: "sessions" | "records" | undefin
     return m.desktop_boot_upgrade_sessions({}, { locale: getLocale() });
   if (step === "migrate" && unit === undefined)
     return m.desktop_boot_update_data({}, { locale: getLocale() });
-  return WORK_NAMES[step]();
+  return WORK_NAMES[step]({}, { locale: getLocale() });
 }
 
 /** Remaining time in plain words, or a holding line while the rate is unknown. */

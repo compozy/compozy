@@ -1,8 +1,9 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { OpenInEditorErrorCode } from "./open-in-editor-contract";
 const ERROR_MESSAGES: Record<
   Exclude<OpenInEditorErrorCode, "not_found" | "not_a_file">,
-  () => string
+  typeof m.desktop_dialog_target_unknown
 > = {
   target_unknown: m.desktop_dialog_target_unknown,
   target_unavailable: m.desktop_dialog_target_unavailable,
@@ -22,8 +23,6 @@ export class OpenFailure extends Error {
 }
 
 export function failure(code: keyof typeof ERROR_MESSAGES, detail?: string): OpenFailure {
-  return new OpenFailure(
-    code,
-    detail ? `${ERROR_MESSAGES[code]()} ${detail}` : ERROR_MESSAGES[code]()
-  );
+  const message = ERROR_MESSAGES[code]({}, { locale: getLocale() });
+  return new OpenFailure(code, detail ? `${message} ${detail}` : message);
 }

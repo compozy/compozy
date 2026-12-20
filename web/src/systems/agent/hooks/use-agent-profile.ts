@@ -169,9 +169,12 @@ function useIdentitySave(agent: AgentPayload) {
 function checkInsSummary(places: readonly AgentTeamPlace[], locale: Locale = getLocale()) {
   const on = places.filter(place => place.instance.checks_enabled).length;
   if (on === 0) return m.agent_off({}, { locale });
-  return (on === 1 ? m.agent_active_projects_one : m.agent_active_projects_many)({
-    count: on.toLocaleString(getLocale()),
-  });
+  return (on === 1 ? m.agent_active_projects_one : m.agent_active_projects_many)(
+    {
+      count: on.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /** The profile's view model: one agent, its live places, and what they've done. */

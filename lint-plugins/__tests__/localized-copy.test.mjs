@@ -192,3 +192,92 @@ it("Should resolve omitted helper locales across aliases, barrels and local scop
       .sort()
   ).toEqual(["label", "local", "title"]);
 });
+
+describe("Indirect locale dependencies", () => {
+  const messages = 'import * as m from "@compozy/i18n/messages/example";';
+  const missing = source =>
+    localeFindings("web/src/example.tsx", messages + "\n" + source).map(row => [
+      row.name,
+      row.kind,
+    ]);
+
+  it("Should follow widened records and nested fields across a barrel", () => {
+    const files = new Map([
+      [
+        "web/src/labels.ts",
+        messages +
+          `
+        export const verbs: Record<string, () => string> = { from: m.from };
+        export const copy = { ok: { text: m.ok, action: () => true } };`,
+      ],
+      ["web/src/index.ts", 'export { verbs as labels, copy } from "./labels";'],
+      [
+        "web/src/read.ts",
+        `import { labels as words, copy } from "@/index";
+        function render(key, locale) {
+          const { text: title, action } = copy[key];
+          action();
+          title({}, { locale });
+          return words[key]() + title();
+        }`,
+      ],
+    ]);
+    expect(projectFindings(files)).toEqual([
+      { path: "web/src/read.ts", line: 6, name: "words[key]", kind: "indirect message" },
+      { path: "web/src/read.ts", line: 6, name: "title", kind: "indirect message" },
+    ]);
+  });
+
+  it("Should distinguish message slots from ordinary functions in tuples, arrays and maps", () => {
+    expect(
+      missing(`
+      const list = [{ title: m.save, click: () => {} }];
+      const pair = [m.save, () => true] as const;
+      const labels = new Map([["ok", m.ok]]);
+      function read(key, locale) {
+        const [save, check] = pair;
+        list.map(({ title, click }) => click() || title());
+        pair[1](); check(); save();
+        labels.get(key)?.({}, { locale });
+        return labels.get(key)?.();
+      }`)
+    ).toEqual([
+      ["title", "indirect message"],
+      ["save", "indirect message"],
+      ["labels.get(key)", "indirect message"],
+    ]);
+  });
+
+  it("Should follow type queries, aliases, arguments and conditional choices in callbacks", () => {
+    expect(
+      missing(`
+      import { save as saveMessage } from "@compozy/i18n/messages/example";
+      type Label = typeof m.title;
+      const choices = { first: m.title };
+      function invoke(label: () => string) { return label(); }
+      function Panel(text: Label, typed: (typeof choices)[keyof typeof choices]) {
+        const alias = saveMessage;
+        useEffect(() => { text(); typed(); invoke(m.save); }, []);
+        return <button onClick={() => (ok ? alias : m.cancel)({ locale })}/>;
+      }`)
+    ).toEqual([
+      ["label", "indirect message"],
+      ["text", "indirect message"],
+      ["typed", "indirect message"],
+      ["(ok ? alias : m.cancel)", "indirect message"],
+    ]);
+  });
+
+  it("Should respect shadowing, explicit options, and messages that already returned text", () => {
+    expect(
+      missing(`
+      const label = m.open;
+      function read(label) { return label(); }
+      function show(locale) {
+        const copy = { label };
+        const text = copy.label({}, { locale });
+        return <button onClick={() => label({}, { locale: getLocale() })}>{text}</button>;
+      }`)
+    ).toEqual([]);
+  });
+});

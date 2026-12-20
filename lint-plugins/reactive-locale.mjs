@@ -1,3 +1,4 @@
+import { indirectMessages } from "./locale-messages.mjs";
 import { project, pathOf } from "./locale-project.mjs";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -45,10 +46,10 @@ function contextOf(node, { react, memos }) {
 export function localeFindings(path, text) {
   if (nonProduct.test(path) || !/\.[jt]sx?$/.test(path) || !text.includes("@compozy/i18n"))
     return [];
-  return sourceFindings(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true), new Map());
+  return projectFindings(new Map([[path, text]]));
 }
 
-function sourceFindings(source, omitted) {
+function sourceFindings(source, omitted, indirect) {
   const path = pathOf(source);
   if (source.parseDiagnostics.length)
     throw new Error(`Cannot parse ${path}: ${source.parseDiagnostics[0].messageText}`);
@@ -64,14 +65,15 @@ function sourceFindings(source, omitted) {
   const findings = [];
   visit(source, node => {
     if (!ts.isCallExpression(node)) return;
-    const message = imports.isMessage(node.expression);
+    const direct = imports.isMessage(node.expression);
+    const message = direct || indirect.has(node);
     const helper = omitted.has(node);
     if (!message && !helper && !imports.isGetter(node.expression)) return;
     const context = contextOf(node, react);
     const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
     const name = node.expression.getText();
     if (message && !hasLocale(node.arguments[1]))
-      findings.push({ path, line, name, kind: "missing locale" });
+      findings.push({ path, line, name, kind: direct ? "missing locale" : "indirect message" });
     if (helper) {
       if (context === "render") findings.push({ path, line, name, kind: "defaulted helper" });
       return;
@@ -84,17 +86,21 @@ function sourceFindings(source, omitted) {
 }
 
 export function projectFindings(inputs) {
-  const { sources, omitted } = project(inputs);
+  const graph = project(inputs, { indexMessages: true });
+  const { sources, omitted } = graph;
+  const indirect = indirectMessages(graph);
   const related = new Set([...omitted.keys()].map(call => call.getSourceFile()));
+  for (const call of indirect) related.add(call.getSourceFile());
   return sources
     .filter(source => related.has(source) || source.text.includes("@compozy/i18n"))
-    .flatMap(source => sourceFindings(source, omitted));
+    .flatMap(source => sourceFindings(source, omitted, indirect));
 }
 
 function report() {
   const findings = projectFindings();
   const guidance = {
     "defaulted helper": "Pass the render locale to this helper.",
+    "indirect message": "Pass { locale } as the second argument to the message function.",
     "missing locale": "Pass { locale } as the second argument.",
     "module scope": "Move the lookup into a function that receives the locale.",
     "render getter": "Read useLocale() at the top of the component or hook.",

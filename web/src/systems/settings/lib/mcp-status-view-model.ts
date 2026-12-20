@@ -78,7 +78,7 @@ export interface MCPRowStatus {
 }
 
 /** snake_case daemon value -> "Sentence case" label (matches the reference). */
-const statusLabels = new Map<string, () => string>([
+const statusLabels = new Map<string, typeof m.settings_mcp_status_unconfigured>([
   ["unconfigured", m.settings_mcp_status_unconfigured],
   ["needs_login", m.settings_mcp_status_needs_login],
   ["authenticated", m.settings_mcp_status_authenticated],
@@ -99,9 +99,9 @@ const statusLabels = new Map<string, () => string>([
   ["failed", m.settings_mcp_status_failed],
 ]);
 
-export function formatStatusLabel(value: string): string {
+export function formatStatusLabel(value: string, locale: Locale = getLocale()): string {
   const label = statusLabels.get(value);
-  if (label) return label();
+  if (label) return label({}, { locale });
   const spaced = value.replace(/_/g, " ").trim();
   if (spaced.length === 0) return value;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
@@ -257,7 +257,7 @@ function authCell(server: SettingsMCPServerEntry, locale: Locale = getLocale()):
   }
   const tokenPresent = Boolean(status.token_present);
   return {
-    label: formatStatusLabel(status.status),
+    label: formatStatusLabel(status.status, locale),
     tone: authTone(status.status, tokenPresent),
     code:
       status.diagnostic?.trim() ||
@@ -282,7 +282,7 @@ function runtimeCell(server: SettingsMCPServerEntry, locale: Locale = getLocale(
     label:
       runtime.state === "dead"
         ? m.settings_mcp_unavailable({}, { locale })
-        : formatStatusLabel(runtime.state),
+        : formatStatusLabel(runtime.state, locale),
     tone: runtimeTone(runtime.state),
     code: [
       protocol ? m.settings_mcp_protocol_protocol({ protocol }, { locale }) : null,
@@ -299,7 +299,7 @@ function probeCell(server: SettingsMCPServerEntry, locale: Locale = getLocale())
     return { label: m.settings_mcp_not_run({}, { locale }), tone: "neutral" };
   }
   return {
-    label: formatStatusLabel(runtime.probe),
+    label: formatStatusLabel(runtime.probe, locale),
     tone: probeTone(runtime.probe),
     code: probeToolLabel(runtime.probe, runtime.tool_count, locale),
   };
@@ -362,7 +362,7 @@ export function summarizeMCPStatus(
   if (!runtime) return { label: m.settings_mcp_not_checked_yet({}, { locale }), tone: "neutral" };
   if (runtime.state === "ready")
     return { label: m.settings_mcp_ready({}, { locale }), tone: "success" };
-  return { label: formatStatusLabel(runtime.state), tone: "neutral" };
+  return { label: formatStatusLabel(runtime.state, locale), tone: "neutral" };
 }
 
 /**

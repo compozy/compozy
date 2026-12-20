@@ -53,7 +53,7 @@ function toneLine(from: SoulForm, to: SoulForm, locale: Locale = getLocale()) {
           to.tone === "custom"
             ? to.customTone
             : to.tone
-              ? toneLabels[to.tone]()
+              ? toneLabels[to.tone]({}, { locale })
               : m.agent_editors_own_tone({}, { locale }),
       },
       { locale }
