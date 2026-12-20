@@ -9,6 +9,7 @@ import type {
   SettingsUpdateTarget,
   SettingsUpdateTargetSet,
 } from "../types";
+import { localizedAppUpdateTrack } from "./update-app-messages";
 import { updatePhasePercent, updateUiPhase, type UpdateUiPhase } from "./update-phase-map";
 
 export type SettingsUpdateView =
@@ -311,7 +312,7 @@ export function settingsUpdateTracks(
         {
           id: "app",
           label: m.settings_forms_app({}, { locale }),
-          source: app,
+          source: localizedAppUpdateTrack(app, locale),
           managed: false,
           recommendation: null,
           restoredVersion: null,

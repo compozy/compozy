@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/desktop_update";
+
 import type { UpdateOperation } from "./operation-contract";
 
 export type ConsumerDecision =
@@ -46,7 +48,7 @@ export function decideAppUpdateAction(
     if (deadlineExpired(app.watchdog_deadline, now)) {
       return {
         kind: "fail-silent-install",
-        reason: `The app installer did not replace version ${app.from_version}.`,
+        reason: m.desktop_update_version_unchanged({ version: app.from_version }, { locale: "en" }),
       };
     }
     return { kind: "wait" };
@@ -55,7 +57,7 @@ export function decideAppUpdateAction(
     if (deadlineExpired(app.watchdog_deadline, now)) {
       return {
         kind: "fail-silent-install",
-        reason: "The app update did not reach the installer handoff before its deadline.",
+        reason: m.desktop_update_handoff_timeout({}, { locale: "en" }),
       };
     }
     return { kind: "wait" };

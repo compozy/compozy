@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_update";
 import { randomUUID } from "node:crypto";
 
 import { decideAppUpdateAction } from "./consumer-policy";
@@ -121,7 +122,7 @@ export class AppUpdateConsumer {
       let lastProgress = 0;
       const downloaded = await withInstallerDeadline(
         APPLY_WATCHDOG_MS,
-        "The app update download timed out. Retry the update.",
+        m.desktop_update_download_timeout({}, { locale: "en" }),
         async (signal, heartbeat) =>
           await this.#installer.download(
             appOperation,
@@ -169,7 +170,7 @@ export class AppUpdateConsumer {
       );
       await withInstallerDeadline(
         INSTALLER_WATCHDOG_MS,
-        "The app installer did not become ready. Retry the update.",
+        m.desktop_update_installer_timeout({}, { locale: "en" }),
         async signal => await this.#installer.prepareInstall(signal)
       );
       // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
@@ -188,7 +189,7 @@ export class AppUpdateConsumer {
           ...identity(current, this.#executorGeneration),
           phase: "failed",
           percent: -1,
-          lastError: "Restart deferred. Save or discard your edits, then retry the update.",
+          lastError: m.desktop_update_restart_deferred({}, { locale: "en" }),
           outcome: "failed",
           watchdogDeadline: "clear",
         });
@@ -205,7 +206,7 @@ export class AppUpdateConsumer {
       await this.#transitions.fence(identity(current, this.#executorGeneration));
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,
-        "The app could not restart to finish its update. Retry the update.",
+        m.desktop_update_restart_failed({}, { locale: "en" }),
         async signal => await this.#installer.quitAndInstall(signal)
       );
       this.#scheduleDeadline(current);
@@ -286,17 +287,14 @@ export class AppUpdateConsumer {
 
 class InstallerDeadlineError extends Error {}
 
-/** Journals a safe failure that names the network error instead of a generic install failure. */
+/** The update journal always uses the English catalog, even when the shell uses another language. */
 function installFailureMessage(cause: unknown): string {
   if (cause instanceof InstallerDeadlineError) return cause.message;
   const networkError = findNetworkError(cause, 0);
   if (networkError) {
-    return (
-      `The app update could not be downloaded. The connection failed with ${networkError}. ` +
-      "Check your network connection, then retry the update."
-    );
+    return m.desktop_update_network_failed({ error: networkError }, { locale: "en" });
   }
-  return "The app update could not be installed.";
+  return m.desktop_update_install_failed({}, { locale: "en" });
 }
 
 function findNetworkError(error: unknown, depth: number): string | undefined {
