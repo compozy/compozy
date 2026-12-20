@@ -26,6 +26,51 @@ func mustMarkFlagsMutuallyExclusive(cmd *cobra.Command, names ...string) {
 	cmd.MarkFlagsMutuallyExclusive(names...)
 }
 
+// Cobra reports required and conflicting flags after its flag parser returns.
+// Confirm the error against the selected command before translating any text.
+func commandFlagValidationError(cmd *cobra.Command, err error) error {
+	if cmd == nil || err == nil || !usePortuguese() {
+		return err
+	}
+	message := err.Error()
+	if names, found := strings.CutPrefix(message, "required flag(s) "); found {
+		if required := cmd.ValidateRequiredFlags(); required == nil || required.Error() != message {
+			return err
+		}
+		names = strings.TrimSuffix(names, " not set")
+		if strings.Contains(names, "\", \"") {
+			return commandValidationMessage(err, "required flag(s) %s not set", names)
+		}
+		return commandValidationMessage(err, "required flag %s not set", names)
+	}
+	const groupPrefix = "if any flags in the group "
+	detail, found := strings.CutPrefix(message, groupPrefix)
+	if !found {
+		return err
+	}
+	if group := cmd.ValidateFlagGroups(); group == nil || group.Error() != message {
+		return err
+	}
+	if names, missing, ok := strings.Cut(detail, " are set they must all be set; missing "); ok {
+		const pattern = groupPrefix + "%s are set they must all be set; missing %s"
+		return commandValidationMessage(err, pattern, names, missing)
+	}
+	if names, provided, ok := strings.Cut(detail, " are set none of the others can be; "); ok {
+		const pattern = groupPrefix + "%s are set none of the others can be; %s were all set"
+		return commandValidationMessage(err, pattern, names, strings.TrimSuffix(provided, " were all set"))
+	}
+	return err
+}
+
+func commandValidationMessage(cause error, pattern string, values ...any) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		if format != OutputHuman || !usePortuguese() {
+			return cause.Error()
+		}
+		return fmt.Sprintf(format.label(pattern), values...)
+	}}
+}
+
 func commandFlagUsageError(_ *cobra.Command, err error) error {
 	return commandFlagError(newCLIUsageError(err.Error()))
 }

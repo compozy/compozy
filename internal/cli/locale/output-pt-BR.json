@@ -5313,5 +5313,9 @@
     "aggregate.terminals": "Terminais",
     "aggregate.agents": "Agentes",
     "aggregate.suggestions": "Sugestões",
-    "aggregate.worktrees": "Worktrees"
+    "aggregate.worktrees": "Worktrees",
+    "required flag(s) %s not set": "informe as flags obrigatórias: %s",
+    "if any flags in the group %s are set they must all be set; missing %s": "para usar o grupo %s, informe também %s",
+    "if any flags in the group %s are set none of the others can be; %s were all set": "use apenas uma flag do grupo %s. Flags informadas: %s",
+    "required flag %s not set": "informe a flag obrigatória %s"
 }

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -99,4 +101,42 @@ func TestCommandFlagLanguage(t *testing.T) {
 			t.Fatalf("human invalid value = %q, err = %v", got, err)
 		}
 	})
+}
+
+func TestCommandFlagValidationLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name       string
+		args       []string
+		english    string
+		translated string
+	}{
+		{
+			"Should keep a required flag name",
+			[]string{"session", "approve", "active"},
+			"required flag(s) \"decision\" not set",
+			"informe a flag obrigatória \"decision\"",
+		},
+		{
+			"Should list conflicting flags in the original order",
+			[]string{"session", "wait", "active", "--timeout", "5s", "--unbounded"},
+			"none of the others can be; [timeout unbounded] were all set",
+			"use apenas uma flag do grupo [timeout unbounded]. Flags informadas: [timeout unbounded]",
+		},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			deps := newTestDeps(t, &stubClient{})
+			var stderr bytes.Buffer
+			t.Setenv("COMPOZY_LANG", "")
+			code := executeContextWithDeps(t.Context(), deps, item.args, io.Discard, &stderr)
+			if code == 0 || !strings.Contains(stderr.String(), item.english) {
+				t.Fatalf("English flag error = %q, code %d", stderr.String(), code)
+			}
+			stderr.Reset()
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			local := executeContextWithDeps(t.Context(), deps, item.args, io.Discard, &stderr)
+			if code != local || !strings.Contains(stderr.String(), item.translated) {
+				t.Fatalf("localized flag error = %q, code %d", stderr.String(), local)
+			}
+		})
+	}
 }
