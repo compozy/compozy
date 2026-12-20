@@ -307,26 +307,7 @@ func (e *PromptStreamEncoder) SeedUnresolvedTools(parts []transcript.UIMessagePa
 
 func (e *PromptStreamEncoder) mergeTool(callID string, event acp.AgentEvent) {
 	name := e.toolName(event)
-	id := event.ToolIdentity()
-	if !event.ToolIdentityEnriched() {
-		input := event.ToolInput()
-		if len(input) == 0 {
-			if value, ok := promptNormalizedToolInput(event); ok {
-				if encoded, err := json.Marshal(value); err == nil {
-					input = encoded
-				}
-			}
-		}
-		facts := toolmeta.IdentityInput{
-			ToolName: name, ProviderToolName: event.ProviderToolName(), Title: event.Title,
-			ToolKind: event.ToolKind(), RawInput: input, ToolError: event.ToolError() || event.Error != "",
-			IsResult: event.Type == acp.EventTypeToolResult,
-		}
-		if facts.IsResult {
-			facts.RawResult = event.Raw
-		}
-		id = toolmeta.InferCanonicalIdentity(facts)
-	}
+	id := promptToolIdentity(name, event)
 	part := e.tools[callID]
 	if seed, ok := e.seeds[callID]; ok {
 		delete(e.seeds, callID)
@@ -349,6 +330,29 @@ func (e *PromptStreamEncoder) mergeTool(callID string, event acp.AgentEvent) {
 	}
 	part.MergeToolIdentity(id, event.ToolPresentation())
 	e.tools[callID] = part
+}
+
+func promptToolIdentity(name string, event acp.AgentEvent) toolmeta.ToolIdentity {
+	if event.ToolIdentityEnriched() {
+		return event.ToolIdentity()
+	}
+	input := event.ToolInput()
+	if len(input) == 0 {
+		if value, ok := promptNormalizedToolInput(event); ok {
+			if encoded, err := json.Marshal(value); err == nil {
+				input = encoded
+			}
+		}
+	}
+	facts := toolmeta.IdentityInput{
+		ToolName: name, ProviderToolName: event.ProviderToolName(), Title: event.Title,
+		ToolKind: event.ToolKind(), RawInput: input, ToolError: event.ToolError() || event.Error != "",
+		IsResult: event.Type == acp.EventTypeToolResult,
+	}
+	if facts.IsResult {
+		facts.RawResult = event.Raw
+	}
+	return toolmeta.InferCanonicalIdentity(facts)
 }
 
 func (e *PromptStreamEncoder) toolMetadata(callID string) *promptProviderMetadata {
