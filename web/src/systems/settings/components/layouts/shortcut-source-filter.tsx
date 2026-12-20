@@ -40,7 +40,7 @@ export function ShortcutSourceFilter({
     },
     ...sources.map(source => ({
       value: source,
-      label: shortcutSourceLabel(source),
+      label: shortcutSourceLabel(source, locale),
       badge: counts.get(source) ?? 0,
       testId: `shortcut-source-${source}`,
     })),

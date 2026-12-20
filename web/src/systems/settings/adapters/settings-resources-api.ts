@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -58,11 +59,19 @@ export async function listSettingsProviders(
   const { data, error, response } = await apiClient.GET("/api/settings/providers", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_list_settings_providers(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_list_settings_providers({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_list_settings_providers());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_list_settings_providers({}, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsProvider(
@@ -75,10 +84,13 @@ export async function getSettingsProvider(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new SettingsApiError(m.settings_forms_provider_not_found_name({ name }), 404);
+      throw new SettingsApiError(
+        m.settings_forms_provider_not_found_name({ name }, { locale: getLocale() }),
+        404
+      );
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_provider_name({ name }),
+        m.settings_forms_failed_to_load_provider_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -88,7 +100,7 @@ export async function getSettingsProvider(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_provider_name({ name })
+    m.settings_forms_failed_to_load_provider_name({ name }, { locale: getLocale() })
   ).provider;
 }
 
@@ -105,7 +117,7 @@ export async function putSettingsProvider(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_save_provider_name({ name }),
+        m.settings_forms_failed_to_save_provider_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -115,7 +127,7 @@ export async function putSettingsProvider(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_save_provider_name({ name })
+    m.settings_forms_failed_to_save_provider_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -130,8 +142,8 @@ export async function setSettingsProviderEnabled(
     { params: { path: { name } }, body: { enabled }, signal }
   );
   const failure = enabled
-    ? m.settings_forms_enable_provider({ name })
-    : m.settings_forms_disable_provider({ name });
+    ? m.settings_forms_enable_provider({ name }, { locale: getLocale() })
+    : m.settings_forms_disable_provider({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(defaultApiErrorMessage(failure, response, error), response.status);
   }
@@ -148,10 +160,13 @@ export async function deleteSettingsProvider(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new SettingsApiError(m.settings_forms_provider_not_found_name({ name }), 404);
+      throw new SettingsApiError(
+        m.settings_forms_provider_not_found_name({ name }, { locale: getLocale() }),
+        404
+      );
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_delete_provider_name({ name }),
+        m.settings_forms_failed_to_delete_provider_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -161,7 +176,7 @@ export async function deleteSettingsProvider(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_delete_provider_name({ name })
+    m.settings_forms_failed_to_delete_provider_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -175,11 +190,19 @@ export async function listSettingsHooks(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_list_settings_hooks(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_list_settings_hooks({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_list_settings_hooks());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_list_settings_hooks({}, { locale: getLocale() })
+  );
 }
 
 export async function listHookCatalog(
@@ -201,11 +224,19 @@ export async function listHookCatalog(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_list_hook_catalog(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_list_hook_catalog({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_list_hook_catalog());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_list_hook_catalog({}, { locale: getLocale() })
+  );
 }
 
 export async function putSettingsHook(
@@ -221,11 +252,19 @@ export async function putSettingsHook(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_save_hook_name({ name }), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_save_hook_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_save_hook_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_save_hook_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function deleteSettingsHook(
@@ -239,17 +278,24 @@ export async function deleteSettingsHook(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new SettingsApiError(m.settings_forms_hook_not_found_name({ name }), 404);
+      throw new SettingsApiError(
+        m.settings_forms_hook_not_found_name({ name }, { locale: getLocale() }),
+        404
+      );
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_delete_hook_name({ name }),
+        m.settings_forms_failed_to_delete_hook_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_delete_hook_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_delete_hook_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsMCPServer(
@@ -274,7 +320,7 @@ export async function getSettingsMCPServer(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_get_mcp_server_name({ name }),
+        m.settings_forms_failed_to_get_mcp_server_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -284,7 +330,7 @@ export async function getSettingsMCPServer(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_get_mcp_server_name({ name })
+    m.settings_forms_failed_to_get_mcp_server_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -302,11 +348,19 @@ export async function listSettingsMCPServers(
   );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_list_mcp_servers(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_list_mcp_servers({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_list_mcp_servers());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_list_mcp_servers({}, { locale: getLocale() })
+  );
 }
 
 export async function putSettingsMCPServer(
@@ -323,7 +377,7 @@ export async function putSettingsMCPServer(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_save_mcp_server_name({ name }),
+        m.settings_forms_failed_to_save_mcp_server_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -335,7 +389,7 @@ export async function putSettingsMCPServer(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_save_mcp_server_name({ name })
+    m.settings_forms_failed_to_save_mcp_server_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -350,10 +404,13 @@ export async function deleteSettingsMCPServer(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new SettingsApiError(m.settings_forms_mcp_server_not_found_name({ name }), 404);
+      throw new SettingsApiError(
+        m.settings_forms_mcp_server_not_found_name({ name }, { locale: getLocale() }),
+        404
+      );
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_delete_mcp_server_name({ name }),
+        m.settings_forms_failed_to_delete_mcp_server_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -363,6 +420,6 @@ export async function deleteSettingsMCPServer(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_delete_mcp_server_name({ name })
+    m.settings_forms_failed_to_delete_mcp_server_name({ name }, { locale: getLocale() })
   );
 }

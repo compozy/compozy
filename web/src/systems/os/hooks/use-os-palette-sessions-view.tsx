@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
@@ -78,7 +78,7 @@ export function useOsPaletteSessionsView({
         jumpToSession,
         busy: rowsStale,
       }),
-      ...paletteSessionPageRows({ ...catalog, paging: loading }),
+      ...paletteSessionPageRows({ ...catalog, paging: loading }, locale),
     ],
     header: (
       <OsPaletteSessionChips
@@ -94,14 +94,15 @@ export function useOsPaletteSessionsView({
       <OsPaletteSessionRowsSkeleton label={m.shell_commands_loading_sessions({}, { locale })} />
     ) : (
       <OsPaletteViewNote placement="empty">
-        {emptySessionsMessage({ query, filterId, allWorkspaces, archived })}
+        {emptySessionsMessage({ query, filterId, allWorkspaces, archived }, locale)}
       </OsPaletteViewNote>
     ),
     // The note says "Loading sessions…" only under rows already on screen (a page or a search
     // still coming); with none yet, the placeholder above is the whole story.
     note: paletteSessionsNote(
       { ...catalog, paging: loading && visible.length > 0 },
-      visible.length
+      visible.length,
+      locale
     ),
     backHint:
       filterId === "all"
@@ -116,18 +117,21 @@ export function useOsPaletteSessionsView({
   };
 }
 
-function emptySessionsMessage(input: {
-  query: string;
-  filterId: PaletteSessionFilterId;
-  allWorkspaces: boolean;
-  archived: boolean;
-}): string {
+function emptySessionsMessage(
+  input: {
+    query: string;
+    filterId: PaletteSessionFilterId;
+    allWorkspaces: boolean;
+    archived: boolean;
+  },
+  locale: Locale = getLocale()
+): string {
   if (input.query.trim() !== "")
-    return m.shell_commands_no_sessions_match({ query: input.query.trim() });
+    return m.shell_commands_no_sessions_match({ query: input.query.trim() }, { locale });
   if (input.filterId === "all" && input.archived)
-    return m.shell_commands_no_archived_sessions_yet();
+    return m.shell_commands_no_archived_sessions_yet({}, { locale });
   if (input.filterId === "all" && input.allWorkspaces)
-    return m.shell_commands_no_sessions_across_projects_yet();
+    return m.shell_commands_no_sessions_across_projects_yet({}, { locale });
   return paletteSessionFilter(input.filterId).emptyMessage;
 }
 
@@ -202,15 +206,18 @@ function projectPaletteSessionRows(
   }));
 }
 
-function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[] {
+function paletteSessionPageRows(
+  catalog: PaletteSessionCatalog,
+  locale: Locale = getLocale()
+): PaletteViewRow[] {
   const rows: PaletteViewRow[] = [];
   if (catalog.hasMore)
     rows.push({
       value: "sessions:load-more",
       testId: "os-palette-sessions-load-more",
       node: catalog.paging
-        ? m.shell_commands_loading_sessions_2()
-        : m.shell_commands_load_more_sessions(),
+        ? m.shell_commands_loading_sessions_2({}, { locale })
+        : m.shell_commands_load_more_sessions({}, { locale }),
       disabled: catalog.paging,
       onSelect: catalog.loadMore,
     });
@@ -218,24 +225,31 @@ function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[
     rows.push({
       value: "sessions:retry",
       testId: "os-palette-sessions-retry",
-      node: m.shell_commands_retry_loading_sessions(),
+      node: m.shell_commands_retry_loading_sessions({}, { locale }),
       onSelect: catalog.retry,
     });
   return rows;
 }
 
-function paletteSessionsNote(catalog: PaletteSessionCatalog, visibleCount: number) {
+function paletteSessionsNote(
+  catalog: PaletteSessionCatalog,
+  visibleCount: number,
+  locale: Locale = getLocale()
+) {
   if (!catalog.paging && !catalog.failed && !catalog.hasMore) return null;
   return (
     <OsPaletteViewNote>
-      {catalog.paging ? m.shell_commands_loading_sessions_3() : ""}
-      {catalog.failed ? m.shell_commands_couldnt_load_sessions() : ""}
+      {catalog.paging ? m.shell_commands_loading_sessions_3({}, { locale }) : ""}
+      {catalog.failed ? m.shell_commands_couldnt_load_sessions({}, { locale }) : ""}
       {visibleCount === 1
-        ? m.shell_commands_1_session_loaded()
+        ? m.shell_commands_1_session_loaded({}, { locale })
         : visibleCount > 0
-          ? m.shell_commands_sessions_loaded({
-              visibleCount: visibleCount.toLocaleString(getLocale()),
-            })
+          ? m.shell_commands_sessions_loaded(
+              {
+                visibleCount: visibleCount.toLocaleString(getLocale()),
+              },
+              { locale }
+            )
           : null}
     </OsPaletteViewNote>
   );

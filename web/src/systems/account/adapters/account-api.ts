@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
 import type { components } from "@compozy/client";
 
@@ -79,9 +80,17 @@ export async function fetchAccountStatus(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_fetch_account_status(), response, error);
+    throwAccountError(
+      m.account_failed_to_fetch_account_status({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_fetch_account_status());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_fetch_account_status({}, { locale: getLocale() })
+  );
 }
 
 export async function patchAccountEmail(
@@ -90,9 +99,17 @@ export async function patchAccountEmail(
 ): Promise<AccountStatusPayload> {
   const { data, error, response } = await apiClient.PATCH("/api/account", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_update_email_preference(), response, error);
+    throwAccountError(
+      m.account_failed_to_update_email_preference({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_update_email_preference());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_update_email_preference({}, { locale: getLocale() })
+  );
 }
 
 export async function deleteAccount(
@@ -104,9 +121,17 @@ export async function deleteAccount(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_delete_account(), response, error);
+    throwAccountError(
+      m.account_failed_to_delete_account({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_delete_account());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_delete_account({}, { locale: getLocale() })
+  );
 }
 
 export async function dismissAccountSignInNotices(signal?: AbortSignal): Promise<void> {
@@ -114,16 +139,28 @@ export async function dismissAccountSignInNotices(signal?: AbortSignal): Promise
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_dismiss_sign_in_notices(), response, error);
+    throwAccountError(
+      m.account_failed_to_dismiss_sign_in_notices({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
 export async function fetchAccountTokens(signal?: AbortSignal): Promise<AccountTokenListResponse> {
   const { data, error, response } = await apiClient.GET("/api/account/tokens", { signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_fetch_account_tokens(), response, error);
+    throwAccountError(
+      m.account_failed_to_fetch_account_tokens({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_fetch_account_tokens());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_fetch_account_tokens({}, { locale: getLocale() })
+  );
 }
 
 export async function createAccountToken(
@@ -135,9 +172,17 @@ export async function createAccountToken(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_create_account_token(), response, error);
+    throwAccountError(
+      m.account_failed_to_create_account_token({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_create_account_token());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_create_account_token({}, { locale: getLocale() })
+  );
 }
 
 export async function revokeAccountToken(id: string, signal?: AbortSignal): Promise<void> {
@@ -146,7 +191,11 @@ export async function revokeAccountToken(id: string, signal?: AbortSignal): Prom
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_revoke_account_token_id({ id }), response, error);
+    throwAccountError(
+      m.account_failed_to_revoke_account_token_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -156,9 +205,17 @@ export async function startAccountLogin(
 ): Promise<AccountLoginResponse> {
   const { data, error, response } = await apiClient.POST("/api/account/login", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_start_sign_in(), response, error);
+    throwAccountError(
+      m.account_failed_to_start_sign_in({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_start_sign_in());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_start_sign_in({}, { locale: getLocale() })
+  );
 }
 
 export async function cancelAccountLogin(attemptId?: string, signal?: AbortSignal): Promise<void> {
@@ -167,7 +224,11 @@ export async function cancelAccountLogin(attemptId?: string, signal?: AbortSigna
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_cancel_sign_in(), response, error);
+    throwAccountError(
+      m.account_failed_to_cancel_sign_in({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -177,17 +238,29 @@ export async function logoutAccount(
 ): Promise<AccountLogoutResponse> {
   const { data, error, response } = await apiClient.POST("/api/account/logout", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_sign_out(), response, error);
+    throwAccountError(m.account_failed_to_sign_out({}, { locale: getLocale() }), response, error);
   }
-  return requireResponseData(data, response, m.account_failed_to_sign_out());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_sign_out({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchAccountDevices(signal?: AbortSignal): Promise<AccountDevicesResponse> {
   const { data, error, response } = await apiClient.GET("/api/account/devices", { signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_fetch_account_devices(), response, error);
+    throwAccountError(
+      m.account_failed_to_fetch_account_devices({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_fetch_account_devices());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_fetch_account_devices({}, { locale: getLocale() })
+  );
 }
 
 export async function patchAccountDevice(
@@ -201,9 +274,17 @@ export async function patchAccountDevice(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_update_device_id({ id }), response, error);
+    throwAccountError(
+      m.account_failed_to_update_device_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_update_device_id({ id }));
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_update_device_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function revokeAccountDevice(id: string, signal?: AbortSignal): Promise<void> {
@@ -212,7 +293,11 @@ export async function revokeAccountDevice(id: string, signal?: AbortSignal): Pro
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_revoke_device_id({ id }), response, error);
+    throwAccountError(
+      m.account_failed_to_revoke_device_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -221,9 +306,17 @@ export async function fetchAccountApprovals(
 ): Promise<AccountApprovalsResponse> {
   const { data, error, response } = await apiClient.GET("/api/account/approvals", { signal });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_fetch_pending_approvals(), response, error);
+    throwAccountError(
+      m.account_failed_to_fetch_pending_approvals({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_fetch_pending_approvals());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_fetch_pending_approvals({}, { locale: getLocale() })
+  );
 }
 
 export async function decideAccountApproval(
@@ -237,9 +330,17 @@ export async function decideAccountApproval(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_send_approval_decision(), response, error);
+    throwAccountError(
+      m.account_failed_to_send_approval_decision({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_send_approval_decision());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_send_approval_decision({}, { locale: getLocale() })
+  );
 }
 
 export async function startAccountCheckout(
@@ -251,9 +352,17 @@ export async function startAccountCheckout(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_start_checkout(), response, error);
+    throwAccountError(
+      m.account_failed_to_start_checkout({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_start_checkout());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_start_checkout({}, { locale: getLocale() })
+  );
 }
 
 export async function openAccountBillingPortal(
@@ -263,9 +372,17 @@ export async function openAccountBillingPortal(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwAccountError(m.account_failed_to_open_billing_portal(), response, error);
+    throwAccountError(
+      m.account_failed_to_open_billing_portal({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.account_failed_to_open_billing_portal());
+  return requireResponseData(
+    data,
+    response,
+    m.account_failed_to_open_billing_portal({}, { locale: getLocale() })
+  );
 }
 
 export interface AccountStreamHandlers {

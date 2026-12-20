@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -55,39 +56,39 @@ import { RawFile } from "./raw-file";
 import { EditorCard, SettingRow, ToggleRow } from "./rich-controls";
 import { UnsavedDock } from "./unsaved-dock";
 
-const LOOKS_AT: readonly { id: string; label: string; icon: LucideIcon }[] = [
+const LOOKS_AT = (locale: Locale): readonly { id: string; label: string; icon: LucideIcon }[] => [
   {
     id: "session_health",
     get label() {
-      return m.agent_editors_sessions_having_trouble();
+      return m.agent_editors_sessions_having_trouble({}, { locale });
     },
     icon: MessagesSquare,
   },
   {
     id: "sessions_idle",
     get label() {
-      return m.agent_editors_sessions_that_went_quiet();
+      return m.agent_editors_sessions_that_went_quiet({}, { locale });
     },
     icon: Clock3,
   },
   {
     id: "automations_failed",
     get label() {
-      return m.agent_editors_automations_that_failed();
+      return m.agent_editors_automations_that_failed({}, { locale });
     },
     icon: Workflow,
   },
   {
     id: "monitors_fired",
     get label() {
-      return m.agent_editors_things_it_was_asked_to_watch();
+      return m.agent_editors_things_it_was_asked_to_watch({}, { locale });
     },
     icon: Radar,
   },
   {
     id: "work_log",
     get label() {
-      return m.agent_editors_work_that_never_got_started();
+      return m.agent_editors_work_that_never_got_started({}, { locale });
     },
     icon: Hourglass,
   },
@@ -142,7 +143,7 @@ function WorkspaceHealthCard({
           <span className="text-eyebrow text-subtle">
             {settings.looksAt.length}
             {m.agent_editors_of({}, { locale })}
-            {LOOKS_AT.length}
+            {LOOKS_AT(locale).length}
             {m.agent_editors_on({}, { locale })}{" "}
             {isProject
               ? m.agent_editors_project({}, { locale })
@@ -160,7 +161,7 @@ function WorkspaceHealthCard({
               title={m.agent_editors_what_it_looks_at({}, { locale })}
             >
               <div className="flex flex-col divide-y divide-line-soft">
-                {LOOKS_AT.map(item => (
+                {LOOKS_AT(locale).map(item => (
                   <ToggleRow
                     checked={settings.looksAt.includes(item.id)}
                     disabled={disabled}
@@ -260,20 +261,20 @@ function CheckInsConflict({ label, model }: { label: string; model: CheckInsEdit
       mine={
         <p>
           {raw === null
-            ? scheduleSummary(settings, true)
+            ? scheduleSummary(settings, true, locale)
             : m.agent_editors_your_edits_to_the_file({}, { locale })}
         </p>
       }
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(m.agent_editors_using_label_s_version({ label }));
+        toast.message(m.agent_editors_using_label_s_version({ label }, { locale }));
       }}
       theirs={
         <p>
           {conflict.block
             ? m.agent_editors_changes_the_file_in_a_way_this_page({}, { locale })
-            : scheduleSummary(conflict.form, true)}
+            : scheduleSummary(conflict.form, true, locale)}
         </p>
       }
       title={m.agent_editors_label_changed_its_schedule_while_you_were_editing(
@@ -408,7 +409,9 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
         agent={agent}
         state={pose(model, state)}
         subtitle={
-          paused ? m.agent_editors_waiting_for_you({}, { locale }) : scheduleSummary(settings, on)
+          paused
+            ? m.agent_editors_waiting_for_you({}, { locale })
+            : scheduleSummary(settings, on, locale)
         }
         title={m.agent_editors_heartbeat({}, { locale })}
       >
@@ -442,7 +445,7 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
             document.problem
               ? m.agent_editors_fix_the_file_first({}, { locale })
               : document.raw === null
-                ? checkInActionsProblem(settings.authority.actions)
+                ? checkInActionsProblem(settings.authority.actions, locale)
                 : undefined
           }
           count={document.changes}

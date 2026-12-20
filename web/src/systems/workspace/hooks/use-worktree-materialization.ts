@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -128,7 +129,9 @@ export function useWorktreeMaterialization(
     if (!observedError && (worktree || !worktrees.isFetched || worktrees.isFetching)) return;
     store.trigger.failureObserved({
       worktreeId: request.worktreeId,
-      error: observedError || m.workspace_worktree_creation_failed_and_was_rolled_back(),
+      error:
+        observedError ||
+        m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale: getLocale() }),
     });
   }, [
     failure.data,

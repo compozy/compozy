@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
@@ -61,11 +62,19 @@ export async function getSettingsGeneral(signal?: AbortSignal): Promise<Settings
   const { data, error, response } = await apiClient.GET("/api/settings/general", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_general_settings(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_general_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_general_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_general_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsGeneral(
@@ -80,34 +89,54 @@ export async function updateSettingsGeneral(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_general_settings(),
+      m.settings_forms_failed_to_update_general_settings({}, { locale: getLocale() }),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_update_general_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_general_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function checkSettingsUpdate(signal?: AbortSignal): Promise<SettingsUpdateStatus> {
   const { data, error, response } = await apiClient.POST("/api/settings/update/check", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_check_for_updates(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_check_for_updates({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_check_for_updates());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_check_for_updates({}, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsUpdate(signal?: AbortSignal): Promise<SettingsUpdateStatus> {
   const { data, error, response } = await apiClient.GET("/api/settings/update", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_update_status(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_update_status({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_update_status());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_update_status({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -126,14 +155,22 @@ export async function applySettingsUpdate(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_start_the_update(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_start_the_update({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  const result = requireResponseData(data, response, m.settings_forms_failed_to_start_the_update());
+  const result = requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_start_the_update({}, { locale: getLocale() })
+  );
   if (!isSettingsUpdateTargetSet(result.targets)) {
     throw new SettingsApiError(
-      m.settings_forms_failed_to_start_the_update_invalid_target_set(),
+      m.settings_forms_failed_to_start_the_update_invalid_target_set({}, { locale: getLocale() }),
       response.status
     );
   }
@@ -153,11 +190,19 @@ export async function cancelSettingsUpdate(
   const { data, error, response } = await apiClient.POST("/api/settings/update/cancel", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_cancel_the_update(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_cancel_the_update({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_cancel_the_update());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_cancel_the_update({}, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsSkills(
@@ -170,11 +215,19 @@ export async function getSettingsSkills(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_skills_settings(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_skills_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_skills_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_skills_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsSkills(
@@ -194,13 +247,17 @@ export async function updateSettingsSkills(
     // render the daemon's own sentence and code instead of a status number.
     const detail = settingsErrorDetail(error);
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_skills_settings(),
+      m.settings_forms_failed_to_update_skills_settings({}, { locale: getLocale() }),
       response,
       error,
       detail
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_update_skills_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_skills_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsAutomation(
@@ -213,14 +270,18 @@ export async function getSettingsAutomation(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_automation_settings(),
+        m.settings_forms_failed_to_load_automation_settings({}, { locale: getLocale() }),
         response,
         error
       ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_automation_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_automation_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsAutomation(
@@ -235,7 +296,7 @@ export async function updateSettingsAutomation(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_automation_settings(),
+      m.settings_forms_failed_to_update_automation_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -243,7 +304,7 @@ export async function updateSettingsAutomation(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_automation_settings()
+    m.settings_forms_failed_to_update_automation_settings({}, { locale: getLocale() })
   );
 }
 
@@ -257,11 +318,19 @@ export async function getSettingsAttention(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_attention_settings(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_attention_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_attention_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_attention_settings({}, { locale: getLocale() })
+  );
 }
 
 /** Typed PATCH: global delivery fields are required; profile-owned mutes are replaced when present. */
@@ -280,7 +349,7 @@ export async function updateSettingsAttention(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_attention_settings(),
+      m.settings_forms_failed_to_update_attention_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -288,7 +357,7 @@ export async function updateSettingsAttention(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_attention_settings()
+    m.settings_forms_failed_to_update_attention_settings({}, { locale: getLocale() })
   );
 }
 
@@ -296,11 +365,19 @@ export async function getSettingsShell(signal?: AbortSignal): Promise<SettingsSh
   const { data, error, response } = await apiClient.GET("/api/settings/shell", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_shell_settings(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_shell_settings({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_shell_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_shell_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsShell(
@@ -313,12 +390,16 @@ export async function updateSettingsShell(
   });
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_shell_settings(),
+      m.settings_forms_failed_to_update_shell_settings({}, { locale: getLocale() }),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_update_shell_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_shell_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function getSettingsObservability(
@@ -328,7 +409,7 @@ export async function getSettingsObservability(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_observability_settings(),
+        m.settings_forms_failed_to_load_observability_settings({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -338,7 +419,7 @@ export async function getSettingsObservability(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_observability_settings()
+    m.settings_forms_failed_to_load_observability_settings({}, { locale: getLocale() })
   );
 }
 
@@ -354,7 +435,7 @@ export async function updateSettingsObservability(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_observability_settings(),
+      m.settings_forms_failed_to_update_observability_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -362,7 +443,7 @@ export async function updateSettingsObservability(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_observability_settings()
+    m.settings_forms_failed_to_update_observability_settings({}, { locale: getLocale() })
   );
 }
 
@@ -375,7 +456,7 @@ export async function getSettingsHooksExtensions(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_hooks_and_extensions_settings(),
+        m.settings_forms_failed_to_load_hooks_and_extensions_settings({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -385,7 +466,7 @@ export async function getSettingsHooksExtensions(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_hooks_and_extensions_settings()
+    m.settings_forms_failed_to_load_hooks_and_extensions_settings({}, { locale: getLocale() })
   );
 }
 
@@ -401,7 +482,7 @@ export async function updateSettingsHooksExtensions(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_hooks_and_extensions_settings(),
+      m.settings_forms_failed_to_update_hooks_and_extensions_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -409,6 +490,6 @@ export async function updateSettingsHooksExtensions(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_hooks_and_extensions_settings()
+    m.settings_forms_failed_to_update_hooks_and_extensions_settings({}, { locale: getLocale() })
   );
 }

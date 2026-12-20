@@ -57,7 +57,7 @@ function CompanionSkillReviewRow({
           <Sparkles aria-hidden="true" className="size-3 text-attn" />
           <span>{m.session_background_skill_review({}, { locale })}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{formatRelativeClock(createdAt)}</span>
+          <span className="tabular-nums">{formatRelativeClock(createdAt, undefined, locale)}</span>
         </div>
         <h4 className="truncate text-small-body font-medium text-fg-strong">{review.name}</h4>
         <div>

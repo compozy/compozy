@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -107,9 +108,13 @@ function approvalBody(row: SessionMCPServerRow) {
   };
 }
 
-function allowErrorMessage(row: SessionMCPServerRow, error: Error): string {
+function allowErrorMessage(
+  row: SessionMCPServerRow,
+  error: Error,
+  locale: Locale = getLocale()
+): string {
   return error instanceof SettingsApiError && error.code === DEFINITION_CHANGED
-    ? m.session_actions_name_changed_since_you_looked_at_it_check({ name: row.name })
+    ? m.session_actions_name_changed_since_you_looked_at_it_check({ name: row.name }, { locale })
     : error.message;
 }
 
@@ -208,7 +213,7 @@ export function useSessionMCPActions({
         },
         onError: error => {
           closePanelFor(target);
-          toast.error(allowErrorMessage(row, error));
+          toast.error(allowErrorMessage(row, error, locale));
         },
         onSettled: () => {
           setAllowingServer(current =>

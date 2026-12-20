@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/panels";
 import { useState, type KeyboardEvent } from "react";
 
@@ -8,18 +10,24 @@ import { usePanelBlockHost } from "./use-panel-block-host";
 const MENTION_TAIL = /(?:^|\s)@([a-z0-9-]*)$/i;
 const MAX_SUGGESTIONS = 8;
 
-function notWokenNote(entry: { name?: unknown; reason?: unknown } | null): string | null {
+function notWokenNote(
+  entry: { name?: unknown; reason?: unknown } | null,
+  locale: Locale = getLocale()
+): string | null {
   if (typeof entry?.name !== "string" || typeof entry.reason !== "string") return null;
   if (entry.reason === "paused") return null;
   const reason =
     entry.reason === "operator_stopped"
-      ? m.panels_stopped_by_you()
+      ? m.panels_stopped_by_you({}, { locale })
       : entry.reason.replaceAll("_", " ");
-  return m.panels_name_was_not_woken_reason({ name: entry.name, reason });
+  return m.panels_name_was_not_woken_reason({ name: entry.name, reason }, { locale });
 }
 
 /** The warnings and not-woken members that the send action reports. */
-function submissionNotes({ structured }: PanelActionResponse["result"]): string[] {
+function submissionNotes(
+  { structured }: PanelActionResponse["result"],
+  locale: Locale = getLocale()
+): string[] {
   if (!structured || typeof structured !== "object") return [];
   const notes =
     "warnings" in structured && Array.isArray(structured.warnings)
@@ -27,7 +35,7 @@ function submissionNotes({ structured }: PanelActionResponse["result"]): string[
       : [];
   if (!("not_woken" in structured) || !Array.isArray(structured.not_woken)) return notes;
   for (const entry of structured.not_woken) {
-    const note = notWokenNote(entry);
+    const note = notWokenNote(entry, locale);
     if (note !== null) notes.push(note);
   }
   return notes;
@@ -54,6 +62,8 @@ function withMention(previous: string, name: string): string {
  * Shift+Enter adds a line. The text stays until the action succeeds.
  */
 export function usePanelComposer(block: PanelBlock) {
+  const locale = useLocale();
+
   const { runAction } = usePanelBlockHost();
   const submit = block.submit;
   const status = usePanelActionStatus(submit?.action.id ?? "");
@@ -72,7 +82,7 @@ export function usePanelComposer(block: PanelBlock) {
     setNotes([]);
     const ran = await runAction(submit.action, {
       fields: { [submit.field]: text },
-      onResult: result => setNotes(submissionNotes(result)),
+      onResult: result => setNotes(submissionNotes(result, locale)),
     });
     if (ran) setDraft(initial);
   };

@@ -55,7 +55,9 @@ export function FilesAppWindow({
   useTopbarSlot({
     glyph: FILES_GLYPH,
     tabLabel: named ? (target ? fileBaseName(target.path) : workspaceName) : undefined,
-    status: remoteComputer ? <ComputerChip computer={toComputerView(remoteComputer)} /> : undefined,
+    status: remoteComputer ? (
+      <ComputerChip computer={toComputerView(remoteComputer, undefined, locale)} />
+    ) : undefined,
     // The project and root follow the app identity in the head row.
     context: named ? (
       <div className="flex min-w-0 items-center gap-1.5" data-testid="files-app-pickers">

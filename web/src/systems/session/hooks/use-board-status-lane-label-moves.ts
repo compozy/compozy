@@ -160,7 +160,7 @@ export function useBoardStatusLaneLabelMoves({
   const multiple = isMultipleLabelGrouping(groupRef, facet);
   const enabled = groupRef !== null && multiple && !!facet;
   // Empty lanes stay hidden. Their values and No {group} remain available in the move menu.
-  const targets = enabled ? buildBoardLabelColumns({ facet, groupRef }) : [];
+  const targets = enabled ? buildBoardLabelColumns({ facet, groupRef }, locale) : [];
   const sources = new Map(lanes.map(lane => [lane.key, lane]));
   const targetByKey = new Map(targets.map(target => [target.key, target]));
 
@@ -175,18 +175,21 @@ export function useBoardStatusLaneLabelMoves({
     const cardComputer = sessionComputerOf(card, normalizedComputer);
     const writable =
       !isRemoteComputerId(cardComputer) || writableComputers?.has(cardComputer) !== false;
-    return planBoardLabelDropForCard({
-      card,
-      column: target,
-      sourceColumn: boardStatusLaneMoveTarget(source, groupRef),
-      normalizedComputer,
-      bandComputerId,
-      facet,
-      activeSources: labelSources.sources,
-      labelSources,
-      offline,
-      canOperate: writable,
-    });
+    return planBoardLabelDropForCard(
+      {
+        card,
+        column: target,
+        sourceColumn: boardStatusLaneMoveTarget(source, groupRef),
+        normalizedComputer,
+        bandComputerId,
+        facet,
+        activeSources: labelSources.sources,
+        labelSources,
+        offline,
+        canOperate: writable,
+      },
+      locale
+    );
   };
 
   const move = async (card: SessionPayload, targetLaneKey: string, sourceLaneKey: string) => {

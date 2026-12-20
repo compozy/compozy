@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -110,6 +111,8 @@ export function SessionWindowContent({
   liveDataEnabled: boolean;
   focused?: boolean;
 }) {
+  const locale = useLocale();
+
   const {
     derive,
     sideChat,
@@ -181,7 +184,7 @@ export function SessionWindowContent({
         ? rewind.submitInterceptor.submit(input)
         : baseSubmitInterceptor.submit(input),
   };
-  const effectiveCommandCatalog = withRewindCommandCatalog(commandCatalog, rewind.eligible);
+  const effectiveCommandCatalog = withRewindCommandCatalog(commandCatalog, rewind.eligible, locale);
   const panelLinks = sessionPanelLinks(sidebar.openSession, workspaceId, computerId);
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;

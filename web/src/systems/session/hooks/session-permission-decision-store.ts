@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
@@ -46,7 +47,7 @@ type SessionPermissionDecisionEnqueue = EnqueueObject<
   SessionPermissionDecisionEventPayloadMap
 >;
 
-export function createSessionPermissionDecisionLogic() {
+export function createSessionPermissionDecisionLogic(locale: Locale = getLocale()) {
   return createStoreLogic<
     SessionPermissionDecisionState,
     SessionPermissionDecisionEventPayloadMap,
@@ -57,7 +58,7 @@ export function createSessionPermissionDecisionLogic() {
       decisionSubmitted: (context, event, enqueue) => {
         if (context.permissionKey === event.permissionKey && context.phase !== "idle") return;
         const requestId = context.requestId + 1;
-        enqueueDecision(enqueue, event, requestId);
+        enqueueDecision(enqueue, event, requestId, locale);
         return {
           decision: event.decision,
           phase: "submitting",
@@ -77,7 +78,7 @@ export function createSessionPermissionDecisionLogic() {
         enqueue.effect(() => {
           console.error("Failed to submit permission decision", event.error);
           notifyUser({
-            message: permissionDecisionFailureMessage(event.error),
+            message: permissionDecisionFailureMessage(event.error, locale),
             tone: "error",
           });
         });
@@ -87,13 +88,13 @@ export function createSessionPermissionDecisionLogic() {
   });
 }
 
-function permissionDecisionFailureMessage(error: Error): string {
+function permissionDecisionFailureMessage(error: Error, locale: Locale = getLocale()): string {
   const terminal = terminalPermissionFailure(error);
   if (terminal === "expired")
-    return m.session_actions_this_permission_request_expired_the_action_was_not();
+    return m.session_actions_this_permission_request_expired_the_action_was_not({}, { locale });
   if (terminal === "canceled")
-    return m.session_actions_this_permission_request_was_canceled_the_action_was();
-  return m.session_actions_failed_to_send_permission_response_the_agent_may();
+    return m.session_actions_this_permission_request_was_canceled_the_action_was({}, { locale });
+  return m.session_actions_failed_to_send_permission_response_the_agent_may({}, { locale });
 }
 
 function terminalPermissionFailure(error: Error): "expired" | "canceled" | null {
@@ -111,7 +112,8 @@ function terminalPermissionFailure(error: Error): "expired" | "canceled" | null 
 function enqueueDecision(
   enqueue: SessionPermissionDecisionEnqueue,
   event: SessionPermissionDecisionEventPayloadMap["decisionSubmitted"],
-  requestId: number
+  requestId: number,
+  locale: Locale = getLocale()
 ) {
   enqueue.effect(async ({ trigger }) => {
     try {
@@ -119,15 +121,15 @@ function enqueueDecision(
       trigger.decisionResolved({ requestId });
     } catch (error) {
       trigger.decisionFailed({
-        error: normalizePermissionError(error),
+        error: normalizePermissionError(error, locale),
         requestId,
       });
     }
   });
 }
 
-function normalizePermissionError(error: unknown): Error {
+function normalizePermissionError(error: unknown, locale: Locale = getLocale()): Error {
   return error instanceof Error
     ? error
-    : new Error(m.session_actions_failed_to_submit_permission_decision());
+    : new Error(m.session_actions_failed_to_submit_permission_decision({}, { locale }));
 }

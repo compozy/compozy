@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
@@ -7,8 +7,11 @@ import { SettingRow } from "@/systems/settings/components/setting-row";
 
 import type { VoiceLocalModel } from "../adapters/session-voice-api";
 
-function megabytes(bytes: number): string {
-  return m.composer_value_mb({ value: Math.round(bytes / 1_000_000).toLocaleString(getLocale()) });
+function megabytes(bytes: number, locale: Locale = getLocale()): string {
+  return m.composer_value_mb(
+    { value: Math.round(bytes / 1_000_000).toLocaleString(getLocale()) },
+    { locale }
+  );
 }
 
 export interface SessionVoiceLocalModelRowProps {
@@ -31,10 +34,13 @@ export function SessionVoiceLocalModelRow({
   if (model === undefined || model.state === "absent") return null;
   const label =
     model.state === "ready"
-      ? m.composer_downloaded_value({ value: megabytes(model.totalBytes) }, { locale })
+      ? m.composer_downloaded_value({ value: megabytes(model.totalBytes, locale) }, { locale })
       : model.state === "downloading"
         ? m.composer_downloading_value_of_detail1(
-            { value: megabytes(model.downloadedBytes), detail1: megabytes(model.totalBytes) },
+            {
+              value: megabytes(model.downloadedBytes, locale),
+              detail1: megabytes(model.totalBytes, locale),
+            },
             { locale }
           )
         : m.composer_download_failed({}, { locale });

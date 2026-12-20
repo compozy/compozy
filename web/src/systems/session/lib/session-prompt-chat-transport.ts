@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { AssistantChatTransport } from "@assistant-ui/react-ai-sdk";
 import type { UIMessage } from "ai";
@@ -44,16 +45,19 @@ function latestUserMessage(messages: readonly UIMessage[]): UIMessage {
  * mints one idempotency key and one prepared body per submission and reuses both
  * when the same message is retried.
  */
-export function createSessionPromptChatTransport({
-  api,
-  fetch,
-  getBrowserAnnotations,
-  getRuntimeSnapshot,
-  idempotencyKeys = new Map<string, string>(),
-  onPromptPrepared,
-  prepareUserMessage,
-  preparedUserMessages = new Map<string, UIMessage>(),
-}: SessionPromptChatTransportOptions): AssistantChatTransport<UIMessage> {
+export function createSessionPromptChatTransport(
+  {
+    api,
+    fetch,
+    getBrowserAnnotations,
+    getRuntimeSnapshot,
+    idempotencyKeys = new Map<string, string>(),
+    onPromptPrepared,
+    prepareUserMessage,
+    preparedUserMessages = new Map<string, UIMessage>(),
+  }: SessionPromptChatTransportOptions,
+  locale: Locale = getLocale()
+): AssistantChatTransport<UIMessage> {
   return new AssistantChatTransport<UIMessage>({
     api,
     fetch: async (input, init) => {
@@ -61,11 +65,13 @@ export function createSessionPromptChatTransport({
       if (response.ok) return response;
       const { reason, rebindTimeout } = parseSessionPromptRefusal(
         response.status,
-        await response.text()
+        await response.text(),
+        locale
       );
       if (rebindTimeout) {
         throw new SessionApiError(
-          reason ?? m.transcript_status_the_provider_session_took_too_long_to_reload(),
+          reason ??
+            m.transcript_status_the_provider_session_took_too_long_to_reload({}, { locale }),
           response.status,
           undefined,
           { code: SESSION_REBIND_TIMEOUT_CODE }
@@ -73,7 +79,7 @@ export function createSessionPromptChatTransport({
       }
       // The AI SDK renders other non-2xx response text directly as its error message.
       return new Response(
-        reason ?? m.transcript_status_couldnt_send_the_message_your_draft_was_kept(),
+        reason ?? m.transcript_status_couldnt_send_the_message_your_draft_was_kept({}, { locale }),
         {
           status: response.status,
           statusText: response.statusText,

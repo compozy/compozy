@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 const DURATION_UNITS_MS: Readonly<Record<string, number>> = {
   ns: 1 / 1_000_000,
@@ -26,8 +27,11 @@ export function parsePositiveDurationMilliseconds(value: string | undefined): nu
   return offset === value.length && total > 0 ? total : undefined;
 }
 
-export function validatePositiveDuration(value: string): string | null {
+export function validatePositiveDuration(
+  value: string,
+  locale: Locale = getLocale()
+): string | null {
   return parsePositiveDurationMilliseconds(value) === undefined
-    ? m.settings_forms_enter_a_positive_duration_such_as_15m_or()
+    ? m.settings_forms_enter_a_positive_duration_such_as_15m_or({}, { locale })
     : null;
 }

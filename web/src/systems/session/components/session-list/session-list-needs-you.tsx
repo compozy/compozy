@@ -251,8 +251,8 @@ function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
   if (!effectiveTab) return null;
 
   const collapsed = view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY);
-  const needsYouCount = needsYou ? sessionListNeedsYouCount(needsYou, filtering) : null;
-  const pinnedCount = pinned ? sessionListPinnedCount(pinned, filtering) : null;
+  const needsYouCount = needsYou ? sessionListNeedsYouCount(needsYou, filtering, locale) : null;
+  const pinnedCount = pinned ? sessionListPinnedCount(pinned, filtering, locale) : null;
 
   return (
     <section
@@ -321,7 +321,9 @@ function SessionListNeedsYouRows({
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
 }) {
-  const threads = buildSessionListThreads(needsYou.sessions, "");
+  const locale = useLocale();
+
+  const threads = buildSessionListThreads(needsYou.sessions, "", undefined, locale);
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const badgeOf = needsYou.badgeOf ?? view.badgeOf;
   const locationOf = usePinnedSessionLocations(needsYou.sessions, badgeOf, session =>

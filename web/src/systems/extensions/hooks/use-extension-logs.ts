@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/extensions";
 import { useEffect, useEffectEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -141,7 +142,10 @@ export function useExtensionLogs({
           store.trigger.streamFailed({
             error: extensionLogError(
               error,
-              m.extensions_failed_to_fence_the_extension_log_history_read()
+              m.extensions_failed_to_fence_the_extension_log_history_read(
+                {},
+                { locale: getLocale() }
+              )
             ),
             generation,
           });
@@ -165,7 +169,7 @@ export function useExtensionLogs({
             store.trigger.streamFailed({
               error: extensionLogError(
                 error,
-                m.extensions_failed_to_load_the_extension_log_baseline()
+                m.extensions_failed_to_load_the_extension_log_baseline({}, { locale: getLocale() })
               ),
               generation,
             });
@@ -190,7 +194,10 @@ export function useExtensionLogs({
       } catch (error) {
         if (generationIsCurrent()) {
           store.trigger.streamFailed({
-            error: extensionLogError(error, m.extensions_failed_to_open_the_extension_log_stream()),
+            error: extensionLogError(
+              error,
+              m.extensions_failed_to_open_the_extension_log_stream({}, { locale: getLocale() })
+            ),
             generation,
           });
           console.error("Failed to open the extension log stream", error);

@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentType, Dispatch, SetStateAction } from "react";
@@ -33,122 +34,124 @@ interface PickRow<TKey extends keyof WindowManagerConfig> {
   options: ReadonlyArray<PickOption<Extract<WindowManagerConfig[TKey], string>>>;
 }
 
-const NEW_WINDOW: PickRow<"newWindowPolicy"> = {
+const NEW_WINDOW = (locale: Locale): PickRow<"newWindowPolicy"> => ({
   key: "newWindowPolicy",
   get label() {
-    return m.settings_layout_new_windows();
+    return m.settings_layout_new_windows({}, { locale });
   },
   get description() {
-    return m.settings_layout_where_a_window_lands_when_it_opens_without();
+    return m.settings_layout_where_a_window_lands_when_it_opens_without({}, { locale });
   },
   options: [
     {
       value: "tab",
       get label() {
-        return m.settings_layout_new_tab();
+        return m.settings_layout_new_tab({}, { locale });
       },
       diagram: DiagramTabInFocus,
     },
     {
       value: "beside_focus",
       get label() {
-        return m.settings_layout_split_beside_focus();
+        return m.settings_layout_split_beside_focus({}, { locale });
       },
       diagram: DiagramSplitBesideFocus,
     },
   ],
-};
+});
 
-const SMALL_VIEWPORT: PickRow<"smallViewportPolicy"> = {
+const SMALL_VIEWPORT = (locale: Locale): PickRow<"smallViewportPolicy"> => ({
   key: "smallViewportPolicy",
   get label() {
-    return m.settings_layout_not_enough_room();
+    return m.settings_layout_not_enough_room({}, { locale });
   },
   get description() {
-    return m.settings_layout_when_the_screen_can_no_longer_hold_every();
+    return m.settings_layout_when_the_screen_can_no_longer_hold_every({}, { locale });
   },
   options: [
     {
       value: "stack",
       get label() {
-        return m.settings_layout_one_window_at_a_time();
+        return m.settings_layout_one_window_at_a_time({}, { locale });
       },
       diagram: DiagramOneAtATime,
     },
     {
       value: "reject",
       get label() {
-        return m.settings_layout_refuse_the_layout();
+        return m.settings_layout_refuse_the_layout({}, { locale });
       },
       diagram: DiagramRefuse,
     },
   ],
-};
+});
 
-const FOCUS: PickRow<"focusPolicy"> = {
+const FOCUS = (locale: Locale): PickRow<"focusPolicy"> => ({
   key: "focusPolicy",
   get label() {
-    return m.settings_layout_taking_focus();
+    return m.settings_layout_taking_focus({}, { locale });
   },
   get description() {
-    return m.settings_layout_whether_a_click_can_move_focus_or_only();
+    return m.settings_layout_whether_a_click_can_move_focus_or_only({}, { locale });
   },
   options: [
     {
       value: "click_directional",
       get label() {
-        return m.settings_layout_click_and_keys();
+        return m.settings_layout_click_and_keys({}, { locale });
       },
       diagram: DiagramClickAndKeys,
     },
     {
       value: "directional",
       get label() {
-        return m.settings_layout_keys_only();
+        return m.settings_layout_keys_only({}, { locale });
       },
       diagram: DiagramKeysOnly,
     },
   ],
-};
+});
 
-const TRANSITION: PickRow<"desktopTransition"> = {
+const TRANSITION = (locale: Locale): PickRow<"desktopTransition"> => ({
   key: "desktopTransition",
   get label() {
-    return m.settings_layout_switching_desktops();
+    return m.settings_layout_switching_desktops({}, { locale });
   },
   get description() {
-    return m.settings_layout_how_this_browser_moves_between_desktops();
+    return m.settings_layout_how_this_browser_moves_between_desktops({}, { locale });
   },
   options: [
     {
       value: "slide",
       get label() {
-        return m.settings_layout_slide();
+        return m.settings_layout_slide({}, { locale });
       },
       diagram: DiagramSlide,
     },
     {
       value: "crossfade",
       get label() {
-        return m.settings_layout_crossfade();
+        return m.settings_layout_crossfade({}, { locale });
       },
       diagram: DiagramCrossfade,
     },
     {
       value: "instant",
       get label() {
-        return m.settings_layout_instant();
+        return m.settings_layout_instant({}, { locale });
       },
       diagram: DiagramInstant,
     },
   ],
-};
+});
 
-const MODIFIER_KEYS: ReadonlyArray<{
+const MODIFIER_KEYS = (
+  locale: Locale
+): ReadonlyArray<{
   value: WindowManagerDragModifier;
   symbol: string;
   name: string;
-}> = [
+}> => [
   { value: "alt", symbol: "⌥", name: "Option" },
   { value: "control", symbol: "⌃", name: "Control" },
   { value: "meta", symbol: "⌘", name: "Command" },
@@ -156,34 +159,35 @@ const MODIFIER_KEYS: ReadonlyArray<{
   {
     value: "none",
     get symbol() {
-      return m.settings_layout_none();
+      return m.settings_layout_none({}, { locale });
     },
     get name() {
-      return m.settings_layout_none();
+      return m.settings_layout_none({}, { locale });
     },
   },
 ];
 
-const TOGGLES = [
-  {
-    key: "focusWrap",
-    get label() {
-      return m.settings_layout_wrap_directional_focus();
+const TOGGLES = (locale: Locale) =>
+  [
+    {
+      key: "focusWrap",
+      get label() {
+        return m.settings_layout_wrap_directional_focus({}, { locale });
+      },
+      get description() {
+        return m.settings_layout_at_the_last_window_in_a_direction_continue({}, { locale });
+      },
     },
-    get description() {
-      return m.settings_layout_at_the_last_window_in_a_direction_continue();
+    {
+      key: "focusFollowsPointer",
+      get label() {
+        return m.settings_layout_focus_follows_the_pointer({}, { locale });
+      },
+      get description() {
+        return m.settings_layout_a_window_takes_focus_as_soon_as_the({}, { locale });
+      },
     },
-  },
-  {
-    key: "focusFollowsPointer",
-    get label() {
-      return m.settings_layout_focus_follows_the_pointer();
-    },
-    get description() {
-      return m.settings_layout_a_window_takes_focus_as_soon_as_the();
-    },
-  },
-] as const;
+  ] as const;
 
 /**
  * The kept behavior enums, each drawn as the arrangement it produces, so the
@@ -201,10 +205,10 @@ export function WindowManagerBehaviorPicks({
 
   return (
     <>
-      <DiagramPickRow draft={draft} row={NEW_WINDOW} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={SMALL_VIEWPORT} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={FOCUS} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={TRANSITION} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={NEW_WINDOW(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={SMALL_VIEWPORT(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={FOCUS(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={TRANSITION(locale)} setDraft={setDraft} />
 
       <ModifierRow
         help={m.settings_layout_hold_this_while_dropping_onto_another_window_to({}, { locale })}
@@ -213,7 +217,7 @@ export function WindowManagerBehaviorPicks({
         onChange={swapModifier => setDraft(current => ({ ...current, swapModifier }))}
       />
 
-      {TOGGLES.map(toggle => (
+      {TOGGLES(locale).map(toggle => (
         <SettingRow
           control={
             <Switch
@@ -314,12 +318,14 @@ function ModifierRow({
   value: WindowManagerDragModifier;
   onChange: (next: WindowManagerDragModifier) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <SettingRow
       control={
         <PillGroup
           aria-label={label}
-          items={MODIFIER_KEYS.map(key => ({
+          items={MODIFIER_KEYS(locale).map(key => ({
             value: key.value,
             label:
               key.value === "none" ? (

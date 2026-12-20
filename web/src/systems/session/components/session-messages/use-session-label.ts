@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -48,6 +50,8 @@ export function useSessionLabel({
   agentName,
   titleAtSend = null,
 }: SessionLabelInput): SessionLabel {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
@@ -92,7 +96,8 @@ export function useSessionLabel({
     workspaceName: sessionLabelWorkspaceName(
       crossWorkspace,
       userDestination,
-      workspace.data?.workspace.name ?? owner.data?.workspace_name
+      workspace.data?.workspace.name ?? owner.data?.workspace_name,
+      locale
     ),
   };
 }
@@ -155,8 +160,9 @@ function ownerWorkspaceSelector(owner: { workspace_id?: string } | undefined): s
 function sessionLabelWorkspaceName(
   crossWorkspace: boolean,
   user: boolean,
-  name: string | undefined
+  name: string | undefined,
+  locale: Locale = getLocale()
 ): string | null {
   if (!crossWorkspace) return null;
-  return user ? m.transcript_messages_user() : (name ?? null);
+  return user ? m.transcript_messages_user({}, { locale }) : (name ?? null);
 }

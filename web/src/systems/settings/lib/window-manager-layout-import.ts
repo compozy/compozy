@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 
 /** What the editor says when a document it sent for conversion does not come back. */
@@ -55,16 +56,22 @@ export async function readLayoutFile(file: File): Promise<Record<string, unknown
   try {
     text = await file.text();
   } catch {
-    throw new LayoutImportError(m.settings_layout_the_selected_file_could_not_be_read());
+    throw new LayoutImportError(
+      m.settings_layout_the_selected_file_could_not_be_read({}, { locale: getLocale() })
+    );
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new LayoutImportError(m.settings_layout_the_selected_file_is_not_a_layout_document());
+    throw new LayoutImportError(
+      m.settings_layout_the_selected_file_is_not_a_layout_document({}, { locale: getLocale() })
+    );
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new LayoutImportError(m.settings_layout_the_selected_file_is_not_a_layout_document());
+    throw new LayoutImportError(
+      m.settings_layout_the_selected_file_is_not_a_layout_document({}, { locale: getLocale() })
+    );
   }
   return value as Record<string, unknown>;
 }
@@ -122,13 +129,14 @@ function conversionFailure(cause: unknown): ConversionFailure {
  */
 export function layoutConversionError(
   cause: unknown,
-  messages: LayoutConversionMessages
+  messages: LayoutConversionMessages,
+  locale: Locale = getLocale()
 ): LayoutImportError {
   if (cause instanceof LayoutImportError) return cause;
   const failure = conversionFailure(cause);
   return new LayoutImportError(
     failure === "scope"
-      ? m.settings_layout_layouts_for_this_project_and_profile_arent_available()
+      ? m.settings_layout_layouts_for_this_project_and_profile_arent_available({}, { locale })
       : messages[failure]
   );
 }

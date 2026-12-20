@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/agent";
 import type { ReactNode } from "react";
 
@@ -20,7 +22,10 @@ interface AgentCategoryGroup {
   agents: AgentPayload[];
 }
 
-function collectGroups(nodes: AgentCategoryNode[]): AgentCategoryGroup[] {
+function collectGroups(
+  nodes: AgentCategoryNode[],
+  locale: Locale = getLocale()
+): AgentCategoryGroup[] {
   const groups: AgentCategoryGroup[] = [];
   const rootAgents: AgentPayload[] = [];
 
@@ -44,7 +49,11 @@ function collectGroups(nodes: AgentCategoryNode[]): AgentCategoryGroup[] {
     else rootAgents.push(node.agent);
   }
   if (rootAgents.length > 0) {
-    groups.unshift({ key: "agents:root", heading: m.agent_agents(), agents: rootAgents });
+    groups.unshift({
+      key: "agents:root",
+      heading: m.agent_agents({}, { locale }),
+      agents: rootAgents,
+    });
   }
   return groups;
 }
@@ -76,7 +85,9 @@ export function AgentCommandList({
   loading = false,
   showProvider = true,
 }: AgentCommandListProps) {
-  const groups = collectGroups(buildAgentCategoryTree(agents));
+  const locale = useLocale();
+
+  const groups = collectGroups(buildAgentCategoryTree(agents), locale);
 
   if (loading && groups.length === 0) {
     // A listbox may hold only options, so the busy region follows the list instead of sitting in

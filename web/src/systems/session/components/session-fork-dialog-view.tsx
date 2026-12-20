@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { FileDiff, GitBranch, GitFork, Info } from "@compozy/ui/icons";
@@ -26,20 +27,20 @@ import { SessionForkAgentField } from "./session-fork-agent-field";
 
 export type { SessionForkCodeSource };
 
-const CODE_SOURCE_TEXT: Record<SessionForkCodeSource, string> = {
+const CODE_SOURCE_TEXT = (locale: Locale): Record<SessionForkCodeSource, string> => ({
   get bundle() {
-    return m.session_dialogs_code_changes_as_of_the_move();
+    return m.session_dialogs_code_changes_as_of_the_move({}, { locale });
   },
   get retained_matching() {
-    return m.session_dialogs_code_changes_as_of_the_move();
+    return m.session_dialogs_code_changes_as_of_the_move({}, { locale });
   },
   get retained_changed() {
-    return m.session_dialogs_code_current_checkout_changed_after_the_move();
+    return m.session_dialogs_code_current_checkout_changed_after_the_move({}, { locale });
   },
   get branch_tip() {
-    return m.session_dialogs_code_branch_tip_only_uncommitted_changes_are_not();
+    return m.session_dialogs_code_branch_tip_only_uncommitted_changes_are_not({}, { locale });
   },
-};
+});
 
 /** The fork of a session that moved to another computer. */
 export interface SessionForkMovedCopy {
@@ -103,7 +104,7 @@ function MovedCopyLines({ moved }: { moved: SessionForkMovedCopy }) {
         data-testid="session-fork-code-source"
       >
         <FileDiff aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
-        <span>{CODE_SOURCE_TEXT[moved.codeSource]}</span>
+        <span>{CODE_SOURCE_TEXT(locale)[moved.codeSource]}</span>
       </p>
       <Alert data-testid="session-fork-diverge" role="note" variant="neutral">
         <Info aria-hidden="true" />

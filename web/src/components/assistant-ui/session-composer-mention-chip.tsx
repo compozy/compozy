@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { File, Folder, MessagesSquare, type LucideIcon } from "@compozy/ui/icons";
@@ -19,17 +20,17 @@ const MENTION_ICONS: Record<PathOrSessionKind, LucideIcon> = {
   session: MessagesSquare,
 };
 
-const KIND_NAMES: Record<PathOrSessionKind, string> = {
+const KIND_NAMES = (locale: Locale): Record<PathOrSessionKind, string> => ({
   get file() {
-    return m.web_chat_file();
+    return m.web_chat_file({}, { locale });
   },
   get folder() {
-    return m.web_chat_folder();
+    return m.web_chat_folder({}, { locale });
   },
   get session() {
-    return m.web_chat_session();
+    return m.web_chat_session({}, { locale });
   },
-};
+});
 
 export interface SessionMentionChipProps {
   kind: SessionMentionKind;
@@ -64,7 +65,7 @@ export function SessionMentionChip({ kind, ...props }: SessionMentionChipProps) 
       hiddenDescription={
         kind === "session"
           ? m.web_chat_session_label_target({ label, target }, { locale })
-          : `${KIND_NAMES[kind]} ${target}`
+          : `${KIND_NAMES(locale)[kind]} ${target}`
       }
       mark={
         <Icon

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionChangePatch, SessionChangeTarget } from "../adapters/session-changes-api";
 import { flattenTranscriptEntries, type SessionTranscriptData } from "./session-transcript-query";
@@ -46,7 +47,8 @@ interface PendingPatch {
  * rejects, so the viewer shows its error state instead of hanging.
  */
 export function createPatchBatcher(
-  fetchBatch: (targets: SessionChangeTarget[]) => Promise<readonly SessionChangePatch[]>
+  fetchBatch: (targets: SessionChangeTarget[]) => Promise<readonly SessionChangePatch[]>,
+  locale: Locale = getLocale()
 ) {
   let pending: PendingPatch[] = [];
   let scheduled = false;
@@ -65,7 +67,9 @@ export function createPatchBatcher(
             if (patch) entry.resolve(patch);
             else
               entry.reject(
-                new Error(m.session_status_no_patch_for_path({ path: entry.target.path }))
+                new Error(
+                  m.session_status_no_patch_for_path({ path: entry.target.path }, { locale })
+                )
               );
           }
         },

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { AccountApprovalPayload, AccountDevicePayload } from "@/systems/account";
 
@@ -21,18 +22,19 @@ const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
 
 function formatRelativeLabel(
   iso: string | null | undefined,
-  emptyFallback = m.computers_never()
+  emptyFallback = m.computers_never(),
+  locale: Locale = getLocale()
 ): string {
   if (!iso) return emptyFallback;
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
-  if (diffSeconds < 60) return m.computers_just_now();
+  if (diffSeconds < 60) return m.computers_just_now({}, { locale });
   const minutes = Math.floor(diffSeconds / 60);
-  if (minutes < 60) return m.computers_minutes_ago({ minutes });
+  if (minutes < 60) return m.computers_minutes_ago({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return m.computers_hours_ago({ hours });
-  return m.computers_days_ago({ value: String(Math.floor(hours / 24)) });
+  if (hours < 24) return m.computers_hours_ago({ hours }, { locale });
+  return m.computers_days_ago({ value: String(Math.floor(hours / 24)) }, { locale });
 }
 
 function normalizeRemoteDeviceKind(kind: string | undefined, name: string): DeviceKind {
@@ -55,7 +57,8 @@ function normalizeRemoteDeviceKind(kind: string | undefined, name: string): Devi
 export function toRemoteDeviceView(
   device: RemoteDevicePayload,
   currentDeviceId?: string | null,
-  accountDevicesById?: ReadonlyMap<string, AccountDevicePayload>
+  accountDevicesById?: ReadonlyMap<string, AccountDevicePayload>,
+  locale: Locale = getLocale()
 ): AccountDeviceFixture {
   const scopesOnLocal = device.scopes.filter((scope): scope is RemoteScope =>
     KNOWN_SCOPES.has(scope as RemoteScope)
@@ -70,7 +73,7 @@ export function toRemoteDeviceView(
     admin: device.admin,
     thisDevice: Boolean(currentDeviceId && device.id === currentDeviceId),
     lastSeenAt: device.last_seen_at ?? "",
-    lastSeenLabel: formatRelativeLabel(device.last_seen_at),
+    lastSeenLabel: formatRelativeLabel(device.last_seen_at, undefined, locale),
     keyFingerprint: device.approvals?.[0]?.jkt ?? "",
     scopesOnLocal,
   };
@@ -84,11 +87,12 @@ export function extractLocalPendingApprovals(
     localComputerId?: string | null;
     localComputerName?: string;
     currentDeviceIsAdmin?: boolean;
-  } = {}
+  } = {},
+  locale: Locale = getLocale()
 ): PendingApprovalFixture[] {
   const byId = new Map<string, PendingApprovalFixture>();
   const localComputerId = options.localComputerId?.trim() || "";
-  const localComputerName = options.localComputerName || m.computers_this_computer();
+  const localComputerName = options.localComputerName || m.computers_this_computer({}, { locale });
 
   for (const device of devices) {
     const accountDevice = options.accountDevicesById?.get(device.id);
@@ -103,7 +107,7 @@ export function extractLocalPendingApprovals(
         deviceKind: normalizeRemoteDeviceKind(accountDevice?.kind, deviceName),
         keyFingerprint: approval.jkt,
         createdAt: approval.created_at,
-        createdLabel: formatRelativeLabel(approval.created_at),
+        createdLabel: formatRelativeLabel(approval.created_at, undefined, locale),
         state: "pending",
         appliedResult: null,
         canDecide: true,
@@ -116,7 +120,8 @@ export function extractLocalPendingApprovals(
     if (approval.state !== "pending" && approval.state !== "delivering") continue;
     const isDelivering = approval.state === "delivering";
     const existing = byId.get(approval.id);
-    const deviceName = approval.device_name || existing?.deviceName || m.computers_unknown_device();
+    const deviceName =
+      approval.device_name || existing?.deviceName || m.computers_unknown_device({}, { locale });
     byId.set(approval.id, {
       id: approval.id,
       computerId: approval.computer_id,
@@ -125,7 +130,7 @@ export function extractLocalPendingApprovals(
       deviceKind: normalizeRemoteDeviceKind(undefined, deviceName),
       keyFingerprint: approval.key_fingerprint || existing?.keyFingerprint || "",
       createdAt: approval.created_at,
-      createdLabel: formatRelativeLabel(approval.created_at),
+      createdLabel: formatRelativeLabel(approval.created_at, undefined, locale),
       state: isDelivering ? "delivering" : "pending",
       appliedResult: null,
       canDecide: existing ? true : Boolean(options.currentDeviceIsAdmin),

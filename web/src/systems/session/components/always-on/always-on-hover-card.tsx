@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
@@ -96,8 +97,11 @@ function CheckIns({
 
   const { data } = useQuery(agentInstanceCheckInsOptions(instance, computerId));
   const checkIns = data?.check_ins ?? [];
-  const last = formatRelativeClock(instance.last_wake_at);
-  const next = instance.state === "paused" ? null : formatRelativeClock(instance.next_wake_at);
+  const last = formatRelativeClock(instance.last_wake_at, undefined, locale);
+  const next =
+    instance.state === "paused"
+      ? null
+      : formatRelativeClock(instance.next_wake_at, undefined, locale);
   const line = [
     last ? m.session_background_last_check_last({ last }, { locale }) : null,
     next ? m.session_background_next_next({ next }, { locale }) : null,
@@ -130,7 +134,8 @@ function NextWake({ instance }: { instance: AgentInstancePayload }) {
   const locale = useLocale();
 
   // The next heartbeat already reads in the heartbeats line above.
-  const line = instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance);
+  const line =
+    instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance, undefined, locale);
   if (!line) return null;
   return (
     <div className="flex flex-col gap-0.5">
@@ -142,8 +147,8 @@ function NextWake({ instance }: { instance: AgentInstancePayload }) {
   );
 }
 
-function doingLine(instance: AgentInstancePayload) {
-  return agentPauseCopy(instance) || instance.now.trim() || null;
+function doingLine(instance: AgentInstancePayload, locale: Locale = getLocale()) {
+  return agentPauseCopy(instance, locale) || instance.now.trim() || null;
 }
 
 function AlwaysOnAttention({
@@ -202,8 +207,8 @@ export function AlwaysOnHoverCardContent({
 
   const state = agentInstanceAvatarState(instance);
   const paused = instance.state === "paused";
-  const doing = doingLine(instance);
-  const held = heldPhrase(instance.held_wakes ?? 0);
+  const doing = doingLine(instance, locale);
+  const held = heldPhrase(instance.held_wakes ?? 0, locale);
   return (
     <HoverCardContent align="start" className="flex w-80 flex-col gap-3.5 p-4" sideOffset={8}>
       <div className="flex items-center gap-3">
@@ -236,8 +241,8 @@ export function AlwaysOnHoverCardContent({
           {held} {m.session_background_for_you_to_resume({}, { locale })}
         </p>
       ) : null}
-      {agentAuthorityCopy(instance) ? (
-        <p className="text-small-body text-warning">{agentAuthorityCopy(instance)}</p>
+      {agentAuthorityCopy(instance, locale) ? (
+        <p className="text-small-body text-warning">{agentAuthorityCopy(instance, locale)}</p>
       ) : null}
       <AlwaysOnAttention instance={instance} computerId={computerId} canManage={canManage} />
       <div className="flex gap-2">

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as bootMessages from "@compozy/i18n/messages/desktop_boot";
 import { DesktopBootError } from "../boot/desktop-failure";
 import * as m from "@compozy/i18n/messages/desktop_menu";
@@ -37,8 +38,8 @@ async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
   await dialog.showMessageBox(window, {
     type: "error",
     title: "CompozyOS",
-    message: m.desktop_menu_crash(),
-    detail: m.desktop_menu_crash_detail(),
+    message: m.desktop_menu_crash({}, { locale: getLocale() }),
+    detail: m.desktop_menu_crash_detail({}, { locale: getLocale() }),
   });
 }
 

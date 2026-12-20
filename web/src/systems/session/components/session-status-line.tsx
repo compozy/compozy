@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, TriangleAlert } from "@compozy/ui/icons";
@@ -38,23 +39,28 @@ export interface SessionStatusMove {
 }
 
 const MOVE_WORDS: Record<SessionStatusMove["phase"], (target: string) => string> = {
-  "after-turn": target => m.transcript_moves_to_target_after_this_turn({ target }),
-  review: target => m.transcript_move_to_target_needs_your_review({ target }),
-  moving: target => m.transcript_moving_to_target({ target }),
-  waiting: target => m.transcript_waiting_for_target_to_start_the_session({ target }),
+  "after-turn": target =>
+    m.transcript_moves_to_target_after_this_turn({ target }, { locale: getLocale() }),
+  review: target =>
+    m.transcript_move_to_target_needs_your_review({ target }, { locale: getLocale() }),
+  moving: target => m.transcript_moving_to_target({ target }, { locale: getLocale() }),
+  waiting: target =>
+    m.transcript_waiting_for_target_to_start_the_session({ target }, { locale: getLocale() }),
 };
 
-const MOVE_ACTION: Partial<Record<SessionStatusMove["phase"], string>> = {
+const MOVE_ACTION = (locale: Locale): Partial<Record<SessionStatusMove["phase"], string>> => ({
   get "after-turn"() {
-    return m.transcript_cancel();
+    return m.transcript_cancel({}, { locale });
   },
   get review() {
-    return m.transcript_review();
+    return m.transcript_review({}, { locale });
   },
-};
+});
 
 function SessionStatusMoveWord({ move }: { move: SessionStatusMove }) {
-  const action = MOVE_ACTION[move.phase];
+  const locale = useLocale();
+
+  const action = MOVE_ACTION(locale)[move.phase];
   const isReview = move.phase === "review";
   const hasAction = action !== undefined && move.onAction !== undefined;
   return (
@@ -122,7 +128,7 @@ export function SessionStatusLine({
 
   const badge = sessionBadgeOf(session);
   const waitingOn = sessionWaitingOn(session);
-  const signal = sessionBadgeSignal(badge, waitingOn);
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
   const archived = session.archived_at !== null && !movedTo;
   // A moved copy is sealed: it has no runtime, so "Moved to {name}" is its whole state (S8).
   const hasRuntime = !movedTo;
@@ -142,7 +148,7 @@ export function SessionStatusLine({
           <span
             data-testid="session-status-badge"
             data-badge={signal.label}
-            className={cn("text-eyebrow", sessionBadgeWordClass(badge, waitingOn))}
+            className={cn("text-eyebrow", sessionBadgeWordClass(badge, waitingOn, locale))}
           >
             {signal.displayLabel}
           </span>

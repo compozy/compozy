@@ -58,7 +58,7 @@ export function SessionProcessChoiceDialog({
     <SessionChildrenCheckbox action="archive" choice={childSessions} disabled={pending} />
   ) : undefined;
   if (processCount === 0 && childSessions) {
-    const childrenCopy = sessionArchiveChildrenCopy(sessionCount, childSessions.count);
+    const childrenCopy = sessionArchiveChildrenCopy(sessionCount, childSessions.count, locale);
     return (
       <ConfirmDialog
         open={open}
@@ -88,8 +88,8 @@ export function SessionProcessChoiceDialog({
       />
     );
   }
-  const copy = sessionProcessChoiceCopy(action, sessionCount, processCount);
-  const portsSentence = processPortsSentence(ports);
+  const copy = sessionProcessChoiceCopy(action, sessionCount, processCount, locale);
+  const portsSentence = processPortsSentence(ports, locale);
   return (
     <ConfirmDialog
       open={open}

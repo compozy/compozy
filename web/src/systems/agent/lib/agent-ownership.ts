@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import type { AgentPayload } from "../types";
 
@@ -6,6 +7,9 @@ export function isAgentReadOnly(agent: Pick<AgentPayload, "package_owned">) {
   return agent.package_owned === true;
 }
 
-export function formatAgentOwner(_agent: Pick<AgentPayload, "package_owned">) {
-  return m.agent_an_extension();
+export function formatAgentOwner(
+  _agent: Pick<AgentPayload, "package_owned">,
+  locale: Locale = getLocale()
+) {
+  return m.agent_an_extension({}, { locale });
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { use } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,8 @@ export function useSessionMoveStatus(session: SessionPayload): {
   move: SessionMoveStatusWord | null;
   movedTo: string | null;
 } {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = use(SessionMoveToComputerContext);
   const cancel = useMutation({
@@ -45,7 +48,9 @@ export function useSessionMoveStatus(session: SessionPayload): {
       ),
     onError: error =>
       toast.error(
-        error instanceof Error ? error.message : m.session_actions_couldnt_cancel_the_move()
+        error instanceof Error
+          ? error.message
+          : m.session_actions_couldnt_cancel_the_move({}, { locale })
       ),
   });
   const computerMove = session.computer_move;

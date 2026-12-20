@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Pill, Spinner } from "@compozy/ui";
@@ -27,7 +27,7 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
   const reviewing = editor.review.isFetching;
   const applying = editor.phase === "saving";
   const diagnostics = editor.validation?.valid === false ? editor.validation.diagnostics : [];
-  const status = describe(editor, { reviewing, applying, problems: diagnostics.length });
+  const status = describe(editor, { reviewing, applying, problems: diagnostics.length }, locale);
   const error = editor.importError ?? errorMessage(editor.mutationError);
 
   return (
@@ -106,16 +106,21 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
 
 function describe(
   editor: WindowManagerLayoutEditorModel,
-  state: { reviewing: boolean; applying: boolean; problems: number }
+  state: { reviewing: boolean; applying: boolean; problems: number },
+  locale: Locale = getLocale()
 ): { message: string; tone: ReviewTone } {
-  if (state.applying) return { message: m.settings_layout_applying(), tone: "success" };
+  if (state.applying)
+    return { message: m.settings_layout_applying({}, { locale }), tone: "success" };
   if (state.reviewing)
-    return { message: m.settings_layout_checking_with_compozyos(), tone: "warning" };
+    return { message: m.settings_layout_checking_with_compozyos({}, { locale }), tone: "warning" };
   if (!editor.dirty) {
     return {
-      message: m.settings_layout_revision_revision_no_unsaved_layout_edits({
-        revision: editor.revision,
-      }),
+      message: m.settings_layout_revision_revision_no_unsaved_layout_edits(
+        {
+          revision: editor.revision,
+        },
+        { locale }
+      ),
       tone: "neutral",
     };
   }
@@ -131,21 +136,30 @@ function describe(
   if (preview) {
     if (!preview.changed) {
       return {
-        message: m.settings_layout_checked_this_layout_matches_revision_revision({
-          revision: editor.revision,
-        }),
+        message: m.settings_layout_checked_this_layout_matches_revision_revision(
+          {
+            revision: editor.revision,
+          },
+          { locale }
+        ),
         tone: "success",
       };
     }
     return {
-      message: m.settings_layout_checked_layout_change_summary({
-        layout_change_summary: String(layoutChangeSummary(preview)),
-      }),
+      message: m.settings_layout_checked_layout_change_summary(
+        {
+          layout_change_summary: String(layoutChangeSummary(preview, locale)),
+        },
+        { locale }
+      ),
       tone: "success",
     };
   }
   return {
-    message: m.settings_layout_unreviewed_edits_compozyos_checks_them_before_they_apply(),
+    message: m.settings_layout_unreviewed_edits_compozyos_checks_them_before_they_apply(
+      {},
+      { locale }
+    ),
     tone: "warning",
   };
 }

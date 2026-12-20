@@ -152,7 +152,7 @@ export function ComputerScopePicker({
 
   const reconnectingSet = new Set(reconnectingIds);
   const allCount = aggregateCount(countsByComputer);
-  const activeName = computerScopeName(value, computers);
+  const activeName = computerScopeName(value, computers, locale);
 
   const changeOpen = (next: boolean) => {
     setOpen(next);

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import { Fragment, useState } from "react";
@@ -206,7 +207,7 @@ export function SessionLabelFilterPanel({
                 ? "is"
                 : (pendingOps[facet.key] ?? "is");
 
-          const title = formatSharedGroupTitle(facet, facets);
+          const title = formatSharedGroupTitle(facet, facets, locale);
 
           return (
             <section key={facet.key} className="mt-1 border-t border-line-soft pt-1">
@@ -239,7 +240,7 @@ export function SessionLabelFilterPanel({
                 const sourcesText = [...choice.bySource.values()]
                   .map(entry => entry.computerName)
                   .join(m.session_labels_and_2({}, { locale }));
-                const display = formatSharedChoiceTitle(choice, multiSource);
+                const display = formatSharedChoiceTitle(choice, multiSource, locale);
                 return (
                   <label
                     className={LABEL_OPTION_ROW_CLASS}
@@ -313,7 +314,8 @@ function buildValueFilterChips(
   view: SessionLabelViewState,
   facets: readonly SharedLabelFacet[],
   operator: "is" | "is_not",
-  onChange: (next: SessionLabelViewState) => void
+  onChange: (next: SessionLabelViewState) => void,
+  locale: Locale = getLocale()
 ): LabelChipDescriptor[] {
   const sourceRefs = operator === "is" ? view.include : view.exclude;
   const grouped = new Map<
@@ -326,7 +328,9 @@ function buildValueFilterChips(
     const bucket = grouped.get(key) ?? { facet: resolved?.facet, refs: [], names: [] };
     bucket.refs.push(ref);
     bucket.names.push(
-      resolved?.choice.label.name ?? ref.fallbackName ?? m.session_labels_unavailable()
+      resolved?.choice.label.name ??
+        ref.fallbackName ??
+        m.session_labels_unavailable({}, { locale })
     );
     grouped.set(key, bucket);
   }
@@ -335,9 +339,12 @@ function buildValueFilterChips(
   for (const [key, bucket] of grouped) {
     const prefix = bucket.facet?.group
       ? bucket.facet.group.name
-      : (bucket.refs[0]?.fallbackGroupName ?? m.session_labels_label());
-    const opWord = operator === "is_not" ? m.session_labels_is_not() : m.session_labels_is();
-    const text = `${prefix} ${opWord} ${bucket.names.join(m.session_labels_or())}`;
+      : (bucket.refs[0]?.fallbackGroupName ?? m.session_labels_label({}, { locale }));
+    const opWord =
+      operator === "is_not"
+        ? m.session_labels_is_not({}, { locale })
+        : m.session_labels_is({}, { locale });
+    const text = `${prefix} ${opWord} ${bucket.names.join(m.session_labels_or({}, { locale }))}`;
     result.push({
       id: `label-chip-${operator}-${key}`,
       facetKey: bucket.facet?.key,
@@ -407,8 +414,8 @@ export function SessionLabelFilterChips({
 
   const allChips = [
     ...chips,
-    ...buildValueFilterChips(view, facets, "is", onChange),
-    ...buildValueFilterChips(view, facets, "is_not", onChange),
+    ...buildValueFilterChips(view, facets, "is", onChange, locale),
+    ...buildValueFilterChips(view, facets, "is_not", onChange, locale),
   ];
 
   if (allChips.length === 0) return null;

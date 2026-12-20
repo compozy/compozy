@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ExternalLink, Globe2 } from "@compozy/ui/icons";
@@ -15,8 +16,12 @@ import { WindowManagerBindingConflict } from "./window-manager-binding-conflict"
 
 type GlobalRegistration = WindowManagerSettingsSection["globalShortcuts"][number];
 
-function statusText(shell: boolean, status: GlobalRegistration["status"]): string {
-  if (!shell) return m.settings_layout_desktop_only();
+function statusText(
+  shell: boolean,
+  status: GlobalRegistration["status"],
+  locale: Locale = getLocale()
+): string {
+  if (!shell) return m.settings_layout_desktop_only({}, { locale });
   switch (status) {
     case "pending":
       return "checking";
@@ -25,16 +30,20 @@ function statusText(shell: boolean, status: GlobalRegistration["status"]): strin
     case "failed_in_use":
       return "captured";
     case "failed_permission":
-      return m.settings_layout_permission_required();
+      return m.settings_layout_permission_required({}, { locale });
     case "unsupported":
       return "unsupported";
   }
 }
 
-function reasonText(shell: boolean, registration: GlobalRegistration): string | null {
-  if (!shell) return m.settings_layout_requires_desktop_shell();
+function reasonText(
+  shell: boolean,
+  registration: GlobalRegistration,
+  locale: Locale = getLocale()
+): string | null {
+  if (!shell) return m.settings_layout_requires_desktop_shell({}, { locale });
   if (registration.status === "failed_in_use") {
-    return m.settings_layout_unavailable_in_use_by_another_application();
+    return m.settings_layout_unavailable_in_use_by_another_application({}, { locale });
   }
   return registration.reason;
 }
@@ -121,7 +130,7 @@ export function WindowManagerGlobalHotkeys({
                 : registration.intendedChord;
             const conflict =
               recorder.conflict?.commandId === registration.commandId ? recorder.conflict : null;
-            const reason = reasonText(shell, registration);
+            const reason = reasonText(shell, registration, locale);
             return (
               <div className="px-4 py-3" key={registration.commandId}>
                 <div className="flex flex-wrap items-center gap-3">
@@ -151,7 +160,7 @@ export function WindowManagerGlobalHotkeys({
                   </Button>
                   <div className="w-44 max-w-full text-end wrap-anywhere">
                     <p className="text-form-hint text-subtle">
-                      {statusText(shell, registration.status)}
+                      {statusText(shell, registration.status, locale)}
                     </p>
                     {reason ? (
                       <p className="text-form-hint text-muted-foreground">{reason}</p>

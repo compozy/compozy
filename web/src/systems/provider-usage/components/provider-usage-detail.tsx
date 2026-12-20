@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, Progress, ProgressLabel } from "@compozy/ui";
@@ -33,15 +34,21 @@ function joinParts(parts: ReadonlyArray<string | null | undefined>): string {
   return parts.filter((part): part is string => Boolean(part)).join(" · ");
 }
 
-function windowAmounts(window: ProviderUsageWindow): string | null {
+function windowAmounts(window: ProviderUsageWindow, locale: Locale = getLocale()): string | null {
   if (window.used && window.limit) {
-    return m.web_core_format_amount_of_format_amount_1({
-      format_amount: String(formatAmount(window.used)),
-      format_amount_1: String(formatAmount(window.limit)),
-    });
+    return m.web_core_format_amount_of_format_amount_1(
+      {
+        format_amount: String(formatAmount(window.used)),
+        format_amount_1: String(formatAmount(window.limit)),
+      },
+      { locale }
+    );
   }
   return window.used
-    ? m.web_core_format_amount_used({ format_amount: String(formatAmount(window.used)) })
+    ? m.web_core_format_amount_used(
+        { format_amount: String(formatAmount(window.used)) },
+        { locale }
+      )
     : null;
 }
 
@@ -56,7 +63,7 @@ function UsageWindowLine({
 }) {
   const locale = useLocale();
 
-  const reset = formatWindowReset(window, now);
+  const reset = formatWindowReset(window, now, locale);
   if (!hasKnownPercent(window)) {
     // Unknown is not zero: no bar, the words say so.
     return (
@@ -64,7 +71,11 @@ function UsageWindowLine({
         <span className="text-small-body font-medium text-fg">{window.label}</span>
         <span className="text-meta text-muted-foreground">
           <bdi dir="ltr">
-            {joinParts([m.web_core_usage_unknown({}, { locale }), windowAmounts(window), reset])}
+            {joinParts([
+              m.web_core_usage_unknown({}, { locale }),
+              windowAmounts(window, locale),
+              reset,
+            ])}
           </bdi>
         </span>
       </li>
@@ -93,7 +104,7 @@ function UsageWindowLine({
               severity === "exhausted"
                 ? m.web_core_usage_limit_reached({ usage }, { locale })
                 : usage,
-              windowAmounts(window),
+              windowAmounts(window, locale),
               reset,
             ])}
           </bdi>
@@ -103,26 +114,33 @@ function UsageWindowLine({
   );
 }
 
-function spendCapText(cap: ProviderUsageSpendCap, now: number): string {
+function spendCapText(
+  cap: ProviderUsageSpendCap,
+  now: number,
+  locale: Locale = getLocale()
+): string {
   // A missing limit is "no cap reported", never "unlimited".
   const amount = cap.limit
-    ? m.web_core_format_amount_of_format_amount_1({
-        format_amount: String(formatAmount(cap.used)),
-        format_amount_1: String(formatAmount(cap.limit)),
-      })
-    : m.web_core_format_amount_spent({ format_amount: String(formatAmount(cap.used)) });
+    ? m.web_core_format_amount_of_format_amount_1(
+        {
+          format_amount: String(formatAmount(cap.used)),
+          format_amount_1: String(formatAmount(cap.limit)),
+        },
+        { locale }
+      )
+    : m.web_core_format_amount_spent({ format_amount: String(formatAmount(cap.used)) }, { locale });
   return joinParts([
     amount,
     cap.enabled === false ? "off" : null,
-    formatResetsAt(cap.resets_at, now),
+    formatResetsAt(cap.resets_at, now, locale),
   ]);
 }
 
-function balanceText(balance: ProviderUsageBalance): string {
+function balanceText(balance: ProviderUsageBalance, locale: Locale = getLocale()): string {
   const expires = formatShortDate(balance.expires_at);
   return joinParts([
     formatAmount(balance.remaining),
-    expires ? m.web_core_expires_expires({ expires }) : null,
+    expires ? m.web_core_expires_expires({ expires }, { locale }) : null,
   ]);
 }
 
@@ -147,7 +165,7 @@ function SourceFacts({ target, now }: { target: ProviderUsageTarget; now: number
     facts.push({ label: m.web_core_plan({}, { locale }), value: formatPlan(target.account.plan) });
   if (target.source)
     facts.push({ label: m.web_core_source({}, { locale }), value: target.source.label });
-  const measured = showsUsageData(target) ? formatAgo(target.measured_at, now) : null;
+  const measured = showsUsageData(target) ? formatAgo(target.measured_at, now, locale) : null;
   if (measured) facts.push({ label: m.web_core_measured({}, { locale }), value: measured });
   if (facts.length === 0) return null;
   return (
@@ -178,10 +196,14 @@ function MoneyFacts({ target, now }: { target: ProviderUsageTarget; now: number 
       className="flex flex-col gap-1"
     >
       {target.spend_caps.map(cap => (
-        <FactRow key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now)} />
+        <FactRow key={`cap-${cap.id}`} label={cap.label} value={spendCapText(cap, now, locale)} />
       ))}
       {target.balances.map(balance => (
-        <FactRow key={`balance-${balance.id}`} label={balance.label} value={balanceText(balance)} />
+        <FactRow
+          key={`balance-${balance.id}`}
+          label={balance.label}
+          value={balanceText(balance, locale)}
+        />
       ))}
     </dl>
   );

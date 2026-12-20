@@ -97,7 +97,7 @@ export function SessionListPinned(props: SessionListPinnedProps) {
       <div className="sticky top-0 z-10 grid min-w-0 grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-1 bg-sunken py-1 pe-1">
         <SessionListGroupToggle
           collapsed={collapsed}
-          count={sessionListPinnedCount(pinned, filtering)}
+          count={sessionListPinnedCount(pinned, filtering, locale)}
           sectionIcon={<Icon as={Pin} size="lg" className="text-subtle" aria-hidden="true" />}
           identity={
             <span id={headerId} className="min-w-0 truncate text-item-title font-semibold text-fg">
@@ -139,7 +139,7 @@ function SessionListPinnedShelf(
         fill={false}
         icon={Pin}
         size="compact"
-        title={`${emptyForScope(filtering ? m.session_sidebar_matching_pinned_sessions({}, { locale }) : m.session_sidebar_pinned_sessions({}, { locale }), view.scopeLabel)}.`}
+        title={`${emptyForScope(filtering ? m.session_sidebar_matching_pinned_sessions({}, { locale }) : m.session_sidebar_pinned_sessions({}, { locale }), view.scopeLabel, locale)}.`}
       />
     );
   }
@@ -162,7 +162,9 @@ export function SessionListPinnedRows({
   testIdPrefix,
   filtering,
 }: SessionListPinnedProps & { pinned: MultiComputerPinnedRead }) {
-  const threads = buildSessionListThreads(pinned.sessions, "");
+  const locale = useLocale();
+
+  const threads = buildSessionListThreads(pinned.sessions, "", undefined, locale);
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const paged = pinned.more || pinned.failed;
   // A search can list a carried row as a root, so pins reorder only over the unfiltered section.

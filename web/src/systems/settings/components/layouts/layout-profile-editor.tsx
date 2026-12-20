@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Field, FieldDescription, FieldLabel, Input, PillGroup, cn } from "@compozy/ui";
@@ -16,70 +17,75 @@ interface LayoutProfileEditorProps {
   onClose: () => void;
 }
 
-const SCOPES: ReadonlyArray<{ value: WindowManagerLayoutScopeKind; label: string; hint: string }> =
-  [
-    {
-      value: "workspace",
-      get label() {
-        return m.settings_layout_this_project();
-      },
-      get hint() {
-        return m.settings_layout_visible_only_inside_this_project();
-      },
+const SCOPES = (
+  locale: Locale
+): ReadonlyArray<{ value: WindowManagerLayoutScopeKind; label: string; hint: string }> => [
+  {
+    value: "workspace",
+    get label() {
+      return m.settings_layout_this_project({}, { locale });
     },
-    {
-      value: "user",
-      get label() {
-        return m.settings_layout_every_project();
-      },
-      get hint() {
-        return m.settings_layout_available_in_every_project_on_this_machine();
-      },
+    get hint() {
+      return m.settings_layout_visible_only_inside_this_project({}, { locale });
     },
-  ];
+  },
+  {
+    value: "user",
+    get label() {
+      return m.settings_layout_every_project({}, { locale });
+    },
+    get hint() {
+      return m.settings_layout_available_in_every_project_on_this_machine({}, { locale });
+    },
+  },
+];
 
-const ASPECTS: ReadonlyArray<{ value: WindowManagerLayoutAspect; label: string }> = [
+const ASPECTS = (
+  locale: Locale
+): ReadonlyArray<{ value: WindowManagerLayoutAspect; label: string }> => [
   {
     value: "any",
     get label() {
-      return m.settings_layout_any();
+      return m.settings_layout_any({}, { locale });
     },
   },
   {
     value: "landscape",
     get label() {
-      return m.settings_layout_landscape();
+      return m.settings_layout_landscape({}, { locale });
     },
   },
   {
     value: "portrait",
     get label() {
-      return m.settings_layout_portrait();
+      return m.settings_layout_portrait({}, { locale });
     },
   },
 ];
 
-const OVERFLOWS: ReadonlyArray<{
+const OVERFLOWS = (
+  locale: Locale
+): ReadonlyArray<{
   value: WindowManagerLayoutOverflow;
   label: string;
   hint: string;
-}> = [
+}> => [
   {
     value: "stack",
     get label() {
-      return m.settings_layout_open_as_tabs();
+      return m.settings_layout_open_as_tabs({}, { locale });
     },
     get hint() {
-      return m.settings_layout_windows_that_no_longer_fit_open_as_tabs();
+      return m.settings_layout_windows_that_no_longer_fit_open_as_tabs({}, { locale });
     },
   },
   {
     value: "reject",
     get label() {
-      return m.settings_layout_refuse_to_restore();
+      return m.settings_layout_refuse_to_restore({}, { locale });
     },
     get hint() {
-      return m.settings_layout_the_layout_is_not_applied_at_all();
+      return m.settings_layout_the_layout_is_not_applied_at_all({}, { locale });
     },
   },
 ];
@@ -90,7 +96,7 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
 
   const slots = Object.keys(document.windows).length;
   const forking = editor.selected !== null && editor.selected.id !== editor.id.trim();
-  const scopeHint = SCOPES.find(scope => scope.value === editor.scope)?.hint;
+  const scopeHint = SCOPES(locale).find(scope => scope.value === editor.scope)?.hint;
 
   return (
     <div
@@ -129,7 +135,7 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
         <ProfileField hint={scopeHint} label={m.settings_layout_who_can_use_it({}, { locale })}>
           <PillGroup
             aria-label={m.settings_layout_who_can_use_it({}, { locale })}
-            items={SCOPES}
+            items={SCOPES(locale)}
             value={editor.scope}
             onChange={editor.setScope}
             size="sm"
@@ -141,7 +147,7 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
         >
           <PillGroup
             aria-label={m.settings_layout_screen_shape({}, { locale })}
-            items={ASPECTS}
+            items={ASPECTS(locale)}
             value={editor.aspect}
             onChange={editor.setAspect}
             size="sm"
@@ -153,7 +159,7 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
         >
           <PillGroup
             aria-label={m.settings_layout_when_there_is_not_enough_room({}, { locale })}
-            items={OVERFLOWS}
+            items={OVERFLOWS(locale)}
             value={editor.overflow}
             onChange={editor.setOverflow}
             size="sm"

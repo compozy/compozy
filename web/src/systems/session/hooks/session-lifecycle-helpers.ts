@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { readArchivedDescendants } from "@/systems/session/lib/session-tree";
 import { toast } from "@compozy/ui";
@@ -70,7 +71,7 @@ export async function notifyArchivedSessions(
     [session, ...children].map(target => onSuccess?.(target))
   );
   for (const result of results) {
-    if (result.status === "rejected") reportActionError("archive", result.reason);
+    if (result.status === "rejected") reportActionError("archive", result.reason, getLocale());
   }
 }
 
@@ -119,7 +120,7 @@ export async function loadSessionProcessChoice(
   } catch (error) {
     if (!isCurrent()) return;
     if (action !== "archive" || !(error instanceof SessionTreeReadError)) {
-      reportActionError(action, error);
+      reportActionError(action, error, getLocale());
       return;
     }
     const failed: SessionProcessChoice = {
@@ -157,8 +158,15 @@ const actionLabels = {
   unpin: m.session_actions_unpin,
 };
 /** Preserve the daemon message, falling back only when the failure has no useful text. */
-export function reportActionError(action: SessionLifecycleAction, error: unknown): void {
-  const fallback = m.session_actions_failed_to_action_session({ action: actionLabels[action]() });
+export function reportActionError(
+  action: SessionLifecycleAction,
+  error: unknown,
+  locale: Locale = getLocale()
+): void {
+  const fallback = m.session_actions_failed_to_action_session(
+    { action: actionLabels[action]() },
+    { locale }
+  );
   toast.error(error instanceof Error && error.message ? error.message : fallback);
 }
 
@@ -166,7 +174,8 @@ export function reportActionError(action: SessionLifecycleAction, error: unknown
 /** One receipt for a delete batch that names its members: "1 session and 3 subagents deleted". */
 export function reportDeletedSessions(
   results: readonly SessionBatchResult[],
-  subagentResults: readonly SessionBatchResult[] = []
+  subagentResults: readonly SessionBatchResult[] = [],
+  locale: Locale = getLocale()
 ): void {
   const done = (rows: readonly SessionBatchResult[]) =>
     rows.filter(result => result.status === "done").length;
@@ -174,6 +183,9 @@ export function reportDeletedSessions(
   const count = done(results) + subagents;
   if (count > 0)
     toast.success(
-      m.session_actions_value_deleted({ value: selectionMembersLabel(count, subagents) })
+      m.session_actions_value_deleted(
+        { value: selectionMembersLabel(count, subagents, locale) },
+        { locale }
+      )
     );
 }

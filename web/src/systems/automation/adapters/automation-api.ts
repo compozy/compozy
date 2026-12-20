@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import {
   apiClient,
@@ -39,7 +40,10 @@ export class AutomationApiError extends Error {
 function requireProfileName(value: string): string {
   const profile = normalizeOptionalText(value);
   if (!profile) {
-    throw new AutomationApiError(m.automation_automation_profile_is_required(), 400);
+    throw new AutomationApiError(
+      m.automation_automation_profile_is_required({}, { locale: getLocale() }),
+      400
+    );
   }
   return profile;
 }
@@ -73,12 +77,20 @@ export async function listAutomationJobs(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_jobs(), response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_automation_jobs({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_jobs());
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_jobs({}, { locale: getLocale() })
+  );
 }
 
 export async function getAutomationJob(
@@ -97,12 +109,15 @@ export async function getAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_job_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_automation_job_id({ id }),
+        m.automation_failed_to_fetch_automation_job_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -110,8 +125,11 @@ export async function getAutomationJob(
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_job_id({ id }))
-    .job;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_job_id({ id }, { locale: getLocale() })
+  ).job;
 }
 
 export async function createAutomationJob(
@@ -129,12 +147,20 @@ export async function createAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage(m.automation_failed_to_create_automation_job(), response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_create_automation_job({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_create_automation_job()).job;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_create_automation_job({}, { locale: getLocale() })
+  ).job;
 }
 
 export async function updateAutomationJob(
@@ -155,12 +181,15 @@ export async function updateAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_job_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_update_automation_job_id({ id }),
+        m.automation_failed_to_update_automation_job_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -171,7 +200,7 @@ export async function updateAutomationJob(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_update_automation_job_id({ id })
+    m.automation_failed_to_update_automation_job_id({ id }, { locale: getLocale() })
   ).job;
 }
 
@@ -188,12 +217,15 @@ export async function deleteAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_job_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_delete_automation_job_id({ id }),
+        m.automation_failed_to_delete_automation_job_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -218,12 +250,15 @@ export async function triggerAutomationJob(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_job_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_trigger_automation_job_id({ id }),
+        m.automation_failed_to_trigger_automation_job_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -234,7 +269,7 @@ export async function triggerAutomationJob(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_trigger_automation_job_id({ id })
+    m.automation_failed_to_trigger_automation_job_id({ id }, { locale: getLocale() })
   ).run;
 }
 
@@ -257,12 +292,15 @@ export async function listAutomationJobRuns(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_job_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_job_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_runs_for_automation_job_id({ id }),
+        m.automation_failed_to_fetch_runs_for_automation_job_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -273,7 +311,7 @@ export async function listAutomationJobRuns(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_fetch_runs_for_automation_job_id({ id })
+    m.automation_failed_to_fetch_runs_for_automation_job_id({ id }, { locale: getLocale() })
   ).runs;
 }
 
@@ -305,12 +343,20 @@ export async function listAutomationTriggers(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_triggers(), response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_automation_triggers({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_triggers());
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_triggers({}, { locale: getLocale() })
+  );
 }
 
 export async function getAutomationTrigger(
@@ -325,12 +371,15 @@ export async function getAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_trigger_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_automation_trigger_id({ id }),
+        m.automation_failed_to_fetch_automation_trigger_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -341,7 +390,7 @@ export async function getAutomationTrigger(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_fetch_automation_trigger_id({ id })
+    m.automation_failed_to_fetch_automation_trigger_id({ id }, { locale: getLocale() })
   ).trigger;
 }
 
@@ -359,13 +408,20 @@ export async function createAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage(m.automation_failed_to_create_automation_trigger(), response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_create_automation_trigger({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_create_automation_trigger())
-    .trigger;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_create_automation_trigger({}, { locale: getLocale() })
+  ).trigger;
 }
 
 export async function updateAutomationTrigger(
@@ -382,12 +438,15 @@ export async function updateAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_trigger_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_update_automation_trigger_id({ id }),
+        m.automation_failed_to_update_automation_trigger_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -398,7 +457,7 @@ export async function updateAutomationTrigger(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_update_automation_trigger_id({ id })
+    m.automation_failed_to_update_automation_trigger_id({ id }, { locale: getLocale() })
   ).trigger;
 }
 
@@ -414,12 +473,15 @@ export async function deleteAutomationTrigger(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_trigger_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_delete_automation_trigger_id({ id }),
+        m.automation_failed_to_delete_automation_trigger_id({ id }, { locale: getLocale() }),
         response,
         error
       ),
@@ -443,12 +505,18 @@ export async function listAutomationTriggerRuns(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new AutomationApiError(m.automation_automation_trigger_not_found_id({ id }), 404);
+      throw new AutomationApiError(
+        m.automation_automation_trigger_not_found_id({ id }, { locale: getLocale() }),
+        404
+      );
     }
 
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_runs_for_automation_trigger_id({ id }),
+        m.automation_failed_to_fetch_runs_for_automation_trigger_id(
+          { id },
+          { locale: getLocale() }
+        ),
         response,
         error
       ),
@@ -459,7 +527,7 @@ export async function listAutomationTriggerRuns(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_fetch_runs_for_automation_trigger_id({ id })
+    m.automation_failed_to_fetch_runs_for_automation_trigger_id({ id }, { locale: getLocale() })
   ).runs;
 }
 
@@ -485,10 +553,18 @@ export async function listAutomationRuns(
 
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
-      defaultApiErrorMessage(m.automation_failed_to_fetch_automation_runs(), response, error),
+      defaultApiErrorMessage(
+        m.automation_failed_to_fetch_automation_runs({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_runs()).runs;
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_runs({}, { locale: getLocale() })
+  ).runs;
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import {
   TERMINAL_CLIENT_OP,
@@ -57,15 +58,18 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 /** Decodes one server frame. Throws rather than guessing at a malformed one. */
-export function decodeTerminalServerFrame(raw: ArrayBuffer | Uint8Array): TerminalServerFrame {
+export function decodeTerminalServerFrame(
+  raw: ArrayBuffer | Uint8Array,
+  locale: Locale = getLocale()
+): TerminalServerFrame {
   const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   if (bytes.byteLength === 0) {
-    throw new TerminalFrameError(m.terminal_empty_server_frame());
+    throw new TerminalFrameError(m.terminal_empty_server_frame({}, { locale }));
   }
   const op = bytes[0];
   if (op === TERMINAL_SERVER_OP.output) {
     if (bytes.byteLength < 9) {
-      throw new TerminalFrameError(m.terminal_short_output_frame());
+      throw new TerminalFrameError(m.terminal_short_output_frame({}, { locale }));
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const seq = view.getBigUint64(1, false);
@@ -73,17 +77,20 @@ export function decodeTerminalServerFrame(raw: ArrayBuffer | Uint8Array): Termin
   }
   if (!isControlOpcode(op)) {
     throw new TerminalFrameError(
-      m.terminal_unknown_server_opcode_0x_value({ value: op.toString(16).padStart(2, "0") })
+      m.terminal_unknown_server_opcode_0x_value(
+        { value: op.toString(16).padStart(2, "0") },
+        { locale }
+      )
     );
   }
-  return { op, payload: parseControlPayload(bytes.subarray(1)) };
+  return { op, payload: parseControlPayload(bytes.subarray(1), locale) };
 }
 
-function parseControlPayload(bytes: Uint8Array): unknown {
+function parseControlPayload(bytes: Uint8Array, locale: Locale = getLocale()): unknown {
   try {
     return JSON.parse(decoder.decode(bytes)) as unknown;
   } catch {
-    throw new TerminalFrameError(m.terminal_server_control_payload_is_not_json());
+    throw new TerminalFrameError(m.terminal_server_control_payload_is_not_json({}, { locale }));
   }
 }
 
@@ -150,10 +157,13 @@ export function encodeTerminalServerControlFrame(
 /** Builds one daemon OUTPUT frame with its absolute sequence position. */
 export function encodeTerminalServerOutputFrame(
   seq: TerminalSequence,
-  text: string
+  text: string,
+  locale: Locale = getLocale()
 ): TerminalFrameBytes {
   if (seq < 0n || seq > 0xffff_ffff_ffff_ffffn) {
-    throw new TerminalFrameError(m.terminal_server_output_sequence_must_fit_an_unsigned_64());
+    throw new TerminalFrameError(
+      m.terminal_server_output_sequence_must_fit_an_unsigned_64({}, { locale })
+    );
   }
   const body = encoder.encode(text);
   const frame = new Uint8Array(body.byteLength + 9);

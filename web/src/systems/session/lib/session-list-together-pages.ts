@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { DataScope } from "@/systems/workspace";
@@ -45,18 +46,21 @@ export interface TogetherFlatPageResult {
  * - Shared cursor-chain validation (stale continuation tails drop and rebuild from refreshed heads)
  * - Offline cache suppression for gated/denied label selectors
  */
-export function buildTogetherFlatPages(options: {
-  querySpecs: readonly TogetherFlatSourceSpec[];
-  slots: readonly TogetherFlatPageSlot[];
-  queries: readonly TogetherFlatPageResult[];
-  queryClient: QueryClient | undefined;
-  scope: DataScope | null;
-  enabled: boolean;
-  canReadOnline: boolean;
-  hasLabelConstraints: boolean;
-  discoveryPending: boolean;
-  failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
-}): {
+export function buildTogetherFlatPages(
+  options: {
+    querySpecs: readonly TogetherFlatSourceSpec[];
+    slots: readonly TogetherFlatPageSlot[];
+    queries: readonly TogetherFlatPageResult[];
+    queryClient: QueryClient | undefined;
+    scope: DataScope | null;
+    enabled: boolean;
+    canReadOnline: boolean;
+    hasLabelConstraints: boolean;
+    discoveryPending: boolean;
+    failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
+  },
+  locale: Locale = getLocale()
+): {
   entries: TogetherFlatPageEntry[];
   loadingMore: boolean;
   initialLoading: boolean;
@@ -158,7 +162,9 @@ export function buildTogetherFlatPages(options: {
 
     const chainPages: TogetherCursorChainPage[] = bucketSlots.map(({ slot, query }) => {
       const page = query?.isError ? undefined : query?.data;
-      const settled = Boolean(page && isValidSessionCatalogPageLabelContract(slot.filters, page));
+      const settled = Boolean(
+        page && isValidSessionCatalogPageLabelContract(slot.filters, page, undefined, locale)
+      );
       return {
         cursor: slot.cursor,
         settled,

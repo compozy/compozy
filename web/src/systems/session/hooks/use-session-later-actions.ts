@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -29,8 +31,11 @@ import { useSessionTitleOf } from "./use-session-display-title";
 type LaterVerb = Extract<BatchVerb, "later" | "back-from-later">;
 
 /** A captured session without a project belongs to User, unlike an absent UI selection. */
-function ownerWorkspace(workspaceId: string | null | undefined): string {
-  return requireWorkspace(workspaceId ?? "");
+function ownerWorkspace(
+  workspaceId: string | null | undefined,
+  locale: Locale = getLocale()
+): string {
+  return requireWorkspace(workspaceId ?? "", locale);
 }
 
 /** The Move to Later dialog a host renders with `SessionLaterDialog`. */
@@ -43,9 +48,11 @@ export interface SessionLaterConfirmation {
   onConfirm: (request: MoveSessionToLaterRequest) => void;
 }
 
-function reportError(action: LaterVerb, error: unknown): void {
+function reportError(action: LaterVerb, error: unknown, locale: Locale = getLocale()): void {
   toast.error(
-    error instanceof Error && error.message ? error.message : sessionBatchFailureMessage(action)
+    error instanceof Error && error.message
+      ? error.message
+      : sessionBatchFailureMessage(action, locale)
   );
 }
 
@@ -53,27 +60,36 @@ function reportError(action: LaterVerb, error: unknown): void {
 function eligibleFor(
   action: LaterVerb,
   sessions: readonly SessionPayload[],
-  alsoSkipped: ReadonlyMap<string, number> = new Map()
+  alsoSkipped: ReadonlyMap<string, number> = new Map(),
+  locale: Locale = getLocale()
 ) {
   const eligible: SessionPayload[] = [];
   const skipped = new Map(alsoSkipped);
   for (const session of sessions) {
-    const reason = batchSkipReason(action, session);
+    const reason = batchSkipReason(action, session, locale);
     if (reason === null) eligible.push(session);
     else skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
   }
   if (eligible.length === 0) {
-    const note = batchSkipNote(skipped);
+    const note = batchSkipNote(skipped, locale);
     if (note)
-      toast.info(m.session_actions_no_sessions_value({ value: batchVerbPast(action) }), {
-        description: note,
-      });
+      toast.info(
+        m.session_actions_no_sessions_value(
+          { value: batchVerbPast(action, undefined, locale) },
+          { locale }
+        ),
+        {
+          description: note,
+        }
+      );
   }
   return { eligible, skipped };
 }
 
 /** Parks the supplied row in Later; the daemon stops its whole tree first. */
 export function useMoveSessionToLater() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   return useMutation({
@@ -87,19 +103,19 @@ export function useMoveSessionToLater() {
       request(signal =>
         isRemoteComputerId(computerId)
           ? moveSessionToLater(
-              ownerWorkspace(workspace_id),
+              ownerWorkspace(workspace_id, locale),
               id,
               profile_name,
               body,
               signal,
               computerId
             )
-          : moveSessionToLater(ownerWorkspace(workspace_id), id, profile_name, body, signal)
+          : moveSessionToLater(ownerWorkspace(workspace_id, locale), id, profile_name, body, signal)
       ),
     onSettled: (_data, _error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        ownerWorkspace(workspace_id),
+        ownerWorkspace(workspace_id, locale),
         id,
         computerId
       );
@@ -109,6 +125,8 @@ export function useMoveSessionToLater() {
 
 /** Brings the supplied row back from Later and refreshes the catalogs that list it. */
 export function useResumeSessionFromLater() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   return useMutation({
@@ -116,19 +134,25 @@ export function useResumeSessionFromLater() {
       request(signal =>
         isRemoteComputerId(computerId)
           ? resumeSessionFromLater(
-              ownerWorkspace(workspace_id),
+              ownerWorkspace(workspace_id, locale),
               id,
               profile_name,
               {},
               signal,
               computerId
             )
-          : resumeSessionFromLater(ownerWorkspace(workspace_id), id, profile_name, {}, signal)
+          : resumeSessionFromLater(
+              ownerWorkspace(workspace_id, locale),
+              id,
+              profile_name,
+              {},
+              signal
+            )
       ),
     onSettled: (_data, _error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        ownerWorkspace(workspace_id),
+        ownerWorkspace(workspace_id, locale),
         id,
         computerId
       );
@@ -159,6 +183,8 @@ export function useSessionLaterActions({
   computerOf?: (session: SessionPayload) => ComputerId | undefined;
   computerNameOf?: (computerId: ComputerId) => string | undefined;
 }) {
+  const locale = useLocale();
+
   const move = useMoveSessionToLater();
   const titleOf = useSessionTitleOf();
   const back = useResumeSessionFromLater();
@@ -206,7 +232,7 @@ export function useSessionLaterActions({
       onProgress: results => setBatch({ action, runningIds: runningSessionIds(results) }),
     })
       .then(results => {
-        reportBatch(action, results, sessions, skipped, computerNameOf, titleOf);
+        reportBatch(action, results, sessions, skipped, computerNameOf, titleOf, locale);
         return results;
       })
       .finally(() => {
@@ -223,7 +249,7 @@ export function useSessionLaterActions({
       move.mutate(
         { ...withComputer(session), body },
         {
-          onError: error => reportError("later", error),
+          onError: error => reportError("later", error, locale),
           onSuccess: () => {
             setTarget(null);
             onMovedToLater?.(session);
@@ -258,18 +284,18 @@ export function useSessionLaterActions({
         alsoSkipped?: ReadonlyMap<string, number>
       ) => {
         if (locked()) return;
-        const { eligible, skipped } = eligibleFor("later", sessions, alsoSkipped);
+        const { eligible, skipped } = eligibleFor("later", sessions, alsoSkipped, locale);
         if (eligible.length > 0) setTarget({ sessions: eligible, skipped });
       },
       onBackFromLater: (session: SessionPayload) => {
         if (!locked())
           back.mutate(withComputer(session), {
-            onError: error => reportError("back-from-later", error),
+            onError: error => reportError("back-from-later", error, locale),
           });
       },
       onBackFromLaterMany: (sessions: readonly SessionPayload[]) => {
         if (locked()) return;
-        const { eligible, skipped } = eligibleFor("back-from-later", sessions);
+        const { eligible, skipped } = eligibleFor("back-from-later", sessions, undefined, locale);
         if (eligible.length > 0) {
           void runBatch("back-from-later", eligible, skipped, session =>
             back.mutateAsync(withComputer(session))

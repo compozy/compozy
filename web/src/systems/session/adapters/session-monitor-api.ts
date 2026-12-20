@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -28,9 +29,18 @@ export async function fetchSessionMonitors(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_monitors(), sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_monitors({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_monitors());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_monitors({}, { locale: getLocale() })
+  );
 }
 
 /** Cancels one monitor in its session's owner profile; the session is not woken. */
@@ -59,12 +69,18 @@ export async function cancelSessionMonitor(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_cancel_monitor_monitor_id({ monitor_id: monitorId })
+      m.session_api_failed_to_cancel_monitor_monitor_id(
+        { monitor_id: monitorId },
+        { locale: getLocale() }
+      )
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_cancel_monitor_monitor_id({ monitor_id: monitorId })
+    m.session_api_failed_to_cancel_monitor_monitor_id(
+      { monitor_id: monitorId },
+      { locale: getLocale() }
+    )
   );
 }

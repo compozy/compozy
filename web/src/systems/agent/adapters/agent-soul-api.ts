@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import {
   apiClient,
@@ -41,7 +42,7 @@ export async function fetchAgentSoul(
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_fetch_soul_for_name({ name }),
+        m.agent_editors_failed_to_fetch_soul_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -51,7 +52,7 @@ export async function fetchAgentSoul(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_fetch_soul_for_name({ name })
+    m.agent_editors_failed_to_fetch_soul_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -69,7 +70,7 @@ export async function validateAgentSoul(
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_validate_soul_for_name({ name }),
+        m.agent_editors_failed_to_validate_soul_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -79,7 +80,7 @@ export async function validateAgentSoul(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_validate_soul_for_name({ name })
+    m.agent_editors_failed_to_validate_soul_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -98,7 +99,7 @@ export async function putAgentSoul(
     if (response.status === 409) {
       throw new AgentDigestConflictError(
         defaultApiErrorMessage(
-          m.agent_editors_failed_to_update_soul_for_name({ name }),
+          m.agent_editors_failed_to_update_soul_for_name({ name }, { locale: getLocale() }),
           response,
           error
         )
@@ -106,7 +107,7 @@ export async function putAgentSoul(
     }
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_update_soul_for_name({ name }),
+        m.agent_editors_failed_to_update_soul_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -116,7 +117,7 @@ export async function putAgentSoul(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_update_soul_for_name({ name })
+    m.agent_editors_failed_to_update_soul_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -135,7 +136,7 @@ export async function deleteAgentSoul(
     if (response.status === 409) {
       throw new AgentDigestConflictError(
         defaultApiErrorMessage(
-          m.agent_editors_failed_to_delete_soul_for_name({ name }),
+          m.agent_editors_failed_to_delete_soul_for_name({ name }, { locale: getLocale() }),
           response,
           error
         )
@@ -143,7 +144,7 @@ export async function deleteAgentSoul(
     }
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_delete_soul_for_name({ name }),
+        m.agent_editors_failed_to_delete_soul_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -153,7 +154,7 @@ export async function deleteAgentSoul(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_delete_soul_for_name({ name })
+    m.agent_editors_failed_to_delete_soul_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -173,7 +174,7 @@ export async function fetchAgentSoulHistory(
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_fetch_soul_history_for_name({ name }),
+        m.agent_editors_failed_to_fetch_soul_history_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -183,7 +184,7 @@ export async function fetchAgentSoulHistory(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_fetch_soul_history_for_name({ name })
+    m.agent_editors_failed_to_fetch_soul_history_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -202,7 +203,7 @@ export async function rollbackAgentSoul(
     if (response.status === 409) {
       throw new AgentDigestConflictError(
         defaultApiErrorMessage(
-          m.agent_editors_failed_to_rollback_soul_for_name({ name }),
+          m.agent_editors_failed_to_rollback_soul_for_name({ name }, { locale: getLocale() }),
           response,
           error
         )
@@ -210,7 +211,7 @@ export async function rollbackAgentSoul(
     }
     throw new AgentApiError(
       defaultApiErrorMessage(
-        m.agent_editors_failed_to_rollback_soul_for_name({ name }),
+        m.agent_editors_failed_to_rollback_soul_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -220,6 +221,6 @@ export async function rollbackAgentSoul(
   return requireResponseData(
     data,
     response,
-    m.agent_editors_failed_to_rollback_soul_for_name({ name })
+    m.agent_editors_failed_to_rollback_soul_for_name({ name }, { locale: getLocale() })
   );
 }

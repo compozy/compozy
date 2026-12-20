@@ -282,7 +282,7 @@ function CompanionPauseAlert({
   const description =
     budget.pausedForBudget && budget.hasUnpricedUsage
       ? m.session_background_daily_cap_latched_because_today_includes_unpriced_model({}, { locale })
-      : agentPauseCopy(instance);
+      : agentPauseCopy(instance, locale);
   const showAdjustBudget = Boolean(budget.pausedForBudget && canOpenSettings && onOpenSettings);
   const showResume = !readOnly && !resumeBlocked;
 
@@ -409,10 +409,10 @@ export function AlwaysOnCompanionPanelView({
     proposals.filter(item => item.picksTracked && item.state === "pending").length +
     skillReviews.length +
     (unsatisfiedReads.length > 0 ? 1 : 0);
-  const badge = companionStateBadge(instance, pendingCount, archived);
+  const badge = companionStateBadge(instance, pendingCount, archived, locale);
   const nonManualPause =
     !archived && instance.state === "paused" && instance.pause_reason !== "manual";
-  const ambientNextWake = agentNextWakeLine(instance, now?.getTime());
+  const ambientNextWake = agentNextWakeLine(instance, now?.getTime(), locale);
 
   return (
     <aside

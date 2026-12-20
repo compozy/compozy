@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -19,6 +20,8 @@ import type { SessionPayload } from "../types";
 export function useSessionPullRequestRefresh(
   session: Pick<SessionPayload, "id" | "workspace_id" | "profile_name" | "computerId">
 ) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId(session.computerId);
   const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
@@ -45,10 +48,12 @@ export function useSessionPullRequestRefresh(
       queryClient.setQueriesData<SessionPayload>({ queryKey: keys.byIdRoot(session.id) }, merge);
       const lookup = result.pull_request_lookup;
       if (lookup?.state === "error")
-        toast.error(pullRequestCauseText(lookup.cause, lookup.retry_after));
+        toast.error(pullRequestCauseText(lookup.cause, lookup.retry_after, locale));
     },
     onError: error => {
-      toast.error(error.message || m.session_actions_couldnt_refresh_the_pull_request());
+      toast.error(
+        error.message || m.session_actions_couldnt_refresh_the_pull_request({}, { locale })
+      );
     },
     onSettled: () =>
       invalidateSessionMutationQueries(queryClient, workspaceId, session.id, computerId),

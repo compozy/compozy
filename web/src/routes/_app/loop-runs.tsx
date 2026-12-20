@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/_app/loop-runs")({
     topbar: {
       crumb: {
         get label() {
-          return m.web_routes_runs();
+          return m.web_routes_runs({}, { locale: getLocale() });
         },
         to: "/loop-runs",
       },

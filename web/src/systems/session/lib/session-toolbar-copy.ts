@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 import type { SessionListGroupSpec } from "./session-list-groups";
@@ -66,15 +67,18 @@ export const SESSION_PINNED_COPY = {
  * (#1926), so its name reports both, e.g. "1 needs you, 4 sessions working".
  */
 export function sessionListLeadingSignalLabel(
-  group: Pick<SessionListGroupSpec, "needsYou" | "working">
+  group: Pick<SessionListGroupSpec, "needsYou" | "working">,
+  locale: Locale = getLocale()
 ): string | null {
   const parts = [
-    group.needsYou > 0 ? needsYouLabel(group.needsYou) : null,
-    group.working > 0 ? workspaceWorkingLabel(group.working) : null,
+    group.needsYou > 0 ? needsYouLabel(group.needsYou, locale) : null,
+    group.working > 0 ? workspaceWorkingLabel(group.working, locale) : null,
   ].filter(part => part !== null);
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-export function needsYouLabel(count: number): string {
-  return count === 1 ? m.session_list_need_one({ count }) : m.session_list_need_many({ count });
+export function needsYouLabel(count: number, locale: Locale = getLocale()): string {
+  return count === 1
+    ? m.session_list_need_one({ count }, { locale })
+    : m.session_list_need_many({ count }, { locale });
 }

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useEffect, useEffectEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -156,7 +157,7 @@ export function useHomeLive({
       }
     };
     source.onerror = (event: Event) => {
-      notifyError(event, m.dashboard_home_activity_stream_failed());
+      notifyError(event, m.dashboard_home_activity_stream_failed({}, { locale: getLocale() }));
     };
 
     return () => {

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { UseQueryResult } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -127,24 +128,27 @@ export function buildMultiProfileCatalogSpecs(input: {
   });
 }
 
-export function aggregateMultiProfileCatalogResult(input: {
-  specs: readonly MultiProfileCatalogSpec[];
-  paged: {
-    entries: readonly MultiProfileCursorEntry<MultiProfileCatalogSpec>[];
-    loading: boolean;
-    loadingMore: boolean;
-    retryableFailed: boolean;
-    loadMoreFailed: boolean;
-    pushCursor: (sourceKey: string, nextCursor: string) => void;
-    retrySource: (sourceKey: string) => void;
-    retryFailed: () => void;
-  };
-  normalizedComputer: ComputerId;
-  computerSortFacet: SharedLabelFacet | undefined;
-  labelView: SessionLabelViewState | undefined;
-  sort: SessionListSort;
-  enabled: boolean;
-}): MultiProfileLabelCatalogResult {
+export function aggregateMultiProfileCatalogResult(
+  input: {
+    specs: readonly MultiProfileCatalogSpec[];
+    paged: {
+      entries: readonly MultiProfileCursorEntry<MultiProfileCatalogSpec>[];
+      loading: boolean;
+      loadingMore: boolean;
+      retryableFailed: boolean;
+      loadMoreFailed: boolean;
+      pushCursor: (sourceKey: string, nextCursor: string) => void;
+      retrySource: (sourceKey: string) => void;
+      retryFailed: () => void;
+    };
+    normalizedComputer: ComputerId;
+    computerSortFacet: SharedLabelFacet | undefined;
+    labelView: SessionLabelViewState | undefined;
+    sort: SessionListSort;
+    enabled: boolean;
+  },
+  locale: Locale = getLocale()
+): MultiProfileLabelCatalogResult {
   const { specs, paged, normalizedComputer, computerSortFacet, labelView, sort, enabled } = input;
   const rankMap = buildCommonLabelRankMap(
     computerSortFacet,
@@ -207,7 +211,7 @@ export function aggregateMultiProfileCatalogResult(input: {
     if (entry.nextCursor) {
       nextCursorBySource.set(entry.spec.sk, entry.nextCursor);
       const tail = units.at(-1);
-      if (tail && (!blockingCutoff || compareThreadUnits(tail, blockingCutoff, sort) < 0)) {
+      if (tail && (!blockingCutoff || compareThreadUnits(tail, blockingCutoff, sort, locale) < 0)) {
         blockingCutoff = tail;
         blockingSourceKey = entry.spec.sk;
       } else if (!blockingSourceKey) {
@@ -216,9 +220,9 @@ export function aggregateMultiProfileCatalogResult(input: {
     }
   }
 
-  allUnits.sort((a, b) => compareThreadUnits(a, b, sort));
+  allUnits.sort((a, b) => compareThreadUnits(a, b, sort, locale));
   const visibleUnits = blockingCutoff
-    ? allUnits.filter(unit => compareThreadUnits(unit, blockingCutoff!, sort) <= 0)
+    ? allUnits.filter(unit => compareThreadUnits(unit, blockingCutoff!, sort, locale) <= 0)
     : allUnits;
   const visibleSessions = visibleUnits.flatMap(unit => unit.rows);
   const hasMore = nextCursorBySource.size > 0;

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
 import {
@@ -71,7 +72,8 @@ export function memberActivityOptions(
     workspaceId?: string;
     computer: ComputerId;
     profile: ProfileScopeParams;
-  }
+  },
+  locale: Locale = getLocale()
 ) {
   const { computer, profile, workspaceId } = scope;
   const workspace = session.workspace_id?.trim() ?? "";
@@ -104,7 +106,7 @@ export function memberActivityOptions(
             signal,
             computer
           );
-          return memberActivity(response, live);
+          return memberActivity(response, live, locale);
         }
       : skipToken,
     gcTime: 0,

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { sessionStore } from "../stores/session-store";
 import { toast } from "@compozy/ui";
@@ -15,7 +16,8 @@ export const SESSION_REBIND_TIMEOUT_CODE = "session_rebind_timeout";
 /** Reads the visible reason and identifies a rebind failure that preceded prompt admission. */
 export function parseSessionPromptRefusal(
   status: number,
-  body: string
+  body: string,
+  locale: Locale = getLocale()
 ): { reason: string | null; rebindTimeout: boolean } {
   const trimmed = body.trim();
   if (trimmed.length === 0) return { reason: null, rebindTimeout: false };
@@ -35,20 +37,24 @@ export function parseSessionPromptRefusal(
     if (code === MCP_RELOAD_FAILED_CODE || code === SESSION_REBIND_TIMEOUT_CODE) {
       return { reason: codedRefusalReason(reason, code), rebindTimeout };
     }
-    return { reason: readableReason(reason), rebindTimeout };
+    return { reason: readableReason(reason, locale), rebindTimeout };
   } catch {
-    return { reason: readableReason(trimmed), rebindTimeout: false };
+    return { reason: readableReason(trimmed, locale), rebindTimeout: false };
   }
 }
 
 /** Tells the operator a prompt never became a turn; the draft itself is restored separately. */
-export function notifySessionPromptNotSent(reason: string | null, sessionId: string): void {
+export function notifySessionPromptNotSent(
+  reason: string | null,
+  sessionId: string,
+  locale: Locale = getLocale()
+): void {
   const sentence =
     reason && !/[\p{Sentence_Terminal}…]\p{Quotation_Mark}*$/u.test(reason) ? `${reason}.` : reason;
   toast.error(
     sentence
-      ? m.transcript_status_message_not_sent_sentence_your_draft_was_kept({ sentence })
-      : m.transcript_status_couldnt_confirm_the_message_was_sent_your_draft(),
+      ? m.transcript_status_message_not_sent_sentence_your_draft_was_kept({ sentence }, { locale })
+      : m.transcript_status_couldnt_confirm_the_message_was_sent_your_draft({}, { locale }),
     { id: `session-prompt-refusal-${sessionId}` }
   );
 }
@@ -76,9 +82,9 @@ function codedRefusalReason(reason: string, code: string): string {
 }
 
 /** Converts missing attachment diagnostics into recovery guidance for a retained draft. */
-function readableReason(reason: string): string {
+function readableReason(reason: string, locale: Locale = getLocale()): string {
   if (reason.includes("open prompt attachment") && reason.includes("attachment not found")) {
-    return m.transcript_status_an_attachment_is_no_longer_available_send_again();
+    return m.transcript_status_an_attachment_is_no_longer_available_send_again({}, { locale });
   }
   return bounded(reason);
 }

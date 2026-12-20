@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -44,14 +45,22 @@ function timetravelError(action: string, response: Response, error: unknown): Lo
   if (TIMETRAVEL_REASON_STATUSES.has(response.status)) {
     const { code, details } = reasonEnvelope(error);
     return new LoopTimetravelError(
-      defaultApiErrorMessage(m.loops_cannot_action({ action }), response, error),
+      defaultApiErrorMessage(
+        m.loops_cannot_action({ action }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       code,
       details
     );
   }
   return new LoopsApiError(
-    defaultApiErrorMessage(m.loops_failed_to_action({ action }), response, error),
+    defaultApiErrorMessage(
+      m.loops_failed_to_action({ action }, { locale: getLocale() }),
+      response,
+      error
+    ),
     response.status
   );
 }
@@ -70,8 +79,12 @@ export async function diffLoopRun(
     }
   );
   if (apiRequestFailed(response, error))
-    throw timetravelError(m.loops_compare_this_run(), response, error);
-  return requireResponseData(data, response, m.loops_failed_to_compare_run_runid({ runId }));
+    throw timetravelError(m.loops_compare_this_run({}, { locale: getLocale() }), response, error);
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_compare_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 export async function rerunLoopRun(
@@ -90,12 +103,16 @@ export async function rerunLoopRun(
   );
   if (apiRequestFailed(response, error)) {
     throw timetravelError(
-      m.loops_rerun_from_from_node({ from_node: body.from_node }),
+      m.loops_rerun_from_from_node({ from_node: body.from_node }, { locale: getLocale() }),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.loops_failed_to_rerun_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_rerun_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 export async function forkLoopRun(
@@ -114,12 +131,19 @@ export async function forkLoopRun(
   );
   if (apiRequestFailed(response, error)) {
     throw timetravelError(
-      m.loops_fork_from_generation_generation({ generation: body.generation }),
+      m.loops_fork_from_generation_generation(
+        { generation: body.generation },
+        { locale: getLocale() }
+      ),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.loops_failed_to_fork_run_runid({ runId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fork_run_runid({ runId }, { locale: getLocale() })
+  );
 }
 
 const AMEND_REASON_STATUSES = new Set([403, 409, 422]);
@@ -140,23 +164,38 @@ export async function amendLoopNode(
   );
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new LoopsApiError(m.loops_loop_run_or_node_not_found_nodeid({ nodeId }), 404);
+      throw new LoopsApiError(
+        m.loops_loop_run_or_node_not_found_nodeid({ nodeId }, { locale: getLocale() }),
+        404
+      );
     }
     if (AMEND_REASON_STATUSES.has(response.status)) {
       const validation = inputValidationPayload(error);
       if (validation) throw new LoopInputValidationError(validation);
       const { code, details } = reasonEnvelope(error);
       throw new LoopRequestError(
-        defaultApiErrorMessage(m.loops_cannot_amend_node_nodeid({ nodeId }), response, error),
+        defaultApiErrorMessage(
+          m.loops_cannot_amend_node_nodeid({ nodeId }, { locale: getLocale() }),
+          response,
+          error
+        ),
         response.status,
         code,
         details
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(m.loops_failed_to_amend_node_nodeid({ nodeId }), response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_amend_node_nodeid({ nodeId }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.loops_failed_to_amend_node_nodeid({ nodeId }));
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_amend_node_nodeid({ nodeId }, { locale: getLocale() })
+  );
 }

@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { commandNeedsArguments } from "./cmd-palette-args";
 import type { WindowManagerClientCommandReply } from "./window-manager-client-command-frames";
@@ -24,11 +25,11 @@ import type { OsAppId, OsWindowRoute } from "./os-types";
  * a menu item and a palette row behave identically (US-015.EC-3, US-016.AC-1),
  * rather than the palette being the only surface that remembers to ask.
  */
-export function unsupportedClientOpReason() {
-  return m.shell_commands_this_client_cannot_run_that_command();
+export function unsupportedClientOpReason(locale: Locale = getLocale()) {
+  return m.shell_commands_this_client_cannot_run_that_command({}, { locale });
 }
-export function staleTargetReason() {
-  return m.shell_commands_no_longer_exists();
+export function staleTargetReason(locale: Locale = getLocale()) {
+  return m.shell_commands_no_longer_exists({}, { locale });
 }
 
 export type PaletteDispatchOutcome =
@@ -164,7 +165,7 @@ async function runInvoke(
     ports.onCompleted(command, result);
     return { status: result.status === "approval_pending" ? "needs_approval" : "invoked", result };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : staleTargetReason();
+    const reason = error instanceof Error ? error.message : staleTargetReason(getLocale());
     const code = errorCode(error);
     ports.onFailure(command, reason, code);
     ports.refresh();
@@ -187,7 +188,7 @@ export async function dispatchPaletteCommand({
   confirmed = false,
 }: PaletteDispatchInput): Promise<PaletteDispatchOutcome> {
   if (!command.available) {
-    const reason = command.reason.trim() || staleTargetReason();
+    const reason = command.reason.trim() || staleTargetReason(getLocale());
     ports.onFailure(command, reason);
     return { status: "refused", reason };
   }
@@ -207,36 +208,37 @@ export async function dispatchPaletteCommand({
   const action = command.action;
   if (action.kind === "client_op") {
     const handler = paletteClientOp(action.op ?? command.id);
-    if (handler === null) return refuse(ports, command, unsupportedClientOpReason());
+    if (handler === null) return refuse(ports, command, unsupportedClientOpReason(getLocale()));
     await handler(ports.clientOps, resolvedArgs);
     return ran();
   }
   if (action.kind === "navigate") {
     const app = action.app?.trim() ?? "";
-    if (app === "") return refuse(ports, command, unsupportedClientOpReason());
+    if (app === "") return refuse(ports, command, unsupportedClientOpReason(getLocale()));
     const route = paletteNavigationTarget(resolvedArgs);
     ports.navigate(app, route.pathname, route.search);
     return ran();
   }
   if (action.kind === "view") {
     const view = action.view?.trim() ?? "";
-    if (view === "") return refuse(ports, command, unsupportedClientOpReason());
+    if (view === "") return refuse(ports, command, unsupportedClientOpReason(getLocale()));
     ports.pushView(view);
     return ran();
   }
   if (action.kind === "url") {
     const url = action.url?.trim() ?? "";
-    if (url === "") return refuse(ports, command, unsupportedClientOpReason());
+    if (url === "") return refuse(ports, command, unsupportedClientOpReason(getLocale()));
     ports.openUrl(url);
     return ran();
   }
   if (action.kind === "copy") {
-    const resolved = resolvePaletteCopyContent(action, resolvedArgs);
+    const resolved = resolvePaletteCopyContent(action, resolvedArgs, getLocale());
     if (!resolved.ok) return refuse(ports, command, resolved.reason);
     try {
       await ports.copyToClipboard(resolved.content);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : unsupportedClientOpReason();
+      const reason =
+        error instanceof Error ? error.message : unsupportedClientOpReason(getLocale());
       return refuse(ports, command, reason);
     }
     return ran();

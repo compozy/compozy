@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -149,6 +150,8 @@ function resolveSessionListReadParams(input: {
  * facets-driven groups (ADR-004).
  */
 export function useSessionListView(options: UseSessionListViewOptions = {}): SessionListViewModel {
+  const locale = useLocale();
+
   const preferences = useSessionWindowOrder();
   const { registeredWorkspaces: localWorkspaces, dataScope } = useActiveWorkspace();
   const profile = useProfileReadScope();
@@ -315,37 +318,40 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   );
   const groupFolds = useSessionGroupFolds(scope, groupBy, read.remoteComputerId);
 
-  return buildSessionListViewModel({
-    options,
-    preferences,
-    profile,
-    sidebar,
-    computerId,
-    remote,
-    readOnly,
-    workspaces,
-    scope,
-    aggregate,
-    breadth,
-    groupBy,
-    flat,
-    pair,
-    search,
-    remoteSearch,
-    setSearch,
-    groupFilters: read.effectiveGroupFilters,
-    listFilters,
-    grouping,
-    pinned,
-    needsYou,
-    arranged,
-    folders,
-    awaiting,
-    partitions,
-    totals,
-    laterCount,
-    archivedCount,
-    groupFolds,
-    labels,
-  });
+  return buildSessionListViewModel(
+    {
+      options,
+      preferences,
+      profile,
+      sidebar,
+      computerId,
+      remote,
+      readOnly,
+      workspaces,
+      scope,
+      aggregate,
+      breadth,
+      groupBy,
+      flat,
+      pair,
+      search,
+      remoteSearch,
+      setSearch,
+      groupFilters: read.effectiveGroupFilters,
+      listFilters,
+      grouping,
+      pinned,
+      needsYou,
+      arranged,
+      folders,
+      awaiting,
+      partitions,
+      totals,
+      laterCount,
+      archivedCount,
+      groupFolds,
+      labels,
+    },
+    locale
+  );
 }

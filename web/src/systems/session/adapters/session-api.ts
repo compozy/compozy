@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClient,
@@ -137,13 +138,28 @@ export async function createSession(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       if (apiErrorCode(error) || apiErrorMessage(error)) {
-        throwSessionRequestError(response, error, m.session_api_max_sessions_reached());
+        throwSessionRequestError(
+          response,
+          error,
+          m.session_api_max_sessions_reached({}, { locale: getLocale() })
+        );
       }
-      throw new SessionApiError(m.session_api_max_sessions_reached(), 409);
+      throw new SessionApiError(
+        m.session_api_max_sessions_reached({}, { locale: getLocale() }),
+        409
+      );
     }
-    throwSessionRequestError(response, error, m.session_api_failed_to_create_session());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_create_session({}, { locale: getLocale() })
+    );
   }
-  const payload = requireResponseData(data, response, m.session_api_failed_to_create_session());
+  const payload = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_create_session({}, { locale: getLocale() })
+  );
   if (payload.computer_id) {
     return { ...payload.session, computer_id: payload.computer_id };
   }
@@ -167,10 +183,18 @@ export async function fetchSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_session_id({ id }), id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_session_id({ id }))
-    .session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 export async function cancelSessionPrompt(
@@ -198,7 +222,10 @@ export async function cancelSessionPrompt(
       throw new SessionNotFoundError(id);
     }
     throw new SessionApiError(
-      m.session_api_failed_to_cancel_prompt_for_session_id_status({ id, status: response.status }),
+      m.session_api_failed_to_cancel_prompt_for_session_id_status(
+        { id, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       id
     );
@@ -246,14 +273,14 @@ export async function sendSessionPrompt(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_send_prompt_to_session_id({ id }),
+      m.session_api_failed_to_send_prompt_to_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   const body = requireResponseData(
     data,
     response,
-    m.session_api_failed_to_send_prompt_to_session_id({ id })
+    m.session_api_failed_to_send_prompt_to_session_id({ id }, { locale: getLocale() })
   );
   if (isPromptEventStream(response)) {
     await body?.cancel();
@@ -267,7 +294,7 @@ export async function sendSessionPrompt(
   const result: SessionPromptResponse = await new Response(body).json();
   if (!("prompt" in result)) {
     throw new SessionApiError(
-      m.session_api_failed_to_send_prompt_to_session_id_invalid({ id }),
+      m.session_api_failed_to_send_prompt_to_session_id_invalid({ id }, { locale: getLocale() }),
       500,
       id
     );
@@ -298,14 +325,14 @@ export async function setSessionRuntime(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_save_runtime_for_session_id({ id }),
+      m.session_api_failed_to_save_runtime_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_save_runtime_for_session_id({ id })
+    m.session_api_failed_to_save_runtime_for_session_id({ id }, { locale: getLocale() })
   ).session;
 }
 
@@ -329,14 +356,14 @@ export async function clearSessionRuntime(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_clear_runtime_for_session_id({ id }),
+      m.session_api_failed_to_clear_runtime_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_clear_runtime_for_session_id({ id })
+    m.session_api_failed_to_clear_runtime_for_session_id({ id }, { locale: getLocale() })
   ).session;
 }
 
@@ -360,12 +387,15 @@ export async function repairSession(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_repair_session_id({ id }),
+      m.session_api_failed_to_repair_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_repair_session_id({ id }))
-    .repair;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_repair_session_id({ id }, { locale: getLocale() })
+  ).repair;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -392,14 +422,20 @@ export async function clearSessionConversation(
     if (response.status === 404) throw new SessionNotFoundError(id);
     const message =
       response.status === 409
-        ? m.session_api_cannot_clear_session_id_while_a_prompt_is({ id })
-        : m.session_api_failed_to_clear_session_id_status({ id, status: response.status });
+        ? m.session_api_cannot_clear_session_id_while_a_prompt_is({ id }, { locale: getLocale() })
+        : m.session_api_failed_to_clear_session_id_status(
+            { id, status: response.status },
+            { locale: getLocale() }
+          );
     throw new SessionApiError(message, response.status, id);
   }
   const body: unknown = await response.json();
   if (!isSessionEnvelope(body)) {
     throw new SessionApiError(
-      m.session_api_failed_to_clear_session_id_invalid_response_payload({ id }),
+      m.session_api_failed_to_clear_session_id_invalid_response_payload(
+        { id },
+        { locale: getLocale() }
+      ),
       response.status,
       id
     );
@@ -423,6 +459,11 @@ export async function approveSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_approve_permission(), id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_approve_permission({}, { locale: getLocale() }),
+      id
+    );
   }
 }

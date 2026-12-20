@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { notifyUser } from "@/lib/user-feedback";
 
@@ -65,7 +66,10 @@ export async function launchInPlacement(
       const desktopId = randomOsDesktopId();
       if (!(await ports.manager.createDesktop(desktopId).completion)) {
         notifyUser({
-          message: m.shell_commands_couldnt_create_a_new_desktop_try_again(),
+          message: m.shell_commands_couldnt_create_a_new_desktop_try_again(
+            {},
+            { locale: getLocale() }
+          ),
           tone: "error",
         });
         return null;
@@ -83,7 +87,7 @@ export async function launchInPlacement(
       if (previousDesktopId !== null) ports.manager.switchDesktop(previousDesktopId);
       ports.manager.deleteDesktop(desktopId, null);
       notifyUser({
-        message: m.shell_commands_couldnt_open_it_on_a_new_desktop_try(),
+        message: m.shell_commands_couldnt_open_it_on_a_new_desktop_try({}, { locale: getLocale() }),
         tone: "error",
       });
       return null;

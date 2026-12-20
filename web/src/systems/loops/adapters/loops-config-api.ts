@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import {
   apiClient,
@@ -31,11 +32,11 @@ export async function getLoopConfig(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     }
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_fetch_config_for_loop_name({ name }),
+        m.loops_failed_to_fetch_config_for_loop_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -46,7 +47,7 @@ export async function getLoopConfig(
   const payload = requireResponseData(
     data,
     response,
-    m.loops_failed_to_fetch_config_for_loop_name({ name })
+    m.loops_failed_to_fetch_config_for_loop_name({ name }, { locale: getLocale() })
   );
   return { config: payload.config ?? null, effectiveConfig: payload.effective_config };
 }
@@ -69,10 +70,10 @@ export async function putLoopConfig(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_update_config_for_loop_name({ name }),
+        m.loops_failed_to_update_config_for_loop_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -83,7 +84,7 @@ export async function putLoopConfig(
   const payload = requireResponseData(
     data,
     response,
-    m.loops_failed_to_update_config_for_loop_name({ name })
+    m.loops_failed_to_update_config_for_loop_name({ name }, { locale: getLocale() })
   );
   return { config: payload.config ?? null, effectiveConfig: payload.effective_config };
 }
@@ -104,10 +105,10 @@ export async function getLoopAnnotations(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_fetch_annotations_for_loop_name({ name }),
+        m.loops_failed_to_fetch_annotations_for_loop_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -118,7 +119,7 @@ export async function getLoopAnnotations(
   return requireResponseData(
     data,
     response,
-    m.loops_failed_to_fetch_annotations_for_loop_name({ name })
+    m.loops_failed_to_fetch_annotations_for_loop_name({ name }, { locale: getLocale() })
   ).annotations;
 }
 
@@ -140,10 +141,10 @@ export async function putLoopAnnotations(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404)
-      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
       defaultApiErrorMessage(
-        m.loops_failed_to_save_annotations_for_loop_name({ name }),
+        m.loops_failed_to_save_annotations_for_loop_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -154,6 +155,6 @@ export async function putLoopAnnotations(
   return requireResponseData(
     data,
     response,
-    m.loops_failed_to_save_annotations_for_loop_name({ name })
+    m.loops_failed_to_save_annotations_for_loop_name({ name }, { locale: getLocale() })
   ).annotations;
 }

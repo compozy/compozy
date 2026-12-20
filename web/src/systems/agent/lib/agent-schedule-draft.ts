@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import {
   WORK_WEEKDAYS,
@@ -189,26 +190,30 @@ function cleanRequiredReads(reads: readonly RequiredReadSpec[]): RequiredReadSpe
   return cleaned;
 }
 
-export function validateScheduleDraft(draft: AgentScheduleDraft): string | null {
-  if (!draft.name.trim()) return m.agent_editors_enter_a_name_for_this_schedule();
+export function validateScheduleDraft(
+  draft: AgentScheduleDraft,
+  locale: Locale = getLocale()
+): string | null {
+  if (!draft.name.trim()) return m.agent_editors_enter_a_name_for_this_schedule({}, { locale });
   const { schedule } = draft;
   if (schedule.mode === "cron") {
     const expr = schedule.cronExpr.trim() || buildCronExpression(schedule.days, schedule.time);
     const error = validateCronExpression(expr);
     if (error) return error;
   } else if (schedule.mode === "every") {
-    if (!schedule.interval.trim()) return m.agent_editors_enter_an_interval_like_30m_or_1h();
+    if (!schedule.interval.trim())
+      return m.agent_editors_enter_an_interval_like_30m_or_1h({}, { locale });
   } else if (schedule.mode === "at") {
     if (!schedule.onceAt || Number.isNaN(schedule.onceAt.getTime())) {
-      return m.agent_editors_pick_a_date_and_time_for_this_one();
+      return m.agent_editors_pick_a_date_and_time_for_this_one({}, { locale });
     }
     if (schedule.expiresAt && schedule.expiresAt.getTime() <= schedule.onceAt.getTime()) {
-      return m.agent_editors_expiration_must_be_after_the_scheduled_time();
+      return m.agent_editors_expiration_must_be_after_the_scheduled_time({}, { locale });
     }
   }
   for (const read of draft.requiredReads) {
     if (!read.id.trim() || !read.tool.trim()) {
-      return m.agent_editors_every_required_read_needs_an_id_and_a();
+      return m.agent_editors_every_required_read_needs_an_id_and_a({}, { locale });
     }
   }
   return null;

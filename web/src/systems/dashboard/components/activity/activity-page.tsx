@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
@@ -12,17 +13,17 @@ import type { ActivityFilter } from "../../lib/activity-view";
 import { ActivityPageView } from "./activity-page-view";
 import { HomeDashboardSkeleton } from "../home-dashboard-skeleton";
 
-const FILTERS: { value: ActivityFilter; label: string }[] = [
+const FILTERS = (locale: Locale): { value: ActivityFilter; label: string }[] => [
   {
     value: "all",
     get label() {
-      return m.dashboard_everything();
+      return m.dashboard_everything({}, { locale });
     },
   },
   {
     value: "unattended",
     get label() {
-      return m.dashboard_nobody_watching();
+      return m.dashboard_nobody_watching({}, { locale });
     },
   },
 ];
@@ -55,7 +56,12 @@ export function ActivityPage({ onBack }: { onBack: () => void }) {
     onBack,
     toolbar: (
       <>
-        <PillGroup items={FILTERS} onChange={page.setFilter} size="sm" value={page.filter} />
+        <PillGroup
+          items={FILTERS(locale)}
+          onChange={page.setFilter}
+          size="sm"
+          value={page.filter}
+        />
         <SearchInput
           aria-label={m.dashboard_search_activity({}, { locale })}
           containerClassName="ms-auto w-64 max-w-full"

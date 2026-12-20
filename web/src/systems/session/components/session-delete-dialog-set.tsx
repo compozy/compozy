@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
@@ -71,12 +72,14 @@ export function SessionDeleteDialogSet({
   const active = sessionSelectionCounts(sessions, []).stoppable;
   // Subagents delete before their parents, so the ordinal counts both kinds of receipt.
   const progressIndex = settled.some(result => result.status === "running") ? failed + deleted : -1;
-  const note = sessionDeleteNote(isDeleting, partial, active);
+  const note = sessionDeleteNote(isDeleting, partial, active, locale);
   const resultsById = new Map(results.map(result => [result.id, result]));
   const targetProcessCount = processCount ?? sessionsRunningProcesses(sessions);
   const runningProcessCount = targetProcessCount + (childSessions?.includedProcessCount ?? 0);
   const processChoice =
-    runningProcessCount > 0 ? sessionProcessChoiceCopy("delete", count, runningProcessCount) : null;
+    runningProcessCount > 0
+      ? sessionProcessChoiceCopy("delete", count, runningProcessCount, locale)
+      : null;
   return (
     <Dialog
       open={open}
@@ -416,9 +419,9 @@ function SessionDeleteResultRow({
       <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
       <span className="min-w-0 wrap-anywhere">{title}</span>
       <span
-        className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session))}`}
+        className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session), locale)}`}
       >
-        {sessionBadgeSignal(session.badge, sessionWaitingOn(session)).displayLabel}
+        {sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale).displayLabel}
       </span>
       <span className="grid size-3.5 place-items-center">
         {result?.status === "done" ? (
@@ -481,10 +484,15 @@ function SubagentDeleteResultRow({
 }
 
 /** Prioritize in-flight guidance; otherwise disclose active targets only before a partial result. */
-function sessionDeleteNote(isDeleting: boolean, partial: boolean, active: number): string | null {
-  if (isDeleting) return m.session_dialogs_dont_close_the_window_while_this_runs();
+function sessionDeleteNote(
+  isDeleting: boolean,
+  partial: boolean,
+  active: number,
+  locale: Locale = getLocale()
+): string | null {
+  if (isDeleting) return m.session_dialogs_dont_close_the_window_while_this_runs({}, { locale });
   if (partial || active === 0) return null;
   return active === 1
-    ? m.session_dialogs_1_of_them_is_active()
-    : m.session_dialogs_active_of_them_are_active({ active });
+    ? m.session_dialogs_1_of_them_is_active({}, { locale })
+    : m.session_dialogs_active_of_them_are_active({ active }, { locale });
 }

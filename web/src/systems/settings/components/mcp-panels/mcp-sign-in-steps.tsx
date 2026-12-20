@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, CircleCheck } from "@compozy/ui/icons";
@@ -54,57 +55,72 @@ function OpenAgain({ label, onOpenAgain }: { label: string; onOpenAgain?: () => 
   );
 }
 
-function automaticSteps(stage: MCPSignInStage, onOpenAgain?: () => void): Step[] {
+function automaticSteps(
+  stage: MCPSignInStage,
+  onOpenAgain?: () => void,
+  locale: Locale = getLocale()
+): Step[] {
   const starting = stage === "starting";
   return [
     starting
-      ? { status: "current", title: m.settings_mcp_opening_the_sign_in_page() }
+      ? { status: "current", title: m.settings_mcp_opening_the_sign_in_page({}, { locale }) }
       : {
           status: "done",
-          title: m.settings_mcp_sign_in_page_opened(),
-          action: <OpenAgain label={m.settings_mcp_open_again()} onOpenAgain={onOpenAgain} />,
+          title: m.settings_mcp_sign_in_page_opened({}, { locale }),
+          action: (
+            <OpenAgain
+              label={m.settings_mcp_open_again({}, { locale })}
+              onOpenAgain={onOpenAgain}
+            />
+          ),
         },
     {
       status: starting ? "todo" : "current",
-      title: m.settings_mcp_sign_in_and_allow_access(),
-      caption: starting ? undefined : m.settings_mcp_finish_it_in_your_browser(),
+      title: m.settings_mcp_sign_in_and_allow_access({}, { locale }),
+      caption: starting ? undefined : m.settings_mcp_finish_it_in_your_browser({}, { locale }),
     },
     {
       status: "todo",
-      title: m.settings_mcp_back_here_by_itself(),
-      caption: m.settings_mcp_no_need_to_copy_anything(),
+      title: m.settings_mcp_back_here_by_itself({}, { locale }),
+      caption: m.settings_mcp_no_need_to_copy_anything({}, { locale }),
     },
   ];
 }
 
-function manualSteps(stage: MCPSignInStage, onOpenAgain?: () => void): Step[] {
+function manualSteps(
+  stage: MCPSignInStage,
+  onOpenAgain?: () => void,
+  locale: Locale = getLocale()
+): Step[] {
   if (stage === "starting") {
     return [
-      { status: "current", title: m.settings_mcp_getting_a_sign_in_link() },
-      { status: "todo", title: m.settings_mcp_sign_in_on_the_other_computer() },
-      { status: "todo", title: m.settings_mcp_paste_the_address_it_lands_on() },
+      { status: "current", title: m.settings_mcp_getting_a_sign_in_link({}, { locale }) },
+      { status: "todo", title: m.settings_mcp_sign_in_on_the_other_computer({}, { locale }) },
+      { status: "todo", title: m.settings_mcp_paste_the_address_it_lands_on({}, { locale }) },
     ];
   }
   const finishing = stage === "finishing";
   return [
     {
       status: "done",
-      title: m.settings_mcp_sign_in_link_ready(),
-      action: <OpenAgain label={m.settings_mcp_open_link()} onOpenAgain={onOpenAgain} />,
+      title: m.settings_mcp_sign_in_link_ready({}, { locale }),
+      action: (
+        <OpenAgain label={m.settings_mcp_open_link({}, { locale })} onOpenAgain={onOpenAgain} />
+      ),
     },
     finishing
-      ? { status: "done", title: m.settings_mcp_signed_in_on_the_other_computer() }
+      ? { status: "done", title: m.settings_mcp_signed_in_on_the_other_computer({}, { locale }) }
       : {
           status: "current",
-          title: m.settings_mcp_sign_in_on_the_other_computer(),
-          caption: m.settings_mcp_copy_the_link_and_open_it_there(),
+          title: m.settings_mcp_sign_in_on_the_other_computer({}, { locale }),
+          caption: m.settings_mcp_copy_the_link_and_open_it_there({}, { locale }),
         },
     finishing
-      ? { status: "current", title: m.settings_mcp_finishing_sign_in() }
+      ? { status: "current", title: m.settings_mcp_finishing_sign_in({}, { locale }) }
       : {
           status: "todo",
-          title: m.settings_mcp_paste_the_address_it_lands_on(),
-          caption: m.settings_mcp_below_when_its_there(),
+          title: m.settings_mcp_paste_the_address_it_lands_on({}, { locale }),
+          caption: m.settings_mcp_below_when_its_there({}, { locale }),
         },
   ];
 }
@@ -123,8 +139,12 @@ export function MCPSignInSteps({
   /** Reopens the sign-in page; absent until the page has an address. */
   onOpenAgain?: () => void;
 }) {
+  const locale = useLocale();
+
   const steps =
-    variant === "manual" ? manualSteps(stage, onOpenAgain) : automaticSteps(stage, onOpenAgain);
+    variant === "manual"
+      ? manualSteps(stage, onOpenAgain, locale)
+      : automaticSteps(stage, onOpenAgain, locale);
   return (
     <ol className="flex flex-col" data-testid="mcp-sign-in-steps" data-variant={variant}>
       {steps.map((step, index) => (

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -264,6 +265,8 @@ export interface QuickCreateAndApplyResult {
 }
 
 export function useSessionRootLabelsMutation() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [isPending, setIsPending] = useState(false);
   const pendingCountRef = useRef(0);
@@ -333,7 +336,9 @@ export function useSessionRootLabelsMutation() {
             newCatalogRevision: null,
             applied: null,
             createError:
-              err instanceof Error ? err : new Error(m.session_actions_failed_to_create_label()),
+              err instanceof Error
+                ? err
+                : new Error(m.session_actions_failed_to_create_label({}, { locale })),
             applyError: null,
           };
         }
@@ -360,7 +365,7 @@ export function useSessionRootLabelsMutation() {
             createError:
               err instanceof Error
                 ? err
-                : new Error(m.session_actions_failed_to_refresh_label_catalog()),
+                : new Error(m.session_actions_failed_to_refresh_label_catalog({}, { locale })),
             applyError: null,
           };
         }
@@ -370,7 +375,9 @@ export function useSessionRootLabelsMutation() {
             createdLabel: null,
             newCatalogRevision: created.revision,
             applied: null,
-            createError: new Error(m.session_actions_label_creation_did_not_return_a_label()),
+            createError: new Error(
+              m.session_actions_label_creation_did_not_return_a_label({}, { locale })
+            ),
             applyError: null,
           };
         }
@@ -411,14 +418,16 @@ export function useSessionRootLabelsMutation() {
             applied: null,
             createError: null,
             applyError:
-              err instanceof Error ? err : new Error(m.session_actions_failed_to_apply_label()),
+              err instanceof Error
+                ? err
+                : new Error(m.session_actions_failed_to_apply_label({}, { locale })),
           };
         }
       } finally {
         endPending();
       }
     },
-    [beginPending, endPending, queryClient]
+    [beginPending, endPending, queryClient, locale]
   );
 
   /**
@@ -466,7 +475,7 @@ export function useSessionRootLabelsMutation() {
               message:
                 err instanceof Error
                   ? err.message
-                  : m.session_actions_failed_to_update_session_labels(),
+                  : m.session_actions_failed_to_update_session_labels({}, { locale }),
               code: err instanceof SessionLabelApiError ? err.code : null,
             });
           }
@@ -488,7 +497,7 @@ export function useSessionRootLabelsMutation() {
         endPending();
       }
     },
-    [beginPending, endPending, queryClient]
+    [beginPending, endPending, queryClient, locale]
   );
 
   return {

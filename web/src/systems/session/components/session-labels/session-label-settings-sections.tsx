@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_labels";
 import { useLocale } from "@compozy/i18n/react";
 import type { DragEvent } from "react";
@@ -65,7 +66,8 @@ function orderingItems(
   index: number,
   count: number,
   disabled: boolean,
-  onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void
+  onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void,
+  locale: Locale = getLocale()
 ) {
   return (
     <>
@@ -74,14 +76,14 @@ function orderingItems(
         onClick={() => onStepOrder(item, -1, groupId)}
       >
         <ArrowUp />
-        {m.session_labels_move_up()}
+        {m.session_labels_move_up({}, { locale })}
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={disabled || index >= count - 1}
         onClick={() => onStepOrder(item, 1, groupId)}
       >
         <ArrowDown />
-        {m.session_labels_move_down()}
+        {m.session_labels_move_down({}, { locale })}
       </DropdownMenuItem>
     </>
   );
@@ -198,7 +200,8 @@ function SettingsSectionHeaderActions({
                   groupIndex,
                   groupCount,
                   !canMutate,
-                  onStepOrder
+                  onStepOrder,
+                  locale
                 )
               : null}
             <DropdownMenuSeparator />
@@ -313,7 +316,8 @@ function SettingsSectionLabelRow({
                     index,
                     labels.length,
                     !canMutate,
-                    props.onStepOrder
+                    props.onStepOrder,
+                    locale
                   )
                 : null}
               <DropdownMenuSeparator />
@@ -343,11 +347,14 @@ function SettingsSectionLabelRow({
   );
 }
 
-function deriveSettingsSectionState(props: SessionLabelSettingsSectionProps) {
+function deriveSettingsSectionState(
+  props: SessionLabelSettingsSectionProps,
+  locale: Locale = getLocale()
+) {
   const { group, archivedView, searching, readonly, saving, stale, collapsed } = props;
   const groupId = group?.id ?? null;
   const groupKey = groupId ?? "ungrouped";
-  const groupName = group?.name ?? m.session_labels_ungrouped();
+  const groupName = group?.name ?? m.session_labels_ungrouped({}, { locale });
   const showEditControls = !readonly && !archivedView;
   const canMutate = showEditControls && !saving && !stale;
   const groupDraggable = canMutate && !searching && group !== null;
@@ -389,7 +396,7 @@ export function SessionLabelSettingsSection(props: SessionLabelSettingsSectionPr
   if (labels.length === 0 && (searching || archivedView)) return null;
 
   const { groupId, groupKey, groupName, showEditControls, canMutate, groupDraggable, open } =
-    deriveSettingsSectionState(props);
+    deriveSettingsSectionState(props, locale);
 
   const startDrag = (item: SettingsDragItem) => (event: DragEvent) => {
     event.stopPropagation();

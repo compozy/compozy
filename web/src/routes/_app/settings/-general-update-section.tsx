@@ -76,7 +76,7 @@ function UpdateHolderValue({ holder }: { holder: SettingsUpdateHolder }) {
     >
       <SettingValue>
         {m.web_routes_in_use_by_settings_update_holder_label(
-          { settings_update_holder_label: String(settingsUpdateHolderLabel(holder)) },
+          { settings_update_holder_label: String(settingsUpdateHolderLabel(holder, locale)) },
           { locale }
         )}
       </SettingValue>
@@ -364,7 +364,7 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
   const locale = useLocale();
 
   const { actions } = props;
-  const view = settingsUpdateView(props);
+  const view = settingsUpdateView(props, locale);
   if (view.kind === "checking") return <UpdateCheckingGroup />;
   if (view.kind !== "snapshot") {
     return (
@@ -379,7 +379,7 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
 
   const refreshError = actions.checkError ?? view.refreshError;
   const checkedAt = view.snapshot.runtime.checked_at;
-  const product = settingsProductUpdate(view.snapshot);
+  const product = settingsProductUpdate(view.snapshot, locale);
 
   return (
     <UpdatesGroup

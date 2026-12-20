@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect } from "react";
@@ -70,7 +71,8 @@ function openWorktreeCatalogStream(
   workspaceIds: readonly string[],
   eventSourceFactory: WorktreeCatalogEventSourceFactory,
   onStatusChange: (status: Exclude<WorktreeCatalogStreamStatus, "disabled">) => void,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ): () => void {
   const keys = workspaceKeys.forComputer(computerId);
   const authorizedWorkspaceIds = new Set(workspaceIds);
@@ -104,7 +106,7 @@ function openWorktreeCatalogStream(
     if (payload.kind === "failed") {
       queryClient.setQueryData(
         keys.worktreeMaterializationFailure(payload.workspace_id, payload.worktree_id),
-        payload.error || m.workspace_worktree_creation_failed_and_was_rolled_back()
+        payload.error || m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale })
       );
     }
     pendingWorkspaces.add(payload.workspace_id);
@@ -177,7 +179,8 @@ export function useWorktreeCatalogStream(
           JSON.parse(workspaceKey) as string[],
           eventSourceFactory ?? defaultEventSourceFactory,
           onStatusChange,
-          scopedComputerId
+          scopedComputerId,
+          getLocale()
         ),
     });
     return () => store.trigger.connectionDisabled();

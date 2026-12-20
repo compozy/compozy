@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -36,33 +37,36 @@ import type { SessionReportData } from "../../../types";
 import { ReportEventSourceLine, ReportItemSourcesLine } from "./report-event-source";
 import { Notice, ShoulderTap, type ProposalChoice } from "./report-entry";
 
-const MAYBE_NOT_PICKED = (label: string) =>
-  m.session_background_this_may_not_have_reached_label_if_you({ label });
+const MAYBE_NOT_PICKED = (label: string) => {
+  const locale = useLocale();
+  return m.session_background_this_may_not_have_reached_label_if_you({ label }, { locale });
+};
 
 /** Why an action-tagged proposal still waits for you. */
-const WAITING_NOTE: Record<string, string> = {
+const WAITING_NOTE = (locale: Locale): Record<string, string> => ({
   get inactive() {
-    return m.session_background_the_agent_was_paused();
+    return m.session_background_the_agent_was_paused({}, { locale });
   },
   get no_main() {
-    return m.session_background_the_agent_has_no_main_session();
+    return m.session_background_the_agent_has_no_main_session({}, { locale });
   },
   get limit() {
-    return m.session_background_daily_auto_accept_limit_reached();
+    return m.session_background_daily_auto_accept_limit_reached({}, { locale });
   },
   get queue_full() {
-    return m.session_background_the_agent_is_busy_pick_it_when_ready();
+    return m.session_background_the_agent_is_busy_pick_it_when_ready({}, { locale });
   },
   get unapproved() {
-    return m.session_background_waiting_for_your_approval_of_check_in_changes();
+    return m.session_background_waiting_for_your_approval_of_check_in_changes({}, { locale });
   },
-};
+});
 
 function proposalChoice(
   proposal: ReportProposal,
   index: number,
   picks: readonly ReportPick[],
-  dispositions: readonly AgentInstanceProposalDisposition[]
+  dispositions: readonly AgentInstanceProposalDisposition[],
+  locale: Locale = getLocale()
 ) {
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
@@ -72,7 +76,7 @@ function proposalChoice(
     return { ...choice, autoAccepted: { action: proposal.action?.title ?? proposal.title } };
   }
   const disposition = activeProposalDisposition(dispositions, index);
-  const note = WAITING_NOTE[proposal.autoAcceptStatus ?? ""];
+  const note = WAITING_NOTE(locale)[proposal.autoAcceptStatus ?? ""];
   return {
     ...choice,
     ...(note ? { note } : {}),
@@ -88,8 +92,10 @@ function ProposalSource({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
-  const { source, itemSources } = reportPayload(data);
+  const { source, itemSources } = reportPayload(data, locale);
   const catalog = useHeartbeatSourceCatalog(
     instance?.agent_name ?? "",
     instance?.workspace_id || null,
@@ -108,19 +114,25 @@ function ProposalSource({
   return source ? <ReportEventSourceLine source={source} /> : null;
 }
 
-function ask(count: number, allDone: boolean) {
+function ask(count: number, allDone: boolean, locale: Locale = getLocale()) {
   if (allDone) {
     return count > 1
-      ? m.session_background_i_found_value_things_worth_doing_and_started({
-          value: countWord(count).toLowerCase(),
-        })
-      : m.session_background_i_found_something_worth_doing_and_started_on();
+      ? m.session_background_i_found_value_things_worth_doing_and_started(
+          {
+            value: countWord(count).toLowerCase(),
+          },
+          { locale }
+        )
+      : m.session_background_i_found_something_worth_doing_and_started_on({}, { locale });
   }
   return count > 1
-    ? m.session_background_i_found_value_things_worth_doing_which_one({
-        value: countWord(count).toLowerCase(),
-      })
-    : m.session_background_i_found_something_worth_doing_should_i();
+    ? m.session_background_i_found_value_things_worth_doing_which_one(
+        {
+          value: countWord(count).toLowerCase(),
+        },
+        { locale }
+      )
+    : m.session_background_i_found_something_worth_doing_should_i({}, { locale });
 }
 
 function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickFailure> }) {
@@ -140,7 +152,8 @@ function reportPickState(
   pick: ProposalPick,
   computerId: ComputerId,
   reportId: string,
-  proposals: readonly ReportProposal[]
+  proposals: readonly ReportProposal[],
+  locale: Locale = getLocale()
 ) {
   const variables = pick.variables;
   if (variables?.computerId !== computerId || variables.reportId !== reportId) {
@@ -150,29 +163,36 @@ function reportPickState(
     picking: pick.isPending ? variables.proposal : undefined,
     // A pick that just went through holds until the reread shows it.
     justPicked: pick.isSuccess ? proposals[variables.proposal]?.title : undefined,
-    failure: pick.isError ? proposalPickFailure(pick.error) : null,
+    failure: pick.isError ? proposalPickFailure(pick.error, locale) : null,
   };
 }
 
 function reportDispositionState(
   dispositions: ProposalDispositions,
   computerId: ComputerId,
-  reportId: string
+  reportId: string,
+  locale: Locale = getLocale()
 ) {
   for (const mutation of [dispositions.dismiss, dispositions.snooze, dispositions.unsnooze]) {
     const vars = mutation.variables;
     if (vars?.computerId !== computerId || vars.reportId !== reportId) continue;
     if (mutation.isPending) return { disposing: vars.proposal, failure: null };
     if (mutation.isError) {
-      return { disposing: undefined, failure: proposalDispositionFailure(mutation.error) };
+      return { disposing: undefined, failure: proposalDispositionFailure(mutation.error, locale) };
     }
   }
   return { disposing: undefined, failure: null };
 }
 
-function proposalFootnote(unsure: boolean, allDone: boolean, label: string) {
+function proposalFootnote(
+  unsure: boolean,
+  allDone: boolean,
+  label: string,
+  locale: Locale = getLocale()
+) {
   if (unsure) return MAYBE_NOT_PICKED(label);
-  if (allDone) return m.session_background_auto_accepted_actions_run_in_the_agents_main();
+  if (allDone)
+    return m.session_background_auto_accepted_actions_run_in_the_agents_main({}, { locale });
   return undefined;
 }
 
@@ -228,9 +248,11 @@ export function ProposalReport({
   instance: AgentInstancePayload | undefined;
   unsure: boolean;
 }) {
+  const locale = useLocale();
+
   // A transcript that cannot send offers no pick.
   const live = use(SessionReportSendContext) !== null;
-  const payload = reportPayload(data);
+  const payload = reportPayload(data, locale);
   const { proposals, picks, picksTracked } = payload;
   const inferred = useAuiState(state =>
     picksTracked ? undefined : pickedProposal(state.thread.messages, proposals, data.created_at)
@@ -242,17 +264,18 @@ export function ProposalReport({
     picking,
     justPicked,
     failure: pickFailure,
-  } = reportPickState(pick, computerId, data.report_id, proposals);
+  } = reportPickState(pick, computerId, data.report_id, proposals, locale);
   const { disposing, failure: dispositionFailure } = reportDispositionState(
     dispositions,
     computerId,
-    data.report_id
+    data.report_id,
+    locale
   );
   const failure = pickFailure ?? dispositionFailure;
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
   const choices = proposals.map((proposal, index) =>
-    proposalChoice(proposal, index, picks, payload.dispositions)
+    proposalChoice(proposal, index, picks, payload.dispositions, locale)
   );
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
   const callbacks = buildProposalActionCallbacks({
@@ -267,7 +290,7 @@ export function ProposalReport({
   return (
     <ShoulderTap
       agent={agent}
-      ask={ask(proposals.length, allDone)}
+      ask={ask(proposals.length, allDone, locale)}
       choices={choices}
       chosen={chosen}
       disposing={disposing}
@@ -282,7 +305,7 @@ export function ProposalReport({
           unsatisfiedReads={payload.unsatisfiedReads}
         />
       }
-      footnote={proposalFootnote(unsure, allDone, agent.label)}
+      footnote={proposalFootnote(unsure, allDone, agent.label, locale)}
       onChoose={callbacks.onChoose}
       onDismiss={callbacks.onDismiss}
       onSnooze={callbacks.onSnooze}
@@ -298,12 +321,19 @@ export function ProposalReport({
   );
 }
 
-function activityTitle(done: number) {
-  if (done === 0) return m.session_background_the_check_in_may_have_changed_something();
-  return m.session_background_check_changes({
-    count: done,
-    unit: done === 1 ? m.session_background_change() : m.session_background_changes(),
-  });
+function activityTitle(done: number, locale: Locale = getLocale()) {
+  if (done === 0)
+    return m.session_background_the_check_in_may_have_changed_something({}, { locale });
+  return m.session_background_check_changes(
+    {
+      count: done,
+      unit:
+        done === 1
+          ? m.session_background_change({}, { locale })
+          : m.session_background_changes({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 /** A check-in that changed things with its tools and asks nothing: what it did, listed open. */
@@ -318,8 +348,10 @@ export function ActivityReport({
 }) {
   const locale = useLocale();
 
-  const { toolCalls, occurrenceId, readStatus, readEvidence, unsatisfiedReads } =
-    reportPayload(data);
+  const { toolCalls, occurrenceId, readStatus, readEvidence, unsatisfiedReads } = reportPayload(
+    data,
+    locale
+  );
   const maybe = toolCalls?.writes_maybe ?? 0;
   return (
     <Notice
@@ -351,7 +383,7 @@ export function ActivityReport({
       }
       title={
         toolCalls
-          ? activityTitle(toolCalls.writes_done)
+          ? activityTitle(toolCalls.writes_done, locale)
           : m.session_background_the_check_in_made_changes({}, { locale })
       }
       when={reportClock(data.created_at)}

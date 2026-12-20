@@ -237,13 +237,13 @@ export function describeDeleteAccountProImpact(
   now: Date = new Date(),
   locale = getLocale()
 ): AccountDeleteProImpact {
-  const heading = m.account_deleting_your_account_also_cancels_pro();
-  const confirmLabel = m.account_delete_account_and_cancel_pro();
+  const heading = m.account_deleting_your_account_also_cancels_pro({}, { locale });
+  const confirmLabel = m.account_delete_account_and_cancel_pro({}, { locale });
 
   if (subscription.source === "complimentary") {
     return {
       heading,
-      periodLine: m.account_your_complimentary_pro_ends_now(),
+      periodLine: m.account_your_complimentary_pro_ends_now({}, { locale }),
       refundLine: null,
       refundEligible: false,
       confirmLabel,
@@ -253,27 +253,33 @@ export function describeDeleteAccountProImpact(
 
   const intervalSuffix =
     subscription.interval === "year"
-      ? m.account_annual_suffix()
+      ? m.account_annual_suffix({}, { locale })
       : subscription.interval === "month"
-        ? m.account_monthly_suffix()
+        ? m.account_monthly_suffix({}, { locale })
         : "";
   const paidUntil = formatUtcFullDate(subscription.currentPeriodEnd, locale);
   const periodLine = paidUntil
-    ? m.account_pro_interval_suffix_is_paid_until_paid_until({
-        interval_suffix: intervalSuffix,
-        paid_until: paidUntil,
-      })
-    : m.account_pro_interval_suffix_ends_now({ interval_suffix: intervalSuffix });
+    ? m.account_pro_interval_suffix_is_paid_until_paid_until(
+        {
+          interval_suffix: intervalSuffix,
+          paid_until: paidUntil,
+        },
+        { locale }
+      )
+    : m.account_pro_interval_suffix_ends_now({ interval_suffix: intervalSuffix }, { locale });
 
   const refundUntilMs = subscription.refundEligibleUntil
     ? Date.parse(subscription.refundEligibleUntil)
     : Number.NaN;
   const refundEligible = !Number.isNaN(refundUntilMs) && refundUntilMs > now.getTime();
   const refundLine = refundEligible
-    ? m.account_your_last_payment_on_format_utc_short_date({
-        format_utc_short_date: formatUtcShortDate(refundUntilMs - REFUND_WINDOW_MS, locale),
-      })
-    : m.account_refunds_cover_14_days_after_a_payment_so();
+    ? m.account_your_last_payment_on_format_utc_short_date(
+        {
+          format_utc_short_date: formatUtcShortDate(refundUntilMs - REFUND_WINDOW_MS, locale),
+        },
+        { locale }
+      )
+    : m.account_refunds_cover_14_days_after_a_payment_so({}, { locale });
 
   return {
     heading,
@@ -299,22 +305,26 @@ export function accountDeleteProInfoFromView(
 }
 
 /** Maps billing API errors to plain product copy from `_dx.md`. */
-export function describeBillingApiError(error: unknown, fallback: string): string {
+export function describeBillingApiError(
+  error: unknown,
+  fallback: string,
+  locale: Locale = getLocale()
+): string {
   if (error instanceof AccountApiError) {
     switch (error.code) {
       case "account_cloud_unreachable":
       case "cloud_unavailable":
-        return m.account_cant_reach_compozy_cloud_local_work_is_unaffected();
+        return m.account_cant_reach_compozy_cloud_local_work_is_unaffected({}, { locale });
       case "account_suspended":
-        return m.account_this_account_is_suspended_contact_support_compozy_com();
+        return m.account_this_account_is_suspended_contact_support_compozy_com({}, { locale });
       case "account_deleting":
-        return m.account_your_account_is_being_deleted_try_again_in();
+        return m.account_your_account_is_being_deleted_try_again_in({}, { locale });
       case "account_token_local_only":
-        return m.account_account_tokens_unlock_local_use_only_sign_in();
+        return m.account_account_tokens_unlock_local_use_only_sign_in({}, { locale });
       case "rate_limited":
-        return m.account_too_many_requests_try_again_in_a_moment();
+        return m.account_too_many_requests_try_again_in_a_moment({}, { locale });
       case "already_pro":
-        return m.account_youre_already_on_pro();
+        return m.account_youre_already_on_pro({}, { locale });
       default:
         return error.message || fallback;
     }
@@ -406,7 +416,7 @@ export function toAccountTokenView(
 
 /** Formats a grace-period deadline (`Dec 3, 14:00` or date) for the grace banner. */
 export function formatGraceUntil(iso: string | null | undefined, locale = getLocale()): string {
-  if (!iso) return m.account_later();
+  if (!iso) return m.account_later({}, { locale });
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleString(locale, {

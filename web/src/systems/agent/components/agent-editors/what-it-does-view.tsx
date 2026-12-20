@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S6: what the agent does, in its own words first; tone and hard limits are optional additions. */
@@ -16,22 +17,22 @@ import { RawFile } from "./raw-file";
 import { UnsavedDock } from "./unsaved-dock";
 import { NeverCard, SoundCard } from "./what-it-does-cards";
 
-const EXAMPLES = [
+const EXAMPLES = (locale: Locale) => [
   {
     get label() {
-      return m.agent_editors_keep_issues_moving();
+      return m.agent_editors_keep_issues_moving({}, { locale });
     },
     body: "Look at open issues every morning. Work out what's stuck, name who can unblock it, and suggest the next step.",
   },
   {
     get label() {
-      return m.agent_editors_review_pull_requests();
+      return m.agent_editors_review_pull_requests({}, { locale });
     },
     body: "Read each new pull request. Point out what could break, and say clearly when it's good to go.",
   },
   {
     get label() {
-      return m.agent_editors_write_a_weekly_update();
+      return m.agent_editors_write_a_weekly_update({}, { locale });
     },
     body: "Every Friday, sum up what shipped this week and what's next, in a few short lines.",
   },
@@ -43,25 +44,28 @@ const toneLabels = {
   friendly: m.agent_editors_tone_friendly,
 };
 
-function toneLine(from: SoulForm, to: SoulForm) {
+function toneLine(from: SoulForm, to: SoulForm, locale: Locale = getLocale()) {
   if (from.tone === to.tone && from.customTone === to.customTone) return [];
   return [
-    m.agent_editors_sounds_value({
-      value:
-        to.tone === "custom"
-          ? to.customTone
-          : to.tone
-            ? toneLabels[to.tone]()
-            : m.agent_editors_own_tone(),
-    }),
+    m.agent_editors_sounds_value(
+      {
+        value:
+          to.tone === "custom"
+            ? to.customTone
+            : to.tone
+              ? toneLabels[to.tone]()
+              : m.agent_editors_own_tone({}, { locale }),
+      },
+      { locale }
+    ),
   ];
 }
 
-function changes(from: SoulForm, to: SoulForm) {
+function changes(from: SoulForm, to: SoulForm, locale: Locale = getLocale()) {
   return [
-    ...describeChanges(from.body, to.body),
-    ...toneLine(from, to),
-    ...describeChanges(from.never.join("\n"), to.never.join("\n"), 1),
+    ...describeChanges(from.body, to.body, undefined, locale),
+    ...toneLine(from, to, locale),
+    ...describeChanges(from.never.join("\n"), to.never.join("\n"), 1, locale),
   ];
 }
 
@@ -100,7 +104,7 @@ function WhatItDoesConflict({
         <Lines
           lines={
             raw === null
-              ? changes(baseline.form, form)
+              ? changes(baseline.form, form, locale)
               : [m.agent_editors_your_edits_to_the_file({}, { locale })]
           }
         />
@@ -108,14 +112,14 @@ function WhatItDoesConflict({
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(m.agent_editors_using_label_s_version({ label }));
+        toast.message(m.agent_editors_using_label_s_version({ label }, { locale }));
       }}
       theirs={
         <Lines
           lines={
             conflict.block
               ? [m.agent_editors_changes_the_file_in_a_way_this_page({}, { locale })]
-              : changes(baseline.form, conflict.form)
+              : changes(baseline.form, conflict.form, locale)
           }
         />
       }
@@ -130,7 +134,7 @@ function ExampleStarters({ onPick }: { onPick: (body: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Eyebrow>{m.agent_editors_start_from_an_example({}, { locale })}</Eyebrow>
-      {EXAMPLES.map(example => (
+      {EXAMPLES(locale).map(example => (
         <Button
           key={example.label}
           onClick={() => onPick(example.body)}

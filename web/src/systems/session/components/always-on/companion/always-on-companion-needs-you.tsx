@@ -50,7 +50,7 @@ function CompactProposalRow({
   const busy = handlers.busyProposalId === item.id;
 
   if (item.state === "snoozed") {
-    const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, now);
+    const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, now, locale);
     return (
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2"
@@ -90,7 +90,8 @@ function CompactProposalRow({
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
           <span className="tabular-nums">
-            {formatRelativeClock(item.createdAt) || m.session_background_recent({}, { locale })}
+            {formatRelativeClock(item.createdAt, undefined, locale) ||
+              m.session_background_recent({}, { locale })}
           </span>
           {item.body ? (
             <button

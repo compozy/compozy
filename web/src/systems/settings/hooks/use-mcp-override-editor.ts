@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -43,7 +45,9 @@ const overrideLogic = createStoreLogic({
         } catch (error) {
           trigger.failed({
             message:
-              error instanceof Error ? error.message : m.settings_mcp_could_not_save_the_override(),
+              error instanceof Error
+                ? error.message
+                : m.settings_mcp_could_not_save_the_override({}, { locale: getLocale() }),
           });
         }
       });
@@ -60,13 +64,17 @@ const overrideLogic = createStoreLogic({
 
 /** Both Marketplace and Settings use this exact definition target and override-only write path. */
 export function useMCPOverrideEditor(enabled = true) {
+  const locale = useLocale();
+
   const store = useStore(overrideLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const put = usePutSettingsMCPServer();
   const remove = useDeleteSettingsMCPServer();
   const editor = state.editor;
   const filter = editor ? deriveMCPManagementFilter(editor.entry) : null;
-  const validation = editor ? validateMCPOverride(editor.draft, editor.entry.transport) : null;
+  const validation = editor
+    ? validateMCPOverride(editor.draft, editor.entry.transport, locale)
+    : null;
   const openEdit = (entry: SettingsMCPServerEntry) => {
     const target = deriveMCPManagementFilter(entry);
     if (enabled && target?.owner?.startsWith("extension:")) store.trigger.opened({ entry });

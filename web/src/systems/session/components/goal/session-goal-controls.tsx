@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
@@ -27,23 +28,20 @@ export interface SessionGoalControlsProps {
 }
 
 /** Selects the permitted Goal control, retaining Pause while external work is live. */
-function primaryAction({
-  snapshot,
-  onPause,
-  onResume,
-  onApprove,
-  onClear,
-}: SessionGoalControlsProps) {
+function primaryAction(
+  { snapshot, onPause, onResume, onApprove, onClear }: SessionGoalControlsProps,
+  locale: Locale = getLocale()
+) {
   if (!snapshot) return null;
   if (!snapshot.live) {
     return onClear
       ? {
           action: "clear" as const,
-          label: m.session_inspector_clear_goal(),
-          pending: m.session_inspector_clearing(),
+          label: m.session_inspector_clear_goal({}, { locale }),
+          pending: m.session_inspector_clearing({}, { locale }),
           Icon: X,
           onAct: onClear,
-          hint: m.session_inspector_hide_this_goal_its_run_history_is_kept(),
+          hint: m.session_inspector_hide_this_goal_its_run_history_is_kept({}, { locale }),
         }
       : null;
   }
@@ -51,11 +49,11 @@ function primaryAction({
     return onApprove
       ? {
           action: "approve" as const,
-          label: m.session_inspector_approve_goal(),
-          pending: m.session_inspector_approving(),
+          label: m.session_inspector_approve_goal({}, { locale }),
+          pending: m.session_inspector_approving({}, { locale }),
           Icon: CheckCircle2,
           onAct: onApprove,
-          hint: m.session_inspector_approve_the_requested_continuation_of_this_goal(),
+          hint: m.session_inspector_approve_the_requested_continuation_of_this_goal({}, { locale }),
         }
       : null;
   }
@@ -63,31 +61,31 @@ function primaryAction({
     return onResume
       ? {
           action: "resume" as const,
-          label: m.session_inspector_resume_goal(),
-          pending: m.session_inspector_resuming(),
+          label: m.session_inspector_resume_goal({}, { locale }),
+          pending: m.session_inspector_resuming({}, { locale }),
           Icon: Play,
           onAct: onResume,
-          hint: m.session_inspector_continue_this_goal_from_its_saved_progress(),
+          hint: m.session_inspector_continue_this_goal_from_its_saved_progress({}, { locale }),
         }
       : null;
   }
   if (snapshot.pause_requested && onPause)
     return {
       action: "pause" as const,
-      label: m.session_inspector_pausing(),
-      pending: m.session_inspector_pausing(),
+      label: m.session_inspector_pausing({}, { locale }),
+      pending: m.session_inspector_pausing({}, { locale }),
       Icon: Pause,
       onAct: onPause,
-      hint: m.session_inspector_the_current_goal_turn_is_being_interrupted_no(),
+      hint: m.session_inspector_the_current_goal_turn_is_being_interrupted_no({}, { locale }),
     };
   return (snapshot.status === "active" || snapshot.status === "waiting") && onPause
     ? {
         action: "pause" as const,
-        label: m.session_inspector_pause_goal(),
-        pending: m.session_inspector_pausing(),
+        label: m.session_inspector_pause_goal({}, { locale }),
+        pending: m.session_inspector_pausing({}, { locale }),
         Icon: Pause,
         onAct: onPause,
-        hint: m.session_inspector_interrupt_the_current_goal_turn_no_further_goal(),
+        hint: m.session_inspector_interrupt_the_current_goal_turn_no_further_goal({}, { locale }),
       }
     : null;
 }
@@ -150,7 +148,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
   const locale = useLocale();
 
   const [stopRunId, setStopRunId] = useState<string | null>(null);
-  const primary = primaryAction(props);
+  const primary = primaryAction(props, locale);
   const stoppable = props.snapshot?.live === true && props.onStop !== undefined;
   if (!primary && !stoppable) return null;
   const pending = props.pendingAction !== undefined;

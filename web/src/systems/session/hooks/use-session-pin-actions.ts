@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -33,6 +34,8 @@ export function useSessionPinActions(
   focusSession: (sessionId: string, pinned: boolean) => void,
   computerOf?: (session: SessionPayload) => ComputerId | undefined
 ): SessionPinActions {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
@@ -50,7 +53,7 @@ export function useSessionPinActions(
       request(signal =>
         isRemoteComputerId(computerId)
           ? setSessionPinned(
-              requireWorkspace(session.workspace_id ?? ""),
+              requireWorkspace(session.workspace_id ?? "", locale),
               session.id,
               session.profile_name,
               pinned,
@@ -58,7 +61,7 @@ export function useSessionPinActions(
               computerId
             )
           : setSessionPinned(
-              requireWorkspace(session.workspace_id ?? ""),
+              requireWorkspace(session.workspace_id ?? "", locale),
               session.id,
               session.profile_name,
               pinned,
@@ -66,33 +69,35 @@ export function useSessionPinActions(
             )
       ),
     onSuccess: async (_data, { session, pinned, computerId }) => {
-      const workspace = requireWorkspace(session.workspace_id ?? "");
+      const workspace = requireWorkspace(session.workspace_id ?? "", locale);
       await invalidateSessionMutationQueries(queryClient, workspace, session.id, computerId);
       const title = titleOf(session);
       setAnnouncement(
         pinned
-          ? m.session_actions_pinned_title({ title })
-          : m.session_actions_unpinned_title({ title })
+          ? m.session_actions_pinned_title({ title }, { locale })
+          : m.session_actions_unpinned_title({ title }, { locale })
       );
       focusSession(sessionRowKeyFor(session, computerId), pinned);
     },
     onError: (error, { session, pinned, computerId }) => {
       const title = titleOf(session);
       if (error instanceof SessionApiError && error.code === "session_superseded") {
-        const workspace = requireWorkspace(session.workspace_id ?? "");
+        const workspace = requireWorkspace(session.workspace_id ?? "", locale);
         void invalidateSessionMutationQueries(
           queryClient,
           workspace,
           error.currentMainSessionId ?? session.id,
           computerId
         );
-        toast.error(m.session_actions_title_rotated_to_a_newer_session_list_refreshed({ title }));
+        toast.error(
+          m.session_actions_title_rotated_to_a_newer_session_list_refreshed({ title }, { locale })
+        );
         return;
       }
       toast.error(
         pinned
-          ? m.session_actions_couldnt_pin_title_try_again({ title })
-          : m.session_actions_couldnt_unpin_title_try_again({ title })
+          ? m.session_actions_couldnt_pin_title_try_again({ title }, { locale })
+          : m.session_actions_couldnt_unpin_title_try_again({ title }, { locale })
       );
     },
   });

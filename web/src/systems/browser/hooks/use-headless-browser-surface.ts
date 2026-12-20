@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -25,7 +27,7 @@ async function renderFrame(canvas: HTMLCanvasElement, jpeg: ArrayBuffer, signal:
     if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
     if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
     const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error(m.browser_canvas_unavailable());
+    if (!context) throw new Error(m.browser_canvas_unavailable({}, { locale: getLocale() }));
     context.drawImage(bitmap, 0, 0);
   } finally {
     bitmap.close();
@@ -40,6 +42,8 @@ export function useHeadlessBrowserSurface({
   onPopup,
   onReveal,
 }: BrowserSurfaceProps) {
+  const locale = useLocale();
+
   const canvas = useRef<HTMLCanvasElement>(null);
   const client = useQueryClient();
   const tabId = tab.tab_id;
@@ -91,15 +95,15 @@ export function useHeadlessBrowserSurface({
         const { download_id, doc_id, filename } = event;
         if (redacted) break;
         if (download_id) {
-          toast.info(filename || m.browser_download_available(), {
+          toast.info(filename || m.browser_download_available({}, { locale }), {
             id: tabId + "-" + download_id,
             action: {
-              label: m.browser_save(),
+              label: m.browser_save({}, { locale }),
               onClick: () => {
                 void browserApi
                   .download(scope, tabId, download_id)
                   .then(blob => saveBrowserFile(blob, filename || "download"))
-                  .catch(() => toast.error(m.browser_download_failed()));
+                  .catch(() => toast.error(m.browser_download_failed({}, { locale })));
               },
             },
           });
@@ -108,7 +112,7 @@ export function useHeadlessBrowserSurface({
           toast.info(name, {
             id: tabId + "-pdf",
             action: {
-              label: m.browser_open(),
+              label: m.browser_open({}, { locale }),
               onClick: async () => {
                 // The toast is global, but the dialog belongs to this window.
                 if (!canvas.current) return;
@@ -122,18 +126,18 @@ export function useHeadlessBrowserSurface({
       }
       case "clipboard":
         if (interactive && event.text && !redacted)
-          toast.info(m.browser_page_text_available(), {
+          toast.info(m.browser_page_text_available({}, { locale }), {
             action: {
-              label: m.browser_copy(),
+              label: m.browser_copy({}, { locale }),
               onClick: () =>
                 void navigator.clipboard
                   .writeText(event.text)
-                  .catch(() => toast.error(m.browser_clipboard_unavailable())),
+                  .catch(() => toast.error(m.browser_clipboard_unavailable({}, { locale }))),
             },
           });
         break;
       case "error":
-        toast.error(event.message || event.code || m.browser_browser_action_failed());
+        toast.error(event.message || event.code || m.browser_browser_action_failed({}, { locale }));
         break;
     }
   }

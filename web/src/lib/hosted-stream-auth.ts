@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { apiClient } from "./api-client";
 
@@ -33,7 +34,10 @@ export async function acquireHostedStreamTicket(
 
   if (!response.ok || error !== undefined) {
     throw new HostedStreamAuthError(
-      m.web_core_failed_to_authorize_the_hosted_live_stream_status({ status: response.status }),
+      m.web_core_failed_to_authorize_the_hosted_live_stream_status(
+        { status: response.status },
+        { locale: getLocale() }
+      ),
       response.status
     );
   }
@@ -41,7 +45,10 @@ export async function acquireHostedStreamTicket(
   const rawTicket = data?.ticket;
   if (typeof rawTicket !== "string" || rawTicket.trim() === "") {
     throw new HostedStreamAuthError(
-      m.web_core_failed_to_authorize_the_hosted_live_stream_invalid({ status: response.status }),
+      m.web_core_failed_to_authorize_the_hosted_live_stream_invalid(
+        { status: response.status },
+        { locale: getLocale() }
+      ),
       response.status
     );
   }

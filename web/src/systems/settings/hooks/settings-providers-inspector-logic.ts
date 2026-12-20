@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { createStoreLogic } from "@xstate/store";
 
@@ -172,7 +173,7 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
             result: await event.execute(),
           });
         } catch (error) {
-          trigger.saveFailed({ attempt, error: saveErrorMessage(error), revision });
+          trigger.saveFailed({ attempt, error: saveErrorMessage(error, getLocale()), revision });
         }
       });
       return {
@@ -233,8 +234,8 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
   },
 });
 
-function saveErrorMessage(error: unknown): string {
+function saveErrorMessage(error: unknown, locale: Locale = getLocale()): string {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : m.settings_providers_failed_to_save_provider();
+    : m.settings_providers_failed_to_save_provider({}, { locale });
 }

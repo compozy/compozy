@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -87,6 +88,8 @@ export interface SessionDeleteSubagents {
  * alone orphans its roster row).
  */
 export function useSessionDeleteSubagents(): SessionDeleteSubagents {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const store = useStore(sessionDeleteSubagentsLogic);
   const { entries, results, running } = useSelector(store, snapshot => snapshot.context);
@@ -104,15 +107,18 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     if (targets.length === 0 || latest.running) return [...latest.results];
     store.trigger.runStarted();
     try {
-      const next = await runSubagentBatch({
-        verb: "delete",
-        entries: targets,
-        previous: latest.results,
-        onProgress: publish,
-        covered,
-        goneIsDone,
-        ...(processes ? { processes } : {}),
-      });
+      const next = await runSubagentBatch(
+        {
+          verb: "delete",
+          entries: targets,
+          previous: latest.results,
+          onProgress: publish,
+          covered,
+          goneIsDone,
+          ...(processes ? { processes } : {}),
+        },
+        locale
+      );
       publish(next);
       const deleted = doneIds(next);
       const removed = targets.filter(entry => deleted.has(entry.key));

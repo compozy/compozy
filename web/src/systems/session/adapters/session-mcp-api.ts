@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -36,11 +37,15 @@ export async function fetchSessionMCP(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_mcp_servers(),
+      m.session_api_failed_to_fetch_mcp_servers({}, { locale: getLocale() }),
       sessionId
     );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_mcp_servers());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_mcp_servers({}, { locale: getLocale() })
+  );
 }
 
 /** The definition a session row names: its owner (`""` for manual) picks it among same-named ones. */
@@ -86,12 +91,12 @@ export async function checkSessionMCPServer(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_couldnt_check_name({ name: target.name })
+      m.session_api_couldnt_check_name({ name: target.name }, { locale: getLocale() })
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_couldnt_check_name({ name: target.name })
+    m.session_api_couldnt_check_name({ name: target.name }, { locale: getLocale() })
   );
 }

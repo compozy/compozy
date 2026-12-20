@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -10,7 +11,7 @@ export const Route = createFileRoute("/_app/vault")({
     topbar: {
       crumb: {
         get label() {
-          return m.web_routes_vault();
+          return m.web_routes_vault({}, { locale: getLocale() });
         },
         to: "/vault",
       },

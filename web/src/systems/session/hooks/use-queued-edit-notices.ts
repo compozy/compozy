@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { toast, type ToastId } from "@compozy/ui";
@@ -30,7 +31,8 @@ function offerCopy(
   annotation: string,
   sessionKey: string,
   isCurrent: () => boolean,
-  notices: VisibleNotices
+  notices: VisibleNotices,
+  locale: Locale = getLocale()
 ) {
   const edit = { reason, annotation };
   const copy = async () => {
@@ -38,19 +40,20 @@ function offerCopy(
     // The in-flight write now owns recovery until it settles.
     notices.set(id, null);
     if (await tryCopySessionText(annotation)) {
-      if (isCurrent()) notices.set(toast.success(m.session_actions_edit_copied()), null);
+      if (isCurrent())
+        notices.set(toast.success(m.session_actions_edit_copied({}, { locale })), null);
       return;
     }
     notices.delete(id);
-    const failure = m.session_actions_couldnt_copy_the_edit();
+    const failure = m.session_actions_couldnt_copy_the_edit({}, { locale });
     if (isCurrent()) {
-      offerCopy(failure, annotation, sessionKey, isCurrent, notices);
+      offerCopy(failure, annotation, sessionKey, isCurrent, notices, locale);
     } else {
       sessionPromptRecovery.recoverQueuedEdit({ sessionKey, reason: failure, annotation });
     }
   };
   const id = toast.error(reason, {
-    action: { label: m.session_actions_copy_edit(), onClick: () => void copy() },
+    action: { label: m.session_actions_copy_edit({}, { locale }), onClick: () => void copy() },
     onDismiss: () => {
       if (notices.get(id) === edit) notices.delete(id);
     },
@@ -78,7 +81,7 @@ export function useQueuedEditNotices(key: string | undefined, notice: EditNotice
     const notices: VisibleNotices = new Map();
     const show: PresentEditNotice = (reason, annotation) => {
       if (annotation !== undefined) {
-        offerCopy(reason, annotation, sessionKey, isCurrent, notices);
+        offerCopy(reason, annotation, sessionKey, isCurrent, notices, getLocale());
         return;
       }
       const id = toast.error(reason);

@@ -60,7 +60,7 @@ export function SessionProfileMoveDialog({
       open={open}
       pending={move.isPending}
       profileName={source.profile_name}
-      refusal={sessionProfileMoveRefusal(source)}
+      refusal={sessionProfileMoveRefusal(source, locale)}
       targetName={target.name}
       title={titleOf(source)}
     />

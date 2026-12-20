@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -39,14 +39,15 @@ export interface AddComputerSshProgressViewProps {
   onRequestCancel: () => void;
 }
 
-function renderTrustPrompt({
-  sshStage,
-  hostLabel,
-  live,
-  onSetSshStage,
-}: Pick<AddComputerSshProgressViewProps, "sshStage" | "hostLabel" | "live" | "onSetSshStage">):
-  | ReactNode
-  | undefined {
+function renderTrustPrompt(
+  {
+    sshStage,
+    hostLabel,
+    live,
+    onSetSshStage,
+  }: Pick<AddComputerSshProgressViewProps, "sshStage" | "hostLabel" | "live" | "onSetSshStage">,
+  locale: Locale = getLocale()
+): ReactNode | undefined {
   if (live?.hostKeyPrompt) {
     const prompt = live.hostKeyPrompt;
     return (
@@ -88,12 +89,15 @@ function renderTrustPrompt({
         mode="trust"
         onDecline={() => {
           onSetSshStage("picker");
-          toast.message(m.computers_setup_cancelled_host_key_was_not_trusted());
+          toast.message(m.computers_setup_cancelled_host_key_was_not_trusted({}, { locale }));
         }}
         onTrust={() => {
           onSetSshStage("running");
           toast.success(
-            m.computers_trusted_host_label_and_continued_setup({ host_label: hostLabel })
+            m.computers_trusted_host_label_and_continued_setup(
+              { host_label: hostLabel },
+              { locale }
+            )
           );
         }}
         target={SSH_HOST_TRUST_FIXTURE.target}
@@ -140,7 +144,7 @@ function renderSecretPrompt(
           ? live.onSubmitSecret
           : () => {
               onSetSshStage("running");
-              toast.success(m.computers_authenticated_with_ssh());
+              toast.success(m.computers_authenticated_with_ssh({}, { locale }));
             }
       }
       target={targetAddress}
@@ -208,7 +212,7 @@ export function AddComputerSshProgressView({
 }: AddComputerSshProgressViewProps) {
   const locale = useLocale();
 
-  const trustPromptNode = renderTrustPrompt({ sshStage, hostLabel, live, onSetSshStage });
+  const trustPromptNode = renderTrustPrompt({ sshStage, hostLabel, live, onSetSshStage }, locale);
   const secretPromptNode = renderSecretPrompt(locale, {
     sshStage,
     targetAddress,
@@ -254,25 +258,31 @@ export function AddComputerSshProgressView({
 
   const steps =
     live?.setupStatus != null
-      ? buildLiveSshSetupSteps({
-          status: live.setupStatus,
-          hostLabel,
-          targetAddress,
-          accountEmail,
-          trustPromptNode,
-          secretPromptNode,
-          planLimitPromptNode,
-          unsupportedPromptNode,
-        })
-      : buildSshSetupSteps({
-          stage: sshStage,
-          hostLabel,
-          targetAddress,
-          trustPromptNode,
-          secretPromptNode,
-          planLimitPromptNode,
-          unsupportedPromptNode,
-        });
+      ? buildLiveSshSetupSteps(
+          {
+            status: live.setupStatus,
+            hostLabel,
+            targetAddress,
+            accountEmail,
+            trustPromptNode,
+            secretPromptNode,
+            planLimitPromptNode,
+            unsupportedPromptNode,
+          },
+          locale
+        )
+      : buildSshSetupSteps(
+          {
+            stage: sshStage,
+            hostLabel,
+            targetAddress,
+            trustPromptNode,
+            secretPromptNode,
+            planLimitPromptNode,
+            unsupportedPromptNode,
+          },
+          locale
+        );
 
   return (
     <div className="flex flex-col gap-4">

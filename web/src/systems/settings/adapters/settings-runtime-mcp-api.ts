@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -39,7 +40,7 @@ export async function listRuntimeMCPServers(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers(),
+        m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -51,7 +52,7 @@ export async function listRuntimeMCPServers(
   return requireResponseData(
     data,
     response,
-    m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers()
+    m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers({}, { locale: getLocale() })
   );
 }
 
@@ -73,7 +74,7 @@ export async function importRuntimeMCPServer(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_mcp_couldnt_copy_name_to_compozyos({ name }),
+        m.settings_mcp_couldnt_copy_name_to_compozyos({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -85,7 +86,7 @@ export async function importRuntimeMCPServer(
   return requireResponseData(
     data,
     response,
-    m.settings_mcp_couldnt_copy_name_to_compozyos({ name })
+    m.settings_mcp_couldnt_copy_name_to_compozyos({ name }, { locale: getLocale() })
   );
 }
 
@@ -105,13 +106,21 @@ export async function putSettingsMCPApproval(
   );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_mcp_couldnt_allow_name({ name }), response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_couldnt_allow_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, m.settings_mcp_couldnt_allow_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_couldnt_allow_name({ name }, { locale: getLocale() })
+  );
 }
 
 /**
@@ -135,13 +144,21 @@ export async function checkSettingsMCPServer(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_mcp_couldnt_check_name({ name }), response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_couldnt_check_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, m.settings_mcp_couldnt_check_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_couldnt_check_name({ name }, { locale: getLocale() })
+  );
 }
 
 export async function setSettingsMCPServerEnabled(
@@ -164,8 +181,8 @@ export async function setSettingsMCPServerEnabled(
     }
   );
   const message = enabled
-    ? m.settings_mcp_enable_failure({ name })
-    : m.settings_mcp_disable_failure({ name });
+    ? m.settings_mcp_enable_failure({ name }, { locale: getLocale() })
+    : m.settings_mcp_disable_failure({ name }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(message, response, error),

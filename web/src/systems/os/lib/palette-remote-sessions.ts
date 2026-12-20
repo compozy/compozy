@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { MergedSessionRow } from "@/systems/computers";
 import { getSessionDisplayTitle, type SessionPayload } from "@/systems/session";
@@ -20,7 +21,8 @@ import type {
  */
 export function mergeRemotePaletteSessions(
   localRows: readonly OsPaletteSessionResult[],
-  remoteRows: readonly MergedSessionRow<SessionPayload>[]
+  remoteRows: readonly MergedSessionRow<SessionPayload>[],
+  locale: Locale = getLocale()
 ): OsPaletteSessionResult[] {
   if (remoteRows.length === 0) return [...localRows];
   const seen = new Set(localRows.map(row => row.sessionId));
@@ -36,7 +38,7 @@ export function mergeRemotePaletteSessions(
       agentName,
       workspaceId,
       workspaceLabel: row.offline
-        ? m.shell_commands_offline({ computerName: row.computerName })
+        ? m.shell_commands_offline({ computerName: row.computerName }, { locale })
         : row.computerName,
       computerId: row.computerId,
       computerName: row.computerName,
@@ -71,13 +73,14 @@ export function projectPaletteWorktrees(
   dataScope: DataScope | null,
   workspaces: ReadonlyArray<{ id: string; name: string }>,
   worktreeListings: WorktreeListingByWorkspace,
-  workspaceWorktrees: WorktreesResponse | undefined
+  workspaceWorktrees: WorktreesResponse | undefined,
+  locale: Locale = getLocale()
 ): OsPaletteWorktreeResult[] {
   const worktrees: OsPaletteWorktreeResult[] = [];
   if (dataScope?.kind === "all") {
     for (const workspace of workspaces) {
       const entries = sortWorktreeNestEntries(
-        toWorktreeNestEntries(worktreeListings[workspace.id])
+        toWorktreeNestEntries(worktreeListings[workspace.id], locale)
       );
       for (const entry of entries) {
         if (entry.kind !== "worktree" || entry.displayState !== "ready") continue;
@@ -86,7 +89,7 @@ export function projectPaletteWorktrees(
     }
   } else if (dataScope?.kind === "project") {
     worktrees.push(
-      ...sortWorktreeNestEntries(toWorktreeNestEntries(workspaceWorktrees)).filter(
+      ...sortWorktreeNestEntries(toWorktreeNestEntries(workspaceWorktrees, locale)).filter(
         entry => entry.kind === "worktree" && entry.displayState === "ready"
       )
     );

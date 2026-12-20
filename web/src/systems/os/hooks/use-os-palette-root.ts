@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
 import { useSessionPromptFallback } from "@/systems/session";
@@ -146,6 +147,8 @@ export function useOsPaletteRoot({
   dispatch,
   setPinned,
 }: UseOsPaletteRootOptions): OsPaletteRootModel {
+  const locale = useLocale();
+
   const registry = usePaletteRegistry();
   const jumpToSession = useAttentionJump();
   const workspace = useActiveWorkspace();
@@ -170,13 +173,16 @@ export function useOsPaletteRoot({
     open,
     settled: workspace.hasHydrated && !workspace.pending,
   });
-  const assembly = assemblePaletteResults({
-    registry,
-    query,
-    destination,
-    signals: rankSignals.data,
-    fallbackAgentEnabled,
-  });
+  const assembly = assemblePaletteResults(
+    {
+      registry,
+      query,
+      destination,
+      signals: rankSignals.data,
+      fallbackAgentEnabled,
+    },
+    locale
+  );
   const sections = assembly.sections;
   const ghostTail = paletteGhostCompletion(registry, query, destination, rankSignals.data);
   const domainSections = useOsPaletteDomainSearch({

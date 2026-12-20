@@ -28,7 +28,12 @@ export function useOpenFileInEditor(computerId?: ComputerId): ((path: string) =>
         message: m.shell_commands_couldnt_open_the_editor_check_the_editor_command({}, { locale }),
       }))
       .then(result =>
-        reportOpenInEditorResult(result, path, () => void navigate({ to: EDITOR_SETTINGS_PATH }))
+        reportOpenInEditorResult(
+          result,
+          path,
+          () => void navigate({ to: EDITOR_SETTINGS_PATH }),
+          locale
+        )
       );
   };
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import type { LoopRequest } from "@/systems/loops";
 import type { AttentionNotification } from "@/systems/notifications";
@@ -24,17 +25,17 @@ import type {
 
 const WATCH_AMEND_REASONS = new Set(["retired_watch_event", "retired_watch_field"]);
 
-const ATTENTION_FLAG_SENTENCE: Record<string, string> = {
+const ATTENTION_FLAG_SENTENCE = (locale: Locale): Record<string, string> => ({
   get silence() {
-    return m.dashboard_no_activity_for_a_while();
+    return m.dashboard_no_activity_for_a_while({}, { locale });
   },
   get dependency_quarantined() {
-    return m.dashboard_waiting_on_a_step_that_needs_a_decision();
+    return m.dashboard_waiting_on_a_step_that_needs_a_decision({}, { locale });
   },
   get expired_wait() {
-    return m.dashboard_waited_too_long_with_no_fallback();
+    return m.dashboard_waited_too_long_with_no_fallback({}, { locale });
   },
-};
+});
 
 function projectOf(
   allProjects: boolean,
@@ -87,48 +88,73 @@ function parseQuarantineMeta(raw: unknown): ParsedQuarantineMeta {
   };
 }
 
-function quarantineSentence(nodeLabel: string, meta: ParsedQuarantineMeta): string {
+function quarantineSentence(
+  nodeLabel: string,
+  meta: ParsedQuarantineMeta,
+  locale: Locale = getLocale()
+): string {
   switch (meta.reason) {
     case "upgrade_unclassified":
-      return m.dashboard_node_label_needs_a_decision_couldnt_be_matched({ node_label: nodeLabel });
+      return m.dashboard_node_label_needs_a_decision_couldnt_be_matched(
+        { node_label: nodeLabel },
+        { locale }
+      );
     case "retired_task_gate":
-      return m.dashboard_node_label_needs_a_decision_retired_task_gate({ node_label: nodeLabel });
+      return m.dashboard_node_label_needs_a_decision_retired_task_gate(
+        { node_label: nodeLabel },
+        { locale }
+      );
     case "retired_watch_event":
       return meta.needsWatchAmend
-        ? m.dashboard_node_label_needs_a_decision_change_its_retired({ node_label: nodeLabel })
-        : m.dashboard_node_label_needs_a_decision_watch_event_updated({ node_label: nodeLabel });
+        ? m.dashboard_node_label_needs_a_decision_change_its_retired(
+            { node_label: nodeLabel },
+            { locale }
+          )
+        : m.dashboard_node_label_needs_a_decision_watch_event_updated(
+            { node_label: nodeLabel },
+            { locale }
+          );
     case "retired_watch_field":
       return meta.needsWatchAmend
-        ? m.dashboard_node_label_needs_a_decision_change_its_retired_watch_filter_first({
-            node_label: nodeLabel,
-          })
-        : m.dashboard_node_label_needs_a_decision_watch_filter_updated({ node_label: nodeLabel });
+        ? m.dashboard_node_label_needs_a_decision_change_its_retired_watch_filter_first(
+            {
+              node_label: nodeLabel,
+            },
+            { locale }
+          )
+        : m.dashboard_node_label_needs_a_decision_watch_filter_updated(
+            { node_label: nodeLabel },
+            { locale }
+          );
     default:
       if (meta.attemptCount > 0) {
         return meta.attemptCount === 1
-          ? m.dashboard_one_attempt({ node: nodeLabel })
-          : m.dashboard_many_attempts({ node: nodeLabel, count: meta.attemptCount });
+          ? m.dashboard_one_attempt({ node: nodeLabel }, { locale })
+          : m.dashboard_many_attempts({ node: nodeLabel, count: meta.attemptCount }, { locale });
       }
-      return m.dashboard_node_label_needs_a_decision({ node_label: nodeLabel });
+      return m.dashboard_node_label_needs_a_decision({ node_label: nodeLabel }, { locale });
   }
 }
 
-function sessionNeedsKindAndAction(session: SessionPayload): {
+function sessionNeedsKindAndAction(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): {
   kind: HomeNeedsYouKind;
   actionLabel: string;
 } {
   const badge = toSessionBadge(session.badge);
   switch (badge) {
     case "waiting-for-input":
-      return { kind: "session_question", actionLabel: m.dashboard_answer() };
+      return { kind: "session_question", actionLabel: m.dashboard_answer({}, { locale }) };
     case "waiting-for-auth":
-      return { kind: "session_permission", actionLabel: m.dashboard_review() };
+      return { kind: "session_permission", actionLabel: m.dashboard_review({}, { locale }) };
     case "failed":
     case "hung":
     case "unhealthy":
-      return { kind: "session_failed", actionLabel: m.dashboard_open() };
+      return { kind: "session_failed", actionLabel: m.dashboard_open({}, { locale }) };
     default:
-      return { kind: "session_attention", actionLabel: m.dashboard_open() };
+      return { kind: "session_attention", actionLabel: m.dashboard_open({}, { locale }) };
   }
 }
 
@@ -155,7 +181,10 @@ export interface ProjectHomeNeedsYouInput {
  * Projects sessions, Loop requests, deduplicated Loop attention/quarantined nodes,
  * and retired `task.run.pre_claim` safety hooks into one newest-first Needs you list.
  */
-export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
+export function projectHomeNeedsYouItems(
+  input: ProjectHomeNeedsYouInput,
+  locale: Locale = getLocale()
+): {
   items: HomeNeedsYouItem[];
   uniqueLoopNodeCount: number;
   safetyHookCount: number;
@@ -172,11 +201,12 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
         kind: "safety_hook",
         title: notification.title,
         sentence:
-          notification.detail?.trim() || m.dashboard_this_safety_hook_stopped_blocking_add_a_new(),
+          notification.detail?.trim() ||
+          m.dashboard_this_safety_hook_stopped_blocking_add_a_new({}, { locale }),
         occurredAt: notification.occurred_at,
         workspaceId: notification.workspace_id || undefined,
         project: projectOf(input.allProjects, notification.workspace_id, input.workspaceNames),
-        actionLabel: m.dashboard_review_hook(),
+        actionLabel: m.dashboard_review_hook({}, { locale }),
         link: { kind: "hooks" },
         notificationId: notification.id,
         canMarkRead: true,
@@ -186,11 +216,11 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
   }
 
   const sessionItems: HomeNeedsYouItem[] = input.sessions.map(session => {
-    const { kind, actionLabel } = sessionNeedsKindAndAction(session);
+    const { kind, actionLabel } = sessionNeedsKindAndAction(session, locale);
     const badge = toSessionBadge(session.badge);
     const reason =
       pendingInteractionReason(session) ??
-      sessionBadgeSignal(badge, session.waiting_on).displayLabel;
+      sessionBadgeSignal(badge, session.waiting_on, locale).displayLabel;
     const notificationId = sessionNotificationById.get(session.id);
     return {
       id: `session:${session.id}`,
@@ -231,13 +261,15 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
       sentence:
         prompt ||
         (isReview
-          ? m.dashboard_waiting_for_your_review_9()
-          : m.dashboard_waiting_for_your_answer_9()),
+          ? m.dashboard_waiting_for_your_review_9({}, { locale })
+          : m.dashboard_waiting_for_your_answer_9({}, { locale })),
       occurredAt: request.opened_at,
       expiresAt: request.expires_at ?? undefined,
       workspaceId: workspaceId || undefined,
       project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-      actionLabel: isReview ? m.dashboard_review() : m.dashboard_answer(),
+      actionLabel: isReview
+        ? m.dashboard_review({}, { locale })
+        : m.dashboard_answer({}, { locale }),
       link: {
         kind: "loop_run",
         runId: request.loop_run_id,
@@ -265,11 +297,13 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
         id: `loop-node:${key}`,
         kind: "loop_quarantined",
         title: node.loop_name?.trim() || node.loop_run_id,
-        sentence: quarantineSentence(nodeLabel, meta),
+        sentence: quarantineSentence(nodeLabel, meta, locale),
         occurredAt: node.control?.quarantined_at ?? node.state_at,
         workspaceId: workspaceId || undefined,
         project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-        actionLabel: canRetry ? m.dashboard_retry() : m.dashboard_open(),
+        actionLabel: canRetry
+          ? m.dashboard_retry({}, { locale })
+          : m.dashboard_open({}, { locale }),
         link: {
           kind: "loop_run",
           runId: node.loop_run_id,
@@ -292,9 +326,9 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
 
     const flag = node.control?.attention_flag ?? "";
     const reason =
-      ATTENTION_FLAG_SENTENCE[flag] ??
+      ATTENTION_FLAG_SENTENCE(locale)[flag] ??
       node.control?.attention_reason?.trim() ??
-      m.dashboard_needs_your_attention();
+      m.dashboard_needs_your_attention({}, { locale });
     nodeItems.push({
       id: `loop-node:${key}`,
       kind: "loop_attention",
@@ -303,7 +337,7 @@ export function projectHomeNeedsYouItems(input: ProjectHomeNeedsYouInput): {
       occurredAt: node.state_at,
       workspaceId: workspaceId || undefined,
       project: projectOf(input.allProjects, workspaceId, input.workspaceNames),
-      actionLabel: m.dashboard_open(),
+      actionLabel: m.dashboard_open({}, { locale }),
       link: {
         kind: "loop_run",
         runId: node.loop_run_id,

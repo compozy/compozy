@@ -105,6 +105,8 @@ function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?:
 }
 
 function CardBody({ member, actions }: { member: AgentTeamMember; actions: AgentTeamActions }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-3 p-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -123,7 +125,11 @@ function CardBody({ member, actions }: { member: AgentTeamMember; actions: Agent
             <AgentFlags member={member} />
           </div>
           {member.places.length > 0 ? (
-            <AgentNowLine inCard lastCheckIn={agentLastCheckIn(member.places)} member={member} />
+            <AgentNowLine
+              inCard
+              lastCheckIn={agentLastCheckIn(member.places, undefined, locale)}
+              member={member}
+            />
           ) : null}
         </div>
       </div>
@@ -172,6 +178,8 @@ export function AgentOnDemandCard({
   member: AgentTeamMember;
   actions: AgentTeamActions;
 }) {
+  const locale = useLocale();
+
   return (
     <CatalogCard actionable className={CARD_CLASS} data-testid={`agent-card-${member.name}`}>
       <CardBody actions={actions} member={member} />
@@ -182,7 +190,7 @@ export function AgentOnDemandCard({
             member.active > 0 ? "text-success" : "text-fg-2"
           )}
         >
-          <bdi>{agentUsageLine(member)}</bdi>
+          <bdi>{agentUsageLine(member, undefined, locale)}</bdi>
         </span>
         <AgentFleetNewSessionButton
           agentName={member.name}

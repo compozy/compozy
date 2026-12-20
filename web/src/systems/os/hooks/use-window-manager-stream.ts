@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -86,6 +88,8 @@ export function useWindowManagerStream({
   onClientInvalidated,
   onError,
 }: UseWindowManagerStreamOptions): void {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const lifecycleStore = useStore(windowManagerStreamLogic, {
     topologyRevision: afterRevision,
@@ -101,7 +105,9 @@ export function useWindowManagerStream({
   const executeClientCommand = useEffectEvent(
     onClientCommand ??
       (command => {
-        throw new Error(m.shell_commands_unsupported_client_operation({ op: command.op }));
+        throw new Error(
+          m.shell_commands_unsupported_client_operation({ op: command.op }, { locale })
+        );
       })
   );
   const publishClientInvalidated = useEffectEvent(onClientInvalidated);
@@ -151,7 +157,7 @@ export function useWindowManagerStream({
         bound.recover(
           cause instanceof Error
             ? cause
-            : new Error(m.shell_commands_unable_to_refresh_the_client_context())
+            : new Error(m.shell_commands_unable_to_refresh_the_client_context({}, { locale }))
         );
       }
     }, 75);
@@ -296,7 +302,9 @@ export function useWindowManagerStream({
           recoverStream(
             cause instanceof Error
               ? cause
-              : new Error(m.shell_commands_unable_to_re_read_the_window_layout())
+              : new Error(
+                  m.shell_commands_unable_to_re_read_the_window_layout({}, { locale: getLocale() })
+                )
           );
         })
         .finally(() => {
@@ -317,13 +325,17 @@ export function useWindowManagerStream({
       lifecycleStore.trigger.presentationObserved({ revision: client.presentationRevision });
     };
 
-    const eventRefresh = createWindowManagerEventRefresh(binding, {
-      current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
-      read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
-      apply: applySnapshot,
-      onError: cause => publishError(cause),
-      recover: cause => recoverStream(cause),
-    });
+    const eventRefresh = createWindowManagerEventRefresh(
+      binding,
+      {
+        current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
+        read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
+        apply: applySnapshot,
+        onError: cause => publishError(cause),
+        recover: cause => recoverStream(cause),
+      },
+      getLocale()
+    );
 
     const recoverMissingClient = () => {
       if (clientRecoveryRequested) return;
@@ -398,7 +410,12 @@ export function useWindowManagerStream({
               recoverStream(
                 sendCause instanceof Error
                   ? sendCause
-                  : new Error(m.shell_commands_unable_to_return_the_client_operation_result())
+                  : new Error(
+                      m.shell_commands_unable_to_return_the_client_operation_result(
+                        {},
+                        { locale: getLocale() }
+                      )
+                    )
               );
             }
           };
@@ -406,7 +423,8 @@ export function useWindowManagerStream({
             frame.command,
             executeClientCommand,
             sendFrame,
-            () => !stopped
+            () => !stopped,
+            getLocale()
           );
           return;
         }
@@ -451,7 +469,9 @@ export function useWindowManagerStream({
         recoverStream(
           cause instanceof Error
             ? cause
-            : new Error(m.shell_commands_the_window_manager_stream_was_invalid())
+            : new Error(
+                m.shell_commands_the_window_manager_stream_was_invalid({}, { locale: getLocale() })
+              )
         );
       }
     };

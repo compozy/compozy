@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S5, S6 and S14 on one page: what it may do, whose requests it answers, and the exceptions. */
@@ -155,20 +156,22 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   );
 }
 
-const REACH_OPTIONS: readonly {
+const REACH_OPTIONS = (
+  locale: Locale
+): readonly {
   value: "children" | "workspace";
   title: string;
   description: string;
   icon: typeof Users;
   testId: string;
-}[] = [
+}[] => [
   {
     value: "children",
     get title() {
-      return m.agent_editors_only_its_own_sessions();
+      return m.agent_editors_only_its_own_sessions({}, { locale });
     },
     get description() {
-      return m.agent_editors_it_can_approve_what_its_own_child_sessions();
+      return m.agent_editors_it_can_approve_what_its_own_child_sessions({}, { locale });
     },
     icon: Users,
     testId: "agent-permissions-reach-children",
@@ -176,10 +179,10 @@ const REACH_OPTIONS: readonly {
   {
     value: "workspace",
     get title() {
-      return m.agent_editors_any_session_it_can_reach();
+      return m.agent_editors_any_session_it_can_reach({}, { locale });
     },
     get description() {
-      return m.agent_editors_for_a_coordinator_you_trust_it_can_approve();
+      return m.agent_editors_for_a_coordinator_you_trust_it_can_approve({}, { locale });
     },
     icon: UsersRound,
     testId: "agent-permissions-reach-workspace",
@@ -197,7 +200,7 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
     effective && EDITS_FILES.has(effective)
       ? m.agent_editors_applies_to_new_sessions_with_this_agent_because({}, { locale })
       : m.agent_editors_applies_to_new_sessions_with_this_agent_child({}, { locale });
-  const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS.map(
+  const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS(locale).map(
     option => ({
       value: option.value,
       title: option.title,

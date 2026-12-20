@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 // The frames and static copy the live Home zones and their placeholders share, so a zone in its
 // loading shape sits exactly where the loaded one will. The
@@ -28,8 +29,8 @@ export const HOME_KPI_LABELS = {
 /** The usage tile's sparkline height; the live chart can wrap below long totals. */
 export const HOME_KPI_SPARKLINE_HEIGHT = 22;
 
-export function homeUsageLabel(windowDays: number): string {
-  return m.dashboard_usage_last_window_days_days({ window_days: windowDays });
+export function homeUsageLabel(windowDays: number, locale: Locale = getLocale()): string {
+  return m.dashboard_usage_last_window_days_days({ window_days: windowDays }, { locale });
 }
 
 /** One live-work row: its grid and its two lines. */

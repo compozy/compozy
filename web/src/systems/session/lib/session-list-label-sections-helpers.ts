@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { hashKey } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -56,7 +57,10 @@ export interface SingleProfileHeadEvaluationInput {
   };
 }
 
-export function evaluateSingleProfileHeadState(input: SingleProfileHeadEvaluationInput) {
+export function evaluateSingleProfileHeadState(
+  input: SingleProfileHeadEvaluationInput,
+  locale: Locale = getLocale()
+) {
   const {
     view,
     computerId,
@@ -90,7 +94,7 @@ export function evaluateSingleProfileHeadState(input: SingleProfileHeadEvaluatio
     headActive &&
     !missingAxis &&
     Boolean(sourceCatalog) &&
-    !isValidSourceGroupedBuckets(serverBuckets, sourceCatalog!, sourceGroupId);
+    !isValidSourceGroupedBuckets(serverBuckets, sourceCatalog!, sourceGroupId, locale);
   const headInvalidMissingTotal =
     !view.labelCompiled?.impossible &&
     headActive &&

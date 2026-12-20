@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_states";
 /** Where this browser remembers the microphone chosen for dictation; never a daemon key. */
 export const MICROPHONE_STORAGE_KEY = "compozy.voice.microphone";
@@ -79,10 +80,12 @@ export async function listMicrophones(): Promise<MicrophoneOption[]> {
     device => device.kind === "audioinput" && device.deviceId !== "default"
   );
   return [
-    { id: "", label: m.composer_states_system_default() },
+    { id: "", label: m.composer_states_system_default({}, { locale: getLocale() }) },
     ...inputs.map((device, index) => ({
       id: device.deviceId,
-      label: device.label || m.composer_states_microphone_value({ value: index + 1 }),
+      label:
+        device.label ||
+        m.composer_states_microphone_value({ value: index + 1 }, { locale: getLocale() }),
     })),
   ];
 }

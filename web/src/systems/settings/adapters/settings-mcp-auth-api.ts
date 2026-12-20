@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -37,7 +38,7 @@ export async function beginSettingsMCPAuth(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_mcp_failed_to_begin_authorization_for_name({ name }),
+        m.settings_mcp_failed_to_begin_authorization_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -48,7 +49,7 @@ export async function beginSettingsMCPAuth(
   return requireResponseData(
     data,
     response,
-    m.settings_mcp_failed_to_begin_authorization_for_name({ name })
+    m.settings_mcp_failed_to_begin_authorization_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -67,7 +68,7 @@ export async function exchangeSettingsMCPAuth(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_mcp_failed_to_complete_authorization_for_name({ name }),
+        m.settings_mcp_failed_to_complete_authorization_for_name({ name }, { locale: getLocale() }),
         response,
         error
       ),
@@ -78,7 +79,7 @@ export async function exchangeSettingsMCPAuth(
   return requireResponseData(
     data,
     response,
-    m.settings_mcp_failed_to_complete_authorization_for_name({ name })
+    m.settings_mcp_failed_to_complete_authorization_for_name({ name }, { locale: getLocale() })
   );
 }
 
@@ -94,10 +95,18 @@ export async function logoutSettingsMCPAuth(
 
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_mcp_failed_to_sign_out_name({ name }), response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_failed_to_sign_out_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.settings_mcp_failed_to_sign_out_name({ name }));
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_failed_to_sign_out_name({ name }, { locale: getLocale() })
+  );
 }

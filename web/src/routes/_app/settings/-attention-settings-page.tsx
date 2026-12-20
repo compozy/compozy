@@ -145,7 +145,7 @@ export function AttentionSettingsPage() {
         />
         <SettingRow
           label={m.web_routes_system_notifications({}, { locale })}
-          description={attentionSystemStateNote(page.systemState)}
+          description={attentionSystemStateNote(page.systemState, locale)}
           control={
             <span className="flex items-center gap-2">
               <AttentionSystemStateChip state={page.systemState} />

@@ -35,7 +35,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
   if (!draft) return <EditorLoading label={m.agent_editors_loading_permissions({}, { locale })} />;
 
   const baseline = buildSettingsDraftFromAgent(page.agent ?? agent);
-  const invalidRule = invalidPermissionRule(draft.permissionRules);
+  const invalidRule = invalidPermissionRule(draft.permissionRules, locale);
   return (
     <>
       {page.error ? (
@@ -46,12 +46,12 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
       <AgentPermissionsView
         {...provider}
         agent={agent}
-        blocked={permissionsPageBlocked(draft, page.saveBlocked, page.saveBlockedCaption)}
+        blocked={permissionsPageBlocked(draft, page.saveBlocked, page.saveBlockedCaption, locale)}
         changes={permissionsPageChanges(draft, baseline)}
         degraded={hasDegradedRunningSession(sessions)}
         // A local problem blocks Save; a daemon refusal of a row is shown on that row.
         invalidRule={
-          invalidRule ?? permissionRuleErrorFromDaemon(page.error, draft.permissionRules)
+          invalidRule ?? permissionRuleErrorFromDaemon(page.error, draft.permissionRules, locale)
         }
         legacyLevel={draft.legacyPermissions}
         level={draft.permissions}
@@ -62,7 +62,7 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
         onSessionApprovalChange={approval =>
           page.patchDraft({ sessionApproval: nextSessionApproval(approval, baseline) })
         }
-        owner={readOnly ? formatAgentOwner(agent) : undefined}
+        owner={readOnly ? formatAgentOwner(agent, locale) : undefined}
         readOnly={readOnly}
         rules={draft.permissionRules}
         saving={page.phase === "saving"}

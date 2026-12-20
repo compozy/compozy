@@ -120,8 +120,8 @@ export function useSessionGoalHeader(
       applyResult(next);
       if (next.outcome === "error") {
         throw new Error(
-          describeGoalCommandFailure(next.reason_code) ??
-            m.session_actions_couldnt_update_the_goal_try_again()
+          describeGoalCommandFailure(next.reason_code, locale) ??
+            m.session_actions_couldnt_update_the_goal_try_again({}, { locale })
         );
       }
       // A terminal frame can race the HTTP response; reread after installing its receipt.

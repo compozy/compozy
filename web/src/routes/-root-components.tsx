@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -59,7 +60,7 @@ export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
       <RootBoundaryFrame testId="root-route-error">
         <Empty
           className="max-w-xl"
-          cause={routeErrorCause(error)}
+          cause={routeErrorCause(error, locale)}
           description={
             error instanceof Error && error.message === remoteHTTPAPIBlockedMessage
               ? m.web_routes_blocked_remote_http({}, { locale })
@@ -133,7 +134,7 @@ function RootBoundaryFrame({
 }
 
 /** Safe detail for the collapsed disclosure; runtime messages may contain secrets. */
-function routeErrorCause(error: unknown): string | undefined {
+function routeErrorCause(error: unknown, locale: Locale = getLocale()): string | undefined {
   if (!(error instanceof Error)) return undefined;
-  return m.web_routes_the_route_stopped_before_compozyos_could_render_this();
+  return m.web_routes_the_route_stopped_before_compozyos_could_render_this({}, { locale });
 }

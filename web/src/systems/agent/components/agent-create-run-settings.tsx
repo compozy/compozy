@@ -54,7 +54,7 @@ function WherePicker({
   const locale = useLocale();
 
   const places = [{ id: GLOBAL_SCOPE, name: m.agent_user({}, { locale }) }, ...workspaces];
-  const label = agentPlaceLabel(value, workspaces);
+  const label = agentPlaceLabel(value, workspaces, locale);
   return (
     <CommandSelect key={value}>
       <CommandSelectTrigger
@@ -124,7 +124,7 @@ function LimitCard({ capacity }: { capacity: AgentInstanceCapacity }) {
     >
       <AgentLimitMeter capacity={capacity} />
       <p className="text-small-body text-muted-foreground">
-        <span className="text-fg">{agentLimitLine(capacity)}.</span>
+        <span className="text-fg">{agentLimitLine(capacity, locale)}.</span>
         {m.agent_create_this_one_now_and_start_it_once({}, { locale })}
       </p>
     </div>
@@ -245,7 +245,7 @@ export function AgentCreateRunFacts({
 
   const stays = draft.kind === "always_on";
   const ModeIcon = stays ? Eye : Clock3;
-  const place = agentPlaceLabel(draft.place, workspaces);
+  const place = agentPlaceLabel(draft.place, workspaces, locale);
   return (
     <ImmutableIdentity
       className="[&>div]:items-center"

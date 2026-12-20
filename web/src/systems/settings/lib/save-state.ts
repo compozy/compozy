@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 export type SettingsSaveBarState =
   | { kind: "idle" }
@@ -21,16 +22,19 @@ export interface SettingsSaveStateInput {
 }
 
 /** Derive visible save status and recovery actions without treating an error as an immutable lock. */
-export function deriveSettingsSaveBarState({
-  isDirty,
-  isInvalid = false,
-  isSaving,
-  isConflict = false,
-  error,
-  warnings = [],
-  lastAppliedLabel,
-  showSaved,
-}: SettingsSaveStateInput): SettingsSaveBarState {
+export function deriveSettingsSaveBarState(
+  {
+    isDirty,
+    isInvalid = false,
+    isSaving,
+    isConflict = false,
+    error,
+    warnings = [],
+    lastAppliedLabel,
+    showSaved,
+  }: SettingsSaveStateInput,
+  locale: Locale = getLocale()
+): SettingsSaveBarState {
   if (isSaving) return { kind: "saving" };
   if (error && isConflict) {
     return {
@@ -47,10 +51,11 @@ export function deriveSettingsSaveBarState({
   if (warnings.length > 0) {
     return {
       kind: "warning",
-      message: lastAppliedLabel ?? m.settings_forms_saved_with_warnings(),
+      message: lastAppliedLabel ?? m.settings_forms_saved_with_warnings({}, { locale }),
       warnings,
     };
   }
-  if (showSaved) return { kind: "saved", message: lastAppliedLabel ?? m.settings_forms_saved() };
+  if (showSaved)
+    return { kind: "saved", message: lastAppliedLabel ?? m.settings_forms_saved({}, { locale }) };
   return { kind: "idle" };
 }

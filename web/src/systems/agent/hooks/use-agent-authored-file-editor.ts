@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector } from "@xstate/store-react";
 import { type ReactNode, type SetStateAction } from "react";
 
@@ -74,6 +75,8 @@ export function useAgentAuthoredFileEditor({
   onSave,
   onRestore,
 }: UseAgentAuthoredFileEditorArgs) {
+  const locale = useLocale();
+
   const fileLabel = kind === "soul" ? "SOUL.md" : "HEARTBEAT.md";
   const input: AuthoredFileEditorInput =
     kind === "soul"
@@ -84,14 +87,15 @@ export function useAgentAuthoredFileEditor({
   // a store replaced under the same key (a reload, following the server) does not resume them.
   const resume = () =>
     createAuthoredFileEditorLogic(
-      retainedEditorDraft<AuthoredFileEditorState>(draftKey)
+      retainedEditorDraft<AuthoredFileEditorState>(draftKey),
+      locale
     ).createStore(input);
   const { replace, store } = useStoreBinding(
     resourceKey,
     resume,
     (previous, previousKey) =>
       previousKey === resourceKey && !isDuplicateDraftStore(previous)
-        ? createAuthoredFileEditorLogic().createStore(input)
+        ? createAuthoredFileEditorLogic(undefined, locale).createStore(input)
         : resume(),
     (current, nextResourceKey) =>
       current.key !== nextResourceKey ||

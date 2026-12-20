@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 // Giant payload truncation (US-019.EC-2): the frame never freezes for a tool
 // result. The expanded body shows the head of the output; a footer strip says
@@ -55,11 +55,17 @@ export function formatPayloadSize(bytes: number): string {
 }
 
 /** The strip sentence: "Showing the first 200 of 12,480 lines". */
-export function payloadTruncationNote(model: Pick<PayloadTruncation, "shownLines" | "totalLines">) {
-  return m.session_status_showing_the_first_value_of_detail1_lines({
-    value: LINE_FORMATTER[getLocale()].format(model.shownLines),
-    detail1: LINE_FORMATTER[getLocale()].format(model.totalLines),
-  });
+export function payloadTruncationNote(
+  model: Pick<PayloadTruncation, "shownLines" | "totalLines">,
+  locale: Locale = getLocale()
+) {
+  return m.session_status_showing_the_first_value_of_detail1_lines(
+    {
+      value: LINE_FORMATTER[getLocale()].format(model.shownLines),
+      detail1: LINE_FORMATTER[getLocale()].format(model.totalLines),
+    },
+    { locale }
+  );
 }
 
 /** Whether a payload deserves the strip at all: it overflows the preview. */

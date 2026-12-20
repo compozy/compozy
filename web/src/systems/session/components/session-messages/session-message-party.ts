@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
@@ -82,30 +83,34 @@ export function sessionPartyVerb(verb: SessionPartyVerb): string {
 
 // While the label read is pending nothing is named, so each verb phrase
 // stands alone as a noun phrase instead of dangling ("Reply from, …").
-const PENDING_PHRASE: Record<SessionPartyVerb, string> = {
+const PENDING_PHRASE = (locale: Locale): Record<SessionPartyVerb, string> => ({
   get "Message from"() {
-    return m.transcript_messages_message();
+    return m.transcript_messages_message({}, { locale });
   },
   get "Reply from"() {
-    return m.transcript_messages_reply();
+    return m.transcript_messages_reply({}, { locale });
   },
   get "Sending to"() {
-    return m.transcript_messages_sending_message();
+    return m.transcript_messages_sending_message({}, { locale });
   },
   get "Sent to"() {
-    return m.transcript_messages_sent_message();
+    return m.transcript_messages_sent_message({}, { locale });
   },
   get "Could not send to"() {
-    return m.transcript_messages_message_not_sent();
+    return m.transcript_messages_message_not_sent({}, { locale });
   },
-};
+});
 
 /**
  * "{verb} {title}" for accessible names; the deleted form never names a title,
  * and a pending one names nothing until the read settles ("Reply", "Sent message").
  */
-export function sessionPartyPhrase(verb: SessionPartyVerb, party: SessionMessageParty): string {
-  if (party.pending) return PENDING_PHRASE[verb];
+export function sessionPartyPhrase(
+  verb: SessionPartyVerb,
+  party: SessionMessageParty,
+  locale: Locale = getLocale()
+): string {
+  if (party.pending) return PENDING_PHRASE(locale)[verb];
   return `${sessionPartyVerb(verb)} ${party.title ?? getDeletedSessionLabel()}`;
 }
 

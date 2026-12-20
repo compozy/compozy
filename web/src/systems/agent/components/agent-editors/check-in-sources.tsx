@@ -129,7 +129,14 @@ export function CheckInSources({
                 key={source.id}
                 params={checkInSourceParams(source)}
                 script={Boolean(source.script)}
-                status={checkInSourceStatus(source, state, now, script, catalog?.scripts_enabled)}
+                status={checkInSourceStatus(
+                  source,
+                  state,
+                  now,
+                  script,
+                  catalog?.scripts_enabled,
+                  locale
+                )}
                 title={title}
               />
             );

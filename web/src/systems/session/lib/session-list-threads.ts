@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { SessionPayload } from "../types";
 import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
 import {
@@ -64,12 +65,13 @@ const threadCache = new WeakMap<
 export function buildSessionListThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
-  agentLabelOf?: SessionAgentLabelOf
+  agentLabelOf?: SessionAgentLabelOf,
+  locale: Locale = getLocale()
 ): SessionThreadModel[] {
   const labels = normalizedFilter === "" ? undefined : agentLabelOf;
   const cached = threadCache.get(sessions);
   if (cached?.filter === normalizedFilter && cached.agentLabelOf === labels) return cached.threads;
-  const threads = groupSessionThreads(sessions, normalizedFilter, labels);
+  const threads = groupSessionThreads(sessions, normalizedFilter, labels, locale);
   threadCache.set(sessions, { filter: normalizedFilter, agentLabelOf: labels, threads });
   return threads;
 }
@@ -77,7 +79,8 @@ export function buildSessionListThreads(
 function groupSessionThreads(
   sessions: readonly SessionPayload[],
   normalizedFilter: string,
-  agentLabelOf: SessionAgentLabelOf | undefined
+  agentLabelOf: SessionAgentLabelOf | undefined,
+  locale: Locale = getLocale()
 ): SessionThreadModel[] {
   const tree = buildSessionTree(sessions);
   const threads: SessionThreadModel[] = [];
@@ -89,7 +92,7 @@ function groupSessionThreads(
     // Rows, keyboard cycles and selection ranges all walk this one order.
     threads.push({
       session: root,
-      childSessions: activeChildSessionsFirst(childSessions),
+      childSessions: activeChildSessionsFirst(childSessions, locale),
       foldsByDefault: foldsByDefault(childSessions),
       ...(normalizedFilter === ""
         ? {}
@@ -119,12 +122,15 @@ export function countRunningThreadSessions(threads: readonly SessionThreadModel[
 }
 
 /** Rows whose own badge needs you: a collapsed folder's leading signal, outranking running. */
-export function countNeedsYouThreadSessions(threads: readonly SessionThreadModel[]): number {
+export function countNeedsYouThreadSessions(
+  threads: readonly SessionThreadModel[],
+  locale: Locale = getLocale()
+): number {
   let needsYou = 0;
   for (const thread of threads) {
-    if (isNeedsYouBadge(sessionBadgeOf(thread.session))) needsYou += 1;
+    if (isNeedsYouBadge(sessionBadgeOf(thread.session), locale)) needsYou += 1;
     for (const child of thread.childSessions)
-      if (isNeedsYouBadge(sessionBadgeOf(child))) needsYou += 1;
+      if (isNeedsYouBadge(sessionBadgeOf(child), locale)) needsYou += 1;
   }
   return needsYou;
 }

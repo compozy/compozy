@@ -39,8 +39,8 @@ export function useMarketplaceSourceActions() {
               marketplaceErrorMessage(
                 error,
                 enabled
-                  ? m.settings_forms_could_not_turn_on_name({ name })
-                  : m.settings_forms_could_not_turn_off_name({ name })
+                  ? m.settings_forms_could_not_turn_on_name({ name }, { locale })
+                  : m.settings_forms_could_not_turn_off_name({ name }, { locale })
               )
             );
           },
@@ -51,14 +51,17 @@ export function useMarketplaceSourceActions() {
       refresh.mutate(name, {
         onSuccess: ({ source }) => {
           if (source.state === "degraded") {
-            toast.warning(m.settings_forms_could_not_refresh_name({ name }), {
+            toast.warning(m.settings_forms_could_not_refresh_name({ name }, { locale }), {
               description: source.error ?? source.error_class ?? undefined,
             });
           }
         },
         onError: error => {
           toast.error(
-            marketplaceErrorMessage(error, m.settings_forms_could_not_refresh_name({ name }))
+            marketplaceErrorMessage(
+              error,
+              m.settings_forms_could_not_refresh_name({ name }, { locale })
+            )
           );
         },
       });
@@ -78,8 +81,11 @@ export function useMarketplaceSourceActions() {
       remove.mutate(name, {
         onSuccess: () => {
           setRemoving(null);
-          toast.success(m.settings_forms_name_removed({ name }), {
-            description: m.settings_forms_extensions_you_installed_from_it_stay_installed(),
+          toast.success(m.settings_forms_name_removed({ name }, { locale }), {
+            description: m.settings_forms_extensions_you_installed_from_it_stay_installed(
+              {},
+              { locale }
+            ),
           });
         },
       });

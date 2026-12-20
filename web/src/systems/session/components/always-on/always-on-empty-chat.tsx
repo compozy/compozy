@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -50,24 +51,24 @@ export interface AlwaysOnEmptyChatStarter {
 const READ_PREVIEW_PROMPT =
   "Run a read-only preview of my connected tools and show what you find before scheduling anything.";
 
-const CONNECTED_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
+const CONNECTED_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] => [
   {
     id: "read-preview",
     get title() {
-      return m.session_background_run_a_read_preview();
+      return m.session_background_run_a_read_preview({}, { locale });
     },
     get subtitle() {
-      return m.session_background_verify_what_this_agent_reads_before_scheduling_a();
+      return m.session_background_verify_what_this_agent_reads_before_scheduling_a({}, { locale });
     },
     prompt: READ_PREVIEW_PROMPT,
   },
   {
     id: "watch-reply",
     get title() {
-      return m.session_background_watch_for_a_reply();
+      return m.session_background_watch_for_a_reply({}, { locale });
     },
     get subtitle() {
-      return m.session_background_preview_a_thread_first_then_alert_if_unanswered();
+      return m.session_background_preview_a_thread_first_then_alert_if_unanswered({}, { locale });
     },
     prompt:
       "Preview reading my latest open thread first, then watch for a reply and propose a follow-up if it goes quiet.",
@@ -75,43 +76,46 @@ const CONNECTED_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
   {
     id: "recurring-brief",
     get title() {
-      return m.session_background_schedule_a_recurring_brief();
+      return m.session_background_schedule_a_recurring_brief({}, { locale });
     },
     get subtitle() {
-      return m.session_background_preview_your_morning_summary_before_turning_on_daily();
+      return m.session_background_preview_your_morning_summary_before_turning_on_daily(
+        {},
+        { locale }
+      );
     },
     prompt: "Preview today's schedule first, then set up a weekday morning briefing at 08:00.",
   },
 ];
 
-const NO_TOOLS_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
+const NO_TOOLS_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] => [
   {
     id: "personal-reminder",
     get title() {
-      return m.session_background_set_a_personal_reminder();
+      return m.session_background_set_a_personal_reminder({}, { locale });
     },
     get subtitle() {
-      return m.session_background_runs_on_your_schedule_with_no_apps_needed();
+      return m.session_background_runs_on_your_schedule_with_no_apps_needed({}, { locale });
     },
     prompt: "Remind me Friday at 10:00 to review my open follow-ups.",
   },
   {
     id: "weekly-wrapup",
     get title() {
-      return m.session_background_weekly_friday_wrap_up();
+      return m.session_background_weekly_friday_wrap_up({}, { locale });
     },
     get subtitle() {
-      return m.session_background_collect_open_loose_ends_every_friday_at_16();
+      return m.session_background_collect_open_loose_ends_every_friday_at_16({}, { locale });
     },
     prompt: "Every Friday at 16:30, send me a short wrap-up of unresolved items we discussed.",
   },
   {
     id: "connect-app-watch",
     get title() {
-      return m.session_background_watch_a_connected_app();
+      return m.session_background_watch_a_connected_app({}, { locale });
     },
     get subtitle() {
-      return m.session_background_connect_an_app_to_verify_updates_read_only();
+      return m.session_background_connect_an_app_to_verify_updates_read_only({}, { locale });
     },
     requiresApp: true,
     prompt: "Preview reading my connected app before turning on a watch.",
@@ -153,7 +157,7 @@ export function AlwaysOnEmptyChat({
   const locale = useLocale();
 
   const hasConnectedTools = connectedTools.length > 0;
-  const starters = hasConnectedTools ? CONNECTED_STARTERS : NO_TOOLS_STARTERS;
+  const starters = hasConnectedTools ? CONNECTED_STARTERS(locale) : NO_TOOLS_STARTERS(locale);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showConnectPrompt, setShowConnectPrompt] = useState(false);
 
@@ -315,10 +319,11 @@ export interface AlwaysOnEmptyChatContainerProps {
 function resolveScopeLabel(
   session: SessionPayload,
   instance: AgentInstancePayload | null | undefined,
-  workspaceId: string
+  workspaceId: string,
+  locale: Locale = getLocale()
 ): string {
   if (instance?.scope) return agentScopeLabel(instance.scope);
-  if (session.scope === "global" || !workspaceId) return m.session_background_user();
+  if (session.scope === "global" || !workspaceId) return m.session_background_user({}, { locale });
   const folder = session.workspace_path?.split("/").filter(Boolean).pop();
   return folder || workspaceId;
 }
@@ -361,6 +366,8 @@ export function AlwaysOnEmptyChatContainer({
   readOnly = false,
   onSelectPrompt,
 }: AlwaysOnEmptyChatContainerProps) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const computerId = useCurrentComputerId(session.computerId);
   const remote = isRemoteComputerId(computerId);
@@ -387,7 +394,7 @@ export function AlwaysOnEmptyChatContainer({
       onSelectPrompt={onSelectPrompt}
       provider={definition?.provider ?? session.runtime.effective?.provider ?? null}
       readOnly={readOnly}
-      scopeLabel={resolveScopeLabel(session, instance, workspaceId)}
+      scopeLabel={resolveScopeLabel(session, instance, workspaceId, locale)}
     />
   );
 }

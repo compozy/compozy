@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
@@ -99,7 +100,7 @@ export function SessionFolderDialogs({
         {state !== null ? (
           <SessionFolderNameForm
             key={rename?.id ?? "create"}
-            {...folderNameCopy(state)}
+            {...folderNameCopy(state, locale)}
             initialName={rename?.name ?? ""}
             destination={rename ? undefined : destination}
             pending={pending}
@@ -115,30 +116,31 @@ export function SessionFolderDialogs({
 
 /** Title, description, and confirm button for the create and rename dialogs. */
 function folderNameCopy(
-  state: Exclude<SessionFolderDialogState<{ id: string; name: string }>, null | { kind: "delete" }>
+  state: Exclude<SessionFolderDialogState<{ id: string; name: string }>, null | { kind: "delete" }>,
+  locale: Locale = getLocale()
 ) {
   if (state.kind === "rename") {
     return {
-      title: m.session_sidebar_rename_folder(),
-      confirmLabel: m.session_sidebar_rename_folder(),
+      title: m.session_sidebar_rename_folder({}, { locale }),
+      confirmLabel: m.session_sidebar_rename_folder({}, { locale }),
       confirmIcon: Pencil,
     };
   }
   const count = state.moveCount;
   if (count === undefined) {
     return {
-      title: m.session_sidebar_new_folder(),
-      confirmLabel: m.session_sidebar_create_folder(),
+      title: m.session_sidebar_new_folder({}, { locale }),
+      confirmLabel: m.session_sidebar_create_folder({}, { locale }),
       confirmIcon: FolderPlus,
     };
   }
   return {
-    title: m.session_sidebar_new_folder(),
+    title: m.session_sidebar_new_folder({}, { locale }),
     description:
       count === 1
-        ? m.session_sidebar_the_session_you_selected_moves_into_it()
-        : m.session_sidebar_the_count_sessions_you_selected_move_into_it({ count }),
-    confirmLabel: m.session_sidebar_create_and_move(),
+        ? m.session_sidebar_the_session_you_selected_moves_into_it({}, { locale })
+        : m.session_sidebar_the_count_sessions_you_selected_move_into_it({ count }, { locale }),
+    confirmLabel: m.session_sidebar_create_and_move({}, { locale }),
     confirmIcon: FolderPlus,
   };
 }

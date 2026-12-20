@@ -384,7 +384,7 @@ export function AddCheckInSourceDialog({
   const [tried, setTried] = useState(false);
   // The edited entry is read once the catalog answers, so its kind's fields can claim values.
   const current = draft ?? (source ? sourceDraftFrom(source, catalog) : blankSourceDraft());
-  const errors = tried ? validateSourceDraft(current, catalog, others) : {};
+  const errors = tried ? validateSourceDraft(current, catalog, others, locale) : {};
   const title = source
     ? m.agent_editors_edit_check_in_source_title(
         { check_in_source_title: String(checkInSourceTitle(source, catalog)) },
@@ -394,7 +394,7 @@ export function AddCheckInSourceDialog({
   const submit = () => {
     setTried(true);
     if (!catalog) return;
-    if (Object.keys(validateSourceDraft(current, catalog, others)).length > 0) return;
+    if (Object.keys(validateSourceDraft(current, catalog, others, locale)).length > 0) return;
     actions.save(sourceFromDraft(current, catalog), source?.id);
     onClose();
   };

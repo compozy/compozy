@@ -8,6 +8,7 @@
 // errors) never fold. This is a pure view over the `SessionRow` list produced by
 // the base derivation.
 
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
@@ -36,7 +37,8 @@ import {
 export function foldSettledTurns(
   rows: readonly SessionRow[],
   options: DeriveSessionRowsOptions,
-  recordedTimes: ReadonlyMap<string, readonly number[]> = new Map()
+  recordedTimes: ReadonlyMap<string, readonly number[]> = new Map(),
+  locale: Locale = getLocale()
 ): SessionRow[] {
   const folded: SessionRow[] = [];
   // A live child can sit beyond a row from another turn. Its spawning turn's
@@ -58,7 +60,7 @@ export function foldSettledTurns(
       group.push(rows[index]!);
       index += 1;
     }
-    folded.push(...foldTurnGroup(turnId, group, options, recordedTimes.get(turnId) ?? []));
+    folded.push(...foldTurnGroup(turnId, group, options, recordedTimes.get(turnId) ?? [], locale));
     const changedFiles = liveSubagentTurns.has(turnId)
       ? null
       : changedFilesRowForTurn(turnId, group, options);
@@ -109,7 +111,8 @@ function foldTurnGroup(
   turnId: string,
   group: SessionRow[],
   options: DeriveSessionRowsOptions,
-  recordedTimes: readonly number[]
+  recordedTimes: readonly number[],
+  locale: Locale = getLocale()
 ): SessionRow[] {
   if (group.length === 0) {
     return group;
@@ -153,7 +156,7 @@ function foldTurnGroup(
     kind: "turn-fold",
     id: `turn-fold:${turnId}`,
     turnId,
-    label: foldLabel(cause, duration, counts),
+    label: foldLabel(cause, duration, counts, locale),
     durationMs: duration ?? 0,
     cause,
     counts,
@@ -233,29 +236,36 @@ function isPersistentTurnRow(row: SessionRow): boolean {
 function foldLabel(
   cause: SessionTurnFoldCause,
   durationMs: number | null,
-  counts: string | null
+  counts: string | null,
+  locale: Locale = getLocale()
 ): string {
   const duration = durationMs != null ? formatDuration(Math.max(1_000, durationMs)) : null;
   switch (cause) {
     case "stopped":
       return duration
-        ? m.web_chat_you_stopped_after_duration({ duration })
-        : m.web_chat_you_stopped_this_response();
+        ? m.web_chat_you_stopped_after_duration({ duration }, { locale })
+        : m.web_chat_you_stopped_this_response({}, { locale });
     case "session_stopped":
       return duration
-        ? m.web_chat_stopped_after_duration({ duration })
-        : m.web_chat_session_stopped();
+        ? m.web_chat_stopped_after_duration({ duration }, { locale })
+        : m.web_chat_session_stopped({}, { locale });
     case "failed":
-      return duration ? m.web_chat_failed_after_duration({ duration }) : m.web_chat_failed();
+      return duration
+        ? m.web_chat_failed_after_duration({ duration }, { locale })
+        : m.web_chat_failed({}, { locale });
     case "steer_fallback":
       return [
-        duration ? m.web_chat_interrupted_after_duration({ duration }) : m.web_chat_interrupted(),
-        m.web_chat_replaced_by_your_steer(),
+        duration
+          ? m.web_chat_interrupted_after_duration({ duration }, { locale })
+          : m.web_chat_interrupted({}, { locale }),
+        m.web_chat_replaced_by_your_steer({}, { locale }),
         ...(counts ? [counts] : []),
       ].join(" · ");
     case "settled":
       return [
-        duration ? m.web_chat_worked_for_duration({ duration }) : m.web_chat_worked(),
+        duration
+          ? m.web_chat_worked_for_duration({ duration }, { locale })
+          : m.web_chat_worked({}, { locale }),
         ...(counts ? [counts] : []),
       ].join(" · ");
   }

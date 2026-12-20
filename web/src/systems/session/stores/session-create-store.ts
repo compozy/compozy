@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 
@@ -285,7 +286,10 @@ export const sessionCreateStoreLogic = createStoreLogic<
         } catch (cause) {
           trigger.submissionFailed({
             attempt,
-            message: errorMessage(cause, m.session_actions_failed_to_create_session()),
+            message: errorMessage(
+              cause,
+              m.session_actions_failed_to_create_session({}, { locale: getLocale() })
+            ),
           });
         }
       });
@@ -379,7 +383,10 @@ export const sessionCreateStoreLogic = createStoreLogic<
         } catch (cause) {
           trigger.navigationFailed({
             attempt: event.attempt,
-            message: errorMessage(cause, m.session_actions_failed_to_open_the_created_session()),
+            message: errorMessage(
+              cause,
+              m.session_actions_failed_to_open_the_created_session({}, { locale: getLocale() })
+            ),
           });
         }
       });

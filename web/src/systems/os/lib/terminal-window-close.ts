@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { createAtom } from "@xstate/store";
 import { toast } from "@compozy/ui";
@@ -58,7 +59,12 @@ export class TerminalWindowClose {
                 }) > 0)
           )
         ) {
-          throw new Error(m.shell_commands_the_terminal_is_still_opening_try_closing_it());
+          throw new Error(
+            m.shell_commands_the_terminal_is_still_opening_try_closing_it(
+              {},
+              { locale: getLocale() }
+            )
+          );
         }
         const scopes = new Map<
           string,
@@ -74,7 +80,12 @@ export class TerminalWindowClose {
             // a scope (the aggregate binds every terminal it finds), so there is
             // nothing to terminate from it: close the view, as for terminal_not_found.
             if (workspaceId === GLOBAL_DESKTOP_WORKSPACE_ID) continue;
-            throw new Error(m.shell_commands_select_the_terminals_workspace_before_closing_it());
+            throw new Error(
+              m.shell_commands_select_the_terminals_workspace_before_closing_it(
+                {},
+                { locale: getLocale() }
+              )
+            );
           }
           const rawComputer = window.route.search.computer;
           const computerId = normalizeComputerId(
@@ -148,7 +159,12 @@ export class TerminalWindowClose {
               )
           )
         ) {
-          throw new Error(m.shell_commands_the_terminal_changed_while_closing_try_again());
+          throw new Error(
+            m.shell_commands_the_terminal_changed_while_closing_try_again(
+              {},
+              { locale: getLocale() }
+            )
+          );
         }
         // Keep close admission locked until every independent request settles,
         // including after a partial failure, so a retry cannot overlap this batch.
@@ -173,7 +189,10 @@ export class TerminalWindowClose {
                   ));
               if (exit === null)
                 throw new Error(
-                  m.shell_commands_terminal_termination_was_not_confirmed_try_again()
+                  m.shell_commands_terminal_termination_was_not_confirmed_try_again(
+                    {},
+                    { locale: getLocale() }
+                  )
                 );
             } catch (error) {
               if (!(
@@ -195,11 +214,11 @@ export class TerminalWindowClose {
         if (failure) throw failure.reason;
         return isCurrent();
       } catch (error) {
-        toast.error(m.shell_commands_could_not_close_terminal(), {
+        toast.error(m.shell_commands_could_not_close_terminal({}, { locale: getLocale() }), {
           description:
             error instanceof Error
               ? error.message
-              : m.shell_commands_try_closing_the_window_again(),
+              : m.shell_commands_try_closing_the_window_again({}, { locale: getLocale() }),
         });
         return false;
       }

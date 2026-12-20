@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
@@ -5,14 +6,16 @@ import { useState } from "react";
 
 import type { MoveChild } from "@/systems/session/lib/session-move-view";
 
-function childAction(child: MoveChild) {
+function childAction(child: MoveChild, locale: Locale = getLocale()) {
   switch (child.kind) {
     case "side":
-      return m.session_moves_close_side_chat();
+      return m.session_moves_close_side_chat({}, { locale });
     case "subagent":
-      return m.session_moves_stop_subagent();
+      return m.session_moves_stop_subagent({}, { locale });
     case "session":
-      return child.unverified ? m.session_moves_retry_stop() : m.session_moves_stop_session();
+      return child.unverified
+        ? m.session_moves_retry_stop({}, { locale })
+        : m.session_moves_stop_session({}, { locale });
   }
 }
 
@@ -103,7 +106,7 @@ export function SessionMoveChildrenView({
               type="button"
               variant="outline"
             >
-              {confirm ? confirmation : childAction(child)}
+              {confirm ? confirmation : childAction(child, locale)}
             </Button>
           </div>
         );

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useEffect } from "react";
 import { toast } from "@compozy/ui";
@@ -8,8 +9,8 @@ import { toast } from "@compozy/ui";
  */
 export function OsRouteNotFound() {
   useEffect(() => {
-    toast.message(m.shell_page_not_found(), {
-      description: m.shell_that_link_doesnt_open_anything(),
+    toast.message(m.shell_page_not_found({}, { locale: getLocale() }), {
+      description: m.shell_that_link_doesnt_open_anything({}, { locale: getLocale() }),
     });
   }, []);
   return null;

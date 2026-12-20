@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -107,7 +108,7 @@ function BrowserSettingsContent({
 }) {
   const locale = useLocale();
 
-  const api = browserSettingsApi(scope);
+  const api = browserSettingsApi(scope, locale);
   const preferences = useBrowserPreferences(scope.computerId);
   const profiles = useQuery(api.profiles);
   const policy = useQuery(api.policies);
@@ -211,7 +212,7 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
   });
   const engine = query.data?.engine;
   const installing = install.isPending || engine?.state === "installing";
-  const status = engineStatus(installing, query.isPending, engine);
+  const status = engineStatus(installing, query.isPending, engine, locale);
   return (
     <SettingsGroup
       title={
@@ -260,10 +261,17 @@ function BrowserEngine({ api, viewer }: { api: BrowserSettingsApi; viewer: boole
 
 type Engine = OperationResponse<"browserStatus", 200>["engine"];
 
-function engineStatus(installing: boolean, checking: boolean, engine: Engine | undefined) {
-  if (installing) return m.web_routes_installing();
-  if (checking) return m.web_routes_checking();
-  return engine?.state === "installed" ? m.web_routes_installed() : m.web_routes_setup_required();
+function engineStatus(
+  installing: boolean,
+  checking: boolean,
+  engine: Engine | undefined,
+  locale: Locale = getLocale()
+) {
+  if (installing) return m.web_routes_installing({}, { locale });
+  if (checking) return m.web_routes_checking({}, { locale });
+  return engine?.state === "installed"
+    ? m.web_routes_installed({}, { locale })
+    : m.web_routes_setup_required({}, { locale });
 }
 
 type EngineStatus = ReturnType<typeof engineStatus>;

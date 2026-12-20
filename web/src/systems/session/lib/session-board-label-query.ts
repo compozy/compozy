@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
@@ -145,9 +146,10 @@ export function scopeLabelBoardFilters(options: {
 export function isValidBoardLabelProjectionPage(
   page: SessionCatalogPageResponse,
   filters: SessionListFilters,
-  options?: LabelBucketsValidationOptions
+  options?: LabelBucketsValidationOptions,
+  locale: Locale = getLocale()
 ): boolean {
-  return isValidSessionCatalogPageLabelContract(filters, page, options);
+  return isValidSessionCatalogPageLabelContract(filters, page, options, locale);
 }
 
 export interface HeadBucketStatus {
@@ -209,7 +211,8 @@ export function evaluateBoardLabelHeadQueries(
     computerId: ComputerId,
     profileId: string,
     filters: SessionListFilters
-  ) => LabeledHeadGateDecision
+  ) => LabeledHeadGateDecision,
+  locale: Locale = getLocale()
 ) {
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
   const missingAxisTotals = new Map<string, number>();
@@ -279,7 +282,8 @@ export function evaluateBoardLabelHeadQueries(
       !isValidSessionCatalogPageLabelContract(
         spec.filters,
         query.data,
-        expectedActiveLabelIds ? { expectedActiveLabelIds } : undefined
+        expectedActiveLabelIds ? { expectedActiveLabelIds } : undefined,
+        locale
       ) ||
       !validMissingAxisTotal
     ) {

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 /**
  * The Model filter's values and list: `provider/model` for one model and `provider/*` for any model
@@ -44,12 +45,13 @@ export interface RuntimeModelFilterOption {
 export function runtimeModelFilterOptions(
   providers: readonly RuntimeProviderOption[],
   models: readonly RuntimeModelOption[],
-  values: readonly string[] = []
+  values: readonly string[] = [],
+  locale: Locale = getLocale()
 ): RuntimeModelFilterOption[] {
   const options: RuntimeModelFilterOption[] = [
     ...providers.map(provider => ({
       value: runtimeAnyModelFilterValue(provider.id),
-      label: m.web_core_any_name_model({ name: provider.name }),
+      label: m.web_core_any_name_model({ name: provider.name }, { locale }),
       provider: provider.id,
     })),
     ...models.map(model => ({
@@ -65,7 +67,7 @@ export function runtimeModelFilterOptions(
     const model = value.slice(provider.length + 1);
     options.push({
       value,
-      label: model === ANY_MODEL ? m.web_core_any_provider_model({ provider }) : model,
+      label: model === ANY_MODEL ? m.web_core_any_provider_model({ provider }, { locale }) : model,
       provider,
     });
   }
@@ -78,14 +80,17 @@ export function toggledRuntimeModelFilterValue(values: readonly string[], value:
 }
 
 /** The selector's list, with the chosen models checked and pinned on top beside the favorites. */
-export function runtimeModelFilterList(input: {
-  providers: readonly RuntimeProviderOption[];
-  models: readonly RuntimeModelOption[];
-  query: string;
-  rail: RailFilter;
-  favorites: ReadonlySet<string>;
-  selected: ReadonlySet<string>;
-}): RuntimeListModel {
+export function runtimeModelFilterList(
+  input: {
+    providers: readonly RuntimeProviderOption[];
+    models: readonly RuntimeModelOption[];
+    query: string;
+    rail: RailFilter;
+    favorites: ReadonlySet<string>;
+    selected: ReadonlySet<string>;
+  },
+  locale: Locale = getLocale()
+): RuntimeListModel {
   const { providers, query, rail, favorites, selected } = input;
   // The filter reads history: a model this computer cannot run now still names past sessions.
   const models = input.models.map(model =>
@@ -114,10 +119,10 @@ export function runtimeModelFilterList(input: {
     rail !== "all"
       ? list.pinnedHeading
       : chosen.length === 0
-        ? m.web_core_favorites()
+        ? m.web_core_favorites({}, { locale })
         : starred
-          ? m.web_core_selected_favorites()
-          : m.web_core_selected();
+          ? m.web_core_selected_favorites({}, { locale })
+          : m.web_core_selected({}, { locale });
   return {
     ...list,
     pinnedHeading,

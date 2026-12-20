@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { ShellSnapshot, ShellStateName } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
@@ -36,7 +37,7 @@ export function formatUpgradeStep(step: unknown): string {
   const text = publicSafeText(step, "");
   if (!text) return "";
   const match = /^step_(\d+)(?:_|$)/iu.exec(text);
-  return match ? m.desktop_boot_step({ number: match[1]! }) : text;
+  return match ? m.desktop_boot_step({ number: match[1]! }, { locale: getLocale() }) : text;
 }
 
 /** The headline: errors name their cause; journeys that upgrade data read as an update. */
@@ -47,7 +48,7 @@ export function titleFor(snapshot: ShellSnapshot, view: JourneyView): string {
   }
   const inJourney = view.layout === "journey";
   if (inJourney && (snapshot.from_version || (view.current === "migrate" && view.work === null))) {
-    return m.desktop_boot_updating();
+    return m.desktop_boot_updating({}, { locale: getLocale() });
   }
   if (inJourney && snapshot.state !== "updating") return TITLES.provisioning();
   return TITLES[snapshot.state]();
@@ -57,8 +58,8 @@ function skewMessage(snapshot: ShellSnapshot): string {
   const runtime = publicSafeText(snapshot.runtime, "");
   const needed = publicSafeText(snapshot.needed, "");
   return snapshot.newer === true
-    ? m.desktop_boot_newer({ needed, runtime })
-    : m.desktop_boot_older({ runtime, needed });
+    ? m.desktop_boot_newer({ needed, runtime }, { locale: getLocale() })
+    : m.desktop_boot_older({ runtime, needed }, { locale: getLocale() });
 }
 
 /** The one-line reason under the headline; null when the headline says enough. */
@@ -68,16 +69,18 @@ export function detailFor(
 ): string | null {
   const message = publicSafeText(snapshot.message, "");
   if (message) return message;
-  const target = snapshot.to_version ? m.desktop_boot_target({ version: snapshot.to_version }) : "";
+  const target = snapshot.to_version
+    ? m.desktop_boot_target({ version: snapshot.to_version }, { locale: getLocale() })
+    : "";
   switch (snapshot.state) {
     case "error":
       return publicSafeText(snapshot.boot?.failure || snapshot.error?.safe_message, "") || null;
     case "skew":
       return skewMessage(snapshot);
     case "disconnected":
-      return m.desktop_boot_disconnected();
+      return m.desktop_boot_disconnected({}, { locale: getLocale() });
     case "updating":
-      return m.desktop_boot_pause();
+      return m.desktop_boot_pause({}, { locale: getLocale() });
     default:
       break;
   }
@@ -89,43 +92,48 @@ export function detailFor(
       snapshot.total === undefined &&
       snapshot.pct === undefined
     ) {
-      return m.desktop_boot_prepare();
+      return m.desktop_boot_prepare({}, { locale: getLocale() });
     }
     return snapshot.work === "sessions"
-      ? m.desktop_boot_history({ target })
-      : m.desktop_boot_data({ target });
+      ? m.desktop_boot_history({ target }, { locale: getLocale() })
+      : m.desktop_boot_data({ target }, { locale: getLocale() });
   }
   if (view.layout === "journey" && view.current === "install") {
-    return snapshot.from_version ? m.desktop_boot_install_new() : m.desktop_boot_install_first();
+    return snapshot.from_version
+      ? m.desktop_boot_install_new({}, { locale: getLocale() })
+      : m.desktop_boot_install_first({}, { locale: getLocale() });
   }
   const step = readinessLine(snapshot.boot);
   if (step) return step;
   if (snapshot.state === "starting" && snapshot.boot?.retry_reason === "database_in_use") {
-    return m.desktop_boot_busy();
+    return m.desktop_boot_busy({}, { locale: getLocale() });
   }
   if (view.layout === "journey" && (view.current === "start" || view.current === "connect")) {
-    return m.desktop_boot_start_data();
+    return m.desktop_boot_start_data({}, { locale: getLocale() });
   }
   if (snapshot.state === "starting" && (snapshot.attempt ?? 1) > 1) {
-    return m.desktop_boot_retry_runtime();
+    return m.desktop_boot_retry_runtime({}, { locale: getLocale() });
   }
   return null;
 }
 
 export function workNameFor(step: StepId, unit: "sessions" | "records" | undefined): string {
-  if (step === "migrate" && unit === "sessions") return m.desktop_boot_upgrade_sessions();
-  if (step === "migrate" && unit === undefined) return m.desktop_boot_update_data();
+  if (step === "migrate" && unit === "sessions")
+    return m.desktop_boot_upgrade_sessions({}, { locale: getLocale() });
+  if (step === "migrate" && unit === undefined)
+    return m.desktop_boot_update_data({}, { locale: getLocale() });
   return WORK_NAMES[step]();
 }
 
 /** Remaining time in plain words, or a holding line while the rate is unknown. */
 export function estimateFor(minutesLeft: number | null, total: number, stalled: boolean): string {
-  if (stalled) return m.desktop_boot_waiting_runtime();
-  if (total <= 0) return m.desktop_boot_counting();
-  if (minutesLeft === null) return m.desktop_boot_estimating();
-  if (minutesLeft < 1) return m.desktop_boot_minute();
-  if (minutesLeft < 90) return m.desktop_boot_minutes({ count: Math.round(minutesLeft) });
-  return m.desktop_boot_hours({ count: Math.round(minutesLeft / 60) });
+  if (stalled) return m.desktop_boot_waiting_runtime({}, { locale: getLocale() });
+  if (total <= 0) return m.desktop_boot_counting({}, { locale: getLocale() });
+  if (minutesLeft === null) return m.desktop_boot_estimating({}, { locale: getLocale() });
+  if (minutesLeft < 1) return m.desktop_boot_minute({}, { locale: getLocale() });
+  if (minutesLeft < 90)
+    return m.desktop_boot_minutes({ count: Math.round(minutesLeft) }, { locale: getLocale() });
+  return m.desktop_boot_hours({ count: Math.round(minutesLeft / 60) }, { locale: getLocale() });
 }
 
 /** `m:ss` under an hour, `h:mm:ss` above: a clock reads as "still counting" at a glance. */
@@ -140,17 +148,17 @@ export function clock(seconds: number): string {
 export function statusWordFor(snapshot: ShellSnapshot, view: JourneyView): string {
   switch (snapshot.state) {
     case "product":
-      return m.desktop_boot_ready();
+      return m.desktop_boot_ready({}, { locale: getLocale() });
     case "disconnected":
-      return m.desktop_boot_reconnecting();
+      return m.desktop_boot_reconnecting({}, { locale: getLocale() });
     case "skew":
-      return m.desktop_boot_needs_you();
+      return m.desktop_boot_needs_you({}, { locale: getLocale() });
     case "error":
-      return m.desktop_boot_failed();
+      return m.desktop_boot_failed({}, { locale: getLocale() });
     default:
       // The clock beside the word is total boot time, so a stall reads as waiting, not a duration.
       return view.stalled || snapshot.boot?.wait
-        ? m.desktop_boot_waiting()
-        : m.desktop_boot_working();
+        ? m.desktop_boot_waiting({}, { locale: getLocale() })
+        : m.desktop_boot_working({}, { locale: getLocale() });
   }
 }

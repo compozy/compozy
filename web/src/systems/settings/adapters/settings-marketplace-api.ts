@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
@@ -19,7 +20,7 @@ export async function getSettingsMarketplace(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_marketplace_settings(),
+        m.settings_forms_failed_to_load_marketplace_settings({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -29,7 +30,7 @@ export async function getSettingsMarketplace(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_marketplace_settings()
+    m.settings_forms_failed_to_load_marketplace_settings({}, { locale: getLocale() })
   );
 }
 
@@ -43,7 +44,7 @@ export async function updateSettingsMarketplace(
   });
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_marketplace_settings(),
+      m.settings_forms_failed_to_update_marketplace_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -51,6 +52,6 @@ export async function updateSettingsMarketplace(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_marketplace_settings()
+    m.settings_forms_failed_to_update_marketplace_settings({}, { locale: getLocale() })
   );
 }

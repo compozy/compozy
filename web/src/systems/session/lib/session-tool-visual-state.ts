@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 // Tool visual hierarchy (ADR-009): a tool row communicates exactly two axes —
 // status (live / settled / absorbed failure / stopped / turn-ending failure /
@@ -41,26 +42,26 @@ export interface SessionToolVisualInput {
   turnFailed?: boolean;
 }
 
-const STATUS_LABEL: Record<SessionToolVisualStatus, string> = {
+const STATUS_LABEL = (locale: Locale): Record<SessionToolVisualStatus, string> => ({
   get live() {
-    return m.transcript_tools_running();
+    return m.transcript_tools_running({}, { locale });
   },
   get settled() {
-    return m.transcript_tools_done();
+    return m.transcript_tools_done({}, { locale });
   },
   get absorbed() {
-    return m.transcript_tools_failed_turn_continued();
+    return m.transcript_tools_failed_turn_continued({}, { locale });
   },
   get stopped() {
-    return m.transcript_tools_stopped();
+    return m.transcript_tools_stopped({}, { locale });
   },
   get failed() {
-    return m.transcript_tools_failed();
+    return m.transcript_tools_failed({}, { locale });
   },
   get empty() {
-    return m.transcript_tools_empty();
+    return m.transcript_tools_empty({}, { locale });
   },
-};
+});
 
 const COMMAND_TOOLS = new Set(["Bash"]);
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
@@ -91,10 +92,11 @@ export function toolVisualStatus(input: SessionToolVisualInput): SessionToolVisu
 
 export function toolVisualState(
   toolName: string,
-  input: SessionToolVisualInput
+  input: SessionToolVisualInput,
+  locale: Locale = getLocale()
 ): SessionToolVisualState {
   const status = toolVisualStatus(input);
-  return { status, kind: toolVisualKind(toolName), statusLabel: STATUS_LABEL[status] };
+  return { status, kind: toolVisualKind(toolName), statusLabel: STATUS_LABEL(locale)[status] };
 }
 
 /** The live row sentence: verb from the kind, preview from the production summary extractor. */
@@ -109,17 +111,19 @@ export interface SessionLiveToolLabel {
 export function liveToolLabel(
   toolName: string,
   args: Record<string, unknown> = {},
-  title?: string
+  title?: string,
+  locale: Locale = getLocale()
 ): SessionLiveToolLabel {
   const display = resolveToolDisplay(
     { toolName, args, ...(title ? { toolTitle: title } : {}) },
-    "active"
+    "active",
+    locale
   );
   const preview = display.target ?? null;
   return { verb: display.verb, preview, text: toolDisplaySentence(display) };
 }
 
 /** The parallel row sentence: one honest count, never one row per call. */
-export function parallelToolLabel(count: number): string {
-  return m.transcript_tools_running_count_tools({ count });
+export function parallelToolLabel(count: number, locale: Locale = getLocale()): string {
+  return m.transcript_tools_running_count_tools({ count }, { locale });
 }

@@ -117,7 +117,9 @@ function SingleSessionDeleteDialog({
   const targetProcessCount = processCount ?? sessionRunningProcesses(session);
   const runningProcessCount = targetProcessCount + (childSessions?.includedProcessCount ?? 0);
   const processChoice =
-    runningProcessCount > 0 ? sessionProcessChoiceCopy("delete", 1, runningProcessCount) : null;
+    runningProcessCount > 0
+      ? sessionProcessChoiceCopy("delete", 1, runningProcessCount, locale)
+      : null;
   return (
     <Dialog
       open={open}

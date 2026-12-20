@@ -35,7 +35,7 @@ export function ScheduledBriefingCard({
 }) {
   const locale = useLocale();
 
-  const payload = reportPayload(data);
+  const payload = reportPayload(data, locale);
   const title = payload.summary?.title || m.session_background_scheduled_briefing({}, { locale });
   const body = payload.summary?.body || payload.detail || "";
   const lines = briefingParagraphs(body);

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
@@ -93,7 +94,7 @@ export function useCmdPaletteDeclarativeView({
       ? activeChipState.value
       : (envelope?.payload.chrome?.active_chip ?? null);
   const currentPending = pendingConfirm?.viewId === viewId ? pendingConfirm : null;
-  const definition = viewDefinition(viewId, envelope);
+  const definition = viewDefinition(viewId, envelope, locale);
   const executeAction = async (
     action: CmdPaletteViewAction,
     values: Readonly<Record<string, unknown>>,
@@ -103,7 +104,7 @@ export function useCmdPaletteDeclarativeView({
       throw new Error(
         m.shell_commands_this_view_action_requires_a_live_view_program({}, { locale })
       );
-    const command = commandForViewAction(viewId, action, registry);
+    const command = commandForViewAction(viewId, action, registry, locale);
     const outcome = await dispatch.run(command, { args: values, confirmed });
     if (outcome.status === "refused") throw new Error(outcome.reason);
     if (
@@ -127,19 +128,23 @@ export function useCmdPaletteDeclarativeView({
   };
 
   const content = envelope
-    ? contentForEnvelope({
-        activeChip,
-        envelope,
-        query,
-        runAction,
-        selectedRow,
-        setActiveChip: value => setActiveChipState({ revision: envelope.revision, value, viewId }),
-        setSelectedRow: value => setSelectedRowState({ value, viewId }),
-        filterLocally: hostFiltersLocally(envelope.payload.chrome),
-      })
+    ? contentForEnvelope(
+        {
+          activeChip,
+          envelope,
+          query,
+          runAction,
+          selectedRow,
+          setActiveChip: value =>
+            setActiveChipState({ revision: envelope.revision, value, viewId }),
+          setSelectedRow: value => setSelectedRowState({ value, viewId }),
+          filterLocally: hostFiltersLocally(envelope.payload.chrome),
+        },
+        locale
+      )
     : request.isPending
-      ? loadingFrame(m.shell_commands_loading_view({}, { locale }))
-      : emptyFrame(m.shell_commands_view_unavailable({}, { locale }));
+      ? loadingFrame(m.shell_commands_loading_view({}, { locale }), locale)
+      : emptyFrame(m.shell_commands_view_unavailable({}, { locale }), locale);
 
   return {
     definition,
@@ -161,29 +166,33 @@ export function useCmdPaletteDeclarativeView({
   };
 }
 
-export function contentForEnvelope(input: {
-  activeChip: string | null;
-  envelope: CmdPaletteViewEnvelope;
-  query: string;
-  runAction: (
-    action: CmdPaletteViewAction | undefined,
-    values?: Readonly<Record<string, unknown>>
-  ) => Promise<void>;
-  selectedRow: string;
-  setActiveChip: (id: string | null) => void;
-  setSelectedRow: (id: string) => void;
-  filterLocally?: boolean;
-  runHandler?: (handler: string, args: readonly unknown[], controlled: boolean) => void;
-}): PaletteViewContent {
+export function contentForEnvelope(
+  input: {
+    activeChip: string | null;
+    envelope: CmdPaletteViewEnvelope;
+    query: string;
+    runAction: (
+      action: CmdPaletteViewAction | undefined,
+      values?: Readonly<Record<string, unknown>>
+    ) => Promise<void>;
+    selectedRow: string;
+    setActiveChip: (id: string | null) => void;
+    setSelectedRow: (id: string) => void;
+    filterLocally?: boolean;
+    runHandler?: (handler: string, args: readonly unknown[], controlled: boolean) => void;
+  },
+  locale: Locale = getLocale()
+): PaletteViewContent {
   const { envelope, runAction } = input;
   switch (envelope.kind) {
     case "list":
-      return listContent(input);
+      return listContent(input, locale);
     case "detail":
       return bodyContent(
         "detail",
         <PaletteDetailView detail={envelope.payload.detail ?? null} onAction={runAction} />,
-        chromeHeader(envelope.payload)
+        chromeHeader(envelope.payload),
+        locale
       );
     case "form":
       return envelope.payload.form
@@ -201,9 +210,10 @@ export function contentForEnvelope(input: {
                 return runAction(action, values);
               }}
             />,
-            chromeHeader(envelope.payload)
+            chromeHeader(envelope.payload),
+            locale
           )
-        : emptyFrame(m.shell_commands_form_unavailable());
+        : emptyFrame(m.shell_commands_form_unavailable({}, { locale }), locale);
     case "grid":
       return envelope.payload.grid
         ? bodyContent(
@@ -218,27 +228,35 @@ export function contentForEnvelope(input: {
               onAction={action => void runAction(action)}
               onSelectionChange={input.setSelectedRow}
             />,
-            chromeHeader(envelope.payload, paginationControl(envelope.payload, input.runHandler))
+            chromeHeader(
+              envelope.payload,
+              paginationControl(envelope.payload, input.runHandler, locale)
+            ),
+            locale
           )
-        : emptyFrame(m.shell_commands_grid_unavailable());
+        : emptyFrame(m.shell_commands_grid_unavailable({}, { locale }), locale);
     default:
       return emptyFrame(
-        m.shell_commands_this_host_cannot_render_the_view_kind({ kind: envelope.kind })
+        m.shell_commands_this_host_cannot_render_the_view_kind({ kind: envelope.kind }, { locale }),
+        locale
       );
   }
 }
 
-function listContent(input: {
-  activeChip: string | null;
-  envelope: CmdPaletteViewEnvelope;
-  query: string;
-  runAction: (action: CmdPaletteViewAction | undefined) => Promise<void>;
-  selectedRow: string;
-  setActiveChip: (id: string | null) => void;
-  setSelectedRow: (id: string) => void;
-  filterLocally?: boolean;
-  runHandler?: (handler: string, args: readonly unknown[], controlled: boolean) => void;
-}): PaletteViewContent {
+function listContent(
+  input: {
+    activeChip: string | null;
+    envelope: CmdPaletteViewEnvelope;
+    query: string;
+    runAction: (action: CmdPaletteViewAction | undefined) => Promise<void>;
+    selectedRow: string;
+    setActiveChip: (id: string | null) => void;
+    setSelectedRow: (id: string) => void;
+    filterLocally?: boolean;
+    runHandler?: (handler: string, args: readonly unknown[], controlled: boolean) => void;
+  },
+  locale: Locale = getLocale()
+): PaletteViewContent {
   const payload = input.envelope.payload;
   const rows = (payload.sections ?? []).flatMap(section => section.rows);
   const filterLocally = input.filterLocally ?? hostFiltersLocally(payload.chrome);
@@ -271,11 +289,11 @@ function listContent(input: {
           onChange={input.setActiveChip}
         />
       ) : null,
-      paginationControl(payload, input.runHandler)
+      paginationControl(payload, input.runHandler, locale)
     ),
     empty: payload.chrome?.is_loading ? null : (
       <OsPaletteViewNote placement="empty">
-        {payload.empty?.title ?? m.shell_commands_no_items_yet()}
+        {payload.empty?.title ?? m.shell_commands_no_items_yet({}, { locale })}
         {payload.empty?.hint ? ` — ${payload.empty.hint}` : ""}
       </OsPaletteViewNote>
     ),
@@ -286,7 +304,10 @@ function listContent(input: {
         onAction={action => void input.runAction(action)}
       />
     ) : undefined,
-    backHint: input.activeChip === null ? m.shell_commands_back() : m.shell_commands_clear_filter(),
+    backHint:
+      input.activeChip === null
+        ? m.shell_commands_back({}, { locale })
+        : m.shell_commands_clear_filter({}, { locale }),
     resetKey: input.activeChip ?? "all",
     onSelectionChange: input.setSelectedRow,
     onEmptyQueryBackspace: () => {
@@ -300,7 +321,8 @@ function listContent(input: {
 function bodyContent(
   kind: "detail" | "form" | "grid",
   body: React.ReactNode,
-  header: React.ReactNode = null
+  header: React.ReactNode = null,
+  locale: Locale = getLocale()
 ): PaletteViewContent {
   return {
     kind,
@@ -309,28 +331,28 @@ function bodyContent(
     header,
     empty: null,
     note: null,
-    backHint: m.shell_commands_back(),
+    backHint: m.shell_commands_back({}, { locale }),
     resetKey: kind,
     onEmptyQueryBackspace: () => false,
   };
 }
 
 /** A view whose first read is out: rows' shape under one busy region, never a sentence. */
-export function loadingFrame(label: string): PaletteViewContent {
+export function loadingFrame(label: string, locale: Locale = getLocale()): PaletteViewContent {
   return {
-    ...emptyFrame(label),
+    ...emptyFrame(label, locale),
     empty: <OsPaletteRowsSkeleton count={5} label={label} />,
   };
 }
 
-export function emptyFrame(message: string): PaletteViewContent {
+export function emptyFrame(message: string, locale: Locale = getLocale()): PaletteViewContent {
   return {
     kind: "list",
     rows: [],
     header: null,
     empty: <OsPaletteViewNote placement="empty">{message}</OsPaletteViewNote>,
     note: null,
-    backHint: m.shell_commands_back(),
+    backHint: m.shell_commands_back({}, { locale }),
     resetKey: message,
     onEmptyQueryBackspace: () => false,
   };
@@ -338,17 +360,19 @@ export function emptyFrame(message: string): PaletteViewContent {
 
 export function viewDefinition(
   viewId: string,
-  envelope: CmdPaletteViewEnvelope | undefined
+  envelope: CmdPaletteViewEnvelope | undefined,
+  locale: Locale = getLocale()
 ): PaletteViewDefinition {
   const source = extensionName(viewId);
   return {
     id: viewId,
     title: envelope?.title ?? viewId,
     icon: Blocks,
-    placeholder: envelope?.payload.chrome?.search_placeholder ?? m.shell_commands_search_view(),
+    placeholder:
+      envelope?.payload.chrome?.search_placeholder ?? m.shell_commands_search_view({}, { locale }),
     enterHint: "open",
     description: source
-      ? m.shell_commands_from({ value: envelope?.title ?? viewId, source })
+      ? m.shell_commands_from({ value: envelope?.title ?? viewId, source }, { locale })
       : (envelope?.title ?? viewId),
   };
 }
@@ -369,14 +393,17 @@ function primaryAction(row: CmdPaletteViewRow): CmdPaletteViewAction | undefined
 
 function paginationControl(
   payload: CmdPaletteViewPayload,
-  runHandler: ((handler: string, args: readonly unknown[], controlled: boolean) => void) | undefined
+  runHandler:
+    | ((handler: string, args: readonly unknown[], controlled: boolean) => void)
+    | undefined,
+  locale: Locale = getLocale()
 ): React.ReactNode {
   const handler = payload.chrome?.on_load_more;
   if (!payload.chrome?.pagination?.has_more || !handler || !runHandler) return null;
   return (
     <div className="flex justify-center border-b border-line px-3 py-2">
       <Button size="sm" variant="secondary" onClick={() => runHandler(handler, [], false)}>
-        {m.shell_commands_load_more()}
+        {m.shell_commands_load_more({}, { locale })}
       </Button>
     </div>
   );

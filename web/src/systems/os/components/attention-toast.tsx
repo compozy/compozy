@@ -126,7 +126,7 @@ function FinishedToast({ delivery, identityOf, onActivate }: DeliveryToastProps<
       testId="os-attention-toast-finished"
       mark={<AttentionAgentMark fallback={<SessionBadgeGlyph badge="done" />} target={single} />}
       title={single.title}
-      body={finishedDeliveryBody(single)}
+      body={finishedDeliveryBody(single, locale)}
       meta={[single.workspaceLabel, identityOf(single.agentName).label].filter(Boolean).join(" · ")}
       onActivate={onActivate}
     />
@@ -166,7 +166,9 @@ function McpAuthToast({
   delivery,
   onActivate,
 }: Omit<DeliveryToastProps<"mcp-auth">, "identityOf">) {
-  const { title, body, meta } = mcpAuthNoticeContent(delivery);
+  const locale = useLocale();
+
+  const { title, body, meta } = mcpAuthNoticeContent(delivery, locale);
   return (
     <ToastFrame
       testId="os-attention-toast-mcp-auth"

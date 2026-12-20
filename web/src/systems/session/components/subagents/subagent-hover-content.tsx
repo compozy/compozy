@@ -64,11 +64,13 @@ function hoverFactTitle(fact: HoverFact): string | undefined {
 
 /** An isolated subagent's worktree facts, for the surfaces that reveal them. */
 export function SubagentWorktreeFactRows({ subagent }: { subagent: SubagentView }) {
+  const locale = useLocale();
+
   const worktree = subagentWorktree(subagent);
   if (!worktree) return null;
   return (
     <div className="flex flex-col gap-1" data-slot="subagent-worktree-facts">
-      {subagentWorktreeFacts(worktree).map(fact => (
+      {subagentWorktreeFacts(worktree, locale).map(fact => (
         <PropertyRow
           key={fact.label}
           variant="facts"
@@ -106,17 +108,17 @@ export function SubagentHoverContent({
 
   const runtime = subagentRuntimeLabel(subagent);
   const failed = subagent.status === "failed";
-  const display = subagentDisplay(subagent, { stale });
+  const display = subagentDisplay(subagent, { stale }, locale);
   const preview = subagentHoverPreview(subagent);
   const worktree = subagentWorktree(subagent);
   // The isolated worktree's own name replaces a generic location Worktree row.
   const facts: HoverFact[] = [
-    ...subagentLocationRows(location, parentLocation).flatMap(row =>
+    ...subagentLocationRows(location, parentLocation, locale).flatMap(row =>
       worktree !== null && row.label === m.session_subagents_worktree({}, { locale })
         ? []
         : [{ label: row.label, kind: "mono" as const, value: row.value }]
     ),
-    ...(worktree ? subagentWorktreeFacts(worktree) : []),
+    ...(worktree ? subagentWorktreeFacts(worktree, locale) : []),
   ];
 
   return (

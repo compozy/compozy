@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { replaceEqualDeep, type QueryClient } from "@tanstack/react-query";
 import { shallowEqual } from "@xstate/store";
 
@@ -236,7 +237,8 @@ export abstract class WindowManagerRuntimeCore {
               this.config(),
               this.reduceMotion,
               previous.activeDesktopId,
-              client.activeDesktopId
+              client.activeDesktopId,
+              getLocale()
             )
           : null,
     });
@@ -346,7 +348,7 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private reportClientUnavailable(): void {
-    reportClientUnavailable();
+    reportClientUnavailable(getLocale());
     this.publish();
   }
 
@@ -470,7 +472,7 @@ export abstract class WindowManagerRuntimeCore {
         if (command.commandId === "window.navigate") {
           this.navigationEvents.failed(binding, command, snapshot, error);
         }
-        reportCommandRefused(requestId, error, revision, binding);
+        reportCommandRefused(requestId, error, revision, binding, getLocale());
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {
           if (queued.resolveOpen && retry) {
             const recovered = this.awaitConflictRecovery(deadline);

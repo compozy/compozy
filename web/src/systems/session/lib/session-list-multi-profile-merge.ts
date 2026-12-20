@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
@@ -79,14 +80,20 @@ export interface ThreadUnit {
   sortTuple: CommonLabelSortTuple | null;
 }
 
-export function compareThreadUnits(a: ThreadUnit, b: ThreadUnit, sort: SessionListSort): number {
+export function compareThreadUnits(
+  a: ThreadUnit,
+  b: ThreadUnit,
+  sort: SessionListSort,
+  locale: Locale = getLocale()
+): number {
   if (a.sortTuple && b.sortTuple) {
     return compareCommonLabelSortTuples(a.sortTuple, b.sortTuple);
   }
   return compareSessionThreadUnits(
     { owner: a.root, ownerId: a.rootId, sourceKey: a.sourceKey },
     { owner: b.root, ownerId: b.rootId, sourceKey: b.sourceKey },
-    sort
+    sort,
+    locale
   );
 }
 

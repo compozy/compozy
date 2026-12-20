@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -119,6 +120,8 @@ function promptRequestFromAction(
  * daemon resolves the active turn at admission and echoes it (invariant 6).
  */
 export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
   const profile = useSessionRuntimeRenderContext()?.sessionProfileName;
@@ -128,7 +131,7 @@ export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
 
   return useMutation<SessionPromptSendResult, Error, SendSessionPromptParams>({
     mutationFn: params => {
-      const workspace = requireWorkspace(workspaceId);
+      const workspace = requireWorkspace(workspaceId, locale);
       const request = promptRequestFromAction(params, params.mode);
       return isRemoteComputerId(computerId)
         ? sendSessionPrompt(workspace, params.id, request, undefined, computerId)
@@ -158,7 +161,7 @@ export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
           result: goal,
         });
         if (workspaceId && (goal.snapshot !== null || goal.outcome === "cleared")) {
-          queryClient.setQueryData(keys.goal(requireWorkspace(workspaceId), params.id), {
+          queryClient.setQueryData(keys.goal(requireWorkspace(workspaceId, locale), params.id), {
             goal: goal.snapshot,
           });
         }
@@ -166,7 +169,7 @@ export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
       if (workspaceId != null) {
         void invalidateSessionMutationQueries(
           queryClient,
-          requireWorkspace(workspaceId),
+          requireWorkspace(workspaceId, locale),
           params.id,
           computerId
         );
@@ -176,13 +179,15 @@ export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
 }
 
 export function useCancelQueuedSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { runtimeWorkspaceId } = useActiveWorkspace();
   const workspaceId = resolveWorkspaceId(options.workspaceId, runtimeWorkspaceId);
 
   return useMutation<SessionPromptPayload, Error, CancelQueuedSessionPromptParams>({
     mutationFn: ({ id, queueEntryId }) =>
-      cancelQueuedSessionPrompt(requireWorkspace(workspaceId), id, queueEntryId),
+      cancelQueuedSessionPrompt(requireWorkspace(workspaceId, locale), id, queueEntryId),
     onSettled: (_data, _error, params) => {
       if (workspaceId) void invalidateSessionMutationQueries(queryClient, workspaceId, params.id);
     },

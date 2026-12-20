@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -79,9 +80,13 @@ function windowedTerminalKeys(state: TerminalWindowRouteState, currentWindowId: 
   return keys.sort().join("\n");
 }
 
-function formatTerminalMutationError(error: unknown, fallback: string) {
+function formatTerminalMutationError(
+  error: unknown,
+  fallback: string,
+  locale: Locale = getLocale()
+) {
   if (error instanceof TerminalApiError) {
-    return remoteRejectionMessage(error.code, error.message, error.details);
+    return remoteRejectionMessage(error.code, error.message, error.details, locale);
   }
   return error instanceof Error ? error.message : fallback;
 }
@@ -206,7 +211,11 @@ function useTerminalWindowMutations(input: {
     onSuccess: invalidateTerminalReads,
     onError: error =>
       toast.error(
-        formatTerminalMutationError(error, m.shell_apps_failed_to_close_terminal({}, { locale }))
+        formatTerminalMutationError(
+          error,
+          m.shell_apps_failed_to_close_terminal({}, { locale }),
+          locale
+        )
       ),
   });
   const stop = useMutation({
@@ -224,7 +233,11 @@ function useTerminalWindowMutations(input: {
     onSuccess: invalidateTerminalReads,
     onError: error =>
       toast.error(
-        formatTerminalMutationError(error, m.shell_apps_failed_to_stop_command({}, { locale }))
+        formatTerminalMutationError(
+          error,
+          m.shell_apps_failed_to_stop_command({}, { locale }),
+          locale
+        )
       ),
   });
   const answer = useTerminalInputAnswer(workspaceId, {
@@ -232,7 +245,7 @@ function useTerminalWindowMutations(input: {
     onSuccess: invalidateTerminalReads,
     onError: error =>
       toast.error(
-        formatTerminalMutationError(error, m.shell_apps_failed_to_answer({}, { locale }))
+        formatTerminalMutationError(error, m.shell_apps_failed_to_answer({}, { locale }), locale)
       ),
   });
   const reject = useMutation({
@@ -257,7 +270,7 @@ function useTerminalWindowMutations(input: {
     onSuccess: invalidateTerminalReads,
     onError: error =>
       toast.error(
-        formatTerminalMutationError(error, m.shell_apps_failed_to_decline({}, { locale }))
+        formatTerminalMutationError(error, m.shell_apps_failed_to_decline({}, { locale }), locale)
       ),
   });
   const wait = useMutation({
@@ -277,7 +290,8 @@ function useTerminalWindowMutations(input: {
       toast.error(
         formatTerminalMutationError(
           error,
-          m.shell_apps_failed_to_wait_for_the_command({}, { locale })
+          m.shell_apps_failed_to_wait_for_the_command({}, { locale }),
+          locale
         )
       ),
   });
@@ -302,7 +316,11 @@ function useTerminalWindowMutations(input: {
     },
     onError: error =>
       toast.error(
-        formatTerminalMutationError(error, m.shell_apps_failed_to_stop_recording({}, { locale }))
+        formatTerminalMutationError(
+          error,
+          m.shell_apps_failed_to_stop_recording({}, { locale }),
+          locale
+        )
       ),
   });
 

@@ -292,11 +292,17 @@ function useSessionTitleSlot(
   showOrigin: boolean,
   title: string
 ) {
+  const locale = useLocale();
+
   const { session, origin } = input;
   const { roomy, compact, phone } = layout;
   const view = useSessionWindowViewState();
   const windowScopeId = useWorktreeScopeId();
-  const glyphState = sessionBadgeSignal(sessionBadgeOf(session), sessionWaitingOn(session)).state;
+  const glyphState = sessionBadgeSignal(
+    sessionBadgeOf(session),
+    sessionWaitingOn(session),
+    locale
+  ).state;
   return {
     start: inWindow ? (
       <SessionListHeadStart

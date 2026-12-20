@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRightLeft, GitFork } from "@compozy/ui/icons";
@@ -57,14 +58,15 @@ export function SessionContinueDivider({ origin, onOpenSource }: SessionContinue
   );
 }
 
-const EMPTY_CHILD_DESCRIPTION = {
-  get continue() {
-    return m.session_dialogs_the_conversation_carried_over_is_sent_with_your();
-  },
-  get fork() {
-    return m.session_dialogs_the_conversation_up_to_the_fork_point_is();
-  },
-} as const;
+const EMPTY_CHILD_DESCRIPTION = (locale: Locale) =>
+  ({
+    get continue() {
+      return m.session_dialogs_the_conversation_carried_over_is_sent_with_your({}, { locale });
+    },
+    get fork() {
+      return m.session_dialogs_the_conversation_up_to_the_fork_point_is({}, { locale });
+    },
+  }) as const;
 
 /** A native clone already holds the source's conversation in the agent's own session. */
 const getNativeCloneDescription = m.session_dialogs_the_agent_already_holds_the_conversation_up_to;
@@ -89,7 +91,7 @@ export function SessionContinueEmptyChild({
         description={
           nativeClone && origin.kind === "fork"
             ? getNativeCloneDescription({}, { locale })
-            : EMPTY_CHILD_DESCRIPTION[origin.kind]
+            : EMPTY_CHILD_DESCRIPTION(locale)[origin.kind]
         }
         fill={false}
         icon={origin.kind === "fork" ? GitFork : ArrowRightLeft}

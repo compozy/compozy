@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Plus, TriangleAlert, UserRound } from "@compozy/ui/icons";
@@ -90,8 +91,8 @@ function PlaceRow({
 }
 
 /** The list row value of a place; User's row matches "user" and "personal" in search. */
-function placeRowValue(place: string) {
-  return place === GLOBAL_SCOPE ? m.agent_user_personal() : place;
+function placeRowValue(place: string, locale: Locale = getLocale()) {
+  return place === GLOBAL_SCOPE ? m.agent_user_personal({}, { locale }) : place;
 }
 
 export interface AgentPlaceOption {
@@ -135,7 +136,7 @@ export function AgentPlaceList({
             onSelect={() => onChange?.(GLOBAL_SCOPE)}
             selected={value === GLOBAL_SCOPE}
             title={m.agent_user({}, { locale })}
-            value={placeRowValue(GLOBAL_SCOPE)}
+            value={placeRowValue(GLOBAL_SCOPE, locale)}
           />
         </CommandSelectGroup>
       ) : null}
@@ -222,8 +223,14 @@ function PickerFrame({
 
 /** One cell per always-on agent that is active: the limit is a full bar, not a sentence. */
 export function AgentLimitMeter({ capacity }: { capacity: AgentInstanceCapacity }) {
+  const locale = useLocale();
+
   return (
-    <span aria-label={agentLimitLine(capacity)} className="flex items-center gap-1" role="img">
+    <span
+      aria-label={agentLimitLine(capacity, locale)}
+      className="flex items-center gap-1"
+      role="img"
+    >
       {Array.from({ length: capacity.limit }, (_, index) => (
         <span className="h-2 flex-1 rounded-xxs bg-warning" key={index} />
       ))}
@@ -239,7 +246,7 @@ function LimitNotice({ capacity }: { capacity: AgentInstanceCapacity }) {
     <div className="flex flex-col gap-2 px-2.5 py-2" data-testid="agent-add-limit">
       <AgentLimitMeter capacity={capacity} />
       <p className="text-small-body text-muted-foreground">
-        <span className="text-fg">{agentLimitLine(capacity)}.</span>
+        <span className="text-fg">{agentLimitLine(capacity, locale)}.</span>
         {m.agent_pause_one_to_make_room({}, { locale })}
       </p>
     </div>
@@ -435,7 +442,7 @@ export function AgentScopePicker({
   return (
     <PickerFrame
       align="end"
-      highlighted={value ? placeRowValue(value) : undefined}
+      highlighted={value ? placeRowValue(value, locale) : undefined}
       onOpenChange={onOpenChange}
       open={open}
       search={none ? undefined : m.agent_search_projects({}, { locale })}

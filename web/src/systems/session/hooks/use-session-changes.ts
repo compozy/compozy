@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
@@ -66,7 +67,7 @@ export interface SessionChangesModel {
 
 class StalePatchError extends Error {
   constructor(path: string) {
-    super(m.session_actions_changes_moved_for_path({ path }));
+    super(m.session_actions_changes_moved_for_path({ path }, { locale: getLocale() }));
     this.name = "StalePatchError";
   }
 }
@@ -149,8 +150,10 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
     let batcher = batchers.get(key);
     if (!batcher) {
       if (batchers.size > 4) batchers.clear();
-      batcher = createPatchBatcher(targets =>
-        getSessionChangePatches(detail, targets, { reveal }).then(response => response.patches)
+      batcher = createPatchBatcher(
+        targets =>
+          getSessionChangePatches(detail, targets, { reveal }).then(response => response.patches),
+        locale
       );
       batchers.set(key, batcher);
     }

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import {
   apiClient,
@@ -39,9 +40,17 @@ function throwRemoteError(fallback: string, response: Response, error: unknown):
 export async function fetchRemoteStatus(signal?: AbortSignal): Promise<RemoteStatusPayload> {
   const { data, error, response } = await apiClient.GET("/api/remote", { signal });
   if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_fetch_remote_access_status(), response, error);
+    throwRemoteError(
+      m.computers_failed_to_fetch_remote_access_status({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.computers_failed_to_fetch_remote_access_status());
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_fetch_remote_access_status({}, { locale: getLocale() })
+  );
 }
 
 export async function patchRemoteStatus(
@@ -50,9 +59,17 @@ export async function patchRemoteStatus(
 ): Promise<RemoteStatusPayload> {
   const { data, error, response } = await apiClient.PATCH("/api/remote", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_update_remote_access_settings(), response, error);
+    throwRemoteError(
+      m.computers_failed_to_update_remote_access_settings({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.computers_failed_to_update_remote_access_settings());
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_remote_access_settings({}, { locale: getLocale() })
+  );
 }
 
 export async function linkRemoteHost(
@@ -61,23 +78,8 @@ export async function linkRemoteHost(
 ): Promise<RemoteLinkResponse> {
   const { data, error, response } = await apiClient.POST("/api/remote/link", { body, signal });
   if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_link_this_computer(), response, error);
-  }
-  return requireResponseData(data, response, m.computers_failed_to_link_this_computer());
-}
-
-export async function unlinkRemoteHost(signal?: AbortSignal): Promise<void> {
-  const { error, response } = await apiClient.DELETE("/api/remote/link", { signal });
-  if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_unlink_this_computer(), response, error);
-  }
-}
-
-export async function fetchRemoteDevices(signal?: AbortSignal): Promise<RemoteDevicesResponse> {
-  const { data, error, response } = await apiClient.GET("/api/remote/devices", { signal });
-  if (apiRequestFailed(response, error)) {
     throwRemoteError(
-      m.computers_failed_to_fetch_devices_allowed_on_this_computer(),
+      m.computers_failed_to_link_this_computer({}, { locale: getLocale() }),
       response,
       error
     );
@@ -85,7 +87,34 @@ export async function fetchRemoteDevices(signal?: AbortSignal): Promise<RemoteDe
   return requireResponseData(
     data,
     response,
-    m.computers_failed_to_fetch_devices_allowed_on_this_computer()
+    m.computers_failed_to_link_this_computer({}, { locale: getLocale() })
+  );
+}
+
+export async function unlinkRemoteHost(signal?: AbortSignal): Promise<void> {
+  const { error, response } = await apiClient.DELETE("/api/remote/link", { signal });
+  if (apiRequestFailed(response, error)) {
+    throwRemoteError(
+      m.computers_failed_to_unlink_this_computer({}, { locale: getLocale() }),
+      response,
+      error
+    );
+  }
+}
+
+export async function fetchRemoteDevices(signal?: AbortSignal): Promise<RemoteDevicesResponse> {
+  const { data, error, response } = await apiClient.GET("/api/remote/devices", { signal });
+  if (apiRequestFailed(response, error)) {
+    throwRemoteError(
+      m.computers_failed_to_fetch_devices_allowed_on_this_computer({}, { locale: getLocale() }),
+      response,
+      error
+    );
+  }
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_fetch_devices_allowed_on_this_computer({}, { locale: getLocale() })
   );
 }
 
@@ -100,9 +129,17 @@ export async function patchRemoteDevice(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_update_device_id({ id }), response, error);
+    throwRemoteError(
+      m.computers_failed_to_update_device_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.computers_failed_to_update_device_id({ id }));
+  return requireResponseData(
+    data,
+    response,
+    m.computers_failed_to_update_device_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function revokeRemoteDevice(id: string, signal?: AbortSignal): Promise<void> {
@@ -111,6 +148,10 @@ export async function revokeRemoteDevice(id: string, signal?: AbortSignal): Prom
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwRemoteError(m.computers_failed_to_revoke_device_id({ id }), response, error);
+    throwRemoteError(
+      m.computers_failed_to_revoke_device_id({ id }, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }

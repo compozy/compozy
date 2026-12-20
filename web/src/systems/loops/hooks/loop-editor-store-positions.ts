@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
@@ -20,7 +21,10 @@ export const loopEditorPositionTransitions = {
       return;
     }
     enqueue.effect(() =>
-      notifyUser({ message: m.loops_could_not_save_node_positions_try_again(), tone: "error" })
+      notifyUser({
+        message: m.loops_could_not_save_node_positions_try_again({}, { locale: getLocale() }),
+        tone: "error",
+      })
     );
     return { ...current, pendingPositionsGeneration: null };
   },

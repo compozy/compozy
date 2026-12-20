@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
@@ -35,17 +36,27 @@ export interface SessionMovedBannerProps {
   waiting?: boolean;
 }
 
-function headline(target: SessionMovedBannerProps["target"], waiting: boolean): string {
+function headline(
+  target: SessionMovedBannerProps["target"],
+  waiting: boolean,
+  locale: Locale = getLocale()
+): string {
   if (waiting) {
-    return m.session_moves_this_session_is_moving_to_destination_waiting_for({
-      destination: target.name,
-      computer: target.name,
-    });
+    return m.session_moves_this_session_is_moving_to_destination_waiting_for(
+      {
+        destination: target.name,
+        computer: target.name,
+      },
+      { locale }
+    );
   }
   if (target.status === "unlinked") {
-    return m.session_moves_this_session_moved_to_name_which_is_no({ name: target.name });
+    return m.session_moves_this_session_moved_to_name_which_is_no(
+      { name: target.name },
+      { locale }
+    );
   }
-  return m.session_moves_this_session_moved_to_name({ name: target.name });
+  return m.session_moves_this_session_moved_to_name({ name: target.name }, { locale });
 }
 
 /**
@@ -82,7 +93,7 @@ export function SessionMovedBanner({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-small-body text-fg">{headline(target, waiting)}</span>
+              <span className="text-small-body text-fg">{headline(target, waiting, locale)}</span>
               {target.lastSeen ? (
                 <span
                   className="text-meta text-muted-foreground"
@@ -130,7 +141,7 @@ export function SessionMovedBanner({
                 className="mt-0.5 size-4 shrink-0 text-subtle sm:mt-0"
               />
               <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-                {sessionMovedWorktreeText(worktree.reason, sourceName)}
+                {sessionMovedWorktreeText(worktree.reason, sourceName, locale)}
               </span>
             </div>
             <Button

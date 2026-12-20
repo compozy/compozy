@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,7 +67,8 @@ function resolveEffectivePreview(
   pollingOccurrenceId: string | undefined,
   occurrenceData: AgentInstanceOccurrence | undefined,
   occurrenceError: unknown,
-  isOccurrenceError: boolean
+  isOccurrenceError: boolean,
+  locale: Locale = getLocale()
 ): CompanionReadPreviewState {
   if (previewState.phase !== "running" || !pollingOccurrenceId) return previewState;
   if (occurrenceData?.state === "finished") {
@@ -79,7 +81,7 @@ function resolveEffectivePreview(
       message:
         occurrenceError instanceof Error
           ? occurrenceError.message
-          : m.session_background_couldnt_read_preview_result(),
+          : m.session_background_couldnt_read_preview_result({}, { locale }),
     };
   }
   return previewState;
@@ -87,17 +89,18 @@ function resolveEffectivePreview(
 
 function activeProposalError(
   pick: ReturnType<typeof useProposalPick>,
-  dispositions: ReturnType<typeof useProposalDispositions>
+  dispositions: ReturnType<typeof useProposalDispositions>,
+  locale: Locale = getLocale()
 ): string | null {
-  if (pick.isError) return proposalPickFailure(pick.error).words;
+  if (pick.isError) return proposalPickFailure(pick.error, locale).words;
   if (dispositions.dismiss.isError) {
-    return proposalDispositionFailure(dispositions.dismiss.error).words;
+    return proposalDispositionFailure(dispositions.dismiss.error, locale).words;
   }
   if (dispositions.snooze.isError) {
-    return proposalDispositionFailure(dispositions.snooze.error).words;
+    return proposalDispositionFailure(dispositions.snooze.error, locale).words;
   }
   if (dispositions.unsnooze.isError) {
-    return proposalDispositionFailure(dispositions.unsnooze.error).words;
+    return proposalDispositionFailure(dispositions.unsnooze.error, locale).words;
   }
   return null;
 }
@@ -136,7 +139,8 @@ function buildProposalHandlers(
   instance: AgentInstancePayload | null,
   computerId: ComputerId,
   pick: ReturnType<typeof useProposalPick>,
-  dispositions: ReturnType<typeof useProposalDispositions>
+  dispositions: ReturnType<typeof useProposalDispositions>,
+  locale: Locale = getLocale()
 ) {
   if (!instance) return undefined;
   return {
@@ -165,7 +169,7 @@ function buildProposalHandlers(
         proposal: item.index,
       }),
     busyProposalId: pendingProposalId(pick, dispositions),
-    errorMessage: activeProposalError(pick, dispositions),
+    errorMessage: activeProposalError(pick, dispositions, locale),
   };
 }
 
@@ -199,7 +203,7 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
           phase: "gated",
           label,
           gate: response.gate ?? "skipped",
-          message: checkInReason(response.gate),
+          message: checkInReason(response.gate, locale),
         });
       }
       void queryClient.invalidateQueries({
@@ -223,7 +227,8 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
       pollingOccurrenceId,
       occurrenceQuery.data,
       occurrenceQuery.error,
-      occurrenceQuery.isError
+      occurrenceQuery.isError,
+      locale
     ),
     startPreview,
     dismissPreview: () => setPreviewState({ phase: "idle" }),
@@ -298,6 +303,8 @@ export function useAlwaysOnCompanionPanel({
   archived?: boolean;
   computerId: ComputerId;
 }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const remote = isRemoteComputerId(computerId);
   const data = useCompanionDataQueries(instance, archived, computerId);
@@ -316,13 +323,13 @@ export function useAlwaysOnCompanionPanel({
     item => ({
       reviewId: item.reviewId,
       name: item.reviewId,
-      when: formatRelativeClock(item.createdAt) ?? "",
+      when: formatRelativeClock(item.createdAt, undefined, locale) ?? "",
     })
   );
 
   return {
     checkIns: data.checkIns,
-    proposals: extractCompanionProposals(data.reports),
+    proposals: extractCompanionProposals(data.reports, undefined, locale),
     pendingSkillReviewItems: data.pendingSkillReviewItems,
     skillReviewSummaries,
     unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
@@ -335,7 +342,7 @@ export function useAlwaysOnCompanionPanel({
     onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),
     preview: preview.preview,
     canOpenSettings,
-    proposalHandlers: buildProposalHandlers(instance, computerId, pick, dispositions),
+    proposalHandlers: buildProposalHandlers(instance, computerId, pick, dispositions, locale),
     onCheckNow: () => {
       if (instance) actions.checkNow(instance);
     },

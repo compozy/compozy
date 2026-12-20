@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
@@ -76,7 +77,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
   });
   const multiLabelSources = applyDeniedLabelFacets(
     rawLabelSources,
-    computerSources.deniedLabelFacets
+    computerSources.deniedLabelFacets,
+    locale
   );
   const hasRemote = computerSources.hasRemoteComputers;
   const effectiveComputerScope = hasRemote ? computerScopeState.scope : "all";
@@ -134,7 +136,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
 
 export function applyDeniedLabelFacets<T extends SessionLabelSourcesModel>(
   labelSources: T,
-  deniedLabelFacets: readonly LabelFacetDeniedEntry[]
+  deniedLabelFacets: readonly LabelFacetDeniedEntry[],
+  locale: Locale = getLocale()
 ): T {
   if (deniedLabelFacets.length === 0) return labelSources;
   const deniedKeys = new Set(deniedLabelFacets.map(entry => entry.sourceKey));
@@ -147,7 +150,7 @@ export function applyDeniedLabelFacets<T extends SessionLabelSourcesModel>(
       ...catalog,
       status: "forbidden" as const,
       canManage: false,
-      error: m.session_actions_access_denied(),
+      error: m.session_actions_access_denied({}, { locale }),
     };
   });
   if (!changed) return labelSources;

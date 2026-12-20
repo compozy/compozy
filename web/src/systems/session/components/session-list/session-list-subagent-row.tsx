@@ -67,7 +67,7 @@ export function SessionListSubagentRow({
 
   const drawerSelected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
   const rowSelection = useSubagentRowSelection(bulk);
-  const display = subagentDisplay(subagent);
+  const display = subagentDisplay(subagent, undefined, locale);
   const identity = useAgentIdentityView(subagent.runtime.agent ?? "", { workspace, profile });
   const runtime = subagentRuntimeWords(subagent, identity.label);
   const highlighted = current || drawerSelected || rowSelection.checked;

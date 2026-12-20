@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import type { RuntimeIdentityPayload } from "../types";
 
@@ -83,12 +84,14 @@ export function daemonReadiness(
  * counts: before it nothing answers, and after it `status` is `running` again.
  */
 export function daemonRecovery(
-  daemon: Pick<RuntimeIdentityPayload["daemon"], "readiness"> | undefined
+  daemon: Pick<RuntimeIdentityPayload["daemon"], "readiness"> | undefined,
+  locale: Locale = getLocale()
 ): DaemonRecovery | null {
   const readiness = daemonReadiness(daemon);
   if (readiness?.phase !== "serving") return null;
   const index = DAEMON_RECOVERY_STEPS.findIndex(step => step.id === readiness.step);
-  if (index < 0) return { label: m.web_core_resuming_your_sessions(), stepIndex: null };
+  if (index < 0)
+    return { label: m.web_core_resuming_your_sessions({}, { locale }), stepIndex: null };
   return { label: DAEMON_RECOVERY_STEPS[index]!.label, stepIndex: index };
 }
 

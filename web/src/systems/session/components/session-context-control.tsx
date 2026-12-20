@@ -139,7 +139,7 @@ export function SessionContextControl({
 
   const tooltipId = useId();
   const [tipOpen, setTipOpen] = useState(false);
-  const view = describeSessionContextControl(context);
+  const view = describeSessionContextControl(context, locale);
   return (
     <Tooltip open={tipOpen} onOpenChange={setTipOpen}>
       <TooltipTrigger

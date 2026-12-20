@@ -40,6 +40,8 @@ import {
  * places the sparkline beside its value.
  */
 export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWindow }) {
+  const locale = useLocale();
+
   return (
     <MetricGrid aria-hidden="true" columns={4}>
       {[HOME_KPI_LABELS.workingNow, HOME_KPI_LABELS.needsYou, HOME_KPI_LABELS.finishedToday].map(
@@ -57,7 +59,7 @@ export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWi
       <div className="min-w-0 rounded-lg">
         <Metric
           className="animate-skeleton-reveal h-full"
-          label={homeUsageLabel(usageWindow)}
+          label={homeUsageLabel(usageWindow, locale)}
           subtext={<SkeletonText className="w-32" />}
           detail={
             <Skeleton className="w-16 rounded-xs" style={{ height: HOME_KPI_SPARKLINE_HEIGHT }} />

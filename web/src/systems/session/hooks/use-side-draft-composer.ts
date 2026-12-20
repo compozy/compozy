@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { createClientId } from "@/lib/client-id";
 import type { RuntimeSpeed } from "@/lib/api-contract";
@@ -53,6 +54,8 @@ export function useSideDraftComposer({
   openDraft: (draftId: string, input: SideChatOpenInput) => Promise<SideChatOpenOutcome>;
   enabled: boolean;
 }) {
+  const locale = useLocale();
+
   const computerId = parent.computerId;
   const scope = {
     computerId,
@@ -64,16 +67,19 @@ export function useSideDraftComposer({
   const agent = agents.find(candidate => candidate.name === agentName);
   const runtimeOptions = useSessionContinueRuntimeOptions(workspaceId, enabled, scope);
   const inherited = draft.agentName === null ? parentRuntime(parent) : null;
-  const selection = resolveSessionContinueRuntime({
-    agent,
-    override: draft.runtime ?? inherited,
-    models: runtimeOptions.models,
-    providers: runtimeOptions.providers,
-    route: SESSION_CONTINUE_DEFAULT_ROUTE,
-    // The daemon fills a kept agent's omitted values from the parent's runtime, not the agent's:
-    // a choice equal to the agent default but not to the parent's must travel explicitly.
-    ...(inherited ? { baseline: inherited.value } : {}),
-  });
+  const selection = resolveSessionContinueRuntime(
+    {
+      agent,
+      override: draft.runtime ?? inherited,
+      models: runtimeOptions.models,
+      providers: runtimeOptions.providers,
+      route: SESSION_CONTINUE_DEFAULT_ROUTE,
+      // The daemon fills a kept agent's omitted values from the parent's runtime, not the agent's:
+      // a choice equal to the agent default but not to the parent's must travel explicitly.
+      ...(inherited ? { baseline: inherited.value } : {}),
+    },
+    locale
+  );
   const ready = draft.attachments.filter(item => item.state === "ready" && item.serverId);
   const uploading = draft.attachments.some(item => item.state === "uploading");
   // A failed file blocks the send until the operator removes it: it never leaves silently.

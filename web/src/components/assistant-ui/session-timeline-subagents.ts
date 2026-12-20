@@ -8,6 +8,7 @@
 //   parent flow and render inside that card;
 // - adjacent cards of one turn form one group.
 
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { SubagentView } from "@/systems/session/components/subagents/types";
 import type { SubagentRoster } from "@/systems/session/lib/subagent-roster";
@@ -162,7 +163,8 @@ export interface SubagentCardModel {
  */
 export function subagentCardModel(
   part: SessionTimelineDataPart,
-  roster: SubagentRoster
+  roster: SubagentRoster,
+  locale: Locale = getLocale()
 ): SubagentCardModel {
   const data = subagentPartData(part);
   const id = data?.subagent_id ?? part.id;
@@ -175,7 +177,7 @@ export function subagentCardModel(
       parent_session_id: "",
       child_session_id: null,
       origin: data?.origin === "provider_native" ? "provider_native" : "delegated",
-      title: data?.title?.trim() || m.web_chat_subagent(),
+      title: data?.title?.trim() || m.web_chat_subagent({}, { locale }),
       status: "running",
       progress: "",
       result_preview: "",

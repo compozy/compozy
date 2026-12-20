@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The decisions behind "Clean up history" (#1717), as pure functions over the daemon's dry run.
@@ -232,121 +232,187 @@ export function cleanupDay(day: Date): Date {
 }
 
 /** The range as a sentence's tail: " more than 7 days ago", " before Nov 3", "". */
-export function rangePhrase(options: CleanupOptions): string {
+export function rangePhrase(options: CleanupOptions, locale: Locale = getLocale()): string {
   switch (options.range) {
     case "all":
       return "";
     case "before":
       return options.before
-        ? m.session_list_before_value({ value: formatCleanupDay(options.before) })
+        ? m.session_list_before_value({ value: formatCleanupDay(options.before) }, { locale })
         : "";
     default:
-      return m.session_list_more_than_range_days_ago({ range: options.range });
+      return m.session_list_more_than_range_days_ago({ range: options.range }, { locale });
   }
 }
 
 /** What the range keeps, said plainly under the choice. */
-export function rangeKeeps(options: CleanupOptions): string {
+export function rangeKeeps(options: CleanupOptions, locale: Locale = getLocale()): string {
   switch (options.range) {
     case "all":
-      return m.session_list_every_archived_session_counts_however_recent();
+      return m.session_list_every_archived_session_counts_however_recent({}, { locale });
     case "before":
       return options.before
-        ? m.session_list_everything_archived_on_or_after_value_stays({
-            value: formatCleanupDay(options.before),
-          })
-        : m.session_list_sessions_archived_before_the_day_you_pick();
+        ? m.session_list_everything_archived_on_or_after_value_stays(
+            {
+              value: formatCleanupDay(options.before),
+            },
+            { locale }
+          )
+        : m.session_list_sessions_archived_before_the_day_you_pick({}, { locale });
     default:
-      return m.session_list_everything_archived_in_the_last_range_days_stays({
-        range: options.range,
-      });
+      return m.session_list_everything_archived_in_the_last_range_days_stays(
+        {
+          range: options.range,
+        },
+        { locale }
+      );
   }
 }
 
 /** The primary action carries the same number as the headline, so it doubles as confirmation. */
-export function cleanupActionLabel(impact: Pick<CleanupImpact, "total">): string {
-  return m.session_list_delete_value({
-    value: plural(impact.total, m.session_list_session(), m.session_list_sessions()),
-  });
+export function cleanupActionLabel(
+  impact: Pick<CleanupImpact, "total">,
+  locale: Locale = getLocale()
+): string {
+  return m.session_list_delete_value(
+    {
+      value: plural(
+        impact.total,
+        m.session_list_session({}, { locale }),
+        m.session_list_sessions({}, { locale })
+      ),
+    },
+    { locale }
+  );
 }
 
-export function cleanupHeadline(impact: CleanupImpact): string {
-  return m.session_list_value_will_be_deleted({
-    value: plural(impact.total, m.session_list_session(), m.session_list_sessions()),
-  });
+export function cleanupHeadline(impact: CleanupImpact, locale: Locale = getLocale()): string {
+  return m.session_list_value_will_be_deleted(
+    {
+      value: plural(
+        impact.total,
+        m.session_list_session({}, { locale }),
+        m.session_list_sessions({}, { locale })
+      ),
+    },
+    { locale }
+  );
 }
 
 /** The parts behind the headline, what stays, and the one warning; zero parts never pad it. */
-export function cleanupDetail(what: CleanupWhat, impact: CleanupImpact, kept = ""): string {
+export function cleanupDetail(
+  what: CleanupWhat,
+  impact: CleanupImpact,
+  kept = "",
+  locale: Locale = getLocale()
+): string {
   const parts: string[] = [];
   if (impact.sessions > 0) {
     parts.push(
-      plural(impact.sessions, m.session_list_archived_session(), m.session_list_archived_sessions())
+      plural(
+        impact.sessions,
+        m.session_list_archived_session({}, { locale }),
+        m.session_list_archived_sessions({}, { locale })
+      )
     );
   }
   if (impact.children > 0)
     parts.push(
-      plural(impact.children, m.session_list_child_session(), m.session_list_child_sessions())
+      plural(
+        impact.children,
+        m.session_list_child_session({}, { locale }),
+        m.session_list_child_sessions({}, { locale })
+      )
     );
   if (impact.subagents > 0)
-    parts.push(plural(impact.subagents, m.session_list_subagent(), m.session_list_subagents()));
+    parts.push(
+      plural(
+        impact.subagents,
+        m.session_list_subagent({}, { locale }),
+        m.session_list_subagents({}, { locale })
+      )
+    );
   const sentences: string[] = [];
   if (parts.length > 1) {
     sentences.push(
-      m.session_list_items_and_last({
-        items: parts.slice(0, -1).join(", "),
-        last: parts.at(-1) ?? "",
-      })
+      m.session_list_items_and_last(
+        {
+          items: parts.slice(0, -1).join(", "),
+          last: parts.at(-1) ?? "",
+        },
+        { locale }
+      )
     );
   }
   if (!what.everything) {
     sentences.push(
       what.children
-        ? m.session_list_the_main_sessions_stay()
-        : m.session_list_the_main_sessions_and_child_sessions_stay()
+        ? m.session_list_the_main_sessions_stay({}, { locale })
+        : m.session_list_the_main_sessions_and_child_sessions_stay({}, { locale })
     );
   }
   if (kept) sentences.push(kept);
-  sentences.push(m.session_list_deleted_sessions_cant_be_brought_back());
+  sentences.push(m.session_list_deleted_sessions_cant_be_brought_back({}, { locale }));
   return sentences.join(" ");
 }
 
 /** Why nothing matches, in the person's own terms. */
-export function emptyReason(options: CleanupOptions): string {
-  if (nothingChecked(options.what)) return m.session_list_choose_what_to_delete();
+export function emptyReason(options: CleanupOptions, locale: Locale = getLocale()): string {
+  if (nothingChecked(options.what)) return m.session_list_choose_what_to_delete({}, { locale });
   if (options.range === "before" && !options.before)
-    return m.session_list_pick_a_date_to_see_what_goes();
-  const range = rangePhrase(options);
+    return m.session_list_pick_a_date_to_see_what_goes({}, { locale });
+  const range = rangePhrase(options, locale);
   if (options.what.everything) {
     return range
-      ? m.session_list_no_sessions_were_archived_range({ range })
-      : m.session_list_nothing_is_archived_yet();
+      ? m.session_list_no_sessions_were_archived_range({ range }, { locale })
+      : m.session_list_nothing_is_archived_yet({}, { locale });
   }
   const has =
     options.what.children && options.what.subagents
-      ? m.session_list_child_sessions_or_subagents()
+      ? m.session_list_child_sessions_or_subagents({}, { locale })
       : options.what.children
-        ? m.session_list_child_sessions()
-        : m.session_list_subagents();
+        ? m.session_list_child_sessions({}, { locale })
+        : m.session_list_subagents({}, { locale });
   return range
-    ? m.session_list_no_session_archived_range_has_has({ range, has })
-    : m.session_list_no_archived_session_has_has({ has });
+    ? m.session_list_no_session_archived_range_has_has({ range, has }, { locale })
+    : m.session_list_no_archived_session_has_has({ has }, { locale });
 }
 
 /** The success toast: what went, in one sentence. */
-export function deletedSentence(deleted: number, scopeName: string): string {
-  return m.session_list_deleted_value_from_scope_name({
-    value: plural(deleted, m.session_list_session(), m.session_list_sessions()),
-    scope_name: scopeName,
-  });
+export function deletedSentence(
+  deleted: number,
+  scopeName: string,
+  locale: Locale = getLocale()
+): string {
+  return m.session_list_deleted_value_from_scope_name(
+    {
+      value: plural(
+        deleted,
+        m.session_list_session({}, { locale }),
+        m.session_list_sessions({}, { locale })
+      ),
+      scope_name: scopeName,
+    },
+    { locale }
+  );
 }
 
 /** The toast after a stop: what went before it stopped. */
-export function stoppedSentence(run: Pick<SessionHistoryCleanupRun, "deleted" | "total">): string {
-  return m.session_list_stopped_after_deleting_value_of_detail1({
-    value: run.deleted.toLocaleString(getLocale()),
-    detail1: plural(run.total, m.session_list_session(), m.session_list_sessions()),
-  });
+export function stoppedSentence(
+  run: Pick<SessionHistoryCleanupRun, "deleted" | "total">,
+  locale: Locale = getLocale()
+): string {
+  return m.session_list_stopped_after_deleting_value_of_detail1(
+    {
+      value: run.deleted.toLocaleString(getLocale()),
+      detail1: plural(
+        run.total,
+        m.session_list_session({}, { locale }),
+        m.session_list_sessions({}, { locale })
+      ),
+    },
+    { locale }
+  );
 }
 
 /** The typed confirmation matches when its digits spell the count, separators aside. */
@@ -380,7 +446,10 @@ export interface CleanupFailure {
  * sessions it meant to delete, stopped or not; otherwise it ended in a toast and the dialog
  * returns to its form.
  */
-export function cleanupPhase(run: SessionHistoryCleanupRun | null | undefined): CleanupPhase {
+export function cleanupPhase(
+  run: SessionHistoryCleanupRun | null | undefined,
+  locale: Locale = getLocale()
+): CleanupPhase {
   if (!run) return { kind: "form" };
   switch (run.state) {
     case "running":
@@ -402,7 +471,9 @@ export function cleanupPhase(run: SessionHistoryCleanupRun | null | undefined): 
     case "failed":
       return {
         kind: "failed",
-        reason: run.failures[0]?.message ?? m.session_list_the_sessions_couldnt_be_deleted(),
+        reason:
+          run.failures[0]?.message ??
+          m.session_list_the_sessions_couldnt_be_deleted({}, { locale }),
       };
     default:
       return { kind: "form" };

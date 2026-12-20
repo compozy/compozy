@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type FormEvent } from "react";
@@ -94,7 +95,8 @@ export function PaletteFormView({
               },
               () => {
                 if (field.on_blur) onEvent?.(field.on_blur, [], false);
-              }
+              },
+              locale
             )}
             {field.type === "dropdown" && field.options?.length === 0 && field.empty_hint ? (
               <p className="text-small-body text-muted-foreground">{field.empty_hint}</p>
@@ -134,7 +136,8 @@ function renderField(
   value: FormValue | undefined,
   invalid: boolean,
   onChange: (value: FormValue) => void,
-  onBlur: () => void
+  onBlur: () => void,
+  locale: Locale = getLocale()
 ) {
   const id = `palette-field-${field.id}`;
   if (field.type === "checkbox") {
@@ -155,7 +158,7 @@ function renderField(
         onValueChange={next => onChange(next ?? "")}
       >
         <SelectTrigger id={id} className="w-full" aria-invalid={invalid} onBlur={onBlur}>
-          <SelectValue placeholder={field.placeholder ?? m.shell_select_2()} />
+          <SelectValue placeholder={field.placeholder ?? m.shell_select_2({}, { locale })} />
         </SelectTrigger>
         <SelectContent>
           {field.options?.map(option => (

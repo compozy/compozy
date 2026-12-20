@@ -37,7 +37,7 @@ function summarize(roles: readonly RoleViewModel[], locale: Locale): string {
     roles.length === 1 ? m.settings_providers_roles_one : m.settings_providers_roles_many
   )({ count: roles.length.toLocaleString(locale) }, { locale });
   return off > 0
-    ? m.settings_providers_role_count_off_off({ role_count: roleCount, off })
+    ? m.settings_providers_role_count_off_off({ role_count: roleCount, off }, { locale })
     : roleCount;
 }
 

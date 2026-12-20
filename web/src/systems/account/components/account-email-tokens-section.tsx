@@ -297,7 +297,7 @@ export function AccountTokenCreatedDialog({
   const handleCopy = () => {
     void navigator.clipboard?.writeText(createdToken.token).catch(() => undefined);
     setCopied(true);
-    toast.success(m.account_account_token_copied());
+    toast.success(m.account_account_token_copied({}, { locale }));
   };
 
   return (

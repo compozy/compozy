@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { OsAttentionBadges } from "./attention-model";
 import type { OsAppDescriptor } from "./app-catalog";
@@ -47,16 +48,20 @@ export function dockBadgeFor(
 
 /** OpenDesign dock name: app title, plus the exact needs-you count when present. */
 export function dockItemAccessibleName(
-  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins">
+  item: Pick<OsDockItemData, "name" | "badge" | "pendingLogins">,
+  locale: Locale = getLocale()
 ): string {
   const count = item.badge ?? 0;
   if (item.pendingLogins !== undefined && count > 0) {
-    const tabs = count === 1 ? m.shell_commands_1_live_tab() : count + m.shell_commands_live_tabs();
-    const pending = item.pendingLogins > 0 ? m.shell_commands_sign_in_required() : "";
+    const tabs =
+      count === 1
+        ? m.shell_commands_1_live_tab({}, { locale })
+        : count + m.shell_commands_live_tabs({}, { locale });
+    const pending = item.pendingLogins > 0 ? m.shell_commands_sign_in_required({}, { locale }) : "";
     return item.name + " · " + tabs + pending;
   }
-  if (count === 1) return m.shell_commands_1_needs_you({ name: item.name });
-  if (count > 1) return m.shell_commands_need_you({ name: item.name, count });
+  if (count === 1) return m.shell_commands_1_needs_you({ name: item.name }, { locale });
+  if (count > 1) return m.shell_commands_need_you({ name: item.name, count }, { locale });
   return item.name;
 }
 

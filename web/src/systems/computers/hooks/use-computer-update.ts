@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
@@ -12,6 +13,8 @@ import type { ComputerFixture } from "../mocks/remote-computers-types";
 import type { ComputerSetupStatusPayload } from "../types";
 
 export function useComputerUpdate() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const [updateSetupId, setUpdateSetupId] = useState<string | null>(null);
   const [updateStatus, setUpdateStatus] = useState<ComputerSetupStatusPayload | null>(null);
@@ -36,31 +39,39 @@ export function useComputerUpdate() {
     });
   }, [updateSetupId, queryClient]);
 
-  const handleStartUpdate = useCallback(async (computer: ComputerFixture) => {
-    try {
-      const started = await startComputerUpdate(computer.id);
-      setUpdateSetupId(started.setup_id);
-      setUpdateStatus({
-        setup_id: started.setup_id,
-        computer_id: computer.id,
-        state: "running",
-        step: "verify",
-        prompt: null,
-        error: null,
-      });
-      const polled = await fetchComputerSetupStatus(started.setup_id).catch(() => null);
-      if (polled) setUpdateStatus(polled);
-    } catch (err) {
-      setUpdateStatus({
-        setup_id: "error",
-        computer_id: computer.id,
-        state: "failed",
-        step: "verify",
-        prompt: null,
-        error: { error: err instanceof Error ? err.message : m.computers_failed_to_start_update() },
-      });
-    }
-  }, []);
+  const handleStartUpdate = useCallback(
+    async (computer: ComputerFixture) => {
+      try {
+        const started = await startComputerUpdate(computer.id);
+        setUpdateSetupId(started.setup_id);
+        setUpdateStatus({
+          setup_id: started.setup_id,
+          computer_id: computer.id,
+          state: "running",
+          step: "verify",
+          prompt: null,
+          error: null,
+        });
+        const polled = await fetchComputerSetupStatus(started.setup_id).catch(() => null);
+        if (polled) setUpdateStatus(polled);
+      } catch (err) {
+        setUpdateStatus({
+          setup_id: "error",
+          computer_id: computer.id,
+          state: "failed",
+          step: "verify",
+          prompt: null,
+          error: {
+            error:
+              err instanceof Error
+                ? err.message
+                : m.computers_failed_to_start_update({}, { locale }),
+          },
+        });
+      }
+    },
+    [locale]
+  );
 
   const clearUpdate = useCallback(() => {
     setUpdateSetupId(null);

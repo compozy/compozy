@@ -45,7 +45,9 @@ export function PermissionReceipt({
   actor = "unknown",
   askedAt,
 }: PermissionReceiptProps) {
-  const copy = permissionReceiptCopy(permission, decision, actor);
+  const locale = useLocale();
+
+  const copy = permissionReceiptCopy(permission, decision, actor, locale);
   return (
     <Receipt
       tone={copy.tone}
@@ -97,7 +99,7 @@ export function PermissionExpiredReceipt({
     : interaction.status === "timed_out"
       ? "expired"
       : "canceled";
-  const copy = permissionExpiredReceiptCopy(permission, cause);
+  const copy = permissionExpiredReceiptCopy(permission, cause, locale);
   return (
     <Receipt
       tone="neutral"

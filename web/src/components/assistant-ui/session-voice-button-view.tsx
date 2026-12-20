@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { InputGroupButton, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -67,20 +68,20 @@ export interface SessionVoiceButtonViewProps {
   microphone?: MicrophoneMenuProps;
 }
 
-const PHASE_ANNOUNCEMENT: Partial<Record<VoiceDictationPhase, string>> = {
+const PHASE_ANNOUNCEMENT = (locale: Locale): Partial<Record<VoiceDictationPhase, string>> => ({
   get recording() {
-    return m.web_chat_recording();
+    return m.web_chat_recording({}, { locale });
   },
   get paused() {
-    return m.web_chat_paused();
+    return m.web_chat_paused({}, { locale });
   },
   get transcribing() {
-    return m.web_chat_transcribing();
+    return m.web_chat_transcribing({}, { locale });
   },
   get failed() {
-    return m.web_chat_part_of_the_dictation_wasnt_transcribed();
+    return m.web_chat_part_of_the_dictation_wasnt_transcribed({}, { locale });
   },
-};
+});
 
 /** Outlined container that holds every dictation control while one is in progress. */
 function DictationPill({ children, testId }: { children: ReactNode; testId: string }) {
@@ -318,7 +319,7 @@ export function SessionVoiceButtonView({
 
   const announcement = (
     <span aria-live="polite" className="sr-only">
-      {PHASE_ANNOUNCEMENT[phase] ?? ""}
+      {PHASE_ANNOUNCEMENT(locale)[phase] ?? ""}
     </span>
   );
   if (phase === "recording" || phase === "paused") {

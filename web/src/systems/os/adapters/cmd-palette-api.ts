@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { apiClient, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
 
@@ -26,7 +27,7 @@ export async function getPendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_load_approval();
+  const fallback = m.shell_commands_failed_to_load_approval({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -40,7 +41,7 @@ export async function resolvePendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     body: { decision },
   });
-  const fallback = m.shell_commands_failed_to_record_approval_decision();
+  const fallback = m.shell_commands_failed_to_record_approval_decision({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -134,7 +135,10 @@ function responseError(fallback: string, response: Response, error: unknown): Cm
 function responseData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
     throw new CmdPaletteApiError(
-      m.shell_commands_empty_response({ fallback, status: response.status }),
+      m.shell_commands_empty_response(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -150,7 +154,10 @@ function requireArray<T>(
 ): T[] {
   if (!Array.isArray(value)) {
     throw new CmdPaletteApiError(
-      m.shell_commands_missing({ fallback, field, status: response.status }),
+      m.shell_commands_missing(
+        { fallback, field, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -194,7 +201,7 @@ export async function listCmdPaletteCommands(
     },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_load_the_command_catalog();
+  const fallback = m.shell_commands_failed_to_load_the_command_catalog({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   requireArray(envelope.commands, response, fallback, "commands");
@@ -217,7 +224,7 @@ export async function listCmdPaletteClients(
     params: { query: { workspace: workspaceId } },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_list_attached_clients();
+  const fallback = m.shell_commands_failed_to_list_attached_clients({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   return requireArray(envelope, response, fallback, "clients");
@@ -236,7 +243,7 @@ export async function getCmdPaletteView(
     },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_load({ viewId });
+  const fallback = m.shell_commands_failed_to_load({ viewId }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   if (
@@ -246,7 +253,10 @@ export async function getCmdPaletteView(
     envelope.stream_epoch.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      m.shell_commands_missing_revision_fence({ fallback, status: response.status }),
+      m.shell_commands_missing_revision_fence(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -275,7 +285,7 @@ export async function openCmdPaletteViewSession(
     body: { workspace: workspaceId, args: { ...args } },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_open({ viewId });
+  const fallback = m.shell_commands_failed_to_open({ viewId }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return requireViewSessionOpen(data, response, fallback);
 }
@@ -299,7 +309,10 @@ function requireViewSessionOpen(
     frame.view_session.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      m.shell_commands_missing_session_envelope({ fallback, status: response.status }),
+      m.shell_commands_missing_session_envelope(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       "malformed_response"
     );
@@ -325,7 +338,11 @@ export async function admitCmdPaletteViewSessionEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw responseError(m.shell_commands_failed_to_send_a_view_event(), response, error);
+    throw responseError(
+      m.shell_commands_failed_to_send_a_view_event({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -342,7 +359,11 @@ export async function closeCmdPaletteViewSession(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError(m.shell_commands_failed_to_close_the_view_session(), response, error);
+    throw responseError(
+      m.shell_commands_failed_to_close_the_view_session({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -389,7 +410,10 @@ export async function invokeCmdPaletteCommand(
     },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_run({ commandId: input.commandId });
+  const fallback = m.shell_commands_failed_to_run(
+    { commandId: input.commandId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -403,7 +427,10 @@ export async function getCmdPaletteRankSignals(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_load_command_palette_rank_signals();
+  const fallback = m.shell_commands_failed_to_load_command_palette_rank_signals(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -421,7 +448,11 @@ export async function recordCmdPaletteUsage(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError(m.shell_commands_failed_to_record_command_palette_usage(), response, error);
+    throw responseError(
+      m.shell_commands_failed_to_record_command_palette_usage({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 }
 
@@ -440,8 +471,8 @@ export async function setCmdPalettePin(
     signal,
   });
   const fallback = pinned
-    ? m.shell_commands_failed_to_pin_command()
-    : m.shell_commands_failed_to_unpin_command();
+    ? m.shell_commands_failed_to_pin_command({}, { locale: getLocale() })
+    : m.shell_commands_failed_to_unpin_command({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback).pinned;
 }
@@ -455,7 +486,10 @@ export async function getCmdPalettePersonalization(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = m.shell_commands_failed_to_load_command_palette_personalization();
+  const fallback = m.shell_commands_failed_to_load_command_palette_personalization(
+    {},
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -471,7 +505,7 @@ export async function resetCmdPalettePersonalization(
   });
   if (apiRequestFailed(response, error)) {
     throw responseError(
-      m.shell_commands_failed_to_reset_command_palette_personalization(),
+      m.shell_commands_failed_to_reset_command_palette_personalization({}, { locale: getLocale() }),
       response,
       error
     );

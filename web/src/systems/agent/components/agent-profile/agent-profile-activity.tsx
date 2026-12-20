@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 /** The agent's payoff in numbers: how much it did, when, and what it cost. */
@@ -17,41 +18,42 @@ import { ProviderUsageRow, useProviderUsage, useUsageClock } from "@/systems/pro
 import { agentActivityView, agentCostView } from "../../lib/agent-profile";
 import type { AgentActivityPayload } from "../../types";
 
-const SERIES = [
-  {
-    key: "quiet",
-    get label() {
-      return m.agent_nothing_new();
+const SERIES = (locale: Locale) =>
+  [
+    {
+      key: "quiet",
+      get label() {
+        return m.agent_nothing_new({}, { locale });
+      },
+      fill: "var(--color-bar-fill)",
     },
-    fill: "var(--color-bar-fill)",
-  },
-  {
-    key: "reported",
-    get label() {
-      return m.agent_told_you_something();
+    {
+      key: "reported",
+      get label() {
+        return m.agent_told_you_something({}, { locale });
+      },
+      fill: "var(--color-viz-bar)",
     },
-    fill: "var(--color-viz-bar)",
-  },
-  {
-    key: "needed",
-    get label() {
-      return m.agent_needed_you();
+    {
+      key: "needed",
+      get label() {
+        return m.agent_needed_you({}, { locale });
+      },
+      fill: "var(--color-fg)",
     },
-    fill: "var(--color-fg)",
-  },
-] as const;
+  ] as const;
 
-const WINDOWS = [
+const WINDOWS = (locale: Locale) => [
   {
     value: "7",
     get label() {
-      return m.agent_7_days();
+      return m.agent_7_days({}, { locale });
     },
   },
   {
     value: "30",
     get label() {
-      return m.agent_30_days();
+      return m.agent_30_days({}, { locale });
     },
   },
 ];
@@ -67,9 +69,11 @@ function Headline({ value, note }: { value: string; note: string }) {
 }
 
 function Legend() {
+  const locale = useLocale();
+
   return (
     <div className={HOME_OUTCOMES_LEGEND_CLASS}>
-      {SERIES.map(entry => (
+      {SERIES(locale).map(entry => (
         <span className="inline-flex items-center gap-1.5" key={entry.key}>
           <span
             aria-hidden="true"
@@ -136,12 +140,12 @@ export function AgentActivitySection({
 
   const [days, setDays] = useState("30");
   const view = agentActivityView(activity, Number(days));
-  const cost = agentCostView(activity);
+  const cost = agentCostView(activity, locale);
   return (
     <>
       <Section
         label={m.agent_how_its_been_going({}, { locale })}
-        right={<PillGroup items={WINDOWS} onChange={setDays} size="sm" value={days} />}
+        right={<PillGroup items={WINDOWS(locale)} onChange={setDays} size="sm" value={days} />}
       >
         <Panel bodyClassName="flex flex-col gap-3">
           <Headline
@@ -158,7 +162,7 @@ export function AgentActivitySection({
             kind="stacked"
             labels={view.days.map(day => day.date)}
             legend={false}
-            series={SERIES.map(entry => ({
+            series={SERIES(locale).map(entry => ({
               label: entry.label,
               color: entry.fill,
               values: view.days.map(day => day[entry.key]),

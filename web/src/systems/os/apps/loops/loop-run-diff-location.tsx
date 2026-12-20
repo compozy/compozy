@@ -52,16 +52,19 @@ function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
   const locale = useLocale();
   const page = useLoopRunDiffPage(workspaceId, runId, search);
   useTopbarSlot({
-    ...loopRunsTrail({
-      level: "compare",
-      loopName: page.loopName === "" ? undefined : page.loopName,
-      onBack: page.goToRun,
-      openLoop: page.loopName === "" ? undefined : page.goToLoop,
-      openLoops: page.goToLoops,
-      openRun: page.goToRun,
-      openRuns: page.goToRuns,
-      runId,
-    }),
+    ...loopRunsTrail(
+      {
+        level: "compare",
+        loopName: page.loopName === "" ? undefined : page.loopName,
+        onBack: page.goToRun,
+        openLoop: page.loopName === "" ? undefined : page.goToLoop,
+        openLoops: page.goToLoops,
+        openRun: page.goToRun,
+        openRuns: page.goToRuns,
+        runId,
+      },
+      locale
+    ),
     status: page.run ? <LoopStatusMark status={page.run.status} /> : undefined,
   });
 

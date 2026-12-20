@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import type {
   RoleFallbackEntry,
@@ -60,20 +61,20 @@ export function computeRouteSummary(status: RoleStatus): string | null {
 }
 
 /** Inherit-mode roles resolve only when they run; the surface says so rather than guessing. */
-export function computeResolutionLine(status: RoleStatus): string {
+export function computeResolutionLine(status: RoleStatus, locale: Locale = getLocale()): string {
   switch (status.resolution_mode) {
     case "inherit":
-      return m.settings_providers_uses_your_default_agent();
+      return m.settings_providers_uses_your_default_agent({}, { locale });
     case "builtin":
       return status.agent
-        ? m.settings_providers_built_in_agent({ agent: status.agent })
-        : m.settings_providers_built_in();
+        ? m.settings_providers_built_in_agent({ agent: status.agent }, { locale })
+        : m.settings_providers_built_in({}, { locale });
     case "catalog":
       return status.agent
-        ? m.settings_providers_agent_agent({ agent: status.agent })
-        : m.settings_providers_uses_a_chosen_agent();
+        ? m.settings_providers_agent_agent({ agent: status.agent }, { locale })
+        : m.settings_providers_uses_a_chosen_agent({}, { locale });
     default:
-      return m.settings_providers_uses_your_default_agent();
+      return m.settings_providers_uses_your_default_agent({}, { locale });
   }
 }
 
@@ -89,7 +90,8 @@ function buildEffective(status: RoleStatus): Record<string, string | null> {
 function buildRoleViewModel(
   role: RoleName,
   status: RoleStatus,
-  config: SettingsRolesConfig
+  config: SettingsRolesConfig,
+  locale: Locale = getLocale()
 ): RoleViewModel {
   const fields = ROLE_FIELDS[role];
   // Flatten the union-typed role config into a descriptor-keyed value map. The
@@ -125,7 +127,7 @@ function buildRoleViewModel(
     fallbackChain: config[role].fallback_chain,
     effective: buildEffective(status),
     resolutionMode: status.resolution_mode,
-    resolutionLine: computeResolutionLine(status),
+    resolutionLine: computeResolutionLine(status, locale),
     routeSummary: computeRouteSummary(status),
     hasDiagnostics: status.diagnostics.length > 0,
     status,
@@ -139,14 +141,15 @@ function buildRoleViewModel(
  */
 export function buildRolesViewModel(
   statuses: readonly RoleStatus[],
-  config: SettingsRolesConfig
+  config: SettingsRolesConfig,
+  locale: Locale = getLocale()
 ): RoleViewModel[] {
   const byRole = new Map(statuses.map(status => [status.role, status]));
   const models: RoleViewModel[] = [];
   for (const role of ROLE_ORDER) {
     const status = byRole.get(role);
     if (status) {
-      models.push(buildRoleViewModel(role, status, config));
+      models.push(buildRoleViewModel(role, status, config, locale));
     }
   }
   return models;

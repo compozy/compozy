@@ -31,10 +31,17 @@ export function useSessionReportPart(published: SessionReportData) {
   const [now] = useState(() => Date.now());
   const messages = useAuiState(state => state.thread.messages);
   const digest = away
-    ? deriveAwayDigest(away, agent.label, now, messages, {
-        held: instance?.held_wakes ?? 0,
-        pausedNow: agentInstancePausedUnattended(instance),
-      })
+    ? deriveAwayDigest(
+        away,
+        agent.label,
+        now,
+        messages,
+        {
+          held: instance?.held_wakes ?? 0,
+          pausedNow: agentInstancePausedUnattended(instance),
+        },
+        locale
+      )
     : null;
   const resumable = agentInstancePausedUnattended(instance) ? instance : undefined;
   const leads = digest?.firstReportId === data.report_id;

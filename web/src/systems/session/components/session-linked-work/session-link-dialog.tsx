@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 /** One screen to link work by hand: paste a link or search, tick what belongs, done. */
@@ -37,24 +38,29 @@ import {
 const GROUP_CLASS =
   "p-0 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-2";
 
-const CANDIDATE_STATE_LABEL: Record<string, string> = {
+const CANDIDATE_STATE_LABEL = (locale: Locale): Record<string, string> => ({
   get open() {
-    return m.session_work_open();
+    return m.session_work_open({}, { locale });
   },
   get draft() {
-    return m.session_work_draft();
+    return m.session_work_draft({}, { locale });
   },
   get merged() {
-    return m.session_work_merged();
+    return m.session_work_merged({}, { locale });
   },
   get closed() {
-    return m.session_work_closed();
+    return m.session_work_closed({}, { locale });
   },
-};
+});
 
-function candidateStateLabel(candidate: SessionWorkCandidate): string {
-  if (!candidate.pr_number) return m.session_work_no_pull_request_yet();
-  return CANDIDATE_STATE_LABEL[candidate.state ?? ""] ?? m.session_work_open();
+function candidateStateLabel(
+  candidate: SessionWorkCandidate,
+  locale: Locale = getLocale()
+): string {
+  if (!candidate.pr_number) return m.session_work_no_pull_request_yet({}, { locale });
+  return (
+    CANDIDATE_STATE_LABEL(locale)[candidate.state ?? ""] ?? m.session_work_open({}, { locale })
+  );
 }
 
 function Candidate({
@@ -99,7 +105,7 @@ function Candidate({
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-subtle">
           <Pill className="shrink-0" form="plain" tone="neutral">
-            {candidateStateLabel(candidate)}
+            {candidateStateLabel(candidate, locale)}
           </Pill>
           {candidate.title ? (
             <>
@@ -192,7 +198,7 @@ function LinkNotices({
       ) : null}
       {forks.length > 0 ? (
         <Alert variant="destructive">
-          <AlertTitle>{linkForkTitle(forks)}</AlertTitle>
+          <AlertTitle>{linkForkTitle(forks, locale)}</AlertTitle>
           <AlertDescription>
             {m.session_work_pull_requests_from_forks_cant_be_linked_yet({}, { locale })}
           </AlertDescription>

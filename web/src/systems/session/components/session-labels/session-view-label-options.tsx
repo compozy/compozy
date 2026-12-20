@@ -76,7 +76,7 @@ export function LabelSortSubmenu({
               data-testid={`${testId}-sort-label-${facet.group!.name_key}`}
             >
               <Icon as={Tag} size="sm" />
-              {formatSharedGroupTitle(facet, groups)}
+              {formatSharedGroupTitle(facet, groups, locale)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -96,6 +96,8 @@ export function LabelGroupRadioItems({
   onGroupByGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   const groups = namedLabelGroupFacets(facets);
   if (groups.length === 0) return null;
   const activeKey = findFacetByGroupRef(groups, groupByGroup)?.key ?? "";
@@ -116,7 +118,7 @@ export function LabelGroupRadioItems({
           data-testid={`${testId}-group-by-label-${facet.group!.name_key}`}
         >
           <Icon as={Tag} size="sm" />
-          {formatSharedGroupTitle(facet, groups)}
+          {formatSharedGroupTitle(facet, groups, locale)}
         </DropdownMenuRadioItem>
       ))}
     </DropdownMenuRadioGroup>
@@ -171,7 +173,7 @@ export function LabelColumnsSection({
             data-testid={`${testId}-columns-label-${facet.group!.name_key}`}
           >
             <Icon as={Tag} size="sm" />
-            {formatSharedGroupTitle(facet, groups)}
+            {formatSharedGroupTitle(facet, groups, locale)}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>

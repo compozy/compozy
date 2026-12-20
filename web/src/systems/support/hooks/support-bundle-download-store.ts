@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic, type TriggerObject } from "@xstate/store";
 
@@ -58,7 +59,10 @@ type SupportBundleDownloadTrigger = TriggerObject<SupportBundleDownloadEventPayl
 
 const DEFAULT_OPERATION_TIMEOUT_MS = 120_000;
 
-export function createSupportBundleDownloadLogic(options: SupportBundleDownloadOptions = {}) {
+export function createSupportBundleDownloadLogic(
+  options: SupportBundleDownloadOptions = {},
+  locale: Locale = getLocale()
+) {
   const activeRequests = new WeakMap<SupportBundleDownloadTrigger, ActiveRequest>();
   const timeoutMs = options.timeoutMs ?? DEFAULT_OPERATION_TIMEOUT_MS;
 
@@ -73,7 +77,15 @@ export function createSupportBundleDownloadLogic(options: SupportBundleDownloadO
         const requestId = context.requestId + 1;
         enqueue.emit.requestAccepted({ requestId });
         enqueue.effect(({ trigger }) => {
-          startRequest(event.execute, activeRequests, trigger, event.input, requestId, timeoutMs);
+          startRequest(
+            event.execute,
+            activeRequests,
+            trigger,
+            event.input,
+            requestId,
+            timeoutMs,
+            locale
+          );
         });
         return { error: null, operation: null, phase: "pending", requestId };
       },
@@ -111,7 +123,7 @@ export function createSupportBundleDownloadLogic(options: SupportBundleDownloadO
           cancelActiveRequest(
             activeRequests,
             trigger,
-            m.web_core_support_bundle_request_was_canceled()
+            m.web_core_support_bundle_request_was_canceled({}, { locale })
           );
         });
         return { error: null, operation: null, phase: "idle", requestId: context.requestId + 1 };
@@ -126,9 +138,14 @@ function startRequest(
   trigger: SupportBundleDownloadTrigger,
   input: SupportBundleDownloadInput,
   requestId: number,
-  timeoutMs: number
+  timeoutMs: number,
+  locale: Locale = getLocale()
 ) {
-  cancelActiveRequest(activeRequests, trigger, m.web_core_support_bundle_request_was_replaced());
+  cancelActiveRequest(
+    activeRequests,
+    trigger,
+    m.web_core_support_bundle_request_was_replaced({}, { locale })
+  );
   const controller = new AbortController();
   const activeRequest: ActiveRequest = {
     canceled: false,
@@ -152,7 +169,9 @@ async function executeRequest(
 ) {
   const timeout = new Promise<never>((_resolve, reject) => {
     activeRequest.timeoutId = globalThis.setTimeout(() => {
-      const error = new Error(m.web_core_support_bundle_did_not_complete_within_2_minutes());
+      const error = new Error(
+        m.web_core_support_bundle_did_not_complete_within_2_minutes({}, { locale: getLocale() })
+      );
       activeRequest.timeoutError = error;
       activeRequest.controller.abort(error);
       reject(error);
@@ -173,7 +192,7 @@ async function executeRequest(
     if (!activeRequest.canceled) {
       trigger.downloadFailed({
         requestId: activeRequest.requestId,
-        error: activeRequest.timeoutError ?? normalizeDownloadError(error),
+        error: activeRequest.timeoutError ?? normalizeDownloadError(error, getLocale()),
       });
     }
   } finally {
@@ -206,6 +225,8 @@ function clearRequestTimer(request: ActiveRequest) {
   request.timeoutId = undefined;
 }
 
-function normalizeDownloadError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(m.web_core_failed_to_download_support_bundle());
+function normalizeDownloadError(error: unknown, locale: Locale = getLocale()): Error {
+  return error instanceof Error
+    ? error
+    : new Error(m.web_core_failed_to_download_support_bundle({}, { locale }));
 }

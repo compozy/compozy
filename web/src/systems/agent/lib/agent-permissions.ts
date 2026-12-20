@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { Eye, Lock, PencilLine, ShieldCheck, Zap } from "@compozy/ui/icons";
 import type { ComponentType } from "react";
@@ -104,9 +105,12 @@ export function agentPermissionSummary(agent: Pick<AgentPayload, "kind" | "permi
 }
 
 /** Why another page can't save until a level is picked on Permissions. */
-export function permissionsBlockedMessage(legacy: string | null | undefined): string {
+export function permissionsBlockedMessage(
+  legacy: string | null | undefined,
+  locale: Locale = getLocale()
+): string {
   const stored = legacy?.trim() ?? "";
   return stored
-    ? m.agent_editors_its_permission_level_stored_isnt_one_compozyos_knows({ stored })
-    : m.agent_editors_this_agent_has_no_permission_level_yet_pick();
+    ? m.agent_editors_its_permission_level_stored_isnt_one_compozyos_knows({ stored }, { locale })
+    : m.agent_editors_this_agent_has_no_permission_level_yet_pick({}, { locale });
 }

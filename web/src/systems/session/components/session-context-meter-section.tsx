@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
@@ -46,23 +47,26 @@ function TierLabel({ children, approx }: { children: string; approx?: boolean })
   );
 }
 
-function compozyTierItem(tiers: SessionContextTiersView): StatusBreakdownItem[] {
+function compozyTierItem(
+  tiers: SessionContextTiersView,
+  locale: Locale = getLocale()
+): StatusBreakdownItem[] {
   const { compozy } = tiers;
   if (!compozy) return [];
   const caveat = compozy.exceeds
-    ? m.session_inspector_estimate_exceeds_reported()
+    ? m.session_inspector_estimate_exceeds_reported({}, { locale })
     : tiers.stale
-      ? m.session_inspector_may_have_been_summarized()
+      ? m.session_inspector_may_have_been_summarized({}, { locale })
       : undefined;
   return [
     {
       id: "compozy",
-      label: <TierLabel approx>{m.session_inspector_compozy_os_context()}</TierLabel>,
+      label: <TierLabel approx>{m.session_inspector_compozy_os_context({}, { locale })}</TierLabel>,
       swatch: <TierSwatch className={tiers.stale ? "bg-brand-dim" : "bg-brand"} />,
       value: compozy.value,
       formattedValue: formatContextTokens(compozy.value),
       detail: compozy.exceeds
-        ? m.session_inspector_of_value({ value: formatContextTokens(compozy.raw) })
+        ? m.session_inspector_of_value({ value: formatContextTokens(compozy.raw) }, { locale })
         : undefined,
       note: caveat ? <span className="text-warning">{caveat}</span> : undefined,
       tone: "brand",
@@ -76,7 +80,7 @@ function SessionContextTiers({ tiers }: { tiers: SessionContextTiersView }) {
   const locale = useLocale();
 
   const items: StatusBreakdownItem[] = [
-    ...compozyTierItem(tiers),
+    ...compozyTierItem(tiers, locale),
     {
       id: "agent",
       label: <TierLabel>{m.session_inspector_agent_conversation({}, { locale })}</TierLabel>,
@@ -168,7 +172,9 @@ export function SessionContextMeterSection({
   /** The inspected session; its advertised commands decide whether Compact now is offered. */
   session?: SessionPayload;
 }) {
-  const view = describeSessionContextMeter(context);
+  const locale = useLocale();
+
+  const view = describeSessionContextMeter(context, locale);
   return (
     <SessionInspectorSection data-testid="session-context-meter">
       <SessionContextMeterBody view={view} />

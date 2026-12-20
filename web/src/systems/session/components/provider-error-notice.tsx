@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, ArrowRightLeft } from "@compozy/ui/icons";
@@ -10,26 +11,28 @@ import { formatMessageTimestamp } from "../lib/format-timestamp";
 import type { ProviderErrorView } from "../lib/provider-error";
 import { ClusterCount } from "./marker-cluster-count";
 
-const PROVIDER_ERROR_CAUSE: Record<ProviderErrorView["code"], string> = {
+const PROVIDER_ERROR_CAUSE = (locale: Locale): Record<ProviderErrorView["code"], string> => ({
   get provider_auth_required() {
-    return m.transcript_this_turn_stopped_because_the_provider_rejected_the();
+    return m.transcript_this_turn_stopped_because_the_provider_rejected_the({}, { locale });
   },
   get provider_rate_limited() {
-    return m.transcript_this_turn_stopped_because_the_provider_is_limiting();
+    return m.transcript_this_turn_stopped_because_the_provider_is_limiting({}, { locale });
   },
-};
+});
 
 // Public CLI invocation shown to the operator as the next step; it carries no credential.
 const PROVIDER_STATUS_CLI_HINT = "compozy provider auth status <provider> --remote";
 
 // One next step per daemon next_action; `inspect` doubles as the fallback for unknown values.
-const PROVIDER_ERROR_NEXT_STEP: Record<ProviderErrorView["nextAction"], ReactNode> = {
+const PROVIDER_ERROR_NEXT_STEP = (
+  locale: Locale
+): Record<ProviderErrorView["nextAction"], ReactNode> => ({
   get login() {
     return (
       <>
-        {m.transcript_sign_in_to_the_provider_again_then_send()}{" "}
-        <HelpTip label={m.transcript_how_to_check_sign_in()} className="align-middle">
-          {m.transcript_to_check_from_a_terminal_run()}{" "}
+        {m.transcript_sign_in_to_the_provider_again_then_send({}, { locale })}{" "}
+        <HelpTip label={m.transcript_how_to_check_sign_in({}, { locale })} className="align-middle">
+          {m.transcript_to_check_from_a_terminal_run({}, { locale })}{" "}
           <code className="font-mono" data-testid="provider-error-command">
             {PROVIDER_STATUS_CLI_HINT}
           </code>
@@ -39,44 +42,56 @@ const PROVIDER_ERROR_NEXT_STEP: Record<ProviderErrorView["nextAction"], ReactNod
     );
   },
   get bind_secret() {
-    return m.transcript_update_the_providers_bound_credential_in_settings_providers();
+    return m.transcript_update_the_providers_bound_credential_in_settings_providers({}, { locale });
   },
   get inspect() {
-    return m.transcript_check_the_providers_configuration_in_settings_providers_then();
+    return m.transcript_check_the_providers_configuration_in_settings_providers_then(
+      {},
+      { locale }
+    );
   },
   get retry() {
-    return m.transcript_wait_for_the_provider_to_recover_then_send();
+    return m.transcript_wait_for_the_provider_to_recover_then_send({}, { locale });
   },
   get handoff() {
-    return m.transcript_continue_this_session_with_another_agent_or_route();
+    return m.transcript_continue_this_session_with_another_agent_or_route({}, { locale });
   },
-};
+});
 
-function providerErrorSubject(view: ProviderErrorView): string {
+function providerErrorSubject(view: ProviderErrorView, locale: Locale = getLocale()): string {
   if (view.code === "provider_rate_limited") {
-    return m.transcript_provider_is_rate_limited({ provider: view.provider });
+    return m.transcript_provider_is_rate_limited({ provider: view.provider }, { locale });
   }
   switch (view.nextAction) {
     case "login":
-      return m.transcript_provider_needs_sign_in({ provider: view.provider });
+      return m.transcript_provider_needs_sign_in({ provider: view.provider }, { locale });
     case "bind_secret":
-      return m.transcript_provider_credential_needs_updating({ provider: view.provider });
+      return m.transcript_provider_credential_needs_updating(
+        { provider: view.provider },
+        { locale }
+      );
     default:
-      return m.transcript_provider_authentication_failed({ provider: view.provider });
+      return m.transcript_provider_authentication_failed({ provider: view.provider }, { locale });
   }
 }
 
-function providerErrorOccurrence(view: ProviderErrorView): string | null {
+function providerErrorOccurrence(
+  view: ProviderErrorView,
+  locale: Locale = getLocale()
+): string | null {
   if (view.occurrenceCount <= 1) {
     return null;
   }
   const since = view.firstSeenAt ? formatMessageTimestamp(Date.parse(view.firstSeenAt)) : "";
   return since
-    ? m.transcript_occurrence_count_times_since_since({
-        occurrence_count: view.occurrenceCount,
-        since,
-      })
-    : m.transcript_occurrence_count_times({ occurrence_count: view.occurrenceCount });
+    ? m.transcript_occurrence_count_times_since_since(
+        {
+          occurrence_count: view.occurrenceCount,
+          since,
+        },
+        { locale }
+      )
+    : m.transcript_occurrence_count_times({ occurrence_count: view.occurrenceCount }, { locale });
 }
 
 /**
@@ -88,7 +103,7 @@ function providerErrorOccurrence(view: ProviderErrorView): string | null {
 export function ProviderErrorNotice({ view, count }: { view: ProviderErrorView; count: number }) {
   const locale = useLocale();
 
-  const occurrence = providerErrorOccurrence(view);
+  const occurrence = providerErrorOccurrence(view, locale);
   const requestContinue = use(SessionDeriveContext);
   return (
     <Marker
@@ -99,9 +114,10 @@ export function ProviderErrorNotice({ view, count }: { view: ProviderErrorView; 
       tone="destructive"
       icon={<AlertCircle />}
     >
-      <b data-testid="provider-error-subject">{providerErrorSubject(view)}</b> —{" "}
+      <b data-testid="provider-error-subject">{providerErrorSubject(view, locale)}</b> —{" "}
       <span data-testid="session-error-detail">
-        {PROVIDER_ERROR_CAUSE[view.code]} {PROVIDER_ERROR_NEXT_STEP[view.nextAction]}
+        {PROVIDER_ERROR_CAUSE(locale)[view.code]}{" "}
+        {PROVIDER_ERROR_NEXT_STEP(locale)[view.nextAction]}
       </span>
       {occurrence ? (
         <>

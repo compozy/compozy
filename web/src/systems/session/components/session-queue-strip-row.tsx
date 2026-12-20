@@ -53,7 +53,7 @@ function SessionQueuedOwner({ owner }: { owner: QueuedPromptOwner }) {
 function SessionQueuedPreview({ text, className }: { text: string; className?: string }) {
   const locale = useLocale();
 
-  const preview = queuedPromptPreview(text);
+  const preview = queuedPromptPreview(text, locale);
   return (
     <span
       data-testid="composer-queued-preview"
@@ -95,8 +95,10 @@ function SessionQueuedState({
 }
 
 function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
+  const locale = useLocale();
+
   if (prompt.held === true) return <SessionQueuedHeld reason={prompt.heldReason} />;
-  const delivery = queueDeliveryLabel(prompt);
+  const delivery = queueDeliveryLabel(prompt, locale);
   return delivery ? (
     <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
   ) : null;
@@ -394,7 +396,7 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
         ) : null}
         {prompt.owner?.kind === "synthetic" ? (
           <SessionQueuedState testId="composer-queued-source">
-            {queuedWakeLabel(prompt.syntheticKind)}
+            {queuedWakeLabel(prompt.syntheticKind, locale)}
           </SessionQueuedState>
         ) : prompt.owner ? (
           <SessionQueuedOwner owner={prompt.owner} />
@@ -402,7 +404,9 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
         {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
         <SessionQueuedPreview
           className="basis-24"
-          text={prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes) : prompt.text}
+          text={
+            prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes, locale) : prompt.text
+          }
         />
         <SessionQueuedDelivery prompt={prompt} />
       </div>

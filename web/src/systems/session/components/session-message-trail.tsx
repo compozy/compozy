@@ -165,7 +165,7 @@ function SessionTrailTick({
   const locale = useLocale();
 
   const at = Date.parse(entry.at);
-  const source = trailMessageSource(entry);
+  const source = trailMessageSource(entry, locale);
   const time = Number.isFinite(at) ? formatMessageTimestamp(at) : "";
   const resolvedWidth = state === "anchor" ? Math.max(width, TRAIL_TICK_WIDTH_ANCHOR_PX) : width;
   return (
@@ -175,7 +175,7 @@ function SessionTrailTick({
           <button
             type="button"
             aria-current={state === "anchor" ? "location" : undefined}
-            aria-label={trailTickLabel(entry, ordinal, source)}
+            aria-label={trailTickLabel(entry, ordinal, source, locale)}
             data-testid="session-trail-tick"
             data-trail-index={index}
             data-sequence={entry.sequence}

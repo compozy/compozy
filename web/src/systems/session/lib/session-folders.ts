@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../types";
 import { isSubagentSession } from "./session-hierarchy";
@@ -135,7 +136,8 @@ export interface VisibleSessionOrderOptions {
  */
 export function visibleSessionOrder(
   sessions: readonly SessionPayload[],
-  options: VisibleSessionOrderOptions
+  options: VisibleSessionOrderOptions,
+  locale: Locale = getLocale()
 ): SessionPayload[] {
   const filtering = options.filtering ?? false;
   const ordered = (
@@ -143,7 +145,7 @@ export function visibleSessionOrder(
     folders: readonly SessionFolderPayload[] | undefined,
     folderOf: ReadonlyMap<string, string | null> | undefined
   ): SessionPayload[] => {
-    const threads = buildSessionListThreads(served, "");
+    const threads = buildSessionListThreads(served, "", undefined, locale);
     const visibleThreads = folders
       ? sectionsVisibleThreads(
           buildSessionListSections(threads, folders, {
@@ -430,7 +432,8 @@ export interface SessionBulkMove {
 export function sessionBulkMove(
   catalog: readonly SessionPayload[],
   selectedIds: ReadonlySet<string>,
-  visibleOrder: readonly string[]
+  visibleOrder: readonly string[],
+  locale: Locale = getLocale()
 ): SessionBulkMove {
   const rank = new Map(visibleOrder.map((id, index) => [id, index]));
   // Thread roots are computed per computer so colliding session ids never cross-link.
@@ -443,7 +446,12 @@ export function sessionBulkMove(
   }
   const roots = new Set<string>();
   for (const [computer, items] of byComputer) {
-    for (const thread of buildSessionListThreads(distinctSessionTargets(items), "")) {
+    for (const thread of buildSessionListThreads(
+      distinctSessionTargets(items),
+      "",
+      undefined,
+      locale
+    )) {
       roots.add(sessionOwnerKeyFor(thread.session, computer));
     }
   }
@@ -481,15 +489,19 @@ export function sessionBulkMoveIds(
 }
 
 /** Why the selection cannot move into a folder, or null when it can. */
-export function sessionBulkMoveBlockedReason(move: SessionBulkMove): string | null {
-  if (move.sessions.length === 0) return m.session_list_child_sessions_move_with_their_parent();
+export function sessionBulkMoveBlockedReason(
+  move: SessionBulkMove,
+  locale: Locale = getLocale()
+): string | null {
+  if (move.sessions.length === 0)
+    return m.session_list_child_sessions_move_with_their_parent({}, { locale });
   if (move.computerIds.length > 1) return getSessionBulkMoveDifferentComputers();
   if (move.profileIds.length > 1)
-    return m.session_list_select_sessions_from_one_profile_to_move_them();
+    return m.session_list_select_sessions_from_one_profile_to_move_them({}, { locale });
   return null;
 }
 
 /** "1 session" or "N sessions", for counts in menus, toasts, and the drag preview. */
-export function sessionCountLabel(count: number): string {
-  return `${count} ${count === 1 ? m.session_list_session() : m.session_list_sessions()}`;
+export function sessionCountLabel(count: number, locale: Locale = getLocale()): string {
+  return `${count} ${count === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })}`;
 }

@@ -167,8 +167,9 @@ export function useWindowManagerShortcutRecorder(
     announcement,
     conflict,
     conflicts: findShortcutConflicts(
-      withoutRetiredShortcuts(overrides),
-      withoutRetiredShortcuts(defaults)
+      withoutRetiredShortcuts(overrides, locale),
+      withoutRetiredShortcuts(defaults, locale),
+      locale
     ).filter(entry => entry.kind === "shadowed"),
     error,
     saving: mutations.saving,

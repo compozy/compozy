@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_menu";
 import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from "electron";
 
@@ -13,9 +14,12 @@ export function unloadPrompt(): MessageBoxSyncOptions {
   return {
     type: "warning",
     title: "CompozyOS",
-    message: m.desktop_menu_leave_title(),
-    detail: m.desktop_menu_leave_body(),
-    buttons: [m.desktop_menu_leave(), m.desktop_menu_stay()],
+    message: m.desktop_menu_leave_title({}, { locale: getLocale() }),
+    detail: m.desktop_menu_leave_body({}, { locale: getLocale() }),
+    buttons: [
+      m.desktop_menu_leave({}, { locale: getLocale() }),
+      m.desktop_menu_stay({}, { locale: getLocale() }),
+    ],
     defaultId: STAY,
     cancelId: STAY,
     noLink: true,

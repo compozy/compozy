@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -30,14 +31,14 @@ import type { SessionDiffMode } from "../../hooks/use-session-review-panel-state
 import { BaseRefSelector } from "./base-ref-selector";
 import { ChangesIconAction } from "./session-changes-states";
 
-const SCOPE_LABEL: Record<SessionChangesScope, string> = {
+const SCOPE_LABEL = (locale: Locale): Record<SessionChangesScope, string> => ({
   get branch() {
-    return m.session_work_branch();
+    return m.session_work_branch({}, { locale });
   },
   get uncommitted() {
-    return m.session_work_uncommitted();
+    return m.session_work_uncommitted({}, { locale });
   },
-};
+});
 
 function ScopeMenu({
   scope,
@@ -58,12 +59,15 @@ function ScopeMenu({
             type="button"
             variant="quiet"
             size="xs"
-            aria-label={m.session_work_scope_value({ value: SCOPE_LABEL[scope] }, { locale })}
+            aria-label={m.session_work_scope_value(
+              { value: SCOPE_LABEL(locale)[scope] },
+              { locale }
+            )}
             data-testid="changes-scope"
           />
         }
       >
-        {SCOPE_LABEL[scope]}
+        {SCOPE_LABEL(locale)[scope]}
         <ChevronDown aria-hidden data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-36">

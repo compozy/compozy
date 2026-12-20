@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type FormEvent } from "react";
@@ -28,21 +29,28 @@ import { useSessionTitleOf } from "../hooks/use-session-display-title";
 
 export type SessionLaterDialogProps = SessionLaterConfirmation;
 
-function laterDialogTitle(count: number): string {
+function laterDialogTitle(count: number, locale: Locale = getLocale()): string {
   return count === 1
-    ? m.session_dialogs_move_to_later()
-    : m.session_dialogs_move_count_sessions_to_later({ count });
+    ? m.session_dialogs_move_to_later({}, { locale })
+    : m.session_dialogs_move_count_sessions_to_later({ count }, { locale });
 }
 
 /** Parking stops the tree, so the dialog says so before the operator confirms. */
-function laterDialogDescription(count: number, title: string | null): string {
+function laterDialogDescription(
+  count: number,
+  title: string | null,
+  locale: Locale = getLocale()
+): string {
   if (count === 1) {
     // Titles can carry Markdown from the agent; the quote reads it as plain text.
     const plain = title ? markdownLineToPlainText(title) : "";
-    const subject = plain ? `“${plain}”` : m.session_dialogs_this_session();
-    return m.session_dialogs_subject_stops_with_everything_it_runs_and_stays({ subject });
+    const subject = plain ? `“${plain}”` : m.session_dialogs_this_session({}, { locale });
+    return m.session_dialogs_subject_stops_with_everything_it_runs_and_stays(
+      { subject },
+      { locale }
+    );
   }
-  return m.session_dialogs_these_sessions_stop_with_everything_they_run_and();
+  return m.session_dialogs_these_sessions_stop_with_everything_they_run_and({}, { locale });
 }
 
 function SessionLaterForm({
@@ -65,10 +73,13 @@ function SessionLaterForm({
   const [returnDate, setReturnDate] = useState<Date | null>(null);
   const [submitted, setSubmitted] = useState(false);
   // The earliest pick and the suggestions are fixed when the dialog opens.
-  const [{ min, presets }] = useState(() => ({ min: new Date(), presets: laterReturnPresets() }));
+  const [{ min, presets }] = useState(() => ({
+    min: new Date(),
+    presets: laterReturnPresets(locale),
+  }));
   const formRef = useRef<HTMLFormElement>(null);
-  const reasonError = laterReasonError(reason);
-  const returnAt = laterReturnAtFromDate(returnDate);
+  const reasonError = laterReasonError(reason, locale);
+  const returnAt = laterReturnAtFromDate(returnDate, undefined, locale);
   // The return date is checked on submit: a picked time can pass while the dialog is open.
   const returnError = submitted ? returnAt.error : null;
 
@@ -76,7 +87,7 @@ function SessionLaterForm({
     event.preventDefault();
     setSubmitted(true);
     // Read the clock now, not at the last render: the picked time may have passed.
-    const checked = laterReturnAtFromDate(returnDate);
+    const checked = laterReturnAtFromDate(returnDate, undefined, locale);
     if (isMoving || reasonError || checked.error) return;
     const trimmed = reason.trim();
     onConfirm({
@@ -88,8 +99,8 @@ function SessionLaterForm({
   return (
     <form className="flex flex-col gap-4" noValidate onSubmit={submit} ref={formRef}>
       <DialogHeader>
-        <DialogTitle>{laterDialogTitle(count)}</DialogTitle>
-        <DialogDescription>{laterDialogDescription(count, title)}</DialogDescription>
+        <DialogTitle>{laterDialogTitle(count, locale)}</DialogTitle>
+        <DialogDescription>{laterDialogDescription(count, title, locale)}</DialogDescription>
       </DialogHeader>
       <Field data-invalid={Boolean(reasonError)}>
         <FieldLabel id="session-later-reason-label">

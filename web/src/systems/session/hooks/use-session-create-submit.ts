@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowInstanceKey } from "@/systems/os/lib/session-window-identity";
@@ -167,7 +168,7 @@ export function useSessionCreateSubmit({
 
   return () => {
     if (flow.operation.status !== "idle" || pendingSubmit !== null) return;
-    const validated = validateSessionCreate(flow, binding, agents);
+    const validated = validateSessionCreate(flow, binding, agents, locale);
     if (!validated.ok) {
       store.trigger.validationFailed({ message: validated.message });
       return;
@@ -272,16 +273,20 @@ function stripLocalOnlyAutoFields(request: CreateSessionParams): CreateSessionPa
 function validateSessionCreate(
   flow: SessionCreateFlow,
   binding: ReturnType<typeof sessionCreateBinding>,
-  agents: readonly AgentPayload[]
+  agents: readonly AgentPayload[],
+  locale: Locale = getLocale()
 ): ValidatedSessionCreate {
   if (!binding)
     return {
       ok: false,
-      message: m.session_actions_choose_a_destination_before_starting_the_session(),
+      message: m.session_actions_choose_a_destination_before_starting_the_session({}, { locale }),
     };
   const agentName = flow.draft.agentName.trim();
   if (agentName.length === 0 || !agents.some(agent => agent.name === agentName)) {
-    return { ok: false, message: m.session_actions_select_an_agent_before_starting_the_session() };
+    return {
+      ok: false,
+      message: m.session_actions_select_an_agent_before_starting_the_session({}, { locale }),
+    };
   }
   const sessionName = flow.draft.sessionName.trim();
   const folderId = flow.draft.folderId.trim();
@@ -315,9 +320,15 @@ async function openCreatedSession(
     landing.onShowInList
   ) {
     const showInList = landing.onShowInList;
-    toast.message(m.session_actions_session_started_outside_this_computer_scope(), {
-      action: { label: m.session_actions_show_in_list(), onClick: showInList },
-    });
+    toast.message(
+      m.session_actions_session_started_outside_this_computer_scope({}, { locale: getLocale() }),
+      {
+        action: {
+          label: m.session_actions_show_in_list({}, { locale: getLocale() }),
+          onClick: showInList,
+        },
+      }
+    );
   }
   if (isRemoteComputerId(actualComputerId)) {
     await navigate({

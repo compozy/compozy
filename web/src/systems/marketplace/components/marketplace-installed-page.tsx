@@ -338,23 +338,32 @@ function MarketplaceUpdatesLine({
         updates: results.flatMap(outcome => {
           if (outcome.status === "fulfilled") return outcome.value.updates;
           toast.error(
-            marketplaceErrorMessage(outcome.reason, m.marketplace_failed_to_update_extensions())
+            marketplaceErrorMessage(
+              outcome.reason,
+              m.marketplace_failed_to_update_extensions({}, { locale })
+            )
           );
           return [];
         }),
       };
       const failed = result.updates.filter(update => update.error || update.status === "failed");
       for (const update of failed) {
-        toast.error(`${update.name}: ${update.error?.message ?? m.marketplace_update_failed()}`);
+        toast.error(
+          `${update.name}: ${update.error?.message ?? m.marketplace_update_failed({}, { locale })}`
+        );
       }
       const landed = result.updates.length - failed.length;
       if (landed > 0) {
-        toast.success(m.marketplace_landed_of_count_updated({ landed, count: names.length }));
+        toast.success(
+          m.marketplace_landed_of_count_updated({ landed, count: names.length }, { locale })
+        );
       }
     };
     await runBatch()
       .catch(error =>
-        toast.error(marketplaceErrorMessage(error, m.marketplace_failed_to_update_extensions()))
+        toast.error(
+          marketplaceErrorMessage(error, m.marketplace_failed_to_update_extensions({}, { locale }))
+        )
       )
       .finally(() => setProgress(null));
   };

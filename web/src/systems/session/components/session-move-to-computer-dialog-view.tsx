@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleSlash, MonitorUp, TriangleAlert } from "@compozy/ui/icons";
@@ -326,7 +327,8 @@ function MoveWritersDetails({
 
 function movePrimaryAction(
   props: SessionMoveToComputerDialogViewProps,
-  target: SessionMoveTargetRow | null
+  target: SessionMoveTargetRow | null,
+  locale: Locale = getLocale()
 ) {
   const primary = { label: props.primaryLabel, submit: props.onSubmit };
   if (props.phase !== "choose") return { ...primary, blocked: false };
@@ -334,7 +336,7 @@ function movePrimaryAction(
   const allRefused = props.targets.length > 0 && props.targets.every(row => row.refusal !== null);
   if (props.onRetryPreflight && (props.sessionRefusal || allRefused)) {
     return {
-      label: m.session_moves_try_again(),
+      label: m.session_moves_try_again({}, { locale }),
       submit: props.onRetryPreflight,
       blocked: props.refreshing === true,
     };
@@ -351,6 +353,8 @@ function movePrimaryAction(
  * concise transfer summary with (?) explanations, and clean step progress on the same frame.
  */
 export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDialogViewProps) {
+  const locale = useLocale();
+
   const { open, onOpenChange, phase, pending = false, error = null } = props;
   const target = props.targets.find(row => row.computerId === props.selectedId) ?? null;
   const running = phase === "progress";
@@ -358,7 +362,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
     if (pending && !next) return;
     onOpenChange(next);
   };
-  const primary = movePrimaryAction(props, target);
+  const primary = movePrimaryAction(props, target, locale);
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!pending && !primary.blocked) primary.submit();
@@ -377,7 +381,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
         <EntityDialogHeader
           icon={MonitorUp}
           onClose={pending ? undefined : () => handleOpenChange(false)}
-          title={moveDialogTitle(phase, target?.name)}
+          title={moveDialogTitle(phase, target?.name, locale)}
         />
         <form className="contents" onSubmit={handleSubmit}>
           <EntityDialogBody className="flex flex-col gap-4 pb-5">
@@ -401,15 +405,16 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
 
 function moveDialogTitle(
   phase: SessionMoveDialogPhase,
-  target = m.session_moves_the_other_computer()
+  target = m.session_moves_the_other_computer(),
+  locale: Locale = getLocale()
 ) {
   switch (phase) {
     case "progress":
-      return m.session_moves_moving_to_target({ target });
+      return m.session_moves_moving_to_target({ target }, { locale });
     case "failed":
-      return m.session_moves_move_to_target_failed({ target });
+      return m.session_moves_move_to_target_failed({ target }, { locale });
     default:
-      return m.session_moves_continue_on_another_computer();
+      return m.session_moves_continue_on_another_computer({}, { locale });
   }
 }
 

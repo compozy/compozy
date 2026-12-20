@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** Canonical warning alert when the agent's provider cannot run read-only triage checks. */
@@ -15,9 +16,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   opencode: "OpenCode",
 };
 
-function formatProviderName(provider: string): string {
+function formatProviderName(provider: string, locale: Locale = getLocale()): string {
   const normalized = provider.trim().toLowerCase();
-  if (!normalized) return m.agent_editors_this_provider();
+  if (!normalized) return m.agent_editors_this_provider({}, { locale });
   return PROVIDER_LABELS[normalized] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
@@ -34,10 +35,10 @@ export function CheckInTriageRemediation({
 }: CheckInTriageRemediationProps) {
   const locale = useLocale();
 
-  const current = formatProviderName(remediation.current_provider);
+  const current = formatProviderName(remediation.current_provider, locale);
   const suggestedNames: string[] = [];
   for (const provider of remediation.suggested_providers) {
-    const formatted = formatProviderName(provider);
+    const formatted = formatProviderName(provider, locale);
     if (formatted) suggestedNames.push(formatted);
   }
   const suggested = suggestedNames.join(", ");

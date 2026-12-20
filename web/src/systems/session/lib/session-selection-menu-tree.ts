@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The selection's menu: the session menu's tree minus the verbs that mean something for one
@@ -36,13 +37,17 @@ const TEST_SUFFIX: Partial<Record<SessionBatchMenuActionId, string>> = {
   delete: "delete-item",
 };
 
-function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode {
+function folderGroup(
+  menu: SessionBulkFolderMenu,
+  testId: string,
+  locale: Locale = getLocale()
+): MenuTreeNode {
   const move = `${testId}-move`;
   if (menu.blockedReason !== null) {
     return {
       kind: "group",
       id: "folder",
-      label: m.session_list_folder(),
+      label: m.session_list_folder({}, { locale }),
       children: [
         // Focusable but inert, unlike a disabled item: keyboard and screen reader users land on
         // the reason instead of an empty submenu, and choosing it keeps the menu open.
@@ -59,7 +64,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
   return {
     kind: "group",
     id: "folder",
-    label: m.session_list_folder(),
+    label: m.session_list_folder({}, { locale }),
     children: [
       ...menu.folders.map<MenuTreeNode>(folder => {
         const current = folder.id === menu.sharedFolderId;
@@ -79,7 +84,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
             {
               kind: "item",
               id: "unfolder",
-              label: m.session_list_remove_from_folder(),
+              label: m.session_list_remove_from_folder({}, { locale }),
               icon: FolderOutput,
               testId: `${move}-root`,
               onSelect: () => menu.onMove(null),
@@ -89,7 +94,7 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
       {
         kind: "item",
         id: "new-folder",
-        label: m.session_list_new_folder(),
+        label: m.session_list_new_folder({}, { locale }),
         icon: FolderPlus,
         testId: `${move}-new`,
         onSelect: menu.onNewFolder,
@@ -102,7 +107,8 @@ function folderGroup(menu: SessionBulkFolderMenu, testId: string): MenuTreeNode 
 export function selectionMenuTree(
   verbs: SessionSelectionVerbs,
   testId: string,
-  host: MenuTreeHost
+  host: MenuTreeHost,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { disabled } = verbs;
   // Verbs that reach subagent rows name both kinds; session-only verbs keep "{N} sessions".
@@ -111,11 +117,11 @@ export function selectionMenuTree(
     id: SessionBatchMenuActionId,
     count: number,
     onSelect: (() => void) | undefined,
-    hint: string = sessionCountLabel(count)
+    hint: string = sessionCountLabel(count, locale)
   ): ItemNode[] => {
     // A verb no selected session can take is absent, not a disabled "0 sessions" row.
     if (count === 0 || !onSelect) return [];
-    const action = sessionBatchAction(id, verbs.archivableLive > 0);
+    const action = sessionBatchAction(id, verbs.archivableLive > 0, locale);
     return [
       {
         kind: "item",
@@ -130,7 +136,7 @@ export function selectionMenuTree(
     ];
   };
   const copy = (id: "copy-id" | "copy-title", onSelect: () => void): ItemNode => {
-    const action = sessionBatchAction(id);
+    const action = sessionBatchAction(id, undefined, locale);
     return {
       kind: "item",
       id,
@@ -145,7 +151,7 @@ export function selectionMenuTree(
     {
       kind: "sub",
       id: "copy",
-      label: m.session_list_copy(),
+      label: m.session_list_copy({}, { locale }),
       icon: Clipboard,
       testId: `${testId}-copy`,
       children: [
@@ -157,9 +163,9 @@ export function selectionMenuTree(
               {
                 kind: "item",
                 id: "copy-branch",
-                label: m.session_list_copy_branch_names(),
+                label: m.session_list_copy_branch_names({}, { locale }),
                 icon: GitBranch,
-                hint: selectionMembersLabel(verbs.branches, sub?.branches),
+                hint: selectionMembersLabel(verbs.branches, sub?.branches, locale),
                 testId: `${testId}-copy-branches`,
                 onSelect: verbs.onCopyBranches,
               } as const,
@@ -172,12 +178,12 @@ export function selectionMenuTree(
     {
       kind: "sub",
       id: "move",
-      label: m.session_list_move(),
+      label: m.session_list_move({}, { locale }),
       icon: FolderInput,
       disabled,
       testId: `${testId}-move`,
       children: [
-        ...(verbs.folders ? [folderGroup(verbs.folders, testId)] : []),
+        ...(verbs.folders ? [folderGroup(verbs.folders, testId, locale)] : []),
         separator("move-thread"),
         // A session's own Move under… opens the picker; a selection picks from the listed rows.
         ...(moveUnder && moveUnder.parents.length > 0 && moveUnder.movable > 0
@@ -185,9 +191,9 @@ export function selectionMenuTree(
               {
                 kind: "sub",
                 id: "move-under",
-                label: m.session_list_move_under_2(),
+                label: m.session_list_move_under_2({}, { locale }),
                 icon: CornerDownRight,
-                hint: sessionCountLabel(moveUnder.movable),
+                hint: sessionCountLabel(moveUnder.movable, locale),
                 testId: `${testId}-move-under`,
                 children: moveUnder.parents.map<MenuTreeNode>(parent => ({
                   kind: "item",
@@ -206,35 +212,38 @@ export function selectionMenuTree(
       "mark-seen",
       verbs.markSeenable,
       verbs.onMarkSeen,
-      selectionMembersLabel(verbs.markSeenable, sub?.markSeenable)
+      selectionMembersLabel(verbs.markSeenable, sub?.markSeenable, locale)
     ),
     separator("lifecycle"),
     ...verb(
       "stop",
       verbs.stoppable,
       verbs.onStop,
-      m.session_list_stoppable_active({ stoppable: verbs.stoppable })
+      m.session_list_stoppable_active({ stoppable: verbs.stoppable }, { locale })
     ),
     ...verb("later", verbs.laterable, verbs.onMoveToLater),
     ...verb(
       "back-from-later",
       verbs.backFromLaterable,
       verbs.onBackFromLater,
-      m.session_list_back_from_laterable_in_later({ back_from_laterable: verbs.backFromLaterable })
+      m.session_list_back_from_laterable_in_later(
+        { back_from_laterable: verbs.backFromLaterable },
+        { locale }
+      )
     ),
     ...verb(
       "archive",
       verbs.archivable,
       verbs.onArchive,
       verbs.archivableLive === 0
-        ? m.session_list_value_stopped({ value: verbs.archivable })
-        : selectionMembersLabel(verbs.archivable, sub?.archivable)
+        ? m.session_list_value_stopped({ value: verbs.archivable }, { locale })
+        : selectionMembersLabel(verbs.archivable, sub?.archivable, locale)
     ),
     ...verb(
       "unarchive",
       verbs.unarchivable,
       verbs.onUnarchive,
-      m.session_list_unarchivable_archived({ unarchivable: verbs.unarchivable })
+      m.session_list_unarchivable_archived({ unarchivable: verbs.unarchivable }, { locale })
     ),
     separator("danger"),
     ...(verbs.onDelete
@@ -242,10 +251,13 @@ export function selectionMenuTree(
           {
             kind: "item",
             id: "delete",
-            label: m.session_list_delete_value({
-              value: selectionMembersLabel(verbs.count, sub?.count),
-            }),
-            icon: sessionBatchAction("delete").icon,
+            label: m.session_list_delete_value(
+              {
+                value: selectionMembersLabel(verbs.count, sub?.count, locale),
+              },
+              { locale }
+            ),
+            icon: sessionBatchAction("delete", undefined, locale).icon,
             // The list's ⌘⌫ cannot reach a portaled context menu: only the bar names it.
             ...(host === "dropdown" ? { hint: "⌘⌫" } : {}),
             destructive: true,

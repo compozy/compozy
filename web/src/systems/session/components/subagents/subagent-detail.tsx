@@ -27,7 +27,7 @@ function DetailFact({ label, children }: { label: string; children: ReactNode })
 function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boolean }) {
   const locale = useLocale();
 
-  const display = subagentDisplay(subagent, { stale });
+  const display = subagentDisplay(subagent, { stale }, locale);
   const clock = subagentElapsedClock(subagent, { stale });
   const facts = [
     <DetailFact key="status" label={m.session_subagents_status({}, { locale })}>

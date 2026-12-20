@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { AppWindow } from "@compozy/ui/icons";
 
@@ -22,10 +23,15 @@ function osAppId(value: string): OsAppId | null {
  */
 export function layoutWindowFace(
   window: WindowManagerLayoutWindow | undefined,
-  windowId: string
+  windowId: string,
+  locale: Locale = getLocale()
 ): LayoutWindowFace {
   if (!window) {
-    return { title: windowId, detail: m.settings_layout_not_in_this_workspace(), icon: AppWindow };
+    return {
+      title: windowId,
+      detail: m.settings_layout_not_in_this_workspace({}, { locale }),
+      icon: AppWindow,
+    };
   }
   const appId = osAppId(window.app);
   const app = appId === null ? null : getOsAppDescriptor(appId);

@@ -27,7 +27,7 @@ interface ProviderInspectViewProps {
 export function ProviderInspectView({ provider, onAction }: ProviderInspectViewProps) {
   const locale = useLocale();
 
-  const showLogin = providerShowsLogin(provider);
+  const showLogin = providerShowsLogin(provider, locale);
   return (
     <div className="flex flex-col gap-5">
       <ProviderStatusSummary onAction={onAction} provider={provider} />
@@ -171,7 +171,7 @@ function AuthenticationSection({
       {authStatus?.state ? (
         <MetadataListRow label={m.settings_providers_status({}, { locale })}>
           <span className="flex flex-col gap-1" data-testid="inspect-auth-status">
-            <span className="text-fg">{providerAuthStateLabel(authStatus.state)}</span>
+            <span className="text-fg">{providerAuthStateLabel(authStatus.state, locale)}</span>
             {authStatus.message ? <span>{authStatus.message}</span> : null}
           </span>
         </MetadataListRow>

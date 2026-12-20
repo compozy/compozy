@@ -67,7 +67,7 @@ function MonitorRow({
           {monitor.description}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-transcript-caption text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">{monitorWatchLabel(monitor)}</span>
+          <span className="min-w-0 wrap-anywhere">{monitorWatchLabel(monitor, locale)}</span>
           <span aria-hidden="true">·</span>
           {waking ? (
             <span className="shrink-0">{m.composer_waking_the_session({}, { locale })}</span>
@@ -203,7 +203,7 @@ export function MonitorComposerControl({ onOpenChange, ...body }: MonitorCompose
           <InputGroupButton
             type="button"
             size="tool"
-            aria-label={monitorControlLabel(active)}
+            aria-label={monitorControlLabel(active, locale)}
             data-testid="composer-monitors-button"
             className="shrink-0 text-warning data-[popup-open]:bg-surface-2"
           />

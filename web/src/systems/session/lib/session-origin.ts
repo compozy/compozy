@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
@@ -42,7 +43,8 @@ export function sessionOriginKind(session: SessionPayload): SessionOriginKind | 
  */
 export function sessionOriginView(
   session: SessionPayload,
-  parent: SessionOriginParent | null | undefined
+  parent: SessionOriginParent | null | undefined,
+  locale: Locale = getLocale()
 ): SessionOriginView | null {
   const kind = sessionOriginKind(session);
   const parentSessionId = session.lineage?.parent_session_id?.trim() ?? "";
@@ -56,10 +58,10 @@ export function sessionOriginView(
     kind,
     parentSessionId,
     verb: replacement
-      ? m.transcript_status_switched_from()
+      ? m.transcript_status_switched_from({}, { locale })
       : kind === "continue"
-        ? m.transcript_status_continued_from()
-        : m.transcript_status_forked_from(),
+        ? m.transcript_status_continued_from({}, { locale })
+        : m.transcript_status_forked_from({}, { locale }),
     pillSubject: kind === "continue" && originAgent !== "" ? originAgent : titleSubject,
     dividerSubject: replacement ? originAgent || titleSubject : titleSubject,
     ...(replacement ? { replacement: true } : {}),
@@ -81,19 +83,22 @@ export function subagentParentSessionId(session: SessionPayload): string | null 
 }
 
 /** Inspector Origin row: `continue · from claude` / `fork · through msg_…` / `fork`. */
-export function sessionOriginLedgerValue(session: SessionPayload): string | null {
+export function sessionOriginLedgerValue(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): string | null {
   const kind = sessionOriginKind(session);
   if (kind === "continue") {
     const agent = session.lineage?.origin_agent_name?.trim();
     return agent
-      ? m.transcript_status_continue_from_value({ value: humanizeAgentSlug(agent) })
-      : m.transcript_status_continue();
+      ? m.transcript_status_continue_from_value({ value: humanizeAgentSlug(agent) }, { locale })
+      : m.transcript_status_continue({}, { locale });
   }
   if (kind === "fork") {
     const message = session.lineage?.origin_message_id?.trim();
     return message
-      ? m.transcript_status_fork_through_message({ message })
-      : m.transcript_status_fork();
+      ? m.transcript_status_fork_through_message({ message }, { locale })
+      : m.transcript_status_fork({}, { locale });
   }
   return null;
 }
@@ -105,7 +110,10 @@ export interface SessionSeedView {
 }
 
 /** Inspector Seed line from the child's read model; the client never infers it. */
-export function sessionSeedView(session: SessionPayload): SessionSeedView | null {
+export function sessionSeedView(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): SessionSeedView | null {
   const derivation = session.derivation;
   if (!derivation || sessionOriginKind(session) === null) return null;
   if (derivation.seed !== "native_fork") {
@@ -113,21 +121,21 @@ export function sessionSeedView(session: SessionPayload): SessionSeedView | null
     const attemptError = derivation.native_fork_error?.trim() ?? "";
     return attemptError
       ? {
-          label: m.transcript_status_native_clone_failed_carried_context_used(),
+          label: m.transcript_status_native_clone_failed_carried_context_used({}, { locale }),
           detail: attemptError,
         }
-      : { label: m.transcript_status_replay(), detail: null };
+      : { label: m.transcript_status_replay({}, { locale }), detail: null };
   }
   switch (derivation.native_state) {
     case "loaded":
-      return { label: m.transcript_status_native_clone_loaded(), detail: null };
+      return { label: m.transcript_status_native_clone_loaded({}, { locale }), detail: null };
     case "failed":
       return {
-        label: m.transcript_status_native_clone_failed_carried_context_used(),
+        label: m.transcript_status_native_clone_failed_carried_context_used({}, { locale }),
         detail: derivation.native_fork_error?.trim() || null,
       };
     default:
-      return { label: m.transcript_status_native_clone_pending(), detail: null };
+      return { label: m.transcript_status_native_clone_pending({}, { locale }), detail: null };
   }
 }
 

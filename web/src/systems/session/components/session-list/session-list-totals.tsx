@@ -1,28 +1,31 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, type StateGlyphState } from "@compozy/ui";
 
 import type { SessionListTotals as Totals } from "../../hooks/use-session-list-view";
 
-const TOTALS: readonly { key: keyof Totals; label: string; glyph: StateGlyphState }[] = [
+const TOTALS = (
+  locale: Locale
+): readonly { key: keyof Totals; label: string; glyph: StateGlyphState }[] => [
   {
     key: "needsYou",
     get label() {
-      return m.session_sidebar_needs_you_2();
+      return m.session_sidebar_needs_you_2({}, { locale });
     },
     glyph: "attention",
   },
   {
     key: "working",
     get label() {
-      return m.session_sidebar_working();
+      return m.session_sidebar_working({}, { locale });
     },
     glyph: "running",
   },
   {
     key: "idle",
     get label() {
-      return m.session_sidebar_idle();
+      return m.session_sidebar_idle({}, { locale });
     },
     glyph: "idle",
   },
@@ -45,7 +48,7 @@ export function SessionListTotals({
 }) {
   const locale = useLocale();
 
-  const shown = totals ? TOTALS.filter(item => totals[item.key] > 0) : [];
+  const shown = totals ? TOTALS(locale).filter(item => totals[item.key] > 0) : [];
   const hasUncounted = (uncountedNames?.length ?? 0) > 0;
   if (shown.length === 0 && !hasUncounted) return null;
   return (

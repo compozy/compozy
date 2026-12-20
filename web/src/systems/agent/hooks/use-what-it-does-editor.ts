@@ -32,12 +32,13 @@ export function useWhatItDoesEditor(
     snapshot: soulFromPayload(payload),
     compose: composeSoulFile,
     countChanges: countSoulChanges,
-    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session(),
+    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session({}, { locale }),
     validate: async body => {
       const result = await validate.mutateAsync({ ...scope, params: { body, ...selector } });
       return result.valid
         ? undefined
-        : (fileProblem(result.diagnostics) ?? m.agent_editors_fix_the_file_to_save({}, { locale }));
+        : (fileProblem(result.diagnostics, locale) ??
+            m.agent_editors_fix_the_file_to_save({}, { locale }));
     },
     write: async (body, expected_digest) => {
       const result = await put.mutateAsync({

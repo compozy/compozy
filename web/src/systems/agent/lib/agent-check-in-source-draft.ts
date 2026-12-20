@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 /** The Add source dialog's draft: fields read from a kind's parameter schema, and the entry it writes. */
 import type { AgentHeartbeatSourceCatalog } from "../types";
@@ -244,30 +245,34 @@ export function sourceFromDraft(draft: SourceDraft, catalog: Catalog | null): Ch
   return entry;
 }
 
-function patternError(field: SourceParamField, value: string) {
+function patternError(field: SourceParamField, value: string, locale: Locale = getLocale()) {
   if (!field.pattern) return undefined;
   try {
     return new RegExp(field.pattern, "u").test(value)
       ? undefined
-      : m.agent_editors_this_doesnt_look_right();
+      : m.agent_editors_this_doesnt_look_right({}, { locale });
   } catch {
     return undefined;
   }
 }
 
-function fieldError(field: SourceParamField, value: SourceParamValue | undefined) {
+function fieldError(
+  field: SourceParamField,
+  value: SourceParamValue | undefined,
+  locale: Locale = getLocale()
+) {
   // A switch always shows a value, and the save writes it when the kind requires one.
   if (field.type === "boolean") return undefined;
   const text = typeof value === "string" ? value.trim() : "";
   const empty = value === undefined || (text === "" && !Array.isArray(value));
   if (field.required && (empty || (Array.isArray(value) && value.length === 0))) {
-    return m.agent_editors_fill_this_in();
+    return m.agent_editors_fill_this_in({}, { locale });
   }
   if (empty || typeof value !== "string") return undefined;
   if (field.type === "duration" && !DURATION_PATTERN.test(text)) {
-    return m.agent_editors_use_a_length_of_time_like_30m_or();
+    return m.agent_editors_use_a_length_of_time_like_30m_or({}, { locale });
   }
-  return patternError(field, text);
+  return patternError(field, text, locale);
 }
 
 /**
@@ -277,33 +282,38 @@ function fieldError(field: SourceParamField, value: SourceParamValue | undefined
 export function validateSourceDraft(
   draft: SourceDraft,
   catalog: Catalog | null,
-  others: readonly string[]
+  others: readonly string[],
+  locale: Locale = getLocale()
 ): SourceDraftErrors {
   const errors: SourceDraftErrors = {};
   const id = draft.id.trim();
-  if (id === "") errors.id = m.agent_editors_give_it_a_name();
+  if (id === "") errors.id = m.agent_editors_give_it_a_name({}, { locale });
   else if (!SOURCE_ID_PATTERN.test(id)) {
-    errors.id = m.agent_editors_use_lowercase_letters_numbers_and_dashes_starting_with();
+    errors.id = m.agent_editors_use_lowercase_letters_numbers_and_dashes_starting_with(
+      {},
+      { locale }
+    );
   } else if (others.includes(id))
-    errors.id = m.agent_editors_another_source_already_has_this_name();
-  if (draft.ref === "") errors.ref = m.agent_editors_pick_what_it_reads_9();
+    errors.id = m.agent_editors_another_source_already_has_this_name({}, { locale });
+  if (draft.ref === "") errors.ref = m.agent_editors_pick_what_it_reads_9({}, { locale });
   if (draft.ref.startsWith("script:")) {
     const keys = draft.pairs.map(pair => pair.key.trim());
     // A name the file already uses for a value the form can't show would replace it unseen.
     const taken = keys.some(key => Object.hasOwn(draft.kept, key));
-    if (keys.some(key => key === "")) errors.pairs = m.agent_editors_give_each_value_a_name();
+    if (keys.some(key => key === ""))
+      errors.pairs = m.agent_editors_give_each_value_a_name({}, { locale });
     else if (taken || new Set(keys).size !== keys.length) {
-      errors.pairs = m.agent_editors_each_name_can_be_used_once();
+      errors.pairs = m.agent_editors_each_name_can_be_used_once({}, { locale });
     }
   }
   const fields = sourceParamFields(kindOf(catalog, draft.ref)?.params_schema);
   for (const field of fields) {
-    const error = fieldError(field, draft.params[field.key]);
+    const error = fieldError(field, draft.params[field.key], locale);
     if (error) errors[`param:${field.key}`] = error;
   }
   const size = new TextEncoder().encode(JSON.stringify(draftWith(draft, fields))).length;
   if (size > MAX_WITH_BYTES)
-    errors.with = m.agent_editors_its_settings_are_too_long_keep_them_under();
+    errors.with = m.agent_editors_its_settings_are_too_long_keep_them_under({}, { locale });
   return errors;
 }
 

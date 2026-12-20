@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -26,8 +26,10 @@ import type { DesktopOverviewItem } from "../lib/desktops-overview-model";
 /** Tab rows a card lists before it counts the rest as "+N more" (US-014.EC-3). */
 const DESKTOP_CARD_TAB_ROWS = 4;
 
-function tabCount(count: number): string {
-  return count === 1 ? m.shell_1_tab() : m.shell_tabs({ count: count.toLocaleString(getLocale()) });
+function tabCount(count: number, locale: Locale = getLocale()): string {
+  return count === 1
+    ? m.shell_1_tab({}, { locale })
+    : m.shell_tabs({ count: count.toLocaleString(getLocale()) }, { locale });
 }
 
 /** The card's layout thumbnail; pressing it switches to the desktop. */
@@ -106,7 +108,7 @@ export function DesktopCardNameRow({
       />
       <span className="min-w-0 wrap-anywhere font-medium text-fg">{desktop.name}</span>
       <span className="shrink-0 text-meta text-muted-foreground">
-        {tabCount(desktop.tabs.length)}
+        {tabCount(desktop.tabs.length, locale)}
       </span>
       {needsYou ? (
         <StatusDot label={m.shell_needs_you({}, { locale })} size="sm" tone="attn" />
@@ -165,7 +167,7 @@ export function DesktopCardCloseDestination({
   return (
     <label className="flex min-w-0 flex-wrap items-center gap-2 text-small-body text-muted-foreground">
       <span className="shrink-0">
-        {m.shell_move_to_2({ tabCount: tabCount(desktop.movableTabCount) }, { locale })}
+        {m.shell_move_to_2({ tabCount: tabCount(desktop.movableTabCount, locale) }, { locale })}
       </span>
       <NativeSelect
         className="min-w-0 flex-[1_1_8rem]"

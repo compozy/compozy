@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 // S9: the wire review → what the card and viewer show. "Runs automatically" follows the daemon's
 // own inventory (`internal/agentinstance/skill_automatic.go`): scripts under `scripts/`, servers in
@@ -224,22 +224,22 @@ export function skillReviewState(review: AgentSkillReviewPayload): AgentSkillRev
     : "pending";
 }
 
-const REVERT_REFUSED: Record<string, string> = {
+const REVERT_REFUSED = (locale: Locale): Record<string, string> => ({
   get superseded() {
-    return m.agent_editors_revert_superseded();
+    return m.agent_editors_revert_superseded({}, { locale });
   },
   get changed_on_disk() {
-    return m.agent_editors_revert_changed_on_disk();
+    return m.agent_editors_revert_changed_on_disk({}, { locale });
   },
   get legacy() {
-    return m.agent_editors_revert_legacy();
+    return m.agent_editors_revert_legacy({}, { locale });
   },
   get target_unavailable() {
-    return m.agent_editors_revert_target_unavailable();
+    return m.agent_editors_revert_target_unavailable({}, { locale });
   },
-};
+});
 
 /** Product copy for a refused revert, by the daemon's `reason`; never the raw code. */
-export function skillRevertRefusedMessage(reason: string) {
-  return REVERT_REFUSED[reason] ?? m.agent_editors_revert_refused();
+export function skillRevertRefusedMessage(reason: string, locale: Locale = getLocale()) {
+  return REVERT_REFUSED(locale)[reason] ?? m.agent_editors_revert_refused({}, { locale });
 }

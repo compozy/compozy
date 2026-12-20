@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -35,26 +35,28 @@ function splitPath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) };
 }
 
-const FILE_ACTION_META: Record<RewindFileAction, { label: string; className: string }> = {
+const FILE_ACTION_META = (
+  locale: Locale
+): Record<RewindFileAction, { label: string; className: string }> => ({
   modified: {
     get label() {
-      return m.session_dialogs_modified();
+      return m.session_dialogs_modified({}, { locale });
     },
     className: "text-muted-foreground",
   },
   deleted: {
     get label() {
-      return m.session_dialogs_delete();
+      return m.session_dialogs_delete({}, { locale });
     },
     className: "text-destructive",
   },
   created: {
     get label() {
-      return m.session_dialogs_restore();
+      return m.session_dialogs_restore({}, { locale });
     },
     className: "text-success",
   },
-};
+});
 
 export function RewindTargetQuote({
   checkpointIndex,
@@ -116,8 +118,10 @@ export function RewindTargetQuote({
 }
 
 function RewindFileRow({ file }: { file: RewindFileChange }) {
+  const locale = useLocale();
+
   const { dir, name } = splitPath(file.path);
-  const actionMeta = FILE_ACTION_META[file.action];
+  const actionMeta = FILE_ACTION_META(locale)[file.action];
   const insertions = file.insertions ?? 0;
   const deletions = file.deletions ?? 0;
   return (
@@ -170,7 +174,7 @@ export function RewindFilesSection({
         </HelpTip>
         <div className="ms-auto flex items-center gap-2">
           <Pill className="tabular-nums" size="xs" tone="neutral">
-            {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+            {preview.totalFilesToRestore.toLocaleString(locale)}{" "}
             {preview.totalFilesToRestore === 1
               ? m.session_dialogs_file({}, { locale })
               : m.session_dialogs_files({}, { locale })}
@@ -199,9 +203,9 @@ export function RewindFilesSection({
         {truncatedPending ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft bg-sunken px-3 py-2">
             <span className="text-eyebrow text-muted-foreground tabular-nums">
-              {m.session_dialogs_showing({}, { locale })} {loadedCount.toLocaleString(getLocale())}{" "}
+              {m.session_dialogs_showing({}, { locale })} {loadedCount.toLocaleString(locale)}{" "}
               {m.session_dialogs_of({}, { locale })}{" "}
-              {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+              {preview.totalFilesToRestore.toLocaleString(locale)}{" "}
               {m.session_dialogs_files({}, { locale })}
             </span>
             <Button
@@ -221,7 +225,7 @@ export function RewindFilesSection({
           <div className="flex items-center justify-between border-t border-line-soft bg-sunken px-3 py-2 text-eyebrow text-muted-foreground tabular-nums">
             <span>
               {m.session_dialogs_all({}, { locale })}{" "}
-              {preview.totalFilesToRestore.toLocaleString(getLocale())}{" "}
+              {preview.totalFilesToRestore.toLocaleString(locale)}{" "}
               {m.session_dialogs_files_loaded({}, { locale })}
             </span>
             <span className="text-subtle">

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,8 @@ async function rootPaths(queryClient: ReturnType<typeof useQueryClient>, root: F
     ? await queryClient.ensureQueryData(worktreesListOptions(root.workspaceId))
     : undefined;
   const worktree = worktrees?.worktrees.find(item => item.id === worktreeId);
-  if (worktreeId && !worktree) throw new Error(m.files_the_worktree_is_unavailable());
+  if (worktreeId && !worktree)
+    throw new Error(m.files_the_worktree_is_unavailable({}, { locale: getLocale() }));
   return {
     base: worktree?.path ?? workspace.workspace.root_dir,
     project: workspace.workspace.root_dir,
@@ -82,7 +84,7 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
       }
       // The editor went away since detection (US-006.EC-1): the list must not offer it again.
       if (result.status === "error" && result.code === "target_unavailable") refresh();
-      reportOpenInEditorResult(result, path, openSettings);
+      reportOpenInEditorResult(result, path, openSettings, locale);
     } catch {
       reportOpenInEditorResult(
         {
@@ -91,7 +93,8 @@ export function useOpenIn(root: FilesRootRef): OpenIn {
           message: m.files_couldnt_open_the_file_try_again({}, { locale }),
         },
         shown,
-        openSettings
+        openSettings,
+        locale
       );
     } finally {
       setBusy(false);

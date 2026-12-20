@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
 import { layoutWindowFace } from "../../lib/window-manager-layout-window-face";
@@ -12,7 +13,9 @@ interface LayoutCanvasTileProps {
 
 /** One window of the tab: its app and route, and the button that opens it in the inspector. */
 export function LayoutCanvasTile({ window, windowId, selected, onSelect }: LayoutCanvasTileProps) {
-  const face = layoutWindowFace(window, windowId);
+  const locale = useLocale();
+
+  const face = layoutWindowFace(window, windowId, locale);
   const Icon = face.icon;
 
   return (

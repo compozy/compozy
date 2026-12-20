@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
@@ -32,10 +33,17 @@ export async function fetchSessionFolders(
     { params: layoutParams(scope), signal }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_session_folders());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_folders({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_session_folders())
-    .folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_folders({}, { locale: getLocale() })
+  ).folders;
 }
 
 export async function createSessionFolder(
@@ -48,9 +56,17 @@ export async function createSessionFolder(
     { params: layoutParams(scope), body: { name } }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_create_folder());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_create_folder({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_create_folder()).folder;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_create_folder({}, { locale: getLocale() })
+  ).folder;
 }
 
 export async function renameSessionFolder(
@@ -70,9 +86,17 @@ export async function renameSessionFolder(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_rename_folder());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_rename_folder({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_rename_folder()).folder;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_rename_folder({}, { locale: getLocale() })
+  ).folder;
 }
 
 export async function deleteSessionFolder(
@@ -90,9 +114,17 @@ export async function deleteSessionFolder(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_delete_folder());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_delete_folder({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_delete_folder()).folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_delete_folder({}, { locale: getLocale() })
+  ).folders;
 }
 
 export async function reorderSessionFolders(
@@ -105,9 +137,17 @@ export async function reorderSessionFolders(
     { params: layoutParams(scope), body: { folder_ids: [...folderIds] } }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_reorder_folders());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_reorder_folders({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_reorder_folders()).folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_reorder_folders({}, { locale: getLocale() })
+  ).folders;
 }
 
 /** Pins `sessionIds` in order inside one folder, or the workspace root when `folderId` is null. */
@@ -125,9 +165,17 @@ export async function reorderSessions(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_reorder_sessions());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_reorder_sessions({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_reorder_sessions()).folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_reorder_sessions({}, { locale: getLocale() })
+  ).folders;
 }
 
 /**
@@ -144,10 +192,17 @@ export async function reorderPinnedSessions(
     { params: layoutParams(scope), body: { pinned: true, session_ids: [...sessionIds] } }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_reorder_pinned_sessions());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_reorder_pinned_sessions({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_reorder_pinned_sessions())
-    .folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_reorder_pinned_sessions({}, { locale: getLocale() })
+  ).folders;
 }
 
 /** Moves one session to the end of a folder, or back to the workspace root when `folderId` is null. */
@@ -168,7 +223,15 @@ export async function moveSessionToFolder(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_move_session());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_move_session({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_move_session()).folders;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_move_session({}, { locale: getLocale() })
+  ).folders;
 }

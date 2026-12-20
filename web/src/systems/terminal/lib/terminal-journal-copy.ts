@@ -5,7 +5,7 @@ import { toast } from "@compozy/ui";
 async function writeClipboard(text: string): Promise<void> {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   if (clipboard === undefined || typeof clipboard.writeText !== "function") {
-    throw new Error(m.terminal_clipboard_unavailable());
+    throw new Error(m.terminal_clipboard_unavailable({}, { locale: getLocale() }));
   }
   await clipboard.writeText(text);
 }
@@ -24,7 +24,7 @@ export async function copyTerminalJournalCommand(
     await write(command);
     return true;
   } catch {
-    toast.error(m.terminal_copy_failed());
+    toast.error(m.terminal_copy_failed({}, { locale: getLocale() }));
     return false;
   }
 }

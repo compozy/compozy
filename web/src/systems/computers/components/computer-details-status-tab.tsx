@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
@@ -52,25 +52,34 @@ function formatPlatform(platform: ComputerFixture["platform"]): string {
   }
 }
 
-function buildDiagnosticsText(computer: ComputerFixture): string {
+function buildDiagnosticsText(computer: ComputerFixture, locale: Locale = getLocale()): string {
   const lines = [
-    m.computers_computer_name_id({ name: computer.name, id: computer.id }),
-    m.computers_status_status({ status: computer.status }),
-    m.computers_version_version({ version: computer.version }),
-    m.computers_platform_platform({ platform: computer.platform }),
-    m.computers_last_connected_last_connected_label_10({
-      last_connected_label: computer.lastConnectedLabel,
-    }),
+    m.computers_computer_name_id({ name: computer.name, id: computer.id }, { locale }),
+    m.computers_status_status({ status: computer.status }, { locale }),
+    m.computers_version_version({ version: computer.version }, { locale }),
+    m.computers_platform_platform({ platform: computer.platform }, { locale }),
+    m.computers_last_connected_last_connected_label_10(
+      {
+        last_connected_label: computer.lastConnectedLabel,
+      },
+      { locale }
+    ),
   ];
   if (computer.diagnosis) {
     lines.push(
-      m.computers_failing_step_failing_step({ failing_step: computer.diagnosis.failingStep })
+      m.computers_failing_step_failing_step(
+        { failing_step: computer.diagnosis.failingStep },
+        { locale }
+      )
     );
     lines.push(
-      m.computers_error_code_message({
-        code: computer.diagnosis.code,
-        message: computer.diagnosis.message,
-      })
+      m.computers_error_code_message(
+        {
+          code: computer.diagnosis.code,
+          message: computer.diagnosis.message,
+        },
+        { locale }
+      )
     );
     for (const step of computer.diagnosis.steps) {
       lines.push(`  [${step.status}] ${step.label}: ${step.message ?? "—"}`);
@@ -176,7 +185,7 @@ export function ComputerDetailsStatusTab({
               {m.computers_all_4_checks_passed({}, { locale })}
             </span>
           </div>
-          <StepProgressList steps={buildHealthyDiagnosisSteps(computer)} />
+          <StepProgressList steps={buildHealthyDiagnosisSteps(computer, locale)} />
         </section>
       ) : null}
 
@@ -229,18 +238,18 @@ function ComputerConnectionDiagnosis({
   const handleRetry = () => {
     setRetrying(true);
     onRetry?.();
-    toast.message(m.computers_retrying_connection_to_name({ name: computer.name }));
+    toast.message(m.computers_retrying_connection_to_name({ name: computer.name }, { locale }));
   };
 
   const handleCopyDiagnostics = async () => {
-    const text = buildDiagnosticsText(computer);
+    const text = buildDiagnosticsText(computer, locale);
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       }
-      toast.success(m.computers_diagnostics_copied_to_clipboard());
+      toast.success(m.computers_diagnostics_copied_to_clipboard({}, { locale }));
     } catch {
-      toast.success(m.computers_diagnostics_ready());
+      toast.success(m.computers_diagnostics_ready({}, { locale }));
     }
   };
 

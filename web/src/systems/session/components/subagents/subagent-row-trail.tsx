@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { MouseEvent } from "react";
 import { ArrowUpRight } from "@compozy/ui/icons";
 
@@ -35,12 +36,14 @@ export function SubagentPullRequestLink({
   size?: keyof typeof PR_LINK_SIZE;
   className?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <a
       href={pr.url}
       target="_blank"
       rel="noreferrer"
-      aria-label={subagentPullRequestAriaLabel(pr)}
+      aria-label={subagentPullRequestAriaLabel(pr, locale)}
       data-slot="subagent-pr-link"
       data-pr={pr.state}
       onClick={stopOpen}
@@ -92,7 +95,9 @@ export function SubagentRowTrail({
   glyph?: boolean;
   className?: string;
 }) {
-  const display = subagentDisplay(subagent, { stale });
+  const locale = useLocale();
+
+  const display = subagentDisplay(subagent, { stale }, locale);
   return (
     <span
       data-slot="subagent-status"

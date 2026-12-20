@@ -49,9 +49,9 @@ export function HostSetup({
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(command);
-                toast.success(m.browser_command_copied());
+                toast.success(m.browser_command_copied({}, { locale }));
               } catch {
-                toast.error(m.browser_could_not_copy_the_command_select_the_text());
+                toast.error(m.browser_could_not_copy_the_command_select_the_text({}, { locale }));
               }
             }}
           >

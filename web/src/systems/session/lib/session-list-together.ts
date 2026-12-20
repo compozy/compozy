@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
@@ -154,8 +154,8 @@ export function buildTogetherProfileGroups(
   return groups.map(item => item.group);
 }
 
-function attentionRank(session: SessionPayload): number {
-  const signal = sessionBadgeSignal(session.badge);
+function attentionRank(session: SessionPayload, locale: Locale = getLocale()): number {
+  const signal = sessionBadgeSignal(session.badge, undefined, locale);
   if (signal.attention === "needs-you") return 0;
   if (signal.state === "failed") return 1;
   if (signal.state === "running") return 2;
@@ -191,7 +191,8 @@ export function togetherPageTarget(
  */
 export function mergeTogetherFlatRows(
   entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): TogetherFlatPage {
   // Keep timestamp parsing, badge lookup and title normalization out of the comparator.
   const keyed: Array<{ row: TogetherMergedRow; key: TogetherSortKey }> = [];
@@ -211,7 +212,7 @@ export function mergeTogetherFlatRows(
         computerName: entry.source.name,
         offline,
       };
-      const key = togetherSortKey(row, sort);
+      const key = togetherSortKey(row, sort, locale);
       keyed.push({ row, key });
       if (trackTail && (!tail || compareTogetherKeys(key, tail) > 0)) tail = key;
     }
@@ -245,7 +246,8 @@ export function mergeTogetherFlatRows(
  */
 export function mergeTogetherThreadUnits(
   entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): TogetherFlatPage {
   const units: Array<{ key: SessionThreadSortKey; rows: TogetherMergedRow[] }> = [];
   let next: NextTogetherComputer | null = null;
@@ -306,7 +308,8 @@ export function mergeTogetherThreadUnits(
           computerId,
           profileId: bucket.profileId,
         },
-        sort
+        sort,
+        locale
       );
       units.push({ key, rows: bucket.rows });
       if (trackTail && (!sourceTail || compareSessionThreadSortKeys(key, sourceTail) > 0)) {
@@ -391,10 +394,11 @@ const titleCollator = {
 
 function togetherSortKey(
   row: Pick<TogetherMergedRow, "session" | "computerId">,
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): TogetherSortKey {
   return {
-    rank: sort === "attention" ? attentionRank(row.session) : 0,
+    rank: sort === "attention" ? attentionRank(row.session, locale) : 0,
     created: sort === "created" ? parseTimestampNanos(row.session.created_at) : 0n,
     title: sort === "name" ? getSessionDisplayTitle(row.session) : "",
     updated: parseTimestampNanos(row.session.updated_at),

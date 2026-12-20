@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { failure, OpenFailure } from "./file-open-errors";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { win32 } from "node:path";
@@ -102,7 +103,7 @@ export class ElectronFileOpener implements FileOpener {
     if (command.trim() !== "") {
       targets.push({
         id: "configured",
-        label: m.desktop_dialog_configured(),
+        label: m.desktop_dialog_configured({}, { locale: getLocale() }),
         kind: "editor",
         supportsLine: true,
       });
@@ -127,8 +128,8 @@ export class ElectronFileOpener implements FileOpener {
   #revealLabel(): string {
     if (this.#deps.platform === "darwin") return "Finder";
     return this.#deps.platform === "win32"
-      ? m.desktop_dialog_explorer()
-      : m.desktop_dialog_folder();
+      ? m.desktop_dialog_explorer({}, { locale: getLocale() })
+      : m.desktop_dialog_folder({}, { locale: getLocale() });
   }
 
   async openWith(
@@ -140,7 +141,7 @@ export class ElectronFileOpener implements FileOpener {
       return {
         status: "error",
         code: "target_unknown",
-        message: m.desktop_dialog_target_unknown(),
+        message: m.desktop_dialog_target_unknown({}, { locale: getLocale() }),
       };
     }
     return this.open(params, window);
@@ -218,12 +219,16 @@ export class ElectronFileOpener implements FileOpener {
     // A drive path names no file off Windows; resolving it would show a dialog for a path
     // the agent never wrote.
     if (this.#deps.platform !== "win32" && isWindowsDrivePath(params.path)) {
-      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: params.path }));
+      throw new OpenFailure(
+        "not_found",
+        m.desktop_dialog_missing({ path: params.path }, { locale: getLocale() })
+      );
     }
     const policy = this.#policy;
     const home = policy.normalize(this.#deps.homedir());
     const lexical = policy.expand(params.path, home);
-    if (isNetworkOrDevicePath(lexical)) throw new TypeError(m.desktop_dialog_local());
+    if (isNetworkOrDevicePath(lexical))
+      throw new TypeError(m.desktop_dialog_local({}, { locale: getLocale() }));
     const roots = params.roots.map(root => policy.normalize(root));
     const keptRoots = roots.filter(root => !policy.discardsRoot(root, [home]));
 
@@ -266,7 +271,7 @@ export class ElectronFileOpener implements FileOpener {
         if (!resolved) {
           throw new OpenFailure(
             "target_unavailable",
-            m.desktop_dialog_unavailable({ app: entry.label })
+            m.desktop_dialog_unavailable({ app: entry.label }, { locale: getLocale() })
           );
         }
         launch = {
@@ -277,7 +282,10 @@ export class ElectronFileOpener implements FileOpener {
       }
     }
     if ((await this.#realpathOrNull(lexical)) !== real) {
-      throw new OpenFailure("not_found", m.desktop_dialog_changed({ path: lexical }));
+      throw new OpenFailure(
+        "not_found",
+        m.desktop_dialog_changed({ path: lexical }, { locale: getLocale() })
+      );
     }
     if (!launch) {
       if (!this.#deps.showItemInFolder) throw failure("target_unavailable");
@@ -299,21 +307,22 @@ export class ElectronFileOpener implements FileOpener {
     path: string,
     reason: ConfirmReason
   ): Promise<boolean> {
+    const locale = getLocale();
     // A credential file inside the root is not "outside"; it gets its own question.
     const copy =
       reason === "sensitive"
         ? {
-            message: m.desktop_dialog_sensitive(),
-            detail: m.desktop_dialog_sensitive_detail({ path }),
+            message: m.desktop_dialog_sensitive({}, { locale }),
+            detail: m.desktop_dialog_sensitive_detail({ path }, { locale }),
           }
         : {
-            message: m.desktop_dialog_outside(),
-            detail: m.desktop_dialog_outside_detail({ path }),
+            message: m.desktop_dialog_outside({}, { locale }),
+            detail: m.desktop_dialog_outside_detail({ path }, { locale }),
           };
     const { response } = await this.#deps.showMessageBox(window, {
       type: "warning",
       ...copy,
-      buttons: [m.desktop_dialog_open(), m.desktop_dialog_cancel()],
+      buttons: [m.desktop_dialog_open({}, { locale }), m.desktop_dialog_cancel({}, { locale })],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -322,24 +331,29 @@ export class ElectronFileOpener implements FileOpener {
   }
 
   async #realTarget(lexical: string, allowDirectory: boolean): Promise<string> {
+    const locale = getLocale();
     let real: string;
     try {
       real = await this.#deps.fs.realpath(lexical);
     } catch {
-      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }));
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
     // A local link can resolve to a UNC or device path; never stat or open it.
     if (isNetworkOrDevicePath(real)) {
-      throw new OpenFailure("not_a_file", m.desktop_dialog_not_local({ path: lexical }));
+      throw new OpenFailure(
+        "not_a_file",
+        m.desktop_dialog_not_local({ path: lexical }, { locale })
+      );
     }
     let file = false;
     try {
       const entry = await this.#deps.fs.stat(real);
       file = entry.isFile() || (allowDirectory && entry.isDirectory?.() === true);
     } catch {
-      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }));
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }, { locale }));
     }
-    if (!file) throw new OpenFailure("not_a_file", m.desktop_dialog_not_file({ path: lexical }));
+    if (!file)
+      throw new OpenFailure("not_a_file", m.desktop_dialog_not_file({ path: lexical }, { locale }));
     return real;
   }
 
@@ -392,12 +406,12 @@ export class ElectronFileOpener implements FileOpener {
       if (parsed instanceof EditorTemplateError) {
         throw failure(
           "editor_invalid",
-          m.desktop_dialog_invalid_reason({ reason: parsed.message })
+          m.desktop_dialog_invalid_reason({ reason: parsed.message }, { locale: getLocale() })
         );
       }
       template = parsed;
       if (isWindowsBatchExecutable(this.#deps.platform, template[0] ?? "")) {
-        throw new OpenFailure("editor_invalid", m.desktop_dialog_exe());
+        throw new OpenFailure("editor_invalid", m.desktop_dialog_exe({}, { locale: getLocale() }));
       }
     }
     const [executable = "", ...args] = template;

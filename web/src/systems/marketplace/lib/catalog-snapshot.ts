@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/marketplace";
 import { browseMarketplace } from "../adapters/marketplace-api";
 import { isMarketplaceCursorStale, MarketplaceApiError } from "../adapters/marketplace-api-error";
@@ -18,7 +19,7 @@ export async function readMarketplaceSnapshot(
         const page = await browseMarketplace({ ...options, cursor }, signal);
         if (pages.length > 0 && page.revision !== pages[0]?.revision) {
           throw new MarketplaceApiError(
-            m.marketplace_the_catalog_changed_while_loading(),
+            m.marketplace_the_catalog_changed_while_loading({}, { locale: getLocale() }),
             409,
             "marketplace_cursor_stale",
             true
@@ -28,7 +29,7 @@ export async function readMarketplaceSnapshot(
         cursor = page.next_cursor || undefined;
         if (cursor && cursors.has(cursor)) {
           throw new MarketplaceApiError(
-            m.marketplace_the_catalog_returned_a_repeated_page_cursor(),
+            m.marketplace_the_catalog_returned_a_repeated_page_cursor({}, { locale: getLocale() }),
             400
           );
         }

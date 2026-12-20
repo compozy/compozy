@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type SetStateAction } from "react";
@@ -98,7 +99,11 @@ function TerminalSettingsLoaded({
 }) {
   const locale = useLocale();
 
-  const mergedErrors = mergeTerminalSettingsErrors(validationErrors, projection.invalidKeys);
+  const mergedErrors = mergeTerminalSettingsErrors(
+    validationErrors,
+    projection.invalidKeys,
+    locale
+  );
 
   return (
     <SettingsPageFrame
@@ -135,11 +140,12 @@ function TerminalSettingsLoaded({
 
 function mergeTerminalSettingsErrors(
   validationErrors: Record<string, string | null>,
-  invalidKeys: readonly TerminalSettingsKey[]
+  invalidKeys: readonly TerminalSettingsKey[],
+  locale: Locale = getLocale()
 ): Record<string, string | null> {
   const next = { ...validationErrors };
   for (const key of invalidKeys) {
-    if (next[key] == null) next[key] = terminalSettingsInvalidKeyMessage(key);
+    if (next[key] == null) next[key] = terminalSettingsInvalidKeyMessage(key, locale);
   }
   return next;
 }

@@ -31,7 +31,7 @@ export function SessionMCPReloadMarker({ reload }: SessionMCPReloadMarkerProps) 
   }
   return (
     <Marker icon={<Plug />} role="status" tone="neutral" data-testid="session-mcp-reload">
-      <b>{m.transcript_mcp_servers_updated({}, { locale })}</b> · {mcpReloadDetail(reload)}
+      <b>{m.transcript_mcp_servers_updated({}, { locale })}</b> · {mcpReloadDetail(reload, locale)}
     </Marker>
   );
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -37,13 +38,13 @@ import { ComputerStatusChip } from "./computer-status-chip";
 
 type ExpandedDisclosure = "routes" | "permissions" | null;
 
-const ROUTE_KIND_LABEL: Record<ComputerRouteFixture["kind"], string> = {
+const ROUTE_KIND_LABEL = (locale: Locale): Record<ComputerRouteFixture["kind"], string> => ({
   direct: "LAN",
   ssh: "SSH",
   get cloud() {
-    return m.computers_hosted_route();
+    return m.computers_hosted_route({}, { locale });
   },
-};
+});
 
 export interface ComputerRowProps {
   computer: ComputerFixture;
@@ -61,13 +62,13 @@ export interface ComputerRowProps {
   onUpgrade?: () => void;
 }
 
-function primaryRouteText(computer: ComputerFixture): string | null {
+function primaryRouteText(computer: ComputerFixture, locale: Locale = getLocale()): string | null {
   if (computer.routeInUse) return computer.routeInUse.label;
   if (computer.status === "connecting" && computer.routes[0]) {
     return computer.routes[0].label;
   }
   if (computer.status === "incompatible" && computer.sshTarget) {
-    return m.computers_via_ssh_ssh_target({ ssh_target: computer.sshTarget });
+    return m.computers_via_ssh_ssh_target({ ssh_target: computer.sshTarget }, { locale });
   }
   if (computer.status === "disabled" && computer.routes[0]) {
     return computer.routes[0].label;
@@ -105,7 +106,7 @@ function ComputerRoutesPanel({
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="w-4 text-eyebrow text-faint tabular-nums">{idx + 1}.</span>
                 <span className="text-small-body font-medium text-fg">
-                  {ROUTE_KIND_LABEL[route.kind]}
+                  {ROUTE_KIND_LABEL(locale)[route.kind]}
                 </span>
                 <span className="min-w-0 wrap-anywhere font-mono text-mono-id text-muted-foreground">
                   {route.address}
@@ -323,7 +324,7 @@ function ComputerRowMetadata({
 }) {
   const locale = useLocale();
 
-  const routeText = primaryRouteText(computer);
+  const routeText = primaryRouteText(computer, locale);
   const showLoad = computer.status === "connected" || computer.status === "needs_attention";
   const routesLabel =
     computer.routes.length === 1

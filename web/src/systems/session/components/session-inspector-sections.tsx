@@ -150,12 +150,15 @@ export function SessionInspectorUsageSection({
 }) {
   const locale = useLocale();
 
-  const cost = describeCost({
-    status: usage?.costStatus,
-    source: usage?.costSource,
-    amount: usage?.costUsd,
-    currency: usage?.costCurrency,
-  });
+  const cost = describeCost(
+    {
+      status: usage?.costStatus,
+      source: usage?.costSource,
+      amount: usage?.costUsd,
+      currency: usage?.costCurrency,
+    },
+    locale
+  );
   const turnCount = usage?.turnCount ?? 0;
 
   return (
@@ -166,7 +169,7 @@ export function SessionInspectorUsageSection({
             <span data-testid="session-inspector-usage-turns">
               {m.session_inspector_across_turns(
                 {
-                  count: turnCount.toLocaleString(getLocale()),
+                  count: turnCount.toLocaleString(locale),
                   suffix: turnCount === 1 ? "" : "s",
                 },
                 { locale }

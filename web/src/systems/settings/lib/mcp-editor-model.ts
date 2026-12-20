@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { SettingsMCPServerEntry, SettingsMCPServerRequest } from "../types";
 
@@ -317,14 +318,18 @@ export function toRequest(draft: MCPDraft): SettingsMCPServerRequest {
   return request;
 }
 
-function hasRemoteForbiddenFields(draft: MCPDraft): string | undefined {
-  if (draft.command.trim()) return m.settings_mcp_command_is_only_valid_for_stdio_transport();
+function hasRemoteForbiddenFields(
+  draft: MCPDraft,
+  locale: Locale = getLocale()
+): string | undefined {
+  if (draft.command.trim())
+    return m.settings_mcp_command_is_only_valid_for_stdio_transport({}, { locale });
   if (draft.args.some(arg => arg.trim()))
-    return m.settings_mcp_args_is_only_valid_for_stdio_transport();
+    return m.settings_mcp_args_is_only_valid_for_stdio_transport({}, { locale });
   if (draft.env.some(pair => pair.key.trim()))
-    return m.settings_mcp_env_is_only_valid_for_stdio_transport();
+    return m.settings_mcp_env_is_only_valid_for_stdio_transport({}, { locale });
   if (draft.secretEnv.some(entry => entry.key.trim())) {
-    return m.settings_mcp_secret_env_is_only_valid_for_stdio_transport();
+    return m.settings_mcp_secret_env_is_only_valid_for_stdio_transport({}, { locale });
   }
   return undefined;
 }
@@ -335,57 +340,64 @@ function hasRemoteForbiddenFields(draft: MCPDraft): string | undefined {
  * dropped from the save, so it is a per-row error. Blank-key rows are pristine
  * (matching serialization, which trims them out) and never flagged.
  */
-function validateStdioSecretEnv(secretEnv: MCPSecretEnvEntry[]): Record<number, string> {
+function validateStdioSecretEnv(
+  secretEnv: MCPSecretEnvEntry[],
+  locale: Locale = getLocale()
+): Record<number, string> {
   const errors: Record<number, string> = {};
   secretEnv.forEach((entry, index) => {
     if (entry.key.trim().length === 0) return;
     if (resolveSecretEnvBinding(entry).kind === "none") {
-      errors[index] = m.settings_mcp_enter_a_value_or_select_a_vault_reference();
+      errors[index] = m.settings_mcp_enter_a_value_or_select_a_vault_reference({}, { locale });
     }
   });
   return errors;
 }
 
-function validateStdioEnv(env: MCPEnvPair[]): Record<number, string> {
+function validateStdioEnv(env: MCPEnvPair[], locale: Locale = getLocale()): Record<number, string> {
   const errors: Record<number, string> = {};
   env.forEach((entry, index) => {
     const key = entry.key.trim();
     if (!key || !entry.existing || entry.valueChanged) return;
     if (entry.originalKey === undefined || key !== entry.originalKey.trim()) {
-      errors[index] = m.settings_mcp_enter_a_value_after_changing_this_existing_key();
+      errors[index] = m.settings_mcp_enter_a_value_after_changing_this_existing_key({}, { locale });
     }
   });
   return errors;
 }
 
 /** Client-side mirror of the daemon's transport-conditional validation. */
-export function validateDraft(draft: MCPDraft): MCPDraftValidation {
+export function validateDraft(draft: MCPDraft, locale: Locale = getLocale()): MCPDraftValidation {
   const errors: MCPDraftErrors = {};
-  if (draft.name.trim().length === 0) errors.name = m.settings_mcp_name_is_required();
+  if (draft.name.trim().length === 0) errors.name = m.settings_mcp_name_is_required({}, { locale });
 
   if (draft.transport === "stdio") {
-    if (draft.command.trim().length === 0) errors.command = m.settings_mcp_command_is_required();
-    const envErrors = validateStdioEnv(draft.env);
+    if (draft.command.trim().length === 0)
+      errors.command = m.settings_mcp_command_is_required({}, { locale });
+    const envErrors = validateStdioEnv(draft.env, locale);
     if (Object.keys(envErrors).length > 0) errors.env = envErrors;
-    const secretEnvErrors = validateStdioSecretEnv(draft.secretEnv);
+    const secretEnvErrors = validateStdioSecretEnv(draft.secretEnv, locale);
     if (Object.keys(secretEnvErrors).length > 0) errors.secretEnv = secretEnvErrors;
   } else {
     if (draft.url.trim().length === 0) {
-      errors.url = m.settings_mcp_url_is_required_for_transport_transport({
-        transport: draft.transport,
-      });
+      errors.url = m.settings_mcp_url_is_required_for_transport_transport(
+        {
+          transport: draft.transport,
+        },
+        { locale }
+      );
     }
     if (draft.headersEndpoint && draft.headersEndpoint.trim() !== draft.url.trim()) {
-      errors.url = m.settings_mcp_headers_can_only_be_kept_for_the_same();
+      errors.url = m.settings_mcp_headers_can_only_be_kept_for_the_same({}, { locale });
     }
-    const forbidden = hasRemoteForbiddenFields(draft);
+    const forbidden = hasRemoteForbiddenFields(draft, locale);
     if (forbidden) errors.remoteFields = forbidden;
     if (draft.oauth.enabled && draft.oauth.registration === "pre_registered") {
       if (draft.oauth.clientId.trim().length === 0) {
-        errors.clientId = m.settings_mcp_client_id_is_required_for_oauth();
+        errors.clientId = m.settings_mcp_client_id_is_required_for_oauth({}, { locale });
       }
       if (draft.oauth.issuerUrl.trim().length === 0)
-        errors.issuerUrl = m.settings_mcp_issuer_url_is_required();
+        errors.issuerUrl = m.settings_mcp_issuer_url_is_required({}, { locale });
     }
   }
 

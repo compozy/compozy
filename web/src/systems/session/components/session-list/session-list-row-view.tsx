@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
 import { useContext, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
@@ -286,11 +287,17 @@ function SessionListRowBody({
   descendantsEscalation,
   onRestoreAgent,
 }: SessionListRowBodyProps) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
-  const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
+  const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale);
   const modelView =
     containerModelView ??
-    resolveSessionRowModelView(runtime, descendantsEscalation, annotatedGroupSummary(session));
+    resolveSessionRowModelView(
+      runtime,
+      descendantsEscalation,
+      annotatedGroupSummary(session, undefined, locale)
+    );
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -330,14 +337,17 @@ function SessionListRowBody({
       />
     );
   }
-  const meta = rowMeta({
-    session,
-    agentLabel: session.agent_name ? agent.label : "",
-    runtime,
-    signal,
-    orphanedSubagent,
-    archiveShelf,
-  });
+  const meta = rowMeta(
+    {
+      session,
+      agentLabel: session.agent_name ? agent.label : "",
+      runtime,
+      signal,
+      orphanedSubagent,
+      archiveShelf,
+    },
+    locale
+  );
   return (
     <>
       <SessionRowTarget

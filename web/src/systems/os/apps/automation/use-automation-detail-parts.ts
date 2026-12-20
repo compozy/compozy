@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
@@ -59,11 +60,13 @@ export function automationDetailStatus(input: DetailStatusInput): AutomationDeta
 export function automationDetailStatusMessage(
   status: AutomationDetailStatus,
   accessError: Error | null,
-  error: unknown
+  error: unknown,
+  locale: Locale = getLocale()
 ): string {
   if (status === "elsewhere") return accessError?.message ?? "";
-  if (status === "error") return errorMessage(error, m.shell_apps_failed_to_load_this_automation());
-  return m.shell_apps_this_automation_is_no_longer_available();
+  if (status === "error")
+    return errorMessage(error, m.shell_apps_failed_to_load_this_automation({}, { locale }));
+  return m.shell_apps_this_automation_is_no_longer_available({}, { locale });
 }
 
 /** A queued Run now row leads the persisted list until the refetch includes it. */
@@ -255,7 +258,8 @@ export function useAutomationDetailActions({
   };
 
   const deleteEntity = async () => {
-    if (!entity) throw new Error(m.shell_apps_this_automation_is_no_longer_available());
+    if (!entity)
+      throw new Error(m.shell_apps_this_automation_is_no_longer_available({}, { locale }));
     try {
       await remove.mutateAsync({ id: entity.id, profile: entity.profile_name });
     } catch (error) {

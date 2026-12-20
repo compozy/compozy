@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
@@ -35,13 +36,13 @@ export async function markSessionSeen(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_mark_session_id_as_seen({ id }),
+      m.session_api_failed_to_mark_session_id_as_seen({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_mark_session_id_as_seen({ id })
+    m.session_api_failed_to_mark_session_id_as_seen({ id }, { locale: getLocale() })
   ).session;
 }

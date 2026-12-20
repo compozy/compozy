@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
@@ -30,29 +31,31 @@ import { buildSshUpdateSteps } from "../lib/computer-setup-steps";
 import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
-const PROVIDER_STATUS_VIEW: Record<
+const PROVIDER_STATUS_VIEW = (
+  locale: Locale
+): Record<
   ComputerProviderAuthFixture["status"],
   { label: string; tone: "success" | "warning" | "neutral" }
-> = {
+> => ({
   ready: {
     get label() {
-      return m.computers_ready();
+      return m.computers_ready({}, { locale });
     },
     tone: "success",
   },
   signed_out: {
     get label() {
-      return m.computers_signed_out();
+      return m.computers_signed_out({}, { locale });
     },
     tone: "warning",
   },
   not_installed: {
     get label() {
-      return m.computers_not_installed();
+      return m.computers_not_installed({}, { locale });
     },
     tone: "neutral",
   },
-};
+});
 
 export interface ComputerDetailsProvidersTabProps {
   computerName: string;
@@ -142,7 +145,7 @@ export function ComputerDetailsProvidersTab({
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-card">
           {providers.map(provider => {
-            const view = PROVIDER_STATUS_VIEW[provider.status];
+            const view = PROVIDER_STATUS_VIEW(locale)[provider.status];
             const isSigningIn = signingInProviderId === provider.id;
             return (
               <ListingRow
@@ -253,7 +256,9 @@ export function ComputerDetailsProvidersTab({
             />
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => toast.message(m.computers_opened_sign_in_link_in_your_browser())}
+                onClick={() =>
+                  toast.message(m.computers_opened_sign_in_link_in_your_browser({}, { locale }))
+                }
                 size="xs"
                 type="button"
                 variant="secondary"
@@ -301,7 +306,7 @@ export function ComputerDetailsUpdateTab({
 
   const [localUpdateState, setLocalUpdateState] = useState<UpdateRunState>(initialUpdateState);
   const updateState = liveUpdateState ?? localUpdateState;
-  const steps = liveUpdateSteps ?? buildSshUpdateSteps(updateState, computer.name);
+  const steps = liveUpdateSteps ?? buildSshUpdateSteps(updateState, computer.name, locale);
 
   if (computer.originKind !== "ssh") {
     return (
@@ -326,7 +331,9 @@ export function ComputerDetailsUpdateTab({
           <Button
             onClick={() => {
               onCheckVersion?.();
-              toast.message(m.computers_checking_version_on_name({ name: computer.name }));
+              toast.message(
+                m.computers_checking_version_on_name({ name: computer.name }, { locale })
+              );
             }}
             size="sm"
             type="button"
@@ -369,7 +376,7 @@ export function ComputerDetailsUpdateTab({
                   onStartUpdate();
                 } else {
                   setLocalUpdateState("running");
-                  toast.message(m.computers_updating_name({ name: computer.name }));
+                  toast.message(m.computers_updating_name({ name: computer.name }, { locale }));
                 }
               }}
               size="sm"

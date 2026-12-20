@@ -84,7 +84,7 @@ export function useAgentCreateSubmit({
   };
 
   const reject = (fallback: string) => {
-    const { fields } = validateAgentCreateDraft(draft, validationContext);
+    const { fields } = validateAgentCreateDraft(draft, validationContext, locale);
     dialogStore.trigger.submissionRejected({
       error: Object.values(fields).find(field => field && field.length > 0) ?? fallback,
     });
@@ -92,7 +92,13 @@ export function useAgentCreateSubmit({
 
   const submitDuplicate = (source: AgentPayload, sourceProfile?: string) => {
     const profile = sourceProfile ?? destination;
-    const params = buildDuplicateAgentParams(source, draft, activeWorkspaceId, validationContext);
+    const params = buildDuplicateAgentParams(
+      source,
+      draft,
+      activeWorkspaceId,
+      validationContext,
+      locale
+    );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_duplicating_an_agent({}, { locale }));
     dialogStore.trigger.submissionRequested({
@@ -111,7 +117,8 @@ export function useAgentCreateSubmit({
       draft,
       activeWorkspaceId,
       validationContext,
-      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value)
+      PROFILE_IDENTITY_SWATCHES.map(swatch => swatch.value),
+      locale
     );
     if (!params)
       return reject(m.agent_fix_the_highlighted_fields_before_creating_an_agent({}, { locale }));

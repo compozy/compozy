@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClientFor,
@@ -38,12 +39,20 @@ export async function fetchWorkspaces(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_fetch_workspaces(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_workspaces({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_fetch_workspaces()).workspaces;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_workspaces({}, { locale: getLocale() })
+  ).workspaces;
 }
 
 export async function fetchWorkspace(
@@ -65,12 +74,20 @@ export async function fetchWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_fetch_workspace(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_fetch_workspace());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_workspace({}, { locale: getLocale() })
+  );
 }
 
 export async function deleteWorkspace(
@@ -84,7 +101,11 @@ export async function deleteWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_delete_workspace(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_delete_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
@@ -107,12 +128,20 @@ export async function createWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_create_workspace(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_create_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_create_workspace()).workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_create_workspace({}, { locale: getLocale() })
+  ).workspace;
 }
 
 export async function resolveWorkspace(
@@ -126,12 +155,20 @@ export async function resolveWorkspace(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_resolve_workspace(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_resolve_workspace({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_resolve_workspace()).workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_resolve_workspace({}, { locale: getLocale() })
+  ).workspace;
 }
 
 export async function setWorkspaceArchived(
@@ -147,11 +184,19 @@ export async function setWorkspaceArchived(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorkspaceApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_update_project(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_update_project({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error?.code,
       error?.blockers ?? []
     );
   }
-  return requireResponseData(data, response, m.workspace_failed_to_update_project()).workspace;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_update_project({}, { locale: getLocale() })
+  ).workspace;
 }

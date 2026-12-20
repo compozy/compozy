@@ -44,7 +44,7 @@ export function SessionComposerProcesses({ session }: SessionComposerProcessesPr
     const listed: readonly SessionProcessTree[] = model.trees;
     model
       .stop(request)
-      .then(response => reportProcessStop(response.results, listed))
+      .then(response => reportProcessStop(response.results, listed, locale))
       .catch(error => {
         console.error("Could not stop processes.", error);
         toast.error(

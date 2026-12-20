@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -169,7 +170,8 @@ export function summarizeMultiQuerySlots(
   slots: readonly MultiPageSlot[],
   queries: readonly MultiQuerySlotResult[],
   activeFailed?: Readonly<Record<string, BoardSpecFailureState>>,
-  restartingSpecs?: ReadonlySet<string>
+  restartingSpecs?: ReadonlySet<string>,
+  locale: Locale = getLocale()
 ): MultiSlotSummary {
   const sessionsBySpec = new Map<string, SessionBoardPayload[]>();
   const lastPageBySpec = new Map<string, SessionCatalogPageResponse>();
@@ -250,7 +252,7 @@ export function summarizeMultiQuerySlots(
     const projectionInvalid =
       page !== undefined &&
       needsLabelCheck &&
-      !isValidSessionCatalogPageLabelContract(slot.filters, page);
+      !isValidSessionCatalogPageLabelContract(slot.filters, page, undefined, locale);
     if (keepUnlabeledCachedData) {
       retryableSlotSet.add(index);
       if (isMore) anyMoreFailed = true;

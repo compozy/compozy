@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   sessionWindowInstanceKey,
   sessionWindowRouteComputer,
@@ -54,6 +55,8 @@ export function useOsPaletteLandingActions({
   registeredWorkspaces,
   dataScope,
 }: UseOsPaletteLandingActionsOptions) {
+  const locale = useLocale();
+
   const { manager, coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
   const pickDestination = (target: {
@@ -110,7 +113,7 @@ export function useOsPaletteLandingActions({
           : (registeredWorkspaces.find(workspace => workspace.id === binding.workspaceId)?.name ??
             session.workspaceLabel ??
             binding.workspaceId);
-      notifyUser(workspaceSwitchFeedback(name, session.title));
+      notifyUser(workspaceSwitchFeedback(name, session.title, locale));
     }
     jumpToSession({
       sessionId: session.sessionId,

@@ -32,7 +32,7 @@ interface ProviderCardProps {
 export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
   const locale = useLocale();
 
-  const view = providerListingView(provider);
+  const view = providerListingView(provider, locale);
   const testId = `settings-page-providers-card-${provider.name}`;
   const disabled = view.state.label === "disabled";
 

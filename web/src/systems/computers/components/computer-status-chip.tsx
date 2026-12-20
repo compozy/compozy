@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
 import type { ComponentProps } from "react";
 
@@ -11,51 +13,53 @@ interface StatusPresentation {
   spinning?: boolean;
 }
 
-const COMPUTER_STATUS_PRESENTATION: Record<ComputerStatus, StatusPresentation> = {
+const COMPUTER_STATUS_PRESENTATION = (
+  locale: Locale
+): Record<ComputerStatus, StatusPresentation> => ({
   connected: {
     get label() {
-      return m.computers_connected();
+      return m.computers_connected({}, { locale });
     },
     tone: "success",
   },
   connecting: {
     get label() {
-      return m.computers_connecting_9();
+      return m.computers_connecting_9({}, { locale });
     },
     tone: "neutral",
     spinning: true,
   },
   offline: {
     get label() {
-      return m.computers_offline();
+      return m.computers_offline({}, { locale });
     },
     tone: "neutral",
   },
   needs_attention: {
     get label() {
-      return m.computers_needs_attention();
+      return m.computers_needs_attention({}, { locale });
     },
     tone: "warning",
   },
   incompatible: {
     get label() {
-      return m.computers_incompatible();
+      return m.computers_incompatible({}, { locale });
     },
     tone: "warning",
   },
   needs_pro: {
     get label() {
-      return m.computers_needs_pro();
+      return m.computers_needs_pro({}, { locale });
     },
     tone: "brand",
   },
   disabled: {
     get label() {
-      return m.computers_turned_off();
+      return m.computers_turned_off({}, { locale });
     },
     tone: "neutral",
   },
-};
+});
 
 export interface ComputerStatusChipProps extends Omit<ComponentProps<"span">, "children"> {
   status: ComputerStatus;
@@ -76,7 +80,9 @@ export function ComputerStatusChip({
   className,
   ...props
 }: ComputerStatusChipProps) {
-  const presentation = COMPUTER_STATUS_PRESENTATION[status];
+  const locale = useLocale();
+
+  const presentation = COMPUTER_STATUS_PRESENTATION(locale)[status];
   const content = (
     <>
       {presentation.spinning ? (

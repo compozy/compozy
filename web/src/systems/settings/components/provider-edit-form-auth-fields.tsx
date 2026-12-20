@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
@@ -20,20 +21,22 @@ interface ProviderAuthFieldsProps {
   onChange: ProviderDraftChange;
 }
 
-const AUTH_CARDS: ReadonlyArray<{
+const AUTH_CARDS = (
+  locale: Locale
+): ReadonlyArray<{
   value: ProviderAuthMode;
   title: string;
   description: string;
   icon: typeof KeyRound;
   testId: string;
-}> = [
+}> => [
   {
     value: "native_cli",
     get title() {
-      return m.settings_providers_providers_own_sign_in();
+      return m.settings_providers_providers_own_sign_in({}, { locale });
     },
     get description() {
-      return m.settings_providers_you_sign_in_with_the_providers_app_compozyos();
+      return m.settings_providers_you_sign_in_with_the_providers_app_compozyos({}, { locale });
     },
     icon: TerminalSquare,
     testId: "settings-providers-editor-auth-mode-native_cli",
@@ -41,10 +44,10 @@ const AUTH_CARDS: ReadonlyArray<{
   {
     value: "bound_secret",
     get title() {
-      return m.settings_providers_key_saved_in_compozyos();
+      return m.settings_providers_key_saved_in_compozyos({}, { locale });
     },
     get description() {
-      return m.settings_providers_compozyos_passes_your_saved_key_to_the_provider();
+      return m.settings_providers_compozyos_passes_your_saved_key_to_the_provider({}, { locale });
     },
     icon: KeyRound,
     testId: "settings-providers-editor-auth-mode-bound_secret",
@@ -52,10 +55,13 @@ const AUTH_CARDS: ReadonlyArray<{
   {
     value: "none",
     get title() {
-      return m.settings_providers_no_sign_in();
+      return m.settings_providers_no_sign_in({}, { locale });
     },
     get description() {
-      return m.settings_providers_the_provider_starts_without_any_keys_from_compozyos();
+      return m.settings_providers_the_provider_starts_without_any_keys_from_compozyos(
+        {},
+        { locale }
+      );
     },
     icon: ShieldOff,
     testId: "settings-providers-editor-auth-mode-none",
@@ -75,7 +81,7 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
   const locale = useLocale();
 
   const warningId = useId();
-  const warning = authChangeWarning(draft);
+  const warning = authChangeWarning(draft, locale);
 
   return (
     <FormSection
@@ -92,7 +98,7 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
         data-testid="settings-providers-editor-auth-mode"
         role="radiogroup"
       >
-        {AUTH_CARDS.map(card => (
+        {AUTH_CARDS(locale).map(card => (
           <RadioCard
             data-testid={card.testId}
             aria-describedby={warning && draft.auth_mode !== card.value ? warningId : undefined}
@@ -128,12 +134,12 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
   );
 }
 
-function authChangeWarning(draft: ProviderDraft) {
+function authChangeWarning(draft: ProviderDraft, locale: Locale = getLocale()) {
   if (draft.auth_mode === "bound_secret" && draft.credential_slots.length > 0) {
-    return m.settings_providers_switching_sign_in_modes_clears_credential_slots_and();
+    return m.settings_providers_switching_sign_in_modes_clears_credential_slots_and({}, { locale });
   }
   if (draft.auth_mode === "native_cli" && draft.auth_acp_method.trim()) {
-    return m.settings_providers_switching_sign_in_modes_clears_the_sign_in();
+    return m.settings_providers_switching_sign_in_modes_clears_the_sign_in({}, { locale });
   }
   return null;
 }
@@ -154,7 +160,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
 
   const authStatus = entry?.auth_status ?? null;
   const supportsProtocolMethod = draft.harness === "acp";
-  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state) : null;
+  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state, locale) : null;
   const message = authStatus?.message?.trim();
 
   return (

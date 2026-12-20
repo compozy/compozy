@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { queryOptions } from "@tanstack/react-query";
 import { computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-client";
@@ -52,7 +53,7 @@ async function request<T>(computer: string, path: string, init: RequestInit): Pr
       error && typeof error === "object" && "message" in error && typeof error.message === "string"
         ? error.message
         : defaultApiErrorMessage(
-            m.web_routes_could_not_complete_the_browser_operation(),
+            m.web_routes_could_not_complete_the_browser_operation({}, { locale: getLocale() }),
             response,
             error
           ),
@@ -83,7 +84,7 @@ export function saveBrowserConfig(computerId: string, body: UpdateGeneral) {
   );
 }
 
-export function browserSettingsApi(scope: BrowserScope) {
+export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLocale()) {
   const { computerId, profile, workspaceId } = scope;
   const workspace = "/api/workspaces/" + encodeURIComponent(workspaceId) + "/browser-";
   const profiles = workspace + "profiles";
@@ -182,7 +183,9 @@ export function browserSettingsApi(scope: BrowserScope) {
         signal,
       });
       if (!grant.import_consent_id)
-        throw new Error(m.web_routes_review_the_selection_and_allow_cookie_access_again());
+        throw new Error(
+          m.web_routes_review_the_selection_and_allow_cookie_access_again({}, { locale })
+        );
       const body: OperationRequestBody<"browserCookieBatch"> = {
         ...selection,
         import_consent_id: grant.import_consent_id,

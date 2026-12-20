@@ -129,13 +129,15 @@ export function useArchivedCleanup({
   scope,
   projectName,
 }: ArchivedCleanupInput): ArchivedCleanupModel {
+  const locale = useLocale();
+
   const store = useStore(cleanupDialogLogic);
   const { open, options, dismissedRunId } = useSelector(store, snapshot => snapshot.context);
   const run = useQuery(sessionHistoryCleanupRunOptions(profile)).data ?? null;
   const active = run?.state === "running" ? run : null;
   // A finished run's outcome shows in its own scope until seen; progress shows everywhere.
   const ended = run && !active && run.id !== dismissedRunId && runInScope(run, scope) ? run : null;
-  const phase = cleanupPhase(active ?? ended);
+  const phase = cleanupPhase(active ?? ended, locale);
   const { count, ...preview } = useCleanupPreview({
     profile,
     scope,
@@ -219,6 +221,8 @@ function useCleanupPreview({
 
 /** Starting and stopping the profile's run; each answer becomes the run read at once. */
 function useCleanupRunMutations(profile: string) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const runKey = sessionKeys.historyCleanupRun(profile);
   const start = useMutation({
@@ -226,7 +230,9 @@ function useCleanupRunMutations(profile: string) {
       startSessionHistoryCleanup(profile, request),
     onSuccess: started => queryClient.setQueryData(runKey, started),
     onError: error => {
-      toast.error(errorText(error, m.session_actions_couldnt_start_cleaning_up_history()));
+      toast.error(
+        errorText(error, m.session_actions_couldnt_start_cleaning_up_history({}, { locale }))
+      );
       // A 409 means another window or the CLI started one: show its progress.
       void queryClient.invalidateQueries({ queryKey: runKey });
     },
@@ -235,7 +241,9 @@ function useCleanupRunMutations(profile: string) {
     mutationFn: () => stopSessionHistoryCleanup(profile),
     onSuccess: stopped => queryClient.setQueryData(runKey, stopped),
     onError: error =>
-      toast.error(errorText(error, m.session_actions_couldnt_stop_cleaning_up_history())),
+      toast.error(
+        errorText(error, m.session_actions_couldnt_stop_cleaning_up_history({}, { locale }))
+      ),
   });
   return { start, stop };
 }
@@ -267,20 +275,21 @@ function useRunEndAnnouncement(
           ended.deleted,
           ended.all_workspaces
             ? getAllProjects({}, { locale })
-            : projectName(ended.workspace_id ?? "")
+            : projectName(ended.workspace_id ?? ""),
+          locale
         ),
         { id }
       );
     } else if (ended.state === "stopped") {
-      toast.message(stoppedSentence(ended), { id });
+      toast.message(stoppedSentence(ended, locale), { id });
     } else {
-      toast.error(m.session_actions_some_sessions_werent_deleted(), {
+      toast.error(m.session_actions_some_sessions_werent_deleted({}, { locale }), {
         id,
-        description: m.session_actions_open_clean_up_history_to_see_which_and(),
+        description: m.session_actions_open_clean_up_history_to_see_which_and({}, { locale }),
       });
     }
     // Only an outcome with nothing to list or retry closes the dialog.
-    if (cleanupPhase(ended).kind === "form") onSettled(ended.id);
+    if (cleanupPhase(ended, locale).kind === "form") onSettled(ended.id);
   });
   useEffect(() => {
     if (!run) return;

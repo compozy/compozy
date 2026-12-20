@@ -2,6 +2,7 @@
  * Override resolution: expanding range overrides, applying them over a base
  * keymap with the daemon's override-wins rule, and reporting collisions.
  */
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   parseEffectiveChords,
   parseShortcutChord,
@@ -51,17 +52,22 @@ export function expandShortcutOverrides(overrides: ShortcutMap): Record<string, 
  * a newer default ships on the same chord. Two overrides on one chord still
  * conflict (`findShortcutConflicts`).
  */
-export function effectiveShortcutMap(base: ShortcutMap, overrides: ShortcutMap): ShortcutMap {
-  return mergeShortcutOverrides(base, overrides, true);
+export function effectiveShortcutMap(
+  base: ShortcutMap,
+  overrides: ShortcutMap,
+  locale: Locale = getLocale()
+): ShortcutMap {
+  return mergeShortcutOverrides(base, overrides, true, locale);
 }
 
 function mergeShortcutOverrides(
   base: ShortcutMap,
   overrides: ShortcutMap,
-  displaceClaimedDefaults: boolean
+  displaceClaimedDefaults: boolean,
+  locale: Locale = getLocale()
 ): ShortcutMap {
   // The daemon skips a retired binding, so its chord claims nothing.
-  overrides = withoutRetiredShortcuts(overrides);
+  overrides = withoutRetiredShortcuts(overrides, locale);
   const effective: Record<string, ShortcutBinding> = Object.fromEntries(
     Object.entries(base).map(([actionId, binding]) => [actionId, [...binding]])
   );
@@ -97,11 +103,12 @@ function mergeShortcutOverrides(
  */
 export function findShortcutConflicts(
   overrides: ShortcutMap,
-  defaults: ShortcutMap
+  defaults: ShortcutMap,
+  locale: Locale = getLocale()
 ): readonly ShortcutConflict[] {
   // Every claim, including a default an override would displace, so Settings
   // can show what a recorded chord takes over before it saves.
-  const effective = mergeShortcutOverrides(defaults, overrides, false);
+  const effective = mergeShortcutOverrides(defaults, overrides, false, locale);
   const byChord = new Map<string, string[]>();
   for (const [actionId, bindings] of Object.entries(effective)) {
     for (const chord of parseEffectiveChords(bindings)) {

@@ -211,15 +211,18 @@ function DesktopMenubarChrome({
     (activeWorkspace ? { kind: "project", workspaceId: activeWorkspace.id } : { kind: "user" });
   const actions = useMenubarActions();
   const paletteOpen = usePaletteCommand("palette.open");
-  const scopeModel = desktopMenubarScopeModel({
-    activeWorkspace,
-    breadthMode,
-    chip,
-    focus,
-    focusWorkspaceName,
-    scopePending,
-    worktreeSelection,
-  });
+  const scopeModel = desktopMenubarScopeModel(
+    {
+      activeWorkspace,
+      breadthMode,
+      chip,
+      focus,
+      focusWorkspaceName,
+      scopePending,
+      worktreeSelection,
+    },
+    locale
+  );
   const overlay = (id: DesktopOverlay) => ({
     open: activeOverlay === id,
     onOpenChange: (open: boolean) => onOverlayOpenChange(id, open),

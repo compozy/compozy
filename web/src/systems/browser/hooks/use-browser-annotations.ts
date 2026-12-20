@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
@@ -82,7 +83,9 @@ export function useBrowserAnnotations(
             tabId,
             current.annotation_session_id
           )
-          .catch(() => toast.error(m.browser_could_not_restore_the_page_styles()));
+          .catch(() =>
+            toast.error(m.browser_could_not_restore_the_page_styles({}, { locale: getLocale() }))
+          );
     };
   }, [workspaceId, computerId, profile, tabId]);
 
@@ -160,9 +163,9 @@ export function useBrowserAnnotations(
   const submit = useMutation({
     mutationFn: async (send: boolean) => {
       if (!target || (incognito && !confirmed) || (send && !onSendAnnotation))
-        throw new Error(m.browser_select_a_session_and_confirm_the_attachment());
+        throw new Error(m.browser_select_a_session_and_confirm_the_attachment({}, { locale }));
       const targetSessionId = target === "__new__" ? await onStartSession?.() : target;
-      if (!targetSessionId) throw new Error(m.browser_select_a_session());
+      if (!targetSessionId) throw new Error(m.browser_select_a_session({}, { locale }));
       const { annotation_session_id, document_seq } = current();
       const annotation = await browserApi.commitAnnotation(scope, tabId, annotation_session_id, {
         document_seq,
@@ -176,14 +179,14 @@ export function useBrowserAnnotations(
       reset();
       pendingBrowserAnnotationsStore.add(item);
       if (annotation.screenshot_failed)
-        toast.info(m.browser_annotation_attached_without_an_image());
+        toast.info(m.browser_annotation_attached_without_an_image({}, { locale }));
       if (send && onSendAnnotation) {
         try {
           // The session removes the chip when its prompt or steer request is accepted.
           await onSendAnnotation(item);
           return;
         } catch {
-          toast.error(m.browser_send_failed_the_annotation_remains_in_the_composer());
+          toast.error(m.browser_send_failed_the_annotation_remains_in_the_composer({}, { locale }));
         }
       }
       onOpenSession(targetSessionId);

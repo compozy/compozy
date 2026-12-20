@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -56,12 +57,12 @@ export interface SessionPullRequestChipProps {
 }
 
 /** What the tooltip reads: the full branch name, or the PR and each of its signals. */
-function chipSummary(model: PullRequestChipModel): string {
+function chipSummary(model: PullRequestChipModel, locale: Locale = getLocale()): string {
   if (model.kind === "branch") return model.branch;
   return [
     model.ariaLabel,
     ...model.signals.map(signal => signal.label),
-    model.stale && m.session_work_stale(),
+    model.stale && m.session_work_stale({}, { locale }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -88,7 +89,7 @@ export function SessionPullRequestChip({
   const locale = useLocale();
 
   const [menuOpen, setMenuOpen] = useState(defaultMenuOpen);
-  const model = pullRequestChipModel(facts);
+  const model = pullRequestChipModel(facts, locale);
   if (model === null) return null;
   const Glyph = model.kind === "branch" ? GitBranchIcon : PULL_REQUEST_SHAPE_ICON[model.shape];
 
@@ -132,7 +133,7 @@ export function SessionPullRequestChip({
           data-testid="session-pull-request-tooltip"
           side="bottom"
         >
-          {chipSummary(model)}
+          {chipSummary(model, locale)}
         </TooltipContent>
       </Tooltip>
       <SessionPullRequestMenu

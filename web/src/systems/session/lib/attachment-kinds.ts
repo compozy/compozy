@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_files";
 import type { SessionPromptAttachment } from "../types";
 
@@ -99,7 +99,11 @@ export async function sniffAttachmentFile(file: File): Promise<AttachmentSniffRe
   return { ok: false, reason: "unsupported" };
 }
 
-export function attachmentExtensionMark(name: string, mimeType?: string): string {
+export function attachmentExtensionMark(
+  name: string,
+  mimeType?: string,
+  locale: Locale = getLocale()
+): string {
   if (mimeType === "application/pdf") return "PDF";
   if (mimeType === "text/markdown") return "MD";
   if (mimeType === "text/plain") return "TXT";
@@ -107,7 +111,7 @@ export function attachmentExtensionMark(name: string, mimeType?: string): string
   if (ext === "pdf") return "PDF";
   if (ext === "md" || ext === "markdown" || ext === "mdown") return "MD";
   if (ext === "txt") return "TXT";
-  if (ext.length === 0) return m.composer_files_file();
+  if (ext.length === 0) return m.composer_files_file({}, { locale });
   return ext.slice(0, 4).toUpperCase();
 }
 

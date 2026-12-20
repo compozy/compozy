@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript";
 import { Pause, WifiOff } from "@compozy/ui/icons";
 
@@ -21,68 +23,85 @@ function pausedSince(sinceMs: number | null, nowMs: number): string | null {
   return minutes < 1 ? null : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
 }
 
-function chipTooltip(model: SessionTransportChipModel, snapshot: SessionTransportSnapshot): string {
+function chipTooltip(
+  model: SessionTransportChipModel,
+  snapshot: SessionTransportSnapshot,
+  locale: Locale = getLocale()
+): string {
   const lostAt = snapshot.lastLiveAt === null ? "" : formatMessageTimestamp(snapshot.lastLiveAt);
-  const cadence = m.transcript_retrying_every_value_s({
-    value: Math.round(RECONNECT_MAX_DELAY_MS / 1000),
-  });
+  const cadence = m.transcript_retrying_every_value_s(
+    {
+      value: Math.round(RECONNECT_MAX_DELAY_MS / 1000),
+    },
+    { locale }
+  );
   switch (model.kind) {
     case "connecting":
-      return m.transcript_opening_live_updates();
+      return m.transcript_opening_live_updates({}, { locale });
     case "reconnecting":
       return lostAt
-        ? m.transcript_live_updates_lost_at_lost_at_cadence({ lost_at: lostAt, cadence })
-        : m.transcript_live_updates_lost_cadence({ cadence });
+        ? m.transcript_live_updates_lost_at_lost_at_cadence(
+            { lost_at: lostAt, cadence },
+            { locale }
+          )
+        : m.transcript_live_updates_lost_cadence({ cadence }, { locale });
     case "catching-up":
-      return m.transcript_replaying_what_happened_while_the_stream_was_down();
+      return m.transcript_replaying_what_happened_while_the_stream_was_down({}, { locale });
     case "paused":
       return lostAt
-        ? m.transcript_live_updates_paused_in_the_background_last_applied({ lost_at: lostAt })
-        : m.transcript_live_updates_paused_in_the_background();
+        ? m.transcript_live_updates_paused_in_the_background_last_applied(
+            { lost_at: lostAt },
+            { locale }
+          )
+        : m.transcript_live_updates_paused_in_the_background({}, { locale });
     case "disconnected":
       return lostAt
-        ? m.transcript_live_updates_failed_at({ lost_at: lostAt, attempts: model.attempts })
-        : m.transcript_gave_up_after_attempts_tries({ attempts: model.attempts });
+        ? m.transcript_live_updates_failed_at(
+            { lost_at: lostAt, attempts: model.attempts },
+            { locale }
+          )
+        : m.transcript_gave_up_after_attempts_tries({ attempts: model.attempts }, { locale });
   }
 }
 
-const CHIP_PRESENTATION = {
-  connecting: {
-    tone: "info",
-    get label() {
-      return m.transcript_connecting();
+const CHIP_PRESENTATION = (locale: Locale) =>
+  ({
+    connecting: {
+      tone: "info",
+      get label() {
+        return m.transcript_connecting({}, { locale });
+      },
+      Glyph: Spinner,
     },
-    Glyph: Spinner,
-  },
-  reconnecting: {
-    tone: "info",
-    get label() {
-      return m.transcript_reconnecting();
+    reconnecting: {
+      tone: "info",
+      get label() {
+        return m.transcript_reconnecting({}, { locale });
+      },
+      Glyph: Spinner,
     },
-    Glyph: Spinner,
-  },
-  "catching-up": {
-    tone: "info",
-    get label() {
-      return m.transcript_catching_up();
+    "catching-up": {
+      tone: "info",
+      get label() {
+        return m.transcript_catching_up({}, { locale });
+      },
+      Glyph: Spinner,
     },
-    Glyph: Spinner,
-  },
-  paused: {
-    tone: "neutral",
-    get label() {
-      return m.transcript_paused();
+    paused: {
+      tone: "neutral",
+      get label() {
+        return m.transcript_paused({}, { locale });
+      },
+      Glyph: Pause,
     },
-    Glyph: Pause,
-  },
-  disconnected: {
-    tone: "destructive",
-    get label() {
-      return m.transcript_disconnected();
+    disconnected: {
+      tone: "destructive",
+      get label() {
+        return m.transcript_disconnected({}, { locale });
+      },
+      Glyph: WifiOff,
     },
-    Glyph: WifiOff,
-  },
-} as const;
+  }) as const;
 
 function chipCount(model: SessionTransportChipModel, nowMs: number): string | null {
   if (model.kind === "reconnecting") return String(model.attempt);
@@ -101,13 +120,15 @@ export interface SessionTransportChipProps {
  * window is paused in the background, danger only once retries ran out.
  */
 export function SessionTransportChip({ windowLive }: SessionTransportChipProps) {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   const graceElapsed = useTransportGraceElapsed(transport.degradedAt);
   const model = sessionTransportChip(transport, { graceElapsed, windowLive });
   const nowMs = useSecondClock(model?.kind === "paused");
   if (model === null) return null;
 
-  const { tone, label, Glyph } = CHIP_PRESENTATION[model.kind];
+  const { tone, label, Glyph } = CHIP_PRESENTATION(locale)[model.kind];
   const count = chipCount(model, nowMs);
 
   return (
@@ -135,7 +156,7 @@ export function SessionTransportChip({ windowLive }: SessionTransportChipProps) 
           </Pill>
         }
       />
-      <TooltipContent>{chipTooltip(model, transport)}</TooltipContent>
+      <TooltipContent>{chipTooltip(model, transport, locale)}</TooltipContent>
     </Tooltip>
   );
 }

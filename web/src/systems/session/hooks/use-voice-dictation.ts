@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -54,6 +56,8 @@ export function useVoiceDictation({
   onNotice,
   onUntranscribed,
 }: VoiceDictationOptions): VoiceDictation {
+  const locale = useLocale();
+
   const [phase, setPhase] = useState<VoiceDictationPhase>("idle");
   const { recordedMs, segmentStartedAt, recordedMsRef, setSegment, resetClock, elapsedNow } =
     useDictationClock();
@@ -146,13 +150,16 @@ export function useVoiceDictation({
         // Nothing is finished while audio is still untranscribed: the operator decides.
         setFailedParts(failed);
         enterPhase("failed");
-        callbacksRef.current.onUntranscribed?.(untranscribedMessage(failed, error));
+        callbacksRef.current.onUntranscribed?.(untranscribedMessage(failed, error, getLocale()));
         return;
       }
       enterPhase("idle");
       resetDictationClock();
       if (text !== "") callbacksRef.current.onText(text, parts);
-      else callbacksRef.current.onError(m.session_actions_no_speech_was_recognized());
+      else
+        callbacksRef.current.onError(
+          m.session_actions_no_speech_was_recognized({}, { locale: getLocale() })
+        );
     };
   });
 
@@ -217,12 +224,12 @@ export function useVoiceDictation({
             held.result = { text: "", parts: [], error: null, failed: 0 };
             return;
           }
-          callbacksRef.current.onError(m.session_actions_nothing_was_recorded());
+          callbacksRef.current.onError(m.session_actions_nothing_was_recorded({}, { locale }));
           enterPhase("idle");
           resetDictationClock();
           return;
         }
-        const ended = captureEndedNotice(microphoneLostRef.current, part);
+        const ended = captureEndedNotice(microphoneLostRef.current, part, locale);
         if (ended !== null) callbacksRef.current.onNotice?.(ended);
         if (held === null) enterPhase("transcribing");
         partQueue().addPart(part, recording, recordedMsRef.current);
@@ -243,6 +250,7 @@ export function useVoiceDictation({
       releaseMicrophone,
       resetDictationClock,
       setSegment,
+      locale,
     ]
   );
 
@@ -295,11 +303,14 @@ export function useVoiceDictation({
     setAtLimit(true);
     enterPhase("paused");
     callbacksRef.current.onNotice?.(
-      m.session_actions_dictation_paused_at_the_minutes_minute_limit_everything({
-        minutes: MAX_RECORDING_MS / 60_000,
-      })
+      m.session_actions_dictation_paused_at_the_minutes_minute_limit_everything(
+        {
+          minutes: MAX_RECORDING_MS / 60_000,
+        },
+        { locale }
+      )
     );
-  }, [cutPart, elapsedNow, enterPhase, setSegment]);
+  }, [cutPart, elapsedNow, enterPhase, setSegment, locale]);
   useLayoutEffect(() => {
     checkCutRef.current = watchLevel;
   });
@@ -320,7 +331,7 @@ export function useVoiceDictation({
     if (phaseRef.current !== "idle") return;
     if (!voiceRecordingSupported()) {
       callbacksRef.current.onError(
-        m.session_actions_dictation_needs_a_secure_connection_https_or_localhost()
+        m.session_actions_dictation_needs_a_secure_connection_https_or_localhost({}, { locale })
       );
       return;
     }
@@ -358,7 +369,7 @@ export function useVoiceDictation({
         releaseMicrophone();
         partQueue().reset();
         enterPhase("idle");
-        callbacksRef.current.onError(microphoneErrorMessage(error));
+        callbacksRef.current.onError(microphoneErrorMessage(error, locale));
       });
   }, [
     beginPart,
@@ -369,6 +380,7 @@ export function useVoiceDictation({
     setSegment,
     settlePendingDiscard,
     watchTracks,
+    locale,
   ]);
 
   const switchRequestRef = useRef(0);

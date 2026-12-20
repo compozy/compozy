@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import type {
   WindowManagerLayoutNode,
@@ -47,7 +47,10 @@ function changedSplitCount(preview: WindowManagerLayoutPreview): number {
 }
 
 /** "changes 1 desktop, 5 tabs, 2 splits, 6 windows" in the product's nouns; zero counts are left out. */
-export function layoutChangeSummary(preview: WindowManagerLayoutPreview): string {
+export function layoutChangeSummary(
+  preview: WindowManagerLayoutPreview,
+  locale: Locale = getLocale()
+): string {
   const { changes } = preview;
   const parts = [
     counted(changes.desktopIds.length, DESKTOP),
@@ -56,6 +59,6 @@ export function layoutChangeSummary(preview: WindowManagerLayoutPreview): string
     counted(changes.windowIds.length, WINDOW),
   ].filter((part): part is string => part !== null);
   return parts.length === 0
-    ? m.settings_layout_nothing_changes()
-    : m.settings_layout_changes_value({ value: String(parts.join(", ")) });
+    ? m.settings_layout_nothing_changes({}, { locale })
+    : m.settings_layout_changes_value({ value: String(parts.join(", ")) }, { locale });
 }

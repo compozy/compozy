@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 // Facts a roster row shows beyond its status: who runs it and what it is doing now.
 
@@ -61,11 +61,17 @@ export function subagentTokenLabel(tokens: number): string {
   return TOKEN_FORMAT[getLocale()].format(tokens).toLowerCase();
 }
 
-export function subagentFinishedLabel(counts: SubagentCounts): string {
-  return m.session_subagents_live_of_total_finished({
-    live: counts.total - counts.live,
-    total: counts.total,
-  });
+export function subagentFinishedLabel(
+  counts: SubagentCounts,
+  locale: Locale = getLocale()
+): string {
+  return m.session_subagents_live_of_total_finished(
+    {
+      live: counts.total - counts.live,
+      total: counts.total,
+    },
+    { locale }
+  );
 }
 
 export interface SubagentLiveLine {
@@ -78,9 +84,10 @@ export interface SubagentLiveLine {
 /** The row's third line: the failure, or what a live subagent is doing right now. */
 export function subagentLiveLine(
   subagent: SubagentView,
-  options: { stale?: boolean } = {}
+  options: { stale?: boolean } = {},
+  locale: Locale = getLocale()
 ): SubagentLiveLine | null {
-  const display = subagentDisplay(subagent, options);
+  const display = subagentDisplay(subagent, options, locale);
   if (display.tone === "destructive") {
     const text = firstLine(subagent.error) || firstLine(subagent.result_preview);
     return text ? { verb: "", text, tone: "destructive" } : null;
@@ -101,9 +108,10 @@ export function subagentLiveLine(
 export function subagentRosterViewWith(
   subagents: readonly SubagentView[],
   view: SubagentRosterView,
-  id: string | null
+  id: string | null,
+  locale: Locale = getLocale()
 ): SubagentRosterView {
-  const groups = subagentRosterGroups(subagents);
+  const groups = subagentRosterGroups(subagents, locale);
   const pinned = [...groups.failed, ...groups.live];
   const ordered = [...pinned, ...groups.previous];
   const index = ordered.findIndex(subagent => subagent.id === id);

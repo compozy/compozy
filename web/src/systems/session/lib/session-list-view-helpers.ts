@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
   workspaceBadgeIdentity,
@@ -50,12 +51,13 @@ export const getSessionListNewFolderMultiComputerNote =
 
 export function focusedScopeName(
   scope: DataScope | null,
-  workspaces: readonly { id: string; name: string }[]
+  workspaces: readonly { id: string; name: string }[],
+  locale: Locale = getLocale()
 ) {
-  if (scope?.kind !== "project") return m.session_list_global();
+  if (scope?.kind !== "project") return m.session_list_global({}, { locale });
   return (
     workspaces.find(workspace => workspace.id === scope.workspaceId)?.name ??
-    m.session_list_this_project()
+    m.session_list_this_project({}, { locale })
   );
 }
 
@@ -124,12 +126,13 @@ export function settledSearchCatalog<
 export function manualSortNote(
   sort: string,
   manualBlocked: boolean,
-  multiComputer = false
+  multiComputer = false,
+  locale: Locale = getLocale()
 ): string | null {
   if (sort !== "manual" || !manualBlocked) return null;
   return multiComputer
     ? getSessionListManualSortMultiComputerNote()
-    : m.session_list_manual_order_applies_inside_one_project_and_profile();
+    : m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale });
 }
 
 export function newFolderUnavailableReason(
@@ -137,22 +140,26 @@ export function newFolderUnavailableReason(
   paired: boolean,
   breadth: { allProjects: boolean; allProfiles: boolean },
   groupBy: SessionListGroupBy,
-  multiComputer = false
+  multiComputer = false,
+  locale: Locale = getLocale()
 ): string | null {
   if (multiComputer) return getSessionListNewFolderMultiComputerNote();
   if (groupBy === "project" && breadth.allProjects) {
     return breadth.allProfiles
-      ? m.session_list_project_folders_belong_to_one_profile_choose_a()
+      ? m.session_list_project_folders_belong_to_one_profile_choose_a({}, { locale })
       : null;
   }
-  if (!flat) return m.session_list_add_a_folder_from_a_groups();
+  if (!flat) return m.session_list_add_a_folder_from_a_groups({}, { locale });
   if (paired) return null;
   const axes = availableSessionListGroupBys(breadth).filter(option => option !== "none");
   return axes.length === 0
-    ? m.session_list_folders_live_inside_one_project_and_profile()
-    : m.session_list_folders_live_inside_one_project_and_profile_group({
-        value: axes.join(m.session_list_or()),
-      });
+    ? m.session_list_folders_live_inside_one_project_and_profile({}, { locale })
+    : m.session_list_folders_live_inside_one_project_and_profile_group(
+        {
+          value: axes.join(m.session_list_or({}, { locale })),
+        },
+        { locale }
+      );
 }
 
 export function sessionBadgeResolver(

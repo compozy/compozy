@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_states";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { isSendAcknowledgmentLost } from "./session-unconfirmed-send";
@@ -44,7 +45,7 @@ export class SessionBusyInputRefusalError extends Error {
       message: refusal.message ?? null,
       queueCap: refusal.queueCap ?? null,
     };
-    super(describeSessionBusyInputRefusal(resolved));
+    super(describeSessionBusyInputRefusal(resolved, getLocale()));
     this.name = "SessionBusyInputRefusalError";
     this.refusal = resolved;
   }
@@ -107,67 +108,81 @@ export function sessionBusyInputRefusalFromError(
 /** A queue action mutates an existing entry. A refusal says nothing about a new send or draft. */
 export function describeQueuedPromptRefusal(
   error: unknown,
-  action: "edit" | "steer" | "remove"
+  action: "edit" | "steer" | "remove",
+  locale: Locale = getLocale()
 ): string | null {
   if (!(error instanceof SessionApiError)) return null;
-  if (error.status === 404) return m.composer_states_this_queue_item_is_no_longer_available();
+  if (error.status === 404)
+    return m.composer_states_this_queue_item_is_no_longer_available({}, { locale });
   if (error.status !== 409) return null;
   switch (error.code) {
     case "entry_terminal":
-      return m.composer_states_this_message_is_no_longer_in_the_queue();
+      return m.composer_states_this_message_is_no_longer_in_the_queue({}, { locale });
     case "entry_dispatching":
-      return m.composer_states_this_message_is_already_sending();
+      return m.composer_states_this_message_is_already_sending({}, { locale });
     case "input_held":
-      return m.composer_states_this_message_is_held_until_the_agent_resumes();
+      return m.composer_states_this_message_is_held_until_the_agent_resumes({}, { locale });
     case "input_protected":
-      return m.composer_states_this_automated_message_cant_be_edited_or_steered();
+      return m.composer_states_this_automated_message_cant_be_edited_or_steered({}, { locale });
     case "input_agent_authored":
-      if (action === "steer") return m.composer_states_you_can_only_steer_the_original_message();
-      return action === "edit" ? m.composer_states_you_cant_edit_this_message() : null;
+      if (action === "steer")
+        return m.composer_states_you_can_only_steer_the_original_message({}, { locale });
+      return action === "edit"
+        ? m.composer_states_you_cant_edit_this_message({}, { locale })
+        : null;
     default:
       return null;
   }
 }
 
 /** The plain sentence the composer shows; the code rides beside it as mono. */
-export function describeSessionBusyInputRefusal(refusal: SessionBusyInputRefusal): string {
+export function describeSessionBusyInputRefusal(
+  refusal: SessionBusyInputRefusal,
+  locale: Locale = getLocale()
+): string {
   switch (refusal.code) {
     case "active_turn_mismatch":
-      return m.composer_states_not_sent_the_turn_changed_before_this_went();
+      return m.composer_states_not_sent_the_turn_changed_before_this_went({}, { locale });
     case "turn_ended":
-      return m.composer_states_not_sent_the_turn_ended_send_it_normally();
+      return m.composer_states_not_sent_the_turn_ended_send_it_normally({}, { locale });
     case "session_not_promptable":
-      return m.composer_states_not_sent_this_session_is_stopped_resume_it();
+      return m.composer_states_not_sent_this_session_is_stopped_resume_it({}, { locale });
     case "steer_attachments_unsupported": {
       const files =
         refusal.attachmentCount === 1
-          ? m.composer_states_the_file()
-          : m.composer_states_the_attachment_count_files({
-              attachment_count: refusal.attachmentCount,
-            });
-      return m.composer_states_not_sent_this_server_doesnt_support_files_in({ files });
+          ? m.composer_states_the_file({}, { locale })
+          : m.composer_states_the_attachment_count_files(
+              {
+                attachment_count: refusal.attachmentCount,
+              },
+              { locale }
+            );
+      return m.composer_states_not_sent_this_server_doesnt_support_files_in({ files }, { locale });
     }
     case "queue_full":
       return refusal.queueCap
-        ? m.composer_states_not_queued_the_queue_is_full_queue_cap({
-            queue_cap: refusal.queueCap,
-            queue_cap1: refusal.queueCap,
-          })
-        : m.composer_states_not_queued_the_queue_is_full_steer_or();
+        ? m.composer_states_not_queued_the_queue_is_full_queue_cap(
+            {
+              queue_cap: refusal.queueCap,
+              queue_cap1: refusal.queueCap,
+            },
+            { locale }
+          )
+        : m.composer_states_not_queued_the_queue_is_full_steer_or({}, { locale });
     case "entry_dispatching":
-      return m.composer_states_that_one_is_already_sending_your_edit_is();
+      return m.composer_states_that_one_is_already_sending_your_edit_is({}, { locale });
     case "send_conflict":
-      return m.composer_states_not_sent_this_message_changed_while_it_was();
+      return m.composer_states_not_sent_this_message_changed_while_it_was({}, { locale });
     case "input_agent_authored":
-      return m.composer_states_you_cant_edit_this_message();
+      return m.composer_states_you_cant_edit_this_message({}, { locale });
     case "send_in_flight":
-      return m.composer_states_not_sent_another_send_is_still_in_flight();
+      return m.composer_states_not_sent_another_send_is_still_in_flight({}, { locale });
     case "disconnected":
-      return m.composer_states_not_sent_youre_disconnected_right_now_your_draft();
+      return m.composer_states_not_sent_youre_disconnected_right_now_your_draft({}, { locale });
     case "not_delivered":
       return refusal.message
-        ? m.composer_states_not_sent_message({ message: refusal.message })
-        : m.composer_states_not_sent_compozy_os_didnt_answer_your_draft();
+        ? m.composer_states_not_sent_message({ message: refusal.message }, { locale })
+        : m.composer_states_not_sent_compozy_os_didnt_answer_your_draft({}, { locale });
   }
 }
 
@@ -198,7 +213,13 @@ export function classifySessionBusyInputFailure(
 }
 
 /** The composer's line for a send whose acknowledgment was lost; the strip row carries Retry. */
-export function describeSessionBusyInputUnconfirmed(message: string | null): string {
-  const detail = message ?? m.composer_states_compozy_os_didnt_answer();
-  return m.composer_states_not_confirmed_detail_retry_replays_the_same_message({ detail });
+export function describeSessionBusyInputUnconfirmed(
+  message: string | null,
+  locale: Locale = getLocale()
+): string {
+  const detail = message ?? m.composer_states_compozy_os_didnt_answer({}, { locale });
+  return m.composer_states_not_confirmed_detail_retry_replays_the_same_message(
+    { detail },
+    { locale }
+  );
 }

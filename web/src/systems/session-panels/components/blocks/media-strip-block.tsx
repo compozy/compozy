@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Empty, MediaStrip, type MediaStripItem } from "@compozy/ui";
@@ -206,7 +207,8 @@ function CaptureInfo({
 function stripItems(
   images: readonly StripImage[],
   before: number,
-  after: number
+  after: number,
+  locale: Locale = getLocale()
 ): MediaStripItem[] {
   return images.map((image, index) => ({
     id: image.id,
@@ -216,7 +218,12 @@ function stripItems(
     timestamp: image.media.time,
     caption: image.caption,
     state: image.src === null ? "unavailable" : "ready",
-    tag: index === before ? m.panels_before() : index === after ? m.panels_after() : undefined,
+    tag:
+      index === before
+        ? m.panels_before({}, { locale })
+        : index === after
+          ? m.panels_after({}, { locale })
+          : undefined,
   }));
 }
 
@@ -339,7 +346,7 @@ function SeriesRail({
           {canCompare ? (
             <MediaStrip
               ariaLabel={m.panels_title_images({ title: series.title }, { locale })}
-              items={stripItems(images, beforeIndex, afterIndex)}
+              items={stripItems(images, beforeIndex, afterIndex, locale)}
               onActivateItem={viewer.select}
               onRetryItem={item => {
                 const image = images.find(entry => entry.id === item.id);

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 import type { ToolCallStatus } from "@compozy/ui";
 
@@ -184,19 +185,23 @@ export interface SessionTerminalOutcome {
  */
 export function sessionTerminalOutcome(
   run: { stillRunning: boolean; exit: TerminalExit | null },
-  toolFailed = false
+  toolFailed = false,
+  locale: Locale = getLocale()
 ): SessionTerminalOutcome {
   const exit = run.exit;
   if (!exit) return { status: "running", mark: null };
   if (exit.cause === "signaled") {
     return {
       status: "stopped",
-      mark: m.transcript_tools_signal_value({ value: exit.signal ?? "unknown" }),
+      mark: m.transcript_tools_signal_value({ value: exit.signal ?? "unknown" }, { locale }),
     };
   }
   if (exit.cause === "unknown" || exit.code === null || exit.code === undefined) {
     return toolFailed ? { status: "absorbed", mark: "failed" } : { status: "empty", mark: "ended" };
   }
   if (exit.code === 0) return { status: "success", mark: null };
-  return { status: "absorbed", mark: m.transcript_tools_exit_code({ code: exit.code }) };
+  return {
+    status: "absorbed",
+    mark: m.transcript_tools_exit_code({ code: exit.code }, { locale }),
+  };
 }

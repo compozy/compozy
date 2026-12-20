@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { UIMessage } from "../types";
 import { SESSION_PROMPT_TOOL_NAME, sessionPromptMessageText } from "./session-message-payload";
@@ -46,57 +47,66 @@ function messagingOutput(result: UIMessage["toolResult"]): Record<string, unknow
   return {};
 }
 
-function promptState(prompt: Record<string, unknown>): string | undefined {
+function promptState(
+  prompt: Record<string, unknown>,
+  locale: Locale = getLocale()
+): string | undefined {
   if (prompt.delivery === "held")
     return prompt.held_reason === "instance_archived"
-      ? m.session_status_held_agent_archived()
-      : m.session_status_held_until_it_resumes();
-  if (prompt.disposition === "later") return m.session_status_in_later();
-  if (prompt.steer_delivery === "injected") return m.session_status_steered();
+      ? m.session_status_held_agent_archived({}, { locale })
+      : m.session_status_held_until_it_resumes({}, { locale });
+  if (prompt.disposition === "later") return m.session_status_in_later({}, { locale });
+  if (prompt.steer_delivery === "injected") return m.session_status_steered({}, { locale });
   if (prompt.steer_delivery === "pending_injection" || prompt.steer_delivery === "pending_boundary")
-    return m.session_status_waiting_for_the_current_tool();
+    return m.session_status_waiting_for_the_current_tool({}, { locale });
   if (prompt.delivery === "after_turn" || prompt.steer_delivery === "after_turn")
-    return m.session_status_after_this_turn();
+    return m.session_status_after_this_turn({}, { locale });
   if (prompt.disposition === "queued" || prompt.status === "queued")
-    return m.session_status_queued();
+    return m.session_status_queued({}, { locale });
   return undefined;
 }
 
-function subagentState(output: Record<string, unknown>): string | undefined {
+function subagentState(
+  output: Record<string, unknown>,
+  locale: Locale = getLocale()
+): string | undefined {
   if (
     output.child_activity === "working" &&
     ["completed", "failed", "canceled", "interrupted"].includes(String(output.status))
   )
-    return m.session_status_working();
+    return m.session_status_working({}, { locale });
   switch (output.status) {
     case "queued":
-      return m.session_status_queued();
+      return m.session_status_queued({}, { locale });
     case "running":
       return output.work_state === "waiting_for_children"
-        ? m.session_status_waiting_on_subagents()
-        : m.session_status_working();
+        ? m.session_status_waiting_on_subagents({}, { locale })
+        : m.session_status_working({}, { locale });
     case "waiting":
-      return m.session_status_waiting_for_you();
+      return m.session_status_waiting_for_you({}, { locale });
     case "completed":
       return output.child_activity === "idle" &&
         (output.delivery === "delivered" || output.delivery === "acknowledged")
-        ? m.session_status_idle()
-        : m.session_status_done();
+        ? m.session_status_idle({}, { locale })
+        : m.session_status_done({}, { locale });
     case "cancel_requested":
-      return m.session_status_stopping();
+      return m.session_status_stopping({}, { locale });
     case "failed":
-      return m.session_status_failed();
+      return m.session_status_failed({}, { locale });
     case "canceled":
-      return m.session_status_canceled();
+      return m.session_status_canceled({}, { locale });
     case "interrupted":
-      return m.session_status_interrupted();
+      return m.session_status_interrupted({}, { locale });
     default:
       return undefined;
   }
 }
 
 /** Fallback rows only. The timeline removes calls already owned by a sent or subagent card. */
-export function messagingToolSummary(message: UIMessage): MessagingToolSummary | null {
+export function messagingToolSummary(
+  message: UIMessage,
+  locale: Locale = getLocale()
+): MessagingToolSummary | null {
   const name = resolveRegisteredToolName(message.toolName ?? "");
   if (name !== SESSION_PROMPT_TOOL_NAME && name !== DELEGATE && name !== STATUS && name !== CANCEL)
     return null;
@@ -106,15 +116,17 @@ export function messagingToolSummary(message: UIMessage): MessagingToolSummary |
   const failure = readNonEmptyString(asRecord(output.error).message) ?? undefined;
   if (name === SESSION_PROMPT_TOOL_NAME) {
     const prompt = asRecord(output.prompt);
-    const state = promptState(prompt);
+    const state = promptState(prompt, locale);
     const detail = sessionPromptMessageText(input);
     const target =
       readNonEmptyString(prompt.target_session_id) ?? readNonEmptyString(args.session_id);
     const subject = detail || target || "";
     const context = [
-      target && detail ? m.session_status_to_target({ target }) : null,
-      asRecord(prompt.reply_watch).state === "armed" ? m.session_status_reply_requested() : null,
-      prompt.replayed === true ? m.session_status_replayed() : null,
+      target && detail ? m.session_status_to_target({ target }, { locale }) : null,
+      asRecord(prompt.reply_watch).state === "armed"
+        ? m.session_status_reply_requested({}, { locale })
+        : null,
+      prompt.replayed === true ? m.session_status_replayed({}, { locale }) : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -132,9 +144,15 @@ export function messagingToolSummary(message: UIMessage): MessagingToolSummary |
   const detail = result ?? (title ? task : null);
   const verb =
     name === CANCEL && output.status && output.status !== "canceled"
-      ? m.session_status_requested_cancellation()
+      ? m.session_status_requested_cancellation({}, { locale })
       : undefined;
-  return { subject, state: subagentState(output), detail: detail ?? undefined, failure, verb };
+  return {
+    subject,
+    state: subagentState(output, locale),
+    detail: detail ?? undefined,
+    failure,
+    verb,
+  };
 }
 
 export function messagingPreview(summary: MessagingToolSummary): string {

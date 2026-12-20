@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/extensions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -56,6 +57,8 @@ export interface ToggleExtensionOptions {
 }
 
 export function useToggleExtension({ reportErrors = true }: ToggleExtensionOptions = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { profileName, workspaceId } = useExtensionInstanceScope();
   return useMutation<
@@ -98,8 +101,8 @@ export function useToggleExtension({ reportErrors = true }: ToggleExtensionOptio
       }
       toast.success(
         enabled
-          ? m.extensions_name_enabled_in_selectedprofile({ name, selectedProfile })
-          : m.extensions_name_disabled_in_selectedprofile({ name, selectedProfile })
+          ? m.extensions_name_enabled_in_selectedprofile({ name, selectedProfile }, { locale })
+          : m.extensions_name_disabled_in_selectedprofile({ name, selectedProfile }, { locale })
       );
     },
     onError: (error, _variables, context) => {
@@ -116,6 +119,8 @@ export function useToggleExtension({ reportErrors = true }: ToggleExtensionOptio
 
 /** The selected published installation owns update inputs; dev overlays keep their own lifecycle. */
 export function useUpdateExtension() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({
@@ -138,8 +143,8 @@ export function useUpdateExtension() {
     onSuccess: (_data, { name, version }) =>
       toast.success(
         version
-          ? m.extensions_name_updated_to_v_version({ name, version })
-          : m.extensions_name_updated({ name })
+          ? m.extensions_name_updated_to_v_version({ name, version }, { locale })
+          : m.extensions_name_updated({ name }, { locale })
       ),
     onError: error => toast.error(error.message),
     onSettled: () => reconcileInstalledExtensionCaches(queryClient),
@@ -148,14 +153,17 @@ export function useUpdateExtension() {
 
 /** Removes the selected attachment or unlinks its dev overlay using the same instance axes. */
 export function useRemoveExtension() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ name, workspaceId, profileName, permanent }: RemoveExtensionVariables) =>
       removeExtension(name, permanent ? { permanent: true } : { workspaceId, profileName }),
     onSuccess: (_data, { dev, name, permanent }) => {
-      if (dev) toast.success(m.extensions_name_local_copy_unlinked({ name }));
-      else if (permanent) toast.success(m.extensions_name_removed_permanently({ name }));
-      else toast.success(m.extensions_name_removed({ name }));
+      if (dev) toast.success(m.extensions_name_local_copy_unlinked({ name }, { locale }));
+      else if (permanent)
+        toast.success(m.extensions_name_removed_permanently({ name }, { locale }));
+      else toast.success(m.extensions_name_removed({ name }, { locale }));
     },
     onError: (error: Error) => toast.error(error.message),
     onSettled: () => reconcileInstalledExtensionCaches(queryClient),
@@ -168,12 +176,14 @@ export function useRemoveExtension() {
  * list without a reload. A failure is not toasted: the row that asked shows the daemon's reason.
  */
 export function useRestoreBuiltinExtension() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useMutation<ExtensionRestoreResult, Error, string>({
     mutationFn: name => restoreBuiltinExtension(name),
     onSuccess: async result => {
       await reconcileInstalledExtensionCaches(queryClient);
-      toast.success(m.extensions_name_restored({ name: result.name }));
+      toast.success(m.extensions_name_restored({ name: result.name }, { locale }));
     },
   });
 }

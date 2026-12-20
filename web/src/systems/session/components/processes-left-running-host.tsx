@@ -36,7 +36,9 @@ export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRu
         processes.map(process => {
           const profile = profiles.get(processIdentity(process));
           if (!profile)
-            throw new Error(m.transcript_process_ownership_changed_refresh_the_list_and_try());
+            throw new Error(
+              m.transcript_process_ownership_changed_refresh_the_list_and_try({}, { locale })
+            );
           return { ...process, profile };
         })
       );
@@ -69,7 +71,8 @@ export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRu
               response.results,
               (query.data?.groups ?? []).flatMap(group =>
                 buildProcessTrees(group.items, group.trees)
-              )
+              ),
+              locale
             )
           )
           .catch(error => {

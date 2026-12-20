@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { WorktreesResponse } from "../types";
 import type { WorkspaceHomeCandidate } from "./project-workspaces";
 import { toWorktreeNestEntries, type WorktreeNestEntry } from "./worktree-display";
@@ -46,13 +47,16 @@ export function worktreeNestPresence(
  */
 export function groupWorkspaceTree<T extends WorkspaceHomeCandidate & { id: string }>(
   workspaces: ReadonlyArray<T> | undefined,
-  listings: WorktreeListingByWorkspace
+  listings: WorktreeListingByWorkspace,
+  locale: Locale = getLocale()
 ): WorkspaceTreeNode<T>[] {
   return (workspaces ?? []).map(workspace => {
     const listing = listings[workspace.id];
     const gitBacked = listing?.repo.git_backed ?? false;
     // A non-git workspace has no worktree group at all — not an empty one.
-    const worktrees = gitBacked ? sortWorktreeNestEntries(toWorktreeNestEntries(listing)) : [];
+    const worktrees = gitBacked
+      ? sortWorktreeNestEntries(toWorktreeNestEntries(listing, locale))
+      : [];
 
     return {
       workspace,

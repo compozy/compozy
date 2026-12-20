@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { ArrowRight, ArrowRightLeft } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -26,23 +28,26 @@ export interface SessionMoveDividerProps {
   detailOpen?: boolean;
 }
 
-const LEAD: Record<SessionMoveDividerState, string> = {
+const LEAD = (locale: Locale): Record<SessionMoveDividerState, string> => ({
   get moved() {
-    return m.session_moves_session_moved();
+    return m.session_moves_session_moved({}, { locale });
   },
   get waiting() {
-    return m.session_moves_moving();
+    return m.session_moves_moving({}, { locale });
   },
   get failed() {
-    return m.session_moves_move_failed();
+    return m.session_moves_move_failed({}, { locale });
   },
-};
+});
 
 /** The divider reads as one sentence to assistive tech (UT-063); the arrow is visual only. */
 const ACCESSIBLE_NAME: Record<SessionMoveDividerState, (from: string, to: string) => string> = {
-  moved: (from, to) => m.session_moves_session_moved_from_from_to_to({ from, to }),
-  waiting: (from, to) => m.session_moves_session_moving_from_from_to_to({ from, to }),
-  failed: (from, to) => m.session_moves_move_from_from_to_to_failed({ from, to }),
+  moved: (from, to) =>
+    m.session_moves_session_moved_from_from_to_to({ from, to }, { locale: getLocale() }),
+  waiting: (from, to) =>
+    m.session_moves_session_moving_from_from_to_to({ from, to }, { locale: getLocale() }),
+  failed: (from, to) =>
+    m.session_moves_move_from_from_to_to_failed({ from, to }, { locale: getLocale() }),
 };
 
 function Side({
@@ -99,6 +104,8 @@ export function SessionMoveDivider({
   detail,
   detailOpen = false,
 }: SessionMoveDividerProps) {
+  const locale = useLocale();
+
   const label = ACCESSIBLE_NAME[state](from.name, to.name);
   return (
     <Separator
@@ -131,7 +138,7 @@ export function SessionMoveDivider({
                   />
                 }
               >
-                {LEAD[state]}
+                {LEAD(locale)[state]}
               </HoverCardTrigger>
               <HoverCardContent
                 align="center"
@@ -143,7 +150,7 @@ export function SessionMoveDivider({
               </HoverCardContent>
             </HoverCard>
           ) : (
-            <span className="shrink-0">{LEAD[state]}</span>
+            <span className="shrink-0">{LEAD(locale)[state]}</span>
           )}
           <span aria-hidden="true" className="text-faint">
             ·

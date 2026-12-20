@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
@@ -29,11 +30,19 @@ export async function getSettingsPersona(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(m.settings_forms_failed_to_load_profile_defaults(), response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_profile_defaults({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_load_profile_defaults());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_profile_defaults({}, { locale: getLocale() })
+  );
 }
 
 export async function updateSettingsPersona(
@@ -50,10 +59,14 @@ export async function updateSettingsPersona(
     .catch(throwSettingsSaveTransportError);
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_profile_defaults(),
+      m.settings_forms_failed_to_update_profile_defaults({}, { locale: getLocale() }),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.settings_forms_failed_to_update_profile_defaults());
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_profile_defaults({}, { locale: getLocale() })
+  );
 }

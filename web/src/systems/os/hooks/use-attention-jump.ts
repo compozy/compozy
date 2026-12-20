@@ -69,7 +69,7 @@ export function useAttentionJump(): AttentionJump {
     const activation = ++activationRef.current;
     if (sessionId === "") {
       notifyUser({
-        message: m.shell_commands_couldnt_open_this_session_try_again(),
+        message: m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
         tone: "error",
       });
       return;
@@ -93,7 +93,7 @@ export function useAttentionJump(): AttentionJump {
             : {}),
           ...(target.reuseSessionWindow ? { reuseSessionWindow: true } : {}),
         },
-        m.shell_commands_couldnt_open_this_session_try_again()
+        m.shell_commands_couldnt_open_this_session_try_again({}, { locale })
       );
     const agentName = target.agentName?.trim();
     if (agentName) {
@@ -110,7 +110,7 @@ export function useAttentionJump(): AttentionJump {
         const resolvedAgentName = session.agent_name.trim();
         if (resolvedAgentName === "") {
           notifyUser({
-            message: m.shell_commands_couldnt_open_this_session_try_again(),
+            message: m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
             tone: "error",
           });
           return;
@@ -123,7 +123,7 @@ export function useAttentionJump(): AttentionJump {
           message:
             error instanceof SessionNotFoundError
               ? m.shell_commands_session_not_found({}, { locale })
-              : m.shell_commands_couldnt_open_this_session_try_again(),
+              : m.shell_commands_couldnt_open_this_session_try_again({}, { locale }),
           tone: "error",
         });
       });

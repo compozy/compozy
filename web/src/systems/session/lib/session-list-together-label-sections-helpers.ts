@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
@@ -123,13 +124,20 @@ export function buildTogetherLabelHeadSpecs(input: {
   return headSpecs;
 }
 
-export function evaluateTogetherLabelHeadQueries(input: {
-  sources: readonly ComputerSessionsSource[];
-  headSpecs: readonly TogetherLabelHeadSpec[];
-  headQueries: readonly UseQueryResult<SessionCatalogPageResponse>[];
-  gateStore: LabeledCatalogGateStore | null;
-  isHeadDenied: (computerId: ComputerId, profileId: string, filters: SessionListFilters) => boolean;
-}) {
+export function evaluateTogetherLabelHeadQueries(
+  input: {
+    sources: readonly ComputerSessionsSource[];
+    headSpecs: readonly TogetherLabelHeadSpec[];
+    headQueries: readonly UseQueryResult<SessionCatalogPageResponse>[];
+    gateStore: LabeledCatalogGateStore | null;
+    isHeadDenied: (
+      computerId: ComputerId,
+      profileId: string,
+      filters: SessionListFilters
+    ) => boolean;
+  },
+  locale: Locale = getLocale()
+) {
   const { sources, headSpecs, headQueries, gateStore, isHeadDenied } = input;
   const profilesPerComputer = new Map<string, number>();
   for (const spec of headSpecs) {
@@ -229,13 +237,16 @@ export function evaluateTogetherLabelHeadQueries(input: {
       continue;
     }
     if (!query?.data) continue;
-    const contractFailure = validateSourceGroupedHeadPage({
-      query: spec.filters,
-      page: query.data,
-      source: spec.catalog,
-      sourceGroupId: spec.compiled.sourceGroupId,
-      missingGroupingAxis: spec.compiled.missingGroupingAxis,
-    });
+    const contractFailure = validateSourceGroupedHeadPage(
+      {
+        query: spec.filters,
+        page: query.data,
+        source: spec.catalog,
+        sourceGroupId: spec.compiled.sourceGroupId,
+        missingGroupingAxis: spec.compiled.missingGroupingAxis,
+      },
+      locale
+    );
     if (contractFailure) {
       recordHeadUnavailable(index, spec, query.refetch, decision !== "ok");
       continue;
@@ -387,23 +398,26 @@ export function collectOfflineBucketCounts(options: {
   return counts;
 }
 
-export function finalizeTogetherLabelSectionsModel(input: {
-  groupRef: SessionListViewModel["labelView"] extends infer V
-    ? V extends { groupBy: infer G }
-      ? G
-      : null
-    : null;
-  facet: SharedLabelFacet | undefined;
-  labelSources: SessionLabelSourcesModel | undefined;
-  invalidation:
-    | ReturnType<SessionLabelSourcesModel["confirmedGroupInvalidation"]>
-    | { invalid: false };
-  answeredSources: readonly ComputerSessionsSource[];
-  sourcesCount: number;
-  evaluated: ReturnType<typeof evaluateTogetherLabelHeadQueries>;
-  offlineBucketCounts: ReadonlyMap<string, number>;
-  headQueries: readonly UseQueryResult<SessionCatalogPageResponse>[];
-}) {
+export function finalizeTogetherLabelSectionsModel(
+  input: {
+    groupRef: SessionListViewModel["labelView"] extends infer V
+      ? V extends { groupBy: infer G }
+        ? G
+        : null
+      : null;
+    facet: SharedLabelFacet | undefined;
+    labelSources: SessionLabelSourcesModel | undefined;
+    invalidation:
+      | ReturnType<SessionLabelSourcesModel["confirmedGroupInvalidation"]>
+      | { invalid: false };
+    answeredSources: readonly ComputerSessionsSource[];
+    sourcesCount: number;
+    evaluated: ReturnType<typeof evaluateTogetherLabelHeadQueries>;
+    offlineBucketCounts: ReadonlyMap<string, number>;
+    headQueries: readonly UseQueryResult<SessionCatalogPageResponse>[];
+  },
+  locale: Locale = getLocale()
+) {
   const {
     groupRef,
     facet,
@@ -415,14 +429,17 @@ export function finalizeTogetherLabelSectionsModel(input: {
     offlineBucketCounts,
     headQueries,
   } = input;
-  const buckets: TogetherLabelSectionBucket[] = resolveTogetherLabelBuckets({
-    facet,
-    fallbackGroupName: groupRef?.fallbackGroupName,
-    sources: evaluated.headSummaries,
-    eligibleSourceKeys: evaluated.eligibleSourceKeys,
-    offlineBucketCounts,
-    multiSource: sourcesCount > 1,
-  });
+  const buckets: TogetherLabelSectionBucket[] = resolveTogetherLabelBuckets(
+    {
+      facet,
+      fallbackGroupName: groupRef?.fallbackGroupName,
+      sources: evaluated.headSummaries,
+      eligibleSourceKeys: evaluated.eligibleSourceKeys,
+      offlineBucketCounts,
+      multiSource: sourcesCount > 1,
+    },
+    locale
+  );
   const loading =
     Boolean(labelSources?.isLoading && !facet) ||
     (evaluated.enabledCount > 0 &&
@@ -443,8 +460,8 @@ export function finalizeTogetherLabelSectionsModel(input: {
   };
   const groupTitle =
     facet && labelSources
-      ? formatSharedGroupTitle(facet, labelSources.facets)
-      : (groupRef?.fallbackGroupName ?? m.session_list_labels());
+      ? formatSharedGroupTitle(facet, labelSources.facets, locale)
+      : (groupRef?.fallbackGroupName ?? m.session_list_labels({}, { locale }));
 
   return {
     groupRef,

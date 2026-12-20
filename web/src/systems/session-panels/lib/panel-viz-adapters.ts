@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 // Pure adapters from the visualization block kinds (`_uiux.md` S5) to the `@compozy/ui`
 // component props. Renderers add only React-owned pieces (avatars, links) on top. Wire fields are
@@ -192,7 +192,8 @@ function unusedSegmentId(segments: readonly TickMeterSegment[], base: string): s
 function withBudgetRemainder(
   segments: TickMeterSegment[],
   total: number | undefined,
-  unit: string | undefined
+  unit: string | undefined,
+  locale: Locale = getLocale()
 ): TickMeterSegment[] {
   if (total === undefined || total <= 0) return segments;
   const parts = segments.reduce((sum, segment) => sum + segment.value, 0);
@@ -202,7 +203,7 @@ function withBudgetRemainder(
     ...segments,
     {
       id: unusedSegmentId(segments, BUDGET_OTHER_SEGMENT_ID),
-      label: m.panels_other(),
+      label: m.panels_other({}, { locale }),
       value: remainder,
       formatted: formatBudgetValue(remainder, unit),
       tone: "soft",
@@ -210,7 +211,10 @@ function withBudgetRemainder(
   ];
 }
 
-export function budgetMeterModel(block: PanelBlock): BudgetMeterModel {
+export function budgetMeterModel(
+  block: PanelBlock,
+  locale: Locale = getLocale()
+): BudgetMeterModel {
   const unit = block.unit;
   const limit = finite(block.limit);
   const complete = block.complete !== false;
@@ -225,7 +229,7 @@ export function budgetMeterModel(block: PanelBlock): BudgetMeterModel {
     })
   );
   return defined<BudgetMeterModel>({
-    segments: complete ? withBudgetRemainder(parts, finite(block.total), unit) : parts,
+    segments: complete ? withBudgetRemainder(parts, finite(block.total), unit, locale) : parts,
     totalLabel: block.formatted_total || formatBudgetValue(block.total ?? 0, unit),
     limit,
     limitLabel:

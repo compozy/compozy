@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
@@ -37,8 +38,8 @@ export async function setSessionPinned(
     ? await client.POST(path, options)
     : await client.DELETE(path, options);
   const failure = pinned
-    ? m.session_api_failed_to_pin_session_id({ id })
-    : m.session_api_failed_to_unpin_session_id({ id });
+    ? m.session_api_failed_to_pin_session_id({ id }, { locale: getLocale() })
+    : m.session_api_failed_to_unpin_session_id({ id }, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, failure, id);
   return requireResponseData(data, response, failure).session;
 }

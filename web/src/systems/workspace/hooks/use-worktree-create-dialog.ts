@@ -147,7 +147,7 @@ export function useWorktreeCreateDialog(
   const branchCandidates: BranchCandidate[] = [];
   for (const [branch, name] of heldBranches) branchCandidates.push({ branch, heldBy: name });
 
-  const refusal = decodeWorktreeRefusal(createMutation.error);
+  const refusal = decodeWorktreeRefusal(createMutation.error, locale);
   const holderName = refusalBranchHolder(refusal);
   const heldByWorktree =
     worktrees.find(

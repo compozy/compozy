@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -77,14 +78,14 @@ export function AuthoredFileLoadError({
   );
 }
 
-const MISSING_DESCRIPTIONS: Record<AuthoredFileKind, string> = {
+const MISSING_DESCRIPTIONS = (locale: Locale): Record<AuthoredFileKind, string> => ({
   get soul() {
-    return m.agent_editors_this_agent_has_no_soul_file_create_one();
+    return m.agent_editors_this_agent_has_no_soul_file_create_one({}, { locale });
   },
   get heartbeat() {
-    return m.agent_editors_this_agent_has_no_heartbeat_policy_create_one();
+    return m.agent_editors_this_agent_has_no_heartbeat_policy_create_one({}, { locale });
   },
-};
+});
 
 export function AuthoredFileMissing({
   kind,
@@ -110,7 +111,7 @@ export function AuthoredFileMissing({
         <Empty
           icon={FileText}
           title={m.agent_editors_no_file_label({ file_label: fileLabel }, { locale })}
-          description={MISSING_DESCRIPTIONS[kind]}
+          description={MISSING_DESCRIPTIONS(locale)[kind]}
           action={
             <Button
               type="button"

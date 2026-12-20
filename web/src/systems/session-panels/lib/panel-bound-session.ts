@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isSessionUnavailable,
   SessionApiError,
@@ -66,9 +67,12 @@ export interface PanelSessionFacts {
   lastActivity: string;
 }
 
-export function panelSessionFacts(session: SessionPayload): PanelSessionFacts {
+export function panelSessionFacts(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): PanelSessionFacts {
   const badge = sessionBadgeOf(session);
-  const signal = sessionBadgeSignal(badge, session.waiting_on);
+  const signal = sessionBadgeSignal(badge, session.waiting_on, locale);
   const runtime = session.runtime?.effective ?? session.runtime?.last_known ?? null;
   return {
     badge,

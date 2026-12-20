@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClient,
@@ -46,13 +47,21 @@ export async function fetchWorktrees(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_fetch_worktrees(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_worktrees({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_fetch_worktrees());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_worktrees({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -74,13 +83,21 @@ export async function fetchWorktreesAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_fetch_worktrees(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_fetch_worktrees({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_fetch_worktrees());
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_fetch_worktrees({}, { locale: getLocale() })
+  );
 }
 
 /**
@@ -111,13 +128,21 @@ export async function createWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_create_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_create_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_create_worktree()).worktree;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_create_worktree({}, { locale: getLocale() })
+  ).worktree;
 }
 
 export async function cancelWorktreeCreate(
@@ -135,7 +160,11 @@ export async function cancelWorktreeCreate(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_cancel_worktree_creation(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_cancel_worktree_creation({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
@@ -164,13 +193,21 @@ export async function adoptWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_adopt_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_adopt_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, m.workspace_failed_to_adopt_worktree()).worktree;
+  return requireResponseData(
+    data,
+    response,
+    m.workspace_failed_to_adopt_worktree({}, { locale: getLocale() })
+  ).worktree;
 }
 
 /**
@@ -215,7 +252,11 @@ export async function removeWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_remove_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_remove_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
@@ -249,7 +290,11 @@ export async function removeDiscoveredWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_remove_discovered_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_remove_discovered_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );
@@ -278,7 +323,11 @@ export async function dismissWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage(m.workspace_failed_to_dismiss_worktree(), response, error),
+      defaultApiErrorMessage(
+        m.workspace_failed_to_dismiss_worktree({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       error
     );

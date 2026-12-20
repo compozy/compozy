@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -213,7 +215,10 @@ async function landNavigationSequence(
       setReleased(EMPTY_RELEASED);
     }
     const landing = landingMessageId(current, sequence);
-    if (landing === null) throw new Error(m.web_chat_that_part_of_the_history_is_not_loaded());
+    if (landing === null)
+      throw new Error(
+        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
+      );
     // Rows for a page that just landed, and the disclosures the reveal opens,
     // commit on the next frames; the landing loop keeps waiting for them too.
     await nextFrame();
@@ -224,7 +229,8 @@ async function landNavigationSequence(
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,
       row => locateFindTarget(row, partIndex, needle)
     );
-    if (!landed) throw new Error(m.web_chat_that_message_did_not_come_into_view());
+    if (!landed)
+      throw new Error(m.web_chat_that_message_did_not_come_into_view({}, { locale: getLocale() }));
   } finally {
     setJumpActive(false);
   }
@@ -248,13 +254,15 @@ export function useSessionNavigationHost({
   readVisibleMessageIds,
   scrollToMessage,
 }: SessionNavigationHostOptions): SessionNavigationHost {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
   const transcriptKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
   // A second observer on the canonical transcript query: same cache, no reread
   // of its own — only the continuation (`fetchNextPage`) for jump loading.
   const transcript = useInfiniteQuery({
-    ...sessionTranscriptOptions(workspaceId, sessionId, computerId),
+    ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     notifyOnChangeProps: ["data"],
     refetchOnMount: false,
     refetchOnReconnect: false,

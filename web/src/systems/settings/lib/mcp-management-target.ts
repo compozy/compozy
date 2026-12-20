@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import type {
   SettingsMCPEnablementFilter,
@@ -74,13 +75,16 @@ export function deriveMCPManagementFilter(
   }
 }
 
-export function mcpManagementScopeLabel(server: SettingsMCPServerEntry): string | null {
+export function mcpManagementScopeLabel(
+  server: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): string | null {
   const filter = deriveMCPManagementFilter(server);
   if (!filter) return null;
   if (filter.scope === "workspace")
-    return m.settings_mcp_project_workspace_id({ workspace_id: filter.workspace_id });
+    return m.settings_mcp_project_workspace_id({ workspace_id: filter.workspace_id }, { locale });
   if (filter.scope === "profile")
-    return m.settings_mcp_profile_profile({ profile: filter.profile });
+    return m.settings_mcp_profile_profile({ profile: filter.profile }, { locale });
   return "personal";
 }
 

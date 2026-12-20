@@ -31,6 +31,10 @@ Use `m.runtime_language_system({}, { locale })` for a message without inputs.
 React Compiler can cache a call that has no locale dependency.
 Include the locale in derived labels, search indexes, memo dependencies and formatter caches.
 A module constant can retain the initial language for the lifetime of the application.
+Pass the locale to helpers and use a function for translated module data.
+CI Preflight checks message options, device reads during render, and module-level lookups across Web, Desktop, UI, Site and the React SDK.
+For migrations, run `node scripts/codemod/thread-locale.mjs` to preview changes. Add `--write` to apply them.
+Review the remaining calls by area in `.tmp/thread-locale.md`.
 
 - Translate buttons, labels, tooltips, placeholders, dialogs, notifications, empty states, titles, accessible names and recovery instructions.
 - Select complete sentences with `Intl.PluralRules(locale)`. Format values with `Intl.NumberFormat(locale)` and `Intl.DateTimeFormat(locale)`.

@@ -39,7 +39,9 @@ function useMarketplaceRefresh() {
     if (now - lastFailureToast.current >= 5_000) {
       lastFailureToast.current = now;
       toast.error(
-        error instanceof Error ? error.message : m.marketplace_failed_to_refresh_the_marketplace()
+        error instanceof Error
+          ? error.message
+          : m.marketplace_failed_to_refresh_the_marketplace({}, { locale })
       );
     }
   };

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiErrorCode,
@@ -138,7 +139,10 @@ async function decodeJsonResponse<T>(
   }
   if (parsed === undefined || parsed === null || typeof parsed !== "object") {
     throw new SessionLabelApiError(
-      m.session_api_fallback_empty_response_status({ fallback, status: response.status }),
+      m.session_api_fallback_empty_response_status(
+        { fallback, status: response.status },
+        { locale: getLocale() }
+      ),
       response.status,
       sessionId
     );
@@ -192,7 +196,7 @@ export async function fetchSessionLabelCatalog(
   });
   return decodeJsonResponse<SessionLabelCatalogResponse>(
     response,
-    m.session_api_failed_to_fetch_session_labels()
+    m.session_api_failed_to_fetch_session_labels({}, { locale: getLocale() })
   );
 }
 
@@ -211,7 +215,7 @@ export async function editSessionLabelCatalog(
   });
   return decodeJsonResponse<SessionLabelCatalogEditResponse>(
     response,
-    m.session_api_failed_to_update_label_catalog()
+    m.session_api_failed_to_update_label_catalog({}, { locale: getLocale() })
   );
 }
 
@@ -235,7 +239,7 @@ export async function fetchSessionRootLabels(
   });
   return decodeJsonResponse<SessionRootLabelsResponse>(
     response,
-    m.session_api_failed_to_fetch_session_labels(),
+    m.session_api_failed_to_fetch_session_labels({}, { locale: getLocale() }),
     scope.sessionId
   );
 }
@@ -252,7 +256,7 @@ export async function patchSessionRootLabels(
   });
   return decodeJsonResponse<SessionRootLabelsResponse>(
     response,
-    m.session_api_failed_to_update_session_labels(),
+    m.session_api_failed_to_update_session_labels({}, { locale: getLocale() }),
     scope.sessionId
   );
 }

@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -25,26 +25,40 @@ function sizeNote(total: number | undefined): string {
   return total === undefined ? "" : ` (${megabytes(total)})`;
 }
 
-function progressText(done: number, total: number | undefined): string {
+function progressText(
+  done: number,
+  total: number | undefined,
+  locale: Locale = getLocale()
+): string {
   return total === undefined
     ? megabytes(done)
-    : m.web_chat_megabytes_of_megabytes_1({
-        megabytes: String(megabytes(done)),
-        megabytes_1: String(megabytes(total)),
-      });
+    : m.web_chat_megabytes_of_megabytes_1(
+        {
+          megabytes: String(megabytes(done)),
+          megabytes_1: String(megabytes(total)),
+        },
+        { locale }
+      );
 }
 
-function acceptLabel(step: VoiceEngine["step"], total: number | undefined): string {
-  if (step === "failed") return m.web_chat_try_again();
+function acceptLabel(
+  step: VoiceEngine["step"],
+  total: number | undefined,
+  locale: Locale = getLocale()
+): string {
+  if (step === "failed") return m.web_chat_try_again({}, { locale });
   return total === undefined
-    ? m.web_chat_download()
-    : m.web_chat_download_megabytes({ megabytes: String(megabytes(total)) });
+    ? m.web_chat_download({}, { locale })
+    : m.web_chat_download_megabytes({ megabytes: String(megabytes(total)) }, { locale });
 }
 
-function failureText(error: string): string {
-  return m.web_chat_the_speech_model_could_not_be_set_up({
-    value: String(error !== "" ? `: ${error}` : "."),
-  });
+function failureText(error: string, locale: Locale = getLocale()): string {
+  return m.web_chat_the_speech_model_could_not_be_set_up(
+    {
+      value: String(error !== "" ? `: ${error}` : "."),
+    },
+    { locale }
+  );
 }
 
 export type VoiceModelDialogProps = Pick<
@@ -82,7 +96,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
             <ProgressLabel>
               {m.web_chat_downloading_the_speech_model_9({}, { locale })}
             </ProgressLabel>
-            <ProgressValue>{() => progressText(done, total)}</ProgressValue>
+            <ProgressValue>{() => progressText(done, total, locale)}</ProgressValue>
           </Progress>
         ) : null}
         {step === "loading" ? (
@@ -92,7 +106,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
         ) : null}
         {step === "failed" ? (
           <p className="text-sm text-destructive" role="alert">
-            {failureText(error)}
+            {failureText(error, locale)}
           </p>
         ) : null}
         <DialogFooter>
@@ -103,7 +117,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           </Button>
           {step === "offer" || step === "failed" ? (
             <Button data-testid="composer-voice-model-accept" onClick={accept}>
-              {acceptLabel(step, total)}
+              {acceptLabel(step, total, locale)}
             </Button>
           ) : null}
         </DialogFooter>

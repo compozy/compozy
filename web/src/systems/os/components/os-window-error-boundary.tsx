@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
@@ -55,14 +56,20 @@ export class OsWindowErrorBoundary extends Component<
         <Empty
           className="max-w-md"
           // Raw render errors may carry secrets or internals; the console keeps them.
-          cause={m.shell_the_window_stopped_before_compozy_os_could_show()}
-          description={m.shell_try_again_if_it_keeps_happening_close_and()}
+          cause={m.shell_the_window_stopped_before_compozy_os_could_show(
+            {},
+            { locale: getLocale() }
+          )}
+          description={m.shell_try_again_if_it_keeps_happening_close_and(
+            {},
+            { locale: getLocale() }
+          )}
           icon={AlertTriangle}
-          title={m.shell_couldnt_open({ title: this.props.title })}
+          title={m.shell_couldnt_open({ title: this.props.title }, { locale: getLocale() })}
           action={
             <Button onClick={this.handleRetry} size="sm" type="button" variant="secondary">
               <RefreshCw aria-hidden="true" data-icon="inline-start" />
-              {m.shell_retry()}
+              {m.shell_retry({}, { locale: getLocale() })}
             </Button>
           }
         />

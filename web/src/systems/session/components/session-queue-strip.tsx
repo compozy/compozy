@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
@@ -74,14 +75,15 @@ const IDLE: StripMode = { kind: "idle" };
 
 function interruptedEdit(
   edit: Extract<StripMode, { kind: "editing" }>,
-  prompts: QueuedPrompt[]
+  prompts: QueuedPrompt[],
+  locale: Locale = getLocale()
 ): StripMode {
   if (edit.text.trim() === edit.original.trim()) return IDLE;
   const row = prompts.find(prompt => prompt.id === edit.id);
   const message =
     row?.status === "dispatching"
-      ? m.composer_this_message_is_already_sending()
-      : m.composer_this_message_is_no_longer_in_the_queue();
+      ? m.composer_this_message_is_already_sending({}, { locale })
+      : m.composer_this_message_is_no_longer_in_the_queue({}, { locale });
   return { kind: "idle", notice: { message, annotation: edit.text } };
 }
 
@@ -342,7 +344,8 @@ export function SessionQueueStrip({
   if (staleConfirmation) setMode(IDLE);
   // An entry can leave before Save settles. Keep its annotation until the
   // outcome tells us whether the operator still needs a copy.
-  if (mode.kind === "editing" && !mode.saving && !editing) setMode(interruptedEdit(mode, prompts));
+  if (mode.kind === "editing" && !mode.saving && !editing)
+    setMode(interruptedEdit(mode, prompts, locale));
   const notice = mode.kind === "idle" ? mode.notice : editing?.notice;
   const beginSave = useQueuedEditNotices(sessionKey, notice);
   if (prompts.length === 0 && unconfirmedSends.length === 0) return null;

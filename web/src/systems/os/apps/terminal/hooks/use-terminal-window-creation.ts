@@ -120,7 +120,7 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     onError: error => {
       const message =
         error instanceof TerminalApiError
-          ? remoteRejectionMessage(error.code, error.message, error.details)
+          ? remoteRejectionMessage(error.code, error.message, error.details, locale)
           : error instanceof Error
             ? error.message
             : m.shell_apps_failed_to_open_terminal({}, { locale });

@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { Query, QueryClient } from "@tanstack/react-query";
 
@@ -9,7 +10,8 @@ import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-
 import { isLabeledCatalogQuery } from "./session-labeled-catalog-gate-keys";
 import { isDeniedLabelReadError } from "./session-list-together-availability";
 
-const DEFAULT_UNLABELED_DENIED_ERROR = new Error(m.session_status_session_catalog_access_denied());
+const DEFAULT_UNLABELED_DENIED_ERROR = (locale: Locale) =>
+  new Error(m.session_status_session_catalog_access_denied({}, { locale }));
 
 /**
  * Per-computer cooldown applied when a probe/sibling 200 releases a computer denial only for the
@@ -209,7 +211,10 @@ export class UnlabeledCatalogDenialStore {
         }
         const startedEpoch = this.activeFetchEpoch.get(event.query.queryHash) ?? 0;
         if (lastDenial > 0 && startedEpoch <= lastDenial) {
-          purgeUnlabeledQuery(event.query, deniedError ?? DEFAULT_UNLABELED_DENIED_ERROR);
+          purgeUnlabeledQuery(
+            event.query,
+            deniedError ?? DEFAULT_UNLABELED_DENIED_ERROR(getLocale())
+          );
           return;
         }
         if (!deniedError) {
@@ -228,7 +233,7 @@ export class UnlabeledCatalogDenialStore {
           const pageData = event.action.data as SessionCatalogPageResponse | undefined;
           if (
             pageData !== undefined &&
-            !isValidSessionCatalogPageLabelContract(info.filters, pageData)
+            !isValidSessionCatalogPageLabelContract(info.filters, pageData, undefined, getLocale())
           ) {
             purgeUnlabeledQuery(event.query, deniedError);
             return;
@@ -266,7 +271,7 @@ export class UnlabeledCatalogDenialStore {
     const cid = normalizeComputerId(computerId);
     this.eventEpoch += 1;
     this.lastDeniedEpoch.set(cid, this.eventEpoch);
-    const err = error instanceof Error ? error : DEFAULT_UNLABELED_DENIED_ERROR;
+    const err = error instanceof Error ? error : DEFAULT_UNLABELED_DENIED_ERROR(getLocale());
     const pending = this.pendingRecovery.get(cid);
     const reDeniedBeforeConfirmation =
       pending !== undefined && Date.now() - pending.releasedAt < REMOTE_DENIAL_PROBE_COOLDOWN_MS;

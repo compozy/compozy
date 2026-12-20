@@ -27,25 +27,28 @@ export function useLoopRunTopbar(
     ? m.shell_apps_run_from({ relativeTime: formatRelativeTime(page.run.created_at) }, { locale })
     : undefined;
   useTopbarSlot({
-    ...loopRunsTrail({
-      level: "run",
-      loopName,
-      onBack: openRuns,
-      openLoop:
-        loopName === undefined
-          ? undefined
-          : () => {
-              void navigate({
-                to: "/loops/$name",
-                params: { name: loopName },
-                search: bindingSearch,
-              });
-            },
-      openLoops,
-      openRuns,
-      runId,
-      runLabel,
-    }),
+    ...loopRunsTrail(
+      {
+        level: "run",
+        loopName,
+        onBack: openRuns,
+        openLoop:
+          loopName === undefined
+            ? undefined
+            : () => {
+                void navigate({
+                  to: "/loops/$name",
+                  params: { name: loopName },
+                  search: bindingSearch,
+                });
+              },
+        openLoops,
+        openRuns,
+        runId,
+        runLabel,
+      },
+      locale
+    ),
     status: page.run ? (
       <span className="flex items-center gap-2">
         <LoopStatusMark status={page.run.status} data-testid="loop-run-status-pill" />

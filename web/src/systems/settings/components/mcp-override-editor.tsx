@@ -292,10 +292,10 @@ function MCPTechnicalDetails({ entry }: { entry: SettingsMCPServerEntry }) {
           {`mcp__${entry.runtime_name?.trim() || entry.name}__*`}
         </MetadataListRow>
         <MetadataListRow label={m.settings_mcp_added_by({}, { locale })}>
-          {mcpAddedByWords(entry.owner)}
+          {mcpAddedByWords(entry.owner, locale)}
         </MetadataListRow>
         <MetadataListRow label={m.settings_mcp_used_in({}, { locale })}>
-          {mcpEntryScopeWords(entry)}
+          {mcpEntryScopeWords(entry, locale)}
         </MetadataListRow>
         <MetadataListRow label={m.settings_mcp_sign_in({}, { locale })}>
           {entry.auth

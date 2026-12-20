@@ -188,14 +188,17 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
     );
   }
   const multiple = isMultipleLabelGrouping(groupRef, facet);
-  const buckets = resolveSingleProfileLabelBuckets({
-    facet,
-    groupRef,
-    sourceKey: sk,
-    missingAxis,
-    serverBuckets: headState.serverBuckets,
-    missingAxisTotal: headState.missingAxisTotal,
-  });
+  const buckets = resolveSingleProfileLabelBuckets(
+    {
+      facet,
+      groupRef,
+      sourceKey: sk,
+      missingAxis,
+      serverBuckets: headState.serverBuckets,
+      missingAxisTotal: headState.missingAxisTotal,
+    },
+    locale
+  );
   return (
     <div
       className={containerClass}
@@ -252,6 +255,8 @@ function SingleProfileLabelSectionsBody({
   facet: SharedLabelFacet | undefined;
   containerClass: string;
 }) {
+  const locale = useLocale();
+
   const { view, pinnedSection } = props;
   const queryClient = useContext(QueryClientContext);
   const sk = sourceCatalogKey(computerId, profileId);
@@ -277,20 +282,23 @@ function SingleProfileLabelSectionsBody({
     ...labeledHeadRecoveryQueryOptions(plan.bucketHeadDecision !== "ok"),
     enabled: plan.needsBucketHead,
   });
-  const headState = evaluateSingleProfileHeadState({
-    view,
-    computerId,
-    profileId,
-    sourceCatalog,
-    sourceGroupId,
-    missingAxis,
-    isOffline: plan.isOffline,
-    sourceHealthy: plan.sourceHealthy,
-    needsBucketHead: plan.needsBucketHead,
-    bucketHeadDecision: plan.bucketHeadDecision,
-    headScoped: plan.headScoped,
-    bucketHead,
-  });
+  const headState = evaluateSingleProfileHeadState(
+    {
+      view,
+      computerId,
+      profileId,
+      sourceCatalog,
+      sourceGroupId,
+      missingAxis,
+      isOffline: plan.isOffline,
+      sourceHealthy: plan.sourceHealthy,
+      needsBucketHead: plan.needsBucketHead,
+      bucketHeadDecision: plan.bucketHeadDecision,
+      headScoped: plan.headScoped,
+      bucketHead,
+    },
+    locale
+  );
   useAcceptValidatedLabeledHeads(gateStore, headState.acceptedHeads);
 
   if (!sourceCatalog || sourceCatalog.status === "loading") {
@@ -304,7 +312,7 @@ function SingleProfileLabelSectionsBody({
     );
   }
   const groupTitle = facet
-    ? formatSharedGroupTitle(facet, labelSources.facets)
+    ? formatSharedGroupTitle(facet, labelSources.facets, locale)
     : missingGroupDisplayName(facet, groupRef);
 
   if (plan.isOffline) {

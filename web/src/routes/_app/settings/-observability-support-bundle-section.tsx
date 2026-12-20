@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { Download, ExternalLink } from "@compozy/ui/icons";
@@ -32,14 +33,14 @@ export function ObservabilityDiagnosticsSection({ logTail }: { logTail: LogTailM
   );
 }
 
-const BUNDLE_STATUS_LABEL: Record<string, string> = {
+const BUNDLE_STATUS_LABEL = (locale: Locale): Record<string, string> => ({
   get completed() {
-    return m.web_routes_last_bundle_ready();
+    return m.web_routes_last_bundle_ready({}, { locale });
   },
   get failed() {
-    return m.web_routes_last_bundle_failed();
+    return m.web_routes_last_bundle_failed({}, { locale });
   },
-};
+});
 
 function SupportBundleRow() {
   const locale = useLocale();
@@ -92,7 +93,7 @@ function SupportBundleRow() {
               data-testid="settings-page-observability-support-bundle-status"
               title={operation.status}
             >
-              {BUNDLE_STATUS_LABEL[operation.status] ??
+              {BUNDLE_STATUS_LABEL(locale)[operation.status] ??
                 m.web_routes_preparing_bundle({}, { locale })}
             </span>
           ) : undefined

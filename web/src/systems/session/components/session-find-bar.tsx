@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
@@ -67,10 +68,10 @@ export interface SessionFindBarProps {
 }
 
 /** The host's own words for a jump that could not land (the store keeps the error as thrown). */
-function jumpErrorText(error: unknown): string {
+function jumpErrorText(error: unknown, locale: Locale = getLocale()): string {
   return error instanceof Error && error.message.length > 0
     ? error.message
-    : m.transcript_couldnt_jump_to_that_match();
+    : m.transcript_couldnt_jump_to_that_match({}, { locale });
 }
 
 function FindKeys() {
@@ -259,7 +260,7 @@ function FindStatus({
   if (find.jumpError !== null)
     return (
       <span className="text-destructive" data-testid="session-find-jump-error">
-        {jumpErrorText(find.jumpError)}
+        {jumpErrorText(find.jumpError, locale)}
       </span>
     );
   if (find.jump?.phase === "loading")
@@ -268,7 +269,7 @@ function FindStatus({
         <Spinner className="size-3" />
         {m.transcript_loading_older({}, { locale })}
         <span aria-hidden="true">·</span>
-        {findCountLabel(activeIndex, find.matches.length, find.truncated)}
+        {findCountLabel(activeIndex, find.matches.length, find.truncated, locale)}
       </>
     );
   if (find.isPending)
@@ -280,7 +281,7 @@ function FindStatus({
     );
   return (
     <>
-      {findCountLabel(activeIndex, find.matches.length, find.truncated)}
+      {findCountLabel(activeIndex, find.matches.length, find.truncated, locale)}
       {find.appended > 0 ? (
         <>
           <span aria-hidden="true">·</span>
@@ -392,7 +393,7 @@ function SessionFindMatchRow({
       )}
     >
       <span className="w-14 shrink-0 truncate text-eyebrow text-subtle">
-        {findMatchSpeaker(match.role, agentName ? label : "")}
+        {findMatchSpeaker(match.role, agentName ? label : "", locale)}
       </span>
       <span className="min-w-0 flex-1 truncate">
         {findSnippetSegments(match.snippet, query).map((segment, index) =>

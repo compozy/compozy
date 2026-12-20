@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { BootProgress } from "../../state/app-state";
 
@@ -33,6 +34,9 @@ export function readinessLine(boot: BootProgress | undefined): string | null {
 /** The line shown while another process's update, restart or start holds the runtime. */
 export function waitLine(boot: BootProgress | undefined): string | null {
   if (boot?.wait !== "runtime_mutation") return null;
-  const owner = boot.owner_pid === undefined ? "" : m.desktop_boot_process({ pid: boot.owner_pid });
-  return m.desktop_boot_mutation({ owner });
+  const owner =
+    boot.owner_pid === undefined
+      ? ""
+      : m.desktop_boot_process({ pid: boot.owner_pid }, { locale: getLocale() });
+  return m.desktop_boot_mutation({ owner }, { locale: getLocale() });
 }

@@ -132,7 +132,9 @@ function SessionLinkedWorkCount({
   count: LinkedWorkCount;
   onOpenChange: (open: boolean) => void;
 }) {
-  const label = linkedCountLabel(count);
+  const locale = useLocale();
+
+  const label = linkedCountLabel(count, locale);
   const attention = count.needsYou > 0;
   return (
     <SessionLinkedWorkPopover
@@ -141,7 +143,7 @@ function SessionLinkedWorkCount({
       testId="session-links-summary"
       trigger={
         <Button
-          aria-label={attention ? `${label}, ${needsYouLabel(count.needsYou)}` : label}
+          aria-label={attention ? `${label}, ${needsYouLabel(count.needsYou, locale)}` : label}
           className={SESSION_CHIP_CLASS}
           size="sm"
           type="button"

@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Eraser } from "@compozy/ui/icons";
@@ -42,9 +41,8 @@ export function ArchivedCleanupFooter({
           <>
             <Spinner className="size-3" />
             <span className="tabular-nums">
-              {m.session_sidebar_deleting({}, { locale })}{" "}
-              {progress.done.toLocaleString(getLocale())} {m.session_sidebar_of({}, { locale })}{" "}
-              {progress.total.toLocaleString(getLocale())}
+              {m.session_sidebar_deleting({}, { locale })} {progress.done.toLocaleString(locale)}{" "}
+              {m.session_sidebar_of({}, { locale })} {progress.total.toLocaleString(locale)}
             </span>
           </>
         ) : (
@@ -57,7 +55,7 @@ export function ArchivedCleanupFooter({
       {archivedCount !== undefined ? (
         <span className="ml-auto pr-1.5 text-micro text-subtle">
           <span className="text-muted-foreground tabular-nums">
-            {archivedCount.toLocaleString(getLocale())}
+            {archivedCount.toLocaleString(locale)}
           </span>{" "}
           {m.session_sidebar_archived_2({}, { locale })}
         </span>

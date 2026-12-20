@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
@@ -62,10 +63,20 @@ export async function fetchSessionCatalogPage(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_sessions());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_sessions({}, { locale: getLocale() })
+    );
   }
-  const page = requireResponseData(data, response, m.session_api_failed_to_fetch_sessions());
-  throwLabelProjectionFailure(validateSessionCatalogPageLabelContract(normalized, page));
+  const page = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_sessions({}, { locale: getLocale() })
+  );
+  throwLabelProjectionFailure(
+    validateSessionCatalogPageLabelContract(normalized, page, undefined, getLocale())
+  );
   return page;
 }
 
@@ -77,7 +88,9 @@ export async function fetchSessions(
 ): Promise<SessionsResponse> {
   const response = await fetchSessionCatalogPage(query, signal, computerId);
   if (response.page.total == null)
-    throw new Error(m.session_api_session_catalog_count_was_not_returned());
+    throw new Error(
+      m.session_api_session_catalog_count_was_not_returned({}, { locale: getLocale() })
+    );
   return { ...response, page: { ...response.page, total: response.page.total } };
 }
 
@@ -92,12 +105,18 @@ export async function fetchSessionFacets(
     signal,
   });
   if (apiRequestFailed(response, error))
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_session_counts());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_counts({}, { locale: getLocale() })
+    );
   const facets = requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_session_counts()
+    m.session_api_failed_to_fetch_session_counts({}, { locale: getLocale() })
   );
-  throwLabelProjectionFailure(validateSessionFacetsLabelContract(normalized, facets));
+  throwLabelProjectionFailure(
+    validateSessionFacetsLabelContract(normalized, facets, undefined, getLocale())
+  );
   return facets;
 }

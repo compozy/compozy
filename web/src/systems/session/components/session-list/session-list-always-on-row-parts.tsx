@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -38,10 +39,19 @@ const LINE2_TONE: Record<AlwaysOnLineTone, string> = {
   subtle: "text-subtle",
 };
 
-function formatHoverCheckLine(summary: SessionInstanceSummaryPayload): string {
-  const lastCheck = formatRelativeClock(summary.last_check_at);
-  const nextCheck = summary.state === "paused" ? null : formatNextCheckLabel(summary.next_wake_at);
-  return [lastCheck ? m.session_sidebar_last_check_last({ last: lastCheck }) : null, nextCheck]
+function formatHoverCheckLine(
+  summary: SessionInstanceSummaryPayload,
+  locale: Locale = getLocale()
+): string {
+  const lastCheck = formatRelativeClock(summary.last_check_at, undefined, locale);
+  const nextCheck =
+    summary.state === "paused"
+      ? null
+      : formatNextCheckLabel(summary.next_wake_at, undefined, locale);
+  return [
+    lastCheck ? m.session_sidebar_last_check_last({ last: lastCheck }, { locale }) : null,
+    nextCheck,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -49,7 +59,7 @@ function formatHoverCheckLine(summary: SessionInstanceSummaryPayload): string {
 function AlwaysOnHoverScheduleMeta({ summary }: { summary: SessionInstanceSummaryPayload }) {
   const locale = useLocale();
 
-  const checkLine = formatHoverCheckLine(summary);
+  const checkLine = formatHoverCheckLine(summary, locale);
   const watches = summary.active_schedules_count;
   if (!checkLine && watches <= 0) return null;
   return (

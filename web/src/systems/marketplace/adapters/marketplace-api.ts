@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/marketplace";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -45,9 +46,17 @@ export async function browseMarketplace(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw marketplaceApiError(m.marketplace_failed_to_load_the_marketplace(), response, error);
+    throw marketplaceApiError(
+      m.marketplace_failed_to_load_the_marketplace({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.marketplace_failed_to_load_the_marketplace());
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_load_the_marketplace({}, { locale: getLocale() })
+  );
 }
 
 /** Browse home: Featured then non-empty categories, grouped and counted by the daemon. */
@@ -66,9 +75,17 @@ export async function getMarketplaceSections(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw marketplaceApiError(m.marketplace_failed_to_load_the_marketplace(), response, error);
+    throw marketplaceApiError(
+      m.marketplace_failed_to_load_the_marketplace({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, m.marketplace_failed_to_load_the_marketplace());
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_load_the_marketplace({}, { locale: getLocale() })
+  );
 }
 
 export async function getMarketplaceCatalogEntry(
@@ -87,10 +104,14 @@ export async function getMarketplaceCatalogEntry(
   });
   if (apiRequestFailed(response, error)) {
     throw marketplaceApiError(
-      m.marketplace_failed_to_load_the_marketplace_entry(),
+      m.marketplace_failed_to_load_the_marketplace_entry({}, { locale: getLocale() }),
       response,
       error
     );
   }
-  return requireResponseData(data, response, m.marketplace_failed_to_load_the_marketplace_entry());
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_load_the_marketplace_entry({}, { locale: getLocale() })
+  );
 }

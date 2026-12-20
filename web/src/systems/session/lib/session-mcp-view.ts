@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { StatusDotTone } from "@compozy/ui";
 
@@ -44,25 +45,42 @@ export function sessionMCPSummary(
   return session.mcp_summary ?? null;
 }
 
-export function sessionMCPToolCount(count: number): string {
-  return count === 1 ? m.session_status_1_tool() : m.session_status_count_tools({ count });
+export function sessionMCPToolCount(count: number, locale: Locale = getLocale()): string {
+  return count === 1
+    ? m.session_status_1_tool({}, { locale })
+    : m.session_status_count_tools({ count }, { locale });
 }
 
-export function sessionMCPStateView(state: string): SessionMCPStateView {
+export function sessionMCPStateView(
+  state: string,
+  locale: Locale = getLocale()
+): SessionMCPStateView {
   switch (state) {
     case "ready":
-      return { label: m.session_status_ready() };
+      return { label: m.session_status_ready({}, { locale }) };
     case "applies_next_message":
-      return { label: m.session_status_next_message() };
+      return { label: m.session_status_next_message({}, { locale }) };
     case "needs_sign_in":
-      return { label: m.session_status_sign_in(), attention: "warning", action: "sign_in" };
+      return {
+        label: m.session_status_sign_in({}, { locale }),
+        attention: "warning",
+        action: "sign_in",
+      };
     case "waiting_approval":
-      return { label: m.session_status_review_2(), attention: "warning", action: "allow" };
+      return {
+        label: m.session_status_review_2({}, { locale }),
+        attention: "warning",
+        action: "allow",
+      };
     case "failed":
-      return { label: m.session_status_not_working(), attention: "destructive", action: "check" };
+      return {
+        label: m.session_status_not_working({}, { locale }),
+        attention: "destructive",
+        action: "check",
+      };
     case "not_available":
     case "off":
-      return { label: m.session_status_off(), quiet: true };
+      return { label: m.session_status_off({}, { locale }), quiet: true };
     default:
       return { label: state };
   }
@@ -71,16 +89,20 @@ export function sessionMCPStateView(state: string): SessionMCPStateView {
 /** A runtime row's side word: nothing when it loads, where to approve it, or Off. */
 export function sessionMCPRuntimeStateView(
   row: SessionRuntimeMCPRow,
-  runtime: string
+  runtime: string,
+  locale: Locale = getLocale()
 ): SessionMCPStateView | null {
   switch (row.state) {
     case "loaded_by_runtime":
       return null;
     case "waiting_in_runtime":
-      return { label: m.session_status_approve_in_runtime({ runtime }), attention: "warning" };
+      return {
+        label: m.session_status_approve_in_runtime({ runtime }, { locale }),
+        attention: "warning",
+      };
     case "off_in_compozy_sessions":
     case "off_in_runtime":
-      return { label: m.session_status_off(), quiet: true };
+      return { label: m.session_status_off({}, { locale }), quiet: true };
     default:
       return { label: row.state };
   }
@@ -98,10 +120,13 @@ export interface SessionMCPControlView {
   reloadFailed: boolean;
 }
 
-export function sessionMCPControlView(data: SessionMCPResponse): SessionMCPControlView {
+export function sessionMCPControlView(
+  data: SessionMCPResponse,
+  locale: Locale = getLocale()
+): SessionMCPControlView {
   const runtimeName = data.runtime_display_name || data.runtime;
   const needsYou = (row: SessionMCPServerRow) =>
-    sessionMCPStateView(row.state).action !== undefined;
+    sessionMCPStateView(row.state, locale).action !== undefined;
   const available = data.compozy_servers.filter(row => row.state !== "not_available");
   return {
     runtimeId: data.runtime,
@@ -132,17 +157,23 @@ export function sessionMCPReloadFailed(
 
 export function sessionMCPControlLabel(
   summary: SessionMCPSummary,
-  options: { reloadFailed?: boolean } = {}
+  options: { reloadFailed?: boolean } = {},
+  locale: Locale = getLocale()
 ): string {
-  const parts = [m.session_status_mcp_servers_usable_ready({ usable: summary.usable })];
+  const parts = [m.session_status_mcp_servers_usable_ready({ usable: summary.usable }, { locale })];
   if (summary.attention > 0)
     parts.push(
-      m.session_status_pending_proposals_count_need_you({
-        pending_proposals_count: summary.attention,
-      })
+      m.session_status_pending_proposals_count_need_you(
+        {
+          pending_proposals_count: summary.attention,
+        },
+        { locale }
+      )
     );
-  if (options.reloadFailed) parts.push(m.session_status_couldnt_start_with_the_new_servers());
-  if (summary.pending_reload) parts.push(m.session_status_changes_apply_on_your_next_message());
+  if (options.reloadFailed)
+    parts.push(m.session_status_couldnt_start_with_the_new_servers({}, { locale }));
+  if (summary.pending_reload)
+    parts.push(m.session_status_changes_apply_on_your_next_message({}, { locale }));
   return parts.join(", ");
 }
 

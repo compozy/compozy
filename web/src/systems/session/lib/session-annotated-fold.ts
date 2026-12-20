@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { Puzzle, type LucideIcon } from "@compozy/ui/icons";
 
@@ -119,7 +120,8 @@ export interface AnnotatedGroupSummary {
  */
 export function annotatedGroupSummary(
   session: SessionPayload,
-  panel?: { icon: LucideIcon; count?: number }
+  panel?: { icon: LucideIcon; count?: number },
+  locale: Locale = getLocale()
 ): AnnotatedGroupSummary | null {
   const rollup = session.annotated;
   if (!session.annotation || session.annotation.fold || !rollup) return null;
@@ -128,23 +130,27 @@ export function annotatedGroupSummary(
     icon: panel?.icon ?? Puzzle,
     total: rollup.total,
     needsYou,
-    text: annotatedSummaryText({ ...rollup, needs_you: needsYou }),
+    text: annotatedSummaryText({ ...rollup, needs_you: needsYou }, locale),
   };
 }
 
-function annotatedSummaryText(rollup: NonNullable<SessionPayload["annotated"]>): string {
+function annotatedSummaryText(
+  rollup: NonNullable<SessionPayload["annotated"]>,
+  locale: Locale = getLocale()
+): string {
   const base =
     rollup.total === 0
-      ? m.session_status_no_live_members()
+      ? m.session_status_no_live_members({}, { locale })
       : rollup.total === 1
-        ? m.session_status_1_member()
-        : m.session_status_total_members({ total: rollup.total });
+        ? m.session_status_1_member({}, { locale })
+        : m.session_status_total_members({ total: rollup.total }, { locale });
   const parts = [base];
   if (rollup.needs_you > 0) {
     parts.push(
-      `${rollup.needs_you} ${rollup.needs_you === 1 ? m.session_status_needs_you_2() : m.session_status_need_you()}`
+      `${rollup.needs_you} ${rollup.needs_you === 1 ? m.session_status_needs_you_2({}, { locale }) : m.session_status_need_you({}, { locale })}`
     );
   }
-  if (rollup.working > 0) parts.push(m.session_status_working_working({ working: rollup.working }));
+  if (rollup.working > 0)
+    parts.push(m.session_status_working_working({ working: rollup.working }, { locale }));
   return parts.join(" · ");
 }

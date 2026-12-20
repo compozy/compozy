@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Download, Maximize2, Scissors } from "@compozy/ui/icons";
@@ -78,10 +77,10 @@ export function DetailPayload({
           >
             {expanded
               ? m.transcript_cards_all_value_lines(
-                  { value: model.totalLines.toLocaleString(getLocale()) },
+                  { value: model.totalLines.toLocaleString(locale) },
                   { locale }
                 )
-              : payloadTruncationNote(model)}
+              : payloadTruncationNote(model, locale)}
             <span aria-hidden="true" className="px-1.5 text-faint">
               ·
             </span>

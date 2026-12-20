@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
@@ -47,18 +48,21 @@ import { OfflineLabelSectionList } from "./session-list-label-section-frame";
 import { MultiProfileLabelSection } from "./session-list-multi-profile-label-section";
 import { SessionListSkeleton } from "./session-list-skeleton";
 
-function evaluateMultiProfileHeadQueries(input: {
-  isOffline: boolean;
-  computerId: ComputerId;
-  headSpecs: readonly MultiProfileHeadSpec[];
-  queries: readonly {
-    isLoading: boolean;
-    isError: boolean;
-    error: unknown;
-    data: SessionCatalogPageResponse | undefined;
-  }[];
-  gateStore: ReturnType<typeof useLabeledCatalogGateStore>;
-}) {
+function evaluateMultiProfileHeadQueries(
+  input: {
+    isOffline: boolean;
+    computerId: ComputerId;
+    headSpecs: readonly MultiProfileHeadSpec[];
+    queries: readonly {
+      isLoading: boolean;
+      isError: boolean;
+      error: unknown;
+      data: SessionCatalogPageResponse | undefined;
+    }[];
+    gateStore: ReturnType<typeof useLabeledCatalogGateStore>;
+  },
+  locale: Locale = getLocale()
+) {
   const { isOffline, computerId, headSpecs, queries, gateStore } = input;
   const healthyEntries: MultiProfileHeadEntry[] = [];
   const failedHeadProfiles: MultiProfileLabelSourceIssue[] = [];
@@ -91,13 +95,16 @@ function evaluateMultiProfileHeadQueries(input: {
         return;
       }
       if (q.data) {
-        const contractFailure = validateSourceGroupedHeadPage({
-          query: spec.filters,
-          page: q.data,
-          source: spec.src,
-          sourceGroupId: spec.sourceGroupId,
-          missingGroupingAxis: spec.missingGroupingAxis,
-        });
+        const contractFailure = validateSourceGroupedHeadPage(
+          {
+            query: spec.filters,
+            page: q.data,
+            source: spec.src,
+            sourceGroupId: spec.sourceGroupId,
+            missingGroupingAxis: spec.missingGroupingAxis,
+          },
+          locale
+        );
         if (contractFailure) {
           if (decision !== "ok") {
             deniedHeadProfiles.push(issue);
@@ -175,12 +182,15 @@ function MultiProfileOfflineLabelSections({
     labelSources,
     mode: "list",
   });
-  const offlineBuckets = buildOfflineGroupedLabelBuckets({
-    computerFacet,
-    fallbackFacet: facet,
-    groupRef,
-    byProfile: matched.byProfile.filter(entry => !offlineDeniedKeys.has(entry.sourceKey)),
-  });
+  const offlineBuckets = buildOfflineGroupedLabelBuckets(
+    {
+      computerFacet,
+      fallbackFacet: facet,
+      groupRef,
+      byProfile: matched.byProfile.filter(entry => !offlineDeniedKeys.has(entry.sourceKey)),
+    },
+    locale
+  );
   return (
     <>
       {offlineDeniedProfiles.length > 0 ? (
@@ -344,17 +354,20 @@ export function MultiProfileLabelSectionsBody({
     })),
   });
 
-  const evaluated = evaluateMultiProfileHeadQueries({
-    isOffline,
-    computerId,
-    headSpecs,
-    queries,
-    gateStore,
-  });
+  const evaluated = evaluateMultiProfileHeadQueries(
+    {
+      isOffline,
+      computerId,
+      headSpecs,
+      queries,
+      gateStore,
+    },
+    locale
+  );
   useAcceptValidatedLabeledHeads(gateStore, evaluated.acceptedHeads);
 
   const groupTitle = facet
-    ? formatSharedGroupTitle(facet, labelSources.facets)
+    ? formatSharedGroupTitle(facet, labelSources.facets, locale)
     : missingGroupDisplayName(facet, groupRef);
 
   if (isOffline) {
@@ -376,12 +389,15 @@ export function MultiProfileLabelSectionsBody({
     );
   }
 
-  const buckets = aggregateMultiProfileLabelBuckets({
-    computerFacet,
-    fallbackFacet: facet,
-    groupRef,
-    entries: evaluated.healthyEntries,
-  });
+  const buckets = aggregateMultiProfileLabelBuckets(
+    {
+      computerFacet,
+      fallbackFacet: facet,
+      groupRef,
+      entries: evaluated.healthyEntries,
+    },
+    locale
+  );
   const bodyState = deriveMultiProfileBodyState({
     catalogs,
     headSpecsCount: headSpecs.length,

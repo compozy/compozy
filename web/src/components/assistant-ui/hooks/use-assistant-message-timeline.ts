@@ -340,19 +340,23 @@ export function useAssistantMessageTimeline() {
     settledSubagentIds
   );
   const locale = useLocale();
-  const rows = deriveSessionRows(parts, {
-    locale,
-    settledSubagentIds: new Set(settledIds),
-    activeTurnId: workingPart?.turnId,
-    foldSettledTurns: true,
-    interruptedTurnIds: endings.interrupted,
-    supersededTurnIds: endings.superseded,
-    failedTurnIds: endings.failed,
-    turnOutcomes: outcomes,
-    expandedWorkGroupIds: expandedWorkGroups,
-    workGroupAnchors,
-    expandedChangedFilesIds: expandedChangedFiles,
-  });
+  const rows = deriveSessionRows(
+    parts,
+    {
+      locale,
+      settledSubagentIds: new Set(settledIds),
+      activeTurnId: workingPart?.turnId,
+      foldSettledTurns: true,
+      interruptedTurnIds: endings.interrupted,
+      supersededTurnIds: endings.superseded,
+      failedTurnIds: endings.failed,
+      turnOutcomes: outcomes,
+      expandedWorkGroupIds: expandedWorkGroups,
+      workGroupAnchors,
+      expandedChangedFilesIds: expandedChangedFiles,
+    },
+    locale
+  );
   const observedWorkGroupAnchors = workGroupAnchorsFromRows(rows, workGroupAnchors);
   useLayoutEffect(() => {
     for (const anchor of observedWorkGroupAnchors) {

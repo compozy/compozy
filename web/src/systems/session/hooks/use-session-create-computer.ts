@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useCallback, useContext, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -127,7 +129,8 @@ function placementView(
   placement: ReturnType<typeof useComputerPlacement>,
   computers: ComputerCatalog,
   destination: SessionDestination,
-  projectComputerId: ComputerId
+  projectComputerId: ComputerId,
+  locale: Locale = getLocale()
 ) {
   const resolution = isAuto ? placement.resolution : null;
   const winner = isAuto ? placement.placement : null;
@@ -139,12 +142,13 @@ function placementView(
       ? buildAutoPlacementCandidates(
           resolution.computerId,
           computers.localView,
-          computers.computerViews
+          computers.computerViews,
+          locale
         )
       : [],
     autoNoEligible,
     autoNoEligibleReason: autoNoEligible
-      ? describeNoEligibleComputerReason(destination.destinationLabel, placement.reasons)
+      ? describeNoEligibleComputerReason(destination.destinationLabel, placement.reasons, locale)
       : null,
     agentsComputerId: winner ? normalizeComputerId(winner.computer_id) : projectComputerId,
     agentsWorkspaceId: winner ? winner.workspace_id : destination.runtimeWorkspaceId,
@@ -165,18 +169,22 @@ export function useSessionCreatePlacement({
   projectComputerId: ComputerId;
   destination: SessionDestination;
 }) {
+  const locale = useLocale();
+
   const placement = useComputerPlacement({
     enabled: open && isAuto && computers.loadBalancingEnabled,
     workspace: destination.scope === "project" ? destination.runtimeWorkspaceId : null,
     projectComputerId,
   });
-  return placementView(isAuto, placement, computers, destination, projectComputerId);
+  return placementView(isAuto, placement, computers, destination, projectComputerId, locale);
 }
 
 export function useSessionCreateComputerActions(
   store: SessionCreateStore,
   onOpenChange: (open: boolean) => void
 ) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const queryClient = useContext(QueryClientContext);
   const upgradeSheet = useOptionalUpgradeSheetActions();
@@ -191,14 +199,16 @@ export function useSessionCreateComputerActions(
         })
         .catch(err => {
           toast.error(
-            err instanceof Error ? err.message : m.session_actions_failed_to_reconnect_computer()
+            err instanceof Error
+              ? err.message
+              : m.session_actions_failed_to_reconnect_computer({}, { locale })
           );
         })
         .finally(() => {
           setReconnectingComputerIds(prev => prev.filter(item => item !== targetId));
         });
     },
-    [queryClient]
+    [queryClient, locale]
   );
 
   const handleOpenChange = useCallback(

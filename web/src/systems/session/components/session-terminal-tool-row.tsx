@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, ToolCallRow, formatDuration } from "@compozy/ui";
@@ -112,17 +113,18 @@ function terminalRowPresentation(
   message: UIMessage,
   facts: SessionTerminalFacts,
   catalog: TerminalInfo | undefined,
-  scope: TerminalScope | undefined
+  scope: TerminalScope | undefined,
+  locale: Locale = getLocale()
 ) {
   const run = resolveSessionTerminalRun(facts, catalog);
-  const outcome = sessionTerminalOutcome(run, message.toolError === true);
+  const outcome = sessionTerminalOutcome(run, message.toolError === true, locale);
   const title = readNonEmptyString(catalog?.title) ?? facts.title;
   const registryTool = resolveRegisteredToolName(message.toolName ?? "compozy__terminal_exec");
   // An exec still running reads "Running in terminal"; an open terminal was
   // opened — that it is still alive is the spinner's to say, not the verb's.
   const tense =
     outcome.status === "running" && registryTool !== "compozy__terminal_open" ? "active" : "past";
-  const verb = getToolLabel(registryTool, tense).replace(/…$/u, "");
+  const verb = getToolLabel(registryTool, tense, locale).replace(/…$/u, "");
   const durationMs = run.exit ? runDurationMs(facts, catalog) : null;
   const statText = [outcome.mark, durationMs !== null ? formatDuration(durationMs) : null]
     .filter(Boolean)
@@ -160,7 +162,8 @@ function TerminalToolRowView({
     message,
     facts,
     catalog,
-    scope
+    scope,
+    locale
   );
   const expanded = ownExpanded || revealOpen;
   // An open screen that streamed stays a screen when the run ends — its bytes

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
@@ -40,7 +41,8 @@ const sep = (id: string): MenuTreeNode => ({ kind: "separator", id });
 /** The Folder group: the current folder is checked, not hidden. */
 export function sessionMenuFolderNodes(
   input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
-  layout: SessionRowLayoutMenu
+  layout: SessionRowLayoutMenu,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { id } = input.session;
   const prefix = input.testIdPrefix;
@@ -48,7 +50,7 @@ export function sessionMenuFolderNodes(
     {
       kind: "group",
       id: "folder",
-      label: m.session_list_folder(),
+      label: m.session_list_folder({}, { locale }),
       children: [
         ...layout.folders.map<MenuTreeNode>(folder => {
           const current = folder.id === layout.folderId;
@@ -68,7 +70,7 @@ export function sessionMenuFolderNodes(
               {
                 kind: "item",
                 id: "unfolder",
-                label: m.session_list_remove_from_folder(),
+                label: m.session_list_remove_from_folder({}, { locale }),
                 icon: FolderOutput,
                 testId: `${prefix}-unfolder-${id}`,
                 onSelect: () => layout.onMove(null),
@@ -82,7 +84,8 @@ export function sessionMenuFolderNodes(
 
 export function sessionMenuOrderNodes(
   input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
-  layout: SessionRowLayoutMenu
+  layout: SessionRowLayoutMenu,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { onMoveUp, onMoveDown } = layout;
   if (onMoveUp === undefined && onMoveDown === undefined) return [];
@@ -92,7 +95,7 @@ export function sessionMenuOrderNodes(
     {
       kind: "item",
       id: "move-up",
-      label: m.session_list_move_up(),
+      label: m.session_list_move_up({}, { locale }),
       icon: ArrowUp,
       disabled: onMoveUp === undefined,
       testId: `${prefix}-up-${id}`,
@@ -101,7 +104,7 @@ export function sessionMenuOrderNodes(
     {
       kind: "item",
       id: "move-down",
-      label: m.session_list_move_down(),
+      label: m.session_list_move_down({}, { locale }),
       icon: ArrowDown,
       disabled: onMoveDown === undefined,
       testId: `${prefix}-down-${id}`,
@@ -125,7 +128,8 @@ export interface AlwaysOnMenuSharedNodes {
  */
 export function alwaysOnSessionMenuTree(
   input: SessionMenuInput,
-  shared: AlwaysOnMenuSharedNodes
+  shared: AlwaysOnMenuSharedNodes,
+  locale: Locale = getLocale()
 ): MenuTreeNode[] {
   const { session, actions, layout, alwaysOn } = input;
   const busy = actions.pendingAction !== null;
@@ -154,7 +158,7 @@ export function alwaysOnSessionMenuTree(
         ? [
             item(
               "restore-agent",
-              m.session_list_restore_agent(),
+              m.session_list_restore_agent({}, { locale }),
               ArchiveRestore,
               alwaysOn.onRestoreAgent
             ),
@@ -164,7 +168,7 @@ export function alwaysOnSessionMenuTree(
         ? [
             item(
               "open-agent-settings",
-              m.session_list_open_agent_settings(),
+              m.session_list_open_agent_settings({}, { locale }),
               Settings,
               alwaysOn.onOpenSettings,
               {
@@ -178,27 +182,40 @@ export function alwaysOnSessionMenuTree(
 
   const moveChildren = layout
     ? [
-        ...sessionMenuFolderNodes(input, layout),
+        ...sessionMenuFolderNodes(input, layout, locale),
         sep("move-order"),
-        ...sessionMenuOrderNodes(input, layout),
+        ...sessionMenuOrderNodes(input, layout, locale),
       ]
     : [];
   return tidyMenuTree([
     ...(alwaysOn?.onCheckNow
-      ? [item("check-now", m.session_list_check_now(), RefreshCw, alwaysOn.onCheckNow)]
+      ? [
+          item(
+            "check-now",
+            m.session_list_check_now({}, { locale }),
+            RefreshCw,
+            alwaysOn.onCheckNow
+          ),
+        ]
       : []),
     ...(alwaysOn?.onPreviewRead
       ? [
-          item("preview-read", m.session_list_preview_read(), Eye, alwaysOn.onPreviewRead, {
-            disabled: false,
-          }),
+          item(
+            "preview-read",
+            m.session_list_preview_read({}, { locale }),
+            Eye,
+            alwaysOn.onPreviewRead,
+            {
+              disabled: false,
+            }
+          ),
         ]
       : []),
     ...(alwaysOn?.onTogglePause
       ? [
           item(
             paused ? "resume-agent" : "pause-agent",
-            paused ? m.session_list_resume() : m.session_list_pause(),
+            paused ? m.session_list_resume({}, { locale }) : m.session_list_pause({}, { locale }),
             paused ? Play : Pause,
             alwaysOn.onTogglePause,
             { disabled: busy || (paused && alwaysOn.resumeBlocked === true) }
@@ -213,7 +230,7 @@ export function alwaysOnSessionMenuTree(
           {
             kind: "sub" as const,
             id: "move",
-            label: m.session_list_move(),
+            label: m.session_list_move({}, { locale }),
             icon: FolderInput,
             disabled: busy,
             testId: shared.testIdOf("move"),
@@ -226,7 +243,7 @@ export function alwaysOnSessionMenuTree(
       ? [
           item(
             "new-side-chat",
-            m.session_list_new_side_chat(),
+            m.session_list_new_side_chat({}, { locale }),
             MessageSquarePlus,
             alwaysOn.onNewSideChat
           ),
@@ -236,7 +253,7 @@ export function alwaysOnSessionMenuTree(
       ? [
           item(
             "open-agent-settings",
-            m.session_list_open_agent_settings(),
+            m.session_list_open_agent_settings({}, { locale }),
             Settings,
             alwaysOn.onOpenSettings,
             {
@@ -249,9 +266,15 @@ export function alwaysOnSessionMenuTree(
     ...shared.clearNode(),
     ...(alwaysOn?.onArchiveAgent
       ? [
-          item("archive-agent", m.session_list_archive_agent(), Archive, alwaysOn.onArchiveAgent, {
-            destructive: true,
-          }),
+          item(
+            "archive-agent",
+            m.session_list_archive_agent({}, { locale }),
+            Archive,
+            alwaysOn.onArchiveAgent,
+            {
+              destructive: true,
+            }
+          ),
         ]
       : []),
   ]);

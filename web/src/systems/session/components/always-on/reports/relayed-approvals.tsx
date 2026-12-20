@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -24,14 +25,17 @@ import type { SessionPendingInteraction } from "../../../types";
 import { PermissionDockView } from "../../permission-dock-view";
 import { reportAgent } from "../../../lib/session-report-identity";
 
-function waitsMore(expiresAt: string | undefined, now: number) {
+function waitsMore(expiresAt: string | undefined, now: number, locale: Locale = getLocale()) {
   const left = expiresAt ? Date.parse(expiresAt) - now : Number.NaN;
   if (!Number.isFinite(left) || left <= 0) return null;
   const minutes = Math.ceil(left / 60_000);
   const hours = Math.floor(minutes / 60);
   return hours > 0
-    ? m.session_background_waits_hours_h_detail1_m_more({ hours, detail1: minutes % 60 })
-    : m.session_background_waits_minutes_m_more({ minutes });
+    ? m.session_background_waits_hours_h_detail1_m_more(
+        { hours, detail1: minutes % 60 },
+        { locale }
+      )
+    : m.session_background_waits_minutes_m_more({ minutes }, { locale });
 }
 
 function RelayedAsk({
@@ -78,7 +82,7 @@ function RelayedAsk({
       }),
   });
   if (isResolved) return null;
-  const wait = waitsMore(ask.expires_at ?? undefined, now);
+  const wait = waitsMore(ask.expires_at ?? undefined, now, locale);
   const where = session?.name?.trim() || m.session_background_another_session({}, { locale });
   return (
     <PermissionDockView

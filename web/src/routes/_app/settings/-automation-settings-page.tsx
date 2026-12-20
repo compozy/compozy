@@ -1,4 +1,4 @@
-import type { Locale } from "@compozy/i18n";
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Zap } from "@compozy/ui/icons";
@@ -234,18 +234,25 @@ interface DraftSectionProps {
 function scheduleZoneDescription(
   timezone: string,
   inheritedTimezone: string,
-  hostTimezone?: string
+  hostTimezone?: string,
+  locale: Locale = getLocale()
 ): string | undefined {
   if (!timezone) {
-    return m.web_routes_schedules_use_your_compozyos_time_zone_inherited_timezone({
-      inherited_timezone: inheritedTimezone,
-    });
+    return m.web_routes_schedules_use_your_compozyos_time_zone_inherited_timezone(
+      {
+        inherited_timezone: inheritedTimezone,
+      },
+      { locale }
+    );
   }
   if (hostTimezone && timezone !== hostTimezone) {
-    return m.web_routes_schedules_use_timezone_the_machine_running_compozyos_uses({
-      timezone,
-      host_timezone: hostTimezone,
-    });
+    return m.web_routes_schedules_use_timezone_the_machine_running_compozyos_uses(
+      {
+        timezone,
+        host_timezone: hostTimezone,
+      },
+      { locale }
+    );
   }
   return undefined;
 }
@@ -282,7 +289,7 @@ function EngineSection({
         data-testid="settings-page-automation-timezone"
         label={m.web_routes_schedule_time_zone({}, { locale })}
         help={m.web_routes_scheduled_automations_use_this_time_zone({}, { locale })}
-        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone)}
+        description={scheduleZoneDescription(override, inheritedTimezone, hostTimezone, locale)}
         className="flex-wrap"
         control={
           <TimezonePicker

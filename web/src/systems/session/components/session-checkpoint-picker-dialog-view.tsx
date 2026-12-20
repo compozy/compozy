@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -48,11 +48,14 @@ export interface SessionCheckpointPickerDialogViewProps {
   onSelect: (checkpoint: SessionCheckpointItem) => void;
 }
 
-function formatAttachmentLabel(attachmentCount: number): string {
-  if (attachmentCount === 1) return m.session_dialogs_1_attachment();
+function formatAttachmentLabel(attachmentCount: number, locale: Locale = getLocale()): string {
+  if (attachmentCount === 1) return m.session_dialogs_1_attachment({}, { locale });
   if (attachmentCount > 1)
-    return m.session_dialogs_attachment_count_attachments({ attachment_count: attachmentCount });
-  return m.session_dialogs_attachment_placeholder();
+    return m.session_dialogs_attachment_count_attachments(
+      { attachment_count: attachmentCount },
+      { locale }
+    );
+  return m.session_dialogs_attachment_placeholder({}, { locale });
 }
 
 function CheckpointRow({
@@ -62,6 +65,8 @@ function CheckpointRow({
   checkpoint: SessionCheckpointItem;
   onSelect: () => void;
 }) {
+  const locale = useLocale();
+
   const hasText = checkpoint.promptPreview.trim().length > 0;
   return (
     <CommandItem
@@ -83,7 +88,9 @@ function CheckpointRow({
         ) : (
           <span className="inline-flex min-w-0 items-center gap-1.5 text-small-body text-muted-foreground">
             <Paperclip aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="truncate">{formatAttachmentLabel(checkpoint.attachmentCount)}</span>
+            <span className="truncate">
+              {formatAttachmentLabel(checkpoint.attachmentCount, locale)}
+            </span>
           </span>
         )}
       </span>
@@ -114,7 +121,7 @@ function CheckpointPickerHeaderCount({
   if (!visible || totalCount <= 0) return null;
   const label = isFiltered
     ? `${filteredCount} ${filteredCount === 1 ? m.session_dialogs_match({}, { locale }) : m.session_dialogs_matches({}, { locale })}`
-    : `${totalCount.toLocaleString(getLocale())} ${totalCount === 1 ? m.session_dialogs_checkpoint({}, { locale }) : m.session_dialogs_checkpoints({}, { locale })}`;
+    : `${totalCount.toLocaleString(locale)} ${totalCount === 1 ? m.session_dialogs_checkpoint({}, { locale }) : m.session_dialogs_checkpoints({}, { locale })}`;
   return <span className="shrink-0 pe-3 text-eyebrow text-subtle tabular-nums">{label}</span>;
 }
 
@@ -169,7 +176,7 @@ function CheckpointPickerLoadMore({
       </span>
       {showRemaining ? (
         <span className="text-eyebrow text-subtle tabular-nums">
-          ({remainingCount.toLocaleString(getLocale())} {m.session_dialogs_more({}, { locale })}
+          ({remainingCount.toLocaleString(locale)} {m.session_dialogs_more({}, { locale })}
         </span>
       ) : null}
     </CommandItem>

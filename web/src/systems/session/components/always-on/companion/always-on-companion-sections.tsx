@@ -104,7 +104,9 @@ export function CompanionSchedulesSection({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="truncate text-small-body font-medium text-fg">{job.name}</span>
-                    <span className="text-eyebrow text-subtle">{formatJobCadence(job)}</span>
+                    <span className="text-eyebrow text-subtle">
+                      {formatJobCadence(job, locale)}
+                    </span>
                     {nextRun ? (
                       <span className="text-eyebrow text-subtle tabular-nums">
                         {m.session_background_next_schedule_prefix({}, { locale })} {nextRun}
@@ -210,12 +212,12 @@ export function CompanionActivitySection({
             <li className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0" key={item.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-small-body font-medium text-fg">
-                  {item.detail || checkInReason(item.reason)}
+                  {item.detail || checkInReason(item.reason, locale)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {item.read_status ? <JobReadStatusPill status={item.read_status} /> : null}
                   <span className="text-eyebrow text-subtle tabular-nums">
-                    {formatRelativeClock(item.created_at)}
+                    {formatRelativeClock(item.created_at, undefined, locale)}
                   </span>
                 </div>
               </div>

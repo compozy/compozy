@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useState, type ReactNode } from "react";
 import { FolderGit2Icon, FolderIcon, FolderPlusIcon } from "@compozy/ui/icons";
@@ -41,13 +43,14 @@ function environmentAccessibleName(
   state: SessionEnvironmentChipState,
   label: string,
   hasMenu: boolean,
-  unavailableReason: string | undefined
+  unavailableReason: string | undefined,
+  locale: Locale = getLocale()
 ) {
-  const environment = `${state === "worktree" ? m.session_dialogs_worktree() : m.session_dialogs_project()}: ${label}`;
+  const environment = `${state === "worktree" ? m.session_dialogs_worktree({}, { locale }) : m.session_dialogs_project({}, { locale })}: ${label}`;
   let action = "";
-  if (hasMenu) action = m.session_dialogs_session_environment();
+  if (hasMenu) action = m.session_dialogs_session_environment({}, { locale });
   else if (state === "root" || state === "worktree")
-    action = m.session_dialogs_move_to_a_separate_copy_worktree();
+    action = m.session_dialogs_move_to_a_separate_copy_worktree({}, { locale });
   return `${environment}${action}${unavailableReason ? `. ${unavailableReason}` : ""}`;
 }
 
@@ -61,6 +64,8 @@ export function SessionEnvironmentChip({
   presentational = false,
   defaultMenuOpen = false,
 }: SessionEnvironmentChipProps) {
+  const locale = useLocale();
+
   const [menuOpen, setMenuOpen] = useState(defaultMenuOpen);
   const Glyph = ICON[state];
   const forkAvailable = Boolean(onFork);
@@ -69,7 +74,8 @@ export function SessionEnvironmentChip({
     state,
     label,
     Boolean(menu),
-    forkUnavailableReason
+    forkUnavailableReason,
+    locale
   );
   const toneClass = cn(
     state === "pending" && "border-dashed text-warning [&_svg]:text-warning",

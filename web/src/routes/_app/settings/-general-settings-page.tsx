@@ -59,18 +59,18 @@ const permissionOptions = () =>
  * Follow-up behavior mirrors `session.busy_input.default_mode` — daemon-owned,
  * so the composer, the CLI, and native tools resolve the same default (ADR-002).
  */
-const FOLLOW_UP_OPTIONS: ReadonlyArray<PillGroupItem<SessionBusyInputMode>> = [
+const FOLLOW_UP_OPTIONS = (locale: Locale): ReadonlyArray<PillGroupItem<SessionBusyInputMode>> => [
   {
     value: "steer",
     get label() {
-      return m.web_routes_steer_immediately();
+      return m.web_routes_steer_immediately({}, { locale });
     },
     testId: "settings-page-general-follow-up-steer",
   },
   {
     value: "queue",
     get label() {
-      return m.web_routes_queue_until_the_turn_ends();
+      return m.web_routes_queue_until_the_turn_ends({}, { locale });
     },
     testId: "settings-page-general-follow-up-queue",
   },
@@ -97,7 +97,12 @@ type GeneralRuntime = GeneralEnvelope["runtime"];
 /** The frame's meta strip: live session/agent counts, or the one fact that the runtime is unreachable. */
 function generalSettingsMeta(runtime: GeneralRuntime, locale: Locale) {
   if (!runtime.available) {
-    return [{ key: "runtime", content: <span>{m.web_routes_compozyos_isnt_reachable()}</span> }];
+    return [
+      {
+        key: "runtime",
+        content: <span>{m.web_routes_compozyos_isnt_reachable({}, { locale })}</span>,
+      },
+    ];
   }
   return [
     {
@@ -107,7 +112,7 @@ function generalSettingsMeta(runtime: GeneralRuntime, locale: Locale) {
           <span className="font-medium text-muted-foreground">
             {runtime.active_sessions.toLocaleString(locale)}
           </span>{" "}
-          {m.web_routes_active_sessions()}
+          {m.web_routes_active_sessions({}, { locale })}
         </span>
       ),
     },
@@ -118,7 +123,7 @@ function generalSettingsMeta(runtime: GeneralRuntime, locale: Locale) {
           <span className="font-medium text-muted-foreground">
             {runtime.active_agents.toLocaleString(locale)}
           </span>
-          {m.web_routes_agents_working()}
+          {m.web_routes_agents_working({}, { locale })}
         </span>
       ),
     },
@@ -318,7 +323,7 @@ export function GeneralSettingsPage() {
     />
   );
   // Updates lead the machine settings only when there is something to act on.
-  const updatesFirst = generalUpdateNeedsAttention(update);
+  const updatesFirst = generalUpdateNeedsAttention(update, locale);
 
   return (
     <SettingsPageFrame
@@ -378,7 +383,7 @@ export function GeneralSettingsPage() {
             <PillGroup
               aria-label={m.web_routes_follow_up_behavior({}, { locale })}
               data-testid="settings-page-general-follow-up-group"
-              items={FOLLOW_UP_OPTIONS.map(item => ({ ...item, disabled: page.isSaving }))}
+              items={FOLLOW_UP_OPTIONS(locale).map(item => ({ ...item, disabled: page.isSaving }))}
               onChange={mode =>
                 setDraft(prev => {
                   const current = prev ?? draft;

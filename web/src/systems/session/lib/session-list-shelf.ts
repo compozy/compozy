@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { createStore } from "@xstate/store";
 
@@ -33,11 +34,14 @@ export function sessionListShelfReadsRows(enabled: boolean, shelf: SessionListSh
 }
 
 /** The noun an empty shelf names: "No sessions in Later yet." */
-export function sessionListShelfNoun(shelf: SessionListShelf): string {
-  if (shelf === "archive") return m.session_list_archived_sessions();
-  if (shelf === "later") return m.session_list_sessions_in_later();
-  if (shelf === "pinned") return m.session_list_pinned_sessions();
-  return m.session_list_sessions();
+export function sessionListShelfNoun(
+  shelf: SessionListShelf,
+  locale: Locale = getLocale()
+): string {
+  if (shelf === "archive") return m.session_list_archived_sessions({}, { locale });
+  if (shelf === "later") return m.session_list_sessions_in_later({}, { locale });
+  if (shelf === "pinned") return m.session_list_pinned_sessions({}, { locale });
+  return m.session_list_sessions({}, { locale });
 }
 
 /**

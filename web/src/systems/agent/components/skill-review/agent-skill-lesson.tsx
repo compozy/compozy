@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -12,17 +13,17 @@ import type { AgentSkillLessonPayload } from "../../types";
 
 const NO_UNAVAILABLE_SESSIONS: readonly string[] = [];
 
-const CONFIDENCE_LABEL: Readonly<Record<string, string>> = {
+const CONFIDENCE_LABEL = (locale: Locale): Readonly<Record<string, string>> => ({
   get low() {
-    return m.agent_low_confidence();
+    return m.agent_low_confidence({}, { locale });
   },
   get medium() {
-    return m.agent_medium_confidence();
+    return m.agent_medium_confidence({}, { locale });
   },
   get high() {
-    return m.agent_high_confidence();
+    return m.agent_high_confidence({}, { locale });
   },
-};
+});
 
 /** A session the daemon no longer knows reads as unavailable; any other session stays a link. */
 function EvidenceSession({ id, unavailable }: { id: string; unavailable: boolean }) {
@@ -86,7 +87,7 @@ export function AgentSkillLesson({
       <div className="flex items-center gap-2">
         <Eyebrow className="text-subtle">{m.agent_lesson({}, { locale })}</Eyebrow>
         <Pill size="sm">
-          {CONFIDENCE_LABEL[lesson.confidence ?? "medium"] ?? lesson.confidence}
+          {CONFIDENCE_LABEL(locale)[lesson.confidence ?? "medium"] ?? lesson.confidence}
         </Pill>
       </div>
       <dl className="flex flex-col gap-1.5">

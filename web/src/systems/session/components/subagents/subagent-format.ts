@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState, StatusDotTone } from "@compozy/ui";
 import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
@@ -154,48 +155,49 @@ const display = (
  */
 export function subagentDisplay(
   subagent: SubagentView,
-  options: { stale?: boolean } = {}
+  options: { stale?: boolean } = {},
+  locale: Locale = getLocale()
 ): SubagentDisplay {
   const { status } = subagent;
   if (!isSubagentLive(status) && subagent.child_activity === "working") {
-    return display("running", m.session_subagents_working(), "live");
+    return display("running", m.session_subagents_working({}, { locale }), "live");
   }
   switch (status) {
     case "queued":
-      return display("queued", m.session_subagents_queued(), "live");
+      return display("queued", m.session_subagents_queued({}, { locale }), "live");
     case "running":
       return subagent.work_state === "waiting_for_children"
-        ? display("delegated", m.session_subagents_waiting_on_subagents(), "live")
+        ? display("delegated", m.session_subagents_waiting_on_subagents({}, { locale }), "live")
         : display(
             "running",
-            m.session_subagents_working(),
+            m.session_subagents_working({}, { locale }),
             "live",
             subagentElapsedClock(subagent, options)
           );
     case "waiting":
-      return display("attention", m.session_subagents_waiting_for_you(), "attention");
+      return display("attention", m.session_subagents_waiting_for_you({}, { locale }), "attention");
     case "completed":
       // Idle keeps the delegation's frozen duration: reading the result does
       // not change how long the work took.
       return subagent.child_activity === "idle" && READ_DELIVERIES.has(subagent.delivery)
         ? display(
             "idle",
-            m.session_subagents_idle(),
+            m.session_subagents_idle({}, { locale }),
             "settled",
             subagentElapsedClock(subagent, options)
           )
         : display(
             "done",
-            m.session_subagents_done(),
+            m.session_subagents_done({}, { locale }),
             "settled",
             subagentElapsedClock(subagent, options)
           );
     case "failed":
-      return display("failed", m.session_subagents_failed(), "destructive");
+      return display("failed", m.session_subagents_failed({}, { locale }), "destructive");
     case "canceled":
-      return display("stopped", m.session_subagents_canceled(), "settled");
+      return display("stopped", m.session_subagents_canceled({}, { locale }), "settled");
     case "interrupted":
-      return display("stopped", m.session_subagents_interrupted(), "settled");
+      return display("stopped", m.session_subagents_interrupted({}, { locale }), "settled");
   }
 }
 
@@ -211,8 +213,13 @@ const GLYPH_URGENCY: readonly StateGlyphState[] = [
 ];
 
 /** Group aggregate (transcript VC-03): the most urgent member glyph present. */
-export function subagentGroupGlyph(subagents: readonly SubagentView[]): StateGlyphState {
-  const present = new Set(subagents.map(subagent => subagentDisplay(subagent).glyph));
+export function subagentGroupGlyph(
+  subagents: readonly SubagentView[],
+  locale: Locale = getLocale()
+): StateGlyphState {
+  const present = new Set(
+    subagents.map(subagent => subagentDisplay(subagent, undefined, locale).glyph)
+  );
   return GLYPH_URGENCY.find(glyph => present.has(glyph)) ?? "idle";
 }
 
@@ -264,10 +271,13 @@ const plural = (count: number, one: string, many = `${one}s`) => (count === 1 ? 
  * Group copy (UT-W07): `3 subagents` and `2 working · 1 needs you · 1 done ·
  * 1 failed`. Tone is `failed` when any failed, else `live` while any is live.
  */
-export function subagentGroupSummary(subagents: readonly SubagentView[]): SubagentGroupSummary {
+export function subagentGroupSummary(
+  subagents: readonly SubagentView[],
+  locale: Locale = getLocale()
+): SubagentGroupSummary {
   const counts = { working: 0, waiting: 0, done: 0, failed: 0, canceled: 0, interrupted: 0 };
   for (const subagent of subagents) {
-    const { glyph } = subagentDisplay(subagent);
+    const { glyph } = subagentDisplay(subagent, undefined, locale);
     if (glyph === "attention") counts.waiting += 1;
     else if (glyph === "failed") counts.failed += 1;
     else if (glyph === "done" || glyph === "idle") counts.done += 1;
@@ -276,20 +286,26 @@ export function subagentGroupSummary(subagents: readonly SubagentView[]): Subage
     else counts.working += 1;
   }
   const parts = [
-    counts.working > 0 ? m.session_subagents_working_working({ working: counts.working }) : null,
-    counts.waiting > 0 ? m.session_subagents_waiting_needs_you({ waiting: counts.waiting }) : null,
-    counts.done > 0 ? m.session_subagents_done_done({ done: counts.done }) : null,
-    counts.failed > 0 ? m.session_subagents_failed_failed({ failed: counts.failed }) : null,
+    counts.working > 0
+      ? m.session_subagents_working_working({ working: counts.working }, { locale })
+      : null,
+    counts.waiting > 0
+      ? m.session_subagents_waiting_needs_you({ waiting: counts.waiting }, { locale })
+      : null,
+    counts.done > 0 ? m.session_subagents_done_done({ done: counts.done }, { locale }) : null,
+    counts.failed > 0
+      ? m.session_subagents_failed_failed({ failed: counts.failed }, { locale })
+      : null,
     counts.canceled > 0
-      ? m.session_subagents_canceled_canceled({ canceled: counts.canceled })
+      ? m.session_subagents_canceled_canceled({ canceled: counts.canceled }, { locale })
       : null,
     counts.interrupted > 0
-      ? m.session_subagents_interrupted_interrupted({ interrupted: counts.interrupted })
+      ? m.session_subagents_interrupted_interrupted({ interrupted: counts.interrupted }, { locale })
       : null,
   ].filter((part): part is string => part !== null);
   const live = counts.working + counts.waiting > 0;
   return {
-    label: `${subagents.length} ${plural(subagents.length, m.session_subagents_subagent())}`,
+    label: `${subagents.length} ${plural(subagents.length, m.session_subagents_subagent({}, { locale }))}`,
     summary: parts.join(" · "),
     tone: counts.failed > 0 ? "failed" : live ? "live" : "settled",
     settled: !live,
@@ -328,11 +344,14 @@ export interface SubagentRosterGroups {
   previous: SubagentView[];
 }
 
-export function subagentRosterGroups(subagents: readonly SubagentView[]): SubagentRosterGroups {
+export function subagentRosterGroups(
+  subagents: readonly SubagentView[],
+  locale: Locale = getLocale()
+): SubagentRosterGroups {
   // A settled child that resumed reads Working, so it rejoins the live rows.
   const ordered = [...subagents].sort(byNewest).map(subagent => ({
     subagent,
-    ...subagentDisplay(subagent),
+    ...subagentDisplay(subagent, undefined, locale),
   }));
   const pick = (keep: (row: (typeof ordered)[number]) => boolean) =>
     ordered.flatMap(row => (keep(row) ? [row.subagent] : []));
@@ -347,10 +366,10 @@ export function subagentRosterGroups(subagents: readonly SubagentView[]): Subage
   };
 }
 
-export function subagentRosterTitle(liveCount: number): string {
+export function subagentRosterTitle(liveCount: number, locale: Locale = getLocale()): string {
   return liveCount > 0
-    ? m.session_subagents_subagents_live_count_running({ live_count: liveCount })
-    : m.session_subagents_subagents();
+    ? m.session_subagents_subagents_live_count_running({ live_count: liveCount }, { locale })
+    : m.session_subagents_subagents({}, { locale });
 }
 
 /**
@@ -384,9 +403,12 @@ export interface SubagentCounts {
   attention: number;
 }
 
-export function subagentCounts(subagents: readonly SubagentView[]): SubagentCounts {
+export function subagentCounts(
+  subagents: readonly SubagentView[],
+  locale: Locale = getLocale()
+): SubagentCounts {
   const counts: SubagentCounts = { live: 0, total: subagents.length, failed: 0, attention: 0 };
-  for (const { tone } of subagents.map(subagent => subagentDisplay(subagent))) {
+  for (const { tone } of subagents.map(subagent => subagentDisplay(subagent, undefined, locale))) {
     if (tone === "live" || tone === "attention") counts.live += 1;
     if (tone === "attention") counts.attention += 1;
     if (tone === "destructive") counts.failed += 1;
@@ -408,7 +430,8 @@ export interface SubagentChipState {
  */
 export function subagentChipState(
   counts: SubagentCounts,
-  parentTurnRunning: boolean
+  parentTurnRunning: boolean,
+  locale: Locale = getLocale()
 ): SubagentChipState | null {
   const { live, total, failed, attention } = counts;
   if (total === 0 || (live === 0 && failed === 0 && attention === 0)) return null;
@@ -425,21 +448,27 @@ export function subagentChipState(
       glyph,
       text: `${live}/${total}`,
       // COPY.md "Subagent Terms" fixes this label; the attention glyph carries "needs you".
-      ariaLabel: m.session_subagents_running_total({
-        live,
-        total,
-        unit: plural(total, m.session_subagents_subagent()),
-      }),
+      ariaLabel: m.session_subagents_running_total(
+        {
+          live,
+          total,
+          unit: plural(total, m.session_subagents_subagent({}, { locale })),
+        },
+        { locale }
+      ),
     };
   }
   return {
     glyph,
     text: String(total),
-    ariaLabel: m.session_subagents_failed_total({
-      total,
-      unit: plural(total, m.session_subagents_subagent()),
-      failed,
-    }),
+    ariaLabel: m.session_subagents_failed_total(
+      {
+        total,
+        unit: plural(total, m.session_subagents_subagent({}, { locale })),
+        failed,
+      },
+      { locale }
+    ),
   };
 }
 
@@ -460,27 +489,32 @@ export interface SubagentComposerSignal {
  */
 export function subagentComposerSignal(
   counts: SubagentCounts,
-  failed = false
+  failed = false,
+  locale: Locale = getLocale()
 ): SubagentComposerSignal {
   const { live, total, attention } = counts;
   if (live === 0) {
     // A failed read leaves the roster unknown, not empty.
     const idle =
       total === 0
-        ? m.session_subagents_subagents_none_yet()
-        : m.session_subagents_subagents_none_running();
+        ? m.session_subagents_subagents_none_yet({}, { locale })
+        : m.session_subagents_subagents_none_running({}, { locale });
     return {
       state: "idle",
       dot: null,
       count: null,
-      ariaLabel: failed ? m.session_subagents_subagents_couldnt_load() : idle,
+      ariaLabel: failed ? m.session_subagents_subagents_couldnt_load({}, { locale }) : idle,
     };
   }
-  const needsYou = attention > 0 ? m.session_subagents_attention_needs_you({ attention }) : "";
+  const needsYou =
+    attention > 0 ? m.session_subagents_attention_needs_you({ attention }, { locale }) : "";
   return {
     state: attention > 0 ? "attention" : "running",
     dot: subagentDot(attention > 0 ? "waiting" : "running"),
     count: live,
-    ariaLabel: m.session_subagents_subagents_live_running_needs_you({ live, needs_you: needsYou }),
+    ariaLabel: m.session_subagents_subagents_live_running_needs_you(
+      { live, needs_you: needsYou },
+      { locale }
+    ),
   };
 }

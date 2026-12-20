@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -171,7 +173,9 @@ export const windowManagerLayoutEditorLogic = createStoreLogic<
           const error =
             cause instanceof Error
               ? cause
-              : new Error(m.settings_layout_unable_to_apply_the_layout_9());
+              : new Error(
+                  m.settings_layout_unable_to_apply_the_layout_9({}, { locale: getLocale() })
+                );
           trigger.applyFailed({ error, fingerprint, operation, revision });
         }
       });
@@ -214,6 +218,8 @@ export function useWindowManagerLayoutEditor(
   profileId: string,
   initial: WindowManagerLayoutState
 ) {
+  const locale = useLocale();
+
   const initialFingerprint = windowManagerLayoutFingerprint(initial.document);
   const bindingKey = `${workspaceId}\u0000${profileId}`;
   const { store } = useStoreBinding(
@@ -299,7 +305,7 @@ export function useWindowManagerLayoutEditor(
       if (stillCurrent()) updateDraft({ ...converted, workspaceId });
     } catch (cause) {
       if (stillCurrent()) {
-        store.trigger.importFailed({ error: layoutConversionError(cause, messages) });
+        store.trigger.importFailed({ error: layoutConversionError(cause, messages, locale) });
       }
     }
   };

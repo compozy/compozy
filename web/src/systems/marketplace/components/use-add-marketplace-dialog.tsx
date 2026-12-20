@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/marketplace";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -19,17 +20,22 @@ export interface AddMarketplaceDialogController {
  * router, which the OS shell resolves to the Marketplace window wherever the dialog was opened.
  */
 export function useAddMarketplaceDialog(): AddMarketplaceDialogController {
+  const locale = useLocale();
+
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
 
   const announce = (source: MarketplaceSource) => {
-    toast.success(m.marketplace_name_added({ name: source.name }), {
-      description: m.marketplace_value_listed_installable_can_be_installed({
-        value: pluralPlugins(source.plugins),
-        installable: source.installable,
-      }),
+    toast.success(m.marketplace_name_added({ name: source.name }, { locale }), {
+      description: m.marketplace_value_listed_installable_can_be_installed(
+        {
+          value: pluralPlugins(source.plugins),
+          installable: source.installable,
+        },
+        { locale }
+      ),
       action: {
-        label: m.marketplace_show_in_marketplace(),
+        label: m.marketplace_show_in_marketplace({}, { locale }),
         onClick: () => void navigate({ search: {}, to: "/marketplace" }),
       },
     });

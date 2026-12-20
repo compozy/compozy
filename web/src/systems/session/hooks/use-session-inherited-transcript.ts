@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -43,9 +44,11 @@ export function useSessionInheritedTranscript(
   view: SessionInheritedView,
   expanded: boolean
 ): SessionInheritedTranscriptState {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const query = useInfiniteQuery({
-    ...sessionInheritedTranscriptOptions(view.workspaceId, view.sessionId, computerId),
+    ...sessionInheritedTranscriptOptions(view.workspaceId, view.sessionId, computerId, locale),
     enabled: expanded && view.sessionId !== "",
   });
   const loaded = query.data !== undefined && query.data.pages.length > 0;
@@ -56,7 +59,7 @@ export function useSessionInheritedTranscript(
   } else if (expanded) status = "pending";
   const olderError = loaded && query.isFetchNextPageError;
   const olderUnavailable = olderError && isInheritedTranscriptUnavailable(query.error);
-  const messages = loaded ? threadMessagesForTranscript(query.data) : NO_MESSAGES;
+  const messages = loaded ? threadMessagesForTranscript(query.data, locale) : NO_MESSAGES;
   return {
     status,
     messages,
@@ -74,6 +77,8 @@ export function useSessionInheritedPredecessor(
   sourceSessionId: string,
   enabled: boolean
 ) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const source = useQuery({
     ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
@@ -95,7 +100,7 @@ export function useSessionInheritedPredecessor(
   const inherited =
     source.data.derivation?.inherited_message_count === 0
       ? null
-      : sessionInheritedView(source.data, workspaceId);
+      : sessionInheritedView(source.data, workspaceId, locale);
   return inherited
     ? ({ status: "ready", inherited, predecessorId } as const)
     : ({ status: "skip", predecessorId } as const);

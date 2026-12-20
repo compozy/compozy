@@ -203,10 +203,10 @@ function MCPServerRow({
 }) {
   const locale = useLocale();
 
-  const status = composeMCPRowStatus(server);
+  const status = composeMCPRowStatus(server, locale);
   const waiting = !server.disabled && onAllow !== undefined && isMCPApprovalWaiting(server);
   const extension = mcpOwnerExtensionName(server.owner);
-  const sourceLine = mcpServerProvenanceLine(server);
+  const sourceLine = mcpServerProvenanceLine(server, locale);
   const rowTestId = mcpServerRowTestId(server);
   const accessibleName = extension
     ? m.settings_mcp_name_from_extension({ name: server.name, extension }, { locale })

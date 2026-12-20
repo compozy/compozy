@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/agent";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,6 +43,8 @@ import { useUnavailableEvidenceSessions } from "./use-agent-skill-evidence";
  * (`skill_install_conflict`) names the operation to resolve.
  */
 export function useAgentSkillReview(ref: AgentSkillReviewRef | null) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const keys = agentKeys.forComputer(ref?.computerId);
   const [staleDigest, setStaleDigest] = useState<string | null>(null);
@@ -103,7 +107,7 @@ export function useAgentSkillReview(ref: AgentSkillReviewRef | null) {
     unreadable,
     /** The skill changed while it was being replaced; the operator resolves this op from the CLI. */
     installConflictOp,
-    decideError: decisionError(mutation.error, installConflictOp, snapshotInvalid),
+    decideError: decisionError(mutation.error, installConflictOp, snapshotInvalid, locale),
     decide: (decision: AgentSkillReviewDecision) => {
       if (review && !query.isFetching && !(invalid && decision === "approve")) {
         mutation.mutate({ decision, digest: review.digest });
@@ -139,22 +143,26 @@ function automaticComparison(review: AgentSkillReviewPayload | undefined) {
 function decisionError(
   error: Error | null,
   installConflictOp: string | null,
-  snapshotInvalid: boolean
+  snapshotInvalid: boolean,
+  locale: Locale = getLocale()
 ) {
   if (isSkillReviewBaseStale(error)) {
-    return new Error(m.agent_proposal_stale());
+    return new Error(m.agent_proposal_stale({}, { locale }));
   }
   if (isSkillReviewInvalid(error)) {
-    return new Error(m.agent_proposal_invalid());
+    return new Error(m.agent_proposal_invalid({}, { locale }));
   }
   if (isSkillReviewRevertConflict(error)) {
     return new Error(
-      skillRevertRefusedMessage(error instanceof AgentSkillReviewApiError ? error.reason : "")
+      skillRevertRefusedMessage(
+        error instanceof AgentSkillReviewApiError ? error.reason : "",
+        locale
+      )
     );
   }
   if (error && !isSkillReviewStale(error) && installConflictOp === null) return error;
   if (snapshotInvalid) {
-    return new Error(m.agent_proposal_unreadable());
+    return new Error(m.agent_proposal_unreadable({}, { locale }));
   }
   return null;
 }

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { SessionFolderPayload, SessionListFilters, SessionPayload } from "../types";
@@ -49,36 +50,46 @@ export function sessionListVisibleOrder(
     sessions: readonly SessionPayload[];
     collapsedThreadIds: SessionThreadFoldSet;
     collapsedFolderIds: SessionFoldSet;
-  }
+  },
+  locale: Locale = getLocale()
 ): SessionPayload[] {
   const grouped = view.groupBy !== "none";
   // A collapsed Pinned section hides its rows; a search opens it like every fold.
   const pinned = view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY)
     ? []
-    : visibleSessionOrder(view.pinned?.sessions ?? [], {
-        collapsedThreadIds: input.collapsedThreadIds,
-        collapsedFolderIds: input.collapsedFolderIds,
-        shelved: false,
-        filtering: (view.search ?? "").trim() !== "",
-      });
-  return [...pinned, ...listedSessionOrder(view, input, grouped)];
+    : visibleSessionOrder(
+        view.pinned?.sessions ?? [],
+        {
+          collapsedThreadIds: input.collapsedThreadIds,
+          collapsedFolderIds: input.collapsedFolderIds,
+          shelved: false,
+          filtering: (view.search ?? "").trim() !== "",
+        },
+        locale
+      );
+  return [...pinned, ...listedSessionOrder(view, input, grouped, locale)];
 }
 
 function listedSessionOrder(
   view: SessionListOrderSource,
   input: Parameters<typeof sessionListVisibleOrder>[1],
-  grouped: boolean
+  grouped: boolean,
+  locale: Locale = getLocale()
 ): SessionPayload[] {
-  return visibleSessionOrder(view.catalog?.sessions ?? input.sessions, {
-    collapsedThreadIds: input.collapsedThreadIds,
-    collapsedFolderIds: input.collapsedFolderIds,
-    folders: view.layout?.folders,
-    folderOf: view.folderOf,
-    shelved: view.shelf !== "active",
-    filtering: (view.search ?? "").trim() !== "",
-    collapsedGroupKeys: view.collapsedGroupKeys,
-    groups: grouped ? view.groups.map(group => readGroupPages(view, group, input)) : undefined,
-  });
+  return visibleSessionOrder(
+    view.catalog?.sessions ?? input.sessions,
+    {
+      collapsedThreadIds: input.collapsedThreadIds,
+      collapsedFolderIds: input.collapsedFolderIds,
+      folders: view.layout?.folders,
+      folderOf: view.folderOf,
+      shelved: view.shelf !== "active",
+      filtering: (view.search ?? "").trim() !== "",
+      collapsedGroupKeys: view.collapsedGroupKeys,
+      groups: grouped ? view.groups.map(group => readGroupPages(view, group, input)) : undefined,
+    },
+    locale
+  );
 }
 
 function readGroupPages(

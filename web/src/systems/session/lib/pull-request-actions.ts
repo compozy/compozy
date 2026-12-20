@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 /**
  * The PR chip menu (`_uiux.md` S2, Business Rules 14–15): one primary next
@@ -65,25 +66,31 @@ function exitItem(input: PullRequestMenuInput): {
   return { item: { id: "exit", label: primary.label, action: primary.action } };
 }
 
-export function pullRequestMenuModel(input: PullRequestMenuInput): PullRequestMenuModel {
+export function pullRequestMenuModel(
+  input: PullRequestMenuInput,
+  locale: Locale = getLocale()
+): PullRequestMenuModel {
   const pr = input.pullRequest;
   const open = pr?.state === "open";
   const canFix = input.controllable && open && pr.checks.state === "failing";
   const canAddress = input.controllable && open && pr.review_decision === "changes_requested";
   const openItem: PullRequestMenuItem | null = pr?.url
-    ? { id: "open", label: m.session_status_open_pr(), url: pr.url }
+    ? { id: "open", label: m.session_status_open_pr({}, { locale }), url: pr.url }
     : null;
-  const fix: PullRequestMenuItem = { id: "fix", label: m.session_status_fix_failing_checks() };
+  const fix: PullRequestMenuItem = {
+    id: "fix",
+    label: m.session_status_fix_failing_checks({}, { locale }),
+  };
   const address: PullRequestMenuItem = {
     id: "address",
-    label: m.session_status_address_review_comments(),
+    label: m.session_status_address_review_comments({}, { locale }),
   };
 
   const exit = exitItem(input);
   const primary = exit.item ?? (canFix ? fix : canAddress ? address : openItem);
   const rest: PullRequestMenuItem[] = [];
   if (openItem && primary !== openItem) rest.push(openItem);
-  rest.push({ id: "refresh", label: m.session_status_refresh() });
+  rest.push({ id: "refresh", label: m.session_status_refresh({}, { locale }) });
   const prompts: PullRequestMenuItem[] = [];
   if (canFix && primary !== fix) prompts.push(fix);
   if (canAddress && primary !== address) prompts.push(address);

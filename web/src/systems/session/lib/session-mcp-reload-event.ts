@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import { z } from "zod";
 
@@ -45,13 +46,16 @@ export function parseMCPReloadEvent(data: AgentEventPayload): SessionMCPReloadVi
 }
 
 /** The detail after "MCP servers updated ·": what changed, or how the conversation continued. */
-export function mcpReloadDetail(view: SessionMCPReloadView): string {
-  if (view.outcome === "replayed") return m.session_status_conversation_continued_from_history();
+export function mcpReloadDetail(view: SessionMCPReloadView, locale: Locale = getLocale()): string {
+  if (view.outcome === "replayed")
+    return m.session_status_conversation_continued_from_history({}, { locale });
   const parts = [
-    view.added.length > 0 ? m.session_status_value_added({ value: view.added.join(", ") }) : null,
+    view.added.length > 0
+      ? m.session_status_value_added({ value: view.added.join(", ") }, { locale })
+      : null,
     view.removed.length > 0
-      ? m.session_status_value_removed({ value: view.removed.join(", ") })
+      ? m.session_status_value_removed({ value: view.removed.join(", ") }, { locale })
       : null,
   ].filter(part => part !== null);
-  return parts.length > 0 ? parts.join(" · ") : m.session_status_servers_changed();
+  return parts.length > 0 ? parts.join(" · ") : m.session_status_servers_changed({}, { locale });
 }

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -12,7 +13,7 @@ export const Route = createFileRoute("/_app/marketplace/$entryId")({
         search.from === "installed"
           ? {
               get label() {
-                return m.web_routes_installed();
+                return m.web_routes_installed({}, { locale: getLocale() });
               },
               search: { q: search.q },
               to: "/marketplace/installed",

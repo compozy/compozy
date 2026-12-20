@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import {
   access,
@@ -133,8 +134,8 @@ export function createDesktopCommandLineTool(
         void dialog
           .showMessageBox({
             type: "info",
-            message: m.desktop_dialog_running(),
-            detail: m.desktop_dialog_running_detail(),
+            message: m.desktop_dialog_running({}, { locale: getLocale() }),
+            detail: m.desktop_dialog_running_detail({}, { locale: getLocale() }),
           })
           .catch(error => logger.error("show command installation status", error));
       }
@@ -147,8 +148,8 @@ export function createDesktopCommandLineTool(
         if (!automatic) {
           await dialog.showMessageBox({
             type: "warning",
-            message: m.desktop_dialog_failed(),
-            detail: m.desktop_dialog_access(),
+            message: m.desktop_dialog_failed({}, { locale: getLocale() }),
+            detail: m.desktop_dialog_access({}, { locale: getLocale() }),
           });
         }
       })

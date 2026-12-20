@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/approvals";
 import {
   apiClient,
@@ -38,11 +39,19 @@ export async function listToolApprovalGrants(
   });
   if (apiRequestFailed(response, error)) {
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage(m.approvals_failed_to_load_remembered_decisions(), response, error),
+      defaultApiErrorMessage(
+        m.approvals_failed_to_load_remembered_decisions({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.approvals_failed_to_load_remembered_decisions());
+  return requireResponseData(
+    data,
+    response,
+    m.approvals_failed_to_load_remembered_decisions({}, { locale: getLocale() })
+  );
 }
 
 /** Set one explicit agent-wide or tool-wide decision in one workspace. */
@@ -58,11 +67,19 @@ export async function setToolApprovalGrant(
   });
   if (apiRequestFailed(response, error)) {
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage(m.approvals_failed_to_set_remembered_decision(), response, error),
+      defaultApiErrorMessage(
+        m.approvals_failed_to_set_remembered_decision({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.approvals_failed_to_set_remembered_decision()).grant;
+  return requireResponseData(
+    data,
+    response,
+    m.approvals_failed_to_set_remembered_decision({}, { locale: getLocale() })
+  ).grant;
 }
 
 /**
@@ -80,10 +97,17 @@ export async function revokeToolApprovalGrant(
   });
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new ToolApprovalGrantsApiError(m.approvals_remembered_decision_not_found(), 404);
+      throw new ToolApprovalGrantsApiError(
+        m.approvals_remembered_decision_not_found({}, { locale: getLocale() }),
+        404
+      );
     }
     throw new ToolApprovalGrantsApiError(
-      defaultApiErrorMessage(m.approvals_failed_to_revoke_remembered_decision(), response, error),
+      defaultApiErrorMessage(
+        m.approvals_failed_to_revoke_remembered_decision({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }

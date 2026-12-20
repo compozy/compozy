@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
@@ -38,26 +39,29 @@ interface HomeAttentionRowProps {
   isMutating: boolean;
 }
 
-function glyphForItem(item: HomeNeedsYouItem): {
+function glyphForItem(
+  item: HomeNeedsYouItem,
+  locale: Locale = getLocale()
+): {
   state: "attention" | "failed";
   label: string;
 } {
   switch (item.kind) {
     case "session_failed":
-      return { state: "failed", label: m.dashboard_failed() };
+      return { state: "failed", label: m.dashboard_failed({}, { locale }) };
     case "loop_quarantined":
-      return { state: "attention", label: m.dashboard_needs_a_decision() };
+      return { state: "attention", label: m.dashboard_needs_a_decision({}, { locale }) };
     case "session_permission":
-      return { state: "attention", label: m.dashboard_waiting_for_permission() };
+      return { state: "attention", label: m.dashboard_waiting_for_permission({}, { locale }) };
     case "session_question":
     case "loop_question":
-      return { state: "attention", label: m.dashboard_waiting_for_your_answer() };
+      return { state: "attention", label: m.dashboard_waiting_for_your_answer({}, { locale }) };
     case "loop_review":
-      return { state: "attention", label: m.dashboard_waiting_for_your_review() };
+      return { state: "attention", label: m.dashboard_waiting_for_your_review({}, { locale }) };
     case "safety_hook":
-      return { state: "attention", label: m.dashboard_safety_hook_retired() };
+      return { state: "attention", label: m.dashboard_safety_hook_retired({}, { locale }) };
     default:
-      return { state: "attention", label: m.dashboard_needs_attention() };
+      return { state: "attention", label: m.dashboard_needs_attention({}, { locale }) };
   }
 }
 
@@ -134,7 +138,7 @@ function HomeAttentionRow({
     );
   }
 
-  const glyph = glyphForItem(item);
+  const glyph = glyphForItem(item, locale);
   const retryTarget = item.retryTarget;
 
   return (

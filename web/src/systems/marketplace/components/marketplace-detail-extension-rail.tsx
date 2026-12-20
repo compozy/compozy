@@ -187,7 +187,7 @@ function MarketplaceExtensionRuntimeRows({
           {extension.pid ? String(extension.pid) : "—"}
         </PropertyRow>
         <PropertyRow label={m.marketplace_uptime({}, { locale })} mono>
-          {formatUptimeSeconds(extension.uptime_seconds)}
+          {formatUptimeSeconds(extension.uptime_seconds, locale)}
         </PropertyRow>
         <PropertyRow label={m.marketplace_failures({}, { locale })} mono>
           <span

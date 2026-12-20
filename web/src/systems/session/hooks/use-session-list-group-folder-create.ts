@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -151,19 +152,22 @@ async function createGroupFolder(
   if (!layout) {
     throw new Error(
       folders.loadError
-        ? m.session_actions_couldnt_load_folders_try_again()
-        : m.session_actions_folders_are_still_loading()
+        ? m.session_actions_couldnt_load_folders_try_again({}, { locale: getLocale() })
+        : m.session_actions_folders_are_still_loading({}, { locale: getLocale() })
     );
   }
   const folder = await layout.createFolder(name);
   const where = destination.filter(Boolean);
   toast.success(
     where.length > 0
-      ? m.session_actions_folder_name_created_in_detail1({
-          name: folder.name,
-          detail1: where.join(" · "),
-        })
-      : m.session_actions_folder_name_created({ name: folder.name })
+      ? m.session_actions_folder_name_created_in_detail1(
+          {
+            name: folder.name,
+            detail1: where.join(" · "),
+          },
+          { locale: getLocale() }
+        )
+      : m.session_actions_folder_name_created({ name: folder.name }, { locale: getLocale() })
   );
   return folder;
 }

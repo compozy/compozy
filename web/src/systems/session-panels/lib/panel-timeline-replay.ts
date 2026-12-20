@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import type { LaneChartMark, LaneChartSpan } from "@compozy/ui";
 
@@ -74,7 +74,8 @@ export function replayEntries(
   spans: readonly LaneChartSpan[],
   marks: readonly LaneChartMark[],
   from: number,
-  cursor: number
+  cursor: number,
+  locale: Locale = getLocale()
 ) {
   const entries: ReplayEntry[] = [];
   for (const span of spans) {
@@ -88,7 +89,7 @@ export function replayEntries(
       at,
       end: open ? cursor : Math.max(at, end),
       tone: open && (span.tone === "done" || span.tone === "failed") ? "running" : span.tone,
-      label: span.label || m.panels_turn(),
+      label: span.label || m.panels_turn({}, { locale }),
       detail: !span.open && end > cursor ? undefined : span.note,
     });
   }

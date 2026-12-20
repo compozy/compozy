@@ -22,6 +22,8 @@ const showError = (error: Error) => {
 };
 export type BrowserWindowState = ReturnType<typeof useBrowserWindow>;
 export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) {
+  const locale = useLocale();
+
   const { computerId, workspaceId, profile, readOnly = false } = props;
   const scope = { computerId, workspaceId, profile };
   const client = useQueryClient();
@@ -88,9 +90,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const screenshot = useMutation({
     mutationFn: () => browserApi.screenshot(scope, id),
     onSuccess: result => {
-      toast.success(m.browser_screenshot_saved(), {
+      toast.success(m.browser_screenshot_saved({}, { locale }), {
         description: result.screenshot_path,
-        action: { label: m.browser_journal(), onClick: props.onOpenJournal },
+        action: { label: m.browser_journal({}, { locale }), onClick: props.onOpenJournal },
       });
       invalidateBrowser();
     },
@@ -126,10 +128,10 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   }, [id]);
   const openPopup = (url: string) => {
     if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url)) return;
-    toast.info(m.browser_page_requested_a_new_tab(), {
+    toast.info(m.browser_page_requested_a_new_tab({}, { locale }), {
       description: url,
       action: {
-        label: m.browser_open(),
+        label: m.browser_open({}, { locale }),
         onClick: () => {
           void browserApi
             .open(scope, {
@@ -143,7 +145,7 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
             })
             .then(result => {
               if ("tab_id" in result) props.onOpenTab(result.tab_id);
-              else toast.info(m.browser_chromium_is_installing());
+              else toast.info(m.browser_chromium_is_installing({}, { locale }));
               invalidateBrowser();
             })
             .catch(showError);
@@ -247,6 +249,8 @@ function useBrowserNavigation(
   searchUrl: string | undefined,
   invalidateBrowser: () => void
 ) {
+  const locale = useLocale();
+
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   const nav = useMutation({
@@ -269,7 +273,7 @@ function useBrowserNavigation(
   const navigate = (input: string) => {
     const url = browserAddress(input, searchUrl);
     if (!url) {
-      toast.error(m.browser_enter_an_http_or_https_address());
+      toast.error(m.browser_enter_an_http_or_https_address({}, { locale }));
       return;
     }
     nav.mutate({ url });

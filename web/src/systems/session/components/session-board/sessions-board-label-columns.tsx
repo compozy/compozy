@@ -309,7 +309,7 @@ export function SessionsBoardLabelColumns({
   }
 
   const groupRef = model.groupRef;
-  const groupTitle = formatSharedGroupTitle(model.facet, labelSources.facets);
+  const groupTitle = formatSharedGroupTitle(model.facet, labelSources.facets, locale);
   const multiple = model.facet?.mode === "multiple";
   const { remoteCreate } = model;
 

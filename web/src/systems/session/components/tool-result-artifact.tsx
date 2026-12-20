@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -20,11 +20,14 @@ function retainedArtifact(result: ToolUseResult): ToolArtifactRef | undefined {
   return result.artifacts?.find(artifact => artifact.uri.startsWith(TOOL_ARTIFACT_URI_PREFIX));
 }
 
-function byteProgress(loaded: number, total: number): string {
-  return m.transcript_cards_loaded_of_total_bytes({
-    loaded: BYTE_FORMATTER[getLocale()].format(loaded),
-    total: BYTE_FORMATTER[getLocale()].format(total),
-  });
+function byteProgress(loaded: number, total: number, locale: Locale = getLocale()): string {
+  return m.transcript_cards_loaded_of_total_bytes(
+    {
+      loaded: BYTE_FORMATTER[getLocale()].format(loaded),
+      total: BYTE_FORMATTER[getLocale()].format(total),
+    },
+    { locale }
+  );
 }
 
 /** Quiet `--info` text action in the artifact line — never a filled button. */
@@ -110,11 +113,11 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
         ) : null}
         {showFull ? (
           <span className="font-mono text-badge text-subtle tabular-nums">
-            {byteProgress(query.loadedBytes, query.totalBytes)}
+            {byteProgress(query.loadedBytes, query.totalBytes, locale)}
           </span>
         ) : !opened && canOpen && typeof artifact?.bytes === "number" ? (
           <span className="font-mono text-badge text-subtle tabular-nums">
-            {BYTE_FORMATTER[getLocale()].format(artifact.bytes)}{" "}
+            {BYTE_FORMATTER[locale].format(artifact.bytes)}{" "}
             {m.transcript_cards_bytes_retained({}, { locale })}
           </span>
         ) : null}

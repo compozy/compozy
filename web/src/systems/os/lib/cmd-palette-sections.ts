@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   CmdPaletteRankSignals,
@@ -114,19 +115,16 @@ export function paletteGhostCompletion(
   );
 }
 
-export function assemblePaletteResults({
-  registry,
-  query,
-  destination,
-  signals,
-  fallbackAgentEnabled,
-}: PaletteSectionInput): PaletteResultAssembly {
+export function assemblePaletteResults(
+  { registry, query, destination, signals, fallbackAgentEnabled }: PaletteSectionInput,
+  locale: Locale = getLocale()
+): PaletteResultAssembly {
   const eligible = registry.commands.filter(
     command => !destination || command.action.kind === "navigate"
   );
   if (signals !== null) {
     const candidates = commandRankingCandidates(registry, destination);
-    const assembled = assembleRankingResults(query, candidates, signals);
+    const assembled = assembleRankingResults(query, candidates, signals, locale);
     return {
       sections: assembled.sections.map(section => ({
         title: section.title,
@@ -163,8 +161,11 @@ export function assemblePaletteResults({
 }
 
 /** The exact overflow note for a capped group — never a vague "and more". */
-export function overflowNote(section: PaletteSection): string | null {
+export function overflowNote(section: PaletteSection, locale: Locale = getLocale()): string | null {
   return section.total > section.commands.length
-    ? m.shell_commands_of_shown({ count: section.commands.length, total: section.total })
+    ? m.shell_commands_of_shown(
+        { count: section.commands.length, total: section.total },
+        { locale }
+      )
     : null;
 }

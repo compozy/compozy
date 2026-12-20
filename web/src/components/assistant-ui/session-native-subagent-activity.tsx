@@ -39,11 +39,15 @@ export function SessionNativeSubagentActivity({
   useEffect(() => {
     if (!hasInvocation && hasOlder && !isFetchingOlder && !isError) void loadOlder();
   }, [hasInvocation, hasOlder, isFetchingOlder, isError, loadOlder]);
-  const rows = deriveSessionRows(activity, {
-    locale,
-    expandedWorkGroupIds: expansion.expandedWorkGroups,
-    expandedChangedFilesIds: expansion.expandedChangedFiles,
-  });
+  const rows = deriveSessionRows(
+    activity,
+    {
+      locale,
+      expandedWorkGroupIds: expansion.expandedWorkGroups,
+      expandedChangedFilesIds: expansion.expandedChangedFiles,
+    },
+    locale
+  );
   return (
     <SessionSubagentsProvider workspaceId={workspaceId} sessionId={subagent.parent_session_id}>
       <SessionThreadReadOnlyProvider readOnly>

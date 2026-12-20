@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { paletteSectionLabel } from "./palette-section-label";
 /**
@@ -89,7 +90,8 @@ export const PALETTE_VIEWS: Readonly<Record<string, PaletteViewDefinition>> = {
 function domainView(
   id: string,
   title: string,
-  icon: OsAppDescriptor["icon"]
+  icon: OsAppDescriptor["icon"],
+  locale: Locale = getLocale()
 ): PaletteViewDefinition {
   return {
     id,
@@ -99,14 +101,14 @@ function domainView(
     icon,
     get placeholder() {
       const lowerTitle = this.title.toLocaleLowerCase();
-      return m.shell_commands_search({ lowerTitle });
+      return m.shell_commands_search({ lowerTitle }, { locale });
     },
     get enterHint() {
-      return m.shell_commands_open_3();
+      return m.shell_commands_open_3({}, { locale });
     },
     get description() {
       const lowerTitle = this.title.toLocaleLowerCase();
-      return m.shell_commands_search_and_open({ lowerTitle });
+      return m.shell_commands_search_and_open({ lowerTitle }, { locale });
     },
     domainTitle: title,
   };

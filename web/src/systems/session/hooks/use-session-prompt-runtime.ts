@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -121,6 +122,8 @@ function useRuntimeProviderAvailability(
   selectedProvider: string,
   profile: string | undefined
 ) {
+  const locale = useLocale();
+
   // User sessions use the provider inventory. Workspace detail accepts only projects.
   const isUserScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
   const workspace = useWorkspace(workspaceId, { enabled: canPrompt && !isUserScope, computerId });
@@ -131,7 +134,8 @@ function useRuntimeProviderAvailability(
     : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
   const availabilityError = describeProviderAvailabilityError(
     isUserScope ? null : workspace.error,
-    inventory.error
+    inventory.error,
+    locale
   );
 
   return {
@@ -402,12 +406,13 @@ function userRuntimeProfile(workspaceId: string, profileName?: string): string |
 
 function describeProviderAvailabilityError(
   workspaceError: Error | null,
-  inventoryError: Error | null
+  inventoryError: Error | null,
+  locale: Locale = getLocale()
 ) {
   const error = workspaceError || inventoryError;
   if (!error) return null;
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
   return workspaceError
-    ? m.session_actions_couldnt_load_workspace_providers_retry_to_choose_a()
-    : m.session_actions_couldnt_load_provider_authentication_retry_to_choose_a();
+    ? m.session_actions_couldnt_load_workspace_providers_retry_to_choose_a({}, { locale })
+    : m.session_actions_couldnt_load_provider_authentication_retry_to_choose_a({}, { locale });
 }

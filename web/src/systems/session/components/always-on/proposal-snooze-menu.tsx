@@ -50,7 +50,7 @@ export function ProposalSnoozeMenu({
   const [clockNow, setClockNow] = useState<Date>(() => now ?? new Date());
 
   const reference = now ?? clockNow;
-  const presets = buildProposalSnoozePresets(reference);
+  const presets = buildProposalSnoozePresets(reference, locale);
   const minDate = new Date(reference.getTime() + 60_000);
 
   const handleOpenCustom = () => {
@@ -64,7 +64,7 @@ export function ProposalSnoozeMenu({
 
   const handleConfirmCustom = () => {
     const currentNow = now ?? new Date();
-    const problem = validateCustomSnoozeUntil(customValue, currentNow);
+    const problem = validateCustomSnoozeUntil(customValue, currentNow, locale);
     if (problem) {
       setCustomError(problem);
       return;

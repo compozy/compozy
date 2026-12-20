@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S6's side column: how the agent sounds, and what it must never do. */
@@ -21,38 +22,38 @@ import type { AgentPayload } from "../../types";
 import { AgentMark } from "../agent-mark";
 import { EditorCard } from "./rich-controls";
 
-const TONES: readonly { value: SoulTone; label: string; sample: string }[] = [
+const TONES = (locale: Locale): readonly { value: SoulTone; label: string; sample: string }[] => [
   {
     value: "direct",
     get label() {
-      return m.agent_editors_direct();
+      return m.agent_editors_direct({}, { locale });
     },
     get sample() {
-      return m.agent_editors_token_migration_is_stuck_ana_can_unblock_it();
+      return m.agent_editors_token_migration_is_stuck_ana_can_unblock_it({}, { locale });
     },
   },
   {
     value: "friendly",
     get label() {
-      return m.agent_editors_friendly();
+      return m.agent_editors_friendly({}, { locale });
     },
     get sample() {
-      return m.agent_editors_heads_up_the_token_migration_got_stuck_ana();
+      return m.agent_editors_heads_up_the_token_migration_got_stuck_ana({}, { locale });
     },
   },
   {
     value: "formal",
     get label() {
-      return m.agent_editors_formal();
+      return m.agent_editors_formal({}, { locale });
     },
     get sample() {
-      return m.agent_editors_the_token_migration_is_currently_blocked_ana_is();
+      return m.agent_editors_the_token_migration_is_currently_blocked_ana_is({}, { locale });
     },
   },
   {
     value: "custom",
     get label() {
-      return m.agent_editors_your_own();
+      return m.agent_editors_your_own({}, { locale });
     },
     sample: "",
   },
@@ -78,7 +79,7 @@ export function SoundCard({
 }) {
   const locale = useLocale();
 
-  const tone = TONES.find(item => item.value === form.tone);
+  const tone = TONES(locale).find(item => item.value === form.tone);
   return (
     <EditorCard className="gap-4">
       <h2 className="text-item-title font-medium text-fg">
@@ -86,7 +87,7 @@ export function SoundCard({
       </h2>
       <PillGroup<SoulTone | "">
         aria-label={m.agent_editors_how_it_should_sound({}, { locale })}
-        items={TONES.map(({ value, label }) => ({ value, label, disabled }))}
+        items={TONES(locale).map(({ value, label }) => ({ value, label, disabled }))}
         onChange={value => onChange({ tone: value === "" ? null : value })}
         value={form.tone ?? ""}
       />

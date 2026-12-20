@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { QueryClient } from "@tanstack/react-query";
@@ -51,7 +52,7 @@ export async function redirectSessionPermalinkRoute({
   const topbar = {
     crumb: {
       get label() {
-        return m.web_routes_session();
+        return m.web_routes_session({}, { locale: getLocale() });
       },
     },
   };
@@ -67,17 +68,20 @@ export async function redirectSessionPermalinkRoute({
       topbar,
       permalinkError:
         error instanceof SessionNotFoundError
-          ? m.web_routes_session_not_found()
+          ? m.web_routes_session_not_found({}, { locale: getLocale() })
           : error instanceof Error
             ? error.message
-            : m.web_routes_session_not_found(),
+            : m.web_routes_session_not_found({}, { locale: getLocale() }),
     };
   }
 
   if (resolution.status === "foreign") {
     // Declining leaves today's not-found rendering in place; the URL keeps that decision replayable.
     if (search.workspaceSwitch === "declined") {
-      return { topbar, permalinkError: m.web_routes_session_not_found() };
+      return {
+        topbar,
+        permalinkError: m.web_routes_session_not_found({}, { locale: getLocale() }),
+      };
     }
     if (search.workspaceSwitch !== "confirm") {
       throw redirect({
@@ -157,7 +161,7 @@ export async function resolveSessionPermalink({
 
   await settleRouteQueries([
     queryClient.ensureInfiniteQueryData(
-      sessionTranscriptOptions(ownership.ownerWorkspaceId, session.id)
+      sessionTranscriptOptions(ownership.ownerWorkspaceId, session.id, undefined, getLocale())
     ),
   ]);
   return { status: "resolved", session };
@@ -179,7 +183,9 @@ async function resolveForeignPermalink(
   if (ownership.accepts(owner.workspaceId)) {
     const session = await queryClient.ensureQueryData(sessionAcrossProfilesOptions(sessionId));
     await settleRouteQueries([
-      queryClient.ensureInfiniteQueryData(sessionTranscriptOptions(owner.workspaceId, sessionId)),
+      queryClient.ensureInfiniteQueryData(
+        sessionTranscriptOptions(owner.workspaceId, sessionId, undefined, getLocale())
+      ),
     ]);
     return {
       status: "resolved",

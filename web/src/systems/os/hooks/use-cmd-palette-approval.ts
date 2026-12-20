@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -10,27 +12,30 @@ import type {
 import type { CmdPaletteApprovalIntent } from "../stores/cmd-palette-execution-store";
 
 /** The note's sentence for a status; `null` while there is no status to speak of. */
-function approvalMessage(status: CmdPaletteApprovalStatus | undefined): string | null {
+function approvalMessage(
+  status: CmdPaletteApprovalStatus | undefined,
+  locale: Locale = getLocale()
+): string | null {
   if (!status) return null;
   switch (status.approval_status) {
     case "denied":
-      return m.shell_commands_command_denied_the_command_did_not_run();
+      return m.shell_commands_command_denied_the_command_did_not_run({}, { locale });
     case "timeout":
-      return m.shell_commands_approval_expired_the_command_did_not_run();
+      return m.shell_commands_approval_expired_the_command_did_not_run({}, { locale });
     case "canceled":
-      return m.shell_commands_approval_canceled_the_command_did_not_run();
+      return m.shell_commands_approval_canceled_the_command_did_not_run({}, { locale });
     case "pending":
-      return m.shell_commands_this_command_needs_your_approval();
+      return m.shell_commands_this_command_needs_your_approval({}, { locale });
   }
   switch (status.execution_status) {
     case "completed":
-      return m.shell_commands_command_finished();
+      return m.shell_commands_command_finished({}, { locale });
     case "failed":
-      return m.shell_commands_command_failed();
+      return m.shell_commands_command_failed({}, { locale });
     case "uncertain":
-      return m.shell_commands_the_commands_result_could_not_be_confirmed();
+      return m.shell_commands_the_commands_result_could_not_be_confirmed({}, { locale });
     default:
-      return m.shell_commands_approved_waiting_for_the_command_to_finish();
+      return m.shell_commands_approved_waiting_for_the_command_to_finish({}, { locale });
   }
 }
 
@@ -41,6 +46,8 @@ function approvalFailureMessage(error: unknown): string | undefined {
 }
 
 export function useCmdPaletteApproval(approval: CmdPaletteApprovalIntent) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const options = cmdPaletteApprovalOptions(approval.profile, approval.id);
   const query = useQuery(options);
@@ -63,7 +70,7 @@ export function useCmdPaletteApproval(approval: CmdPaletteApprovalIntent) {
      * note's place with a placeholder. A failed read is not loading; it has the `error` instead.
      */
     loading: query.isPending,
-    message: approvalMessage(status),
+    message: approvalMessage(status, locale),
     error:
       error?.message ??
       (status?.execution_status === "failed" ? approvalFailureMessage(status.error) : null),

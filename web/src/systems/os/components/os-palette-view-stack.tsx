@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -75,8 +76,10 @@ function DomainPaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
+  const locale = useLocale();
+
   const definition = paletteViewDefinition(viewId);
-  const fallbackDefinition = definition ?? unavailableDefinition(viewId);
+  const fallbackDefinition = definition ?? unavailableDefinition(viewId, locale);
   const content = useOsPaletteDomainView(fallbackDefinition, {
     query: shell.query,
     onDismiss,
@@ -239,7 +242,7 @@ export function OsPaletteViewUnavailable({
         resetKey: viewId,
         onEmptyQueryBackspace: () => false,
       }}
-      definition={unavailableDefinition(viewId)}
+      definition={unavailableDefinition(viewId, locale)}
       query=""
       onPop={onPop}
       onQueryChange={() => {}}
@@ -247,13 +250,13 @@ export function OsPaletteViewUnavailable({
   );
 }
 
-function unavailableDefinition(viewId: string) {
+function unavailableDefinition(viewId: string, locale: Locale = getLocale()) {
   return {
     id: viewId,
-    title: m.shell_unavailable(),
+    title: m.shell_unavailable({}, { locale }),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: m.shell_search(),
-    enterHint: m.shell_open(),
-    description: m.shell_this_view_isnt_available_here(),
+    placeholder: m.shell_search({}, { locale }),
+    enterHint: m.shell_open({}, { locale }),
+    description: m.shell_this_view_isnt_available_here({}, { locale }),
   };
 }

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext } from "react";
 
@@ -90,12 +92,15 @@ export interface SessionsBoardStatusLabelLanesModel {
   multiComputer: boolean;
 }
 
-function evaluateBoardStatusLaneHeads(input: {
-  headSpecs: readonly BoardStatusLaneHeadSpec[];
-  headQueries: readonly BoardStatusLaneHeadQueryResult[];
-  deniedOfflineSources: readonly SessionLabelSourceCatalog[];
-  gateStore: LabeledCatalogGateStore | null;
-}) {
+function evaluateBoardStatusLaneHeads(
+  input: {
+    headSpecs: readonly BoardStatusLaneHeadSpec[];
+    headQueries: readonly BoardStatusLaneHeadQueryResult[];
+    deniedOfflineSources: readonly SessionLabelSourceCatalog[];
+    gateStore: LabeledCatalogGateStore | null;
+  },
+  locale: Locale = getLocale()
+) {
   const { headSpecs, headQueries, deniedOfflineSources, gateStore } = input;
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
   const missingAxisTotals = new Map<string, number>();
@@ -159,7 +164,8 @@ function evaluateBoardStatusLaneHeads(input: {
     const validContract = isValidSessionCatalogPageLabelContract(
       spec.filters,
       query.data,
-      bucketValidation
+      bucketValidation,
+      locale
     );
     const validMissingTotal =
       !spec.compiled.missingGroupingAxis ||
@@ -221,21 +227,26 @@ export function useSessionsBoardStatusLabelLanes({
   computerBySessionId,
   offline = false,
 }: UseSessionsBoardStatusLabelLanesInput): SessionsBoardStatusLabelLanesModel {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(labelView.groupBy));
-  const plan = buildBoardStatusLaneHeadPlan({
-    scope,
-    lens,
-    computerId,
-    bandComputerId,
-    together,
-    labelView,
-    labelSources,
-    baseFilters,
-    matchedWorkspaceIdsByComputer,
-    offline,
-    gateStore,
-  });
+  const plan = buildBoardStatusLaneHeadPlan(
+    {
+      scope,
+      lens,
+      computerId,
+      bandComputerId,
+      together,
+      labelView,
+      labelSources,
+      baseFilters,
+      matchedWorkspaceIdsByComputer,
+      offline,
+      gateStore,
+    },
+    locale
+  );
 
   const headQueries = useQueries({
     queries: plan.headSpecs.map(spec => ({
@@ -247,25 +258,31 @@ export function useSessionsBoardStatusLabelLanes({
     })),
   });
 
-  const evalResult = evaluateBoardStatusLaneHeads({
-    headSpecs: plan.headSpecs,
-    headQueries,
-    deniedOfflineSources: plan.deniedOfflineSources,
-    gateStore,
-  });
+  const evalResult = evaluateBoardStatusLaneHeads(
+    {
+      headSpecs: plan.headSpecs,
+      headQueries,
+      deniedOfflineSources: plan.deniedOfflineSources,
+      gateStore,
+    },
+    locale
+  );
   useAcceptValidatedLabeledHeads(gateStore, evalResult.acceptedHeads);
 
-  return assembleBoardStatusLabelLanesResult({
-    plan,
-    evalResult,
-    headQueries,
-    queryClient,
-    scope,
-    bandSource,
-    baseFilters,
-    labelSources,
-    matchedWorkspaceIdsByComputer,
-    writableComputers,
-    computerBySessionId,
-  });
+  return assembleBoardStatusLabelLanesResult(
+    {
+      plan,
+      evalResult,
+      headQueries,
+      queryClient,
+      scope,
+      bandSource,
+      baseFilters,
+      labelSources,
+      matchedWorkspaceIdsByComputer,
+      writableComputers,
+      computerBySessionId,
+    },
+    locale
+  );
 }

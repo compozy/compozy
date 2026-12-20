@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic } from "@xstate/store";
 
@@ -265,7 +266,10 @@ export function createSessionPageControlsLogic() {
           notifyUser({
             message:
               event.failureMessage ??
-              describeActionError(event.error, m.web_core_failed_to_stop_session()),
+              describeActionError(
+                event.error,
+                m.web_core_failed_to_stop_session({}, { locale: getLocale() })
+              ),
             tone: "error",
           })
         );

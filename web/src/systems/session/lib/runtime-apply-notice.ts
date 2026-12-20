@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionPayload } from "../types";
 import { runtimeSelectionMatches, selectionResetRefused } from "./session-runtime-projection";
@@ -67,7 +68,8 @@ function selectionApplied(runtime: SessionRuntime): boolean {
  */
 export function runtimeApplyNotice(
   session: RuntimeApplySession,
-  liveApply: RuntimeProviderLiveApply | undefined
+  liveApply: RuntimeProviderLiveApply | undefined,
+  locale: Locale = getLocale()
 ): RuntimeApplyNotice | null {
   const { selected, effective, failure, status } = session.runtime;
   if (!selected) return null;
@@ -81,15 +83,18 @@ export function runtimeApplyNotice(
       effective?.provider === selected.provider;
     return refused
       ? {
-          text: m.transcript_status_couldnt_apply_this_now_it_retries_with_the(),
+          text: m.transcript_status_couldnt_apply_this_now_it_retries_with_the({}, { locale }),
           tone: "destructive",
         }
-      : { text: m.transcript_status_applies_from_the_next_message(), tone: "neutral" };
+      : {
+          text: m.transcript_status_applies_from_the_next_message({}, { locale }),
+          tone: "neutral",
+        };
   }
   if (!TURN_ACTIVE_BADGES.has(session.badge)) return null;
   return liveApply === "next_step"
-    ? { text: m.transcript_status_applies_at_the_agents_next_step(), tone: "neutral" }
-    : { text: m.transcript_status_applies_from_the_next_message(), tone: "neutral" };
+    ? { text: m.transcript_status_applies_at_the_agents_next_step({}, { locale }), tone: "neutral" }
+    : { text: m.transcript_status_applies_from_the_next_message({}, { locale }), tone: "neutral" };
 }
 
 /** The session state this save is judged against; null once a newer selection replaced it. */
@@ -114,14 +119,15 @@ function reportedSession(
  */
 export function currentRuntimeApplyNotice(
   target: RuntimeApplyTarget,
-  live: RuntimeApplyLiveSession
+  live: RuntimeApplyLiveSession,
+  locale: Locale = getLocale()
 ): RuntimeApplyNotice | null {
   const session = reportedSession(target, live);
   if (!session) return null;
   const savedDuringTurn =
     selectionApplied(target.saved.runtime) && TURN_ACTIVE_BADGES.has(target.saved.badge);
   if (selectionApplied(session.runtime) && !savedDuringTurn) return null;
-  return runtimeApplyNotice(session, target.liveApply);
+  return runtimeApplyNotice(session, target.liveApply, locale);
 }
 
 /** True once the save has nothing left to report, so a later turn cannot revive its note. */

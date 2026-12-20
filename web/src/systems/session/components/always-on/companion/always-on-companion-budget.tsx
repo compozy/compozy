@@ -40,7 +40,7 @@ export function CompanionBudgetSection({
 }: CompanionBudgetSectionProps) {
   const locale = useLocale();
 
-  const { primary, secondary, ratio, tone } = formatCompanionBudgetHeadline(budget);
+  const { primary, secondary, ratio, tone } = formatCompanionBudgetHeadline(budget, locale);
   const fillPct = ratio === null ? 0 : Math.min(100, Math.round(ratio * 100));
   const showUnpricedAlert = budget.hasUnpricedUsage && !budgetAlertShownInHeader;
 

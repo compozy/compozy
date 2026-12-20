@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import { isAccountSignInCloseCode, reportAccountGateSignal } from "./account-gate-signal";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "./hosted-stream-auth";
@@ -55,7 +56,7 @@ class TicketedWebSocket implements StreamWebSocket {
 
   send(data: string): void {
     if (this.closed || this.native?.readyState !== WebSocket.OPEN) {
-      throw new Error(m.web_core_the_stream_websocket_is_not_open());
+      throw new Error(m.web_core_the_stream_websocket_is_not_open({}, { locale: getLocale() }));
     }
     this.native.send(data);
   }

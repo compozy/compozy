@@ -57,10 +57,12 @@ export function SessionTransportFailureNotice() {
  * as meta, never a modal.
  */
 export function SessionTransportHistoryResetNotice() {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   const reset = transport.historyReset;
   if (reset === null) return null;
-  const sentence = describeSessionHistoryReset(reset);
+  const sentence = describeSessionHistoryReset(reset, locale);
   return (
     <Marker
       role="status"

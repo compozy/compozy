@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
@@ -110,73 +111,8 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
 }
 
 /** The card's accessible name: the title, then every fact its rows show, in reading order. */
-function sessionBoardCardLabel({
-  session,
-  lineage,
-  title,
-  status,
-  waiting,
-  rollup,
-  draft,
-  linkedMore,
-}: {
-  session: SessionBoardPayload;
-  lineage: SessionBoardCardLineage | null;
-  title: string;
-  status: SessionBoardCardStatus | null;
-  waiting: ReturnType<typeof sessionBoardCardWaiting>;
-  rollup: SessionBoardCardRollup | null;
-  draft: boolean;
-  linkedMore: string | undefined;
-}): string {
-  return [
-    title,
-    linkedMore,
-    status?.label,
-    waiting?.word,
-    lineage ? `${lineage.verb} ${lineage.title}` : null,
-    rollup
-      ? m.session_board_child_count({
-          total: rollup.total,
-          noun: rollup.total === 1 ? m.session_board_session() : m.session_board_sessions_2(),
-        })
-      : null,
-    rollup?.needsYou ? m.session_board_a_child_needs_you() : null,
-    draft ? m.session_board_unsent_draft() : null,
-    sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime),
-    formatRelativeTime(session.updated_at),
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-function buildSessionBoardCardViewModel({
-  session,
-  agent,
-  workspaceName,
-  hideRollup,
-  draft,
-  linkedMore,
-}: {
-  session: SessionBoardPayload;
-  agent: ReturnType<typeof useAgentIdentityView>;
-  workspaceName: string | null;
-  hideRollup: boolean;
-  draft: boolean;
-  linkedMore: string | undefined;
-}) {
-  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const untitled = title === getUntitledSessionTitle();
-  const status = sessionBoardCardStatus(session);
-  const attention =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, session.badge)
-      : null;
-  const meta = sessionBoardCardMeta(session, workspaceName);
-  const waiting = sessionBoardCardWaiting(session);
-  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
-  const lineage = sessionBoardCardLineage(session);
-  const label = sessionBoardCardLabel({
+function sessionBoardCardLabel(
+  {
     session,
     lineage,
     title,
@@ -185,7 +121,87 @@ function buildSessionBoardCardViewModel({
     rollup,
     draft,
     linkedMore,
-  });
+  }: {
+    session: SessionBoardPayload;
+    lineage: SessionBoardCardLineage | null;
+    title: string;
+    status: SessionBoardCardStatus | null;
+    waiting: ReturnType<typeof sessionBoardCardWaiting>;
+    rollup: SessionBoardCardRollup | null;
+    draft: boolean;
+    linkedMore: string | undefined;
+  },
+  locale: Locale = getLocale()
+): string {
+  return [
+    title,
+    linkedMore,
+    status?.label,
+    waiting?.word,
+    lineage ? `${lineage.verb} ${lineage.title}` : null,
+    rollup
+      ? m.session_board_child_count(
+          {
+            total: rollup.total,
+            noun:
+              rollup.total === 1
+                ? m.session_board_session({}, { locale })
+                : m.session_board_sessions_2({}, { locale }),
+          },
+          { locale }
+        )
+      : null,
+    rollup?.needsYou ? m.session_board_a_child_needs_you({}, { locale }) : null,
+    draft ? m.session_board_unsent_draft({}, { locale }) : null,
+    sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale),
+    formatRelativeTime(session.updated_at),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function buildSessionBoardCardViewModel(
+  {
+    session,
+    agent,
+    workspaceName,
+    hideRollup,
+    draft,
+    linkedMore,
+  }: {
+    session: SessionBoardPayload;
+    agent: ReturnType<typeof useAgentIdentityView>;
+    workspaceName: string | null;
+    hideRollup: boolean;
+    draft: boolean;
+    linkedMore: string | undefined;
+  },
+  locale: Locale = getLocale()
+) {
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
+  const untitled = title === getUntitledSessionTitle();
+  const status = sessionBoardCardStatus(session, undefined, locale);
+  const attention =
+    session.attention === ENDED_EARLY_ATTENTION
+      ? sessionAttentionReason(session, session.badge, locale)
+      : null;
+  const meta = sessionBoardCardMeta(session, workspaceName);
+  const waiting = sessionBoardCardWaiting(session, locale);
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);
+  const lineage = sessionBoardCardLineage(session, locale);
+  const label = sessionBoardCardLabel(
+    {
+      session,
+      lineage,
+      title,
+      status,
+      waiting,
+      rollup,
+      draft,
+      linkedMore,
+    },
+    locale
+  );
   return { title, untitled, status, attention, meta, waiting, rollup, lineage, label };
 }
 
@@ -196,6 +212,8 @@ function buildSessionBoardCardViewModel({
  * query layer; `SessionBoardCard` binds them for the live board.
  */
 export function SessionBoardCardView(props: SessionBoardCardViewProps) {
+  const locale = useLocale();
+
   const {
     session,
     computerId,
@@ -238,14 +256,17 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
       />
     );
   }
-  const view = buildSessionBoardCardViewModel({
-    session,
-    agent,
-    workspaceName,
-    hideRollup,
-    draft,
-    linkedMore,
-  });
+  const view = buildSessionBoardCardViewModel(
+    {
+      session,
+      agent,
+      workspaceName,
+      hideRollup,
+      draft,
+      linkedMore,
+    },
+    locale
+  );
   const className = sessionBoardCardSurfaceClassName({
     embedded,
     current,

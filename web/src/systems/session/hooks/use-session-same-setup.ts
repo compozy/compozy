@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -24,7 +26,7 @@ export const sessionSameSetupRuntimeFailed =
 async function currentFolderId(source: SessionPayload): Promise<string | null> {
   try {
     return sessionFolderId(
-      await fetchSession(requireWorkspace(source.workspace_id ?? ""), source.id)
+      await fetchSession(requireWorkspace(source.workspace_id ?? "", getLocale()), source.id)
     );
   } catch {
     return sessionFolderId(source);
@@ -38,6 +40,8 @@ async function currentFolderId(source: SessionPayload): Promise<string | null> {
  * still lands the session and says the model was not kept.
  */
 export function useSessionSameSetup() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const createSession = useCreateSession();
   const createAsync = createSession.mutateAsync;
@@ -47,7 +51,7 @@ export function useSessionSameSetup() {
       const created = await createAsync(sessionSameSetupCreateRequest(source, folderId));
       const runtime = sessionSameSetupRuntime(source, created.runtime.selection_revision);
       if (!runtime) return created;
-      const workspaceId = requireWorkspace(created.workspace_id ?? "");
+      const workspaceId = requireWorkspace(created.workspace_id ?? "", locale);
       try {
         const updated = await setSessionRuntime(workspaceId, created.id, runtime);
         queryClient.setQueryData(sessionKeys.detail(workspaceId, updated.id), updated);
@@ -78,7 +82,7 @@ export function useSessionSameSetup() {
           toast.error(
             error instanceof Error
               ? error.message
-              : m.session_actions_couldnt_start_the_new_session()
+              : m.session_actions_couldnt_start_the_new_session({}, { locale })
           );
         })
         .finally(() => {

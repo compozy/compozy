@@ -131,11 +131,13 @@ export function SubagentComposerControl({
   defaultOpen = false,
   defaultSelectedId,
 }: SubagentComposerControlProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const [selectedId, setSelectedId] = useState<string | null>(defaultSelectedId ?? null);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingDetail = useRef(false);
-  const signal = subagentComposerSignal(counts, failed);
+  const signal = subagentComposerSignal(counts, failed, locale);
   const live = signal.count !== null;
   const hasRows = subagents.length > 0;
   const close = () => {

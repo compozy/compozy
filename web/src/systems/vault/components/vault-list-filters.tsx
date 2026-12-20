@@ -25,7 +25,7 @@ export interface VaultListFiltersProps {
 export function VaultListFilters({ namespace, onNamespaceChange }: VaultListFiltersProps) {
   const locale = useLocale();
 
-  const fields = buildVaultFilterFields();
+  const fields = buildVaultFilterFields(locale);
   const chips = vaultFiltersToChips({ namespace });
 
   const handleFiltersChange = (next: Filter<string>[]) => {

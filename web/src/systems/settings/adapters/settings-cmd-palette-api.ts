@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
@@ -32,7 +33,7 @@ export async function getSettingsCmdPalette(
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(
-        m.settings_forms_failed_to_load_command_palette_settings(),
+        m.settings_forms_failed_to_load_command_palette_settings({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -42,7 +43,7 @@ export async function getSettingsCmdPalette(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_load_command_palette_settings()
+    m.settings_forms_failed_to_load_command_palette_settings({}, { locale: getLocale() })
   );
 }
 
@@ -58,7 +59,7 @@ export async function updateSettingsCmdPalette(
   });
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      m.settings_forms_failed_to_update_command_palette_settings(),
+      m.settings_forms_failed_to_update_command_palette_settings({}, { locale: getLocale() }),
       response,
       error
     );
@@ -66,6 +67,6 @@ export async function updateSettingsCmdPalette(
   return requireResponseData(
     data,
     response,
-    m.settings_forms_failed_to_update_command_palette_settings()
+    m.settings_forms_failed_to_update_command_palette_settings({}, { locale: getLocale() })
   );
 }

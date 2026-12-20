@@ -44,7 +44,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
 
   const extension = mcpOwnerExtensionName(server.owner);
   const runtimeName = mcpAllocatedRuntimeName(server);
-  const status = composeMCPRowStatus(server);
+  const status = composeMCPRowStatus(server, locale);
   const rowTestId = mcpServerRowTestId(server);
   const endpoint =
     server.transport === "stdio"
@@ -63,7 +63,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
       </AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-3 wrap-anywhere">
         <span data-testid="settings-page-mcp-selection-provenance">
-          {mcpServerProvenanceLine(server)}
+          {mcpServerProvenanceLine(server, locale)}
           {runtimeName
             ? m.settings_mcp_agents_see_it_as_runtime_name(
                 { runtime_name: runtimeName },
@@ -73,7 +73,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
           {extension ? m.settings_mcp_your_edits_are_saved_on_top_of_the({}, { locale }) : null}
         </span>
         <MetadataList>
-          <MetadataListRow label={mcpTransportLabel(server.transport)}>
+          <MetadataListRow label={mcpTransportLabel(server.transport, locale)}>
             <span
               className="block font-mono wrap-anywhere text-mono-id text-muted-foreground"
               data-testid={`${rowTestId}-endpoint`}

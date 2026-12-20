@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
@@ -23,11 +24,11 @@ const DEFAULT_VOICE: VoiceConfig = {
  * Whisper is multilingual: empty detects the spoken language per recording, which suits anyone
  * who dictates in more than one. A fixed language makes Whisper write other speech in it.
  */
-const LANGUAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+const LANGUAGE_OPTIONS = (locale: Locale): ReadonlyArray<{ value: string; label: string }> => [
   {
     value: "",
     get label() {
-      return m.web_routes_detect_automatically();
+      return m.web_routes_detect_automatically({}, { locale });
     },
   },
   { value: "en", label: "English" },
@@ -56,9 +57,9 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
       const current = prev ?? draft;
       return { ...current, voice: { ...(current.voice ?? DEFAULT_VOICE), ...patch } };
     });
-  const languages = LANGUAGE_OPTIONS.some(option => option.value === voice.language)
-    ? LANGUAGE_OPTIONS
-    : [...LANGUAGE_OPTIONS, { value: voice.language, label: voice.language }];
+  const languages = LANGUAGE_OPTIONS(locale).some(option => option.value === voice.language)
+    ? LANGUAGE_OPTIONS(locale)
+    : [...LANGUAGE_OPTIONS(locale), { value: voice.language, label: voice.language }];
 
   return (
     <SettingsGroup

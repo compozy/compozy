@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
 import { useState } from "react";
 
@@ -73,6 +74,8 @@ export function useAddComputerDialog({
   linkedCommitReached,
   onClose,
 }: UseAddComputerDialogInput) {
+  const locale = useLocale();
+
   const [method, setMethod] = useState<AddComputerMethod>(initialMethod);
   const [sshStage, setSshStage] = useState<AddComputerSshStage>(initialSshStage);
   const [draft, setDraft] = useState<SshTargetDraft>(initialHostDraft);
@@ -101,12 +104,12 @@ export function useAddComputerDialog({
 
   const handleAddAccountItem = (item: AccountUnaddedComputerFixture) => {
     setAddedIds(current => [...current, item.id]);
-    toast.success(m.computers_added_name_to_your_computers({ name: item.name }));
+    toast.success(m.computers_added_name_to_your_computers({ name: item.name }, { locale }));
   };
 
   const handleRetryFailed = () => {
     setSshStage("running");
-    toast.message(m.computers_resuming_setup_from_installing_compozyos_0_8_0());
+    toast.message(m.computers_resuming_setup_from_installing_compozyos_0_8_0({}, { locale }));
   };
 
   return {

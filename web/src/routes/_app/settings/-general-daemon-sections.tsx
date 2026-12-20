@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
@@ -139,30 +140,40 @@ function timezoneFallback(runtime: GeneralRuntime): TimezoneFallback {
   return { zone, source: runtime.host_timezone ? "host" : "utc" };
 }
 
-const FALLBACK_COPY: Record<
+const FALLBACK_COPY = (
+  locale: Locale
+): Record<
   TimezoneFallbackSource,
   { note: string; option: (zone: string) => string; unset: (zone: string) => string }
-> = {
+> => ({
   automation: {
     get note() {
-      return m.web_routes_from_automation();
+      return m.web_routes_from_automation({}, { locale });
     },
-    option: zone => m.web_routes_use_default_zone_from_automation({ zone }),
-    unset: zone => m.web_routes_not_set_agents_and_scheduled_automations_use_the({ zone }),
+    option: zone =>
+      m.web_routes_use_default_zone_from_automation({ zone }, { locale: getLocale() }),
+    unset: zone =>
+      m.web_routes_not_set_agents_and_scheduled_automations_use_the(
+        { zone },
+        { locale: getLocale() }
+      ),
   },
   host: {
     get note() {
-      return m.web_routes_this_machine();
+      return m.web_routes_this_machine({}, { locale });
     },
-    option: zone => m.web_routes_follow_this_machines_time_zone_zone({ zone }),
-    unset: zone => m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }),
+    option: zone =>
+      m.web_routes_follow_this_machines_time_zone_zone({ zone }, { locale: getLocale() }),
+    unset: zone =>
+      m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }, { locale: getLocale() }),
   },
   utc: {
     note: "default",
-    option: () => m.web_routes_use_default_utc(),
-    unset: () => m.web_routes_not_set_agents_and_scheduled_automations_use_utc(),
+    option: () => m.web_routes_use_default_utc({}, { locale: getLocale() }),
+    unset: () =>
+      m.web_routes_not_set_agents_and_scheduled_automations_use_utc({}, { locale: getLocale() }),
   },
-};
+});
 
 /** `defaults.timezone`: the zone agents present times in; schedules inherit it unless Automation overrides. */
 export function TimezoneSection({
@@ -174,7 +185,7 @@ export function TimezoneSection({
 
   const timezone = draft.timezone ?? "";
   const fallback = timezoneFallback(runtime);
-  const copy = FALLBACK_COPY[fallback.source];
+  const copy = FALLBACK_COPY(locale)[fallback.source];
   return (
     <SettingsGroup
       data-testid="settings-page-general-timezone"

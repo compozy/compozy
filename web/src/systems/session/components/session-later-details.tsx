@@ -65,7 +65,7 @@ export function SessionLaterDetails({
             className="ml-auto shrink-0"
             data-testid={`session-later-pending-${session.id}`}
             form="plain"
-            title={laterPendingLabel(details.pendingMessages)}
+            title={laterPendingLabel(details.pendingMessages, locale)}
             tone="brand"
           >
             <MessageSquare aria-hidden="true" className="size-3" />

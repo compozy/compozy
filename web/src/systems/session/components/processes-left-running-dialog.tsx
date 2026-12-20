@@ -69,7 +69,7 @@ function LeftRunningGroup({
           </span>
           {name ? null : <MonoId value={group.session_id} />}
           <span className="shrink-0 text-transcript-caption text-faint">
-            {processCountLabel(trees.length)}
+            {processCountLabel(trees.length, locale)}
           </span>
         </span>
         {trees.length > 1 ? (
@@ -146,7 +146,7 @@ export function ProcessesLeftRunningDialog({
         {treeCount > 1 && groups.length > 1 ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <Eyebrow>
-              {processCountLabel(treeCount)} {m.session_dialogs_in_total({}, { locale })}
+              {processCountLabel(treeCount, locale)} {m.session_dialogs_in_total({}, { locale })}
             </Eyebrow>
             <Button
               type="button"

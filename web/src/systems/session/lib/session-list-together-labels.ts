@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
@@ -27,9 +28,10 @@ import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } f
 /** Re-exports the single shared catalog page label contract check for wire and cached reads. */
 export function isValidTogetherLabelPage(
   filters: SessionListFilters,
-  page: SessionCatalogPageResponse
+  page: SessionCatalogPageResponse,
+  locale: Locale = getLocale()
 ): boolean {
-  return isValidSessionCatalogPageLabelContract(filters, page);
+  return isValidSessionCatalogPageLabelContract(filters, page, undefined, locale);
 }
 
 export {
@@ -273,7 +275,8 @@ export function mergeTogetherLabelThreads(
  */
 export function mergeTogetherLabelRows(
   entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale = getLocale()
 ): { rows: TogetherMergedRow[]; next: NextTogetherComputer | null } {
   const keyed: Array<{ row: TogetherMergedRow; key: SessionThreadSortKey }> = [];
   let next: NextTogetherComputer | null = null;
@@ -302,7 +305,8 @@ export function mergeTogetherLabelRows(
           computerId,
           profileId,
         },
-        sort
+        sort,
+        locale
       );
       keyed.push({ row, key });
       if (trackTail && (!tail || compareSessionThreadSortKeys(key, tail) > 0)) {
@@ -350,16 +354,19 @@ export interface TogetherLabelBucketSummary {
  * Sums exact per-bucket root counts across disjoint responding sources (`_spec.md` §Combined reads #5).
  * Sources without the grouping axis contribute their entire matching thread count to `"none"`.
  */
-export function sumTogetherLabelBuckets(options: {
-  facet: SharedLabelFacet;
-  sources: ReadonlyArray<{
-    computerId: ComputerId;
-    profileId: string;
-    hasGroup: boolean;
-    buckets?: ReadonlyArray<{ label_id: string | null; total: number }>;
-    missingAxisTotal?: number;
-  }>;
-}): TogetherLabelBucketSummary[] {
+export function sumTogetherLabelBuckets(
+  options: {
+    facet: SharedLabelFacet;
+    sources: ReadonlyArray<{
+      computerId: ComputerId;
+      profileId: string;
+      hasGroup: boolean;
+      buckets?: ReadonlyArray<{ label_id: string | null; total: number }>;
+      missingAxisTotal?: number;
+    }>;
+  },
+  locale: Locale = getLocale()
+): TogetherLabelBucketSummary[] {
   const { facet, sources } = options;
   const countsBySourceBucket = new Map<string, number>();
   let missingTotal = 0;
@@ -404,7 +411,7 @@ export function sumTogetherLabelBuckets(options: {
   result.push({
     key: "none",
     labelIdBySource: missingMap,
-    name: m.session_list_no_value({ value: facet.group?.name ?? "label" }),
+    name: m.session_list_no_value({ value: facet.group?.name ?? "label" }, { locale }),
     color: null,
     archived: false,
     total: missingTotal,

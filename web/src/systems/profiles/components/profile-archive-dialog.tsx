@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/profiles";
 import { useLocale } from "@compozy/i18n/react";
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import { Archive, Clock, TriangleAlert } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
@@ -60,44 +60,62 @@ function BlockerList({ blockers }: { blockers: readonly string[] }) {
   );
 }
 
-function runningReason(running: readonly string[], profile: string): string | null {
+function runningReason(
+  running: readonly string[],
+  profile: string,
+  locale: Locale = getLocale()
+): string | null {
   if (running.length === 0) return null;
-  const names = running.map(name => `"${name}"`).join(m.profiles_and());
+  const names = running.map(name => `"${name}"`).join(m.profiles_and({}, { locale }));
   const count = running.length.toLocaleString(getLocale());
   return running.length === 1
-    ? m.profiles_session_is_still_running_in_stop_to_archive({ count, profile, names })
-    : m.profiles_sessions_are_still_running_in_stop_to_archive({ count, profile, names });
+    ? m.profiles_session_is_still_running_in_stop_to_archive({ count, profile, names }, { locale })
+    : m.profiles_sessions_are_still_running_in_stop_to_archive(
+        { count, profile, names },
+        { locale }
+      );
 }
 
-function leasedRunsReason(leasedRuns: number, profile: string): string | null {
+function leasedRunsReason(
+  leasedRuns: number,
+  profile: string,
+  locale: Locale = getLocale()
+): string | null {
   if (leasedRuns <= 0) return null;
   const count = leasedRuns.toLocaleString(getLocale());
   return leasedRuns === 1
-    ? m.profiles_leased_run_is_still_active_wait_for_the({ count, profile })
-    : m.profiles_leased_runs_are_still_active_wait_for_the({ count, profile });
+    ? m.profiles_leased_run_is_still_active_wait_for_the({ count, profile }, { locale })
+    : m.profiles_leased_runs_are_still_active_wait_for_the({ count, profile }, { locale });
 }
 
-function queuedRunsNote(plan: ArchiveProfilePlan | undefined): string | undefined {
+function queuedRunsNote(
+  plan: ArchiveProfilePlan | undefined,
+  locale: Locale = getLocale()
+): string | undefined {
   const queued = plan?.queued_runs_to_freeze ?? 0;
   if (queued <= 0) return undefined;
   const count = queued.toLocaleString(getLocale());
   return queued === 1
-    ? m.profiles_queued_run_freeze_with_the_profile_and_become({ count })
-    : m.profiles_queued_runs_freeze_with_the_profile_and_become({ count });
+    ? m.profiles_queued_run_freeze_with_the_profile_and_become({ count }, { locale })
+    : m.profiles_queued_runs_freeze_with_the_profile_and_become({ count }, { locale });
 }
 
 /** Derives what the archive confirmation says from the daemon's archive plan. */
-function archiveDialogView(plan: ArchiveProfilePlan | undefined, profile: string) {
+function archiveDialogView(
+  plan: ArchiveProfilePlan | undefined,
+  profile: string,
+  locale: Locale = getLocale()
+) {
   const running = plan?.running_sessions ?? [];
   const blockers = plan?.approval_blockers ?? [];
   const leasedRuns = plan?.leased_runs ?? 0;
   const blocked = running.length > 0 || blockers.length > 0 || leasedRuns > 0;
   const blockingReasons = [
-    runningReason(running, profile),
+    runningReason(running, profile, locale),
     blockers.length > 0
-      ? m.profiles_resolve_these_approval_blockers_before_archiving({ profile })
+      ? m.profiles_resolve_these_approval_blockers_before_archiving({ profile }, { locale })
       : null,
-    leasedRunsReason(leasedRuns, profile),
+    leasedRunsReason(leasedRuns, profile, locale),
   ].filter((reason): reason is string => reason !== null);
   return {
     blocked,
@@ -105,8 +123,8 @@ function archiveDialogView(plan: ArchiveProfilePlan | undefined, profile: string
     automations: plan?.automations_to_pause ?? [],
     description: blocked
       ? blockingReasons.join(" ")
-      : m.profiles_its_work_leaves_scoped_views_and_its_automations(),
-    note: queuedRunsNote(plan),
+      : m.profiles_its_work_leaves_scoped_views_and_its_automations({}, { locale }),
+    note: queuedRunsNote(plan, locale),
   };
 }
 
@@ -143,7 +161,11 @@ export function ProfileArchiveDialog({
   onArchive,
 }: ProfileArchiveDialogProps) {
   const locale = useLocale();
-  const { blocked, blockers, automations, description, note } = archiveDialogView(plan, profile);
+  const { blocked, blockers, automations, description, note } = archiveDialogView(
+    plan,
+    profile,
+    locale
+  );
   const body = archiveDialogBody({ blocked, blockers, automations });
 
   return (

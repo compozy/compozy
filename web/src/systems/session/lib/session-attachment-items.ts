@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   attachmentExtensionMark,
@@ -158,7 +159,8 @@ export function userMessageAttachmentItems(
   metadata: unknown,
   workspaceId: string,
   sessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ): SessionAttachmentItem[] {
   if (!Array.isArray(content)) {
     return [];
@@ -191,7 +193,7 @@ export function userMessageAttachmentItems(
       id: attachmentId,
       href,
       filename: fields.filename,
-      extension: attachmentExtensionMark(fields.filename, fields.mediaType),
+      extension: attachmentExtensionMark(fields.filename, fields.mediaType, locale),
       ...(meta?.bytes !== undefined ? { sizeLabel: formatAttachmentBytes(meta.bytes) } : {}),
     });
   }

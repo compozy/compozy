@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionPayload } from "../types";
 import { Lexer, type Token, type Tokens } from "marked";
@@ -137,34 +137,43 @@ export function sessionIsInLater(session: Pick<SessionPayload, "later">): boolea
 }
 
 /** "2 messages waiting". */
-export function laterPendingLabel(count: number): string {
-  return m.session_list_count_detail1_waiting({
-    count,
-    detail1: count === 1 ? m.session_list_message() : m.session_list_messages(),
-  });
+export function laterPendingLabel(count: number, locale: Locale = getLocale()): string {
+  return m.session_list_count_detail1_waiting(
+    {
+      count,
+      detail1:
+        count === 1
+          ? m.session_list_message({}, { locale })
+          : m.session_list_messages({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 /** The parked facts in reading order, for an accessible name or description. */
 export function sessionLaterSpoken(
   details: SessionLaterDetails | null,
-  formatDate: (iso: string) => string
+  formatDate: (iso: string) => string,
+  locale: Locale = getLocale()
 ): string | null {
   if (details === null) return null;
   return [
-    m.session_list_in_later(),
+    m.session_list_in_later({}, { locale }),
     details.reason,
-    details.returnAt ? m.session_list_back_value({ value: formatDate(details.returnAt) }) : null,
-    m.session_list_parked_value({ value: formatDate(details.parkedAt) }),
-    details.pendingMessages > 0 ? laterPendingLabel(details.pendingMessages) : null,
+    details.returnAt
+      ? m.session_list_back_value({ value: formatDate(details.returnAt) }, { locale })
+      : null,
+    m.session_list_parked_value({ value: formatDate(details.parkedAt) }, { locale }),
+    details.pendingMessages > 0 ? laterPendingLabel(details.pendingMessages, locale) : null,
   ]
     .filter(Boolean)
     .join(", ");
 }
 
 /** Why the Reason field cannot be sent, or `null`; counts the Markdown source. */
-export function laterReasonError(reason: string): string | null {
+export function laterReasonError(reason: string, locale: Locale = getLocale()): string | null {
   return Array.from(reason.trim()).length > SESSION_LATER_REASON_MAX
-    ? m.session_list_use_value_characters_or_fewer({ value: SESSION_LATER_REASON_MAX })
+    ? m.session_list_use_value_characters_or_fewer({ value: SESSION_LATER_REASON_MAX }, { locale })
     : null;
 }
 
@@ -175,13 +184,14 @@ export function laterReasonError(reason: string): string | null {
  */
 export function laterReturnAtFromDate(
   value: Date | null,
-  now: number = Date.now()
+  now: number = Date.now(),
+  locale: Locale = getLocale()
 ): { returnAt: string | null; error: string | null } {
   if (value === null) return { returnAt: null, error: null };
   if (!Number.isFinite(value.getTime()))
-    return { returnAt: null, error: m.session_list_enter_a_date_and_time() };
+    return { returnAt: null, error: m.session_list_enter_a_date_and_time({}, { locale }) };
   if (value.getTime() <= now)
-    return { returnAt: null, error: m.session_list_choose_a_time_in_the_future() };
+    return { returnAt: null, error: m.session_list_choose_a_time_in_the_future({}, { locale }) };
   return { returnAt: value.toISOString().replace(/\.\d{3}Z$/, "Z"), error: null };
 }
 
@@ -208,21 +218,23 @@ export function laterInThreeHours(now: number): Date {
 }
 
 /** One-click return dates beside the calendar, resolved when picked. */
-export function laterReturnPresets(): { label: string; value: () => Date }[] {
+export function laterReturnPresets(
+  locale: Locale = getLocale()
+): { label: string; value: () => Date }[] {
   return [
     {
-      label: m.session_list_in_3_hours(),
+      label: m.session_list_in_3_hours({}, { locale }),
       value: () => laterInThreeHours(Date.now()),
     },
-    { label: m.session_list_tomorrow(), value: () => atNine(new Date(), 1) },
+    { label: m.session_list_tomorrow({}, { locale }), value: () => atNine(new Date(), 1) },
     {
-      label: m.session_list_next_monday(),
+      label: m.session_list_next_monday({}, { locale }),
       value: () => {
         const now = new Date();
         return atNine(now, (8 - now.getDay()) % 7 || 7);
       },
     },
-    { label: m.session_list_in_2_weeks(), value: () => atNine(new Date(), 14) },
+    { label: m.session_list_in_2_weeks({}, { locale }), value: () => atNine(new Date(), 14) },
   ];
 }
 

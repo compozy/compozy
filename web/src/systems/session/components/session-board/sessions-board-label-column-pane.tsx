@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffectEvent, useLayoutEffect } from "react";
@@ -96,17 +97,21 @@ function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabe
 
 function formatPartialLoadMessage(
   failedFirstSources: readonly { name: string }[],
-  failedMoreSources: readonly { name: string }[]
+  failedMoreSources: readonly { name: string }[],
+  locale: Locale = getLocale()
 ) {
   if (failedMoreSources.length > 0 && failedFirstSources.length === 0) {
-    return m.session_board_couldnt_load_more_from_value({
-      value: [...new Set(failedMoreSources.map(s => s.name))].join(", "),
-    });
+    return m.session_board_couldnt_load_more_from_value(
+      {
+        value: [...new Set(failedMoreSources.map(s => s.name))].join(", "),
+      },
+      { locale }
+    );
   }
   const names = [
     ...new Set([...failedFirstSources.map(s => s.name), ...failedMoreSources.map(s => s.name)]),
   ];
-  return m.session_board_couldnt_load_value({ value: names.join(", ") });
+  return m.session_board_couldnt_load_value({ value: names.join(", ") }, { locale });
 }
 
 function BoardLabelColumnHeader({
@@ -350,7 +355,9 @@ function BoardLabelColumnFooterNotices({
           data-testid={`board-label-column-partial-error-${bucketSuffix}`}
           className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
         >
-          <span>{formatPartialLoadMessage(pane.failedFirstSources, pane.failedMoreSources)}</span>
+          <span>
+            {formatPartialLoadMessage(pane.failedFirstSources, pane.failedMoreSources, locale)}
+          </span>
           {pane.canRetry ? (
             <Button size="xs" variant="secondary" onClick={pane.retryFailed}>
               {m.session_board_retry({}, { locale })}

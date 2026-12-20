@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -79,7 +80,7 @@ export function useCmdPaletteProgramView({
   const attachmentWorkspace = client?.workspaceId;
   const registry = usePaletteRegistry();
   const [programLogic] = useState(() =>
-    createCmdPaletteViewProgramLogic({ query, catalogRevision: registry.catalogRevision })
+    createCmdPaletteViewProgramLogic({ query, catalogRevision: registry.catalogRevision }, locale)
   );
   const store = useStore(programLogic);
   const state = useSelector(store, snapshot => snapshot.context);
@@ -132,7 +133,10 @@ export function useCmdPaletteProgramView({
     const epoch = store.getSnapshot().context.openEpoch;
     if (!workspace || attachmentToken === "") {
       store.trigger.openFailed({
-        error: m.shell_commands_this_window_isnt_connected_to_the_desktop_yet(),
+        error: m.shell_commands_this_window_isnt_connected_to_the_desktop_yet(
+          {},
+          { locale: getLocale() }
+        ),
       });
       return undefined;
     }
@@ -165,7 +169,7 @@ export function useCmdPaletteProgramView({
           setDeclarativeKey(fallbackKey);
           return;
         }
-        store.trigger.openFailed({ error: viewErrorMessage(error) });
+        store.trigger.openFailed({ error: viewErrorMessage(error, getLocale()) });
       });
     return () => {
       controller.abort();
@@ -207,14 +211,19 @@ export function useCmdPaletteProgramView({
         receiveFrame(frame);
       } catch (error) {
         if (identity.epoch !== store.getSnapshot().context.openEpoch) return;
-        store.trigger.crashed({ error: viewErrorMessage(error) });
+        store.trigger.crashed({ error: viewErrorMessage(error, getLocale()) });
       }
     };
     source.addEventListener("cmd_palette.view.frame", onFrame);
     source.onerror = () => {
       if (activeSessionRef.current !== identity) return;
       if (identity.epoch !== store.getSnapshot().context.openEpoch) return;
-      store.trigger.crashed({ error: m.shell_commands_the_extension_process_stopped_responding() });
+      store.trigger.crashed({
+        error: m.shell_commands_the_extension_process_stopped_responding(
+          {},
+          { locale: getLocale() }
+        ),
+      });
     };
     return () => {
       source.removeEventListener("cmd_palette.view.frame", onFrame);
@@ -372,21 +381,24 @@ export function useCmdPaletteProgramView({
     if (handler) sendEvent(handler, [id], true);
   };
   const baseContent = envelope
-    ? contentForEnvelope({
-        activeChip,
-        envelope,
-        query,
-        runAction,
-        selectedRow,
-        setActiveChip: setChip,
-        setSelectedRow: setSelection,
-        filterLocally: hostFiltersLocally(envelope.payload.chrome),
-        runHandler: sendEvent,
-      })
-    : loadingFrame(m.shell_commands_opening_view({}, { locale }));
+    ? contentForEnvelope(
+        {
+          activeChip,
+          envelope,
+          query,
+          runAction,
+          selectedRow,
+          setActiveChip: setChip,
+          setSelectedRow: setSelection,
+          filterLocally: hostFiltersLocally(envelope.payload.chrome),
+          runHandler: sendEvent,
+        },
+        locale
+      )
+    : loadingFrame(m.shell_commands_opening_view({}, { locale }), locale);
   return {
     declarative,
-    definition: viewDefinition(viewId, envelope ?? undefined),
+    definition: viewDefinition(viewId, envelope ?? undefined, locale),
     content: withProgramConfirm(
       programViewContentForPhase(
         baseContent,

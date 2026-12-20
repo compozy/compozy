@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -50,10 +51,17 @@ export async function acquireSessionPresence(
     computerId
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_report_session_presence());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_report_session_presence({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_report_session_presence())
-    .lease_id;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_report_session_presence({}, { locale: getLocale() })
+  ).lease_id;
 }
 
 /** Renew keeps the lease alive well inside its TTL and classifies failures for the lease loop. */

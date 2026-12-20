@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useAui } from "@assistant-ui/react";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
@@ -87,6 +88,8 @@ function newDraft(base: string): DictationDraft {
  * only the parts it does not show yet. While recording, Enter finishes instead of sending and P pauses.
  */
 export function useSessionVoiceButton(): SessionVoiceButtonState {
+  const locale = useLocale();
+
   const aui = useAui();
   const computerId = useCurrentComputerId();
   const startRef = useRef<() => void>(() => undefined);
@@ -243,11 +246,11 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     });
     if (id === null || ended) return;
     notice = notifyUser({
-      message: m.session_actions_dictation_discarded(),
+      message: m.session_actions_dictation_discarded({}, { locale }),
       tone: "info",
       durationMs: DISCARD_UNDO_MS,
       action: {
-        label: m.session_actions_undo(),
+        label: m.session_actions_undo({}, { locale }),
         onClick: () => {
           // An Undo for an older discard leaves a newer dictation and its draft alone.
           if (!canUndoCancel(id)) return;
@@ -269,7 +272,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
         },
       },
     });
-  }, [aui, cancelDictation, canUndoCancel, ownsDraft, readDraft, showParts, undoCancel]);
+  }, [aui, cancelDictation, canUndoCancel, ownsDraft, readDraft, showParts, undoCancel, locale]);
 
   const anchorRef = useRef<HTMLElement | null>(null);
   // An Enter the dictation used stays its own until released: when the transcript lands first, the

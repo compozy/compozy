@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -29,14 +30,14 @@ interface SessionPrimaryActionProps {
   processPorts?: readonly number[];
 }
 
-function primaryAction(props: SessionPrimaryActionProps) {
+function primaryAction(props: SessionPrimaryActionProps, locale: Locale = getLocale()) {
   if (props.showUnarchiveAction)
     return {
       onClick: props.onUnarchive,
       disabled: props.controlsBusy,
       busy: props.isUnarchiving,
       testId: "unarchive-button",
-      label: m.transcript_unarchive_session(),
+      label: m.transcript_unarchive_session({}, { locale }),
       Glyph: RotateCcw,
     };
   if (props.showStopAction)
@@ -45,14 +46,16 @@ function primaryAction(props: SessionPrimaryActionProps) {
       disabled: props.controlsBusy && !props.isStopping,
       busy: props.isStopping,
       testId: "stop-button",
-      label: m.transcript_stop_session(),
+      label: m.transcript_stop_session({}, { locale }),
       Glyph: Square,
     };
   return null;
 }
 
 export function SessionPrimaryAction(props: SessionPrimaryActionProps) {
-  const action = primaryAction(props);
+  const locale = useLocale();
+
+  const action = primaryAction(props, locale);
   return action ? (
     <SessionPrimaryActionControl key={action.testId} {...props} action={action} />
   ) : null;
@@ -118,7 +121,7 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
 
   const runningProcesses = props.runningProcesses ?? 0;
   const processChoice =
-    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses) : null;
+    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses, locale) : null;
   const stop = (processes?: SessionProcessPolicy) => {
     props.onOpenChange(false);
     props.onStop(processes);
@@ -135,7 +138,7 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
             ? m.transcript_the_current_work_will_be_interrupted({}, { locale })
             : m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale }),
         processChoice?.description,
-        processPortsSentence(props.processPorts ?? []),
+        processPortsSentence(props.processPorts ?? [], locale),
       ]
         .filter(Boolean)
         .join(" ")}

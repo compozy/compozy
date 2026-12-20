@@ -29,6 +29,8 @@ import {
 type LoopRunsRoute = ReturnType<typeof useLoopRunsRoute>;
 
 export function LoopRunsLocation({ search }: { search: LoopRunsRouteSearch }) {
+  const locale = useLocale();
+
   const route = useLoopRunsRoute(search);
   const { ready, inventoryState } = route;
   // The window route arrives through a store, whose updates are never transitions. Deferring the
@@ -45,7 +47,7 @@ export function LoopRunsLocation({ search }: { search: LoopRunsRouteSearch }) {
   const showToolbar = ready;
 
   useTopbarSlot({
-    ...loopRunsTrail({ level: "runs", onBack: openLoops, openLoops }),
+    ...loopRunsTrail({ level: "runs", onBack: openLoops, openLoops }, locale),
     toolbar: showToolbar ? <LoopRunsToolbar route={route} search={search} /> : undefined,
   });
 

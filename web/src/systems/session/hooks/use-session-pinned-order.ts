@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -97,6 +98,8 @@ export function useSessionPinnedOrder(
   pair: SessionListPair | null,
   currentSessions?: readonly SessionPayload[]
 ): ((sessionIds: readonly string[]) => void) | undefined {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(pair?.computerId);
   const remote = isRemoteComputerId(computerId);
@@ -161,7 +164,7 @@ export function useSessionPinnedOrder(
           queryClient.setQueryData<CatalogEnvelope>(key, before);
         }
       }
-      toast.error(m.session_actions_couldnt_reorder_the_pinned_sessions(), {
+      toast.error(m.session_actions_couldnt_reorder_the_pinned_sessions({}, { locale }), {
         description: error instanceof Error ? error.message : undefined,
       });
     },

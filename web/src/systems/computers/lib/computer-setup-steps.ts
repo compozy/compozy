@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 
 import type { StepProgressItem } from "../components/step-progress-list";
@@ -24,37 +25,40 @@ export interface BuildSshSetupStepsOptions {
  * Builds the canonical 7-step SSH setup sequence (`admit, verify, connect,
  * install, service, link, forward`) in product language (`_uiux.md` U2).
  */
-export function buildSshSetupSteps({
-  stage,
-  hostLabel = "staging-box",
-  targetAddress = "deploy@10.0.0.71",
-  useExistingInstall = false,
-  trustPromptNode,
-  secretPromptNode,
-  planLimitPromptNode,
-  unsupportedPromptNode,
-  retryAction,
-}: BuildSshSetupStepsOptions): StepProgressItem[] {
+export function buildSshSetupSteps(
+  {
+    stage,
+    hostLabel = "staging-box",
+    targetAddress = "deploy@10.0.0.71",
+    useExistingInstall = false,
+    trustPromptNode,
+    secretPromptNode,
+    planLimitPromptNode,
+    unsupportedPromptNode,
+    retryAction,
+  }: BuildSshSetupStepsOptions,
+  locale: Locale = getLocale()
+): StepProgressItem[] {
   const installTitle = useExistingInstall
-    ? m.computers_ssh_use_version()
-    : m.computers_ssh_install_version();
+    ? m.computers_ssh_use_version({}, { locale })
+    : m.computers_ssh_install_version({}, { locale });
 
   if (stage === "plan_limit") {
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "failed",
-        detail: m.computers_ssh_free_limit(),
-        caption: m.computers_ssh_free_upgrade(),
+        detail: m.computers_ssh_free_limit({}, { locale }),
+        caption: m.computers_ssh_free_upgrade({}, { locale }),
         prompt: planLimitPromptNode,
       },
-      { id: "verify", title: m.computers_ssh_verify_release(), status: "pending" },
-      { id: "connect", title: m.computers_ssh_connect(), status: "pending" },
+      { id: "verify", title: m.computers_ssh_verify_release({}, { locale }), status: "pending" },
+      { id: "connect", title: m.computers_ssh_connect({}, { locale }), status: "pending" },
       { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-      { id: "link", title: m.computers_ssh_link(), status: "pending" },
-      { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+      { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+      { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+      { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
 
@@ -63,28 +67,28 @@ export function buildSshSetupSteps({
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_unlimited(),
+        detail: m.computers_ssh_unlimited({}, { locale }),
       },
       {
         id: "verify",
-        title: m.computers_ssh_verify_release(),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: "v0.8.0 · Sigstore",
       },
       {
         id: "connect",
-        title: m.computers_ssh_connect(),
+        title: m.computers_ssh_connect({}, { locale }),
         status: isChanged ? "failed" : "needs_input",
         detail: targetAddress,
-        caption: isChanged ? undefined : m.computers_ssh_verify_host(),
+        caption: isChanged ? undefined : m.computers_ssh_verify_host({}, { locale }),
         prompt: trustPromptNode,
       },
       { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-      { id: "link", title: m.computers_ssh_link(), status: "pending" },
-      { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+      { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+      { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+      { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
 
@@ -92,28 +96,28 @@ export function buildSshSetupSteps({
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_unlimited(),
+        detail: m.computers_ssh_unlimited({}, { locale }),
       },
       {
         id: "verify",
-        title: m.computers_ssh_verify_release(),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: "v0.8.0 · Sigstore",
       },
       {
         id: "connect",
-        title: m.computers_ssh_connect(),
+        title: m.computers_ssh_connect({}, { locale }),
         status: "needs_input",
         detail: targetAddress,
-        caption: m.computers_ssh_asked({ host: hostLabel }),
+        caption: m.computers_ssh_asked({ host: hostLabel }, { locale }),
         prompt: secretPromptNode,
       },
       { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-      { id: "link", title: m.computers_ssh_link(), status: "pending" },
-      { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+      { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+      { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+      { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
 
@@ -121,28 +125,28 @@ export function buildSshSetupSteps({
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_unlimited(),
+        detail: m.computers_ssh_unlimited({}, { locale }),
       },
       {
         id: "verify",
-        title: m.computers_ssh_verify_release(),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: "v0.8.0 · Sigstore",
       },
       {
         id: "connect",
-        title: m.computers_ssh_connect(),
+        title: m.computers_ssh_connect({}, { locale }),
         status: "failed",
         detail: "admin@10.0.0.99 · windows_x86_64",
-        caption: m.computers_ssh_unsupported(),
+        caption: m.computers_ssh_unsupported({}, { locale }),
         prompt: unsupportedPromptNode,
       },
       { id: "install", title: installTitle, status: "pending" },
-      { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-      { id: "link", title: m.computers_ssh_link(), status: "pending" },
-      { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+      { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+      { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+      { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
 
@@ -150,19 +154,19 @@ export function buildSshSetupSteps({
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_unlimited(),
+        detail: m.computers_ssh_unlimited({}, { locale }),
       },
       {
         id: "verify",
-        title: m.computers_ssh_verify_release(),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: "v0.8.0 · Sigstore",
       },
       {
         id: "connect",
-        title: m.computers_ssh_connect(),
+        title: m.computers_ssh_connect({}, { locale }),
         status: "done",
         detail: `${targetAddress} · linux_x86_64`,
       },
@@ -174,9 +178,9 @@ export function buildSshSetupSteps({
         outputLine: SSH_DOWNLOAD_FAILURE_FIXTURE.outputLine,
         action: retryAction,
       },
-      { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-      { id: "link", title: m.computers_ssh_link(), status: "pending" },
-      { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+      { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+      { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+      { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
 
@@ -184,33 +188,38 @@ export function buildSshSetupSteps({
     return [
       {
         id: "admit",
-        title: m.computers_ssh_check_plan(),
+        title: m.computers_ssh_check_plan({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_unlimited(),
+        detail: m.computers_ssh_unlimited({}, { locale }),
       },
       {
         id: "verify",
-        title: m.computers_ssh_verify_release(),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: "v0.8.0 · Sigstore",
       },
       {
         id: "connect",
-        title: m.computers_ssh_connect(),
+        title: m.computers_ssh_connect({}, { locale }),
         status: "done",
         detail: `${targetAddress} · linux_x86_64`,
       },
       { id: "install", title: installTitle, status: "done", detail: "v0.8.0" },
       {
         id: "service",
-        title: m.computers_ssh_start_service(),
+        title: m.computers_ssh_start_service({}, { locale }),
         status: "done",
         detail: "systemd --user",
       },
-      { id: "link", title: m.computers_ssh_link(), status: "done", detail: OWNER_EMAIL },
+      {
+        id: "link",
+        title: m.computers_ssh_link({}, { locale }),
+        status: "done",
+        detail: OWNER_EMAIL,
+      },
       {
         id: "forward",
-        title: m.computers_ssh_open(),
+        title: m.computers_ssh_open({}, { locale }),
         status: "done",
         detail: `via SSH ${targetAddress}`,
       },
@@ -221,19 +230,19 @@ export function buildSshSetupSteps({
   return [
     {
       id: "admit",
-      title: m.computers_ssh_check_plan(),
+      title: m.computers_ssh_check_plan({}, { locale }),
       status: "done",
-      detail: m.computers_ssh_unlimited(),
+      detail: m.computers_ssh_unlimited({}, { locale }),
     },
     {
       id: "verify",
-      title: m.computers_ssh_verify_release(),
+      title: m.computers_ssh_verify_release({}, { locale }),
       status: "done",
       detail: "v0.8.0 · Sigstore",
     },
     {
       id: "connect",
-      title: m.computers_ssh_connect(),
+      title: m.computers_ssh_connect({}, { locale }),
       status: "done",
       detail: `${targetAddress} · linux_x86_64`,
     },
@@ -241,55 +250,61 @@ export function buildSshSetupSteps({
       id: "install",
       title: installTitle,
       status: "running",
-      detail: m.computers_ssh_download(),
+      detail: m.computers_ssh_download({}, { locale }),
     },
-    { id: "service", title: m.computers_ssh_start_service(), status: "pending" },
-    { id: "link", title: m.computers_ssh_link(), status: "pending" },
-    { id: "forward", title: m.computers_ssh_open(), status: "pending" },
+    { id: "service", title: m.computers_ssh_start_service({}, { locale }), status: "pending" },
+    { id: "link", title: m.computers_ssh_link({}, { locale }), status: "pending" },
+    { id: "forward", title: m.computers_ssh_open({}, { locale }), status: "pending" },
   ];
 }
 
 export function buildSshUpdateSteps(
   state: UpdateRunState,
-  computerName: string
+  computerName: string,
+  locale: Locale = getLocale()
 ): StepProgressItem[] {
   if (state === "provenance_failed") {
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version(),
+        title: m.computers_ssh_verify_version({}, { locale }),
         status: "failed",
-        caption: m.computers_ssh_verification_failed(),
+        caption: m.computers_ssh_verification_failed({}, { locale }),
       },
-      { id: "install", title: m.computers_ssh_install_version(), status: "pending" },
+      { id: "install", title: m.computers_ssh_install_version({}, { locale }), status: "pending" },
       {
         id: "restart",
-        title: m.computers_ssh_restart({ computer: computerName }),
+        title: m.computers_ssh_restart({ computer: computerName }, { locale }),
         status: "pending",
       },
-      { id: "reconnect", title: m.computers_ssh_open(), status: "pending" },
+      { id: "reconnect", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
   if (state === "done") {
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version(),
+        title: m.computers_ssh_verify_version({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_verified(),
+        detail: m.computers_ssh_verified({}, { locale }),
       },
-      { id: "install", title: m.computers_ssh_install_version(), status: "done", detail: "v0.8.0" },
+      {
+        id: "install",
+        title: m.computers_ssh_install_version({}, { locale }),
+        status: "done",
+        detail: "v0.8.0",
+      },
       {
         id: "restart",
-        title: m.computers_ssh_restart({ computer: computerName }),
+        title: m.computers_ssh_restart({ computer: computerName }, { locale }),
         status: "done",
         detail: "systemd --user",
       },
       {
         id: "reconnect",
-        title: m.computers_ssh_open(),
+        title: m.computers_ssh_open({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_connected(),
+        detail: m.computers_ssh_connected({}, { locale }),
       },
     ];
   }
@@ -297,67 +312,70 @@ export function buildSshUpdateSteps(
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version(),
+        title: m.computers_ssh_verify_version({}, { locale }),
         status: "done",
-        detail: m.computers_ssh_verified(),
+        detail: m.computers_ssh_verified({}, { locale }),
       },
       {
         id: "install",
-        title: m.computers_ssh_install_version(),
+        title: m.computers_ssh_install_version({}, { locale }),
         status: "running",
-        detail: m.computers_ssh_upload(),
+        detail: m.computers_ssh_upload({}, { locale }),
       },
       {
         id: "restart",
-        title: m.computers_ssh_restart({ computer: computerName }),
+        title: m.computers_ssh_restart({ computer: computerName }, { locale }),
         status: "pending",
       },
-      { id: "reconnect", title: m.computers_ssh_open(), status: "pending" },
+      { id: "reconnect", title: m.computers_ssh_open({}, { locale }), status: "pending" },
     ];
   }
   return [
-    { id: "verify", title: m.computers_ssh_verify_version(), status: "pending" },
-    { id: "install", title: m.computers_ssh_install_version(), status: "pending" },
+    { id: "verify", title: m.computers_ssh_verify_version({}, { locale }), status: "pending" },
+    { id: "install", title: m.computers_ssh_install_version({}, { locale }), status: "pending" },
     {
       id: "restart",
-      title: m.computers_ssh_restart({ computer: computerName }),
+      title: m.computers_ssh_restart({ computer: computerName }, { locale }),
       status: "pending",
     },
-    { id: "reconnect", title: m.computers_ssh_open(), status: "pending" },
+    { id: "reconnect", title: m.computers_ssh_open({}, { locale }), status: "pending" },
   ];
 }
 
-export function buildHealthyDiagnosisSteps(computer: ComputerFixture): StepProgressItem[] {
+export function buildHealthyDiagnosisSteps(
+  computer: ComputerFixture,
+  locale: Locale = getLocale()
+): StepProgressItem[] {
   return [
     {
       id: "cloud",
-      title: m.computers_compozy_cloud(),
+      title: m.computers_compozy_cloud({}, { locale }),
       status: "done",
-      detail: m.computers_ssh_age(),
-      caption: m.computers_ssh_verified_grant(),
+      detail: m.computers_ssh_age({}, { locale }),
+      caption: m.computers_ssh_verified_grant({}, { locale }),
     },
     {
       id: "route",
-      title: m.computers_ssh_route(),
+      title: m.computers_ssh_route({}, { locale }),
       status: "done",
-      detail: m.computers_ssh_age(),
+      detail: m.computers_ssh_age({}, { locale }),
       caption: computer.routeInUse
-        ? m.computers_ssh_route_connected({ route: computer.routeInUse.label })
-        : m.computers_ssh_healthy(),
+        ? m.computers_ssh_route_connected({ route: computer.routeInUse.label }, { locale })
+        : m.computers_ssh_healthy({}, { locale }),
     },
     {
       id: "computer",
-      title: m.computers_ssh_computer(),
+      title: m.computers_ssh_computer({}, { locale }),
       status: "done",
-      detail: m.computers_ssh_age(),
+      detail: m.computers_ssh_age({}, { locale }),
       caption: `CompozyOS ${computer.version}`,
     },
     {
       id: "sign_in",
-      title: m.computers_ssh_sign_in(),
+      title: m.computers_ssh_sign_in({}, { locale }),
       status: "done",
-      detail: m.computers_ssh_age(),
-      caption: m.computers_ssh_granted({ count: computer.scopes.length }),
+      detail: m.computers_ssh_age({}, { locale }),
+      caption: m.computers_ssh_granted({ count: computer.scopes.length }, { locale }),
     },
   ];
 }

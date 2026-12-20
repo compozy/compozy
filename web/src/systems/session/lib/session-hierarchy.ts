@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { StateGlyphState } from "@compozy/ui";
 
@@ -196,11 +197,12 @@ const CHILD_SIGNAL_RANK: Record<ChildSessionSignalState, number> = {
  * work is an inbox item, not an escalation.
  */
 export function childSessionSignalState(
-  children: readonly SessionPayload[]
+  children: readonly SessionPayload[],
+  locale: Locale = getLocale()
 ): ChildSessionSignalState | null {
   let signal: ChildSessionSignalState | null = null;
   for (const child of children) {
-    const { state } = sessionBadgeSignal(child.badge);
+    const { state } = sessionBadgeSignal(child.badge, undefined, locale);
     if (state !== "attention" && state !== "failed" && state !== "running") continue;
     if (signal === null || CHILD_SIGNAL_RANK[state] > CHILD_SIGNAL_RANK[signal]) signal = state;
   }
@@ -218,13 +220,14 @@ export interface ChildSessionSummary {
 
 /** Summarize only reported states. A finished, failed or unknown child is not idle. */
 export function childSessionSummary(
-  children: readonly SessionPayload[]
+  children: readonly SessionPayload[],
+  locale: Locale = getLocale()
 ): ChildSessionSummary | null {
   let needsYou = 0;
   let working = 0;
   let idle = 0;
   for (const child of children) {
-    const { state } = sessionBadgeSignal(child.badge);
+    const { state } = sessionBadgeSignal(child.badge, undefined, locale);
     if (state === "attention") needsYou += 1;
     else if (state === "running") working += 1;
     else if (child.badge === "idle") idle += 1;
@@ -232,13 +235,13 @@ export function childSessionSummary(
   if (!needsYou && !working && !idle) return null;
   const activity = [
     needsYou &&
-      `${needsYou} ${needsYou === 1 ? m.session_list_needs_you_2() : m.session_list_need_you()}`,
-    working && m.session_list_working_working({ working }),
-    idle && m.session_list_idle_idle({ idle }),
+      `${needsYou} ${needsYou === 1 ? m.session_list_needs_you_2({}, { locale }) : m.session_list_need_you({}, { locale })}`,
+    working && m.session_list_working_working({ working }, { locale }),
+    idle && m.session_list_idle_idle({ idle }, { locale }),
   ]
     .filter(Boolean)
     .join(" · ");
-  const text = `${children.length} ${children.length === 1 ? m.session_list_session() : m.session_list_sessions()} · ${activity}`;
+  const text = `${children.length} ${children.length === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })} · ${activity}`;
   return { needsYou, working, idle, activity, text };
 }
 
@@ -246,8 +249,11 @@ export function childSessionSummary(
  * Active child work: a child that needs you, failed or stalled, or is in
  * flight — the states a folded branch signals on its toggle.
  */
-export function isActiveChildSession(session: SessionPayload): boolean {
-  const { state } = sessionBadgeSignal(session.badge);
+export function isActiveChildSession(
+  session: SessionPayload,
+  locale: Locale = getLocale()
+): boolean {
+  const { state } = sessionBadgeSignal(session.badge, undefined, locale);
   return state === "attention" || state === "failed" || state === "running";
 }
 
@@ -256,9 +262,12 @@ export function isActiveChildSession(session: SessionPayload): boolean {
  * hides it behind "Show more". Both parts keep their incoming list order, so
  * ties stay stable and a child returns to its place once it settles.
  */
-export function activeChildSessionsFirst(children: readonly SessionPayload[]): SessionPayload[] {
+export function activeChildSessionsFirst(
+  children: readonly SessionPayload[],
+  locale: Locale = getLocale()
+): SessionPayload[] {
   const active: SessionPayload[] = [];
   const rest: SessionPayload[] = [];
-  for (const child of children) (isActiveChildSession(child) ? active : rest).push(child);
+  for (const child of children) (isActiveChildSession(child, locale) ? active : rest).push(child);
   return [...active, ...rest];
 }

@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { Chart, Empty, Eyebrow, Panel, PillGroup, Section } from "@compozy/ui";
@@ -22,13 +22,13 @@ export interface HomeUsageChartProps {
   onWindowChange: (window: HomeUsageWindow) => void;
 }
 
-function usageFigure(usage: HomeOverview["usage"]): string {
+function usageFigure(usage: HomeOverview["usage"], locale: Locale = getLocale()): string {
   const cost = usage.estimated_cost;
   if (cost === undefined || cost === null) {
     if (usage.cost_status === "included") {
-      return m.dashboard_cost_included_length_days({ length: usage.days.length });
+      return m.dashboard_cost_included_length_days({ length: usage.days.length }, { locale });
     }
-    return m.dashboard_length_days({ length: usage.days.length });
+    return m.dashboard_length_days({ length: usage.days.length }, { locale });
   }
   const head = [
     "≈",
@@ -38,11 +38,11 @@ function usageFigure(usage: HomeOverview["usage"]): string {
       useGrouping: false,
     }),
     usage.cost_currency,
-    m.dashboard_estimate(),
+    m.dashboard_estimate({}, { locale }),
   ]
     .filter(part => part !== undefined && part !== null && part !== "")
     .join(" ");
-  return m.dashboard_head_length_days({ head, length: usage.days.length });
+  return m.dashboard_head_length_days({ head, length: usage.days.length }, { locale });
 }
 
 /**
@@ -101,7 +101,7 @@ export function HomeUsageChart({
           <span className="text-kpi-value font-semibold text-fg-strong tabular-nums">
             {formatHomeTokens(usage.total_tokens)}
           </span>
-          <span className="text-small-body text-subtle">{usageFigure(usage)}</span>
+          <span className="text-small-body text-subtle">{usageFigure(usage, locale)}</span>
         </div>
         {hasData ? (
           <Chart

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_content";
 import { useLocale } from "@compozy/i18n/react";
 import { cn } from "../../lib/utils";
@@ -65,7 +66,8 @@ interface GroupNames {
 function groupNames(
   group: LaneArcGroup,
   shortName: ReadonlyMap<string, string>,
-  fullName: ReadonlyMap<string, string>
+  fullName: ReadonlyMap<string, string>,
+  locale: Locale
 ): GroupNames {
   const short = (id: string) => shortName.get(id) ?? id;
   const full = (id: string) => fullName.get(id) ?? id;
@@ -76,19 +78,22 @@ function groupNames(
     fullFrom: full(group.fromLane),
     fullTo: targets.map(full).join(", "),
     members: group.members
-      .map(member => `${short(member.arc.toLane)} ${formatLaneClock(member.atMs)}`)
+      .map(member => `${short(member.arc.toLane)} ${formatLaneClock(member.atMs, locale)}`)
       .join(", "),
   };
 }
 
-function inspection(group: LaneArcGroup, names: GroupNames): LaneChartInspection {
+function inspection(group: LaneArcGroup, names: GroupNames, locale: Locale): LaneChartInspection {
   const single = group.members.length === 1 ? group.members[0] : undefined;
   return {
     id: group.id,
-    laneTitle: m.ui_content_time_range({ fullFrom: names.fullFrom, fullTo: names.fullTo }),
+    laneTitle: m.ui_content_time_range(
+      { fullFrom: names.fullFrom, fullTo: names.fullTo },
+      { locale }
+    ),
     label: group.label,
     detail: single
-      ? `${single.arc.detail ?? group.label} · ${formatLaneClock(single.atMs)}`
+      ? `${single.arc.detail ?? group.label} · ${formatLaneClock(single.atMs, locale)}`
       : names.members,
   };
 }
@@ -137,7 +142,7 @@ function ArcHandle({
             data-arc-count={count > 1 ? count : undefined}
             data-arc-kind={group.kind}
             data-slot="lane-chart-arc-handle"
-            onClick={() => onInspect(inspection(group, names))}
+            onClick={() => onInspect(inspection(group, names, locale))}
             style={{ left: laneAxisCssAt(group.point, totalBreaks), top: midY }}
             type="button"
           />
@@ -244,7 +249,7 @@ export function LaneChartArcsOverlay({
         <ArcHandle
           group={group}
           key={`handle-${group.id}`}
-          names={groupNames(group, shortName, fullName)}
+          names={groupNames(group, shortName, fullName, locale)}
           onInspect={onInspect}
           selected={inspectedId === group.id}
           totalBreaks={breaks.length}

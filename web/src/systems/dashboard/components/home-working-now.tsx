@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
@@ -44,6 +45,8 @@ export interface HomeWorkingNowProps {
 }
 
 function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+  const locale = useLocale();
+
   // An unnamed session falls back to its agent, which reads by label, never by slug.
   const { label } = useAgentIdentityView(card.agentName, card.agentScope);
   const title = card.title === card.agentName ? label : card.title;
@@ -79,7 +82,7 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
         </p>
       </div>
       <span className="text-meta tabular-nums text-muted-foreground">
-        {formatHomeDurationSeconds(ticked, "clock")}
+        {formatHomeDurationSeconds(ticked, "clock", locale)}
       </span>
     </div>
   );
@@ -100,6 +103,8 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
 }
 
 function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds: number }) {
+  const locale = useLocale();
+
   const ticked =
     card.elapsedBaseSeconds + Math.max(0, nowSeconds - Math.floor(card.baseAtMs / 1000));
   const stepsTotal = card.stepsTotal ?? 0;
@@ -141,7 +146,7 @@ function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds
           </span>
         ) : null}
         <span className="text-meta tabular-nums text-muted-foreground">
-          {formatHomeDurationSeconds(ticked, "clock")}
+          {formatHomeDurationSeconds(ticked, "clock", locale)}
         </span>
       </span>
     </div>
@@ -248,7 +253,10 @@ function HomeWorkingNowPartialNote() {
   );
 }
 
-function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
+function resolveWorkingNowGroups(
+  props: HomeWorkingNowProps,
+  locale: Locale = getLocale()
+): {
   sessions: HomeRunCardModel[];
   loops: HomeRunCardModel[];
   sessionTotal: number;
@@ -270,7 +278,9 @@ function resolveWorkingNowGroups(props: HomeWorkingNowProps): {
     loopTotal,
     both,
     headerLinkTo: loopsOnly ? "/loop-runs" : "/sessions",
-    headerLinkLabel: loopsOnly ? m.dashboard_open_loop_runs() : m.dashboard_open_sessions(),
+    headerLinkLabel: loopsOnly
+      ? m.dashboard_open_loop_runs({}, { locale })
+      : m.dashboard_open_sessions({}, { locale }),
   };
 }
 
@@ -352,7 +362,7 @@ export function HomeWorkingNow(props: HomeWorkingNowProps) {
   const { cards, total, status, errorMessage, liveEnabled = true } = props;
   const nowSeconds = useElapsedNowSeconds(liveEnabled);
   const sessionCreate = useSessionCreateActions();
-  const groups = resolveWorkingNowGroups(props);
+  const groups = resolveWorkingNowGroups(props, locale);
 
   // Its own read is still out: the zone in its loading shape, not a count of zero.
   if (status === "loading" && cards.length === 0) {

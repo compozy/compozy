@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -53,20 +54,26 @@ export async function cancelQueuedSessionPrompt(
     throwQueueEntryError(
       response,
       error,
-      m.session_api_failed_to_cancel_queued_prompt_queue_entry_id({
-        queue_entry_id: queueEntryId,
-        id,
-      }),
+      m.session_api_failed_to_cancel_queued_prompt_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_cancel_queued_prompt_queue_entry_id({
-      queue_entry_id: queueEntryId,
-      id,
-    })
+    m.session_api_failed_to_cancel_queued_prompt_queue_entry_id(
+      {
+        queue_entry_id: queueEntryId,
+        id,
+      },
+      { locale: getLocale() }
+    )
   ).prompt;
 }
 
@@ -97,14 +104,14 @@ export async function clearSessionInputs(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_clear_the_queue_for_session_id({ id }),
+      m.session_api_failed_to_clear_the_queue_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_clear_the_queue_for_session_id({ id })
+    m.session_api_failed_to_clear_the_queue_for_session_id({ id }, { locale: getLocale() })
   );
 }
 
@@ -125,14 +132,14 @@ export async function fetchSessionInputs(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id }),
+      m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id }, { locale: getLocale() }),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id })
+    m.session_api_failed_to_fetch_pending_inputs_for_session_id({ id }, { locale: getLocale() })
   );
 }
 
@@ -162,20 +169,26 @@ export async function replaceSessionInput(
     throwQueueEntryError(
       response,
       error,
-      m.session_api_failed_to_replace_pending_input_queue_entry_id({
-        queue_entry_id: queueEntryId,
-        id,
-      }),
+      m.session_api_failed_to_replace_pending_input_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_replace_pending_input_queue_entry_id({
-      queue_entry_id: queueEntryId,
-      id,
-    })
+    m.session_api_failed_to_replace_pending_input_queue_entry_id(
+      {
+        queue_entry_id: queueEntryId,
+        id,
+      },
+      { locale: getLocale() }
+    )
   ).input;
 }
 
@@ -205,16 +218,22 @@ export async function promoteSessionInputToSteer(
     throwQueueEntryError(
       response,
       error,
-      m.session_api_failed_to_steer_pending_input_queue_entry_id({
-        queue_entry_id: queueEntryId,
-        id,
-      }),
+      m.session_api_failed_to_steer_pending_input_queue_entry_id(
+        {
+          queue_entry_id: queueEntryId,
+          id,
+        },
+        { locale: getLocale() }
+      ),
       id
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_steer_pending_input_queue_entry_id({ queue_entry_id: queueEntryId, id })
+    m.session_api_failed_to_steer_pending_input_queue_entry_id(
+      { queue_entry_id: queueEntryId, id },
+      { locale: getLocale() }
+    )
   ).prompt;
 }

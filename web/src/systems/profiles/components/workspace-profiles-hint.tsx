@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/profiles";
 import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
@@ -39,7 +40,7 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
       <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-info" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <span className="me-auto min-w-0 grow basis-48 text-small-body wrap-anywhere text-fg">
-          {workspaceProfileHintLabel(absent)}
+          {workspaceProfileHintLabel(absent, locale)}
         </span>
         {absent.map(hint => (
           <Button
@@ -67,16 +68,25 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
   );
 }
 
-function workspaceProfileHintLabel(hints: readonly WorkspaceProfileHint[]): string {
+function workspaceProfileHintLabel(
+  hints: readonly WorkspaceProfileHint[],
+  locale: Locale = getLocale()
+): string {
   const names = hints.map(hint => hint.name);
   if (names.length === 1) {
-    return m.profiles_this_project_includes_settings_for_the_profile_create({
-      value: names[0] ?? "",
-    });
+    return m.profiles_this_project_includes_settings_for_the_profile_create(
+      {
+        value: names[0] ?? "",
+      },
+      { locale }
+    );
   }
   const last = names.at(-1) ?? "";
-  return m.profiles_this_project_includes_settings_for_the_profiles_and({
-    names: names.slice(0, -1).join(", "),
-    last,
-  });
+  return m.profiles_this_project_includes_settings_for_the_profiles_and(
+    {
+      names: names.slice(0, -1).join(", "),
+      last,
+    },
+    { locale }
+  );
 }

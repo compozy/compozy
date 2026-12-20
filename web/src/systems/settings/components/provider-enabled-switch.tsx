@@ -74,10 +74,16 @@ export function ProviderEnabledSwitch({
                 { locale }
               )}
             >
-              {m.settings_providers_choose_another_default_provider_before_disabling_this_one()}
+              {m.settings_providers_choose_another_default_provider_before_disabling_this_one(
+                {},
+                { locale }
+              )}
             </HelpTip>
             <span className="sr-only" id={lockId}>
-              {m.settings_providers_choose_another_default_provider_before_disabling_this_one()}
+              {m.settings_providers_choose_another_default_provider_before_disabling_this_one(
+                {},
+                { locale }
+              )}
             </span>
           </>
         ) : null}

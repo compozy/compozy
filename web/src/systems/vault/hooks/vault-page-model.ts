@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/vault";
 import { VaultApiError } from "../adapters/vault-api";
 import type { VaultNamespaceFilter } from "../lib/vault-route-search";
@@ -55,7 +56,8 @@ interface VaultEditorCheck {
 function checkVaultEditor(
   editor: VaultEditorState,
   inventory: readonly VaultSecret[] | undefined,
-  inventoryReady: boolean
+  inventoryReady: boolean,
+  locale: Locale = getLocale()
 ): VaultEditorCheck {
   if (editor.mode !== "create") {
     return { editorRef: "", editorRefExists: false, editorIsValid: false };
@@ -71,7 +73,7 @@ function checkVaultEditor(
     editorIsValid:
       editorRef !== "" &&
       !editorRef.endsWith("/") &&
-      !browserSecretNameError(editorRef) &&
+      !browserSecretNameError(editorRef, locale) &&
       editor.draft.secretValue.trim() !== "" &&
       !overwriteBlocked,
   };
@@ -88,13 +90,15 @@ interface VaultInventoryStatus {
 function vaultSelectionError(
   routeRef: string | null,
   inventory: VaultInventoryStatus,
-  selectedSecret: VaultSecret | null
+  selectedSecret: VaultSecret | null,
+  locale: Locale = getLocale()
 ): string | null {
   if (routeRef === null || inventory.isFetching) return null;
   if (inventory.isError) {
-    return vaultErrorMessage(inventory.error) ?? m.vault_vault_secret_unavailable();
+    return vaultErrorMessage(inventory.error) ?? m.vault_vault_secret_unavailable({}, { locale });
   }
-  if (inventory.isSuccess && selectedSecret === null) return m.vault_vault_secret_not_found();
+  if (inventory.isSuccess && selectedSecret === null)
+    return m.vault_vault_secret_not_found({}, { locale });
   return null;
 }
 

@@ -67,7 +67,7 @@ function SubagentListPane({
           </PopoverTitle>
           {counts.total > 0 ? (
             <span className="ml-auto text-transcript-meta text-muted-foreground tabular-nums">
-              {subagentFinishedLabel(counts)}
+              {subagentFinishedLabel(counts, locale)}
             </span>
           ) : null}
         </div>
@@ -99,6 +99,8 @@ export function SubagentPanel({
   stale = false,
   ...list
 }: SubagentPanelProps) {
+  const locale = useLocale();
+
   const { subagents, onSelect, onOpen, onStop } = list;
   const reduced = useReducedMotionConfig();
   const selected = subagents.find(subagent => subagent.id === selectedId) ?? null;
@@ -147,7 +149,7 @@ export function SubagentPanel({
                 setView(next);
               }}
               stale={stale}
-              view={subagentRosterViewWith(subagents, view, returningTo)}
+              view={subagentRosterViewWith(subagents, view, returningTo, locale)}
             />
           )}
         </motionElement.div>

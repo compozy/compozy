@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_management";
 /**
  * Maps the controller's preflight (`POST /api/session-moves/preflight`) to the move dialog's view
@@ -103,7 +103,8 @@ export function sessionMoveReleaseHold(
 function targetRow(
   target: SessionMovePreflightTarget,
   mark: SessionMoveComputerMarkLookup,
-  sessionModel: string
+  sessionModel: string,
+  locale: Locale = getLocale()
 ): SessionMoveTargetRow {
   const clone = preflightAddProject(target);
   const release = preflightReleasePreview(target);
@@ -115,9 +116,10 @@ function targetRow(
   const fallback =
     target.runtime?.fallback === true
       ? {
-          model: sessionModel || m.session_management_this_sessions_model(),
+          model: sessionModel || m.session_management_this_sessions_model({}, { locale }),
           // An agent without a pinned model runs its provider's default on the target.
-          fallback: target.runtime.model || m.session_management_agent_model_fallback(),
+          fallback:
+            target.runtime.model || m.session_management_agent_model_fallback({}, { locale }),
         }
       : null;
   // A missing project the target can clone and a branch held by this session's kept worktree
@@ -131,7 +133,10 @@ function targetRow(
     projectPath: target.project?.path ?? null,
     refusal: refused
       ? target.refusal?.message ||
-        m.session_management_computer_name_cant_take_it({ computer_name: target.computer_name })
+        m.session_management_computer_name_cant_take_it(
+          { computer_name: target.computer_name },
+          { locale }
+        )
       : null,
     permissionWarnings: (target.warnings ?? []).map(warning => ({
       code: warning.code,
@@ -139,7 +144,10 @@ function targetRow(
     })),
     // The refusal names no clone path: the target clones into its projects folder.
     clone: clone
-      ? { originUrl: clone.originUrl, path: m.session_management_the_projects_folder() }
+      ? {
+          originUrl: clone.originUrl,
+          path: m.session_management_the_projects_folder({}, { locale }),
+        }
       : null,
     derivedBranch: derived,
     runtimeFallback: fallback,
@@ -155,9 +163,10 @@ function targetRow(
 export function sessionMoveTargetRows(
   response: SessionMovePreflightResponse,
   mark: SessionMoveComputerMarkLookup,
-  sessionModel = ""
+  sessionModel = "",
+  locale: Locale = getLocale()
 ): SessionMoveTargetRow[] {
-  const rows = response.targets.map(target => targetRow(target, mark, sessionModel));
+  const rows = response.targets.map(target => targetRow(target, mark, sessionModel, locale));
   return [...rows.filter(row => row.refusal === null), ...rows.filter(row => row.refusal !== null)];
 }
 
@@ -209,11 +218,14 @@ export function sessionMoveMonitorsCancelled(response: SessionMovePreflightRespo
 }
 
 /** A pull request watch the target recreates, as the note names it. */
-export function sessionMovePullRequestLabel(response: SessionMovePreflightResponse): string | null {
+export function sessionMovePullRequestLabel(
+  response: SessionMovePreflightResponse,
+  locale: Locale = getLocale()
+): string | null {
   return response.monitors.some(
     monitor => monitor.kind === "pull_request" && monitor.recreate_on_target
   )
-    ? m.session_management_the_pull_request()
+    ? m.session_management_the_pull_request({}, { locale })
     : null;
 }
 
@@ -228,24 +240,25 @@ export function sessionMoveAccessReason(
   return null;
 }
 
-const ACCESS_ACTION = {
-  upgrade: {
-    get error() {
-      return m.session_management_moving_sessions_needs_compozy_pro();
+const ACCESS_ACTION = (locale: Locale) =>
+  ({
+    upgrade: {
+      get error() {
+        return m.session_management_moving_sessions_needs_compozy_pro({}, { locale });
+      },
+      get label() {
+        return m.session_management_upgrade({}, { locale });
+      },
     },
-    get label() {
-      return m.session_management_upgrade();
+    link: {
+      get error() {
+        return m.session_management_link_this_computer_to_your_account_to_move({}, { locale });
+      },
+      get label() {
+        return m.session_management_link_this_computer({}, { locale });
+      },
     },
-  },
-  link: {
-    get error() {
-      return m.session_management_link_this_computer_to_your_account_to_move();
-    },
-    get label() {
-      return m.session_management_link_this_computer();
-    },
-  },
-} as const;
+  }) as const;
 
 export function sessionMoveRequestFeedback(
   live: SessionMoveRequestStatus,
@@ -257,7 +270,8 @@ export function sessionMoveRequestFeedback(
     retryPreflight: (() => void) | undefined;
     error: string | null;
   },
-  onAccess: Record<SessionMoveAccessReason, () => void>
+  onAccess: Record<SessionMoveAccessReason, () => void>,
+  locale: Locale = getLocale()
 ) {
   const { accessReason, sessionRefusal, preflightError, retryPreflight, error } = feedback;
   let status = live;
@@ -270,14 +284,14 @@ export function sessionMoveRequestFeedback(
     status,
     error:
       preflightError ??
-      (accessReason ? ACCESS_ACTION[accessReason].error : null) ??
+      (accessReason ? ACCESS_ACTION(locale)[accessReason].error : null) ??
       sessionRefusal?.message ??
       error,
     errorTone: accessReason ? ("brand" as const) : ("destructive" as const),
     errorAction: accessReason
-      ? { label: ACCESS_ACTION[accessReason].label, onAction: onAccess[accessReason] }
+      ? { label: ACCESS_ACTION(locale)[accessReason].label, onAction: onAccess[accessReason] }
       : retryPreflight
-        ? { label: m.session_management_try_again(), onAction: retryPreflight }
+        ? { label: m.session_management_try_again({}, { locale }), onAction: retryPreflight }
         : null,
   };
 }
@@ -308,7 +322,8 @@ function profileSourceRefusal(targeted: SessionMovePreflightResponse, targetId: 
 export function withTargetPreflight(
   response: SessionMovePreflightResponse | undefined,
   targeted: SessionMovePreflightResponse | undefined,
-  targetId: string | null
+  targetId: string | null,
+  locale: Locale = getLocale()
 ): SessionMovePreflightResponse | undefined {
   if (!response || !targeted || targetId === null) return response;
   const fresh = targeted.targets.find(target => target.computer_id === targetId);
@@ -323,9 +338,12 @@ export function withTargetPreflight(
       eligible: false,
       refusal: targeted.refusal ?? {
         code: "move_preflight_refused",
-        message: m.session_management_couldnt_check_computer_id_for_this_profile({
-          computer_id: target.computer_name || target.computer_id,
-        }),
+        message: m.session_management_couldnt_check_computer_id_for_this_profile(
+          {
+            computer_id: target.computer_name || target.computer_id,
+          },
+          { locale }
+        ),
       },
     };
   });

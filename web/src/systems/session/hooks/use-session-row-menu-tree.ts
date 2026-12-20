@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { MenuTreeNode } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
 import { use } from "react";
@@ -152,6 +153,8 @@ export function useSessionRowMenuTree(
   actions: SessionLifecycleActionHandlers,
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
+  const locale = useLocale();
+
   const requestContinue = use(SessionDeriveContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
   const moveToComputer = use(SessionMoveToComputerContext);
@@ -166,36 +169,39 @@ export function useSessionRowMenuTree(
     profile: session.profile_name,
     ...(remote ? { computerId } : {}),
   });
-  return sessionMenuTree({
-    session,
-    agentLabelOf,
-    actions,
-    testIdPrefix: options.testIdPrefix,
-    alwaysOn,
-    ...localActions,
-    ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
-    ...(openLabelPicker
-      ? {
-          onLabels: (target: SessionPayload) =>
-            openLabelPicker({
-              targets: [target],
-              computerId: sessionComputerOf(target),
-              profileName: target.profile_name,
-              anchorElement: () =>
-                document.querySelector<HTMLElement>(
-                  `[data-testid="session-row-actions-${target.id}"]`
-                ),
-              fallbackAnchorElement: () =>
-                document.querySelector<HTMLElement>(
-                  `[data-testid="session-row-actions-${target.id}"]`
-                ),
-            }),
-        }
-      : {}),
-    onContinue: requestContinue ?? undefined,
-    layout: options.layout,
-    parentArchived,
-    linkedWork: linkedWorkMenu(session, options, openSession, computerId),
-    onCopy: (text, kind) => void copySessionText(text, kind),
-  });
+  return sessionMenuTree(
+    {
+      session,
+      agentLabelOf,
+      actions,
+      testIdPrefix: options.testIdPrefix,
+      alwaysOn,
+      ...localActions,
+      ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
+      ...(openLabelPicker
+        ? {
+            onLabels: (target: SessionPayload) =>
+              openLabelPicker({
+                targets: [target],
+                computerId: sessionComputerOf(target),
+                profileName: target.profile_name,
+                anchorElement: () =>
+                  document.querySelector<HTMLElement>(
+                    `[data-testid="session-row-actions-${target.id}"]`
+                  ),
+                fallbackAnchorElement: () =>
+                  document.querySelector<HTMLElement>(
+                    `[data-testid="session-row-actions-${target.id}"]`
+                  ),
+              }),
+          }
+        : {}),
+      onContinue: requestContinue ?? undefined,
+      layout: options.layout,
+      parentArchived,
+      linkedWork: linkedWorkMenu(session, options, openSession, computerId),
+      onCopy: (text, kind) => void copySessionText(text, kind),
+    },
+    locale
+  );
 }

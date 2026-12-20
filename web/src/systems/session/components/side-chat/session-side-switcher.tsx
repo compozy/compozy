@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -21,18 +22,18 @@ import { SessionSideSignalMark } from "./session-side-signal-mark";
 /** More conversations than this get a filter field (`_uiux.md` S1). */
 const SEARCH_THRESHOLD = 6;
 
-function currentTitle(model: SessionSideHeaderModel): string {
+function currentTitle(model: SessionSideHeaderModel, locale: Locale = getLocale()): string {
   const { current } = model;
   if (current?.kind === "side") return sideChatTitle(current.side);
   if (current?.kind === "draft") return current.draft.title;
-  return sideMessages.composer_states_side_toggle();
+  return sideMessages.composer_states_side_toggle({}, { locale });
 }
 
 function SwitcherTrigger({ model }: { model: SessionSideHeaderModel }) {
   const locale = useLocale();
 
   const { current, readOnly } = model;
-  const title = currentTitle(model);
+  const title = currentTitle(model, locale);
   const side = current?.kind === "side" ? current.side : null;
   return (
     <PopoverTrigger

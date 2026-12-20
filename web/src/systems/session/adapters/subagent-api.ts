@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
@@ -40,9 +41,18 @@ export async function fetchSessionSubagents(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_subagents(), sessionId);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_subagents({}, { locale: getLocale() }),
+      sessionId
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_subagents());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_subagents({}, { locale: getLocale() })
+  );
 }
 
 /** The session delete answers the subagent route applies with the row, in one commit. */
@@ -83,7 +93,10 @@ export async function deleteSubagent(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_delete_subagent_subagent_id({ subagent_id: subagentId })
+      m.session_api_failed_to_delete_subagent_subagent_id(
+        { subagent_id: subagentId },
+        { locale: getLocale() }
+      )
     );
   }
 }
@@ -110,13 +123,19 @@ export async function cancelSubagent(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_stop_subagent_subagent_id({ subagent_id: subagentId })
+      m.session_api_failed_to_stop_subagent_subagent_id(
+        { subagent_id: subagentId },
+        { locale: getLocale() }
+      )
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_stop_subagent_subagent_id({ subagent_id: subagentId })
+    m.session_api_failed_to_stop_subagent_subagent_id(
+      { subagent_id: subagentId },
+      { locale: getLocale() }
+    )
   );
 }
 
@@ -142,10 +161,16 @@ async function postSubagentLifecycle(
     },
     signal,
   });
-  const fallback = m.session_api_failed_to_verb_subagent_subagent_id({
-    verb: verb === "archive" ? m.session_api_archive() : m.session_api_unarchive(),
-    subagent_id: subagentId,
-  });
+  const fallback = m.session_api_failed_to_verb_subagent_subagent_id(
+    {
+      verb:
+        verb === "archive"
+          ? m.session_api_archive({}, { locale: getLocale() })
+          : m.session_api_unarchive({}, { locale: getLocale() }),
+      subagent_id: subagentId,
+    },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -214,7 +239,10 @@ export async function renameSubagent(
       signal,
     }
   );
-  const fallback = m.session_api_failed_to_rename_subagent_subagent_id({ subagent_id: subagentId });
+  const fallback = m.session_api_failed_to_rename_subagent_subagent_id(
+    { subagent_id: subagentId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }

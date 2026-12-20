@@ -151,15 +151,18 @@ export function RuntimeSelectorTrigger({
   const locale = useLocale();
 
   const inert = disabled || readOnly;
-  const view = runtimeTriggerView({
-    value,
-    provider,
-    model,
-    variant,
-    needsAuth,
-    modelPlaceholder,
-    speed,
-  });
+  const view = runtimeTriggerView(
+    {
+      value,
+      provider,
+      model,
+      variant,
+      needsAuth,
+      modelPlaceholder,
+      speed,
+    },
+    locale
+  );
 
   // With an external caption the accessible name composes caption + value
   // (label-then-value, like a native select); standalone, the summary is the

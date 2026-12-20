@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import {
   apiClientFor,
@@ -100,7 +101,7 @@ export async function listSessionPanels(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
     { params: { path: panelPath(scope), query: profileQuery(scope) }, signal }
   );
-  const fallback = m.panels_couldnt_load_the_session_panels();
+  const fallback = m.panels_couldnt_load_the_session_panels({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -130,7 +131,7 @@ export async function openSessionPanel(
       signal,
     }
   );
-  const fallback = m.panels_couldnt_open_the_panel();
+  const fallback = m.panels_couldnt_open_the_panel({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -150,7 +151,7 @@ export async function invokeSessionPanelAction(
       signal,
     }
   );
-  const fallback = m.panels_the_action_failed();
+  const fallback = m.panels_the_action_failed({}, { locale: getLocale() });
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -185,7 +186,7 @@ export async function sendPanelViewEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    const fallback = m.panels_the_panel_didnt_accept_the_event();
+    const fallback = m.panels_the_panel_didnt_accept_the_event({}, { locale: getLocale() });
     if (isRecord(error) && typeof error.error === "string") {
       const message = typeof error.message === "string" ? error.message : fallback;
       throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
@@ -212,7 +213,11 @@ export async function closePanelViewSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw sessionPanelError(response, error, m.panels_couldnt_close_the_panel_session());
+    throw sessionPanelError(
+      response,
+      error,
+      m.panels_couldnt_close_the_panel_session({}, { locale: getLocale() })
+    );
   }
 }
 

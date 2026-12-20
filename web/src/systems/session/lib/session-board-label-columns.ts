@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
@@ -133,7 +134,10 @@ function resolveTargetNameKey(
  * Single groups replace the value. Multiple groups remove only the source column value.
  * Never emits a request for children, offline sources, cross-band drops, archived columns, or same-column moves.
  */
-export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDropPlan {
+export function planBoardLabelDrop(
+  input: PlanBoardLabelDropInput,
+  locale: Locale = getLocale()
+): BoardLabelDropPlan {
   const {
     card,
     cardComputerId,
@@ -150,7 +154,7 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
   if (!isSessionLabelOwner(card)) {
     return {
       kind: "refuse",
-      reason: m.session_list_only_top_level_sessions_can_move_between_label(),
+      reason: m.session_list_only_top_level_sessions_can_move_between_label({}, { locale }),
     };
   }
   const normalizedCardComputer = normalizeComputerId(cardComputerId);
@@ -158,22 +162,28 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     targetBandComputerId !== undefined &&
     normalizeComputerId(targetBandComputerId) !== normalizedCardComputer
   ) {
-    return { kind: "refuse", reason: m.session_list_sessions_cannot_move_across_computer_bands() };
+    return {
+      kind: "refuse",
+      reason: m.session_list_sessions_cannot_move_across_computer_bands({}, { locale }),
+    };
   }
   if (offline || !canOperate) {
     return {
       kind: "refuse",
-      reason: m.session_list_this_computer_is_currently_read_only_or_offline(),
+      reason: m.session_list_this_computer_is_currently_read_only_or_offline({}, { locale }),
     };
   }
   if (!sourceCatalog || sourceCatalog.status !== "ok") {
     return {
       kind: "refuse",
-      reason: m.session_list_label_catalog_is_not_ready_for_this_computer(),
+      reason: m.session_list_label_catalog_is_not_ready_for_this_computer({}, { locale }),
     };
   }
   if (targetColumn.archived) {
-    return { kind: "refuse", reason: m.session_list_archived_labels_cannot_receive_sessions() };
+    return {
+      kind: "refuse",
+      reason: m.session_list_archived_labels_cannot_receive_sessions({}, { locale }),
+    };
   }
 
   const sk = sourceCatalogKey(normalizedCardComputer, cardProfileId);
@@ -182,34 +192,45 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
   if (!localGroupEntry || localGroupEntry.mode !== (multiple ? "multiple" : "single")) {
     return {
       kind: "refuse",
-      reason: m.session_list_computer_name_does_not_have_a_compatible_detail1({
-        computer_name: sourceCatalog.computerName,
-        detail1: multiple ? m.session_list_multiple() : m.session_list_single(),
-        detail2: destinationGroupFacet.group?.name ?? m.session_list_this_column(),
-      }),
+      reason: m.session_list_computer_name_does_not_have_a_compatible_detail1(
+        {
+          computer_name: sourceCatalog.computerName,
+          detail1: multiple
+            ? m.session_list_multiple({}, { locale })
+            : m.session_list_single({}, { locale }),
+          detail2: destinationGroupFacet.group?.name ?? m.session_list_this_column({}, { locale }),
+        },
+        { locale }
+      ),
     };
   }
   if (multiple) {
-    const removal = planMultipleGroupMove({
-      card,
-      sk,
-      sourceCatalog,
-      groupId: localGroupEntry.id,
-      groupName: localGroupEntry.name,
-      targetColumn,
-      sourceColumn,
-    });
+    const removal = planMultipleGroupMove(
+      {
+        card,
+        sk,
+        sourceCatalog,
+        groupId: localGroupEntry.id,
+        groupName: localGroupEntry.name,
+        targetColumn,
+        sourceColumn,
+      },
+      locale
+    );
     if (removal.kind !== "add") return removal;
-    return planTargetValue({
-      ...input,
-      sk,
-      normalizedCardComputer,
-      sourceCatalog,
-      localGroupEntry,
-      currentLabelId: null,
-      removeLabelIds: removal.removeLabelIds,
-      sourceName: removal.sourceName,
-    });
+    return planTargetValue(
+      {
+        ...input,
+        sk,
+        normalizedCardComputer,
+        sourceCatalog,
+        localGroupEntry,
+        currentLabelId: null,
+        removeLabelIds: removal.removeLabelIds,
+        sourceName: removal.sourceName,
+      },
+      locale
+    );
   }
 
   const currentInGroup = (card.session_labels ?? []).find(
@@ -224,37 +245,48 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
       groupId: localGroupEntry.id,
       groupName: localGroupEntry.name,
       catalogRevision: sourceCatalog.revision,
-      preview: m.session_list_clear_name({ name: localGroupEntry.name }),
+      preview: m.session_list_clear_name({ name: localGroupEntry.name }, { locale }),
     };
   }
 
-  return planTargetValue({
-    ...input,
-    sk,
-    normalizedCardComputer,
-    sourceCatalog,
-    localGroupEntry,
-    currentLabelId: currentInGroup?.id ?? null,
-    removeLabelIds: undefined,
-  });
+  return planTargetValue(
+    {
+      ...input,
+      sk,
+      normalizedCardComputer,
+      sourceCatalog,
+      localGroupEntry,
+      currentLabelId: currentInGroup?.id ?? null,
+      removeLabelIds: undefined,
+    },
+    locale
+  );
 }
 
 function movePreview(
   groupName: string,
   labelName: string,
   removeLabelIds: readonly string[] | undefined,
-  sourceName: string | undefined
+  sourceName: string | undefined,
+  locale: Locale = getLocale()
 ): string {
   if (removeLabelIds === undefined)
-    return m.session_list_set_group_name_to_label_name({
-      group_name: groupName,
+    return m.session_list_set_group_name_to_label_name(
+      {
+        group_name: groupName,
+        label_name: labelName,
+      },
+      { locale }
+    );
+  if (removeLabelIds.length === 0)
+    return m.session_list_add_label_name({ label_name: labelName }, { locale });
+  return m.session_list_move_from_value_to_label_name(
+    {
+      value: sourceName ?? m.session_list_this_value({}, { locale }),
       label_name: labelName,
-    });
-  if (removeLabelIds.length === 0) return m.session_list_add_label_name({ label_name: labelName });
-  return m.session_list_move_from_value_to_label_name({
-    value: sourceName ?? m.session_list_this_value(),
-    label_name: labelName,
-  });
+    },
+    { locale }
+  );
 }
 
 /**
@@ -270,7 +302,8 @@ function planTargetValue(
     currentLabelId: string | null;
     removeLabelIds: string[] | undefined;
     sourceName?: string;
-  }
+  },
+  locale: Locale = getLocale()
 ): BoardLabelDropPlan {
   const {
     cardProfileId,
@@ -291,10 +324,13 @@ function planTargetValue(
     if (!localLabel || localLabel.archived) {
       return {
         kind: "refuse",
-        reason: m.session_list_label_is_archived_on_computer_name({
-          label: targetColumn.label,
-          computer_name: sourceCatalog.computerName,
-        }),
+        reason: m.session_list_label_is_archived_on_computer_name(
+          {
+            label: targetColumn.label,
+            computer_name: sourceCatalog.computerName,
+          },
+          { locale }
+        ),
       };
     }
     return {
@@ -303,7 +339,13 @@ function planTargetValue(
       labelId: localLabel.id,
       labelName: localLabel.name,
       catalogRevision: sourceCatalog.revision,
-      preview: movePreview(localGroupEntry.name, localLabel.name, removeLabelIds, sourceName),
+      preview: movePreview(
+        localGroupEntry.name,
+        localLabel.name,
+        removeLabelIds,
+        sourceName,
+        locale
+      ),
       ...(removeLabelIds ? { removeLabelIds } : {}),
     };
   }
@@ -313,19 +355,25 @@ function planTargetValue(
   if (localGroupEntry.mode !== "single") {
     return {
       kind: "refuse",
-      reason: m.session_list_label_does_not_exist_on_computer_name({
-        label: targetColumn.label,
-        computer_name: sourceCatalog.computerName,
-      }),
+      reason: m.session_list_label_does_not_exist_on_computer_name(
+        {
+          label: targetColumn.label,
+          computer_name: sourceCatalog.computerName,
+        },
+        { locale }
+      ),
     };
   }
   if (!sourceCatalog.canManage) {
     return {
       kind: "refuse",
-      reason: m.session_list_you_dont_have_permission_to_create_label_on({
-        label: targetColumn.label,
-        computer_name: sourceCatalog.computerName,
-      }),
+      reason: m.session_list_you_dont_have_permission_to_create_label_on(
+        {
+          label: targetColumn.label,
+          computer_name: sourceCatalog.computerName,
+        },
+        { locale }
+      ),
     };
   }
 
@@ -336,10 +384,13 @@ function planTargetValue(
   if (activeConflict) {
     return {
       kind: "refuse",
-      reason: m.session_list_label_already_exists_in_another_group_on_computer({
-        label: targetColumn.label,
-        computer_name: sourceCatalog.computerName,
-      }),
+      reason: m.session_list_label_already_exists_in_another_group_on_computer(
+        {
+          label: targetColumn.label,
+          computer_name: sourceCatalog.computerName,
+        },
+        { locale }
+      ),
     };
   }
   if (!isArchivedCatalogVerifiedForRevision(sourceCatalog)) {
@@ -347,14 +398,20 @@ function planTargetValue(
       kind: "refuse",
       reason:
         sourceCatalog.archivedLabelsStatus === "loading"
-          ? m.session_list_checking_archived_labels_on_computer_name_before_creating({
-              computer_name: sourceCatalog.computerName,
-              label: targetColumn.label,
-            })
-          : m.session_list_couldnt_verify_archived_labels_on_computer_name_for({
-              computer_name: sourceCatalog.computerName,
-              label: targetColumn.label,
-            }),
+          ? m.session_list_checking_archived_labels_on_computer_name_before_creating(
+              {
+                computer_name: sourceCatalog.computerName,
+                label: targetColumn.label,
+              },
+              { locale }
+            )
+          : m.session_list_couldnt_verify_archived_labels_on_computer_name_for(
+              {
+                computer_name: sourceCatalog.computerName,
+                label: targetColumn.label,
+              },
+              { locale }
+            ),
     };
   }
   const archivedConflict = (sourceCatalog.archivedLabels ?? []).some(
@@ -365,11 +422,14 @@ function planTargetValue(
   if (archivedConflict) {
     return {
       kind: "refuse",
-      reason: m.session_list_label_is_archived_in_name_on_computer_name({
-        label: targetColumn.label,
-        name: localGroupEntry.name,
-        computer_name: sourceCatalog.computerName,
-      }),
+      reason: m.session_list_label_is_archived_in_name_on_computer_name(
+        {
+          label: targetColumn.label,
+          name: localGroupEntry.name,
+          computer_name: sourceCatalog.computerName,
+        },
+        { locale }
+      ),
     };
   }
 
@@ -383,10 +443,13 @@ function planTargetValue(
     catalogRevision: sourceCatalog.revision,
     proposedName: targetColumn.label,
     proposedColor: targetColumn.color ?? "#3B82F6",
-    preview: m.session_list_create_label_on_computer_name_and_move({
-      label: targetColumn.label,
-      computer_name: sourceCatalog.computerName,
-    }),
+    preview: m.session_list_create_label_on_computer_name_and_move(
+      {
+        label: targetColumn.label,
+        computer_name: sourceCatalog.computerName,
+      },
+      { locale }
+    ),
   };
 }
 
@@ -395,12 +458,15 @@ function planTargetValue(
  * all active values (including empty columns as drop targets), then used archived values,
  * then the final `No {group}` destination.
  */
-export function buildBoardLabelColumns(options: {
-  facet: SharedLabelFacet;
-  groupRef: SessionLabelRef;
-  sourceBuckets?: ReadonlyMap<string, readonly SessionLabelBucket[]>;
-  missingAxisTotals?: ReadonlyMap<string, number>;
-}): SessionBoardLabelColumnIdentity[] {
+export function buildBoardLabelColumns(
+  options: {
+    facet: SharedLabelFacet;
+    groupRef: SessionLabelRef;
+    sourceBuckets?: ReadonlyMap<string, readonly SessionLabelBucket[]>;
+    missingAxisTotals?: ReadonlyMap<string, number>;
+  },
+  locale: Locale = getLocale()
+): SessionBoardLabelColumnIdentity[] {
   const { facet, groupRef, sourceBuckets, missingAxisTotals } = options;
   const countsBySourceLabel = new Map<string, number>();
   const extraArchived: Array<{ sourceKey: string; label: SessionLabelPayload; total: number }> = [];
@@ -486,7 +552,10 @@ export function buildBoardLabelColumns(options: {
     groupRef,
     key: "none",
     bucketId: null,
-    label: m.session_list_no_value({ value: facet.group?.name ?? m.session_list_label() }),
+    label: m.session_list_no_value(
+      { value: facet.group?.name ?? m.session_list_label({}, { locale }) },
+      { locale }
+    ),
     color: null,
     archived: false,
     count: hasAnyCounts ? missingCount : undefined,

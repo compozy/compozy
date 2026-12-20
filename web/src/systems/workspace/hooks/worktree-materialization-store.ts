@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { createStoreLogic } from "@xstate/store";
 
@@ -71,7 +72,7 @@ export const worktreeMaterializationLogic = createStoreLogic<
             cancel: event.cancel,
           });
         } catch (cause) {
-          trigger.createFailed({ attempt, error: materializationError(cause) });
+          trigger.createFailed({ attempt, error: materializationError(cause, getLocale()) });
         }
       });
       return {
@@ -139,7 +140,7 @@ export const worktreeMaterializationLogic = createStoreLogic<
             cancel: event.cancel,
           });
         } catch (cause) {
-          trigger.createFailed({ attempt, error: materializationError(cause) });
+          trigger.createFailed({ attempt, error: materializationError(cause, getLocale()) });
         }
       });
       return {
@@ -161,8 +162,8 @@ export const worktreeMaterializationLogic = createStoreLogic<
   },
 });
 
-function materializationError(error: unknown): string {
+function materializationError(error: unknown, locale: Locale = getLocale()): string {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : m.workspace_failed_to_create_the_worktree();
+    : m.workspace_failed_to_create_the_worktree({}, { locale });
 }

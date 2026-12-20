@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { ChevronLeft, CircleSlash } from "@compozy/ui/icons";
@@ -31,23 +32,23 @@ import {
   SessionsBoardColumnCountSkeleton,
 } from "./sessions-board-skeleton";
 
-const EMPTY_COPY: Record<SessionBoardColumnId, string> = {
+const EMPTY_COPY = (locale: Locale): Record<SessionBoardColumnId, string> => ({
   get needs_you() {
-    return m.session_board_nothing_needs_you();
+    return m.session_board_nothing_needs_you({}, { locale });
   },
   get working() {
-    return m.session_board_nothing_running();
+    return m.session_board_nothing_running({}, { locale });
   },
   get waiting() {
-    return m.session_board_nothing_waiting_on_a_wake();
+    return m.session_board_nothing_waiting_on_a_wake({}, { locale });
   },
   get in_review() {
-    return m.session_board_no_open_pull_requests();
+    return m.session_board_no_open_pull_requests({}, { locale });
   },
   get done() {
-    return m.session_board_nothing_finished_yet();
+    return m.session_board_nothing_finished_yet({}, { locale });
   },
-};
+});
 
 export interface SessionsBoardColumnProps {
   column: SessionsBoardColumnView;
@@ -76,8 +77,8 @@ export interface SessionsBoardSelectionRows {
   rank: string;
 }
 
-function sessionCountLabel(count: number): string {
-  return `${count} ${count === 1 ? m.session_board_unit_one() : m.session_board_unit_many()}`;
+function sessionCountLabel(count: number, locale: Locale = getLocale()): string {
+  return `${count} ${count === 1 ? m.session_board_unit_one({}, { locale }) : m.session_board_unit_many({}, { locale })}`;
 }
 
 /** The facet count after the title; a bar of its size until the counts load, nothing if they never do. */
@@ -114,6 +115,8 @@ export function SessionsBoardColumn({
   testIdPrefix = "sessions-board",
   selectionRows,
 }: SessionsBoardColumnProps) {
+  const locale = useLocale();
+
   const bodyId = useId();
   const collapsed = collapsible?.collapsed === true;
   const count = column.count;
@@ -139,7 +142,7 @@ export function SessionsBoardColumn({
       failed: column.failure !== null,
     }
   );
-  const regionLabel = count === undefined ? label : `${label}, ${sessionCountLabel(count)}`;
+  const regionLabel = count === undefined ? label : `${label}, ${sessionCountLabel(count, locale)}`;
   return (
     <section
       aria-label={regionLabel}
@@ -346,7 +349,7 @@ function SessionsBoardColumnBody({
           className="flex flex-1 items-center justify-center px-3 py-8 text-center text-small-body text-subtle"
           data-testid={`${testIdPrefix}-column-empty-${column.id}`}
         >
-          {EMPTY_COPY[column.id]}
+          {EMPTY_COPY(locale)[column.id]}
         </div>
       ) : (
         column.sessions.map(session => {
@@ -380,14 +383,14 @@ function SessionsBoardColumnBody({
 
 type RetainedFailure = Exclude<SessionsBoardFailure, "initial">;
 
-const READ_ERROR_COPY: Record<RetainedFailure, string> = {
+const READ_ERROR_COPY = (locale: Locale): Record<RetainedFailure, string> => ({
   get more() {
-    return m.session_board_couldnt_load_more_sessions();
+    return m.session_board_couldnt_load_more_sessions({}, { locale });
   },
   get refresh() {
-    return m.session_board_couldnt_refresh_showing_the_last_loaded_sessions();
+    return m.session_board_couldnt_refresh_showing_the_last_loaded_sessions({}, { locale });
   },
-};
+});
 
 /**
  * A failed later read over cards that stay usable: the next page, or a
@@ -416,7 +419,9 @@ export function SessionsBoardReadError({
       variant="neutral"
     >
       <CircleSlash aria-hidden="true" />
-      <AlertDescription className="text-small-body">{READ_ERROR_COPY[failure]}</AlertDescription>
+      <AlertDescription className="text-small-body">
+        {READ_ERROR_COPY(locale)[failure]}
+      </AlertDescription>
       <AlertActions>
         <Button
           aria-busy={retrying || undefined}

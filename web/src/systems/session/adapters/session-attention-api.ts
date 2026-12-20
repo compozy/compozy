@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -17,7 +18,15 @@ export async function fetchSessionAttentionSummary(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, m.session_api_failed_to_fetch_attention_summary());
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_attention_summary({}, { locale: getLocale() })
+    );
   }
-  return requireResponseData(data, response, m.session_api_failed_to_fetch_attention_summary());
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_attention_summary({}, { locale: getLocale() })
+  );
 }

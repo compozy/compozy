@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
@@ -74,10 +75,10 @@ function formatMoveOptionLabel(option: BoardLabelMoveOption) {
     : column.label;
 }
 
-function resolveCardMetaStatusColumn(root: SessionBoardPayload) {
+function resolveCardMetaStatusColumn(root: SessionBoardPayload, locale: Locale = getLocale()) {
   if (isAlwaysOnSession(root)) return null;
   const statusCol = SESSION_BOARD_COLUMNS.find(c => c.id === root.board_column);
-  if (!statusCol || statusCol.id === "needs_you" || sessionBoardCardWaiting(root)) {
+  if (!statusCol || statusCol.id === "needs_you" || sessionBoardCardWaiting(root, locale)) {
     return null;
   }
   return statusCol;
@@ -292,33 +293,36 @@ function handleBoardLabelCardDragStart(
   onDragStartCard?.();
 }
 
-function deriveBoardLabelCardMeta({
-  root,
-  descendants,
-  computerId,
-  currentSessionId,
-  readOnly,
-  pending,
-  columns,
-  planMoveToColumn,
-}: {
-  root: SessionBoardPayload;
-  descendants: readonly SessionPayload[];
-  computerId: ComputerId;
-  currentSessionId?: string | null;
-  readOnly: boolean;
-  pending: boolean;
-  columns: readonly SessionBoardLabelColumnIdentity[];
-  planMoveToColumn: (column: SessionBoardLabelColumnIdentity) => BoardLabelDropPlan;
-}) {
+function deriveBoardLabelCardMeta(
+  {
+    root,
+    descendants,
+    computerId,
+    currentSessionId,
+    readOnly,
+    pending,
+    columns,
+    planMoveToColumn,
+  }: {
+    root: SessionBoardPayload;
+    descendants: readonly SessionPayload[];
+    computerId: ComputerId;
+    currentSessionId?: string | null;
+    readOnly: boolean;
+    pending: boolean;
+    columns: readonly SessionBoardLabelColumnIdentity[];
+    planMoveToColumn: (column: SessionBoardLabelColumnIdentity) => BoardLabelDropPlan;
+  },
+  locale: Locale = getLocale()
+) {
   const resolvedComputer = computerId ?? sessionComputerOf(root);
   const descendantTree = buildBoardLabelDescendantTree(root, descendants, resolvedComputer);
-  const rollup = sessionBoardCardRollup(root);
+  const rollup = sessionBoardCardRollup(root, locale);
   const directChildCount = rollup?.total ?? descendantTree.directChildren.length;
   const owner = isSessionLabelOwner(root);
   const labels = owner ? (root.session_labels ?? []) : [];
   const draggable = !readOnly && !pending && owner;
-  const statusCol = resolveCardMetaStatusColumn(root);
+  const statusCol = resolveCardMetaStatusColumn(root, locale);
   const moveOptions = readOnly ? [] : collectBoardLabelMoveOptions(columns, planMoveToColumn);
   const ownerKey = sessionOwnerKeyFor(root, resolvedComputer);
   const current = currentSessionId === ownerKey;
@@ -352,16 +356,21 @@ export function SessionBoardLabelCard({
   onOpen,
   actions,
 }: SessionBoardLabelCardProps) {
-  const meta = deriveBoardLabelCardMeta({
-    root,
-    descendants,
-    computerId,
-    currentSessionId,
-    readOnly,
-    pending,
-    columns,
-    planMoveToColumn,
-  });
+  const locale = useLocale();
+
+  const meta = deriveBoardLabelCardMeta(
+    {
+      root,
+      descendants,
+      computerId,
+      currentSessionId,
+      readOnly,
+      pending,
+      columns,
+      planMoveToColumn,
+    },
+    locale
+  );
   const moveMenu =
     meta.moveOptions.length > 0 ? (
       <BoardLabelCardMoveMenu

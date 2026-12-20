@@ -23,11 +23,13 @@ export function ProviderStatusSummary({
   /** Runs the next step when it opens the editor (the Configure tab). */
   onAction?: () => void;
 }) {
-  const state = getProviderStateView(provider);
+  const locale = useLocale();
+
+  const state = getProviderStateView(provider, locale);
   const checkSignIn = useCheckProviderSignIn();
   const runAction =
     state.cta.intent === "check" ? () => checkSignIn.mutate(provider.name) : onAction;
-  const login = providerShowsLogin(provider) ? provider.auth_status?.login : undefined;
+  const login = providerShowsLogin(provider, locale) ? provider.auth_status?.login : undefined;
   return (
     <section
       className="flex flex-col gap-3 rounded-lg bg-sunken p-4"
@@ -107,7 +109,7 @@ function ProviderStatusFacts({ provider }: { provider: SettingsProviderEntry }) 
   return (
     <MetadataList>
       <MetadataListRow label={m.settings_providers_sign_in({}, { locale })}>
-        {providerAuthSummary(provider)}
+        {providerAuthSummary(provider, locale)}
       </MetadataListRow>
       {defaultModel ? (
         <MetadataListRow label={m.settings_providers_model_default({}, { locale })}>

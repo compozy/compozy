@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import {
   apiClient,
@@ -49,11 +50,19 @@ export async function getHomeLoopExecutionsSummary(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_outcomes_summary(), response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_loop_outcomes_summary({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_outcomes_summary());
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_loop_outcomes_summary({}, { locale: getLocale() })
+  );
 }
 
 /** Daily normally-finished user session counts (`GET /api/sessions/finished-summary`). */
@@ -76,7 +85,7 @@ export async function getHomeFinishedSessionsSummary(
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
       defaultApiErrorMessage(
-        m.dashboard_failed_to_fetch_finished_sessions_summary(),
+        m.dashboard_failed_to_fetch_finished_sessions_summary({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -86,7 +95,7 @@ export async function getHomeFinishedSessionsSummary(
   return requireResponseData(
     data,
     response,
-    m.dashboard_failed_to_fetch_finished_sessions_summary()
+    m.dashboard_failed_to_fetch_finished_sessions_summary({}, { locale: getLocale() })
   );
 }
 
@@ -114,11 +123,19 @@ export async function listHomeAttentionLoopNodes(
     });
     if (apiRequestFailed(response, error)) {
       throw new DashboardApiError(
-        defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_attention_nodes(), response, error),
+        defaultApiErrorMessage(
+          m.dashboard_failed_to_fetch_loop_attention_nodes({}, { locale: getLocale() }),
+          response,
+          error
+        ),
         response.status
       );
     }
-    return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_attention_nodes());
+    return requireResponseData(
+      data,
+      response,
+      m.dashboard_failed_to_fetch_loop_attention_nodes({}, { locale: getLocale() })
+    );
   }
 
   const { data, error, response } = await apiClient.GET(
@@ -137,9 +154,17 @@ export async function listHomeAttentionLoopNodes(
   );
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage(m.dashboard_failed_to_fetch_loop_attention_nodes(), response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_loop_attention_nodes({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, m.dashboard_failed_to_fetch_loop_attention_nodes());
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_loop_attention_nodes({}, { locale: getLocale() })
+  );
 }

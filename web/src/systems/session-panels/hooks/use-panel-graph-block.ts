@@ -42,7 +42,7 @@ export function usePanelGraphBlock(block: PanelBlock) {
     setView,
     feed,
     nodes,
-    layout: layoutPanelGraph(nodes, placement, selection.selection),
+    layout: layoutPanelGraph(nodes, placement, selection.selection, locale),
     label: block.table_label?.trim() || m.panels_links_between_nodes({}, { locale }),
     measureRef,
     canvasWidth: bounds.width,

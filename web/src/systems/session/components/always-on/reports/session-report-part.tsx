@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -44,8 +45,10 @@ import { SkillReviewCard } from "./skill-review-card";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
-const MAYBE_NOT_RECEIVED = (label: string) =>
-  m.session_background_this_may_not_have_reached_label({ label });
+const MAYBE_NOT_RECEIVED = (label: string) => {
+  const locale = useLocale();
+  return m.session_background_this_may_not_have_reached_label({ label }, { locale });
+};
 
 function AskButton({ prompt, children }: { prompt: string; children: ReactNode }) {
   const send = use(SessionReportSendContext);
@@ -60,15 +63,16 @@ function AskButton({ prompt, children }: { prompt: string; children: ReactNode }
 function formatFailureBody(
   detail: string | undefined,
   incomplete: boolean,
-  streak: number
+  streak: number,
+  locale: Locale = getLocale()
 ): string {
   const headline =
     detail ||
     (incomplete
-      ? m.session_background_required_external_reads_were_incomplete_so_no_absence()
-      : m.session_background_the_check_stopped_before_it_was_done());
+      ? m.session_background_required_external_reads_were_incomplete_so_no_absence({}, { locale })
+      : m.session_background_the_check_stopped_before_it_was_done({}, { locale }));
   return streak > 1
-    ? m.session_background_headline_thats_streak_in_a_row({ headline, streak })
+    ? m.session_background_headline_thats_streak_in_a_row({ headline, streak }, { locale })
     : headline;
 }
 
@@ -126,7 +130,7 @@ function FailureReport({
 
   const navigate = useNavigate();
   const computerId = useCurrentComputerId();
-  const payload = reportPayload(data);
+  const payload = reportPayload(data, locale);
   const { detail, reason, readStatus, readEvidence, unsatisfiedReads, toolCalls } = payload;
   const incomplete =
     reason === "incomplete_read" || readStatus === "incomplete_read" || unsatisfiedReads.length > 0;
@@ -137,7 +141,7 @@ function FailureReport({
     enabled: Boolean(instance),
   });
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
-  const body = formatFailureBody(detail, incomplete, instance?.failure_streak ?? 0);
+  const body = formatFailureBody(detail, incomplete, instance?.failure_streak ?? 0, locale);
   const showHeartbeatLink = Boolean(instance && !isRemoteComputerId(computerId));
   return (
     <Notice
@@ -198,7 +202,9 @@ function FailureBody({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
-  const { reason, detail } = reportPayload(data);
+  const locale = useLocale();
+
+  const { reason, detail } = reportPayload(data, locale);
   const when = reportClock(data.created_at);
   if (isLostWake(data.kind, undefined, reason)) {
     return (
@@ -232,7 +238,7 @@ function ExpiredApproval({
 }) {
   const locale = useLocale();
 
-  const payload = reportPayload(data);
+  const payload = reportPayload(data, locale);
   const { agent, session } = useReportSource(payload.sessionId, instances);
   const provider = payload.expiredBy === "provider";
   const tool = payload.tool === "provider" ? undefined : payload.tool;
@@ -283,7 +289,7 @@ function InterruptedReport({
 }) {
   const locale = useLocale();
 
-  const source = useReportSource(reportPayload(data).sessionId, instances);
+  const source = useReportSource(reportPayload(data, locale).sessionId, instances);
   return (
     <Notice
       actions={
@@ -319,7 +325,7 @@ function ReportBody({
 
   switch (data.kind) {
     case "proposal": {
-      const { skillReviewId } = reportPayload(data);
+      const { skillReviewId } = reportPayload(data, locale);
       return skillReviewId ? (
         <SkillReviewCard
           agent={agent}
@@ -334,7 +340,7 @@ function ReportBody({
     case "scheduled_briefing":
       return <ScheduledBriefingCard agent={agent} data={data} instance={instance} />;
     case "activity":
-      return isScheduledBriefingReport(data, reportPayload(data)) ? (
+      return isScheduledBriefingReport(data, reportPayload(data, locale)) ? (
         <ScheduledBriefingCard agent={agent} data={data} instance={instance} />
       ) : (
         <ActivityReport agent={agent} data={data} instance={instance} />
@@ -344,7 +350,7 @@ function ReportBody({
     case "approval_expired":
       return <ExpiredApproval data={data} instances={instances} />;
     case "interrupted": {
-      const { cause, detail } = reportPayload(data);
+      const { cause, detail } = reportPayload(data, locale);
       return isLostWake(data.kind, cause) ? (
         <WakeLostReport
           agent={agent}
@@ -368,14 +374,14 @@ function ReportBody({
       return (
         <>
           <ContextRotatedNotice agent={agent} when={reportClock(data.created_at)} />
-          <RotatedMarker predecessorId={reportPayload(data).sessionId} />
+          <RotatedMarker predecessorId={reportPayload(data, locale).sessionId} />
         </>
       );
     case "rotation_deferred":
       return (
         <ContextBlockedReport
           agent={agent}
-          blockers={reportPayload(data).blockers}
+          blockers={reportPayload(data, locale).blockers}
           when={reportClock(data.created_at)}
         />
       );

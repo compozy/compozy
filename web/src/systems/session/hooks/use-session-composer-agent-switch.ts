@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -71,6 +72,8 @@ export function useSessionComposerAgentSwitch({
   availabilityError = null,
   openInThisWindow,
 }: UseSessionComposerAgentSwitchInput) {
+  const locale = useLocale();
+
   const owner = use(AgentIdentityScopeContext);
   const sessionKey = sessionRowKeyFor(session, computerId);
   const remote = isRemoteComputerId(computerId);
@@ -155,7 +158,7 @@ export function useSessionComposerAgentSwitch({
       store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
       created ??= { childSessionId: error.childSessionId, quote: sentQuote };
     }
-    const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
+    const failure = error instanceof Error ? sessionDeriveFailureText(error, locale) : "";
     if (failure === null) return;
     report(failure || getSessionComposerSwitchFailed(), created);
   };

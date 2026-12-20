@@ -73,7 +73,9 @@ function RosterRowLabel({
   stale: boolean;
   settled: boolean;
 }) {
-  const line = subagentLiveLine(subagent, { stale });
+  const locale = useLocale();
+
+  const line = subagentLiveLine(subagent, { stale }, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
     <>
@@ -142,7 +144,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
     m.session_subagents_could_not_stop_subagent({}, { locale }),
     [subagent]
   );
-  const display = subagentDisplay(subagent, { stale });
+  const display = subagentDisplay(subagent, { stale }, locale);
   const clock = subagentElapsedClock(subagent, { stale });
   const pullRequest = subagentPullRequest(subagent);
   const label = <RosterRowLabel settled={display.settled} stale={stale} subagent={subagent} />;
@@ -236,7 +238,7 @@ export function SubagentRoster({
     onViewChange?.(next);
   };
 
-  const groups = subagentRosterGroups(subagents);
+  const groups = subagentRosterGroups(subagents, locale);
   const pinned = [...groups.failed, ...groups.live];
   const visible = previousOpen ? [...pinned, ...groups.previous] : pinned;
   const remaining = Math.max(0, visible.length - limit);

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
@@ -12,52 +13,52 @@ import {
   type ImportSelection,
 } from "../../-browser-settings-api";
 
-const availability: Record<string, string> = {
+const availability = (locale: Locale): Record<string, string> => ({
   get browser_running() {
-    return m.web_routes_close_the_browser_first();
+    return m.web_routes_close_the_browser_first({}, { locale });
   },
   get needs_full_disk_access() {
-    return m.web_routes_full_disk_access_required();
+    return m.web_routes_full_disk_access_required({}, { locale });
   },
   get unsupported_platform() {
-    return m.web_routes_unavailable_on_this_system();
+    return m.web_routes_unavailable_on_this_system({}, { locale });
   },
   get not_installed() {
-    return m.web_routes_not_installed();
+    return m.web_routes_not_installed({}, { locale });
   },
-};
+});
 
-const failures: Record<string, string> = {
+const failures = (locale: Locale): Record<string, string> => ({
   get browser_import_keychain_denied() {
-    return m.web_routes_keychain_denied_access_unlock_your_login_keychain_and();
+    return m.web_routes_keychain_denied_access_unlock_your_login_keychain_and({}, { locale });
   },
   get browser_import_source_running() {
-    return m.web_routes_close_the_source_browser_and_try_again();
+    return m.web_routes_close_the_source_browser_and_try_again({}, { locale });
   },
   get browser_import_needs_full_disk_access() {
-    return m.web_routes_allow_full_disk_access_for_safari_and_try();
+    return m.web_routes_allow_full_disk_access_for_safari_and_try({}, { locale });
   },
   get remote_scope_denied() {
-    return m.web_routes_only_an_administrator_can_import_cookies_on_this();
+    return m.web_routes_only_an_administrator_can_import_cookies_on_this({}, { locale });
   },
-};
+});
 
-function importBlockReason(error: Error | null) {
+function importBlockReason(error: Error | null, locale: Locale = getLocale()) {
   if (!(error instanceof BrowserSettingsError)) return undefined;
   switch (error.code) {
     case "browser_cookie_import_disabled":
-      return m.web_routes_cookie_import_is_disabled_on_this_computer();
+      return m.web_routes_cookie_import_is_disabled_on_this_computer({}, { locale });
     case "browser_import_unavailable":
     case "browser_host_setup_required":
-      return m.web_routes_cookie_import_is_unavailable_on_this_computer();
+      return m.web_routes_cookie_import_is_unavailable_on_this_computer({}, { locale });
     default:
       return undefined;
   }
 }
 
-function importError(error: Error) {
+function importError(error: Error, locale: Locale = getLocale()) {
   if (error instanceof BrowserSettingsError && error.code)
-    return failures[error.code] ?? error.message;
+    return failures(locale)[error.code] ?? error.message;
   return error.message;
 }
 
@@ -69,12 +70,14 @@ interface Choice {
   profile: string;
 }
 
-function sourceOptions(sources: BrowserSource[]): Choice[] {
+function sourceOptions(sources: BrowserSource[], locale: Locale = getLocale()): Choice[] {
   return sources.flatMap(source => {
     const profiles = source.profiles?.length ? source.profiles : [{ id: "", name: "" }];
     return profiles.map(profile => {
       const disabled = source.status !== "ready" || !profile.id;
-      const status = disabled ? (availability[source.status] ?? m.web_routes_unavailable()) : "";
+      const status = disabled
+        ? (availability(locale)[source.status] ?? m.web_routes_unavailable({}, { locale }))
+        : "";
       return {
         key: JSON.stringify([source.id, profile.id]),
         name: [source.name, profile.name, status].filter(Boolean).join(" · "),
@@ -110,8 +113,10 @@ function invalidHost(host: string) {
 }
 
 function useCookieSources(api: BrowserSettingsApi, review: Selection | null) {
+  const locale = useLocale();
+
   const sources = useQuery(api.sources);
-  const choices = sourceOptions(sources.data?.sources ?? []);
+  const choices = sourceOptions(sources.data?.sources ?? [], locale);
   return {
     choices,
     discovering: !review && sources.isFetching,
@@ -190,34 +195,47 @@ function useImportConsent(consent: Selection | null) {
   return { expired, setExpired };
 }
 
-function importAction({
-  status,
-  sources,
-  blocked,
-  expired,
-  review,
-  valid,
-}: {
-  status: MutationStatus;
-  sources: ReturnType<typeof useCookieSources>;
-  blocked: string | undefined;
-  expired: boolean;
-  review: Selection | null;
-  valid: boolean;
-}) {
-  if (blocked) return { label: m.web_routes_import_unavailable(), retry: false, canSave: false };
+function importAction(
+  {
+    status,
+    sources,
+    blocked,
+    expired,
+    review,
+    valid,
+  }: {
+    status: MutationStatus;
+    sources: ReturnType<typeof useCookieSources>;
+    blocked: string | undefined;
+    expired: boolean;
+    review: Selection | null;
+    valid: boolean;
+  },
+  locale: Locale = getLocale()
+) {
+  if (blocked)
+    return { label: m.web_routes_import_unavailable({}, { locale }), retry: false, canSave: false };
   const retry = status === "error" || !!sources.error || expired || sources.noProfiles;
-  if (sources.discovering) return { label: m.web_routes_discovering(), retry, canSave: false };
-  if (status === "pending") return { label: m.web_routes_importing(), retry, canSave: false };
-  if (status === "success") return { label: m.web_routes_done(), retry: false, canSave: true };
-  if (retry) return { label: m.web_routes_try_again(), retry, canSave: true };
-  if (review) return { label: m.web_routes_allow_and_import(), retry, canSave: true };
-  return { label: m.web_routes_review_import(), retry, canSave: valid };
+  if (sources.discovering)
+    return { label: m.web_routes_discovering({}, { locale }), retry, canSave: false };
+  if (status === "pending")
+    return { label: m.web_routes_importing({}, { locale }), retry, canSave: false };
+  if (status === "success")
+    return { label: m.web_routes_done({}, { locale }), retry: false, canSave: true };
+  if (retry) return { label: m.web_routes_try_again({}, { locale }), retry, canSave: true };
+  if (review) return { label: m.web_routes_allow_and_import({}, { locale }), retry, canSave: true };
+  return { label: m.web_routes_review_import({}, { locale }), retry, canSave: valid };
 }
 
-function importFeedback(error: Error | null, expired: boolean, consent: Selection | null) {
-  if (error) return importError(error);
-  if (expired && consent) return m.web_routes_consent_expired_review_the_selection_again();
+function importFeedback(
+  error: Error | null,
+  expired: boolean,
+  consent: Selection | null,
+  locale: Locale = getLocale()
+) {
+  if (error) return importError(error, locale);
+  if (expired && consent)
+    return m.web_routes_consent_expired_review_the_selection_again({}, { locale });
   return undefined;
 }
 
@@ -233,15 +251,18 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
   const error = transfer.error ?? sources.error;
   const { discovering } = sources;
   const busy = discovering || transfer.isPending;
-  const blocked = importBlockReason(error);
-  const action = importAction({
-    status: transfer.status,
-    sources,
-    blocked,
-    expired,
-    review,
-    valid,
-  });
+  const blocked = importBlockReason(error, locale);
+  const action = importAction(
+    {
+      status: transfer.status,
+      sources,
+      blocked,
+      expired,
+      review,
+      valid,
+    },
+    locale
+  );
   const remote = isRemoteComputerId(scope.computerId);
   function back() {
     transfer.reset();
@@ -284,6 +305,6 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     pending: transfer.isPending,
     result: transfer.data,
     failed: sources.failed,
-    error: blocked ?? importFeedback(error, expired, consent),
+    error: blocked ?? importFeedback(error, expired, consent, locale),
   };
 }

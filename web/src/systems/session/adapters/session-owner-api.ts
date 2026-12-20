@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -52,14 +53,20 @@ export async function fetchSessionOwner(
     throwSessionRequestError(
       response,
       error,
-      m.session_api_failed_to_fetch_session_owner_session_id({ session_id: sessionId }),
+      m.session_api_failed_to_fetch_session_owner_session_id(
+        { session_id: sessionId },
+        { locale: getLocale() }
+      ),
       sessionId
     );
   }
   return requireResponseData(
     data,
     response,
-    m.session_api_failed_to_fetch_session_owner_session_id({ session_id: sessionId })
+    m.session_api_failed_to_fetch_session_owner_session_id(
+      { session_id: sessionId },
+      { locale: getLocale() }
+    )
   );
 }
 
@@ -80,7 +87,7 @@ export async function fetchSessionById(
   return fetchSessionByIDWithQuery(
     sessionId,
     { ...scope, include_health: true },
-    m.session_api_failed_to_fetch_session_id({ id: sessionId }),
+    m.session_api_failed_to_fetch_session_id({ id: sessionId }, { locale: getLocale() }),
     signal,
     computerId
   );
@@ -101,7 +108,10 @@ export async function fetchSessionAcrossProfiles(
   return fetchSessionByIDWithQuery(
     sessionId,
     { all_profiles: true, include_health: true },
-    m.session_api_failed_to_fetch_session_session_id_across_profiles({ session_id: sessionId }),
+    m.session_api_failed_to_fetch_session_session_id_across_profiles(
+      { session_id: sessionId },
+      { locale: getLocale() }
+    ),
     signal
   );
 }

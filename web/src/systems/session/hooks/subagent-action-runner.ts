@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -99,24 +100,27 @@ export function refreshSubagentParents(
  * `covered` row is done without a request: its parent's own verb already acted on it. A `goneIsDone`
  * row is done when the daemon no longer holds its roster row: an earlier verb already removed it.
  */
-export function runSubagentBatch({
-  verb,
-  entries,
-  previous = [],
-  onProgress = () => {},
-  covered,
-  goneIsDone,
-  processes,
-}: {
-  verb: SubagentVerb;
-  entries: readonly SubagentSelectionEntry[];
-  previous?: readonly SessionBatchResult[];
-  onProgress?: (results: readonly SessionBatchResult[]) => void;
-  covered?: (entry: SubagentSelectionEntry) => boolean;
-  goneIsDone?: (entry: SubagentSelectionEntry) => boolean;
-  /** A delete's confirmed process answer. */
-  processes?: SessionProcessPolicy;
-}): Promise<SessionBatchResult[]> {
+export function runSubagentBatch(
+  {
+    verb,
+    entries,
+    previous = [],
+    onProgress = () => {},
+    covered,
+    goneIsDone,
+    processes,
+  }: {
+    verb: SubagentVerb;
+    entries: readonly SubagentSelectionEntry[];
+    previous?: readonly SessionBatchResult[];
+    onProgress?: (results: readonly SessionBatchResult[]) => void;
+    covered?: (entry: SubagentSelectionEntry) => boolean;
+    goneIsDone?: (entry: SubagentSelectionEntry) => boolean;
+    /** A delete's confirmed process answer. */
+    processes?: SessionProcessPolicy;
+  },
+  locale: Locale = getLocale()
+): Promise<SessionBatchResult[]> {
   const byKey = new Map(entries.map(entry => [entry.key, entry]));
   return runSessionBatch({
     action: verb,
@@ -130,7 +134,7 @@ export function runSubagentBatch({
         await runSubagentVerb(verb, entry, processes);
       } catch (error) {
         if (goneIsDone?.(entry) && isSubagentRowGone(error)) return;
-        throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb]()));
+        throw new Error(subagentActionErrorMessage(error, SUBAGENT_FAILED[verb](), locale));
       }
     },
   });
@@ -162,18 +166,21 @@ function past(verb: SubagentVerb, count: number) {
   };
   return labels[verb]();
 }
-export const subagentCount = (count: number) =>
-  `${count} ${count === 1 ? m.session_actions_subagent() : m.session_actions_subagents()}`;
+export const subagentCount = (count: number, locale: Locale = getLocale()) =>
+  `${count} ${count === 1 ? m.session_actions_subagent({}, { locale }) : m.session_actions_subagents({}, { locale })}`;
 
 /** "2 skipped: 1 still running, 1 not archived." */
-export function subagentSkipNote(skipped: ReadonlyMap<string, number>): string | undefined {
+export function subagentSkipNote(
+  skipped: ReadonlyMap<string, number>,
+  locale: Locale = getLocale()
+): string | undefined {
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => `${count} ${reason}`).join(", ");
   const next = skipped.has(getSubagentParentArchivedSkip())
-    ? m.session_actions_unarchive_the_parent_session_first()
+    ? m.session_actions_unarchive_the_parent_session_first({}, { locale })
     : "";
-  return m.session_actions_total_skipped_reasons_next({ total, reasons, next });
+  return m.session_actions_total_skipped_reasons_next({ total, reasons, next }, { locale });
 }
 
 /** One toast per subagent batch: the done count, each failure by title, and the skipped rows. */
@@ -181,20 +188,21 @@ export function reportSubagentBatch(
   verb: SubagentVerb,
   results: readonly SessionBatchResult[],
   entries: readonly SubagentSelectionEntry[],
-  skipped: ReadonlyMap<string, number> = new Map()
+  skipped: ReadonlyMap<string, number> = new Map(),
+  locale: Locale = getLocale()
 ): void {
   const done = results.filter(result => result.status === "done").length;
   const failures = results.filter(result => result.status === "failed");
-  const skipNote = subagentSkipNote(skipped);
+  const skipNote = subagentSkipNote(skipped, locale);
   if (results.length === 0) {
     if (skipNote)
-      toast.info(m.session_actions_no_subagents_value({ value: past(verb, 1) }), {
+      toast.info(m.session_actions_no_subagents_value({ value: past(verb, 1) }, { locale }), {
         description: skipNote,
       });
     return;
   }
   if (failures.length === 0) {
-    toast.success(`${subagentCount(done)} ${past(verb, done)}`, { description: skipNote });
+    toast.success(`${subagentCount(done, locale)} ${past(verb, done)}`, { description: skipNote });
     return;
   }
   const titles = new Map(entries.map(entry => [entry.key, entry.subagent.title]));
@@ -205,15 +213,21 @@ export function reportSubagentBatch(
     .join("; ");
   const title =
     done > 0
-      ? m.session_actions_value_detail1_length_failed({
-          value: subagentCount(done),
-          detail1: past(verb, done),
-          length: failures.length,
-        })
-      : m.session_actions_couldnt_verb_count_suffix({
-          verb: actions[verb](),
-          count: subagentCount(failures.length),
-          suffix: verb === "mark-seen" ? m.session_actions_as_seen() : "",
-        });
+      ? m.session_actions_value_detail1_length_failed(
+          {
+            value: subagentCount(done, locale),
+            detail1: past(verb, done),
+            length: failures.length,
+          },
+          { locale }
+        )
+      : m.session_actions_couldnt_verb_count_suffix(
+          {
+            verb: actions[verb](),
+            count: subagentCount(failures.length, locale),
+            suffix: verb === "mark-seen" ? m.session_actions_as_seen({}, { locale }) : "",
+          },
+          { locale }
+        );
   toast.error(title, { description: skipNote ? `${details} ${skipNote}` : details });
 }

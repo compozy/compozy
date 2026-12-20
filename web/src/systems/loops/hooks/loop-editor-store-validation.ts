@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
@@ -77,7 +78,10 @@ export const loopEditorValidationTransitions = {
     if (event.notifyFailure) {
       enqueue.effect(() =>
         notifyUser({
-          message: m.loops_couldnt_validate_compozyos_isnt_reachable_try_again(),
+          message: m.loops_couldnt_validate_compozyos_isnt_reachable_try_again(
+            {},
+            { locale: getLocale() }
+          ),
           tone: "error",
         })
       );

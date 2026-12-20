@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { TOOL_LABELS } from "./tool-verbs";
 import * as m from "@compozy/i18n/messages/transcript_tools";
 import {
@@ -198,20 +199,25 @@ export function humanizeToolId(toolId: string): string {
 }
 
 /** Resolves tense-specific labels and keeps unknown prose under a generic tool identity. */
-export function getToolLabel(toolName: string, tense: ToolLabelTense): string {
+export function getToolLabel(
+  toolName: string,
+  tense: ToolLabelTense,
+  locale: Locale = getLocale()
+): string {
   const labels = TOOL_LABELS[toolName];
   if (labels) return labels[tense]();
 
   const heading = toolHeadingName(toolName);
   // Fallback for unknown tools: a readable name, never the raw id.
-  const name = heading === "tool" ? m.transcript_tools_generic_tool() : humanizeToolId(heading);
+  const name =
+    heading === "tool" ? m.transcript_tools_generic_tool({}, { locale }) : humanizeToolId(heading);
   switch (tense) {
     case "active":
-      return m.transcript_tools_running_name({ name });
+      return m.transcript_tools_running_name({ name }, { locale });
     case "past":
-      return m.transcript_tools_used_name({ name });
+      return m.transcript_tools_used_name({ name }, { locale });
     case "failure":
-      return m.transcript_tools_use_name({ name });
+      return m.transcript_tools_use_name({ name }, { locale });
   }
 }
 
@@ -219,9 +225,13 @@ export function getToolLabel(toolName: string, tense: ToolLabelTense): string {
  * The settled label of a call: its past tense, or its family's "Tried to …"
  * when the call failed and the family names the attempt.
  */
-export function getToolSettledLabel(toolName: string, failed: boolean): string {
+export function getToolSettledLabel(
+  toolName: string,
+  failed: boolean,
+  locale: Locale = getLocale()
+): string {
   const tried = failed ? TOOL_LABELS[toolName]?.tried?.() : undefined;
-  return tried ?? getToolLabel(toolName, "past");
+  return tried ?? getToolLabel(toolName, "past", locale);
 }
 
 const RAW_TOOL_ID = /^[\w.:-]+$/u;
@@ -230,13 +240,13 @@ const RAW_TOOL_ID = /^[\w.:-]+$/u;
  * The verb phrase for an approval ask ("Allow the agent to {phrase}?"), or null
  * when the runtime already sent a readable title that should lead as is.
  */
-export function toolAskPhrase(toolName: string): string | null {
+export function toolAskPhrase(toolName: string, locale: Locale = getLocale()): string | null {
   const resolved = resolveRegisteredToolName(toolName);
   const labels = TOOL_LABELS[resolved];
   if (labels) return labels.failure();
   const trimmed = toolName.trim();
   if (trimmed === "" || !RAW_TOOL_ID.test(trimmed) || !/[_]/.test(trimmed)) return null;
-  return m.transcript_tools_use_name({ name: humanizeToolId(trimmed) });
+  return m.transcript_tools_use_name({ name: humanizeToolId(trimmed) }, { locale });
 }
 
 // --- Compact Summary Extractors ---

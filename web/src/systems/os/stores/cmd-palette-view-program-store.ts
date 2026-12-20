@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { createStoreLogic } from "@xstate/store";
 
@@ -99,7 +100,10 @@ export interface CmdPaletteViewProgramLogicOptions {
   readonly searchScheduler?: CmdPaletteViewSearchScheduler;
 }
 
-export function createCmdPaletteViewProgramLogic(options: CmdPaletteViewProgramLogicOptions = {}) {
+export function createCmdPaletteViewProgramLogic(
+  options: CmdPaletteViewProgramLogicOptions = {},
+  locale: Locale = getLocale()
+) {
   const budgetScheduler =
     options.budgetScheduler ??
     createCmdPaletteViewBudgetScheduler(VIEW_BUSY_BUDGET_MS, VIEW_DEGRADED_BUDGET_MS);
@@ -136,7 +140,7 @@ export function createCmdPaletteViewProgramLogic(options: CmdPaletteViewProgramL
       },
       openSucceeded: (state, event, enqueue) => {
         enqueue.effect(budgetScheduler.cancel);
-        return acceptFrame(state, event.frame, true);
+        return acceptFrame(state, event.frame, true, locale);
       },
       openFailed: (state, event, enqueue) => {
         enqueue.effect(budgetScheduler.cancel);
@@ -192,7 +196,7 @@ export function createCmdPaletteViewProgramLogic(options: CmdPaletteViewProgramL
         };
       },
       frameReceived: (state, event, enqueue) => {
-        const next = acceptFrame(state, event.frame, false);
+        const next = acceptFrame(state, event.frame, false, locale);
         if (next.pendingSeq === null) enqueue.effect(budgetScheduler.cancel);
         return next;
       },
@@ -333,7 +337,8 @@ export function programHandlerIsLive(state: CmdPaletteViewProgramState, handler:
 function acceptFrame(
   state: CmdPaletteViewProgramState,
   frame: CmdPaletteViewFrame,
-  opening: boolean
+  opening: boolean,
+  locale: Locale = getLocale()
 ): CmdPaletteViewProgramState {
   if (!opening && state.frame) {
     if (frame.view_session !== state.frame.view_session) return state;
@@ -343,19 +348,21 @@ function acceptFrame(
       return {
         ...state,
         phase: "unavailable",
-        error: m.shell_commands_the_view_sent_a_stale_patch(),
+        error: m.shell_commands_the_view_sent_a_stale_patch({}, { locale }),
       };
     }
   }
   let payload: CmdPaletteViewPayload;
   try {
-    payload = payloadFromProgramFrame(state.payload, frame);
+    payload = payloadFromProgramFrame(state.payload, frame, locale);
   } catch (error) {
     return {
       ...state,
       phase: "unavailable",
       error:
-        error instanceof Error ? error.message : m.shell_commands_the_view_sent_an_invalid_frame(),
+        error instanceof Error
+          ? error.message
+          : m.shell_commands_the_view_sent_an_invalid_frame({}, { locale }),
     };
   }
   const quarantine = advanceHandlerQuarantine(

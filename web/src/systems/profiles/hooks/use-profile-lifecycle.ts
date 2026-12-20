@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 
@@ -7,15 +8,20 @@ import { closeProfileDialog, profileDialogStore } from "../stores/profile-dialog
 import type { ProfileDialogIntent, UnarchiveProfileResult } from "../types";
 
 /** The refusal message for a mutation error, preferring our typed wording. */
-export function lifecycleErrorMessage(error: unknown): string | null {
+export function lifecycleErrorMessage(error: unknown, locale: Locale = getLocale()): string | null {
   if (error === null || error === undefined) return null;
-  if (error instanceof ProfileApiError) return profileErrorMessage(error.code, error.message);
+  if (error instanceof ProfileApiError)
+    return profileErrorMessage(error.code, error.message, locale);
   return error instanceof Error ? error.message : null;
 }
 
 /** Bind name refusals to their submitted value; keep other failures at form level. */
-export function createProfileErrors(error: unknown, submittedName: string | undefined) {
-  const message = lifecycleErrorMessage(error);
+export function createProfileErrors(
+  error: unknown,
+  submittedName: string | undefined,
+  locale: Locale = getLocale()
+) {
+  const message = lifecycleErrorMessage(error, locale);
   const nameError =
     message !== null &&
     submittedName !== undefined &&

@@ -121,13 +121,13 @@ export function WorktreeRemoveDialog({
       open={open}
       onOpenChange={onOpenChange}
       tone={stage === "force" ? "destructive" : isRefusal ? "warning" : "destructive"}
-      title={removeDialogTitle(stage, worktree.name)}
-      description={removeDialogDescription(stage, worktree.branch, risk, deleteBranch)}
+      title={removeDialogTitle(stage, worktree.name, locale)}
+      description={removeDialogDescription(stage, worktree.branch, risk, deleteBranch, locale)}
       note={
         stage === "downgrade"
           ? m.workspace_branch_has_unique_local_commits_but_the_branch({}, { locale })
           : stage === "bound-idle"
-            ? boundIdleNote(boundSessions.idle)
+            ? boundIdleNote(boundSessions.idle, locale)
             : stage === "force"
               ? m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale })
               : deleteBranch

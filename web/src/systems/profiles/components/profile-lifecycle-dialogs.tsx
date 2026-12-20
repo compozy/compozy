@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   createProfileErrors,
   isStalePlan,
@@ -40,6 +41,8 @@ export function ProfileLifecycleDialogs({
   onSetAutomationEnabled,
   onProfileRenamed,
 }: ProfileLifecycleDialogsProps) {
+  const locale = useLocale();
+
   const model = useProfileLifecycleDialogs(profiles, onProfileRenamed);
   const { lifecycle, target } = model;
   const intent = lifecycle.intent;
@@ -51,7 +54,7 @@ export function ProfileLifecycleDialogs({
   };
 
   if (intent.flow === "create") {
-    const errors = createProfileErrors(model.create.error, model.create.variables?.name);
+    const errors = createProfileErrors(model.create.error, model.create.variables?.name, locale);
     return (
       <ProfileCreateDialog
         catalog={catalog}
@@ -88,7 +91,7 @@ export function ProfileLifecycleDialogs({
         onOpenChange={dismiss}
         profile={model.profile}
         isPending={model.update.isPending}
-        error={lifecycleErrorMessage(model.update.error)}
+        error={lifecycleErrorMessage(model.update.error, locale)}
         onSave={patch =>
           model.update.mutate({ name: target, patch }, { onSuccess: lifecycle.close })
         }
@@ -110,7 +113,8 @@ export function ProfileLifecycleDialogs({
         onToggleRepo={lifecycle.toggleRepo}
         isPending={model.rename.isPending}
         error={
-          lifecycleErrorMessage(model.rename.error) ?? lifecycleErrorMessage(model.renamePlan.error)
+          lifecycleErrorMessage(model.rename.error, locale) ??
+          lifecycleErrorMessage(model.renamePlan.error, locale)
         }
         onRename={planRevision =>
           model.rename.mutate(
@@ -140,8 +144,8 @@ export function ProfileLifecycleDialogs({
         planLoading={model.archivePlan.isFetching}
         isPending={model.archive.isPending}
         error={
-          lifecycleErrorMessage(model.archive.error) ??
-          lifecycleErrorMessage(model.archivePlan.error)
+          lifecycleErrorMessage(model.archive.error, locale) ??
+          lifecycleErrorMessage(model.archivePlan.error, locale)
         }
         onArchive={planRevision =>
           model.archive.mutate(
@@ -164,7 +168,7 @@ export function ProfileLifecycleDialogs({
         profile={target}
         pausedAutomations={lifecycle.unarchiveResult?.paused_automations ?? null}
         isPending={model.unarchive.isPending}
-        error={lifecycleErrorMessage(model.unarchive.error)}
+        error={lifecycleErrorMessage(model.unarchive.error, locale)}
         onUnarchive={() =>
           model.unarchive.mutate(target, { onSuccess: lifecycle.setUnarchiveResult })
         }
@@ -186,7 +190,8 @@ export function ProfileLifecycleDialogs({
       workItems={model.workItems}
       isPending={model.remove.isPending}
       error={
-        lifecycleErrorMessage(model.remove.error) ?? lifecycleErrorMessage(model.deletePlan.error)
+        lifecycleErrorMessage(model.remove.error, locale) ??
+        lifecycleErrorMessage(model.deletePlan.error, locale)
       }
       onDelete={planRevision =>
         model.remove.mutate(

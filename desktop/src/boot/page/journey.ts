@@ -215,7 +215,7 @@ export class BootJourney {
       let meta: string | undefined;
       if (status === "done" && duration !== undefined) meta = formatDuration(duration);
       else if (status === "failed" && id === "start" && attempt)
-        meta = m.desktop_boot_attempt_short({ attempt });
+        meta = m.desktop_boot_attempt_short({ attempt }, { locale: getLocale() });
       return meta === undefined
         ? { id, label: LABELS[id](), status }
         : { id, label: LABELS[id](), status, meta };
@@ -255,8 +255,8 @@ export class BootJourney {
       if (now - this.#stepStartedAt >= LONG_AFTER_MS) {
         return {
           tone: "info",
-          title: m.desktop_boot_large(),
-          text: m.desktop_boot_large_text(),
+          title: m.desktop_boot_large({}, { locale: getLocale() }),
+          text: m.desktop_boot_large_text({}, { locale: getLocale() }),
           diagnostics: false,
         };
       }
@@ -266,21 +266,29 @@ export class BootJourney {
       const minutes = Math.floor(idle / 60_000);
       return {
         tone: "warning",
-        title: work ? m.desktop_boot_no_progress({ minutes }) : m.desktop_boot_stalled({ minutes }),
-        text: m.desktop_boot_waiting_logs(),
+        title: work
+          ? m.desktop_boot_no_progress({ minutes }, { locale: getLocale() })
+          : m.desktop_boot_stalled({ minutes }, { locale: getLocale() }),
+        text: m.desktop_boot_waiting_logs({}, { locale: getLocale() }),
         diagnostics: true,
       };
     }
     if (this.#current === "migrate" && work && now - this.#stepStartedAt >= LONG_AFTER_MS) {
       return {
         tone: "info",
-        title: work.unit === "sessions" ? m.desktop_boot_long_history() : m.desktop_boot_large(),
+        title:
+          work.unit === "sessions"
+            ? m.desktop_boot_long_history({}, { locale: getLocale() })
+            : m.desktop_boot_large({}, { locale: getLocale() }),
         text:
           work.unit === "sessions" && work.total > 0
             ? work.total === 1
-              ? m.desktop_boot_history_one()
-              : m.desktop_boot_history_count({ count: work.total.toLocaleString(getLocale()) })
-            : m.desktop_boot_large_text(),
+              ? m.desktop_boot_history_one({}, { locale: getLocale() })
+              : m.desktop_boot_history_count(
+                  { count: work.total.toLocaleString(getLocale()) },
+                  { locale: getLocale() }
+                )
+            : m.desktop_boot_large_text({}, { locale: getLocale() }),
         diagnostics: false,
       };
     }

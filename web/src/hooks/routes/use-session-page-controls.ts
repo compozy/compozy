@@ -171,7 +171,7 @@ export function useSessionPageControls(
     unarchiveMutation.mutate(session, {
       onError: error => {
         console.error("Failed to unarchive session", error);
-        toast.error(m.web_core_couldnt_unarchive_this_session());
+        toast.error(m.web_core_couldnt_unarchive_this_session({}, { locale }));
       },
     });
   };

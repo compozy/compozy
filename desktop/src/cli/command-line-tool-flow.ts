@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { MessageBoxOptions } from "electron";
 
@@ -22,53 +23,56 @@ function resultDialog(state: CommandLineToolState): MessageBoxOptions {
     case "current":
       return {
         type: "info",
-        message: m.desktop_dialog_ready(),
-        detail: m.desktop_dialog_ready_detail({
-          path: state.path,
-          detail: m.desktop_dialog_terminal(),
-        }),
+        message: m.desktop_dialog_ready({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_ready_detail(
+          {
+            path: state.path,
+            detail: m.desktop_dialog_terminal({}, { locale: getLocale() }),
+          },
+          { locale: getLocale() }
+        ),
       };
     case "existing":
       return {
         type: "info",
-        message: m.desktop_dialog_existing(),
-        detail: m.desktop_dialog_existing_detail({ path: state.path }),
+        message: m.desktop_dialog_existing({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_existing_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "conflict":
       return {
         type: "warning",
-        message: m.desktop_dialog_conflict(),
-        detail: m.desktop_dialog_conflict_detail({ path: state.path }),
+        message: m.desktop_dialog_conflict({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_conflict_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "directory_unavailable":
       return {
         type: "warning",
-        message: m.desktop_dialog_directory(),
-        detail: m.desktop_dialog_directory_detail({ path: state.path }),
+        message: m.desktop_dialog_directory({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_directory_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "install_failed":
       return {
         type: "warning",
-        message: m.desktop_dialog_failed(),
-        detail: m.desktop_dialog_failed_detail(),
+        message: m.desktop_dialog_failed({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_failed_detail({}, { locale: getLocale() }),
       };
     case "needs_admin":
       return {
         type: "warning",
-        message: m.desktop_dialog_failed(),
-        detail: m.desktop_dialog_admin_detail({ path: state.path }),
+        message: m.desktop_dialog_failed({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_admin_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "path_required":
       return {
         type: "warning",
-        message: m.desktop_dialog_path(),
-        detail: m.desktop_dialog_path_detail({ path: state.path }),
+        message: m.desktop_dialog_path({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_path_detail({ path: state.path }, { locale: getLocale() }),
       };
     case "no_runtime":
       return {
         type: "info",
-        message: m.desktop_dialog_external(),
-        detail: m.desktop_dialog_external_detail(),
+        message: m.desktop_dialog_external({}, { locale: getLocale() }),
+        detail: m.desktop_dialog_external_detail({}, { locale: getLocale() }),
       };
   }
 }
@@ -127,11 +131,16 @@ export async function exposeCommandLineToolOnFirstRun(
   }
   const { response } = await deps.showMessageBox({
     type: "question",
-    buttons: [m.desktop_dialog_install(), m.desktop_dialog_later()],
+    buttons: [
+      m.desktop_dialog_install({}, { locale: getLocale() }),
+      m.desktop_dialog_later({}, { locale: getLocale() }),
+    ],
     defaultId: INSTALL_BUTTON,
     cancelId: 1,
-    message: m.desktop_dialog_question(),
-    detail: m.desktop_dialog_intro() + m.desktop_dialog_approval(),
+    message: m.desktop_dialog_question({}, { locale: getLocale() }),
+    detail:
+      m.desktop_dialog_intro({}, { locale: getLocale() }) +
+      m.desktop_dialog_approval({}, { locale: getLocale() }),
   });
   if (response !== INSTALL_BUTTON) return;
   await deps.showMessageBox(resultDialog(await linkAsAdministrator(deps, state.path)));

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -56,6 +57,8 @@ export function useSessionListTogetherFlatPages({
   labelBucket?: TogetherLabelBucketTarget;
   enabled?: boolean;
 }) {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const profile = useProfileReadScope();
   const sortParam = sessionListSortParam(view.sort, {
@@ -146,19 +149,22 @@ export function useSessionListTogetherFlatPages({
     }),
   });
 
-  const activeFailed = evaluateTogetherFlatActiveFailed({
-    scope,
-    shelf: view.shelf,
-    enabled,
-    hasLabelConstraints,
-    sources,
-    querySpecs,
-    slots,
-    queries,
-    gateBySpec,
-    offlineDeniedSpecs,
-    unlabeledDenialStore,
-  });
+  const activeFailed = evaluateTogetherFlatActiveFailed(
+    {
+      scope,
+      shelf: view.shelf,
+      enabled,
+      hasLabelConstraints,
+      sources,
+      querySpecs,
+      slots,
+      queries,
+      gateBySpec,
+      offlineDeniedSpecs,
+      unlabeledDenialStore,
+    },
+    locale
+  );
 
   const canReadOnline = enabled && scope !== null && view.shelf !== "pinned";
   const discoveryPending =
@@ -176,18 +182,21 @@ export function useSessionListTogetherFlatPages({
     initialLoading: pagesInitialLoading,
     frontiersKnown,
     rebuiltCursors,
-  } = buildTogetherFlatPages({
-    querySpecs,
-    slots,
-    queries,
-    queryClient,
-    scope,
-    enabled,
-    canReadOnline,
-    hasLabelConstraints,
-    discoveryPending,
-    failedSpecs: activeFailed,
-  });
+  } = buildTogetherFlatPages(
+    {
+      querySpecs,
+      slots,
+      queries,
+      queryClient,
+      scope,
+      enabled,
+      canReadOnline,
+      hasLabelConstraints,
+      discoveryPending,
+      failedSpecs: activeFailed,
+    },
+    locale
+  );
 
   const nextBySource = computeNextTogetherCursors({
     sameKey: cursorState.key === continuationSignature,
@@ -201,15 +210,18 @@ export function useSessionListTogetherFlatPages({
   }
   const initialLoading = pagesInitialLoading || discoveryPending;
 
-  const { rows, next: nextToLoad } = mergeTogetherFlatSelection({
-    hasLabelConstraints,
-    frontiersKnown,
-    sortGroup: labelView?.sortGroup,
-    entries,
-    labelSortFacet,
-    querySpecs,
-    sort: view.sort,
-  });
+  const { rows, next: nextToLoad } = mergeTogetherFlatSelection(
+    {
+      hasLabelConstraints,
+      frontiersKnown,
+      sortGroup: labelView?.sortGroup,
+      entries,
+      labelSortFacet,
+      querySpecs,
+      sort: view.sort,
+    },
+    locale
+  );
   const handleLoadMore = () => {
     if (!enabled || !nextToLoad?.nextCursor || loadingMore) return;
     const cursorKey = nextToLoad.sourceKey;
@@ -220,7 +232,7 @@ export function useSessionListTogetherFlatPages({
     if (
       !hasLabelConstraints &&
       continuation !== -1 &&
-      isFailedTogetherLabelSlot(slots[continuation]!.filters, queries[continuation])
+      isFailedTogetherLabelSlot(slots[continuation]!.filters, queries[continuation], locale)
     ) {
       void queries[continuation]?.refetch();
       return;
@@ -236,37 +248,40 @@ export function useSessionListTogetherFlatPages({
     });
   };
 
-  const { failed, denied, unavailableSpecKeys } = buildTogetherFlatAvailability({
-    sources,
-    querySpecs,
-    slots,
-    queries,
-    scope,
-    enabled,
-    includeSourceFailures: !labelBucket,
-    hasLabelConstraints,
-    failedSpecs: activeFailed,
-    onRetrySpec: (specKey, headQuery, headFilters) => {
-      setCursorState(previous => {
-        if (previous.key !== continuationSignature || !(specKey in previous.bySource)) {
-          return previous;
-        }
-        const pruned = { ...previous.bySource };
-        delete pruned[specKey];
-        return { ...previous, bySource: pruned };
-      });
-      if (!headQuery || !headFilters) return;
-      const gateInfo = gateBySpec.get(specKey);
-      if (gateInfo?.entry && gateStore) {
-        if (!gateStore.markRetrying(gateInfo.headHash)) return;
-        void headQuery.refetch().then(result => {
-          gateStore.applyRetryOutcome(gateInfo.headHash, result, headFilters);
+  const { failed, denied, unavailableSpecKeys } = buildTogetherFlatAvailability(
+    {
+      sources,
+      querySpecs,
+      slots,
+      queries,
+      scope,
+      enabled,
+      includeSourceFailures: !labelBucket,
+      hasLabelConstraints,
+      failedSpecs: activeFailed,
+      onRetrySpec: (specKey, headQuery, headFilters) => {
+        setCursorState(previous => {
+          if (previous.key !== continuationSignature || !(specKey in previous.bySource)) {
+            return previous;
+          }
+          const pruned = { ...previous.bySource };
+          delete pruned[specKey];
+          return { ...previous, bySource: pruned };
         });
-        return;
-      }
-      void headQuery.refetch();
+        if (!headQuery || !headFilters) return;
+        const gateInfo = gateBySpec.get(specKey);
+        if (gateInfo?.entry && gateStore) {
+          if (!gateStore.markRetrying(gateInfo.headHash)) return;
+          void headQuery.refetch().then(result => {
+            gateStore.applyRetryOutcome(gateInfo.headHash, result, headFilters);
+          });
+          return;
+        }
+        void headQuery.refetch();
+      },
     },
-  });
+    locale
+  );
   return {
     answeredSources,
     entries,

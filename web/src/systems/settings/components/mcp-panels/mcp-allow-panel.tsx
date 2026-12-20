@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
 import { FileText, Globe, ShieldCheck, Terminal } from "@compozy/ui/icons";
@@ -25,16 +26,20 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }
 
-function allowPanelSubtitle(reason: MCPApprovalReason, source: string | undefined): string {
+function allowPanelSubtitle(
+  reason: MCPApprovalReason,
+  source: string | undefined,
+  locale: Locale = getLocale()
+): string {
   const file = source ? fileName(source) : undefined;
   if (reason === "changed") {
     return file
-      ? m.settings_mcp_changed_in_file_since_you_allowed_it({ file })
-      : m.settings_mcp_changed_in_a_project_file_since_you_allowed();
+      ? m.settings_mcp_changed_in_file_since_you_allowed_it({ file }, { locale })
+      : m.settings_mcp_changed_in_a_project_file_since_you_allowed({}, { locale });
   }
   return file
-    ? m.settings_mcp_added_by_file_in_this_project({ file })
-    : m.settings_mcp_added_by_a_file_in_this_project();
+    ? m.settings_mcp_added_by_file_in_this_project({ file }, { locale })
+    : m.settings_mcp_added_by_a_file_in_this_project({}, { locale });
 }
 
 /**
@@ -59,7 +64,7 @@ export function MCPAllowPanel({
       icon={ShieldCheck}
       tone="warning"
       title={<bdi>{m.settings_mcp_allow_server({ server }, { locale })}</bdi>}
-      subtitle={<bdi>{allowPanelSubtitle(reason, source)}</bdi>}
+      subtitle={<bdi>{allowPanelSubtitle(reason, source, locale)}</bdi>}
       onClose={onClose}
       footer={
         <>

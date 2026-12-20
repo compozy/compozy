@@ -195,7 +195,10 @@ export async function saveExecutionResultToFile({
       const handle = await picker({
         suggestedName: fileName,
         types: [
-          { description: m.loops_execution_result(), accept: { "text/plain": [".txt", ".json"] } },
+          {
+            description: m.loops_execution_result({}, { locale: getLocale() }),
+            accept: { "text/plain": [".txt", ".json"] },
+          },
         ],
       });
       if (handle.name) chosenName = handle.name;
@@ -262,7 +265,9 @@ export async function saveExecutionResultToFile({
     }
 
     if (!reachedEof || (totalBytes !== null && bytesWritten !== totalBytes)) {
-      throw new Error(m.loops_execution_result_stream_ended_before_eof());
+      throw new Error(
+        m.loops_execution_result_stream_ended_before_eof({}, { locale: getLocale() })
+      );
     }
 
     if (signal?.aborted) {

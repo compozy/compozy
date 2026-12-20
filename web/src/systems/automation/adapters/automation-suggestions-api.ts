@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import {
   apiClient,
@@ -33,7 +34,7 @@ export async function listAutomationSuggestions(
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_automation_suggestions(),
+        m.automation_failed_to_fetch_automation_suggestions({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -41,7 +42,11 @@ export async function listAutomationSuggestions(
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_suggestions());
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_suggestions({}, { locale: getLocale() })
+  );
 }
 
 /** Every project's suggestions plus User's, narrowed by the Project filter (operator only). */
@@ -64,7 +69,7 @@ export async function listAutomationSuggestionsAggregate(
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_fetch_automation_suggestions(),
+        m.automation_failed_to_fetch_automation_suggestions({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -72,7 +77,11 @@ export async function listAutomationSuggestionsAggregate(
     );
   }
 
-  return requireResponseData(data, response, m.automation_failed_to_fetch_automation_suggestions());
+  return requireResponseData(
+    data,
+    response,
+    m.automation_failed_to_fetch_automation_suggestions({}, { locale: getLocale() })
+  );
 }
 
 export async function acceptAutomationSuggestion(
@@ -91,7 +100,7 @@ export async function acceptAutomationSuggestion(
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_create_job_from_automation_suggestion(),
+        m.automation_failed_to_create_job_from_automation_suggestion({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -102,7 +111,7 @@ export async function acceptAutomationSuggestion(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_create_job_from_automation_suggestion()
+    m.automation_failed_to_create_job_from_automation_suggestion({}, { locale: getLocale() })
   );
 }
 
@@ -122,7 +131,7 @@ export async function dismissAutomationSuggestion(
   if (apiRequestFailed(response, error)) {
     throw new AutomationApiError(
       defaultApiErrorMessage(
-        m.automation_failed_to_dismiss_automation_suggestion(),
+        m.automation_failed_to_dismiss_automation_suggestion({}, { locale: getLocale() }),
         response,
         error
       ),
@@ -133,6 +142,6 @@ export async function dismissAutomationSuggestion(
   return requireResponseData(
     data,
     response,
-    m.automation_failed_to_dismiss_automation_suggestion()
+    m.automation_failed_to_dismiss_automation_suggestion({}, { locale: getLocale() })
   );
 }

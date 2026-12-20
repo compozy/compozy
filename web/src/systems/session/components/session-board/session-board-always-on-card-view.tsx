@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -34,23 +35,26 @@ export interface SessionBoardAlwaysOnCardViewProps extends SessionBoardCardViewP
   labelsSlot?: ReactNode;
 }
 
-function buildAlwaysOnCardAriaLabel({
-  title,
-  placeLabel,
-  linkedMore,
-  status,
-  summaryView,
-  watchText,
-  updatedAt,
-}: {
-  title: string;
-  placeLabel: string | null;
-  linkedMore: string | undefined;
-  status: AlwaysOnBoardStatusView;
-  summaryView: AlwaysOnRowSummaryView;
-  watchText: string;
-  updatedAt: string;
-}): string {
+function buildAlwaysOnCardAriaLabel(
+  {
+    title,
+    placeLabel,
+    linkedMore,
+    status,
+    summaryView,
+    watchText,
+    updatedAt,
+  }: {
+    title: string;
+    placeLabel: string | null;
+    linkedMore: string | undefined;
+    status: AlwaysOnBoardStatusView;
+    summaryView: AlwaysOnRowSummaryView;
+    watchText: string;
+    updatedAt: string;
+  },
+  locale: Locale = getLocale()
+): string {
   return [
     title,
     placeLabel,
@@ -59,7 +63,10 @@ function buildAlwaysOnCardAriaLabel({
     summaryView.line2Text,
     watchText,
     summaryView.attentionCount > 0
-      ? m.session_board_attention_count_need_you({ attention_count: summaryView.attentionCount })
+      ? m.session_board_attention_count_need_you(
+          { attention_count: summaryView.attentionCount },
+          { locale }
+        )
       : null,
     formatRelativeTime(updatedAt),
   ]
@@ -204,20 +211,23 @@ export function SessionBoardAlwaysOnCardView({
   const selected = selection?.selected === true;
   const offline = computer?.offline === true;
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const summaryView = alwaysOnRowSummary(session, summary);
-  const status = alwaysOnBoardStatusPill(session, summary);
+  const summaryView = alwaysOnRowSummary(session, summary, undefined, locale);
+  const status = alwaysOnBoardStatusPill(session, summary, locale);
   const watchCount = summary.active_schedules_count;
   const watchText = `${watchCount} ${watchCount === 1 ? m.session_board_watch({}, { locale }) : m.session_board_watches({}, { locale })}`;
-  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
-  const ariaLabel = buildAlwaysOnCardAriaLabel({
-    title,
-    placeLabel: workspaceName,
-    linkedMore,
-    status,
-    summaryView,
-    watchText,
-    updatedAt: session.updated_at,
-  });
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);
+  const ariaLabel = buildAlwaysOnCardAriaLabel(
+    {
+      title,
+      placeLabel: workspaceName,
+      linkedMore,
+      status,
+      summaryView,
+      watchText,
+      updatedAt: session.updated_at,
+    },
+    locale
+  );
 
   return (
     <div

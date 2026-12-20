@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -115,7 +116,7 @@ function AgentReason({ agentName, reason, workspaceId }: AgentReasonProps) {
   );
 }
 
-function rowReason(row: OsAttentionRow): ReactNode {
+function rowReason(row: OsAttentionRow, locale: Locale = getLocale()): ReactNode {
   switch (row.kind) {
     case "session":
       return (
@@ -128,7 +129,10 @@ function rowReason(row: OsAttentionRow): ReactNode {
         <AgentReason agentName={row.agentName} reason={row.reason} workspaceId={row.workspaceId} />
       );
     case "loop-node":
-      return row.reason ?? (row.state === "quarantined" ? m.shell_needs_a_decision() : row.state);
+      return (
+        row.reason ??
+        (row.state === "quarantined" ? m.shell_needs_a_decision({}, { locale }) : row.state)
+      );
     case "automation-failure":
     case "operator-notice":
     case "layout-upgrade":
@@ -212,7 +216,7 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
           {row.title}
         </span>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-eyebrow text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">{rowReason(row)}</span>
+          <span className="min-w-0 wrap-anywhere">{rowReason(row, locale)}</span>
           {workspace ? (
             <span className="min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
               {workspace}

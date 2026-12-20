@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
 import type {
   ProviderUsageEnvelope,
@@ -117,21 +117,27 @@ export function hasProviderUsageTargets(viewModel: ProviderUsageViewModel | null
 export function formatTrayLabel(
   tray: ProviderUsageTraySignal | null,
   measuredAt: string | null,
-  now: number
+  now: number,
+  locale: Locale = getLocale()
 ): string {
-  if (tray === null) return m.web_core_provider_usage();
+  if (tray === null) return m.web_core_provider_usage({}, { locale });
   const usage =
     tray.severity === "exhausted"
-      ? m.web_core_limit_reached_9()
-      : m.web_core_format_percent_used({
-          format_percent: String(formatPercent(tray.used_percent)),
-        });
+      ? m.web_core_limit_reached_9({}, { locale })
+      : m.web_core_format_percent_used(
+          {
+            format_percent: String(formatPercent(tray.used_percent)),
+          },
+          { locale }
+        );
   const parts = [`${tray.label} ${usage}`];
-  const reset = formatResetsAt(tray.resets_at, now);
+  const reset = formatResetsAt(tray.resets_at, now, locale);
   if (reset) parts.push(reset);
   if (tray.stale) {
-    const ago = formatAgo(measuredAt, now);
-    parts.push(ago ? m.web_core_updated_ago_9({ ago }) : m.web_core_stale_lower());
+    const ago = formatAgo(measuredAt, now, locale);
+    parts.push(
+      ago ? m.web_core_updated_ago_9({ ago }, { locale }) : m.web_core_stale_lower({}, { locale })
+    );
   }
   return parts.join(" · ");
 }

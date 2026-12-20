@@ -17,6 +17,8 @@ import { AssistantMessageTimeline } from "./session-timeline-render";
 // owned by SessionGoalCommandErrorNotice in the composer zone, and a provider
 // diagnostic already rendered by the timeline owns its own failure, never here.
 function SessionMessageErrorNotice() {
+  const locale = useLocale();
+
   const error = useAuiState(state => {
     const status = state.message.status;
     if (status?.type !== "incomplete" || status.reason !== "error") {
@@ -29,7 +31,7 @@ function SessionMessageErrorNotice() {
     return message;
   });
 
-  if (error === null || isGoalCommandFailureGuidance(error)) {
+  if (error === null || isGoalCommandFailureGuidance(error, locale)) {
     return null;
   }
 

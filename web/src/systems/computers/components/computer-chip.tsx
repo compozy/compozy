@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, RefreshCw, Sparkles } from "@compozy/ui/icons";
@@ -77,20 +78,20 @@ export function ComputerMetaLabel({
   );
 }
 
-const DEGRADED_LABELS: Partial<Record<ComputerFixture["status"], string>> = {
+const DEGRADED_LABELS = (locale: Locale): Partial<Record<ComputerFixture["status"], string>> => ({
   get offline() {
-    return m.computers_offline();
+    return m.computers_offline({}, { locale });
   },
   get connecting() {
-    return m.computers_connecting();
+    return m.computers_connecting({}, { locale });
   },
   get needs_pro() {
-    return m.computers_needs_pro();
+    return m.computers_needs_pro({}, { locale });
   },
   get incompatible() {
-    return m.computers_update_required();
+    return m.computers_update_required({}, { locale });
   },
-};
+});
 
 export interface ComputerChipProps {
   computer: ComputerFixture;
@@ -126,7 +127,7 @@ export function ComputerChip({
   const isNeedsPro = computer.status === "needs_pro";
   const isWarning = computer.status === "needs_attention" || computer.status === "incompatible";
 
-  const degradedSuffix = DEGRADED_LABELS[computer.status];
+  const degradedSuffix = DEGRADED_LABELS(locale)[computer.status];
 
   return (
     <Popover onOpenChange={setOpen} open={open}>

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { GitBranchIcon, GitCommitHorizontalIcon } from "@compozy/ui/icons";
@@ -53,14 +54,14 @@ interface WorktreeCommitDialogProps {
  * The staged prompt. It asks for text and says not to run anything, because
  * staging must never turn into an agent running git on the operator's behalf.
  */
-const PENDING_LABEL: Record<string, string> = {
+const PENDING_LABEL = (locale: Locale): Record<string, string> => ({
   get commit() {
-    return m.workspace_committing();
+    return m.workspace_committing({}, { locale });
   },
   get commit_push() {
-    return m.workspace_committing_pushing();
+    return m.workspace_committing_pushing({}, { locale });
   },
-};
+});
 
 type AgentStagedState = "staged" | "available" | "unbound" | undefined;
 
@@ -78,9 +79,13 @@ function commitDialogState(hookError: string | undefined, empty: boolean) {
   return empty ? "empty" : "scope";
 }
 
-function primaryLabel(primary: WorktreeExitLadderRow, isSubmitting: boolean): string {
+function primaryLabel(
+  primary: WorktreeExitLadderRow,
+  isSubmitting: boolean,
+  locale: Locale = getLocale()
+): string {
   if (!isSubmitting) return primary.label;
-  return PENDING_LABEL[primary.action] ?? primary.label;
+  return PENDING_LABEL(locale)[primary.action] ?? primary.label;
 }
 
 /** Offers the agent path: stage a prompt in the bound session, or start one. */
@@ -278,7 +283,7 @@ export function WorktreeCommitDialog({
               blocked={empty || !primary.enabled}
               blockedReason={empty ? blockedReason : primary.blockedReason}
               disabled={isSubmitting}
-              label={primaryLabel(primary, isSubmitting)}
+              label={primaryLabel(primary, isSubmitting, locale)}
               menuLabel={m.workspace_commit_actions({}, { locale })}
               onAction={() => onCommit(primary, message)}
             >

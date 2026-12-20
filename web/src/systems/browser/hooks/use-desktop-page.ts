@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@compozy/ui";
@@ -89,7 +90,9 @@ export function useDesktopPage({
         if (!active) return;
         crashed = true;
         setFailure(
-          data.exhausted ? m.browser_the_tab_stopped_responding() : m.browser_reconnecting()
+          data.exhausted
+            ? m.browser_the_tab_stopped_responding({}, { locale: getLocale() })
+            : m.browser_reconnecting({}, { locale: getLocale() })
         );
         if (data.exhausted) clearTimeout(timer);
         else scheduleRestart(Math.max(0, Number(data.delay)));
@@ -108,7 +111,8 @@ export function useDesktopPage({
           el.replaceChildren(guest);
         })
         .catch(() => {
-          if (active) setFailure(m.browser_could_not_attach_the_desktop_tab());
+          if (active)
+            setFailure(m.browser_could_not_attach_the_desktop_tab({}, { locale: getLocale() }));
         });
     return () => {
       active = false;
@@ -123,7 +127,9 @@ export function useDesktopPage({
     if (!annotationSessionId) return;
     void bridge
       .pick(id, annotationSessionId)
-      .catch(() => toast.error(m.browser_element_selection_is_unavailable()));
+      .catch(() =>
+        toast.error(m.browser_element_selection_is_unavailable({}, { locale: getLocale() }))
+      );
     return () => {
       void bridge.pick(id, null).catch(() => undefined);
     };

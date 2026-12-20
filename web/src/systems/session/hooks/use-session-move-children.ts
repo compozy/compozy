@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +25,8 @@ import type { SessionPayload } from "@/systems/session/types";
 function blockingSessions(
   parentId: string,
   descendants: readonly SessionPayload[],
-  agents: readonly SubagentPayload[]
+  agents: readonly SubagentPayload[],
+  locale: Locale = getLocale()
 ) {
   const children = new Map<string, MoveChild>();
   for (const child of descendants) {
@@ -53,7 +55,7 @@ function blockingSessions(
       kind: "subagent",
       id: row.child_session_id,
       subagentId: row.subagent_id,
-      title: row.title || child?.title || m.session_actions_subagent(),
+      title: row.title || child?.title || m.session_actions_subagent({}, { locale }),
     });
   }
   return [...children.values()];
@@ -91,7 +93,7 @@ export function useSessionMoveChildren(
       title: side.name || m.session_actions_side_chat({}, { locale }),
     }))
   );
-  children.push(...blockingSessions(id, sessions, agents.data?.subagents ?? []));
+  children.push(...blockingSessions(id, sessions, agents.data?.subagents ?? [], locale));
   const close = useMutation({
     mutationFn: async (child: MoveChild) => {
       if (child.kind === "side") {
@@ -101,7 +103,9 @@ export function useSessionMoveChildren(
       } else {
         const result = await stopSession(workspace, child.id, profile, { wait: true }, computerId);
         if (!result.verified || result.state !== "stopped")
-          throw new Error(m.session_actions_couldnt_verify_that_this_session_stopped_retry_the());
+          throw new Error(
+            m.session_actions_couldnt_verify_that_this_session_stopped_retry_the({}, { locale })
+          );
       }
     },
     onSettled: async (_data, error, child) => {

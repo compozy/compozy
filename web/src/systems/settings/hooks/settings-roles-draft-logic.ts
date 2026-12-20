@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { createStoreLogic } from "@xstate/store";
 
@@ -92,7 +93,10 @@ export const settingsRolesDraftLogic = createStoreLogic<
             baselineRevision: event.nextRevision ?? context.baselineRevision,
             draftBaseRevision: undefined,
             hasDraftBaseRevision: false,
-            lastAppliedLabel: m.settings_providers_saved_applied_immediately(),
+            lastAppliedLabel: m.settings_providers_saved_applied_immediately(
+              {},
+              { locale: getLocale() }
+            ),
             pendingSaveAttempt: null,
           }
         : undefined,

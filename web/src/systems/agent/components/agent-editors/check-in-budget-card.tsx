@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -50,28 +50,34 @@ export interface CheckInBudgetCardProps {
 
 type DailyBudgetMeterView = ReturnType<typeof formatDailyBudgetMeter>;
 
-function budgetHoldCopy(meter: DailyBudgetMeterView): { title: string; description: string } {
+function budgetHoldCopy(
+  meter: DailyBudgetMeterView,
+  locale: Locale = getLocale()
+): { title: string; description: string } {
   if (meter.isBudgetRecovery) {
     return {
-      title: m.agent_editors_paused_while_verifying_todays_usage(),
-      description: m.agent_editors_todays_usage_ledger_could_not_be_verified_review(),
+      title: m.agent_editors_paused_while_verifying_todays_usage({}, { locale }),
+      description: m.agent_editors_todays_usage_ledger_could_not_be_verified_review({}, { locale }),
     };
   }
   if (meter.isPausedByBudget && meter.hasUnpricedUsage) {
     return {
-      title: m.agent_editors_paused_on_daily_budget(),
-      description: m.agent_editors_check_ins_paused_because_today_includes_unpriced_model(),
+      title: m.agent_editors_paused_on_daily_budget({}, { locale }),
+      description: m.agent_editors_check_ins_paused_because_today_includes_unpriced_model(
+        {},
+        { locale }
+      ),
     };
   }
   if (meter.isPausedByBudget) {
     return {
-      title: m.agent_editors_paused_on_daily_budget(),
-      description: m.agent_editors_check_ins_reached_todays_daily_limit_raise_the(),
+      title: m.agent_editors_paused_on_daily_budget({}, { locale }),
+      description: m.agent_editors_check_ins_reached_todays_daily_limit_raise_the({}, { locale }),
     };
   }
   return {
-    title: m.agent_editors_includes_unpriced_model_usage(),
-    description: m.agent_editors_one_or_more_turns_today_used_unpriced_models(),
+    title: m.agent_editors_includes_unpriced_model_usage({}, { locale }),
+    description: m.agent_editors_one_or_more_turns_today_used_unpriced_models({}, { locale }),
   };
 }
 
@@ -92,7 +98,7 @@ function BudgetHoldAlert({
 
   const showHoldAlert = meter.isPausedByBudget || (meter.hasUnpricedUsage && meter.hasUsdCap);
   if (!showHoldAlert) return null;
-  const copy = budgetHoldCopy(meter);
+  const copy = budgetHoldCopy(meter, locale);
   return (
     <Alert data-testid="budget-hold-alert" variant="warning">
       <TriangleAlert aria-hidden="true" className="size-4" />
@@ -174,35 +180,47 @@ function BudgetPresetsSection({
   );
 }
 
-function formatSavedBudgetMessage(draft: DailyBudgetDraft): string {
-  const usdLabel = draft.usd === null ? m.agent_editors_no_usd_cap() : `$${draft.usd}/day`;
+function formatSavedBudgetMessage(draft: DailyBudgetDraft, locale: Locale = getLocale()): string {
+  const usdLabel =
+    draft.usd === null ? m.agent_editors_no_usd_cap({}, { locale }) : `$${draft.usd}/day`;
   const tokenLabel =
     draft.tokens === null
-      ? m.agent_editors_no_token_limit()
-      : m.agent_editors_value_tokens_day({
-          value: String(draft.tokens.toLocaleString(getLocale())),
-        });
-  return m.agent_editors_saved_daily_budget_usd_label_token_label({
-    usd_label: usdLabel,
-    token_label: tokenLabel,
-  });
+      ? m.agent_editors_no_token_limit({}, { locale })
+      : m.agent_editors_value_tokens_day(
+          {
+            value: String(draft.tokens.toLocaleString(getLocale())),
+          },
+          { locale }
+        );
+  return m.agent_editors_saved_daily_budget_usd_label_token_label(
+    {
+      usd_label: usdLabel,
+      token_label: tokenLabel,
+    },
+    { locale }
+  );
 }
 
 function budgetBaseKey(baseline: DailyBudgetDraft): string {
   return `${baseline.usd ?? ""}:${baseline.tokens ?? ""}`;
 }
 
-function budgetSaveFailure(error: unknown): { conflict: string | null; saveError: string | null } {
+function budgetSaveFailure(
+  error: unknown,
+  locale: Locale = getLocale()
+): { conflict: string | null; saveError: string | null } {
   const message = error instanceof Error ? error.message : "";
   if (isBudgetHistoryUncertainError(error)) {
     return {
-      conflict: message || m.agent_editors_earlier_usage_rows_from_today_were_unreadable_after(),
+      conflict:
+        message ||
+        m.agent_editors_earlier_usage_rows_from_today_were_unreadable_after({}, { locale }),
       saveError: null,
     };
   }
   return {
     conflict: null,
-    saveError: message || m.agent_editors_couldnt_save_daily_budget(),
+    saveError: message || m.agent_editors_couldnt_save_daily_budget({}, { locale }),
   };
 }
 
@@ -272,7 +290,7 @@ function DailyBudgetFormBody({
       draft: updater(current?.baseKey === baseKey ? current.draft : baseline),
     }));
 
-  const meter = formatDailyBudgetMeter(instance);
+  const meter = formatDailyBudgetMeter(instance, locale);
   const disabled = readOnly || saving;
   const dirty = !sameDailyBudgetDraft(draft, baseline);
   const hasAnyCap = draft.usd !== null || draft.tokens !== null;
@@ -285,7 +303,7 @@ function DailyBudgetFormBody({
       setEdits(null);
       toast.success(successMessage);
     } catch (error) {
-      setFailure(budgetSaveFailure(error));
+      setFailure(budgetSaveFailure(error, locale));
     }
   };
 
@@ -379,7 +397,7 @@ function DailyBudgetFormBody({
         <Button
           aria-busy={saving || undefined}
           disabled={disabled || !dirty}
-          onClick={() => void commit(draft, formatSavedBudgetMessage(draft))}
+          onClick={() => void commit(draft, formatSavedBudgetMessage(draft, locale))}
           size="sm"
           type="button"
         >

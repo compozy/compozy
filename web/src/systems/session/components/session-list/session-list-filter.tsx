@@ -45,7 +45,7 @@ export function SessionListFilterButton({
 }: SessionListFilterProps) {
   const locale = useLocale();
 
-  const fields = sessionListFilterFields({ agents, projects, labels });
+  const fields = sessionListFilterFields({ agents, projects, labels }, locale);
   const count =
     sessionListFilterCount(filters) + (labels ? activeLabelFilterCount(labels.view) : 0);
   return (
@@ -103,7 +103,7 @@ export function SessionListFilterChips({
   const baseChips = sessionListFilterChips(filters);
   const hasLabels = labels ? hasActiveLabelFilters(labels.view) : false;
   if (baseChips.length === 0 && !hasLabels) return null;
-  const fields = sessionListFilterFields({ agents, projects, labels });
+  const fields = sessionListFilterFields({ agents, projects, labels }, locale);
   return (
     <div
       className="flex flex-wrap items-center gap-1 px-3 pb-2"
