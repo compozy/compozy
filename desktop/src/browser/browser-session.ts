@@ -296,7 +296,8 @@ export class BrowserSession {
   }
 
   async purge(closeGuests = false): Promise<void> {
-    if ((!closeGuests && this.#guests.size) || this.#purging) throw new Error("Browser partition is in use.");
+    if ((!closeGuests && this.#guests.size) || this.#purging)
+      throw new Error("Browser partition is in use.");
     this.#purging = true;
     try {
       if (closeGuests) await Promise.all([...this.#closeGuest.values()].map(close => close()));

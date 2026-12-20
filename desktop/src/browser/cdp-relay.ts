@@ -189,52 +189,56 @@ export class CdpRelay {
       this.#send({ type, ...identity, ...data });
     };
     try {
-      partitionSession(partition).attach(contents, {
-        window,
-        guard: this.#guard,
-        check: async (url, resource_type, top_level, policy) => {
-          const reply = await this.#request(
-            {
-              type: "nav_guard_req",
-              ...identity,
-              url,
-              resource_type,
-              top_level,
-              policy_version: policy.policy_version,
-            },
-            policy.chain_timeout_ms
-          );
-          return (
-            reply.type === "nav_guard_res" &&
-            reply.tab_id === tab_id &&
-            reply.driver_gen === driver_gen &&
-            reply.policy_version === policy.policy_version &&
-            reply.allow === true
-          );
+      partitionSession(partition).attach(
+        contents,
+        {
+          window,
+          guard: this.#guard,
+          check: async (url, resource_type, top_level, policy) => {
+            const reply = await this.#request(
+              {
+                type: "nav_guard_req",
+                ...identity,
+                url,
+                resource_type,
+                top_level,
+                policy_version: policy.policy_version,
+              },
+              policy.chain_timeout_ms
+            );
+            return (
+              reply.type === "nav_guard_res" &&
+              reply.tab_id === tab_id &&
+              reply.driver_gen === driver_gen &&
+              reply.policy_version === policy.policy_version &&
+              reply.allow === true
+            );
+          },
+          download: item => saveBrowserDownload(item, this.#product, this.#origin, tab_id),
+          popup: url => {
+            if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
+          },
+          prompt: async message => {
+            if (window.isDestroyed() || !window.isVisible()) return false;
+            const answer = await dialog.showMessageBox(window, {
+              type: "warning",
+              message,
+              buttons: [
+                m.desktop_dialog_deny({}, { locale: getLocale() }),
+                m.desktop_dialog_allow({}, { locale: getLocale() }),
+              ],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
+          },
         },
-        download: item => saveBrowserDownload(item, this.#product, this.#origin, tab_id),
-        popup: url => {
-          if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
-        },
-        prompt: async message => {
-          if (window.isDestroyed() || !window.isVisible()) return false;
-          const answer = await dialog.showMessageBox(window, {
-            type: "warning",
-            message,
-            buttons: [
-              m.desktop_dialog_deny({}, { locale: getLocale() }),
-              m.desktop_dialog_allow({}, { locale: getLocale() }),
-            ],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
-        },
-      }, () => {
-        const guest = this.#guests.get(tab_id);
-        if (guest?.contents === contents) guest.driver.close();
-        else contents.close();
-      });
+        () => {
+          const guest = this.#guests.get(tab_id);
+          if (guest?.contents === contents) guest.driver.close();
+          else contents.close();
+        }
+      );
       const driver = new GuestDriver(contents, emit);
       this.#guests.set(tab_id, { driver, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));

@@ -13,7 +13,10 @@ func TestReconcileBrowserWindows(t *testing.T) {
 		s := validThreeWindowSnapshot()
 		s.WorkspaceID = GlobalDesktopWorkspaceID
 		bound := func(path string) RouteIntent {
-			return RouteIntent{Pathname: path, Search: RouteSearch{"workspace": []byte("\"@user\""), "computer": []byte("\"local\"")}}
+			return RouteIntent{
+				Pathname: path,
+				Search:   RouteSearch{"workspace": []byte("\"@user\""), "computer": []byte("\"local\"")},
+			}
 		}
 		w := s.Windows["w1"]
 		w.App, w.Route = BrowserAppID, bound("/browser")
