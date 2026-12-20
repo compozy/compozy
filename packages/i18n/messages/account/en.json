@@ -372,5 +372,6 @@
     "account_one_day_ago": "1d ago",
     "account_one_second": " seconds.",
     "account_needs_pro_single": "{used} active · 1 need Pro",
-    "account_grace_single": "Your most recently used computer stays connected over LAN and SSH. Hosted route addresses stay reserved for 1 more days so you can re-subscribe without re-adding computers."
+    "account_grace_single": "Your most recently used computer stays connected over LAN and SSH. Hosted route addresses stay reserved for 1 more days so you can re-subscribe without re-adding computers.",
+    "account_service_unavailable": "Account service unavailable."
 }

@@ -221,7 +221,11 @@ function MarketplaceSourceDetails({
           data-testid={`${testId}-last-read`}
           label={m.settings_forms_last_read({}, { locale })}
         >
-          {source.last_read_at ? <Time iso={source.last_read_at} /> : "never"}
+          {source.last_read_at ? (
+            <Time iso={source.last_read_at} />
+          ) : (
+            m.settings_forms_marketplace_never_read({}, { locale })
+          )}
         </PropertyRow>
         {wasRead ? (
           <PropertyRow

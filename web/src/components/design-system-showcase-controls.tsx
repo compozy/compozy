@@ -57,7 +57,7 @@ export function ButtonsAndPillsSection() {
       id="buttons"
       data-testid="section-buttons"
       label={
-        <SectionLink section={sectionById("buttons")}>
+        <SectionLink section={sectionById("buttons", locale)}>
           {m.design_showcase_buttons_pills({}, { locale })}
         </SectionLink>
       }
@@ -134,7 +134,7 @@ export function InputsAndSearchSection() {
       id="inputs"
       data-testid="section-inputs"
       label={
-        <SectionLink section={sectionById("inputs")}>
+        <SectionLink section={sectionById("inputs", locale)}>
           {m.design_showcase_inputs_search({}, { locale })}
         </SectionLink>
       }
@@ -264,7 +264,7 @@ export function StatusAndMetricSection() {
       id="status"
       data-testid="section-status"
       label={
-        <SectionLink section={sectionById("status")}>
+        <SectionLink section={sectionById("status", locale)}>
           {m.design_showcase_status_metric_monobadge({}, { locale })}
         </SectionLink>
       }

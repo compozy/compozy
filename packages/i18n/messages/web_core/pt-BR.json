@@ -278,5 +278,6 @@
     "web_core_model_available_live": "atualizado",
     "web_core_model_available_stale": "desatualizado",
     "web_core_model_unavailable_live": "indisponível",
-    "web_core_model_unknown": "desconhecido"
+    "web_core_model_unknown": "desconhecido",
+    "web_core_provider_usage_unavailable": "Os dados de uso dos provedores estão indisponíveis."
 }

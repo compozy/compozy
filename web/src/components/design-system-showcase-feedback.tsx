@@ -65,13 +65,13 @@ export function FeedbackSection() {
       id="feedback"
       data-testid="section-feedback"
       label={
-        <SectionLink section={sectionById("feedback")}>
+        <SectionLink section={sectionById("feedback", locale)}>
           {m.design_showcase_feedback_alert_empty_toaster({}, { locale })}
         </SectionLink>
       }
       right={
         <Pill mono tone="warning">
-          state
+          {m.design_showcase_state_badge({}, { locale })}
         </Pill>
       }
     >
@@ -130,7 +130,7 @@ export function OverlaysSection() {
       id="overlays"
       data-testid="section-overlays"
       label={
-        <SectionLink section={sectionById("overlays")}>
+        <SectionLink section={sectionById("overlays", locale)}>
           {m.design_showcase_dialog_sheet_popover_tooltip({}, { locale })}
         </SectionLink>
       }

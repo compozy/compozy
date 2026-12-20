@@ -4,7 +4,7 @@ import { Input, Switch } from "@compozy/ui";
 
 import { SettingRow } from "./setting-row";
 import { SettingsGroup } from "./settings-group";
-import { validateTerminalShell } from "./terminal-shell-validation";
+import { INVALID_TERMINAL_SHELL, validateTerminalShell } from "./terminal-shell-validation";
 import type { TerminalSettingsSectionProps } from "./terminal-settings-section-types";
 
 export function TerminalShellSettingsSection({
@@ -32,7 +32,11 @@ export function TerminalShellSettingsSection({
           />
         }
         data-testid="settings-terminal-default-shell-row"
-        error={validationErrors.default_shell}
+        error={
+          validationErrors.default_shell === INVALID_TERMINAL_SHELL
+            ? m.settings_forms_invalid_terminal_shell({}, { locale })
+            : validationErrors.default_shell
+        }
         label={m.settings_forms_default_shell({}, { locale })}
       />
       <SettingRow

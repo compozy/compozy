@@ -26,7 +26,7 @@ compozy session list --active`;
       id="code-chat"
       data-testid="section-code-chat"
       label={
-        <SectionLink section={sectionById("code-chat")}>
+        <SectionLink section={sectionById("code-chat", locale)}>
           {m.design_showcase_code_chat({}, { locale })}
         </SectionLink>
       }
@@ -51,7 +51,7 @@ export function ListingRowSection() {
     <Section
       id="listing-row"
       data-testid="section-listing-row"
-      label={<SectionLink section={sectionById("listing-row")}>ListingRow</SectionLink>}
+      label={<SectionLink section={sectionById("listing-row", locale)}>ListingRow</SectionLink>}
       right={<Pill mono>{m.design_showcase_inventory({}, { locale })}</Pill>}
     >
       <div className="overflow-hidden rounded-lg bg-card shadow-card">
@@ -148,7 +148,7 @@ export function ListingRowSection() {
           </ListingRow.Link>
           <ListingRow.Trail>
             <Pill mono size="sm" tone="neutral">
-              sessions
+              {m.design_showcase_sessions_badge({}, { locale })}
             </Pill>
           </ListingRow.Trail>
         </ListingRow>

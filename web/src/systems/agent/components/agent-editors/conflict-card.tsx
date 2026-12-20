@@ -61,7 +61,7 @@ export function ConflictCard({
       <div className="grid grid-cols-2 gap-3">
         <Version
           action={m.agent_editors_keep_mine({}, { locale })}
-          name="Your version"
+          name={m.agent_editors_your_version({}, { locale })}
           onChoose={onKeepMine}
         >
           {mine}

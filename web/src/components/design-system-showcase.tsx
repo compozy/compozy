@@ -93,7 +93,7 @@ const EXAMPLES = [
 
 function matchingTokenGroups(filter: FilterValue, query: string, locale: Locale) {
   if (filter === "surfaces") return [];
-  const section = sectionById("foundations");
+  const section = sectionById("foundations", locale);
   return tokenGroups(locale).flatMap(group => {
     if (filter === "motion" && group.id !== "motion") return [];
     const heading = `${section.label} ${group.label}`.toLowerCase();
@@ -117,7 +117,7 @@ export function DesignSystemShowcase() {
     if (filter !== "all" && !categories.some(category => category === filter)) return false;
     const terms = [
       id,
-      sectionById(id).label,
+      sectionById(id, locale).label,
       keywords({}, { locale }),
       locale === "en" ? "" : keywords({}, { locale: "en" }),
     ]

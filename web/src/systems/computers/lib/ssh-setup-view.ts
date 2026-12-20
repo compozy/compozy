@@ -296,11 +296,13 @@ export function buildLiveSshSetupSteps(
         title: step.title({}, { locale }),
         status: "failed",
         caption:
-          status.error?.error ||
-          m.computers_step_title_failed_on_host_label(
-            { title: step.title({}, { locale }), host_label: hostLabel },
-            { locale }
-          ),
+          status.error?.code === "computer_ssh_setup_unavailable"
+            ? m.computers_ssh_setup_unavailable({}, { locale })
+            : status.error?.error ||
+              m.computers_step_title_failed_on_host_label(
+                { title: step.title({}, { locale }), host_label: hostLabel },
+                { locale }
+              ),
         outputLine,
       };
     }

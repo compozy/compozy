@@ -54,7 +54,12 @@ export function describeTriggerWhen(
   const icon = def?.icon ?? "extension";
   const workspaceSub =
     trigger.scope === "workspace"
-      ? `In project ${workspaceName ?? trigger.workspace_id ?? ""}`.trimEnd()
+      ? m
+          .automation_in_project_name(
+            { name: workspaceName ?? trigger.workspace_id ?? "" },
+            { locale }
+          )
+          .trimEnd()
       : m.automation_in_any_project_2({}, { locale });
   switch (selection.catalogId) {
     case "session.created":

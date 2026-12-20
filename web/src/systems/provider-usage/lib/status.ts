@@ -1,8 +1,15 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
+import { ProviderUsageApiError } from "../adapters/provider-usage-api";
 import type { ProviderUsageTarget } from "../types";
 
 import { formatAgo, formatWaitUntil } from "./format";
+
+export function providerUsageErrorMessage(error: Error, locale: Locale): string {
+  return error instanceof ProviderUsageApiError && error.code === "provider_usage_unavailable"
+    ? m.web_core_provider_usage_unavailable({}, { locale })
+    : error.message;
+}
 
 /**
  * Row actions the status line can offer. `configure` opens the provider usage

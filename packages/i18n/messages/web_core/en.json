@@ -278,5 +278,6 @@
     "web_core_model_available_live": "live",
     "web_core_model_available_stale": "stale",
     "web_core_model_unavailable_live": "unavailable",
-    "web_core_model_unknown": "unknown"
+    "web_core_model_unknown": "unknown",
+    "web_core_provider_usage_unavailable": "provider usage is unavailable"
 }

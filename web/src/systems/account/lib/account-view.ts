@@ -312,6 +312,8 @@ export function describeBillingApiError(
 ): string {
   if (error instanceof AccountApiError) {
     switch (error.code) {
+      case "account_unavailable":
+        return m.account_service_unavailable({}, { locale });
       case "account_cloud_unreachable":
       case "cloud_unavailable":
         return m.account_cant_reach_compozy_cloud_local_work_is_unaffected({}, { locale });

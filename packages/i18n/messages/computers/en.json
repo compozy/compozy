@@ -675,5 +675,6 @@
     "computers_ssh_restart": "Restarting service on {computer}",
     "computers_ssh_route_connected": "Connected {route}",
     "computers_ssh_granted": "Signed in with {count} granted permissions",
-    "computers_compozy_cloud": "Compozy Cloud"
+    "computers_compozy_cloud": "Compozy Cloud",
+    "computers_ssh_setup_unavailable": "SSH computer setup is unavailable."
 }

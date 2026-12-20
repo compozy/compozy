@@ -350,5 +350,7 @@
     "settings_forms_folder_noun": "folder",
     "settings_forms_repository_noun": "repository",
     "settings_forms_source_off": "off",
-    "settings_forms_inherited": "inherited"
+    "settings_forms_inherited": "inherited",
+    "settings_forms_invalid_terminal_shell": "Enter a command name or an absolute path.",
+    "settings_forms_marketplace_never_read": "never"
 }

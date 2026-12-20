@@ -6,7 +6,8 @@
 // Boundary IN: AutomationDetailPanel and the pure detail/run/inspect models it renders.
 // Boundary OUT: data access, toasts and navigation (use-automation-detail-page.test.tsx);
 // dispatch and persistence (daemon/store suites).
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes } from "react";
 import { toast } from "@compozy/ui";
@@ -257,6 +258,24 @@ describe("AutomationDetailPanel", () => {
       expect(starts).toHaveTextContent("Once, on Thu Oct 1 at 09:00 UTC");
       expect(starts).toHaveTextContent("Already ran");
       expect(screen.queryByTestId("automation-next-runs")).not.toBeInTheDocument();
+    });
+
+    it("Should translate the trigger scope without changing the project name or event ID", () => {
+      renderPanel(rerunDeliveryTrigger);
+      const starts = screen.getByTestId("automation-rule-starts");
+      expect(starts).toHaveTextContent("In project checkout-api");
+      const previous = getLocalePreference();
+      try {
+        act(() => {
+          setLocalePreference("pt-BR");
+        });
+        expect(starts).toHaveTextContent("No projeto checkout-api");
+        expect(starts).toHaveTextContent(rerunDeliveryTrigger.event);
+      } finally {
+        act(() => {
+          setLocalePreference(previous);
+        });
+      }
     });
 
     it("Should render one Only if clause per condition joined with and (UT-065)", () => {

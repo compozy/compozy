@@ -350,5 +350,7 @@
     "settings_forms_folder_noun": "pasta",
     "settings_forms_repository_noun": "repositório",
     "settings_forms_source_off": "desativada",
-    "settings_forms_inherited": "herdado"
+    "settings_forms_inherited": "herdado",
+    "settings_forms_invalid_terminal_shell": "Digite o nome de um comando ou um caminho absoluto.",
+    "settings_forms_marketplace_never_read": "nunca"
 }

@@ -270,5 +270,7 @@
     "settings_layout_local_action": "its local action",
     "settings_layout_invalid_weights": "split children and weights must have equal lengths",
     "settings_layout_unsupported_version": "unsupported layout version {version}",
-    "settings_layout_command": "Command"
+    "settings_layout_command": "Command",
+    "settings_layout_scope_everywhere": "Everywhere",
+    "settings_layout_lifecycle_live": "Live"
 }
