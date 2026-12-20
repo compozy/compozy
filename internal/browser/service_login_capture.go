@@ -182,6 +182,10 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
+	// A control transfer can resume Fill while the viewer lock is held.
+	// Use the same lock order when the frame enters the queue.
+	s.viewer.mu.Lock()
+	defer s.viewer.mu.Unlock()
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if revision != state.revision || display != s.viewer.display || gen != t.control.Refs().annotationSequence() ||
@@ -190,8 +194,6 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	return v.OfferFrame(t.id, s.viewer, raw, masked, func(data []byte) error {
-		s.viewer.mu.Lock()
-		defer s.viewer.mu.Unlock()
 		if s.limits != limits {
 			return nil
 		}

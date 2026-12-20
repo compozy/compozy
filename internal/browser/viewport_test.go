@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -81,6 +82,47 @@ func TestViewport(t *testing.T) {
 				t.Errorf("accepted invalid density %v", dpr)
 			}
 		}
+	})
+	t.Run("Should resume Fill after idle release but not after a failed transfer", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(context.Context, string, uint64, string, any, any) error { return nil },
+			})
+			tab := s.tab
+			tab.media.life = ctx
+			tab.hub.viewers[s.viewer] = struct{}{}
+			box := Viewport{Mode: viewportFill, Width: 1280, Height: 800}
+			requireOK(t, tab.resizeMedia(ctx, 1, box))
+			agent := Actor{
+				Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+				ProfileID: s.viewer.actor.ProfileID, WorkspaceID: s.viewer.actor.WorkspaceID,
+			}
+			control := tab.control
+			defer control.Close()
+			var transfers int
+			control.onTransfer = func(epoch uint64) {
+				transfers++
+				tab.resumeFill(epoch)
+			}
+			requireOK(t, control.Take(ctx, agent))
+			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 900, CSSHeight: 600, DPR: 2}))
+			time.Sleep(AgentIdleTimeout)
+			synctest.Wait()
+			info := tab.snapshot()
+			if transfers != 1 || info.Control.Owner != Unclaimed || info.Scale != 2 ||
+				info.Viewport != (Viewport{Mode: viewportFill, Width: 900, Height: 600}) {
+				t.Fatalf("Idle release sent %d notifications with viewport %+v", transfers, info.Viewport)
+			}
+			control.driver = fenceDriver{fence: func(context.Context, uint64) error { return context.DeadlineExceeded }}
+			requireOK(t, control.Take(ctx, agent))
+			requireOK(t, s.setDisplay(ctx, displayRequest{CSSWidth: 800, CSSHeight: 500, DPR: 2}))
+			requireCode(t, control.Release(ctx, agent), ErrorCodeControlLost)
+			if transfers != 1 || tab.snapshot().Viewport != info.Viewport {
+				t.Fatal("A failed fence applied the pending Fill box.")
+			}
+		})
 	})
 	t.Run("Should zoom a streamed page without resizing the configured preview", func(t *testing.T) {
 		t.Parallel()

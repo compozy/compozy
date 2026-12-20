@@ -95,7 +95,7 @@ describe("BrowserDeviceToolbar", () => {
     vi.useRealTimers();
   });
 
-  it("retries a failed Fill resize but leaves the agent viewport alone", () => {
+  function measuredFill() {
     vi.useFakeTimers();
     vi.stubGlobal(
       "ResizeObserver",
@@ -117,12 +117,33 @@ describe("BrowserDeviceToolbar", () => {
       zoom: 200,
       onClose: vi.fn(),
     };
-    const { rerender, container } = render(<BrowserDeviceToolbar {...props} autoFill={false} />);
+    return props;
+  }
+
+  it("leaves automatic Fill to the stream on a free page but allows an explicit resize", () => {
+    const props = measuredFill();
+    const { rerender } = render(<BrowserDeviceToolbar {...props} driving={false} />);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(props.onResize).not.toHaveBeenCalled();
+    rerender(<BrowserDeviceToolbar {...props} driving={false} open />);
+    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "iphone-14-pro-max" } });
+    expect(props.onResize).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ mode: "preset", preset_id: "iphone-14-pro-max" })
+    );
+  });
+  it("retries a failed Fill resize but leaves the agent viewport alone", () => {
+    const props = measuredFill();
+    const { onResize } = props;
+    const { rerender, container } = render(
+      <BrowserDeviceToolbar {...props} driving={false} readOnly />
+    );
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     expect(onResize).not.toHaveBeenCalled();
-    rerender(<BrowserDeviceToolbar {...props} autoFill />);
+    rerender(<BrowserDeviceToolbar {...props} driving />);
     act(() => {
       vi.advanceTimersByTime(150);
     });
