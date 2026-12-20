@@ -57,10 +57,11 @@ test-e2e-web:
 	@$(MAGE_RUN) testE2EWeb
 
 test-e2e-desktop: web-build desktop-build
-	@runner=""; \
-	if [ "$$(uname -s)" = "Linux" ]; then runner="xvfb-run -a desktop/scripts/run-e2e-linux.sh"; fi; \
-	if [ -n "$$runner" ]; then $$runner; exit $$?; fi; \
-	$$runner bun run --cwd desktop test:e2e
+	@if [ "$$(uname -s)" = "Linux" ]; then \
+		xvfb-run -a -s "-screen 0 2560x1440x24" desktop/scripts/run-e2e-linux.sh; \
+	else \
+		bun run --cwd desktop test:e2e; \
+	fi
 
 test-e2e-desktop-nightly: web-build desktop-build
 	@runner=""; \

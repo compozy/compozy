@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { graphToDefinition, type EditorEdge, type EditorNode } from "./codec";
 import { buildDslView } from "./loop-dsl";
 import { forwardNodeIds } from "./loop-editor-route-edges";
@@ -23,33 +24,41 @@ interface LoopEditorViewModelInput {
   workspaceId: string;
 }
 
-export function loopEditorViewModel({
-  baseDefinition,
-  busy,
-  definitionEditable,
-  edges,
-  lint,
-  loop,
-  queryError,
-  queryLoading,
-  nodes,
-  selectedNodeId,
-  view,
-  workspaceId,
-}: LoopEditorViewModelInput) {
+export function loopEditorViewModel(
+  {
+    baseDefinition,
+    busy,
+    definitionEditable,
+    edges,
+    lint,
+    loop,
+    queryError,
+    queryLoading,
+    nodes,
+    selectedNodeId,
+    view,
+    workspaceId,
+  }: LoopEditorViewModelInput,
+  locale = getLocale()
+) {
   const selectedNodeIds: string[] = [];
   for (const node of nodes) {
     if (node.selected) selectedNodeIds.push(node.id);
   }
   const selectedNode = nodes.find(node => node.id === selectedNodeId) ?? null;
   const selectedFields = selectedNode
-    ? buildNodeFields(selectedNode.data.raw, baseDefinition ?? undefined, {
-        forwardNodeIds: forwardNodeIds(nodes, edges, selectedNode.id),
-      })
+    ? buildNodeFields(
+        selectedNode.data.raw,
+        baseDefinition ?? undefined,
+        {
+          forwardNodeIds: forwardNodeIds(nodes, edges, selectedNode.id),
+        },
+        locale
+      )
     : [];
   const dslLines =
     baseDefinition && view === "dsl"
-      ? buildDslView(graphToDefinition(baseDefinition, nodes, edges), lint.byNode)
+      ? buildDslView(graphToDefinition(baseDefinition, nodes, edges, locale), lint.byNode)
       : [];
   const status: LoopEditorStatus =
     workspaceId === ""

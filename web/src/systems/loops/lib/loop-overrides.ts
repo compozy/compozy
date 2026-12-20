@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopEffectiveConfig, LoopEnvironmentSpec, RunLoopRequest } from "../types";
 import { resolveLoopEffectiveConfig } from "./loop-effective-config";
 import { LOOP_CEILINGS, LOOP_LIMIT_LABELS } from "./loop-limits";
@@ -31,7 +33,10 @@ export interface LoopOverrideField {
   defaultValue: number | null;
 }
 
-export function buildOverrideFields(effectiveConfig: LoopEffectiveConfig): LoopOverrideField[] {
+export function buildOverrideFields(
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
+): LoopOverrideField[] {
   const effective = resolveLoopEffectiveConfig(effectiveConfig);
   const iterationDefault = effective.iteration_cap > 0 ? effective.iteration_cap : null;
   const tokensDefault = effective.budget_tokens > 0 ? effective.budget_tokens : null;
@@ -40,48 +45,60 @@ export function buildOverrideFields(effectiveConfig: LoopEffectiveConfig): LoopO
   return [
     {
       key: "iteration_cap",
-      label: LOOP_LIMIT_LABELS.iteration_cap,
+      label: LOOP_LIMIT_LABELS(locale).iteration_cap,
       ceiling: LOOP_CEILINGS.iterationCap,
-      ceilingLabel: `max ${LOOP_CEILINGS.iterationCap}`,
+      ceilingLabel: m.loops_max_iterationcap(
+        { iterationCap: LOOP_CEILINGS.iterationCap },
+        { locale }
+      ),
       placeholder: "∞",
       defaultValue: iterationDefault,
     },
     {
       key: "budget_tokens",
-      label: LOOP_LIMIT_LABELS.budget_tokens,
+      label: LOOP_LIMIT_LABELS(locale).budget_tokens,
       ceiling: LOOP_CEILINGS.tokensMax,
-      ceilingLabel: `max ${LOOP_CEILINGS.tokens}`,
-      placeholder: "off",
+      ceilingLabel: m.loops_max_tokens({ tokens: LOOP_CEILINGS.tokens }, { locale }),
+      placeholder: m.loops_off({}, { locale }),
       defaultValue: tokensDefault,
     },
     {
       key: "budget_wall_sec",
-      label: `${LOOP_LIMIT_LABELS.budget_wall_sec} (min)`,
+      label: m.loops_budget_wall_sec_min(
+        { budget_wall_sec: LOOP_LIMIT_LABELS(locale).budget_wall_sec },
+        { locale }
+      ),
       ceiling: LOOP_CEILINGS.wallClockMinutes,
-      ceilingLabel: `max ${LOOP_CEILINGS.wallClock}`,
-      placeholder: "off",
+      ceilingLabel: m.loops_max_wallclock({ wallClock: LOOP_CEILINGS.wallClock }, { locale }),
+      placeholder: m.loops_off({}, { locale }),
       defaultValue: wallDefaultMin,
     },
     {
       key: "no_progress_window",
-      label: LOOP_LIMIT_LABELS.no_progress_window,
+      label: LOOP_LIMIT_LABELS(locale).no_progress_window,
       ceiling: LOOP_CEILINGS.noProgressWindow,
-      ceilingLabel: `max ${LOOP_CEILINGS.noProgressWindow}`,
+      ceilingLabel: m.loops_max_noprogresswindow(
+        { noProgressWindow: LOOP_CEILINGS.noProgressWindow },
+        { locale }
+      ),
       placeholder: String(effective.no_progress_window),
       defaultValue: effective.no_progress_window,
     },
     {
       key: "fan_out_width",
-      label: LOOP_LIMIT_LABELS.fan_out_width,
-      ceilingLabel: "no limit",
-      placeholder: "Auto",
+      label: LOOP_LIMIT_LABELS(locale).fan_out_width,
+      ceilingLabel: m.loops_no_limit({}, { locale }),
+      placeholder: m.loops_auto({}, { locale }),
       defaultValue: effective.fan_out_width > 0 ? effective.fan_out_width : null,
     },
     {
       key: "gate_max_revisions",
-      label: LOOP_LIMIT_LABELS.gate_max_revisions,
+      label: LOOP_LIMIT_LABELS(locale).gate_max_revisions,
       ceiling: LOOP_CEILINGS.gateMaxRevisions,
-      ceilingLabel: `max ${LOOP_CEILINGS.gateMaxRevisions}`,
+      ceilingLabel: m.loops_max_gatemaxrevisions(
+        { gateMaxRevisions: LOOP_CEILINGS.gateMaxRevisions },
+        { locale }
+      ),
       placeholder: String(effective.gate_max_revisions),
       defaultValue: effective.gate_max_revisions,
     },
@@ -151,7 +168,8 @@ function isFieldDefault(field: LoopOverrideField, value: number): boolean {
 
 export function hasActiveOverrides(
   draft: LoopOverrideDraft,
-  effectiveConfig: LoopEffectiveConfig
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
 ): boolean {
   if (
     draft.environment &&
@@ -159,7 +177,7 @@ export function hasActiveOverrides(
   ) {
     return true;
   }
-  const fields = buildOverrideFields(effectiveConfig);
+  const fields = buildOverrideFields(effectiveConfig, locale);
   for (const field of fields) {
     const value = draft.values[field.key];
     if (value !== undefined && !isFieldDefault(field, value)) return true;
@@ -176,7 +194,8 @@ export function hasActiveOverrides(
  */
 export function summarizeRunLimits(
   draft: LoopOverrideDraft,
-  effectiveConfig: LoopEffectiveConfig
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
 ): string {
   const effective = resolveLoopEffectiveConfig(effectiveConfig);
   const rounds = draft.values.iteration_cap ?? effective.iteration_cap;
@@ -185,11 +204,19 @@ export function summarizeRunLimits(
     draft.values.budget_wall_sec !== undefined
       ? draft.values.budget_wall_sec * 60
       : effective.budget_wall_sec;
-  const budgets = tokens > 0 || wallSeconds > 0 ? "budgets set" : "no budgets";
-  const source = hasActiveOverrides(draft, effectiveConfig)
-    ? "changed for this run"
-    : "loop defaults";
-  const roundsLabel = rounds === 0 ? "no round limit" : `${rounds} rounds`;
+  const budgets =
+    tokens > 0 || wallSeconds > 0
+      ? m.loops_budgets_set({}, { locale })
+      : m.loops_no_budgets({}, { locale });
+  const source = hasActiveOverrides(draft, effectiveConfig, locale)
+    ? m.loops_changed_for_this_run({}, { locale })
+    : m.loops_loop_defaults({}, { locale });
+  const roundsLabel =
+    rounds === 0
+      ? m.loops_no_round_limit({}, { locale })
+      : rounds === 1
+        ? m.loops_1_round({}, { locale })
+        : m.loops_rounds_rounds({ rounds }, { locale });
   return `${roundsLabel} · ${budgets} · ${source}`;
 }
 
@@ -201,10 +228,11 @@ export function summarizeRunLimits(
  */
 export function buildConfigOverrides(
   draft: LoopOverrideDraft,
-  effectiveConfig: LoopEffectiveConfig
+  effectiveConfig: LoopEffectiveConfig,
+  locale = getLocale()
 ): NonNullable<RunLoopRequest["config_overrides"]> | null {
-  if (!hasActiveOverrides(draft, effectiveConfig)) return null;
-  const fields = buildOverrideFields(effectiveConfig);
+  if (!hasActiveOverrides(draft, effectiveConfig, locale)) return null;
+  const fields = buildOverrideFields(effectiveConfig, locale);
   const overrides: NonNullable<RunLoopRequest["config_overrides"]> = {};
   for (const field of fields) {
     const value = draft.values[field.key];

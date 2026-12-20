@@ -18,6 +18,8 @@ import (
 // The Swarm provider owns projections from its SQLite roster and the Host API catalog.
 func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
+	t.Run("Should localize currency labels without changing stored usage", testPanelCurrency)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should anchor reported waits to the current blocked post and isolate circular reports", testPanelWaits)
@@ -116,16 +118,16 @@ func testPanelHistoryPages(t *testing.T) {
 			request_id, limit_live_members, helpers_enabled, stall_minutes)
 		SELECT 'sw-past-' || n, ?, ?, 'Past objective', 'Past title', 'finished', 'past-' || n, 8, 1, 5 FROM history`,
 		panelHistoryPageSize, c.workspace, c.caller.SessionID)
-	first, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 0)
+	first, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 0, "en")
 	if err != nil || len(first) != panelHistoryPageSize+1 || first[len(first)-1].ID != panelHistoryOlder {
 		t.Fatalf("first history page = %v, %v", first, err)
 	}
-	second, err := panelHistory(t.Context(), c.db, c.caller.SessionID, panelHistoryPageSize)
+	second, err := panelHistory(t.Context(), c.db, c.caller.SessionID, panelHistoryPageSize, "en")
 	if err != nil || len(second) != 2 || second[0].ID != panelHistoryNewer ||
 		slices.ContainsFunc(first, func(item contracts.PanelFilter) bool { return item.ID == second[1].ID }) {
 		t.Fatalf("second history page = %v, %v", second, err)
 	}
-	empty, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 2*panelHistoryPageSize)
+	empty, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 2*panelHistoryPageSize, "en")
 	if err != nil || len(empty) != 1 || empty[0].ID != panelHistoryNewer {
 		t.Fatalf("an empty older page hid the return control: %v, %v", empty, err)
 	}
@@ -143,7 +145,7 @@ func testPanelBudget(t *testing.T) {
 		panel.Tab(messagesTab, "Messages", large),
 	))
 	for _, limit := range []int{panelLiveTreeBudget, panelReadTreeBudget} {
-		bounded, err := limitSwarmPanel(tree, limit, progressTab)
+		bounded, err := limitSwarmPanel(tree, limit, progressTab, "en")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,10 +279,10 @@ func testPanelAttention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPanelAttention(t, open, status, badges[lead.ID])
+	assertPanelAttention(t, open, &status, badges[lead.ID])
 }
 
-func assertPanelAttention(t *testing.T, tree contracts.Panel, status statusResult, badge contracts.PanelsBadgeParams) {
+func assertPanelAttention(t *testing.T, tree contracts.Panel, status *statusResult, badge contracts.PanelsBadgeParams) {
 	t.Helper()
 	metrics := tree.Header.Metrics
 	index := slices.IndexFunc(metrics, func(metric contracts.PanelMetric) bool { return metric.Label == "Needs you" })
@@ -659,4 +661,56 @@ func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
 	}
 	u.patch = append(u.patch, ops...)
 	return u.patchErr
+}
+
+func testPanelLanguages(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	english := openActivityView(t, p, c)
+	pt, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+		ViewSession: "view-br",
+		Session:     sdk.PanelSessionContext{ID: c.caller.SessionID},
+		Host:        sdk.PanelHostCapabilities{Capabilities: []string{"locale:pt-BR"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt.Tabs[0].Title != "Visão geral" || english.tree.Tabs[0].Title != "Overview" {
+		t.Fatalf("tab titles = %q and %q", pt.Tabs[0].Title, english.tree.Tabs[0].Title)
+	}
+	if pt.Header.ID != english.tree.Header.ID || pt.Header.Title != english.tree.Header.Title ||
+		pt.Tabs[0].ID != english.tree.Tabs[0].ID {
+		t.Fatal("localization changed the Swarm identity or title")
+	}
+	if len(pt.Header.Actions) == 0 || pt.Header.Actions[0].Label != "Pausar swarm" ||
+		pt.Header.Actions[0].Tool != "ext__swarm__pause" {
+		t.Fatalf("unexpected localized actions: %+v", pt.Header.Actions)
+	}
+}
+
+func testPanelCurrency(t *testing.T) {
+	t.Parallel()
+	var source statusResult
+	source.Usage.TotalTokens = 1234567
+	source.Usage.cost = 1234.567
+	source.Usage.costCurrency = "USD"
+	source.Usage.Complete = true
+	source.Limits.SpendTokens = new(int64(2000000))
+	view := source
+	view.locale = "pt-BR"
+	usage := panelUsage(&view)
+	if usage.Label != "1.234.567 de 2.000.000 tokens · USD 1.234,57" {
+		t.Fatalf("localized usage = %q", usage.Label)
+	}
+	if usage.Total != 2000000 || len(usage.Segments) != 1 || usage.Segments[0].Value != 1234567 {
+		t.Fatalf("progress totals changed: %+v", usage)
+	}
+	if source.Usage.TotalTokens != 1234567 || *source.Limits.SpendTokens != 2000000 ||
+		source.Usage.cost != 1234.567 || source.Usage.costCurrency != "USD" {
+		t.Fatal("formatting changed the stored usage")
+	}
+	if got := panelUsage(&source).Label; got != "1234567 of 2000000 tokens · USD 1234.57" {
+		t.Fatalf("default usage after Portuguese render = %q", got)
+	}
 }

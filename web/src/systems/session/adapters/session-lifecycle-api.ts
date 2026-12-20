@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -30,7 +32,12 @@ export async function deleteSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to delete session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_delete_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
 }
 
@@ -55,9 +62,18 @@ export async function renameSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to rename session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_rename_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to rename session "${id}"`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_rename_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 /** Nests a top-level session under `parentId` in the same project and profile. */
@@ -81,9 +97,18 @@ export async function setSessionParent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to move session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_move_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to move session "${id}"`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_move_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 /** Returns a nested (provenance) child to the top level. */
@@ -105,9 +130,18 @@ export async function clearSessionParent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to move session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_move_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to move session "${id}"`).session;
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_move_session_id({ id }, { locale: getLocale() })
+  ).session;
 }
 
 export interface StopSessionOptions {
@@ -153,7 +187,16 @@ export async function stopSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to stop session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_stop_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to stop session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_stop_session_id({ id }, { locale: getLocale() })
+  );
 }

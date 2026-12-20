@@ -1,9 +1,11 @@
 "use client";
+import * as m from "@compozy/i18n/messages/site_marketplace";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Search is the first thing to do here: the page opens on it, among logos people already know. */
 import { cn } from "@compozy/ui";
 import { Search } from "@compozy/ui/icons";
-import { m, useScroll } from "motion/react";
+import { m as motion, useScroll } from "motion/react";
 
 import { ASSET } from "@/components/landing/assets";
 import { EntryLogo } from "@/components/marketplace/entry-card";
@@ -25,10 +27,10 @@ function FloatingLogo({ tile, index }: { tile: Tile; index: number }) {
   const y = useScrollTransform(scrollY, [0, 700], reduced ? [0, 0] : [0, -170 * depth]);
   return (
     <div className="absolute" style={{ left: `${left}%`, top, transform: `translateX(-${left}%)` }}>
-      <m.div style={{ y, opacity: 0.45 + depth * 0.55 }}>
+      <motion.div style={{ y, opacity: 0.45 + depth * 0.55 }}>
         {/* The entrance is CSS, so the served HTML shows the logos before hydration. */}
         <Entrance delay={0.15 + index * 0.05} y={24} blur={0} scale={0.7}>
-          <m.div
+          <motion.div
             animate={{ y: reduced ? 0 : [0, -9, 0] }}
             transition={
               reduced
@@ -46,9 +48,9 @@ function FloatingLogo({ tile, index }: { tile: Tile; index: number }) {
               size={size}
               className="shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12),0_24px_50px_-14px_rgba(0,0,0,0.9)]"
             />
-          </m.div>
+          </motion.div>
         </Entrance>
-      </m.div>
+      </motion.div>
     </div>
   );
 }
@@ -64,6 +66,7 @@ export function MarketplaceHero({
   query: string;
   onQuery: (value: string) => void;
 }) {
+  const locale = useSiteLocale();
   const { left, right } = fieldTiles(entries);
   return (
     <section className="relative overflow-hidden pt-[150px] pb-20 md:min-h-[720px] md:pt-[190px]">
@@ -91,24 +94,30 @@ export function MarketplaceHero({
       <div className={cn(CONTAINER, "relative z-10 flex flex-col items-center text-center")}>
         <LandingEyebrow>Marketplace</LandingEyebrow>
         <div className="max-w-[820px]">
-          <H1>Install what your agents need</H1>
+          <H1>{m.site_marketplace_install({}, { locale })}</H1>
         </div>
-        <Lead className="max-w-[620px]">
-          Plugins, extensions, and MCP servers for the tools your team already uses. Find one here,
-          add it from the app.
-        </Lead>
+        <Lead className="max-w-[620px]">{m.site_marketplace_intro({}, { locale })}</Lead>
         <label className="mt-10 flex h-[60px] w-full max-w-[620px] items-center gap-3.5 rounded-[18px] border border-site-light-150 bg-[#121212]/80 pr-5 pl-5 shadow-[0_30px_80px_-30px_rgba(31,135,252,0.55)] backdrop-blur-xl transition-[border-color] focus-within:border-site-light-350">
           <Search aria-hidden className="size-[18px] shrink-0 text-subtle" />
-          <span className="sr-only">Search the catalog</span>
+          <span className="sr-only">{m.site_marketplace_search({}, { locale })}</span>
           <input
             value={query}
             onChange={event => onQuery(event.target.value)}
-            placeholder={`Search ${entries.length} plugins and extensions`}
+            placeholder={m.site_marketplace_search_count(
+              { count: entries.length.toLocaleString(locale) },
+              { locale }
+            )}
             className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-fg outline-none placeholder:text-subtle"
           />
         </label>
         <p className="mt-5 mb-0 text-[14px] text-subtle">
-          {entries.length} in the catalog, across {categoryCount} categories
+          {m.site_marketplace_catalog_count(
+            {
+              total: entries.length.toLocaleString(locale),
+              count: categoryCount.toLocaleString(locale),
+            },
+            { locale }
+          )}
         </p>
       </div>
       <Marquee seconds={46} className="relative z-10 mt-12 xl:hidden">

@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
@@ -123,12 +124,13 @@ export function recordLabeledGateSelectorDenial(
   cid: string,
   selectorHash: string,
   error: Error,
-  epoch: number
+  epoch: number,
+  locale: Locale
 ): boolean {
   if (state.deniedSelectors.has(selectorHash)) return false;
   state.lastDenialEpoch.set(selectorHash, epoch);
   state.deniedSelectors.set(selectorHash, { error, computerId: cid, epoch });
-  purgeLabeledDeniedSelector(queryClient, state, cid, selectorHash, error);
+  purgeLabeledDeniedSelector(queryClient, state, cid, selectorHash, error, locale);
   return true;
 }
 
@@ -162,7 +164,8 @@ export function purgeLabeledDeniedSelector(
   state: LabeledGateState,
   cid: string,
   selectorHash: string,
-  preserveError?: Error
+  preserveError?: Error,
+  locale: Locale = getLocale()
 ): void {
   const nowMs = Date.now();
   state.lastPurgeTimeMs.set(
@@ -174,7 +177,7 @@ export function purgeLabeledDeniedSelector(
       state.entries.delete(hash);
     }
   }
-  purgeDeniedSelectorQueries(queryClient, cid, selectorHash, preserveError);
+  purgeDeniedSelectorQueries(queryClient, cid, selectorHash, preserveError, locale);
 }
 
 export type LabeledCatalogRetryAction =
@@ -192,7 +195,8 @@ export function resolveLabeledCatalogRetryOutcome(
   filters: SessionListFilters | undefined,
   currentEntry: LabeledCatalogGateEntry | null,
   state: LabeledGateState,
-  computerDenials: UnlabeledCatalogDenialStore
+  computerDenials: UnlabeledCatalogDenialStore,
+  locale: Locale
 ): LabeledCatalogRetryAction {
   const family = state.prefixes.get(gateHash);
   const minDenialEpoch = family ? (state.lastDenialEpoch.get(family.denialSelectorHash) ?? 0) : 0;
@@ -220,12 +224,18 @@ export function resolveLabeledCatalogRetryOutcome(
     if (preDenial) return { kind: "noop" };
     if (
       filters &&
-      !isValidSessionCatalogPageLabelContract(filters, outcome.data as SessionCatalogPageResponse)
+      !isValidSessionCatalogPageLabelContract(
+        filters,
+        outcome.data as SessionCatalogPageResponse,
+        undefined,
+        locale
+      )
     ) {
       const { err, nextEntry } = resolveInvalidLabeledPageGate(
         currentEntry ?? undefined,
         undefined,
-        true
+        true,
+        locale
       );
       return { kind: "set", entry: nextEntry, error: err };
     }
@@ -299,17 +309,20 @@ export function resolveLabeledCatalogSetDecision(
   };
 }
 
-export function applyLabeledCatalogSet(input: {
-  queryClient: QueryClient;
-  state: LabeledGateState;
-  computerDenials: UnlabeledCatalogDenialStore;
-  gateHash: string;
-  entry: LabeledCatalogGateEntry;
-  error?: unknown;
-  queryKey?: readonly unknown[];
-  purgeFamily: (gateHash: string, family: LabeledCatalogPrefixMeta, err?: Error) => void;
-  recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
-}): boolean {
+export function applyLabeledCatalogSet(
+  input: {
+    queryClient: QueryClient;
+    state: LabeledGateState;
+    computerDenials: UnlabeledCatalogDenialStore;
+    gateHash: string;
+    entry: LabeledCatalogGateEntry;
+    error?: unknown;
+    queryKey?: readonly unknown[];
+    purgeFamily: (gateHash: string, family: LabeledCatalogPrefixMeta, err?: Error) => void;
+    recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
+  },
+  locale: Locale
+): boolean {
   const {
     queryClient,
     state,
@@ -345,7 +358,7 @@ export function applyLabeledCatalogSet(input: {
   if (resolvedQuery && keyInfo) trackLabeledQueryHash(state, resolvedQuery.queryHash, keyInfo);
   if (err) state.errors.set(gateHash, err);
   const family = keyInfo ? recordLabeledGatePrefix(state, gateHash, keyInfo) : existingFamily;
-  if (!family && resolvedQuery) purgeLabeledCatalogQueryData(resolvedQuery, err);
+  if (!family && resolvedQuery) purgeLabeledCatalogQueryData(resolvedQuery, err, locale);
   if (skipNoChange) return false;
   const metadataOnlyDeniedSync =
     alreadyDeniedSelector && prev?.kind === "denied" && effectiveEntry.kind === "denied";
@@ -357,7 +370,7 @@ export function applyLabeledCatalogSet(input: {
     recordSelectorDenial(
       family.computerId,
       family.denialSelectorHash,
-      err ?? defaultLabeledCatalogGateError()
+      err ?? defaultLabeledCatalogGateError(locale)
     );
   // `set()` never records profile head denials: only a real 403 cache event does (`#807-(1)`).
   if (!selectorChanged && isEqualGateEntry(prev, effectiveEntry)) return false;
@@ -372,19 +385,30 @@ export type MultiPageSuccessAction =
   | { kind: "head_ok" };
 
 /** Classifies a multi-page labeled catalog query `success` event for generic contract enforcement. */
-export function classifyMultiPageSuccess(input: {
-  info: LabeledCatalogKeyInfo;
-  data: unknown;
-  existing: LabeledCatalogGateEntry | undefined;
-  selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
-}): MultiPageSuccessAction {
+export function classifyMultiPageSuccess(
+  input: {
+    info: LabeledCatalogKeyInfo;
+    data: unknown;
+    existing: LabeledCatalogGateEntry | undefined;
+    selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
+  },
+  locale: Locale
+): MultiPageSuccessAction {
   const { info, data, existing, selectorDenied } = input;
   if (!info.isHead && (existing || selectorDenied)) {
     return { kind: "purge_continuation" };
   }
   const pageData = data as SessionCatalogPageResponse | undefined;
-  if (pageData !== undefined && !isValidSessionCatalogPageLabelContract(info.filters, pageData)) {
-    const { err, nextEntry } = resolveInvalidLabeledPageGate(existing, selectorDenied, info.isHead);
+  if (
+    pageData !== undefined &&
+    !isValidSessionCatalogPageLabelContract(info.filters, pageData, undefined, locale)
+  ) {
+    const { err, nextEntry } = resolveInvalidLabeledPageGate(
+      existing,
+      selectorDenied,
+      info.isHead,
+      locale
+    );
     return { kind: "invalid_contract", err, nextEntry };
   }
   return info.isHead ? { kind: "head_ok" } : { kind: "ignore_continuation" };

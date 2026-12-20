@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
 import { Archive, Check, ChevronRight } from "@compozy/ui/icons";
 
@@ -12,7 +14,7 @@ import {
 } from "@compozy/ui";
 
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   groupWorkspaceTree,
   WorkspaceWorkingDot,
   WorktreeAggregate,
@@ -119,17 +121,19 @@ function DestinationRows({
   onFocusUser,
   onEnableAllProjects,
 }: Pick<WorkspaceMenuProps, "breadthMode" | "focus" | "onFocusUser" | "onEnableAllProjects">) {
+  const locale = useLocale();
+  const copy = destinationCopy(locale);
   return (
     <>
       <MenubarItem
         data-testid="os-destination-all-projects"
         onClick={() => onEnableAllProjects?.()}
       >
-        {DESTINATION_COPY.allProjects}
+        {copy.allProjects}
         <ActiveCheck active={breadthMode === "all"} />
       </MenubarItem>
       <MenubarItem data-testid="os-destination-user" onClick={() => onFocusUser?.()}>
-        {DESTINATION_COPY.user}
+        {copy.user}
         <ActiveCheck active={breadthMode === "focused" && focus.kind === "user"} />
       </MenubarItem>
     </>
@@ -166,9 +170,12 @@ export function WorkspaceMenu({
   onProjectContextMenu,
   onArchiveProject,
 }: WorkspaceMenuProps) {
+  const locale = useLocale();
   const focusedProjectId =
     breadthMode === "focused" && focus.kind === "project" ? focus.workspaceId : undefined;
-  const tree = worktreesByWorkspace ? groupWorkspaceTree(workspaces, worktreesByWorkspace) : null;
+  const tree = worktreesByWorkspace
+    ? groupWorkspaceTree(workspaces, worktreesByWorkspace, locale)
+    : null;
   const nodeByWorkspaceId = new Map(tree?.map(node => [node.workspace.id, node]) ?? []);
   const orderedWorkspaces = tree?.map(node => node.workspace) ?? workspaces;
 
@@ -300,7 +307,7 @@ export function WorkspaceMenu({
                                   onClick={() => onArchiveProject(workspace)}
                                 >
                                   <Archive className="size-3.5 text-faint" />
-                                  Archive project
+                                  {m.shell_archive_project({}, { locale })}
                                 </MenubarItem>
                               </>
                             ) : null}
@@ -317,7 +324,7 @@ export function WorkspaceMenu({
                 <>
                   <MenubarCommandItem commandId="workspace.picker" onRun={onRun} />
                   <MenubarItem data-testid="os-workspace-add" onClick={onAddWorkspace}>
-                    Add project…
+                    {m.shell_add_project({}, { locale })}
                   </MenubarItem>
                 </>
               ),

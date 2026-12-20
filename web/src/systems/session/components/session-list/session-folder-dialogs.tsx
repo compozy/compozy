@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
 import { FolderPlus, Pencil, Trash2 } from "@compozy/ui/icons";
 
@@ -44,6 +47,8 @@ export function SessionFolderDialogs({
   destination,
   holds = "sessions",
 }: SessionFolderDialogsProps) {
+  const locale = useLocale();
+
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (work: () => Promise<unknown>) => {
@@ -67,14 +72,14 @@ export function SessionFolderDialogs({
         onOpenChange={close}
         tone="destructive"
         icon={Trash2}
-        title="Delete folder?"
+        title={m.session_sidebar_delete_folder({}, { locale })}
         description={
           holds === "projects"
-            ? "Projects in this folder move back to the list. No projects or sessions are deleted."
-            : "Sessions in this folder move back to the list. No sessions are deleted."
+            ? m.session_sidebar_projects_in_this_folder_move_back_to_the({}, { locale })
+            : m.session_sidebar_sessions_in_this_folder_move_back_to_the({}, { locale })
         }
-        confirmLabel="Delete folder"
-        cancelLabel="Cancel"
+        confirmLabel={m.session_sidebar_delete_folder_2({}, { locale })}
+        cancelLabel={m.session_sidebar_cancel({}, { locale })}
         isPending={pending}
         error={error}
         onConfirm={() => run(() => onDelete(state.folder.id))}
@@ -95,7 +100,7 @@ export function SessionFolderDialogs({
         {state !== null ? (
           <SessionFolderNameForm
             key={rename?.id ?? "create"}
-            {...folderNameCopy(state)}
+            {...folderNameCopy(state, locale)}
             initialName={rename?.name ?? ""}
             destination={rename ? undefined : destination}
             pending={pending}
@@ -111,22 +116,31 @@ export function SessionFolderDialogs({
 
 /** Title, description, and confirm button for the create and rename dialogs. */
 function folderNameCopy(
-  state: Exclude<SessionFolderDialogState<{ id: string; name: string }>, null | { kind: "delete" }>
+  state: Exclude<SessionFolderDialogState<{ id: string; name: string }>, null | { kind: "delete" }>,
+  locale: Locale
 ) {
   if (state.kind === "rename") {
-    return { title: "Rename folder", confirmLabel: "Rename folder", confirmIcon: Pencil };
+    return {
+      title: m.session_sidebar_rename_folder({}, { locale }),
+      confirmLabel: m.session_sidebar_rename_folder({}, { locale }),
+      confirmIcon: Pencil,
+    };
   }
   const count = state.moveCount;
   if (count === undefined) {
-    return { title: "New folder", confirmLabel: "Create folder", confirmIcon: FolderPlus };
+    return {
+      title: m.session_sidebar_new_folder({}, { locale }),
+      confirmLabel: m.session_sidebar_create_folder({}, { locale }),
+      confirmIcon: FolderPlus,
+    };
   }
   return {
-    title: "New folder",
+    title: m.session_sidebar_new_folder({}, { locale }),
     description:
       count === 1
-        ? "The session you selected moves into it."
-        : `The ${count} sessions you selected move into it.`,
-    confirmLabel: "Create and move",
+        ? m.session_sidebar_the_session_you_selected_moves_into_it({}, { locale })
+        : m.session_sidebar_the_count_sessions_you_selected_move_into_it({ count }, { locale }),
+    confirmLabel: m.session_sidebar_create_and_move({}, { locale }),
     confirmIcon: FolderPlus,
   };
 }
@@ -154,13 +168,18 @@ function SessionFolderNameForm({
   onCancel: () => void;
   onConfirm: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   const [name, setName] = useState(initialName);
   const normalized = name.trim();
   const validationError =
     normalized.length === 0
-      ? "Enter a folder name."
+      ? m.session_sidebar_enter_a_folder_name({}, { locale })
       : Array.from(normalized).length > FOLDER_NAME_MAX_CHARACTERS
-        ? `Use ${FOLDER_NAME_MAX_CHARACTERS} characters or fewer.`
+        ? m.session_sidebar_use_folder_name_max_characters_characters_or_fewer(
+            { folder_name_max_characters: FOLDER_NAME_MAX_CHARACTERS },
+            { locale }
+          )
         : null;
   // An empty field is the starting state, not a mistake worth flagging.
   const shownError = (normalized.length > 0 ? validationError : null) ?? requestError;
@@ -177,7 +196,9 @@ function SessionFolderNameForm({
       </DialogHeader>
       {destination}
       <Field data-invalid={Boolean(shownError)}>
-        <FieldLabel htmlFor="session-folder-name">Name</FieldLabel>
+        <FieldLabel htmlFor="session-folder-name">
+          {m.session_sidebar_name({}, { locale })}
+        </FieldLabel>
         <Input
           id="session-folder-name"
           value={name}
@@ -193,7 +214,7 @@ function SessionFolderNameForm({
       </Field>
       <DialogFooter className="gap-2">
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
-          Cancel
+          {m.session_sidebar_cancel({}, { locale })}
         </Button>
         <Button
           type="submit"

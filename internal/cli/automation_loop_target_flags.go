@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -113,15 +111,15 @@ func buildAutomationCreateTarget(
 	}
 	if input.TargetInstance != "" {
 		if !allowInputMapping {
-			return automationCreateTarget{}, errors.New(
+			return automationCreateTarget{}, cliErrorf(
 				"cli: use --target-kind agent_instance and --agent for a scheduled job",
 			)
 		}
 		if input.AgentName != "" {
-			return automationCreateTarget{}, errors.New("cli: --target-instance cannot be combined with --agent")
+			return automationCreateTarget{}, cliErrorf("cli: --target-instance cannot be combined with --agent")
 		}
 		if input.LoopName != "" {
-			return automationCreateTarget{}, errors.New("cli: --target-instance cannot be combined with --loop")
+			return automationCreateTarget{}, cliErrorf("cli: --target-instance cannot be combined with --loop")
 		}
 		return buildAutomationInstanceTarget(scope, scopeWorkspaceID, input)
 	}
@@ -129,7 +127,7 @@ func buildAutomationCreateTarget(
 	loopName := strings.TrimSpace(input.LoopName)
 	switch {
 	case agentName != "" && loopName != "":
-		return automationCreateTarget{}, errors.New("cli: --agent and --loop cannot be combined")
+		return automationCreateTarget{}, cliErrorf("cli: --agent and --loop cannot be combined")
 	case agentName != "":
 		return buildAutomationAgentTarget(agentName, input)
 	case loopName != "":
@@ -144,9 +142,9 @@ func buildAutomationCreateTarget(
 			allowInputMapping,
 		)
 	case automationLoopTargetOptionsPresent(input):
-		return automationCreateTarget{}, errors.New("cli: --loop is required when Loop target flags are set")
+		return automationCreateTarget{}, cliErrorf("cli: --loop is required when Loop target flags are set")
 	default:
-		return automationCreateTarget{}, errors.New("cli: either --agent or --loop is required")
+		return automationCreateTarget{}, cliErrorf("cli: either --agent or --loop is required")
 	}
 }
 
@@ -156,20 +154,20 @@ func validateJobTargetFlags(input automationCreateTargetInput) error {
 		return nil
 	case automationpkg.TargetKindAgentInstance:
 		if strings.TrimSpace(input.AgentName) == "" || input.LoopName != "" || input.TargetInstance != "" {
-			return errors.New(
+			return cliErrorf(
 				"cli: --target-kind agent_instance requires --agent and excludes --loop and --target-instance",
 			)
 		}
 	case automationpkg.TargetKindAgent:
 		if input.AgentName == "" {
-			return errors.New("cli: --target-kind agent requires --agent")
+			return cliErrorf("cli: --target-kind agent requires --agent")
 		}
 	case automationpkg.TargetKindLoop:
 		if input.LoopName == "" {
-			return errors.New("cli: --target-kind loop requires --loop")
+			return cliErrorf("cli: --target-kind loop requires --loop")
 		}
 	default:
-		return errors.New("cli: --target-kind must be agent, agent_instance or loop")
+		return cliErrorf("cli: --target-kind must be agent, agent_instance or loop")
 	}
 	return nil
 }
@@ -182,7 +180,7 @@ func buildAutomationInstanceTarget(
 	input automationCreateTargetInput,
 ) (automationCreateTarget, error) {
 	if automationLoopTargetOptionsPresent(input) {
-		return automationCreateTarget{}, errors.New("cli: Loop target flags cannot be used with --target-instance")
+		return automationCreateTarget{}, cliErrorf("cli: Loop target flags cannot be used with --target-instance")
 	}
 	target := automationCreateTarget{
 		Kind:          automationpkg.TargetKindAgentInstance,
@@ -201,11 +199,11 @@ func buildAutomationAgentTarget(
 	input automationCreateTargetInput,
 ) (automationCreateTarget, error) {
 	if automationLoopTargetOptionsPresent(input) {
-		return automationCreateTarget{}, errors.New("cli: Loop target flags cannot be used with --agent")
+		return automationCreateTarget{}, cliErrorf("cli: Loop target flags cannot be used with --agent")
 	}
 	prompt := strings.TrimSpace(input.Prompt)
 	if prompt == "" {
-		return automationCreateTarget{}, errors.New("cli: --prompt is required with --agent")
+		return automationCreateTarget{}, cliErrorf("cli: --prompt is required with --agent")
 	}
 	return automationCreateTarget{
 		Kind:      automationpkg.TargetKindAgent,
@@ -226,10 +224,10 @@ func buildAutomationLoopTarget(
 ) (automationCreateTarget, error) {
 	if strings.TrimSpace(input.AgentName) != "" || strings.TrimSpace(input.Prompt) != "" ||
 		cmd.Flags().Changed(automationPromptKey) {
-		return automationCreateTarget{}, errors.New("cli: --agent and --prompt must be empty with --loop")
+		return automationCreateTarget{}, cliErrorf("cli: --agent and --prompt must be empty with --loop")
 	}
 	if !allowInputMapping && len(input.LoopInputMappingFlags) > 0 {
-		return automationCreateTarget{}, errors.New("cli: scheduled Loop targets do not support input mapping")
+		return automationCreateTarget{}, cliErrorf("cli: scheduled Loop targets do not support input mapping")
 	}
 	workspaceID, err := resolveAutomationLoopWorkspace(
 		cmd,
@@ -279,7 +277,7 @@ func parseAutomationLoopInputCommand(raw string) (string, error) {
 	}
 	command := strings.TrimSpace(raw)
 	if command == "" {
-		return "", errors.New("cli: --loop-input-command must not be blank")
+		return "", cliErrorf("cli: --loop-input-command must not be blank")
 	}
 	return command, nil
 }
@@ -294,7 +292,7 @@ func resolveAutomationLoopWorkspace(
 ) (string, error) {
 	trimmedRef := strings.TrimSpace(workspaceRef)
 	if scope == automationpkg.AutomationScopeGlobal && trimmedRef == "" {
-		return "", errors.New("cli: --loop-workspace is required for a global Loop target")
+		return "", cliErrorf("cli: --loop-workspace is required for a global Loop target")
 	}
 	if trimmedRef == "" {
 		return strings.TrimSpace(scopeWorkspaceID), nil
@@ -307,10 +305,10 @@ func resolveAutomationLoopWorkspace(
 		workspaceResolutionRequest{FlagRef: trimmedRef},
 	)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve Loop workspace: %w", err)
+		return "", wrapCLIError("cli: resolve Loop workspace", err)
 	}
 	if scope == automationpkg.AutomationScopeWorkspace && resolution.ID != strings.TrimSpace(scopeWorkspaceID) {
-		return "", errors.New("cli: --loop-workspace must match the workspace automation scope")
+		return "", cliErrorf("cli: --loop-workspace must match the workspace automation scope")
 	}
 	return resolution.ID, nil
 }
@@ -323,10 +321,10 @@ func parseAutomationLoopInputs(flags []string) (map[string]any, error) {
 	for _, flag := range flags {
 		key, rawValue, err := splitLoopKeyValue(flag)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse --loop-input: %w", err)
+			return nil, wrapCLIError("cli: parse --loop-input", err)
 		}
 		if _, exists := values[key]; exists {
-			return nil, fmt.Errorf("cli: duplicate --loop-input key %q", key)
+			return nil, cliErrorf("cli: duplicate --loop-input key %q", key)
 		}
 		values[key] = parseLoopValue(rawValue)
 	}
@@ -341,10 +339,10 @@ func parseAutomationLoopInputMappings(flags []string) (map[string]string, error)
 	for _, flag := range flags {
 		key, value, err := splitLoopKeyValue(flag)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse --loop-input-mapping: %w", err)
+			return nil, wrapCLIError("cli: parse --loop-input-mapping", err)
 		}
 		if _, exists := values[key]; exists {
-			return nil, fmt.Errorf("cli: duplicate --loop-input-mapping key %q", key)
+			return nil, cliErrorf("cli: duplicate --loop-input-mapping key %q", key)
 		}
 		values[key] = value
 	}

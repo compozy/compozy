@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { DropdownMenuItem, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { CheckCheck } from "@compozy/ui/icons";
 
@@ -11,11 +13,13 @@ import type { SessionPayload } from "../types";
  * Needs you the operator can clear, so a pending answer is never hidden here.
  */
 export function SessionMarkSeenAction({ session }: { session: SessionPayload }) {
+  const locale = useLocale();
+
   const { pending, onMarkSeen } = useMarkSessionSeenAction();
   if (!session.attention_dismissible) return null;
   const reason =
     session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, sessionBadgeOf(session))
+      ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
       : null;
   const reasons = reason?.detail.split("\n") ?? [];
   const Glyph = pending ? Spinner : CheckCheck;
@@ -27,16 +31,16 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
             onClick={() => onMarkSeen(session)}
             disabled={pending}
             data-testid="session-mark-seen-button"
-            aria-label="Mark as seen"
+            aria-label={m.transcript_mark_as_seen({}, { locale })}
             aria-description={reasons.join(". ") || undefined}
           />
         }
       >
-        <Glyph aria-hidden /> Mark as seen
+        <Glyph aria-hidden /> {m.transcript_mark_as_seen({}, { locale })}
       </TooltipTrigger>
       <TooltipContent role="tooltip">
         <span>
-          Mark as seen
+          {m.transcript_mark_as_seen({}, { locale })}
           {reasons.map(reason => (
             <span key={reason} className="block">
               {reason}

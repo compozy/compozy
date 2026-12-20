@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
 import type { WorkspacePayload, WorktreePayload } from "@/systems/workspace";
 
 /** One entry of the Files app's root picker: the project checkout or one ready worktree. */
@@ -8,11 +10,13 @@ export interface FilesAppRootOption {
   branch: string | null;
 }
 
-export const FILES_PROJECT_ROOT_LABEL = "Project root";
+const filesProjectRootLabelForLocale = (locale = getLocale()) =>
+  m.files_project_root({}, { locale });
 
 /** The checkout first, then every worktree whose checkout is on disk, by name (US-002.AC-3). */
 export function filesAppRootOptions(
-  worktrees: readonly WorktreePayload[] | undefined
+  worktrees: readonly WorktreePayload[] | undefined,
+  locale = getLocale()
 ): FilesAppRootOption[] {
   const ready: FilesAppRootOption[] = [];
   for (const worktree of worktrees ?? []) {
@@ -21,7 +25,10 @@ export function filesAppRootOptions(
     ready.push({ worktreeId: worktree.id, label: worktree.name, branch: branch || null });
   }
   ready.sort((left, right) => left.label.localeCompare(right.label));
-  return [{ worktreeId: null, label: FILES_PROJECT_ROOT_LABEL, branch: null }, ...ready];
+  return [
+    { worktreeId: null, label: filesProjectRootLabelForLocale(locale), branch: null },
+    ...ready,
+  ];
 }
 
 /** The project switcher lists live projects only; an archived one leaves it (US-002.EC-3). */

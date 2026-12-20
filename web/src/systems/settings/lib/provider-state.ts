@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { PillTone } from "@compozy/ui";
 
 import { isProviderEnabled } from "@/systems/providers";
@@ -60,40 +62,51 @@ function firstMissingRequiredSlot(provider: SettingsProviderEntry): string | nul
  * A live check needs a status command or an ACP sign-in method; without either the daemon
  * cannot probe, so the action opens the editor where one can be configured.
  */
-function signInCheckCta(provider: SettingsProviderEntry): ProviderStateView["cta"] {
+function signInCheckCta(
+  provider: SettingsProviderEntry,
+  locale: Locale = getLocale()
+): ProviderStateView["cta"] {
   const checkable =
     Boolean(provider.settings.auth_status_command?.trim()) ||
     Boolean(provider.settings.auth_acp_method?.trim());
-  return { label: "Check sign-in", intent: checkable ? "check" : "edit" };
+  return {
+    label: m.settings_providers_check_sign_in({}, { locale }),
+    intent: checkable ? "check" : "edit",
+  };
 }
 
-export function getProviderStateView(provider: SettingsProviderEntry): ProviderStateView {
+export function getProviderStateView(
+  provider: SettingsProviderEntry,
+  locale: Locale = getLocale()
+): ProviderStateView {
   const label = deriveProviderStateLabel(provider);
   switch (label) {
     case "disabled":
       return {
         tone: "neutral",
         label,
-        display: "Disabled",
+        display: m.settings_providers_disabled({}, { locale }),
         hint: null,
-        cta: { label: "Edit settings", intent: "edit" },
+        cta: { label: m.settings_providers_edit_settings({}, { locale }), intent: "edit" },
       };
     case "installed":
       return {
         tone: "success",
         label,
-        display: "Ready",
+        display: m.settings_providers_ready({}, { locale }),
         hint: null,
-        cta: { label: "Edit settings", intent: "edit" },
+        cta: { label: m.settings_providers_edit_settings({}, { locale }), intent: "edit" },
       };
     case "unconfigured": {
       const slot = firstMissingRequiredSlot(provider);
       return {
         tone: "warning",
         label,
-        display: "Needs setup",
-        hint: slot ? `Add a value for ${slot} to continue.` : "A required key is missing.",
-        cta: { label: "Add key", intent: "configure" },
+        display: m.settings_providers_needs_setup({}, { locale }),
+        hint: slot
+          ? m.settings_providers_add_a_value_for_slot_to_continue({ slot }, { locale })
+          : m.settings_providers_a_required_key_is_missing({}, { locale }),
+        cta: { label: m.settings_providers_add_key({}, { locale }), intent: "configure" },
       };
     }
     case "binary-missing": {
@@ -102,51 +115,62 @@ export function getProviderStateView(provider: SettingsProviderEntry): ProviderS
         return {
           tone: "warning",
           label,
-          display: "Command unavailable",
-          hint: status.message?.trim() || "Check the provider command in settings.",
-          cta: { label: "Edit settings", intent: "edit" },
+          display: m.settings_providers_command_unavailable({}, { locale }),
+          hint:
+            status.message?.trim() ||
+            m.settings_providers_check_the_provider_command_in_settings({}, { locale }),
+          cta: { label: m.settings_providers_edit_settings({}, { locale }), intent: "edit" },
         };
       }
       // Absence is a fact, not a warning: the amber stays for broken setups.
       return {
         tone: "neutral",
         label,
-        display: "Not installed",
-        hint: "The app for this provider isn't installed on this computer yet.",
-        cta: { label: "Edit settings", intent: "edit" },
+        display: m.settings_providers_not_installed({}, { locale }),
+        hint: m.settings_providers_the_app_for_this_provider_isnt_installed_on({}, { locale }),
+        cta: { label: m.settings_providers_edit_settings({}, { locale }), intent: "edit" },
       };
     }
     case "needs-sign-in":
       return {
         tone: "warning",
         label,
-        display: "Needs sign-in",
-        hint: provider.auth_status?.message?.trim() || "Sign in before starting a session.",
-        cta: { label: "Sign in", intent: "configure" },
+        display: m.settings_providers_needs_sign_in({}, { locale }),
+        hint:
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_sign_in_before_starting_a_session({}, { locale }),
+        cta: { label: m.settings_providers_sign_in_9({}, { locale }), intent: "configure" },
       };
     case "auth-unknown":
       return {
         tone: "info",
         label,
-        display: "Sign-in unverified",
+        display: m.settings_providers_sign_in_unverified({}, { locale }),
         hint:
-          provider.auth_status?.message?.trim() || "CompozyOS couldn't confirm you're signed in.",
-        cta: signInCheckCta(provider),
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_compozyos_couldnt_confirm_youre_signed_in({}, { locale }),
+        cta: signInCheckCta(provider, locale),
       };
     case "auth-unavailable":
       return {
         tone: "destructive",
         label,
-        display: "Sign-in unavailable",
-        hint: provider.auth_status?.message?.trim() || "CompozyOS couldn't check the sign-in.",
-        cta: signInCheckCta(provider),
+        display: m.settings_providers_sign_in_unavailable({}, { locale }),
+        hint:
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_compozyos_couldnt_check_the_sign_in({}, { locale }),
+        cta: signInCheckCta(provider, locale),
       };
   }
 }
 
 /** The summary shows the sign-in steps while the provider waits for a login it can describe. */
-export function providerShowsLogin(provider: SettingsProviderEntry): boolean {
+export function providerShowsLogin(
+  provider: SettingsProviderEntry,
+  locale: Locale = getLocale()
+): boolean {
   return (
-    getProviderStateView(provider).label === "needs-sign-in" && Boolean(provider.auth_status?.login)
+    getProviderStateView(provider, locale).label === "needs-sign-in" &&
+    Boolean(provider.auth_status?.login)
   );
 }

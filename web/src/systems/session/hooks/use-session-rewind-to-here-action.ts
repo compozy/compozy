@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 
@@ -39,6 +40,8 @@ function latestPartTimestampMs(content: unknown): number | null {
  *   confirm **Stop and rewind**; disabled only while queued inputs exist or a rewind is in flight.
  */
 export function useSessionRewindToHereAction() {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const gate = useSessionMessageActionGate();
   const requestRewind = use(SessionRewindContext);
@@ -53,7 +56,8 @@ export function useSessionRewindToHereAction() {
     message.metadata,
     gate.context?.workspaceId ?? "",
     gate.context?.sessionId ?? "",
-    computerId
+    computerId,
+    locale
   );
 
   const available =
@@ -67,7 +71,7 @@ export function useSessionRewindToHereAction() {
     const timestampMs = latestPartTimestampMs(message.content);
     requestRewind({
       messageId: gate.messageId,
-      createdAtLabel: timestampMs !== null ? formatMessageTimestamp(timestampMs) : "",
+      createdAtLabel: timestampMs !== null ? formatMessageTimestamp(timestampMs, locale) : "",
       promptPreview: text,
       attachmentCount: attachments.length,
     });

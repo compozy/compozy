@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Trash2, TriangleAlert } from "@compozy/ui/icons";
 
@@ -20,34 +23,58 @@ import type { WorktreeRemovalBatch } from "@/systems/workspace/hooks/use-worktre
 import { isStaleDiscovered } from "@/systems/workspace/lib/worktree-display";
 
 import { WorktreeRemovalTargetList } from "./worktree-removal-target-list";
-import {
-  FORCE_DELETE_BRANCH_HINT,
-  REMOVE_BRANCH_HISTORY_NOTE,
-  REMOVE_HISTORY_NOTE,
-} from "./worktree-remove-copy";
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
 /** Names only the consequences present in this batch; discovered rows keep their branch. */
-function batchConsequences(batch: WorktreeRemovalBatch) {
+function batchConsequences(batch: WorktreeRemovalBatch, locale: Locale = getLocale()) {
   const live = (batch.discovered ?? []).filter(discovered => !isStaleDiscovered(discovered));
   const stale = (batch.discovered ?? []).length - live.length;
   const removed = batch.worktrees.filter(row => row.state === "ready").length + live.length;
   const dismissed = batch.worktrees.filter(row => row.state !== "ready").length;
   const parts = [];
   if (removed > 0) {
-    parts.push(`${plural(removed, "checkout", "checkouts")} will be removed through Git.`);
+    parts.push(
+      m.workspace_plural_will_be_removed_through_git(
+        {
+          plural: String(plural(removed, "checkout", "checkouts")),
+        },
+        { locale }
+      )
+    );
   }
   if (dismissed > 0) {
     parts.push(
-      `${plural(dismissed, "missing record", "missing records")} will be dismissed; files at those paths are kept.`
+      m.workspace_plural_will_be_dismissed_files_at_those_paths(
+        {
+          plural: String(
+            plural(
+              dismissed,
+              m.workspace_missing_one({}, { locale }),
+              m.workspace_missing_many({}, { locale })
+            )
+          ),
+        },
+        { locale }
+      )
     );
   }
   if (stale > 0) {
     parts.push(
-      `${plural(stale, "stale Git entry", "stale Git entries")} will be cleared from Git’s worktree list.`
+      m.workspace_plural_will_be_cleared_from_gits_worktree_list(
+        {
+          plural: String(
+            plural(
+              stale,
+              m.workspace_stale_one({}, { locale }),
+              m.workspace_stale_many({}, { locale })
+            )
+          ),
+        },
+        { locale }
+      )
     );
   }
   return parts.join(" ");
@@ -56,26 +83,46 @@ function batchConsequences(batch: WorktreeRemovalBatch) {
 type BatchModel = ReturnType<typeof useWorktreeRemovalBatch>;
 
 /** Running, partial and final tallies in one sentence; zero counts never pad it. */
-function batchProgress(model: BatchModel, successes: number, failures: number) {
+function batchProgress(
+  model: BatchModel,
+  successes: number,
+  failures: number,
+  locale: Locale = getLocale()
+) {
   const total = model.results.length;
-  if (model.running) return `Removing… ${successes} of ${total} done so far`;
+  if (model.running)
+    return m.workspace_removing_successes_of_total_done_so_far({ successes, total }, { locale });
   return failures > 0
-    ? `${successes} of ${total} done · ${failures} failed`
-    : `${successes} of ${total} done`;
+    ? m.workspace_successes_of_total_done_failures_failed(
+        { successes, total, failures },
+        { locale }
+      )
+    : m.workspace_successes_of_total_done({ successes, total }, { locale });
 }
 
 /** The title names the outcome in words; the description below carries the tally. */
-function batchTitle(model: BatchModel, successes: number) {
+function batchTitle(model: BatchModel, successes: number, locale: Locale = getLocale()) {
   const total = model.results.length;
   const noun = total === 1 ? "worktree" : "worktrees";
-  if (!model.attempted) return `Remove ${plural(total, "worktree", "worktrees")}?`;
-  if (model.running) return `Removing ${noun}…`;
-  if (successes === total) return total === 1 ? "Worktree cleaned up" : "Worktrees cleaned up";
-  return total === 1 ? "Worktree was not removed" : "Some worktrees were not removed";
+  if (!model.attempted)
+    return m.workspace_remove_plural(
+      { plural: String(plural(total, "worktree", "worktrees")) },
+      { locale }
+    );
+  if (model.running) return m.workspace_removing_noun({ noun }, { locale });
+  if (successes === total)
+    return total === 1
+      ? m.workspace_worktree_cleaned_up({}, { locale })
+      : m.workspace_worktrees_cleaned_up({}, { locale });
+  return total === 1
+    ? m.workspace_worktree_was_not_removed({}, { locale })
+    : m.workspace_some_worktrees_were_not_removed({}, { locale });
 }
 
 /** The opt-in is part of the confirmed consequences, so it only shows before the run. */
 function BranchOptIn({ model }: { model: BatchModel }) {
+  const locale = useLocale();
+
   const branchId = useId();
   if (model.batch.worktrees.length === 0 || model.attempted) return null;
   const hasDiscovered = (model.batch.discovered ?? []).length > 0;
@@ -89,13 +136,15 @@ function BranchOptIn({ model }: { model: BatchModel }) {
         onCheckedChange={checked => model.setDeleteBranch(checked === true)}
       />
       <div className="grid gap-0.5">
-        <FieldLabel htmlFor={branchId}>Also delete local branches</FieldLabel>
+        <FieldLabel htmlFor={branchId}>
+          {m.workspace_also_delete_local_branches({}, { locale })}
+        </FieldLabel>
         <FieldDescription
           className="rtl:text-right rtl:[unicode-bidi:plaintext]"
           id={`${branchId}-hint`}
         >
-          Only merged branches are deleted; the default branch is always kept.
-          {hasDiscovered ? " Discovered worktrees keep theirs." : null}
+          {m.workspace_only_merged_branches_are_deleted_the_default_branch({}, { locale })}
+          {hasDiscovered ? m.workspace_discovered_worktrees_keep_theirs({}, { locale }) : null}
         </FieldDescription>
       </div>
     </Field>
@@ -110,6 +159,8 @@ export function WorktreeBulkRemoveDialog({
   batch: WorktreeRemovalBatch;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const model = useWorktreeRemovalBatch(batch);
   const total = model.results.length;
   const successes = model.results.filter(result => result.status === "success").length;
@@ -131,7 +182,7 @@ export function WorktreeBulkRemoveDialog({
         data-testid="worktree-bulk-remove-dialog"
       >
         <DialogHeader variant="ruled">
-          <DialogTitle>{batchTitle(model, successes)}</DialogTitle>
+          <DialogTitle>{batchTitle(model, successes, locale)}</DialogTitle>
           {/* Before the run the description states the consequences; once it
               starts, the same line becomes the live tally. */}
           <DialogDescription
@@ -140,8 +191,14 @@ export function WorktreeBulkRemoveDialog({
             className="tabular-nums"
           >
             {model.attempted
-              ? `${batchProgress(model, successes, failures)}. Session and run history stay readable.`
-              : `${batchConsequences(model.batch)} Session and run history stay readable.`}
+              ? m.workspace_batch_progress_session_and_run_history_stay_readable(
+                  { batch_progress: String(batchProgress(model, successes, failures, locale)) },
+                  { locale }
+                )
+              : m.workspace_batch_consequences_session_and_run_history_stay_readable(
+                  { batch_consequences: String(batchConsequences(model.batch, locale)) },
+                  { locale }
+                )}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-4 px-5 pt-4 pb-5">
@@ -151,7 +208,9 @@ export function WorktreeBulkRemoveDialog({
         <DialogFooter variant="ruled" className="sm:items-center">
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" disabled={model.running} onClick={onClose}>
-              {model.attempted ? "Close" : "Cancel"}
+              {model.attempted
+                ? m.workspace_close({}, { locale })
+                : m.workspace_cancel({}, { locale })}
             </Button>
             {!done && model.attempted ? (
               <Button
@@ -160,7 +219,9 @@ export function WorktreeBulkRemoveDialog({
                 data-testid="worktree-bulk-remove-submit"
                 onClick={() => void model.run()}
               >
-                {model.running ? "Removing…" : "Retry failed"}
+                {model.running
+                  ? m.workspace_removing({}, { locale })
+                  : m.workspace_retry_failed({}, { locale })}
               </Button>
             ) : null}
             {!model.attempted ? (
@@ -170,13 +231,14 @@ export function WorktreeBulkRemoveDialog({
                 onClick={() => void model.run()}
               >
                 <Trash2 />
-                Remove {plural(total, "worktree", "worktrees")}
+                {m.workspace_remove_9({}, { locale })}
+                {plural(total, "worktree", "worktrees")}
               </Button>
             ) : null}
             {forceCount > 0 ? (
               <Button variant="destructive" disabled={model.running} onClick={model.requestForce}>
                 <TriangleAlert />
-                Force remove…
+                {m.workspace_force_remove({}, { locale })}
               </Button>
             ) : null}
           </div>
@@ -187,6 +249,8 @@ export function WorktreeBulkRemoveDialog({
 }
 
 function WorktreeBulkForceConfirmation({ model }: { model: BatchModel }) {
+  const locale = useLocale();
+
   const count = model.forceTargets.length;
   return (
     <ConfirmDialog
@@ -195,19 +259,31 @@ function WorktreeBulkForceConfirmation({ model }: { model: BatchModel }) {
         if (!open && !model.running) model.cancelForce();
       }}
       tone="destructive"
-      title={`Force remove ${plural(count, "worktree", "worktrees")}?`}
-      description={`${count === 1 ? "It holds" : "They hold"} work that exists nowhere else. Force removal deletes it permanently. ${model.deleteBranch ? REMOVE_BRANCH_HISTORY_NOTE : REMOVE_HISTORY_NOTE}`}
+      title={m.workspace_force_remove_plural(
+        { plural: String(plural(count, "worktree", "worktrees")) },
+        { locale }
+      )}
+      description={(count === 1 ? m.workspace_force_one : m.workspace_force_many)(
+        {
+          note: model.deleteBranch
+            ? m.workspace_run_history_stays_in_the_workspace({}, { locale })
+            : m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale }),
+        },
+        { locale }
+      )}
       body={
         <>
           <WorktreeRemovalTargetList results={model.forceTargets} detailedRisk />
           {model.deleteBranch ? (
-            <p className="text-form-hint text-subtle">{FORCE_DELETE_BRANCH_HINT}</p>
+            <p className="text-form-hint text-subtle">
+              {m.workspace_force_remove_also_deletes_this_branch_when_it({}, { locale })}
+            </p>
           ) : null}
         </>
       }
-      confirmLabel="Force remove"
+      confirmLabel={m.workspace_force_remove_9({}, { locale })}
       confirmIcon={TriangleAlert}
-      cancelLabel="Cancel"
+      cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={model.running}
       onConfirm={() => void model.confirmForce()}
       contentProps={{ "data-testid": "worktree-bulk-force-dialog" }}

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { z } from "zod";
 
 import { shortcutBindingProblem, type ShortcutBinding } from "./window-manager-shortcuts";
@@ -38,7 +39,7 @@ export const shortcutsSchema = z
   .record(z.string(), shortcutBindingSchema)
   .superRefine((shortcuts, context) => {
     for (const [actionId, binding] of Object.entries(shortcuts)) {
-      const problem = shortcutBindingProblem(actionId, binding);
+      const problem = shortcutBindingProblem(actionId, binding, getLocale());
       if (problem) context.addIssue({ code: "custom", message: problem, path: [actionId] });
     }
   })

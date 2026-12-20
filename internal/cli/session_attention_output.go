@@ -19,14 +19,14 @@ func sessionAttentionSummaryBundle(summary SessionAttentionSummaryRecord) output
 			for _, workspace := range summary.ByWorkspace {
 				rows = append(rows, []string{
 					workspace.WorkspaceID,
-					strconv.Itoa(workspace.NeedsYou),
-					strconv.Itoa(workspace.Finished),
+					OutputHuman.count(workspace.NeedsYou),
+					OutputHuman.count(workspace.Finished),
 				})
 			}
 			return renderHumanBlocks(
 				renderHumanSection("Attention Summary", []keyValue{
-					{Label: "Needs You", Value: strconv.Itoa(summary.NeedsYou)},
-					{Label: "Finished", Value: strconv.Itoa(summary.Finished)},
+					{Label: "Needs You", Value: OutputHuman.count(summary.NeedsYou)},
+					{Label: "Finished", Value: OutputHuman.count(summary.Finished)},
 				}),
 				renderHumanTable("Workspaces", []string{"WORKSPACE", "NEEDS YOU", "FINISHED"}, rows),
 			), nil

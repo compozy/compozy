@@ -2098,7 +2098,8 @@ describe("palette nested views", () => {
         } as never,
       ],
       { kind: "project", workspaceId: "ws-a" },
-      new Map()
+      new Map(),
+      "en"
     );
 
     expect(hasValue).toBe(false);

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { createContext, use } from "react";
 import { useQueries } from "@tanstack/react-query";
 
@@ -19,6 +20,8 @@ export const AnnotatedGroupSummaryContext = createContext<
  * never replaces the row tree.
  */
 export function useAnnotatedGroupSummaries(sessions: readonly SessionPayload[]) {
+  const locale = useLocale();
+
   const heads: SessionPayload[] = [];
   const queries: ReturnType<typeof sessionPanelsOptions>[] = [];
   for (const session of sessions) {
@@ -47,19 +50,25 @@ export function useAnnotatedGroupSummaries(sessions: readonly SessionPayload[]) 
       item => item.extension === session.annotation?.namespace
     );
     if (!panel) continue;
-    const summary = annotatedGroupSummary(session, {
-      icon: panelIcon(panel.icon),
-      count: panel.badge?.count,
-    });
+    const summary = annotatedGroupSummary(
+      session,
+      {
+        icon: panelIcon(panel.icon),
+        count: panel.badge?.count,
+      },
+      locale
+    );
     if (summary) summaries.set(sessionRowKeyFor(session), summary);
   }
   return summaries;
 }
 
 export function useAnnotatedGroupSummary(session: SessionPayload) {
+  const locale = useLocale();
+
   if (!session.annotation || session.annotation.fold || !session.annotated) return null;
   return (
     use(AnnotatedGroupSummaryContext).get(sessionRowKeyFor(session)) ??
-    annotatedGroupSummary(session)
+    annotatedGroupSummary(session, undefined, locale)
   );
 }

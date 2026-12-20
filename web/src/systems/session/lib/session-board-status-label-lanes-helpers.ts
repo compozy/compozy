@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -11,7 +12,7 @@ import type {
   StatusLabelLaneNoticeModel,
 } from "../hooks/use-sessions-board-status-label-lanes";
 import { sessionKeys } from "./query-keys";
-import { SESSION_BOARD_COLUMNS } from "./session-board-contract";
+import { sessionBoardColumns } from "./session-board-contract";
 import {
   resolveBoardLabelActiveSources,
   resolveBoardLabelFacet,
@@ -57,19 +58,22 @@ export interface BoardStatusLaneHeadQueryResult {
   refetch: () => Promise<unknown>;
 }
 
-export function buildBoardStatusLaneHeadPlan(input: {
-  scope: DataScope | null;
-  lens: ProfileScopeParams;
-  computerId: ComputerId;
-  bandComputerId?: ComputerId;
-  together: boolean;
-  labelView: SessionLabelViewState;
-  labelSources: SessionLabelSourcesModel;
-  baseFilters: SessionListFilters;
-  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
-  offline: boolean;
-  gateStore: LabeledCatalogGateStore | null;
-}) {
+export function buildBoardStatusLaneHeadPlan(
+  input: {
+    scope: DataScope | null;
+    lens: ProfileScopeParams;
+    computerId: ComputerId;
+    bandComputerId?: ComputerId;
+    together: boolean;
+    labelView: SessionLabelViewState;
+    labelSources: SessionLabelSourcesModel;
+    baseFilters: SessionListFilters;
+    matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+    offline: boolean;
+    gateStore: LabeledCatalogGateStore | null;
+  },
+  locale: Locale
+) {
   const {
     scope,
     lens,
@@ -102,15 +106,18 @@ export function buildBoardStatusLaneHeadPlan(input: {
   const sourceCatalog = activeSources.length === 1 ? activeSources[0] : undefined;
   const sk = sourceCatalog ? sourceCatalogKey(normalizedComputer, sourceCatalog.profileId) : "";
   const sharedFacet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
-  const facet = resolveBoardLabelFacet({
-    groupRef,
-    facets: labelSources.facets,
-    together,
-    bandComputerId,
-    sourceCatalog,
-    activeSources,
-    sk,
-  });
+  const facet = resolveBoardLabelFacet(
+    {
+      groupRef,
+      facets: labelSources.facets,
+      together,
+      bandComputerId,
+      sourceCatalog,
+      activeSources,
+      sk,
+    },
+    locale
+  );
   const sourceStatus = boardSourceStatusSummary(ownerSources);
   const isOffline =
     offline ||
@@ -206,19 +213,22 @@ export interface BoardStatusLaneHeadEvalResult {
   settledHealthyHeads: number;
 }
 
-export function assembleBoardStatusLabelLanesResult(input: {
-  plan: ReturnType<typeof buildBoardStatusLaneHeadPlan>;
-  evalResult: BoardStatusLaneHeadEvalResult;
-  headQueries: readonly BoardStatusLaneHeadQueryResult[];
-  queryClient: QueryClient | undefined;
-  scope: DataScope | null;
-  bandSource?: ComputerSessionsSource;
-  baseFilters: SessionListFilters;
-  labelSources: SessionLabelSourcesModel;
-  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
-  writableComputers?: ReadonlySet<ComputerId>;
-  computerBySessionId?: ReadonlyMap<string, SessionRowComputerInfo>;
-}): SessionsBoardStatusLabelLanesModel {
+export function assembleBoardStatusLabelLanesResult(
+  input: {
+    plan: ReturnType<typeof buildBoardStatusLaneHeadPlan>;
+    evalResult: BoardStatusLaneHeadEvalResult;
+    headQueries: readonly BoardStatusLaneHeadQueryResult[];
+    queryClient: QueryClient | undefined;
+    scope: DataScope | null;
+    bandSource?: ComputerSessionsSource;
+    baseFilters: SessionListFilters;
+    labelSources: SessionLabelSourcesModel;
+    matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+    writableComputers?: ReadonlySet<ComputerId>;
+    computerBySessionId?: ReadonlyMap<string, SessionRowComputerInfo>;
+  },
+  locale: Locale
+): SessionsBoardStatusLabelLanesModel {
   const {
     plan,
     evalResult,
@@ -259,36 +269,39 @@ export function assembleBoardStatusLabelLanesResult(input: {
 
   const offlineBuckets =
     groupRef && eligibleOfflineSources.length > 0
-      ? buildOfflineGroupedLabelBuckets({
-          computerFacet: facet,
-          fallbackFacet: sharedFacet,
-          groupRef,
-          byProfile: [
-            ...new Set(eligibleOfflineSources.map(s => normalizeComputerId(s.computerId))),
-          ].flatMap(cid => {
-            const filterVariants: SessionListFilters[] = [
-              baseFilters,
-              ...SESSION_BOARD_COLUMNS.map(col => ({
-                ...baseFilters,
-                board_column: [col.id],
-              })),
-            ];
-            return filterVariants.flatMap(variantFilters =>
-              readCachedOfflineLabelMatchesForComputer({
-                queryClient,
-                computerId: cid,
-                scope,
-                matchedWorkspaceIds: matchedWorkspaceIdsByComputer?.get(cid),
-                baseFilters: variantFilters,
-                labelView: headView,
-                labelSources,
-                mode: "list",
-              }).byProfile.filter(
-                entry => !deniedOfflineKeys.has(sourceCatalogKey(cid, entry.profileId))
-              )
-            );
-          }),
-        })
+      ? buildOfflineGroupedLabelBuckets(
+          {
+            computerFacet: facet,
+            fallbackFacet: sharedFacet,
+            groupRef,
+            byProfile: [
+              ...new Set(eligibleOfflineSources.map(s => normalizeComputerId(s.computerId))),
+            ].flatMap(cid => {
+              const filterVariants: SessionListFilters[] = [
+                baseFilters,
+                ...sessionBoardColumns(locale).map(col => ({
+                  ...baseFilters,
+                  board_column: [col.id],
+                })),
+              ];
+              return filterVariants.flatMap(variantFilters =>
+                readCachedOfflineLabelMatchesForComputer({
+                  queryClient,
+                  computerId: cid,
+                  scope,
+                  matchedWorkspaceIds: matchedWorkspaceIdsByComputer?.get(cid),
+                  baseFilters: variantFilters,
+                  labelView: headView,
+                  labelSources,
+                  mode: "list",
+                }).byProfile.filter(
+                  entry => !deniedOfflineKeys.has(sourceCatalogKey(cid, entry.profileId))
+                )
+              );
+            }),
+          },
+          locale
+        )
       : undefined;
 
   const eligibleActiveSources = isOffline
@@ -311,17 +324,20 @@ export function assembleBoardStatusLabelLanesResult(input: {
         };
 
   const lanes = groupRef
-    ? buildBoardStatusLabelLanes({
-        groupRef,
-        facet,
-        sharedFacet,
-        activeSources: eligibleActiveSources,
-        sourceBuckets,
-        missingAxisTotals,
-        multiSource,
-        offlineBuckets,
-        allOffline: isOffline,
-      })
+    ? buildBoardStatusLabelLanes(
+        {
+          groupRef,
+          facet,
+          sharedFacet,
+          activeSources: eligibleActiveSources,
+          sourceBuckets,
+          missingAxisTotals,
+          multiSource,
+          offlineBuckets,
+          allOffline: isOffline,
+        },
+        locale
+      )
     : [];
 
   const laneSources = buildBoardStatusLaneSources({

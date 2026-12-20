@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * One sentence grammar for every automation surface (row, card, detail head,
  * editor sentence bar, palette subtitle, preview summary).
@@ -10,6 +12,7 @@
  * Missing draft parts render as `missing` placeholder segments.
  */
 
+import { formatOnceAt, zoneLabel } from "./automation-schedule-time";
 import { humanCron } from "./cron-engine-presentation";
 import { parseEventSelection } from "./trigger-event-id";
 import {
@@ -95,62 +98,12 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The automation time zone label; the daemon default is UTC. */
-export function zoneLabel(ctx: SentenceContext): string {
-  return ctx.timeZone?.trim() || "UTC";
-}
-
-const ONCE_AT_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-
-function onceAtFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = ONCE_AT_FORMATTERS.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      timeZone,
-    });
-    ONCE_AT_FORMATTERS.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
-function zonedParts(date: Date, timeZone: string): Record<string, string> | null {
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = onceAtFormatter(timeZone).formatToParts(date);
-  } catch {
-    return null;
-  }
-  return Object.fromEntries(parts.map(part => [part.type, part.value]));
-}
-
-/** `Thu Oct 8, 09:00` in the automation time zone (zone label not included). */
-export function formatAbsoluteInZone(date: Date, ctx: SentenceContext = {}): string {
-  const part = zonedParts(date, zoneLabel(ctx));
-  if (!part) return date.toISOString();
-  return `${part.weekday} ${part.month} ${part.day}, ${part.hour}:${part.minute}`;
-}
-
-/** `Thu Oct 8 at 09:00 UTC` in the automation time zone. */
-export function formatOnceAt(iso: string, ctx: SentenceContext = {}): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const timeZone = zoneLabel(ctx);
-  const part = zonedParts(date, timeZone);
-  if (!part) return iso;
-  return `${part.weekday} ${part.month} ${part.day} at ${part.hour}:${part.minute} ${timeZone}`;
-}
-
 /** Splits a schedule phrase so its clock or interval carries the emphasis. */
 function emphasizeTime(phrase: string): AutomationSentenceSegment[] {
-  const match = /(\d{2}:\d{2}(?: [A-Za-z_/+-]+)?|midnight(?: [A-Za-z_/+-]+)?|\d+ \w+s\b)/.exec(
-    phrase
-  );
+  const match =
+    /(\d{2}:\d{2}(?: [A-Za-z_/+-]+)?|(?:midnight|meia-noite)(?: [A-Za-z_/+-]+)?|\d+ \w+s\b)/.exec(
+      phrase
+    );
   if (!match || match.index === undefined) return [plain(phrase)];
   const before = phrase.slice(0, match.index);
   const after = phrase.slice(match.index + match[0].length);
@@ -163,42 +116,61 @@ function emphasizeTime(phrase: string): AutomationSentenceSegment[] {
  */
 export function describeSchedule(
   schedule?: AutomationDraft["schedule"] | AutomationSchedule | null,
-  ctx: SentenceContext = {}
+  ctx: SentenceContext = {},
+  locale = getLocale()
 ): string {
-  return scheduleSegments(schedule, ctx)
+  return scheduleSegments(schedule, ctx, locale)
     .map(segment => segment.text)
     .join("");
 }
 
 function scheduleSegments(
   schedule: AutomationDraft["schedule"] | AutomationSchedule | null | undefined,
-  ctx: SentenceContext
+  ctx: SentenceContext,
+  locale = getLocale()
 ): AutomationSentenceSegment[] {
-  if (!schedule) return [plain("Manual")];
+  if (!schedule) return [plain(m.automation_manual({}, { locale }))];
   const effectiveCtx = schedule.timezone?.trim()
     ? { ...ctx, timeZone: schedule.timezone.trim() }
     : ctx;
   const days = "days" in schedule ? schedule.days : undefined;
   if (days !== undefined && days.length === 0) {
-    return [plain("Every week "), missing("on some days")];
+    return [
+      plain(m.automation_every_week({}, { locale })),
+      missing(m.automation_on_some_days({}, { locale })),
+    ];
   }
   switch (schedule.mode) {
     case "cron": {
-      const human = schedule.expr ? humanCron(schedule.expr) : null;
-      if (!human) return [plain("On a custom schedule")];
-      const hasClock = /\d{2}:\d{2}|midnight/.test(human);
+      const human = schedule.expr ? humanCron(schedule.expr, locale) : null;
+      if (!human) return [plain(m.automation_on_a_custom_schedule({}, { locale }))];
+      const hasClock = /\d{2}:\d{2}|midnight|meia-noite/.test(human);
       return emphasizeTime(`${capitalize(human)}${hasClock ? ` ${zoneLabel(effectiveCtx)}` : ""}`);
     }
     case "every":
       return schedule.interval
-        ? emphasizeTime(`Every ${humanizeFireWindow(schedule.interval)}`)
-        : [plain("Every "), missing("some interval")];
+        ? emphasizeTime(
+            m.automation_every_value_2(
+              { value: humanizeFireWindow(schedule.interval, locale) },
+              { locale }
+            )
+          )
+        : [
+            plain(m.automation_every({}, { locale })),
+            missing(m.automation_some_interval({}, { locale })),
+          ];
     case "at":
       return schedule.time
-        ? [plain("Once on "), strong(formatOnceAt(schedule.time, effectiveCtx))]
-        : [plain("Once, "), missing("at some time")];
+        ? [
+            plain(m.automation_once_on({}, { locale })),
+            strong(formatOnceAt(schedule.time, effectiveCtx, locale)),
+          ]
+        : [
+            plain(m.automation_once({}, { locale })),
+            missing(m.automation_at_some_time({}, { locale })),
+          ];
     default:
-      return [plain("Manual")];
+      return [plain(m.automation_manual({}, { locale }))];
   }
 }
 
@@ -220,50 +192,59 @@ function loopBranch(inputs: Readonly<Record<string, unknown>> | undefined): stri
 
 function doesSegments(
   target: AutomationDraft["target"],
-  ctx: SentenceContext
+  ctx: SentenceContext,
+  locale = getLocale()
 ): AutomationSentenceSegment[] {
   switch (target.kind) {
     case "loop": {
       const name = target.loopName?.trim();
-      if (!name) return [plain("start the Loop "), missing("a Loop")];
+      if (!name)
+        return [
+          plain(m.automation_start_the_loop({}, { locale })),
+          missing(m.automation_a_loop({}, { locale })),
+        ];
       const branch = loopBranch(target.loopInputs);
       return [
-        plain("start the Loop "),
+        plain(m.automation_start_the_loop({}, { locale })),
         strong(name),
-        ...(branch ? [plain(" on "), strong(branch)] : []),
+        ...(branch ? [plain(m.automation_on({}, { locale })), strong(branch)] : []),
       ];
     }
     case "retired": {
       const title = target.taskTitle?.trim();
-      return [plain("used to create a task"), ...(title ? [plain(" "), strong(title)] : [])];
+      return [
+        plain(m.automation_used_to_create_a_task({}, { locale })),
+        ...(title ? [plain(" "), strong(title)] : []),
+      ];
     }
     case "always-on": {
       const agent = target.agentName?.trim();
-      if (!agent) return [missing("tell an always-on agent")];
+      if (!agent) return [missing(m.automation_tell_an_always_on_agent({}, { locale }))];
       return [
-        plain("tell "),
+        plain(m.automation_tell({}, { locale })),
         strong(ctx.agentLabel?.(agent) ?? agent),
-        plain(" at its next check"),
+        plain(m.automation_at_its_next_check({}, { locale })),
       ];
     }
     case "agent": {
       const agent = target.agentName?.trim();
-      if (!agent) return [missing("ask an agent")];
+      if (!agent) return [missing(m.automation_ask_an_agent({}, { locale }))];
       const clause = promptClause(target.prompt);
       return [
-        plain("ask "),
+        plain(m.automation_ask({}, { locale })),
         strong(ctx.agentLabel?.(agent) ?? agent),
-        ...(clause ? [plain(` to ${clause}`)] : []),
+        ...(clause ? [plain(m.automation_to_clause({ clause }, { locale }))] : []),
       ];
     }
     default:
-      return [missing("do something")];
+      return [missing(m.automation_do_something({}, { locale }))];
   }
 }
 
 /** `with an error`, `with action deploy on main`, `with stop reason timeout and kind x`. */
 function conditionSegments(
-  filter: Readonly<Record<string, string>> | null | undefined
+  filter: Readonly<Record<string, string>> | null | undefined,
+  locale = getLocale()
 ): AutomationSentenceSegment[] {
   let branch: string | null = null;
   const clauses: AutomationSentenceSegment[][] = [];
@@ -271,63 +252,89 @@ function conditionSegments(
     const key = rawKey.trim();
     const value = rawValue.trim();
     if (key === "" || value === "") continue;
-    const prose = humanizeFilterKey(key);
-    if (prose === "branch" && branch === null) branch = value;
-    else if (prose === "stop reason" && value === "error") clauses.push([plain("an error")]);
+    const prose = humanizeFilterKey(key, locale);
+    if ((key === "branch" || key === "data.branch") && branch === null) branch = value;
+    else if ((key === "stop_reason" || key === "data.stop_reason") && value === "error")
+      clauses.push([plain(m.automation_an_error({}, { locale }))]);
     else clauses.push([plain(`${prose} `), strong(value)]);
   }
   if (clauses.length === 0 && branch === null) return [];
-  const segments: AutomationSentenceSegment[] = [plain(" with ")];
+  const segments: AutomationSentenceSegment[] = [plain(m.automation_with({}, { locale }))];
   clauses.forEach((clause, index) => {
-    if (index > 0) segments.push(plain(" and "));
+    if (index > 0) segments.push(plain(m.automation_and({}, { locale })));
     segments.push(...clause);
   });
   if (branch !== null) {
-    if (clauses.length === 0) segments.push(plain("branch "), strong(branch));
-    else segments.push(plain(" on "), strong(branch));
+    if (clauses.length === 0)
+      segments.push(plain(m.automation_branch({}, { locale })), strong(branch));
+    else segments.push(plain(m.automation_on({}, { locale })), strong(branch));
   }
   return segments;
 }
 
-function eventSegments(event: string | undefined): AutomationSentenceSegment[] {
+function eventSegments(
+  event: string | undefined,
+  locale = getLocale()
+): AutomationSentenceSegment[] {
   const id = event?.trim() ?? "";
-  if (id === "") return [missing("something happens")];
-  const selection = parseEventSelection(id);
+  if (id === "") return [missing(m.automation_something_happens({}, { locale }))];
+  const selection = parseEventSelection(id, locale);
   switch (selection.catalogId) {
     case "session.created":
-      return [plain("a session starts")];
+      return [plain(m.automation_a_session_starts({}, { locale }))];
     case "session.stopped":
-      return [plain("a session stops")];
+      return [plain(m.automation_a_session_stops({}, { locale }))];
     case "hook.completed":
       return selection.hookName
-        ? [plain("the "), strong(selection.hookName), plain(" hook completes")]
-        : [missing("a hook"), plain(" completes")];
+        ? [
+            plain(m.automation_the({}, { locale })),
+            strong(selection.hookName),
+            plain(m.automation_hook_completes({}, { locale })),
+          ]
+        : [
+            missing(m.automation_a_hook({}, { locale })),
+            plain(m.automation_completes({}, { locale })),
+          ];
     case "ext":
       // An editor draft may still miss the extension or its event name.
       return selection.extExt.trim() && selection.extEvent.trim()
-        ? [strong(id), plain(" fires")]
-        : [missing("an extension event"), plain(" fires")];
+        ? [strong(id), plain(m.automation_fires({}, { locale }))]
+        : [
+            missing(m.automation_an_extension_event({}, { locale })),
+            plain(m.automation_fires({}, { locale })),
+          ];
     default:
-      return [strong(id), plain(" fires")];
+      return [strong(id), plain(m.automation_fires({}, { locale }))];
   }
 }
 
 function projectClause(
   scope: "global" | "workspace" | undefined,
   workspaceId: string | undefined,
-  ctx: SentenceContext
+  ctx: SentenceContext,
+  locale = getLocale()
 ): AutomationSentenceSegment[] {
   const id = workspaceId?.trim() ?? "";
-  if (scope === "global" || id === "") return [plain(" in any project")];
+  if (scope === "global" || id === "") return [plain(m.automation_in_any_project({}, { locale }))];
   const name = ctx.workspaceName?.(id) ?? id;
-  return [plain(" in "), strong(name)];
+  return [plain(m.automation_in({}, { locale })), strong(name)];
 }
 
-function webhookSegments(slug: string | undefined): AutomationSentenceSegment[] {
+function webhookSegments(
+  slug: string | undefined,
+  locale = getLocale()
+): AutomationSentenceSegment[] {
   const value = slug?.trim();
   return value
-    ? [plain("When another app calls the "), strong(value), plain(" link")]
-    : [plain("When another app calls "), missing("a link")];
+    ? [
+        plain(m.automation_when_another_app_calls_the({}, { locale })),
+        strong(value),
+        ...(locale === "en" ? [plain(" link")] : []),
+      ]
+    : [
+        plain(m.automation_when_another_app_calls({}, { locale })),
+        missing(m.automation_a_link({}, { locale })),
+      ];
 }
 
 interface SentenceSource {
@@ -423,33 +430,40 @@ function toSource(input: AutomationJob | AutomationTrigger | AutomationDraft): S
 /** The automation as one sentence of segments. */
 export function describeAutomation(
   input: AutomationJob | AutomationTrigger | AutomationDraft,
-  ctx: SentenceContext = {}
+  ctx: SentenceContext = {},
+  locale = getLocale()
 ): AutomationSentence {
   const source = toSource(input);
-  const does = doesSegments(source.target, ctx);
+  const does = doesSegments(source.target, ctx, locale);
   switch (source.start) {
     case "schedule":
-      return [...scheduleSegments(source.schedule, ctx), plain(", "), ...does, plain(".")];
+      return [...scheduleSegments(source.schedule, ctx, locale), plain(", "), ...does, plain(".")];
     case "event":
       return [
-        plain("When "),
-        ...eventSegments(source.event),
-        ...projectClause(source.scope, source.workspaceId, ctx),
-        ...conditionSegments(source.filter),
+        plain(m.automation_when({}, { locale })),
+        ...eventSegments(source.event, locale),
+        ...projectClause(source.scope, source.workspaceId, ctx, locale),
+        ...conditionSegments(source.filter, locale),
         plain(", "),
         ...does,
         plain("."),
       ];
     case "webhook":
       return [
-        ...webhookSegments(source.slug),
-        ...conditionSegments(source.filter),
+        ...webhookSegments(source.slug, locale),
+        ...conditionSegments(source.filter, locale),
         plain(", "),
         ...does,
         plain("."),
       ];
     default:
-      return [plain("When "), missing("it starts"), plain(", "), ...does, plain(".")];
+      return [
+        plain(m.automation_when({}, { locale })),
+        missing(m.automation_it_starts({}, { locale })),
+        plain(", "),
+        ...does,
+        plain("."),
+      ];
   }
 }
 
@@ -462,3 +476,5 @@ export function automationSentenceText(sentence: AutomationSentence): string {
 export function automationSentenceIsIncomplete(sentence: AutomationSentence): boolean {
   return sentence.some(segment => segment.missing === true);
 }
+
+export { formatAbsoluteInZone, formatOnceAt, zoneLabel } from "./automation-schedule-time";

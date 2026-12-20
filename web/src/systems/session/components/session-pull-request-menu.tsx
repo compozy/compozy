@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2 } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -31,15 +33,21 @@ export type SessionPullRequestMenuProps = Omit<
  */
 export function SessionPullRequestMenu({
   header,
-  label = "Pull request actions",
+  label: providedLabel,
   onOpenWorktree,
   ...props
 }: SessionPullRequestMenuProps) {
-  const nodes = pullRequestMenuTree({
-    ...props,
-    onCopy: (text, kind) => void copySessionText(text, kind),
-    testId: id => `session-pull-request-action-${id}`,
-  });
+  const locale = useLocale();
+  const label = providedLabel ?? m.session_work_pull_request_actions({}, { locale });
+
+  const nodes = pullRequestMenuTree(
+    {
+      ...props,
+      onCopy: (text, kind) => void copySessionText(text, kind),
+      testId: id => `session-pull-request-action-${id}`,
+    },
+    locale
+  );
   return (
     <DropdownMenuContent
       align={header ? "end" : "start"}
@@ -65,7 +73,7 @@ export function SessionPullRequestMenu({
           onClick={onOpenWorktree}
         >
           <FolderGit2 aria-hidden className="size-3" />
-          Worktree details
+          {m.session_work_worktree_details({}, { locale })}
         </DropdownMenuItem>
       ) : null}
     </DropdownMenuContent>

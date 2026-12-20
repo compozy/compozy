@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { useState, type KeyboardEvent } from "react";
 
@@ -79,6 +81,8 @@ export function FeedPositionRail({
   markedNumber,
   onJump,
 }: FeedPositionRailProps) {
+  const locale = useLocale();
+
   const [focused, setFocused] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const ticks = sampledRows(
@@ -92,7 +96,7 @@ export function FeedPositionRail({
   const visible = new Set(visibleKeys);
   return (
     <nav
-      aria-label="Message position rail"
+      aria-label={m.panels_message_position_rail({}, { locale })}
       className="relative hidden w-6 shrink-0 select-none sm:block"
       onMouseLeave={() => setHovered(null)}
     >
@@ -109,8 +113,8 @@ export function FeedPositionRail({
           const kind = feedKindLabel(item.kind);
           const width = Math.max(active ? 14 : tone === "neutral" ? 6 : 10, 16 - near * 4);
           const label = item.author
-            ? `Message #${number} from ${item.author}`
-            : `Message #${number}`;
+            ? m.panels_message_number_from_author({ number, author: item.author }, { locale })
+            : m.panels_message_number({ number }, { locale });
           const preview = previewLine(row);
           return (
             <Tooltip key={row.key}>

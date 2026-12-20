@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -88,7 +87,7 @@ func loadConfigForDisplayScope(
 			return compozyconfig.Config{}, profileErr
 		}
 		if profileName == "" || profileName == configDefaultKey {
-			return compozyconfig.Config{}, errors.New(
+			return compozyconfig.Config{}, cliErrorf(
 				"cli: the default profile reads user config; select a non-default profile or use --scope user",
 			)
 		}
@@ -158,7 +157,7 @@ func configDisplayLoadOptions(
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve operator home for config display: %w", err)
+		return nil, wrapCLIError("cli: resolve operator home for config display", err)
 	}
 	workspacePath, err := comparableConfigDisplayPath(workspace)
 	if err != nil {
@@ -177,7 +176,7 @@ func configDisplayLoadOptions(
 func comparableConfigDisplayPath(path string) (string, error) {
 	abs, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve config display path %q: %w", path, err)
+		return "", wrapCLIError("cli: resolve config display path %q", err, path)
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err == nil {
@@ -245,7 +244,7 @@ func resolveConfigWriteScopeAndProfile(
 		return "", "", err
 	}
 	if profileName == "" || profileName == configDefaultKey {
-		return "", "", errors.New(
+		return "", "", cliErrorf(
 			"cli: the default profile writes user config; select a non-default profile or use --scope user",
 		)
 	}
@@ -303,7 +302,7 @@ func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, er
 func parseWriteScope(raw string) (compozyconfig.WriteScope, error) {
 	scope := cmp.Or(compozyconfig.WriteScope(strings.ToLower(strings.TrimSpace(raw))), compozyconfig.WriteScopeUser)
 	if err := scope.Validate(); err != nil {
-		return "", err
+		return "", cliErrorf("config: invalid write scope %q", scope)
 	}
 	return scope, nil
 }
@@ -332,7 +331,7 @@ func resolveContextualConfigWorkspaceRoot(
 		return "", ok, err
 	}
 	if resolution.Root == "" {
-		return "", false, fmt.Errorf("cli: resolved workspace %q has no root directory", resolution.ID)
+		return "", false, cliErrorf("cli: resolved workspace %q has no root directory", resolution.ID)
 	}
 	return resolution.Root, true, nil
 }
@@ -399,6 +398,19 @@ func windowManagerWarningOutput(cmd *cobra.Command) compozyconfig.LoadOption {
 			return
 		}
 		seen[key] = true
-		cmd.PrintErrln(windowmanager.RetiredConfigWarning(key, translated))
+		warnRetiredWindowManagerConfig(cmd, key, translated)
 	})
+}
+
+func warnRetiredWindowManagerConfig(cmd *cobra.Command, key string, translated bool) {
+	warning := windowmanager.RetiredConfigWarning(key, translated)
+	if localizedCommand(cmd) {
+		if translated {
+			warning = humanLabel(warning)
+		} else {
+			const message = "warning: window_manager.%s is retired and ignored; remove it before v0.8.0."
+			warning = fmt.Sprintf(humanLabel(message), key)
+		}
+	}
+	cmd.PrintErrln(warning)
 }

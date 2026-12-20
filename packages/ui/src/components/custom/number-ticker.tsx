@@ -1,5 +1,7 @@
 "use client";
+import { useLocale } from "@compozy/i18n/react";
 
+import { localeFormatter } from "../../lib/locale-formatter";
 import { cn } from "../../lib/utils";
 import { splitTickerText, useNumberTicker } from "./hooks/use-number-ticker";
 
@@ -17,11 +19,11 @@ const DIGIT_SLOTS = [
   { id: "slot-wrap", label: 0 },
 ] as const;
 
-const DEFAULT_NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+const numberFormat = localeFormatter(Intl.NumberFormat);
 
 export interface NumberTickerProps {
   value: number;
-  /** Optional custom formatter (defaults to `en-US` integer formatting). */
+  /** Optional custom formatter (defaults to the selected locale). */
   format?: (value: number) => string;
   duration?: number;
   className?: string;
@@ -32,10 +34,11 @@ export interface NumberTickerProps {
  * Uses right-aligned digit keys so separators and currency symbols remain still while digits roll.
  */
 export function NumberTicker({ value, format, duration = 450, className }: NumberTickerProps) {
+  const locale = useLocale();
   const text = Number.isFinite(value)
     ? format
       ? format(value)
-      : DEFAULT_NUMBER_FORMAT.format(value)
+      : numberFormat(locale).format(value)
     : "-";
   const parts = splitTickerText(text);
   const { registerStack } = useNumberTicker(value, parts, duration);

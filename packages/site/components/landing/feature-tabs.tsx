@@ -5,14 +5,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { m } from "motion/react";
 import { useEffect, useState } from "react";
 
-import { FEATURES } from "@/components/landing/content";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
+import { featuresFor } from "@/components/landing/content";
 import { H3, Muted } from "@/components/site/primitives";
 import { Camera, ProductWindow } from "@/components/site/primitives-client";
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 
 const ADVANCE_MS = 6500;
 
+const features = { en: featuresFor("en"), "pt-BR": featuresFor("pt-BR") };
 export function FeatureTabs() {
+  const FEATURES = features[useSiteLocale()];
   const reduced = useReducedMotionSafe();
   const [active, setActive] = useState(FEATURES[0].tab);
   const [interacted, setInteracted] = useState(false);
@@ -28,7 +31,7 @@ export function FeatureTabs() {
       );
     }, ADVANCE_MS);
     return () => window.clearInterval(timer);
-  }, [auto]);
+  }, [auto, FEATURES]);
 
   return (
     <Tabs

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 import { MousePointerClick, X } from "@compozy/ui/icons";
@@ -28,6 +30,8 @@ export function SessionBrowserAnnotationRail({
 }
 
 export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnnotation }) {
+  const locale = useLocale();
+
   const { annotation, targetSessionId, workspaceId, computerId } = item;
   const [failed, setFailed] = useState(false);
   const src =
@@ -42,9 +46,15 @@ export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnn
   const count = annotation.elements?.length ?? 0;
   const marks = (annotation.region_count ?? 0) + (annotation.stroke_count ?? 0);
   const summary = [
-    count ? `${count} ${count === 1 ? "element" : "elements"}` : null,
-    annotation.target_summary || annotation.page_title || "Marked region",
-    marks ? `${marks} ${marks === 1 ? "mark" : "marks"}` : null,
+    count
+      ? `${count} ${count === 1 ? m.session_work_element({}, { locale }) : m.session_work_elements({}, { locale })}`
+      : null,
+    annotation.target_summary ||
+      annotation.page_title ||
+      m.session_work_marked_region({}, { locale }),
+    marks
+      ? `${marks} ${marks === 1 ? m.session_work_mark({}, { locale }) : m.session_work_marks({}, { locale })}`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -57,7 +67,7 @@ export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnn
               type="button"
               variant="ghost"
               className="h-auto! min-w-0 gap-2 py-1.5"
-              aria-label={`Inspect ${summary}`}
+              aria-label={m.session_work_inspect_summary({ summary }, { locale })}
             />
           }
         >
@@ -78,11 +88,17 @@ export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnn
           align="start"
           className="w-80 space-y-3 overflow-y-auto p-4 wrap-anywhere"
         >
-          <Eyebrow>Browser annotation</Eyebrow>
+          <Eyebrow>{m.session_work_browser_annotation({}, { locale })}</Eyebrow>
           {src ? (
-            <img alt="Annotated page" className="max-h-40 w-full object-contain" src={src} />
+            <img
+              alt={m.session_work_annotated_page({}, { locale })}
+              className="max-h-40 w-full object-contain"
+              src={src}
+            />
           ) : (
-            <p className="text-meta text-muted-foreground">No image available</p>
+            <p className="text-meta text-muted-foreground">
+              {m.session_work_no_image_available({}, { locale })}
+            </p>
           )}
           <p className="text-body font-medium">{annotation.page_title || annotation.page_url}</p>
           <p className="text-meta text-muted-foreground">{summary}</p>
@@ -103,7 +119,7 @@ export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnn
         type="button"
         variant="quiet"
         size="icon-xs"
-        aria-label={`Remove ${summary}`}
+        aria-label={m.session_work_remove_summary({ summary }, { locale })}
         onClick={() => pendingBrowserAnnotationsStore.remove(targetSessionId, annotation.id, item)}
       >
         <X />

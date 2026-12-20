@@ -1,0 +1,16 @@
+{
+    "native_cloud_mail_pro_ended_subject": "Pro ended",
+    "native_cloud_mail_pro_ended_body": "Your Compozy Pro subscription ended. Your hosted routes will be deleted on {date} (UTC). Resubscribe before that date to keep them.",
+    "native_cloud_mail_pro_reminder_subject": "Your CompozyOS hosted routes will be deleted in 2 days",
+    "native_cloud_mail_pro_reminder_body": "Your hosted routes will be deleted on {date} (UTC). Resubscribe to keep them.",
+    "native_cloud_mail_offline_subject": "A CompozyOS computer has been offline for 10 days",
+    "native_cloud_mail_offline_body": "{computer} has been offline for 10 days. Its hosted route will be deleted on {date} (UTC). Reconnect the computer to keep its hosted route.",
+    "native_cloud_mail_suspension_subject": "Your CompozyOS account was suspended",
+    "native_cloud_mail_suspension_body": "This account is suspended. Contact support@compozy.com.",
+    "native_cloud_mail_device": "Device",
+    "native_cloud_mail_unknown_location": "Unknown location",
+    "native_cloud_mail_sign_in_subject": "New sign-in to CompozyOS on {device} ({location})",
+    "native_cloud_mail_sign_in_body": "A device signed in to your CompozyOS account. If this wasn’t you, sign in again to revoke this device:\n{link}",
+    "native_cloud_mail_deletion_subject": "Your CompozyOS account was deleted",
+    "native_cloud_mail_deletion_body": "Your CompozyOS account was deleted. Your local sessions and projects are still on your computers."
+}

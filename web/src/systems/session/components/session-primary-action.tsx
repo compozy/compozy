@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   Button,
@@ -27,14 +30,14 @@ interface SessionPrimaryActionProps {
   processPorts?: readonly number[];
 }
 
-function primaryAction(props: SessionPrimaryActionProps) {
+function primaryAction(props: SessionPrimaryActionProps, locale: Locale) {
   if (props.showUnarchiveAction)
     return {
       onClick: props.onUnarchive,
       disabled: props.controlsBusy,
       busy: props.isUnarchiving,
       testId: "unarchive-button",
-      label: "Unarchive session",
+      label: m.transcript_unarchive_session({}, { locale }),
       Glyph: RotateCcw,
     };
   if (props.showStopAction)
@@ -43,14 +46,16 @@ function primaryAction(props: SessionPrimaryActionProps) {
       disabled: props.controlsBusy && !props.isStopping,
       busy: props.isStopping,
       testId: "stop-button",
-      label: "Stop session",
+      label: m.transcript_stop_session({}, { locale }),
       Glyph: Square,
     };
   return null;
 }
 
 export function SessionPrimaryAction(props: SessionPrimaryActionProps) {
-  const action = primaryAction(props);
+  const locale = useLocale();
+
+  const action = primaryAction(props, locale);
   return action ? (
     <SessionPrimaryActionControl key={action.testId} {...props} action={action} />
   ) : null;
@@ -112,9 +117,11 @@ type SessionStopDialogProps = Pick<
 };
 
 export function SessionStopDialog(props: SessionStopDialogProps) {
+  const locale = useLocale();
+
   const runningProcesses = props.runningProcesses ?? 0;
   const processChoice =
-    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses) : null;
+    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses, locale) : null;
   const stop = (processes?: SessionProcessPolicy) => {
     props.onOpenChange(false);
     props.onStop(processes);
@@ -123,25 +130,29 @@ export function SessionStopDialog(props: SessionStopDialogProps) {
     <ConfirmDialog
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title="Stop this session?"
+      title={m.transcript_stop_this_session({}, { locale })}
       description={[
         props.hasLiveGoal === true
-          ? "The current work will be interrupted and this session's goal will be paused."
+          ? m.transcript_the_current_work_will_be_interrupted_and_this({}, { locale })
           : props.hasLiveGoal === false
-            ? "The current work will be interrupted."
-            : "The current work will be interrupted. Any active goal will be paused.",
+            ? m.transcript_the_current_work_will_be_interrupted({}, { locale })
+            : m.transcript_the_current_work_will_be_interrupted_any_active({}, { locale }),
         processChoice?.description,
-        processPortsSentence(props.processPorts ?? []),
+        processPortsSentence(props.processPorts ?? [], locale),
       ]
         .filter(Boolean)
         .join(" ")}
       note={
         props.hasLiveGoal === true
-          ? "Sending a message reopens the session. The goal stays paused until you choose Resume goal."
-          : "Sending a message reopens the session."
+          ? m.transcript_sending_a_message_reopens_the_session_the_goal({}, { locale })
+          : m.transcript_sending_a_message_reopens_the_session({}, { locale })
       }
-      confirmLabel={processChoice?.confirmLabel ?? "Stop session"}
-      cancelLabel={processChoice ? "Cancel" : "Keep working"}
+      confirmLabel={processChoice?.confirmLabel ?? m.transcript_stop_session({}, { locale })}
+      cancelLabel={
+        processChoice
+          ? m.transcript_cancel({}, { locale })
+          : m.transcript_keep_working({}, { locale })
+      }
       tone="warning"
       icon={Square}
       className={processChoice ? "sm:max-w-lg" : undefined}

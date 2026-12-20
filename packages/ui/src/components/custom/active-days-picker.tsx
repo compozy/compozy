@@ -1,10 +1,14 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
+
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 
 import type * as React from "react";
 
 import {
-  DEFAULT_ACTIVE_DAYS_PRESETS,
-  WEEKDAY_ITEMS,
+  activeDaysPresets,
+  weekdayItems,
   formatActiveDaysSummary,
   sameWeekdays,
   type ActiveDaysPreset,
@@ -45,8 +49,6 @@ export interface ActiveDaysPickerProps {
   "data-testid"?: string;
 }
 
-const DEFAULT_LAST_DAY_HINT = "At least one day must stay selected.";
-
 function ActiveDaysSummary({ text }: { text: string | null }) {
   if (!text) return null;
   return (
@@ -86,7 +88,7 @@ function ActiveDaysPresets({
             )}
             data-slot="active-days-preset"
             disabled={disabled}
-            key={preset.label}
+            key={preset.days.join("-")}
             onClick={() => onApplyPreset(preset.days)}
             size="xs"
             type="button"
@@ -113,13 +115,14 @@ function ActiveDaysGrid({
   disabled: boolean;
   onToggleDay: (day: Weekday) => void;
 }) {
+  const locale = useLocale();
   return (
     <div
       aria-label={groupLabel}
       className={cn("grid grid-cols-7", size === "sm" ? "gap-1" : "gap-1.5")}
       role="group"
     >
-      {WEEKDAY_ITEMS.map(day => {
+      {weekdayItems(locale).map(day => {
         const active = selectedSet.has(day.key);
         return (
           <button
@@ -148,6 +151,38 @@ function ActiveDaysGrid({
   );
 }
 
+function ActiveDaysHeader({
+  label,
+  headerAccessory,
+  summaryText,
+  children,
+}: Pick<ActiveDaysPickerProps, "label" | "headerAccessory"> & {
+  summaryText: string | null;
+  children: React.ReactNode;
+}) {
+  if (label !== undefined || headerAccessory !== undefined) {
+    return (
+      <>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FieldHeader>
+            {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
+            {headerAccessory}
+          </FieldHeader>
+          <ActiveDaysSummary text={summaryText} />
+        </div>
+        {children}
+      </>
+    );
+  }
+  if (!children && !summaryText) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {children ?? <span />}
+      <ActiveDaysSummary text={summaryText} />
+    </div>
+  );
+}
+
 /**
  * Tactile 7-day weekday selector (`Mon`–`Sun`) with optional 1-click presets,
  * plain-language summary, and a configurable `minSelected` guard.
@@ -158,18 +193,27 @@ export function ActiveDaysPicker({
   minSelected = 1,
   label,
   headerAccessory,
-  presets = DEFAULT_ACTIVE_DAYS_PRESETS,
-  lastDayHint = DEFAULT_LAST_DAY_HINT,
+  presets: overridePresets,
+  lastDayHint: providedLastDayHint,
   onLastDayBlocked,
-  formatSummary = formatActiveDaysSummary,
-  groupLabel = "Active weekdays",
-  presetsLabel = "Day presets",
+  formatSummary,
+  groupLabel: providedGroupLabel,
+  presetsLabel: providedPresetsLabel,
   size = "default",
   disabled = false,
   className,
   testId,
   "data-testid": dataTestId,
 }: ActiveDaysPickerProps) {
+  const locale = useLocale();
+  const lastDayHint = localizedLabel(
+    providedLastDayHint,
+    m.ui_controls_at_least_one_day_must_stay_selected,
+    locale
+  );
+  const groupLabel = localizedLabel(providedGroupLabel, m.ui_controls_active_weekdays, locale);
+  const presetsLabel = localizedLabel(providedPresetsLabel, m.ui_controls_day_presets, locale);
+  const presets = overridePresets ?? activeDaysPresets(locale);
   const { blocked, normalized, selectedSet, toggleDay, applyPreset } = useActiveDaysPicker({
     value,
     onChange,
@@ -178,41 +222,27 @@ export function ActiveDaysPicker({
     onLastDayBlocked,
   });
 
-  const summaryText = formatSummary ? formatSummary(normalized) : null;
-  const hasHeader = label !== undefined || headerAccessory !== undefined;
-  const presetsElement = (
-    <ActiveDaysPresets
-      disabled={disabled}
-      normalized={normalized}
-      onApplyPreset={applyPreset}
-      presets={presets}
-      presetsLabel={presetsLabel}
-    />
-  );
-
+  const summaryText =
+    formatSummary === undefined
+      ? formatActiveDaysSummary(normalized, locale)
+      : (formatSummary?.(normalized) ?? null);
   return (
     <div
       className={cn("flex flex-col gap-3", className)}
       data-slot="active-days-picker"
       data-testid={testId ?? dataTestId}
     >
-      {hasHeader ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <FieldHeader>
-              {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
-              {headerAccessory}
-            </FieldHeader>
-            <ActiveDaysSummary text={summaryText} />
-          </div>
-          {presetsElement}
-        </>
-      ) : presets.length > 0 || summaryText ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {presets.length > 0 ? presetsElement : <span />}
-          <ActiveDaysSummary text={summaryText} />
-        </div>
-      ) : null}
+      <ActiveDaysHeader label={label} headerAccessory={headerAccessory} summaryText={summaryText}>
+        {presets.length > 0 ? (
+          <ActiveDaysPresets
+            disabled={disabled}
+            normalized={normalized}
+            onApplyPreset={applyPreset}
+            presets={presets}
+            presetsLabel={presetsLabel}
+          />
+        ) : null}
+      </ActiveDaysHeader>
 
       <ActiveDaysGrid
         disabled={disabled}

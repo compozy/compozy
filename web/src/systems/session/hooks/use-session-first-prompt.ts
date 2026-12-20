@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { SessionPromptRuntimeContext } from "../contexts/session-prompt-runtime-context-value";
@@ -82,7 +84,8 @@ export function useSessionFirstPrompt({
         }
         return stageFilesAndSend(text, first.files);
       },
-      signal
+      signal,
+      getLocale()
     );
 
     /** Uploads through native composer ownership and waits for its published state before dispatch. */
@@ -107,7 +110,11 @@ export function useSessionFirstPrompt({
         signal.addEventListener("abort", done, { once: true });
         const fail = () => {
           signal.removeEventListener("abort", done);
-          reject(new Error("First-message attachment upload failed"));
+          reject(
+            new Error(
+              m.session_actions_first_message_attachment_upload_failed({}, { locale: getLocale() })
+            )
+          );
         };
         setStaged({ text, files, done, fail, signal });
       });

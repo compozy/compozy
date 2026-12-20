@@ -1,5 +1,7 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
+import type { Locale } from "@compozy/i18n";
 import type { EntityMode } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -17,7 +19,11 @@ import type { SessionCreateDialogDraft } from "../lib/session-create-draft";
 import { ROOT_ENVIRONMENT_TARGET } from "../lib/session-environment-target";
 import { restorePendingTerminalQuoteAfterFailedCreate } from "../lib/session-terminal-quote";
 import { resolveSessionCreateDestination } from "../lib/session-create-destination";
-import { sessionCreateStoreLogic, type SessionCreateStore } from "../stores/session-create-store";
+import {
+  sessionCreateErrorMessage,
+  sessionCreateStoreLogic,
+  type SessionCreateStore,
+} from "../stores/session-create-store";
 import { useSessionEnvironment, type SessionEnvironmentModel } from "./use-session-environment";
 import { type AgentPayload, useAgents } from "@/systems/agent";
 import {
@@ -144,7 +150,8 @@ function buildDestinationAxes(
 
 function resolveDialogDestination(
   target: ReturnType<typeof useSessionCreateTarget>,
-  local: Parameters<typeof resolveSessionCreateDestination>[0]
+  local: Parameters<typeof resolveSessionCreateDestination>[0],
+  locale: Locale
 ) {
   const destination = resolveSessionCreateDestination(
     target.projectAxis || target.namedProject
@@ -154,7 +161,8 @@ function resolveDialogDestination(
           dataScope: target.scope,
           userHomeDir: local.userHomeDir,
         }
-      : local
+      : local,
+    locale
   );
   // A named project the catalog has not confirmed blocks creation instead of falling back.
   const binding = target.namedProjectUnresolved ? null : destination.binding;
@@ -173,6 +181,7 @@ export function useSessionCreateDialogViewModel(
   store: SessionCreateStore
 ): SessionCreateDialogApi {
   const userHomeDir = useUserHomeDir();
+  const locale = useLocale();
   const flow = useSelector(store, snapshot => snapshot.context);
   const { draft, pendingSubmit } = flow;
   const pendingOp = pendingCreateOperation(flow.operation);
@@ -202,12 +211,16 @@ export function useSessionCreateDialogViewModel(
     computerId: projectSourceComputerId,
     open: flow.open,
   });
-  const { destination, binding } = resolveDialogDestination(target, {
-    activeWorkspace,
-    projectWorkspaceId,
-    dataScope,
-    userHomeDir,
-  });
+  const { destination, binding } = resolveDialogDestination(
+    target,
+    {
+      activeWorkspace,
+      projectWorkspaceId,
+      dataScope,
+      userHomeDir,
+    },
+    locale
+  );
 
   const placement = useSessionCreatePlacement({
     isAuto,
@@ -272,7 +285,8 @@ export function useSessionCreateDialogViewModel(
     sessionName: draft.sessionName,
     selectedAgentName: draft.agentName,
     isSubmitting: pendingOp.isSubmitting,
-    submitError: flow.submitError,
+    submitError:
+      flow.submitError === null ? null : sessionCreateErrorMessage(flow.submitError, locale),
     pendingAgentName: pendingOp.pendingAgentName,
     pendingWorkspaceId: pendingOp.pendingWorkspaceId,
     userHomeDir,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, FormSection, SecretField } from "@compozy/ui";
@@ -39,6 +41,8 @@ export function MCPSecretKeyField({
   vaultInventory,
   onChange,
 }: MCPSecretKeyFieldProps) {
+  const locale = useLocale();
+
   const binding = entry.binding;
   const refs = vaultInventory.status === "ready" ? vaultInventory.refs : [];
   // Presence belongs to the original key; a renamed key needs a new value.
@@ -60,11 +64,11 @@ export function MCPSecretKeyField({
             <span className="flex items-center gap-2">
               {vaultInventory.message}
               <Button onClick={vaultInventory.retry} size="xs" type="button" variant="ghost">
-                Retry
+                {m.settings_mcp_retry({}, { locale })}
               </Button>
             </span>
           ) : undefined,
-        emptyLabel: "No keys saved in your vault for MCP servers yet.",
+        emptyLabel: m.settings_mcp_no_keys_saved_in_your_vault_for_mcp({}, { locale }),
         namespaceLabel: "vault:mcp",
       }}
       editing={binding.mode !== "preserve"}
@@ -84,11 +88,11 @@ export function MCPSecretKeyField({
         )
       }
       onValueChange={typedValue => update({ mode: "typed", typedValue })}
-      placeholder="Paste the key"
+      placeholder={m.settings_mcp_paste_the_key({}, { locale })}
       present={present}
-      presenceLabel="Saved in your vault"
+      presenceLabel={m.settings_mcp_saved_in_your_vault({}, { locale })}
       required
-      sourceModeLabel="Use Vault"
+      sourceModeLabel={m.settings_mcp_use_vault({}, { locale })}
       testIdPrefix={`settings-mcp-servers-editor-secret-value-${index}`}
       value={binding.typedValue}
     />
@@ -113,6 +117,8 @@ export function MCPEditorKeysSection({
   rowKeys: MCPSecretRowKeys;
   onChange: (updater: (draft: MCPDraft) => MCPDraft) => void;
 }) {
+  const locale = useLocale();
+
   const named = draft.secretEnv.flatMap((entry, index) =>
     entry.key.trim() ? [{ entry, index, rowKey: rowKeys.keys[index] ?? String(index) }] : []
   );
@@ -123,10 +129,16 @@ export function MCPEditorKeysSection({
   return (
     <FormSection
       data-testid="settings-mcp-editor-keys"
-      description="Saved in your vault. Nobody sees it again, not even agents."
+      description={m.settings_mcp_saved_in_your_vault_nobody_sees_it_again({}, { locale })}
       icon={KeyRound}
-      rightLabel={missing > 0 ? `${missing} required` : undefined}
-      title={named.length === 1 ? "Key it needs" : "Keys it needs"}
+      rightLabel={
+        missing > 0 ? m.settings_mcp_missing_required({ missing }, { locale }) : undefined
+      }
+      title={
+        named.length === 1
+          ? m.settings_mcp_key_it_needs({}, { locale })
+          : m.settings_mcp_keys_it_needs({}, { locale })
+      }
     >
       {named.map(({ entry, index, rowKey }) => (
         <MCPSecretKeyField

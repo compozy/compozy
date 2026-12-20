@@ -1,6 +1,7 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useMatchRoute } from "@tanstack/react-router";
 
-import { SETTINGS_ROOT_PATH, SETTINGS_SECTIONS, settingsSectionPath } from "../lib/sections";
+import { SETTINGS_ROOT_PATH, filterSettingsSections, settingsSectionPath } from "../lib/sections";
 import type { SettingsSectionDescriptor } from "../types";
 import { useSettingsRestart } from "./use-settings-restart";
 
@@ -9,17 +10,17 @@ interface UseSettingsPageOptions {
 }
 
 function useSettingsPage(options: UseSettingsPageOptions = {}) {
+  const sections = filterSettingsSections("", useLocale());
   const matchRoute = useMatchRoute();
   const restart = useSettingsRestart();
 
   let matchedSection: SettingsSectionDescriptor | null = null;
   if (options.currentSlug) {
-    matchedSection =
-      SETTINGS_SECTIONS.find(section => section.slug === options.currentSlug) ?? null;
+    matchedSection = sections.find(section => section.slug === options.currentSlug) ?? null;
   }
   if (!matchedSection) {
     matchedSection =
-      SETTINGS_SECTIONS.find(section =>
+      sections.find(section =>
         matchRoute({ to: settingsSectionPath(section.slug), fuzzy: true })
       ) ?? null;
   }
@@ -43,7 +44,7 @@ function useSettingsPage(options: UseSettingsPageOptions = {}) {
   } as const;
 
   return {
-    sections: SETTINGS_SECTIONS,
+    sections,
     rootPath: SETTINGS_ROOT_PATH,
     activeSection: matchedSection,
     activeSectionSlug: matchedSection?.slug ?? null,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import {
@@ -24,6 +26,8 @@ export function SessionListRemoteFooter({
   onLoadMore: () => void;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {loadingComputers.map(computer => (
@@ -55,7 +59,9 @@ export function SessionListRemoteFooter({
             type="button"
             variant="secondary"
           >
-            {loadingMore ? "Loading…" : (loadMoreLabel ?? "Load more")}
+            {loadingMore
+              ? m.session_sidebar_loading({}, { locale })
+              : (loadMoreLabel ?? m.session_sidebar_load_more({}, { locale }))}
           </Button>
         </div>
       ) : null}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { MonitorX } from "@compozy/ui/icons";
 import { shallowEqual } from "@xstate/store";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
@@ -215,6 +217,7 @@ function DeskLayer({
   transition: DesktopTransitionIntent | null;
   onTransitionComplete: () => void;
 }) {
+  const locale = useLocale();
   const { coordinator, manager } = useOsShell();
   const { incoming, interactive, style } = desktopLayerView({
     model,
@@ -242,7 +245,10 @@ function DeskLayer({
 
   return (
     <section
-      data-screen-label={`Desktop ${model.desktop.order + 1}: ${model.desktop.name}`}
+      data-screen-label={m.shell_desktop(
+        { value: model.desktop.order + 1, name: model.desktop.name },
+        { locale }
+      )}
       data-desktop-id={model.desktop.id}
       data-active={model.active ? "true" : "false"}
       aria-hidden={!interactive}
@@ -259,7 +265,7 @@ function DeskLayer({
       {tabs.length === 0 ? (
         <div className="absolute inset-0 flex">
           <OsDestinationPrompt
-            label="This desktop is empty"
+            label={m.shell_this_desktop_is_empty({}, { locale })}
             windowId={null}
             testId="os-desk-empty"
           />
@@ -310,6 +316,7 @@ export function OsDeskLayer({
   transition,
   onTransitionComplete,
 }: OsDeskLayerProps) {
+  const locale = useLocale();
   const { layerRef, desktops, viewportState } = model;
   const sessionIds = useDesktop(state => tabSessionIds(Object.values(state.windows)), shallowEqual);
   const sessionById = useTabSessions(sessionIds);
@@ -338,8 +345,8 @@ export function OsDeskLayer({
             framed
             icon={MonitorX}
             className="max-w-sm bg-card shadow-overlay"
-            title="Make the window wider to see your desktop"
-            description="You can also change this in Settings › Layouts."
+            title={m.shell_make_the_window_wider_to_see_your_desktop({}, { locale })}
+            description={m.shell_you_can_also_change_this_in_settings_layouts({}, { locale })}
           />
         </div>
       ) : null}

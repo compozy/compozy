@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S4: the agent's home. Who it is, what it's doing, and what it has done for you. */
 import { ArrowRight, MessageSquarePlus, MessagesSquare, Play } from "@compozy/ui/icons";
 
@@ -21,6 +23,8 @@ import { AgentFindingsPanel, AgentRecentWork } from "./agent-profile-work";
 import { AgentAddAnotherProjectRow, AgentAddPlace, AgentWorkingNow } from "./agent-where-it-works";
 
 function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatarState }) {
+  const locale = useLocale();
+
   const { identity, places } = page;
   if (!identity.alwaysOn) {
     return (
@@ -33,7 +37,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
         variant="secondary"
       >
         <MessageSquarePlus aria-hidden="true" />
-        New session
+        {m.agent_new_session({}, { locale })}
       </Button>
     );
   }
@@ -52,7 +56,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
   if (needing) {
     return (
       <Button onClick={() => page.placeActions.onOpen(needing)} size="sm" type="button">
-        See what it needs
+        {m.agent_see_what_it_needs({}, { locale })}
         <ArrowRight aria-hidden="true" />
       </Button>
     );
@@ -62,7 +66,7 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
     return (
       <Button onClick={page.onResumeAll} size="sm" type="button" variant="secondary">
         <Play aria-hidden="true" />
-        Resume
+        {m.agent_resume({}, { locale })}
       </Button>
     );
   }
@@ -74,20 +78,24 @@ function MainAction({ page, state }: { page: UseAgentProfile; state: AgentAvatar
       variant="secondary"
     >
       <MessagesSquare aria-hidden="true" />
-      Open session
+      {m.agent_open_session({}, { locale })}
     </Button>
   );
 }
 
 function Stopped({ places }: { places: readonly AgentTeamPlace[] }) {
+  const locale = useLocale();
+
   const stopped = places.find(place => place.pauseReason && place.pauseReason !== "manual");
   if (!stopped?.pauseReason) return null;
   return (
     <Alert data-testid="agent-profile-stopped" variant="warning">
       <AlertTitle>
-        {agentCanResume(stopped.pauseReason) ? "Heartbeats kept failing" : "It can't resume"}
+        {agentCanResume(stopped.pauseReason)
+          ? m.agent_heartbeats_kept_failing({}, { locale })
+          : m.agent_it_cant_resume({}, { locale })}
       </AlertTitle>
-      <AlertDescription>{agentPausePlain(stopped.instance)}</AlertDescription>
+      <AlertDescription>{agentPausePlain(stopped.instance, locale)}</AlertDescription>
     </Alert>
   );
 }

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Bell, Check, PenLine, X } from "@compozy/ui/icons";
 
@@ -50,32 +53,33 @@ interface LoopRunNeedsYouCardProps {
   onDecision: (decision: LoopGateDecision, gateId: string) => void;
 }
 
-const GATE_DECISIONS = [
-  {
-    decision: "approve",
-    testId: "loop-approval-approve",
-    variant: "primary",
-    className: undefined,
-    icon: Check,
-    label: "Approve & resume",
-  },
-  {
-    decision: "request_changes",
-    testId: "loop-approval-request-changes",
-    variant: "secondary",
-    className: undefined,
-    icon: PenLine,
-    label: "Request changes",
-  },
-  {
-    decision: "reject",
-    testId: "loop-approval-reject",
-    variant: "ghost",
-    className: undefined,
-    icon: X,
-    label: "Reject & halt",
-  },
-] as const;
+const gateDecisionsForLocale = (locale = getLocale()) =>
+  [
+    {
+      decision: "approve",
+      testId: "loop-approval-approve",
+      variant: "primary",
+      className: undefined,
+      icon: Check,
+      label: m.loops_approve_resume({}, { locale }),
+    },
+    {
+      decision: "request_changes",
+      testId: "loop-approval-request-changes",
+      variant: "secondary",
+      className: undefined,
+      icon: PenLine,
+      label: m.loops_request_changes({}, { locale }),
+    },
+    {
+      decision: "reject",
+      testId: "loop-approval-reject",
+      variant: "ghost",
+      className: undefined,
+      icon: X,
+      label: m.loops_reject_halt({}, { locale }),
+    },
+  ] as const;
 
 const NO_QUARANTINED_NODES: readonly LoopNodeLifecycle[] = [];
 const NO_REQUEST_VIEWS: readonly LoopRequestView[] = [];
@@ -104,6 +108,8 @@ export function LoopRunNeedsYouCard({
   onSingleNodeVerb,
   onDecision,
 }: LoopRunNeedsYouCardProps) {
+  const locale = useLocale();
+
   if (!showApproval && quarantinedNodes.length === 0 && requests.length === 0) return null;
   const partition = partitionQuarantinedNodes(quarantinedNodes);
   const quarantineRowCount = partition.groups.length + partition.genericNodes.length;
@@ -113,9 +119,9 @@ export function LoopRunNeedsYouCard({
   return (
     <LoopSection
       data-testid="loop-run-needs-you"
-      gist={`${gistCount} ${gistCount === 1 ? "item" : "items"}`}
+      gist={`${gistCount} ${gistCount === 1 ? m.loops_item({}, { locale }) : m.loops_items({}, { locale })}`}
       icon={<Bell aria-hidden="true" />}
-      title="Needs you"
+      title={m.loops_needs_you({}, { locale })}
     >
       <div className="overflow-hidden rounded-lg bg-card shadow-card">
         {requests.length > 0 ? (
@@ -169,12 +175,16 @@ function LoopRunApprovalDecision({
     LoopRunNeedsYouCardProps,
     "run" | "request" | "fallbackFacts" | "isPending" | "onDecision"
   > & { followsRequests: boolean }) {
+  const locale = useLocale();
+
   const gateId = request?.gateId ?? run.active_gate_id ?? "approve";
   const facts = request?.facts && request.facts.length > 0 ? request.facts : fallbackFacts;
   const gateName = request?.gateId ?? run.active_gate_id ?? "";
   const micro = [
     gateName === "" ? null : humanizeLoopNodeId(gateName),
-    run.generation > 0 ? `round ${run.generation}` : null,
+    run.generation > 0
+      ? m.loops_round_generation({ generation: run.generation }, { locale })
+      : null,
   ]
     .filter((part): part is string => part !== null)
     .join(" · ");
@@ -191,11 +201,11 @@ function LoopRunApprovalDecision({
       <StateGlyph className="mt-1" state="attention" />
       <div className="min-w-0 flex-1">
         <div className="text-ws-name font-medium text-fg-strong">
-          {request?.title ?? "Approve to continue this run?"}
+          {request?.title ?? m.loops_approve_to_continue_this_run({}, { locale })}
         </div>
         <p className="mt-1 max-w-[62ch] text-small-body leading-relaxed text-muted-foreground">
           {request?.prompt ??
-            "This run is waiting for your approval. Approving lets it continue; rejecting ends the run."}
+            m.loops_this_run_is_waiting_for_your_approval_approving({}, { locale })}
         </p>
         {facts.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
@@ -208,21 +218,23 @@ function LoopRunApprovalDecision({
           </div>
         ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
-          {GATE_DECISIONS.map(({ decision, testId, variant, className, icon: Icon, label }) => (
-            <Button
-              key={decision}
-              className={className}
-              data-testid={testId}
-              disabled={isPending}
-              onClick={() => onDecision(decision, gateId)}
-              size="sm"
-              type="button"
-              variant={variant}
-            >
-              <Icon aria-hidden="true" className="size-3.5" />
-              {label}
-            </Button>
-          ))}
+          {gateDecisionsForLocale(locale).map(
+            ({ decision, testId, variant, className, icon: Icon, label }) => (
+              <Button
+                key={decision}
+                className={className}
+                data-testid={testId}
+                disabled={isPending}
+                onClick={() => onDecision(decision, gateId)}
+                size="sm"
+                type="button"
+                variant={variant}
+              >
+                <Icon aria-hidden="true" className="size-3.5" />
+                {label}
+              </Button>
+            )
+          )}
         </div>
         {micro === "" ? null : (
           <div

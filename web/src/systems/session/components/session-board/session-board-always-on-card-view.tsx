@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { Eye } from "@compozy/ui/icons";
 
@@ -32,23 +35,26 @@ export interface SessionBoardAlwaysOnCardViewProps extends SessionBoardCardViewP
   labelsSlot?: ReactNode;
 }
 
-function buildAlwaysOnCardAriaLabel({
-  title,
-  placeLabel,
-  linkedMore,
-  status,
-  summaryView,
-  watchText,
-  updatedAt,
-}: {
-  title: string;
-  placeLabel: string | null;
-  linkedMore: string | undefined;
-  status: AlwaysOnBoardStatusView;
-  summaryView: AlwaysOnRowSummaryView;
-  watchText: string;
-  updatedAt: string;
-}): string {
+function buildAlwaysOnCardAriaLabel(
+  {
+    title,
+    placeLabel,
+    linkedMore,
+    status,
+    summaryView,
+    watchText,
+    updatedAt,
+  }: {
+    title: string;
+    placeLabel: string | null;
+    linkedMore: string | undefined;
+    status: AlwaysOnBoardStatusView;
+    summaryView: AlwaysOnRowSummaryView;
+    watchText: string;
+    updatedAt: string;
+  },
+  locale: Locale
+): string {
   return [
     title,
     placeLabel,
@@ -56,8 +62,13 @@ function buildAlwaysOnCardAriaLabel({
     status.label,
     summaryView.line2Text,
     watchText,
-    summaryView.attentionCount > 0 ? `${summaryView.attentionCount} need you` : null,
-    formatRelativeTime(updatedAt),
+    summaryView.attentionCount > 0
+      ? m.session_board_attention_count_need_you(
+          { attention_count: summaryView.attentionCount },
+          { locale }
+        )
+      : null,
+    formatRelativeTime(updatedAt, undefined, locale),
   ]
     .filter(Boolean)
     .join(", ");
@@ -126,6 +137,8 @@ function AlwaysOnCardFooterRow({
   rollup: ReturnType<typeof sessionBoardCardRollup>;
   attentionCount: number;
 }) {
+  const locale = useLocale();
+
   const watchIcon = <Eye aria-hidden="true" className="size-3 shrink-0 text-subtle" />;
   return (
     <span className={cn(SESSION_BOARD_CARD_FOOTER_ROW, "pointer-events-none relative z-10")}>
@@ -153,7 +166,7 @@ function AlwaysOnCardFooterRow({
       {rollup ? <SessionBoardCardRollupMark rollup={rollup} sessionId={sessionId} /> : null}
       {attentionCount > 0 ? (
         <Pill data-testid={`session-board-card-attention-${sessionId}`} size="xs" tone="attn">
-          {attentionCount} need you
+          {attentionCount} {m.session_board_need_you({}, { locale })}
         </Pill>
       ) : null}
       <Time
@@ -193,23 +206,28 @@ export function SessionBoardAlwaysOnCardView({
   labelsSlot,
   ...intentHandlers
 }: SessionBoardAlwaysOnCardViewProps) {
+  const locale = useLocale();
+
   const selected = selection?.selected === true;
   const offline = computer?.offline === true;
-  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const summaryView = alwaysOnRowSummary(session, summary);
-  const status = alwaysOnBoardStatusPill(session, summary);
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
+  const summaryView = alwaysOnRowSummary(session, summary, undefined, locale);
+  const status = alwaysOnBoardStatusPill(session, summary, locale);
   const watchCount = summary.active_schedules_count;
-  const watchText = `${watchCount} ${watchCount === 1 ? "watch" : "watches"}`;
-  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
-  const ariaLabel = buildAlwaysOnCardAriaLabel({
-    title,
-    placeLabel: workspaceName,
-    linkedMore,
-    status,
-    summaryView,
-    watchText,
-    updatedAt: session.updated_at,
-  });
+  const watchText = `${watchCount} ${watchCount === 1 ? m.session_board_watch({}, { locale }) : m.session_board_watches({}, { locale })}`;
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);
+  const ariaLabel = buildAlwaysOnCardAriaLabel(
+    {
+      title,
+      placeLabel: workspaceName,
+      linkedMore,
+      status,
+      summaryView,
+      watchText,
+      updatedAt: session.updated_at,
+    },
+    locale
+  );
 
   return (
     <div

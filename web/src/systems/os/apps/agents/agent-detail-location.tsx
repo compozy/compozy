@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Compass } from "@compozy/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -37,6 +39,7 @@ export function AgentNotFound({
   error: Error | null;
   onBack: () => void;
 }) {
+  const locale = useLocale();
   return (
     <div className={cn(PAGE_CONTENT_GUTTER, "flex flex-1 items-center justify-center py-8")}>
       <Empty
@@ -49,13 +52,16 @@ export function AgentNotFound({
             variant="secondary"
           >
             <Compass aria-hidden="true" />
-            Back to agents
+            {m.shell_apps_back_to_agents({}, { locale })}
           </Button>
         }
         data-testid="agent-detail-not-found"
-        description={error?.message ?? `No agent named "${name}" was found in this project.`}
+        description={
+          error?.message ??
+          m.shell_apps_no_agent_named_was_found_in_this_project({ name }, { locale })
+        }
         icon={AlertCircle}
-        title="Agent not found"
+        title={m.shell_apps_agent_not_found({}, { locale })}
       />
     </div>
   );
@@ -63,10 +69,14 @@ export function AgentNotFound({
 
 /** The home while the agent loads: the header's shape over the page's two columns. */
 export function AgentDetailLoading() {
+  const locale = useLocale();
   return (
     <div className={AGENT_PAGE_SCROLL_CLASS} data-testid="agent-detail-loading">
       <PageContent className="max-w-6xl">
-        <SkeletonRegion className="flex flex-col gap-6" label="Loading agent">
+        <SkeletonRegion
+          className="flex flex-col gap-6"
+          label={m.shell_apps_loading_agent({}, { locale })}
+        >
           <div className="flex items-center gap-5">
             <Skeleton className="size-20 rounded-full" />
             <div className="flex flex-1 flex-col gap-2">

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Eyebrow,
   FormSection,
@@ -28,10 +30,15 @@ const HOME_POLICIES = ["operator", "isolated"] as const;
  * does not choose one (`MODAL-STANDARD.md` § Forbidden drift).
  */
 export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFieldsProps) {
+  const locale = useLocale();
+
   const runtimeProviderRequired = draft.harness === "pi_acp";
 
   return (
-    <FormSection data-testid="settings-providers-editor-runtime" title="Runtime & models">
+    <FormSection
+      data-testid="settings-providers-editor-runtime"
+      title={m.settings_providers_runtime_models({}, { locale })}
+    >
       <div className="grid gap-4 @lg/provider:grid-cols-2">
         <ModalSettingsFieldRow
           control={
@@ -49,11 +56,11 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             </NativeSelect>
           }
           data-testid="settings-providers-editor-harness"
-          helpLabel="About harness"
-          help="Runtime adapter used to launch the provider."
+          helpLabel={m.settings_providers_about_harness({}, { locale })}
+          help={m.settings_providers_runtime_adapter_used_to_launch_the_provider({}, { locale })}
           label={
             <>
-              Harness
+              {m.settings_providers_harness({}, { locale })}
               <RequiredMark />
             </>
           }
@@ -73,12 +80,16 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             />
           }
           data-testid="settings-providers-editor-runtime-provider"
-          helpLabel="About runtime provider"
-          description={runtimeProviderRequired ? "Required for pi_acp." : undefined}
-          help="The provider ID used by the selected adapter."
+          helpLabel={m.settings_providers_about_runtime_provider({}, { locale })}
+          description={
+            runtimeProviderRequired
+              ? m.settings_providers_required_for_pi_acp({}, { locale })
+              : undefined
+          }
+          help={m.settings_providers_the_provider_id_used_by_the_selected_adapter({}, { locale })}
           label={
             <>
-              Runtime provider
+              {m.settings_providers_runtime_provider({}, { locale })}
               {runtimeProviderRequired ? (
                 <RequiredMark />
               ) : (
@@ -101,12 +112,17 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             />
           }
           data-testid="settings-providers-editor-transport"
-          helpLabel="About transport"
-          help="Provider API family or Pi models override transport."
+          helpLabel={m.settings_providers_about_transport({}, { locale })}
+          help={m.settings_providers_provider_api_family_or_pi_models_override_transport(
+            {},
+            { locale }
+          )}
           label={
             <>
-              Transport
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_transport({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -125,12 +141,14 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             />
           }
           data-testid="settings-providers-editor-base-url"
-          helpLabel="About base URL"
-          help="Custom API base URL for Pi-backed model overrides."
+          helpLabel={m.settings_providers_about_base_url({}, { locale })}
+          help={m.settings_providers_custom_api_base_url_for_pi_backed_model({}, { locale })}
           label={
             <>
-              Base URL
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_base_url({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -143,17 +161,22 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
               onChange={event =>
                 onChange(current => ({ ...current, model_default: event.target.value }))
               }
-              placeholder="Leave blank to use the provider default"
+              placeholder={m.settings_providers_leave_blank_to_use_the_provider_default(
+                {},
+                { locale }
+              )}
               value={draft.model_default}
             />
           }
           className="@lg/provider:col-span-2"
           data-testid="settings-providers-editor-model"
-          description="Used when the agent has no model set."
+          description={m.settings_providers_used_when_the_agent_has_no_model_set({}, { locale })}
           label={
             <>
-              Default model
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_model_default({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -171,13 +194,15 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           }
           className="@lg/provider:col-span-2"
           data-testid="settings-providers-editor-curated-models"
-          helpLabel="About curated models"
-          description="Enter one model ID per line."
-          help="These IDs are stored in models.curated for this provider."
+          helpLabel={m.settings_providers_about_curated_models({}, { locale })}
+          description={m.settings_providers_enter_one_model_id_per_line({}, { locale })}
+          help={m.settings_providers_these_ids_are_stored_in_models_curated_for({}, { locale })}
           label={
             <>
-              Curated models
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_curated_models({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -200,10 +225,13 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             </NativeSelect>
           }
           data-testid="settings-providers-editor-env-policy"
-          description="Which environment variables the agent can see."
+          description={m.settings_providers_which_environment_variables_the_agent_can_see(
+            {},
+            { locale }
+          )}
           label={
             <>
-              Env policy
+              {m.settings_providers_env_policy({}, { locale })}
               <RequiredMark />
             </>
           }
@@ -227,10 +255,13 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
             </NativeSelect>
           }
           data-testid="settings-providers-editor-home-policy"
-          description="Where the provider stores its CLI settings."
+          description={m.settings_providers_where_the_provider_stores_its_cli_settings(
+            {},
+            { locale }
+          )}
           label={
             <>
-              Home policy
+              {m.settings_providers_home_policy({}, { locale })}
               <RequiredMark />
             </>
           }

@@ -1,3 +1,4 @@
+import type { DesktopLocale } from "../window/desktop-locale";
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from "electron";
 
 import {
@@ -10,6 +11,7 @@ import {
   type OpenInEditorParams,
   type PickDirectoryParams,
   type ThemePreference,
+  type LocaleParams,
 } from "./product-contract";
 import type { AttentionBadge } from "./attention-badge";
 import type { DirectoryDialog } from "./directory-dialog";
@@ -47,6 +49,7 @@ export function isProductMainFrame(
 export class ProductBridgeController {
   readonly #ipcMain: Pick<IpcMain, "handle" | "removeHandler">;
   readonly #shortcuts: GlobalShortcutPolicy;
+  readonly #locale: Pick<DesktopLocale, "preference" | "set">;
   readonly #theme: Pick<WindowTheme, "set">;
   readonly #directories: DirectoryDialog;
   readonly #files: FileOpener;
@@ -56,6 +59,7 @@ export class ProductBridgeController {
   constructor(options: {
     ipcMain: Pick<IpcMain, "handle" | "removeHandler">;
     shortcuts: GlobalShortcutPolicy;
+    locale: Pick<DesktopLocale, "preference" | "set">;
     theme: Pick<WindowTheme, "set">;
     directories: DirectoryDialog;
     files: FileOpener;
@@ -64,6 +68,7 @@ export class ProductBridgeController {
   }) {
     this.#ipcMain = options.ipcMain;
     this.#shortcuts = options.shortcuts;
+    this.#locale = options.locale;
     this.#theme = options.theme;
     this.#directories = options.directories;
     this.#files = options.files;
@@ -78,6 +83,15 @@ export class ProductBridgeController {
       }
       if (!validProductParams(method, params)) {
         throw new TypeError("Product action parameters are invalid.");
+      }
+      if (method === "locale.get" || method === "locale.set") {
+        if (!isProductMainFrame(event, this.#productTarget())) {
+          throw new Error("The product action is not allowed from this frame.");
+        }
+        if (method === "locale.get") return this.#locale.preference;
+        const report = params as LocaleParams;
+        await this.#locale.set(report);
+        return report.preference;
       }
       if (method === "theme.set") {
         const { preference } = params as { preference: ThemePreference };

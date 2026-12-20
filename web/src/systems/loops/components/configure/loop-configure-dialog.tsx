@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertActions,
@@ -103,6 +105,8 @@ function LoopConfigureForm({
   onOpenChange,
   onOpenEditor,
 }: LoopConfigureFormProps) {
+  const locale = useLocale();
+
   const worktrees = useWorktrees(workspaceId, { enabled: open });
   const model = useLoopConfigure({
     workspaceId,
@@ -124,7 +128,9 @@ function LoopConfigureForm({
         data-testid="loop-configure-body"
       >
         <Alert data-testid="loop-configure-structural-note" variant="neutral">
-          <AlertDescription>Steps, inputs, and the goal stay fixed here.</AlertDescription>
+          <AlertDescription>
+            {m.loops_steps_inputs_and_the_goal_stay_fixed_here({}, { locale })}
+          </AlertDescription>
           <AlertActions>
             <Button
               data-testid="loop-configure-edit-link"
@@ -134,12 +140,15 @@ function LoopConfigureForm({
               type="button"
               variant="link"
             >
-              {loop.source === "workspace" ? "Edit" : "Copy and edit"} in the builder
+              {loop.source === "workspace"
+                ? m.loops_edit({}, { locale })
+                : m.loops_copy_and_edit({}, { locale })}{" "}
+              {m.loops_in_the_builder({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
 
-        <FormSection title="Checks">
+        <FormSection title={m.loops_checks({}, { locale })}>
           <LoopConfigureChecks
             descriptors={model.descriptors}
             disabled={model.busy}
@@ -149,20 +158,20 @@ function LoopConfigureForm({
           />
         </FormSection>
 
-        <FormSection title="Your approval">
+        <FormSection title={m.loops_your_approval({}, { locale })}>
           <div className="overflow-hidden rounded-lg bg-sunken">
             <LoopConfigureSwitchRow
               checked={model.draft.humanGateEnabled}
               disabled={model.busy}
-              help="Pauses the run and asks you to approve before it finishes. Off by default."
+              help={m.loops_pauses_the_run_and_asks_you_to_approve({}, { locale })}
               onCheckedChange={model.setHumanGate}
               testId="loop-configure-human-gate"
-              title="Ask me before finishing"
+              title={m.loops_ask_me_before_finishing({}, { locale })}
             />
           </div>
         </FormSection>
 
-        <FormSection title="If a round fails">
+        <FormSection title={m.loops_if_a_round_fails({}, { locale })}>
           <LoopConfigureStrategy
             disabled={model.busy}
             onChange={model.setStrategy}
@@ -171,16 +180,16 @@ function LoopConfigureForm({
         </FormSection>
 
         {worktrees.isPending ? (
-          <SkeletonRegion label="Loading environments">
+          <SkeletonRegion label={m.loops_loading_environments({}, { locale })}>
             <LoopWorktreeSectionSkeleton />
           </SkeletonRegion>
         ) : worktrees.error ? (
-          <FormSection title="Environment default">
+          <FormSection title={m.loops_environment_default({}, { locale })}>
             <Alert variant="destructive">
               <AlertDescription>
                 {worktrees.error instanceof Error
                   ? worktrees.error.message
-                  : "Environments could not be loaded."}
+                  : m.loops_environments_could_not_be_loaded({}, { locale })}
               </AlertDescription>
             </Alert>
             <Button
@@ -190,7 +199,7 @@ function LoopConfigureForm({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.loops_retry_3({}, { locale })}
             </Button>
           </FormSection>
         ) : worktrees.data ? (
@@ -203,7 +212,7 @@ function LoopConfigureForm({
           />
         ) : null}
 
-        <FormSection title="Limits">
+        <FormSection title={m.loops_limits({}, { locale })}>
           <LoopConfigureLimits
             disabled={model.busy}
             draft={model.draft.limits}

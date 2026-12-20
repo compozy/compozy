@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import { sitePath } from "@/lib/site-locale";
+import { docsFor } from "@/lib/localized-source";
 import type { InferPageType } from "fumadocs-core/source";
 import { expandApiOperations } from "@/lib/api-reference-markdown";
 import { SDK_GUIDE_PAGES } from "@/lib/sdk-reference-build";
@@ -7,7 +10,7 @@ import {
   expandSdkResources,
   type SdkGuideLink,
 } from "@/lib/sdk-reference-markdown";
-import { docsSource } from "@/lib/source";
+import type { docsSource } from "@/lib/source";
 import { absoluteUrl } from "@/lib/site-config";
 
 type DocsPage = InferPageType<typeof docsSource>;
@@ -29,30 +32,41 @@ export function getDocsPageSource(page: DocsPage): string {
 }
 
 /** The client guides the SDK overview lists, in sidebar order. */
-function sdkGuides(): SdkGuideLink[] {
+function sdkGuides(locale: Locale): SdkGuideLink[] {
   return SDK_GUIDE_PAGES.flatMap(slug => {
-    const page = docsSource.getPage(["sdk", slug]);
+    const page = docsFor(locale).getPage(["sdk", slug]);
     return page
-      ? [{ url: page.url, title: page.data.title, description: page.data.description ?? "" }]
+      ? [
+          {
+            url: sitePath(page.url, locale),
+            title: page.data.title,
+            description: page.data.description ?? "",
+          },
+        ]
       : [];
   });
 }
 
-export async function getLLMText(page: DocsPage): Promise<string> {
+export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise<string> {
   // The authored Markdown with its includes embedded and its imports and exports dropped.
   const processed = await page.data.getText("processed");
   const description = page.data.description ?? "";
   // A generated API page keeps its operations in the export the processed text drops.
   const value =
-    page.slugs[0] === "api" ? expandApiOperations(processed, getDocsPageSource(page)) : processed;
+    page.slugs[0] === "api"
+      ? expandApiOperations(processed, getDocsPageSource(page), locale)
+      : processed;
 
   return [
     `# ${page.data.title}`,
-    `URL: ${absoluteUrl(page.url)}`,
+    `URL: ${absoluteUrl(sitePath(page.url, locale))}`,
     "",
     description,
     "",
     // SDK pages hold components; their Markdown lists what they render.
-    expandSdkLanguages(expandSdkOverview(expandSdkResources(value), sdkGuides)),
+    expandSdkLanguages(
+      expandSdkOverview(expandSdkResources(value, locale), () => sdkGuides(locale), locale),
+      locale
+    ),
   ].join("\n");
 }

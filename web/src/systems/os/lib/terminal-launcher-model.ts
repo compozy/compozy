@@ -1,5 +1,7 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { TerminalInfo } from "@/systems/terminal";
-import { DESTINATION_COPY, USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { destinationCopy, USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { normalizeRankingText, subsequenceMatch } from "./ranking/normalize";
 
@@ -34,7 +36,6 @@ export const terminalLauncherNewValue = (destination: string) => `new:${destinat
 export const terminalLauncherAttachValue = (terminalId: string) => `attach:${terminalId}`;
 
 /** Shared with the projects overview: a registered project whose folder no longer exists. */
-export const TERMINAL_LAUNCHER_FOLDER_MISSING = "Folder not found";
 
 /**
  * Every project followed by its ready worktrees owned by `profile`, then User,
@@ -44,7 +45,8 @@ export const TERMINAL_LAUNCHER_FOLDER_MISSING = "Folder not found";
 export function terminalLauncherDestinations(
   workspaces: readonly { id: string; name: string; root_missing?: boolean }[],
   worktrees: readonly TerminalLauncherWorktree[] = [],
-  profile: string | null = null
+  profile: string | null = null,
+  locale: Locale
 ): TerminalLauncherDestination[] {
   const destinations: TerminalLauncherDestination[] = [];
   for (const workspace of workspaces) {
@@ -54,7 +56,7 @@ export function terminalLauncherDestinations(
       workspaceId: workspace.id,
       worktreeId: null,
       label: workspace.name,
-      unavailableReason: missing ? TERMINAL_LAUNCHER_FOLDER_MISSING : null,
+      unavailableReason: missing ? m.shell_commands_folder_not_found({}, { locale }) : null,
     });
     if (missing) continue;
     for (const worktree of worktrees) {
@@ -73,7 +75,7 @@ export function terminalLauncherDestinations(
     value: USER_SCOPE_SELECTOR,
     workspaceId: USER_SCOPE_SELECTOR,
     worktreeId: null,
-    label: DESTINATION_COPY.user,
+    label: destinationCopy(locale).user,
     unavailableReason: null,
   });
   return destinations;
@@ -87,9 +89,10 @@ export function terminalLauncherDestinations(
 export function terminalLauncherProjectDestinations(
   project: { id: string; name: string; root_missing?: boolean },
   worktrees: readonly TerminalLauncherWorktree[] = [],
-  profile: string | null = null
+  profile: string | null = null,
+  locale: Locale
 ): TerminalLauncherDestination[] {
-  return terminalLauncherDestinations([project], worktrees, profile).filter(
+  return terminalLauncherDestinations([project], worktrees, profile, locale).filter(
     destination => destination.workspaceId === project.id
   );
 }

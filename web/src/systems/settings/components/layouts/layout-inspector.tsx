@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowLeft, ArrowRight, Pin, PinOff, X } from "@compozy/ui/icons";
 
 import { Button, Eyebrow, PropertyRow } from "@compozy/ui";
@@ -41,17 +44,19 @@ export function LayoutInspector({
   onChange,
   onReveal,
 }: LayoutInspectorProps) {
+  const locale = useLocale();
+
   const leaf = windowId === null ? null : findLayoutLeaf(tab.root, windowId);
   if (leaf === null) {
     return (
-      <InspectorShell subtitle={tab.id} title={tabTitle(document, tab)}>
+      <InspectorShell subtitle={tab.id} title={tabTitle(document, tab, locale)}>
         <LayoutInspectorTab desktop={desktop} document={document} tab={tab} onChange={onChange} />
       </InspectorShell>
     );
   }
   const split = findLayoutParentSplit(tab.root, leaf.id);
   const window = document.windows[leaf.windowId];
-  const face = layoutWindowFace(window, leaf.windowId);
+  const face = layoutWindowFace(window, leaf.windowId, locale);
   return (
     <InspectorShell subtitle={`${leaf.windowId} · ${face.detail}`} title={face.title}>
       <LayoutInspectorWindow
@@ -73,9 +78,13 @@ export function LayoutInspector({
   );
 }
 
-function tabTitle(document: WindowManagerLayoutDocument, tab: WindowManagerLayoutTab): string {
+function tabTitle(
+  document: WindowManagerLayoutDocument,
+  tab: WindowManagerLayoutTab,
+  locale: Locale = getLocale()
+): string {
   const lead = layoutNodeWindowIds(tab.root)[0] ?? "";
-  return layoutWindowFace(document.windows[lead], lead).title;
+  return layoutWindowFace(document.windows[lead], lead, locale).title;
 }
 
 function LayoutInspectorTab({
@@ -89,6 +98,8 @@ function LayoutInspectorTab({
   tab: WindowManagerLayoutTab;
   onChange: (next: WindowManagerLayoutDocument) => void;
 }) {
+  const locale = useLocale();
+
   const windows = layoutNodeWindowIds(tab.root).length;
   const index = desktop.tabs.findIndex(candidate => candidate.id === tab.id);
   const area = desktop.tabs.filter(candidate => candidate.pinned === tab.pinned);
@@ -101,26 +112,36 @@ function LayoutInspectorTab({
   return (
     <>
       <section className="flex flex-col gap-2">
-        <Eyebrow className="text-faint">Tab</Eyebrow>
+        <Eyebrow className="text-faint">{m.settings_layout_tab({}, { locale })}</Eyebrow>
         <div>
-          <PropertyRow label="Position" mono>
-            {`${index + 1} of ${desktop.tabs.length}`}
+          <PropertyRow label={m.settings_layout_position({}, { locale })} mono>
+            {m.settings_layout_value_of_length(
+              { value: String(index + 1), length: desktop.tabs.length },
+              { locale }
+            )}
           </PropertyRow>
-          <PropertyRow label="Windows" mono>
+          <PropertyRow label={m.settings_layout_windows({}, { locale })} mono>
             {windows}
           </PropertyRow>
-          <PropertyRow label="Pinned">{tab.pinned ? "Yes" : "No"}</PropertyRow>
-          <PropertyRow label="Opens on this tab">{opensHere ? "Yes" : "No"}</PropertyRow>
+          <PropertyRow label={m.settings_layout_pinned({}, { locale })}>
+            {tab.pinned
+              ? m.settings_layout_yes({}, { locale })
+              : m.settings_layout_no({}, { locale })}
+          </PropertyRow>
+          <PropertyRow label={m.settings_layout_opens_on_this_tab({}, { locale })}>
+            {opensHere
+              ? m.settings_layout_yes({}, { locale })
+              : m.settings_layout_no({}, { locale })}
+          </PropertyRow>
         </div>
         <p className="text-form-label leading-normal text-subtle">
-          Click a window to swap it, split beside it or move it to a tab of its own. Drag a line
-          between windows to resize them.
+          {m.settings_layout_click_a_window_to_swap_it_split_beside({}, { locale })}
         </p>
       </section>
 
       <section className="flex flex-wrap gap-1.5">
         <Button
-          aria-label="Move tab left"
+          aria-label={m.settings_layout_move_tab_left({}, { locale })}
           data-testid="layout-tab-move-left"
           disabled={areaIndex <= 0}
           size="icon-xs"
@@ -131,7 +152,7 @@ function LayoutInspectorTab({
           <ArrowLeft aria-hidden="true" className="size-3.5" />
         </Button>
         <Button
-          aria-label="Move tab right"
+          aria-label={m.settings_layout_move_tab_right({}, { locale })}
           data-testid="layout-tab-move-right"
           disabled={areaIndex === area.length - 1}
           size="icon-xs"
@@ -153,7 +174,9 @@ function LayoutInspectorTab({
           ) : (
             <Pin aria-hidden="true" className="size-3.5" />
           )}
-          {tab.pinned ? "Unpin" : "Pin"}
+          {tab.pinned
+            ? m.settings_layout_unpin({}, { locale })
+            : m.settings_layout_pin({}, { locale })}
         </Button>
         <Button
           data-testid="layout-tab-default"
@@ -163,7 +186,7 @@ function LayoutInspectorTab({
           variant="secondary"
           onClick={() => commit(setLayoutDefaultTab(document, desktop.id, tab.id))}
         >
-          Open desktop here
+          {m.settings_layout_open_desktop_here({}, { locale })}
         </Button>
         <Button
           data-testid="layout-tab-close"
@@ -174,11 +197,13 @@ function LayoutInspectorTab({
           onClick={() => commit(closeLayoutTab(document, desktop.id, tab.id))}
         >
           <X aria-hidden="true" className="size-3.5" />
-          Close tab
+          {m.settings_layout_close_tab({}, { locale })}
         </Button>
       </section>
       {desktop.tabs.length < 2 ? (
-        <p className="text-form-hint text-subtle">A desktop keeps at least one tab.</p>
+        <p className="text-form-hint text-subtle">
+          {m.settings_layout_a_desktop_keeps_at_least_one_tab({}, { locale })}
+        </p>
       ) : null}
     </>
   );
@@ -193,9 +218,11 @@ function InspectorShell({
   subtitle: string;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <aside
-      aria-label="Selection inspector"
+      aria-label={m.settings_layout_selection_inspector({}, { locale })}
       className="flex min-w-0 flex-col border-line-soft bg-sunken"
       data-testid="layout-inspector"
     >

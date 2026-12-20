@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { DescriptionCard } from "../description-card";
@@ -147,6 +148,22 @@ describe("DescriptionCard", () => {
       el => el.textContent === "inline code"
     );
     expect(inlineCode).toBeDefined();
+  });
+
+  it("Should translate the image fallback and retain the author’s alternative text", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const { container } = render(
+        <DescriptionCard>{"![Project A](https://example.org/a.png)"}</DescriptionCard>
+      );
+      expect(container).toHaveTextContent("[imagem: Project A]");
+      expect(container.querySelector("img")).toBeNull();
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should render a styled <img> for relative URLs", () => {

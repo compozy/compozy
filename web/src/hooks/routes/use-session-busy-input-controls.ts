@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_core";
 import { useEffect } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -59,6 +62,8 @@ export function useSessionBusyInputControls({
   store,
   workspaceId,
 }: UseSessionBusyInputControlsOptions) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const sendMutation = useSendSessionPrompt({ workspaceId });
   const inputs = useSessionInputs(workspaceId, sessionId, {
@@ -92,7 +97,8 @@ export function useSessionBusyInputControls({
     inputs.data?.inputs,
     workspaceId,
     sessionId,
-    computerId
+    computerId,
+    locale
   );
   const pending =
     isBusyInputPending(store.getSnapshot().context) ||
@@ -110,28 +116,31 @@ export function useSessionBusyInputControls({
     envelope: SessionSendEnvelope,
     retryOf?: string
   ): Promise<SessionSendOutcome | void> =>
-    requestBusyInput(store, () =>
-      store.trigger.busyInputRequested({
-        execute: () =>
-          sendMutation.mutateAsync({
-            id: sessionId,
-            idempotencyKey: envelope.identity.idempotencyKey,
-            message: envelope.text,
-            messageId: envelope.identity.messageId,
-            // The idle prompt carries no verb: the daemon resolves it (or replays it) as sent.
-            ...(envelope.action === "prompt" ? {} : { mode: envelope.action }),
-            ...(envelope.expectedTurnId ? { expectedTurnId: envelope.expectedTurnId } : {}),
-            ...(envelope.browserAnnotations
-              ? { browserAnnotations: envelope.browserAnnotations }
-              : {}),
-            ...(envelope.attachments.length > 0 ? { attachments: envelope.attachments } : {}),
-            ...(envelope.runtime ? { runtime: envelope.runtime } : {}),
-          }),
-        kind: envelope.action,
-        message: envelope.text,
-        send: envelope,
-        ...(retryOf !== undefined ? { retryOf } : {}),
-      })
+    requestBusyInput(
+      store,
+      () =>
+        store.trigger.busyInputRequested({
+          execute: () =>
+            sendMutation.mutateAsync({
+              id: sessionId,
+              idempotencyKey: envelope.identity.idempotencyKey,
+              message: envelope.text,
+              messageId: envelope.identity.messageId,
+              // The idle prompt carries no verb: the daemon resolves it (or replays it) as sent.
+              ...(envelope.action === "prompt" ? {} : { mode: envelope.action }),
+              ...(envelope.expectedTurnId ? { expectedTurnId: envelope.expectedTurnId } : {}),
+              ...(envelope.browserAnnotations
+                ? { browserAnnotations: envelope.browserAnnotations }
+                : {}),
+              ...(envelope.attachments.length > 0 ? { attachments: envelope.attachments } : {}),
+              ...(envelope.runtime ? { runtime: envelope.runtime } : {}),
+            }),
+          kind: envelope.action,
+          message: envelope.text,
+          send: envelope,
+          ...(retryOf !== undefined ? { retryOf } : {}),
+        }),
+      locale
     );
 
   /**
@@ -179,7 +188,9 @@ export function useSessionBusyInputControls({
   const handleRetryUnconfirmedSend = (id: string): Promise<SessionSendOutcome | void> => {
     const send: UnconfirmedSend | null = findUnconfirmedSend(unconfirmedSends, id);
     if (send === null) {
-      return Promise.reject(new Error("There is no unconfirmed send to retry."));
+      return Promise.reject(
+        new Error(m.web_core_there_is_no_unconfirmed_send_to_retry({}, { locale }))
+      );
     }
     if (isBusyInputPending(store.getSnapshot().context)) {
       return Promise.reject(
@@ -205,16 +216,18 @@ export function useSessionBusyInputControls({
     handleRemoveQueuedPrompt: (queueEntryId: string) => {
       cancelInput.mutate(queueEntryId, {
         onError: error => {
-          const refusal = describeQueuedPromptRefusal(error, "remove");
+          const refusal = describeQueuedPromptRefusal(error, "remove", locale);
           if (!refusal) console.error("Failed to remove a queued prompt");
-          toast.error(refusal ?? "Couldn't remove queued prompt.");
+          toast.error(refusal ?? m.web_core_couldnt_remove_queued_prompt({}, { locale }));
         },
       });
     },
     handleReplaceQueuedPrompt: (prompt: QueuedPrompt, message: string) => {
       const text = message.trim();
       if (pending || text.length === 0 || !canEditQueuedPrompt(prompt)) {
-        return Promise.reject(new Error("Pending input replacement is not available."));
+        return Promise.reject(
+          new Error(m.web_core_pending_input_replacement_is_not_available({}, { locale }))
+        );
       }
       return replaceInput.mutateAsync({
         queueEntryId: prompt.id,
@@ -239,9 +252,9 @@ export function useSessionBusyInputControls({
         },
         {
           onError: error => {
-            const refusal = describeQueuedPromptRefusal(error, "steer");
+            const refusal = describeQueuedPromptRefusal(error, "steer", locale);
             if (!refusal) console.error("Failed to steer a queued prompt", error);
-            toast.error(refusal ?? "Couldn't steer queued prompt.");
+            toast.error(refusal ?? m.web_core_couldnt_steer_queued_prompt({}, { locale }));
           },
         }
       );
@@ -255,14 +268,15 @@ export function useSessionBusyInputControls({
 
 function requestBusyInput(
   store: SessionPageControlsStore,
-  request: () => void
+  request: () => void,
+  locale: Locale = getLocale()
 ): Promise<SessionSendOutcome | void> {
   return awaitStoreRequest<
     { requestId: number },
     SessionBusyInputSettlement,
     SessionSendOutcome | void
   >({
-    notAcceptedMessage: "Busy input request was not accepted",
+    notAcceptedMessage: m.web_core_busy_input_request_was_not_accepted({}, { locale }),
     request,
     resolveSettlement: settlement => {
       if (settlement.outcome === "failed") throw settlement.error;

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -28,10 +31,14 @@ import type { SessionDiffMode } from "../../hooks/use-session-review-panel-state
 import { BaseRefSelector } from "./base-ref-selector";
 import { ChangesIconAction } from "./session-changes-states";
 
-const SCOPE_LABEL: Record<SessionChangesScope, string> = {
-  branch: "Branch",
-  uncommitted: "Uncommitted",
-};
+const SCOPE_LABEL = (locale: Locale): Record<SessionChangesScope, string> => ({
+  get branch() {
+    return m.session_work_branch({}, { locale });
+  },
+  get uncommitted() {
+    return m.session_work_uncommitted({}, { locale });
+  },
+});
 
 function ScopeMenu({
   scope,
@@ -42,6 +49,8 @@ function ScopeMenu({
   branchAvailable: boolean;
   onScopeChange: (scope: SessionChangesScope) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -50,12 +59,15 @@ function ScopeMenu({
             type="button"
             variant="quiet"
             size="xs"
-            aria-label={`Scope: ${SCOPE_LABEL[scope]}`}
+            aria-label={m.session_work_scope_value(
+              { value: SCOPE_LABEL(locale)[scope] },
+              { locale }
+            )}
             data-testid="changes-scope"
           />
         }
       >
-        {SCOPE_LABEL[scope]}
+        {SCOPE_LABEL(locale)[scope]}
         <ChevronDown aria-hidden data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-36">
@@ -66,7 +78,7 @@ function ScopeMenu({
           {/* No resolvable base: only Uncommitted is offered (US-008.EC-2). */}
           {branchAvailable ? (
             <DropdownMenuRadioItem value="branch" closeOnClick data-testid="changes-scope-branch">
-              Branch
+              {m.session_work_branch({}, { locale })}
             </DropdownMenuRadioItem>
           ) : null}
           <DropdownMenuRadioItem
@@ -74,7 +86,7 @@ function ScopeMenu({
             closeOnClick
             data-testid="changes-scope-uncommitted"
           >
-            Uncommitted
+            {m.session_work_uncommitted({}, { locale })}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
@@ -83,14 +95,18 @@ function ScopeMenu({
 }
 
 function ChangeTotals({ totals }: { totals: SessionChangesSummary["totals"] }) {
+  const locale = useLocale();
+
   const partial = totals.partial === true;
   const counts = (
     <span
       className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums"
       data-testid="changes-totals"
     >
-      <span className="text-success">+{formatChangeCount(totals.additions, partial)}</span>
-      <span className="text-destructive">−{formatChangeCount(totals.deletions, partial)}</span>
+      <span className="text-success">+{formatChangeCount(totals.additions, partial, locale)}</span>
+      <span className="text-destructive">
+        −{formatChangeCount(totals.deletions, partial, locale)}
+      </span>
     </span>
   );
   if (!partial) return counts;
@@ -98,10 +114,10 @@ function ChangeTotals({ totals }: { totals: SessionChangesSummary["totals"] }) {
     <span className="inline-flex shrink-0 items-center gap-0.5">
       {counts}
       <span className="sr-only">
-        (lower bound: large or binary untracked files aren't fully counted)
+        {m.session_work_lower_bound_large_or_binary_untracked_files_arent({}, { locale })}
       </span>
-      <HelpTip label="About partial totals">
-        Large or binary untracked files aren't fully counted, so these totals are a lower bound.
+      <HelpTip label={m.session_work_about_partial_totals({}, { locale })}>
+        {m.session_work_large_or_binary_untracked_files_arent_fully_counted({}, { locale })}
       </HelpTip>
     </span>
   );
@@ -137,6 +153,8 @@ export interface SessionChangesHeaderProps {
  * icon toolbar (Refresh, split/unified, collapse all, files tree).
  */
 export function SessionChangesHeader(props: SessionChangesHeaderProps) {
+  const locale = useLocale();
+
   const { summary } = props;
   const scope = summary?.scope === "uncommitted" ? "uncommitted" : props.scope;
   const pullRequest = summary?.pull_request;
@@ -180,7 +198,7 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
       ) : null}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <ChangesIconAction
-          label="Refresh"
+          label={m.session_work_refresh({}, { locale })}
           testId="changes-refresh"
           disabled={props.refreshing}
           onClick={props.onRefresh}
@@ -191,7 +209,11 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
           />
         </ChangesIconAction>
         <ChangesIconAction
-          label={props.diffMode === "split" ? "Unified diff" : "Split diff"}
+          label={
+            props.diffMode === "split"
+              ? m.session_work_unified_diff({}, { locale })
+              : m.session_work_split_diff({}, { locale })
+          }
           testId="changes-diff-mode"
           pressed={props.diffMode === "split"}
           disabled={props.diffModeLocked}
@@ -204,7 +226,11 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
           )}
         </ChangesIconAction>
         <ChangesIconAction
-          label={props.allCollapsed ? "Expand all" : "Collapse all"}
+          label={
+            props.allCollapsed
+              ? m.session_work_expand_all({}, { locale })
+              : m.session_work_collapse_all({}, { locale })
+          }
           testId="changes-collapse-all"
           onClick={props.onCollapseAllToggle}
         >
@@ -215,7 +241,11 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
           )}
         </ChangesIconAction>
         <ChangesIconAction
-          label={props.treeOpen ? "Hide files" : "Show files"}
+          label={
+            props.treeOpen
+              ? m.session_work_hide_files({}, { locale })
+              : m.session_work_show_files({}, { locale })
+          }
           testId="changes-tree-toggle"
           pressed={props.treeOpen}
           onClick={props.onTreeToggle}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { useLocalRowKeys } from "@/hooks/use-local-row-keys";
@@ -96,6 +98,8 @@ export function MCPServerEditor({
   onSave,
   onRemove,
 }: MCPServerEditorProps) {
+  const locale = useLocale();
+
   const isCreate = mode === "create";
   const [touched, setTouched] = useState<ReadonlySet<MCPRequiredField>>(() => new Set());
   // Until the person picks Remote or Local, a new server's source line decides.
@@ -145,14 +149,16 @@ export function MCPServerEditor({
         <EntityDialogHeader
           description={
             isCreate
-              ? "Give your agents new tools, like reading Linear issues or querying a database."
-              : "Changes reach every session on its next message."
+              ? m.settings_mcp_give_your_agents_new_tools_like_reading_linear({}, { locale })
+              : m.settings_mcp_changes_reach_every_session_on_its_next_message({}, { locale })
           }
           icon={Plug}
           onClose={isSaving ? undefined : onClose}
           title={
             <span data-testid="settings-mcp-servers-editor-title">
-              {isCreate ? "Add an MCP server" : `Edit ${draft.name}`}
+              {isCreate
+                ? m.settings_mcp_add_an_mcp_server({}, { locale })
+                : m.settings_mcp_edit_name({ name: draft.name }, { locale })}
             </span>
           }
         />
@@ -214,7 +220,9 @@ export function MCPServerEditor({
           cancelTestId="settings-mcp-servers-editor-cancel"
           hint={
             savePending ??
-            (isCreate || !onRemove ? "Agents get its tools on their next message." : undefined)
+            (isCreate || !onRemove
+              ? m.settings_mcp_agents_get_its_tools_on_their_next_message({}, { locale })
+              : undefined)
           }
           hintTestId="settings-mcp-servers-editor-hint"
           isSaving={isSaving}
@@ -230,7 +238,7 @@ export function MCPServerEditor({
                 variant="ghost"
               >
                 <Trash2 data-icon="inline-start" />
-                Remove server
+                {m.settings_mcp_remove_server_9({}, { locale })}
               </Button>
             ) : undefined
           }
@@ -238,7 +246,13 @@ export function MCPServerEditor({
           onPrimary={onSave}
           primaryDisabled={!isValid || isSaving || !pasteSettled}
           primaryIcon={isCreate ? Plus : undefined}
-          primaryLabel={isSaving ? "Saving..." : isCreate ? "Add server" : "Save changes"}
+          primaryLabel={
+            isSaving
+              ? m.settings_mcp_saving({}, { locale })
+              : isCreate
+                ? m.settings_mcp_add_server({}, { locale })
+                : m.settings_mcp_save_changes({}, { locale })
+          }
           primaryTestId="settings-mcp-servers-editor-save"
         />
       </DialogContent>
@@ -251,6 +265,8 @@ function MCPEditorAlerts({
   serversError,
   warnings,
 }: Pick<MCPServerEditorProps, "saveError" | "serversError" | "warnings">) {
+  const locale = useLocale();
+
   return (
     <>
       {serversError ? (
@@ -260,11 +276,12 @@ function MCPEditorAlerts({
           variant="destructive"
         >
           <AlertDescription>
-            Couldn't check existing server names. {serversError.message}
+            {m.settings_mcp_couldnt_check_existing_server_names({}, { locale })}
+            {serversError.message}
           </AlertDescription>
           <AlertActions>
             <Button onClick={serversError.retry} size="xs" type="button" variant="secondary">
-              Try again
+              {m.settings_mcp_try_again({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>

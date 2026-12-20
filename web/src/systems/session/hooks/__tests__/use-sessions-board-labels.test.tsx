@@ -4004,6 +4004,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       };
       const buildBandFor = (scope: DataScope, matchedWorkspaceIds: string[] | null) => {
         const bands = buildComputerBands({
+          locale: "en",
           enabled: true,
           sources: [
             {

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Folder } from "@compozy/ui/icons";
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
@@ -14,7 +15,7 @@ import {
 } from "@/systems/session/lib/format-timestamp";
 
 import {
-  DELETED_SESSION_LABEL,
+  getDeletedSessionLabel,
   SESSION_MESSAGE_FRAME_CLASS,
   canOpenSessionParty,
   type SessionMessageOpen,
@@ -36,6 +37,8 @@ export function SessionMessagePartyLabel({
   party: SessionMessageParty;
   onOpen?: SessionMessageOpen;
 }) {
+  const locale = useLocale();
+
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     onOpen?.(party, { newWindow: event.metaKey || event.ctrlKey });
   };
@@ -64,7 +67,7 @@ export function SessionMessagePartyLabel({
           className="min-w-0 truncate font-medium text-muted-foreground"
           data-testid="session-message-party-deleted"
         >
-          {DELETED_SESSION_LABEL}
+          {getDeletedSessionLabel({}, { locale })}
         </span>
       ) : onOpen && canOpenSessionParty(party) ? (
         <Button
@@ -133,15 +136,17 @@ export function SessionMessageChip({
 
 /** Keep the whole timestamp at the inline end of its row. */
 export function SessionMessageTime({ timestampMs }: { timestampMs: number | null }) {
+  const locale = useLocale();
+
   if (timestampMs === null) return null;
   return (
     <time
       dateTime={new Date(timestampMs).toISOString()}
-      title={formatMessageTimestampFull(timestampMs)}
+      title={formatMessageTimestampFull(timestampMs, locale)}
       className="ms-auto shrink-0 ps-2 font-mono text-transcript-caption whitespace-nowrap text-subtle tabular-nums"
       data-testid="session-message-time"
     >
-      <bdi>{formatMessageTimestamp(timestampMs)}</bdi>
+      <bdi>{formatMessageTimestamp(timestampMs, locale)}</bdi>
     </time>
   );
 }

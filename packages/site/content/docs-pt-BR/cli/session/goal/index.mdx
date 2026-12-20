@@ -1,0 +1,46 @@
+---
+title: "compozy session goal"
+description: "Gerenciar uma Meta criada na sessão"
+---
+
+## compozy session goal
+
+Gerenciar uma Meta criada na sessão
+
+### Opções
+
+```
+  -h, --help   ajuda para goal
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                    |
+| -------------------------------------------------------------- | -------------------------------------------- |
+| [compozy session goal clear](/docs/cli/session/goal/clear)     | Remover a Meta atual                         |
+| [compozy session goal pause](/docs/cli/session/goal/pause)     | Pausar a Meta atual                          |
+| [compozy session goal replace](/docs/cli/session/goal/replace) | Substituir a Meta ativa esperada             |
+| [compozy session goal resume](/docs/cli/session/goal/resume)   | Retomar a Meta atual                         |
+| [compozy session goal set](/docs/cli/session/goal/set)         | Iniciar uma Meta para uma sessão             |
+| [compozy session goal status](/docs/cli/session/goal/status)   | Ler a Meta atual                             |
+| [compozy session goal stop](/docs/cli/session/goal/stop)       | Parar a Meta atual e o trabalho em andamento |

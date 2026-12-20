@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { agentDateTimeFormatter } from "./agent-date-time";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentInstanceCheckIn, AgentInstancePayload } from "../types";
 import { summarizeToolCalls, toolsStatusLabel } from "./agent-check-in-tool-calls";
 
@@ -27,50 +30,125 @@ export interface CheckInActivity {
 }
 
 /** Every wake reason and check gate, in plain words. */
-const REASON: Record<string, string> = {
-  quiet: "Nothing new, so it didn't bother you.",
-  digest_empty: "Nothing new, so it didn't bother you.",
-  digest_unchanged: "Nothing changed since last time.",
-  reported: "It told you in its main chat.",
-  wake_sent: "It told you in its main chat.",
-  cancelled: "This check was stopped.",
-  hook_cancelled: "A hook stopped this check.",
-  policy_disabled: "Heartbeat is off in its settings.",
-  heartbeat_disabled: "Heartbeat is off in its settings.",
-  heartbeat_invalid: "Its heartbeat settings have a mistake.",
-  heartbeat_no_policy: "It has no heartbeat settings yet.",
-  heartbeat_rate_limited: "It checked in very recently, so it waited.",
-  heartbeat_no_eligible_session: "It had no chat to check in from.",
-  definition_not_always_on: "This agent is no longer always-on.",
-  definition_missing: "This agent's definition is gone.",
-  no_slot: "Too many checks were running, so this one waited.",
-  duplicate_suppressed: "It already told you this recently.",
-  triage_unsupported: "Its model can't run heartbeats.",
-  triage_output_invalid: "It gave an answer it couldn't use.",
-  triage_timeout: "It ran out of time.",
-  triage_interrupted: "It was interrupted partway through.",
-  triage_config_unavailable:
-    "Its heartbeat model or runtime options were rejected. Check its model settings.",
-  triage_failed: "It lost its connection partway through.",
-  cooldown_active: "It checked in very recently, so it waited.",
-  quiet_window: "It was outside its hours.",
-  outside_active_days: "It was outside its active days.",
-  daily_budget_paused: "Paused on daily budget, so this check did not run.",
-  instance_paused: "This agent is paused.",
-  incomplete_read: "Required external reads were incomplete, so no absence claim was made.",
-  scheduled_briefing: "Sent a scheduled briefing to its main chat.",
-  session_not_found: "Its main chat is gone.",
-  session_unhealthy: "Its main chat is having trouble.",
-  session_not_attachable: "It couldn't reach its main chat.",
-  session_prompt_active: "It was busy in its main chat, so it skipped this one.",
-  session_prompt_active_race: "It was busy in its main chat, so it skipped this one.",
-  synthetic_prompt_failed: "It couldn't reach its main chat.",
-  wake_coalesced: "It joined a check that was already running.",
-  source_poll_in_flight: "A check is already running.",
-};
+const REASON = (locale: Locale): Record<string, string> => ({
+  get quiet() {
+    return m.agent_editors_nothing_new_so_it_didnt_bother_you({}, { locale });
+  },
+  get digest_empty() {
+    return m.agent_editors_nothing_new_so_it_didnt_bother_you({}, { locale });
+  },
+  get digest_unchanged() {
+    return m.agent_editors_nothing_changed_since_last_time({}, { locale });
+  },
+  get reported() {
+    return m.agent_editors_it_told_you_in_its_main_chat({}, { locale });
+  },
+  get wake_sent() {
+    return m.agent_editors_it_told_you_in_its_main_chat({}, { locale });
+  },
+  get cancelled() {
+    return m.agent_editors_this_check_was_stopped({}, { locale });
+  },
+  get hook_cancelled() {
+    return m.agent_editors_a_hook_stopped_this_check({}, { locale });
+  },
+  get policy_disabled() {
+    return m.agent_editors_heartbeat_is_off_in_its_settings({}, { locale });
+  },
+  get heartbeat_disabled() {
+    return m.agent_editors_heartbeat_is_off_in_its_settings({}, { locale });
+  },
+  get heartbeat_invalid() {
+    return m.agent_editors_its_heartbeat_settings_have_a_mistake({}, { locale });
+  },
+  get heartbeat_no_policy() {
+    return m.agent_editors_it_has_no_heartbeat_settings_yet({}, { locale });
+  },
+  get heartbeat_rate_limited() {
+    return m.agent_editors_it_checked_in_very_recently_so_it_waited({}, { locale });
+  },
+  get heartbeat_no_eligible_session() {
+    return m.agent_editors_it_had_no_chat_to_check_in_from({}, { locale });
+  },
+  get definition_not_always_on() {
+    return m.agent_editors_this_agent_is_no_longer_always_on({}, { locale });
+  },
+  get definition_missing() {
+    return m.agent_editors_this_agents_definition_is_gone({}, { locale });
+  },
+  get no_slot() {
+    return m.agent_editors_too_many_checks_were_running_so_this_one({}, { locale });
+  },
+  get duplicate_suppressed() {
+    return m.agent_editors_it_already_told_you_this_recently({}, { locale });
+  },
+  get triage_unsupported() {
+    return m.agent_editors_its_model_cant_run_heartbeats({}, { locale });
+  },
+  get triage_output_invalid() {
+    return m.agent_editors_it_gave_an_answer_it_couldnt_use({}, { locale });
+  },
+  get triage_timeout() {
+    return m.agent_editors_it_ran_out_of_time({}, { locale });
+  },
+  get triage_interrupted() {
+    return m.agent_editors_it_was_interrupted_partway_through({}, { locale });
+  },
+  get triage_config_unavailable() {
+    return m.agent_editors_its_heartbeat_model_or_runtime_options_were_rejected({}, { locale });
+  },
+  get triage_failed() {
+    return m.agent_editors_it_lost_its_connection_partway_through({}, { locale });
+  },
+  get cooldown_active() {
+    return m.agent_editors_it_checked_in_very_recently_so_it_waited({}, { locale });
+  },
+  get quiet_window() {
+    return m.agent_editors_it_was_outside_its_hours({}, { locale });
+  },
+  get outside_active_days() {
+    return m.agent_editors_it_was_outside_its_active_days({}, { locale });
+  },
+  get daily_budget_paused() {
+    return m.agent_editors_paused_on_daily_budget_so_this_check_did({}, { locale });
+  },
+  get instance_paused() {
+    return m.agent_editors_this_agent_is_paused({}, { locale });
+  },
+  get incomplete_read() {
+    return m.agent_editors_required_external_reads_were_incomplete_so_no_absence({}, { locale });
+  },
+  get scheduled_briefing() {
+    return m.agent_editors_sent_a_scheduled_briefing_to_its_main_chat({}, { locale });
+  },
+  get session_not_found() {
+    return m.agent_editors_its_main_chat_is_gone({}, { locale });
+  },
+  get session_unhealthy() {
+    return m.agent_editors_its_main_chat_is_having_trouble({}, { locale });
+  },
+  get session_not_attachable() {
+    return m.agent_editors_it_couldnt_reach_its_main_chat({}, { locale });
+  },
+  get session_prompt_active() {
+    return m.agent_editors_it_was_busy_in_its_main_chat_so({}, { locale });
+  },
+  get session_prompt_active_race() {
+    return m.agent_editors_it_was_busy_in_its_main_chat_so({}, { locale });
+  },
+  get synthetic_prompt_failed() {
+    return m.agent_editors_it_couldnt_reach_its_main_chat({}, { locale });
+  },
+  get wake_coalesced() {
+    return m.agent_editors_it_joined_a_check_that_was_already_running({}, { locale });
+  },
+  get source_poll_in_flight() {
+    return m.agent_editors_a_check_is_already_running({}, { locale });
+  },
+});
 
-export function checkInReason(reason: string | null | undefined) {
-  return REASON[reason ?? ""] ?? "It skipped this one.";
+export function checkInReason(reason: string | null | undefined, locale: Locale = getLocale()) {
+  return REASON(locale)[reason ?? ""] ?? m.agent_editors_it_skipped_this_one({}, { locale });
 }
 
 /** A check-in whose approved writes ran published an activity report, whatever its outcome. */
@@ -97,20 +175,20 @@ function isToday(at: string, now: Date) {
   );
 }
 
-const CLOCK = new Intl.DateTimeFormat("en-GB", {
+const CLOCK = agentDateTimeFormatter({
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
 });
 
 export function clockAt(at: string) {
-  return CLOCK.format(new Date(at));
+  return CLOCK().format(new Date(at));
 }
 
 /** A check-in that used tools, ran without them, or failed read verification keeps its own row. */
-function toolFacts(checkIn: AgentInstanceCheckIn) {
+function toolFacts(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()) {
   const calls = checkIn.tool_calls ?? [];
-  const tools = toolsStatusLabel(checkIn.tools_status);
+  const tools = toolsStatusLabel(checkIn.tools_status, locale);
   const incomplete =
     checkIn.read_status === "incomplete_read" || (checkIn.unsatisfied_reads?.length ?? 0) > 0;
   return {
@@ -120,14 +198,14 @@ function toolFacts(checkIn: AgentInstanceCheckIn) {
   };
 }
 
-function single(checkIn: AgentInstanceCheckIn): RecentCheckIn {
-  const { incomplete, ...facts } = toolFacts(checkIn);
+function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): RecentCheckIn {
+  const { incomplete, ...facts } = toolFacts(checkIn, locale);
   const base = {
     key: checkIn.id,
     time: clockAt(checkIn.created_at),
     ...facts,
   };
-  const sentence = checkInReason(checkIn.reason);
+  const sentence = checkInReason(checkIn.reason, locale);
   if (checkIn.result === "failed" || incomplete) {
     // A configuration diagnostic leads with the advice; the provider's detail follows it.
     const description =
@@ -135,35 +213,63 @@ function single(checkIn: AgentInstanceCheckIn): RecentCheckIn {
         ? `${sentence} ${checkIn.detail}`
         : checkIn.detail || sentence;
     const title =
-      incomplete || checkIn.reason === "incomplete_read" ? "Incomplete read" : "Couldn't finish";
+      incomplete || checkIn.reason === "incomplete_read"
+        ? m.agent_editors_incomplete_read({}, { locale })
+        : m.agent_editors_couldnt_finish({}, { locale });
     return { ...base, title, description, failed: true };
   }
   if (checkIn.reason === "scheduled_briefing") {
-    return { ...base, title: "Briefing sent", description: checkIn.detail || sentence, told: true };
+    return {
+      ...base,
+      title: m.agent_editors_briefing_sent({}, { locale }),
+      description: checkIn.detail || sentence,
+      told: true,
+    };
   }
   if (isTold(checkIn)) {
     const description =
-      checkIn.detail || (changedSomething(checkIn) ? "It told you what it changed." : undefined);
-    return { ...base, title: "Told you something", description, told: true };
+      checkIn.detail ||
+      (changedSomething(checkIn)
+        ? m.agent_editors_it_told_you_what_it_changed({}, { locale })
+        : undefined);
+    return {
+      ...base,
+      title: m.agent_editors_told_you_something({}, { locale }),
+      description,
+      told: true,
+    };
   }
-  const title = checkIn.result === "skipped" ? "Skipped" : "All quiet";
+  const title =
+    checkIn.result === "skipped"
+      ? m.agent_editors_skipped({}, { locale })
+      : m.agent_editors_all_quiet({}, { locale });
   return { ...base, title, description: checkIn.detail || sentence };
 }
 
-function quietRun(run: readonly AgentInstanceCheckIn[]): RecentCheckIn {
+function quietRun(
+  run: readonly AgentInstanceCheckIn[],
+  locale: Locale = getLocale()
+): RecentCheckIn {
   const newest = run[0]!;
   const oldest = run[run.length - 1]!;
   return {
     key: newest.id,
-    time: `${clockAt(oldest.created_at)} to ${clockAt(newest.created_at)}`,
-    title: `${run.length} quiet heartbeats`,
+    time: m.agent_editors_clock_at_to_clock_at_1(
+      {
+        clock_at: String(clockAt(oldest.created_at)),
+        clock_at_1: String(clockAt(newest.created_at)),
+      },
+      { locale }
+    ),
+    title: m.agent_editors_length_quiet_heartbeats({ length: run.length }, { locale }),
   };
 }
 
 /** Today, oldest first for the strip and newest first with quiet runs folded for the list. */
 export function checkInActivity(
   checkIns: readonly AgentInstanceCheckIn[],
-  now: Date
+  now: Date,
+  locale: Locale = getLocale()
 ): CheckInActivity {
   const today = checkIns
     .filter(item => isToday(item.created_at, now))
@@ -171,17 +277,17 @@ export function checkInActivity(
   const recent: RecentCheckIn[] = [];
   let run: AgentInstanceCheckIn[] = [];
   const flush = () => {
-    if (run.length === 1) recent.push(single(run[0]!));
-    if (run.length > 1) recent.push(quietRun(run));
+    if (run.length === 1) recent.push(single(run[0]!, locale));
+    if (run.length > 1) recent.push(quietRun(run, locale));
     run = [];
   };
   for (const item of today) {
-    if (cellOf(item) === "quiet" && Object.keys(toolFacts(item)).length === 0) {
+    if (cellOf(item) === "quiet" && Object.keys(toolFacts(item, locale)).length === 0) {
       run.push(item);
       continue;
     }
     flush();
-    recent.push(single(item));
+    recent.push(single(item, locale));
   }
   flush();
   return {
@@ -216,8 +322,10 @@ export function checkInStanding(
   return slowedMinutes(instance, intervalMinutes) === null ? "running" : "slowed";
 }
 
-export function gapLabel(minutes: number) {
-  if (minutes < 60) return `${minutes} minutes`;
+export function gapLabel(minutes: number, locale: Locale = getLocale()) {
+  if (minutes < 60) return m.agent_editors_minutes_minutes({ minutes }, { locale });
   const hours = Math.round(minutes / 60);
-  return hours === 1 ? "hour" : `${hours} hours`;
+  return hours === 1
+    ? m.agent_editors_hour({}, { locale })
+    : m.agent_editors_hours_hours({ hours }, { locale });
 }

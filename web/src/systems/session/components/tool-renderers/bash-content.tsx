@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 
@@ -82,6 +84,8 @@ function MixedBashOutput({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const outputLines = lineCount(output);
   const stderrLines = lineCount(stderr);
   const errorLines = lineCount(errorText);
@@ -110,7 +114,12 @@ function MixedBashOutput({
           className="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-xs px-1 text-left text-transcript-meta text-subtle transition-colors duration-base hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none motion-reduce:transition-none"
         >
           <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0" />
-          {expanded ? "Collapse" : `Show full output (${totalLines} lines)`}
+          {expanded
+            ? m.transcript_cards_collapse({}, { locale })
+            : m.transcript_cards_show_full_output_total_lines_lines(
+                { total_lines: totalLines },
+                { locale }
+              )}
         </button>
       ) : null}
     </div>

@@ -1,3 +1,6 @@
+import { memberGroupLabel } from "../../lib/panel-member-roster";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Empty, Eyebrow, useVirtualList, VirtualList } from "@compozy/ui";
 import { ChevronRight, ListChecks } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -58,46 +61,71 @@ function groupKey(group: PanelRowGroup): string {
   return `${group.title}:${group.rows[0]?.id ?? ""}`;
 }
 
+function PanelListHeading({
+  group,
+  inspect,
+  collapsed,
+  toggle,
+}: {
+  group: PanelRowGroup;
+  inspect: boolean;
+  collapsed: boolean;
+  toggle: () => void;
+}) {
+  const locale = useLocale();
+  if (!group.title) return null;
+  if (inspect && !group.collapsed)
+    return (
+      <div className="flex min-h-8 items-center gap-2 px-2">
+        <Eyebrow className="text-muted-foreground">{memberGroupLabel(group.title, locale)}</Eyebrow>
+        <span className="text-micro text-subtle tabular-nums">
+          {group.count.toLocaleString(locale)}
+        </span>
+      </div>
+    );
+  return (
+    <button
+      aria-expanded={!collapsed}
+      className="group flex h-7 w-full items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:shadow-focus-ring"
+      onClick={toggle}
+      type="button"
+    >
+      <ChevronRight
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 shrink-0 text-subtle transition-transform duration-fast ease-out motion-reduce:transition-none",
+          !collapsed && "rotate-90"
+        )}
+      />
+      <Eyebrow className="text-muted-foreground group-hover:text-fg">
+        {inspect ? memberGroupLabel(group.title, locale) : group.title}
+        {inspect ? ` (${group.count.toLocaleString(locale)})` : null}
+      </Eyebrow>
+      <span className="ml-auto text-micro text-subtle tabular-nums">
+        {inspect
+          ? collapsed
+            ? m.panels_show({}, { locale })
+            : m.panels_hide({}, { locale })
+          : group.count.toLocaleString(locale)}
+      </span>
+    </button>
+  );
+}
+
 function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGroup }) {
   const [collapsed, setCollapsed] = useState(() => Boolean(group.collapsed));
-  const staticHeading = props.onInspect && !group.collapsed;
   return (
     <section
       className="flex min-w-0 flex-col border-t border-line-soft pt-2 first:border-t-0 first:pt-0"
       data-collapsed={collapsed || undefined}
       data-slot="panel-list-group"
     >
-      {group.title && staticHeading ? (
-        <div className="flex min-h-8 items-center gap-2 px-2">
-          <Eyebrow className="text-muted-foreground">{group.title}</Eyebrow>
-          <span className="text-micro text-subtle tabular-nums">
-            {group.count.toLocaleString()}
-          </span>
-        </div>
-      ) : null}
-      {group.title && !staticHeading ? (
-        <button
-          aria-expanded={!collapsed}
-          className="group flex h-7 w-full items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:shadow-focus-ring"
-          onClick={() => setCollapsed(previous => !previous)}
-          type="button"
-        >
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 text-subtle transition-transform duration-fast ease-out motion-reduce:transition-none",
-              !collapsed && "rotate-90"
-            )}
-          />
-          <Eyebrow className="text-muted-foreground group-hover:text-fg">
-            {group.title}
-            {props.onInspect ? ` (${group.count.toLocaleString()})` : null}
-          </Eyebrow>
-          <span className="ml-auto text-micro text-subtle tabular-nums">
-            {props.onInspect ? (collapsed ? "Show" : "Hide") : group.count.toLocaleString()}
-          </span>
-        </button>
-      ) : null}
+      <PanelListHeading
+        group={group}
+        inspect={Boolean(props.onInspect)}
+        collapsed={collapsed}
+        toggle={() => setCollapsed(previous => !previous)}
+      />
       {collapsed ? null : (
         <div className="mt-0.5 min-w-0">
           <GroupRows {...props} rows={group.rows} />
@@ -119,11 +147,18 @@ export function ListBlock({
   block: PanelBlock;
   onInspect?: ListRowsProps["onInspect"];
 }) {
+  const locale = useLocale();
+
   const groups = block.groups ?? [];
   if (groups.every(group => group.rows.length === 0 && group.count === 0)) {
     return (
       <div data-slot="panel-list-block">
-        <Empty framed icon={ListChecks} size="compact" title="No items yet" />
+        <Empty
+          framed
+          icon={ListChecks}
+          size="compact"
+          title={m.panels_no_items_yet({}, { locale })}
+        />
       </div>
     );
   }

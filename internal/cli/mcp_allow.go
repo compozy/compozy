@@ -30,12 +30,12 @@ func newMCPAllowCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if resolved.ID == "" {
-				return fmt.Errorf("cli: --workspace is required")
+				return cliErrorf("cli: --workspace is required")
 			}
 
 			approvalClient, ok := client.(MCPApprovalClient)
 			if !ok {
-				return fmt.Errorf("cli: MCP approvals are unavailable")
+				return cliErrorf("cli: MCP approvals are unavailable")
 			}
 			profiles, _, err := profileResolutionClientFromDeps(deps)
 			if err != nil {
@@ -98,8 +98,7 @@ func resolveMCPApprovalDigest(
 		}
 		matches++
 		if matches > 1 {
-			return fmt.Errorf(
-				"cli: multiple MCP declarations named %s; use --digest to select the observed definition",
+			return cliErrorf("cli: multiple MCP declarations named %s; use --digest to select the observed definition",
 				name,
 			)
 		}
@@ -119,18 +118,11 @@ func resolveMCPApprovalDigest(
 }
 
 func formatMCPApprovalOutput(name, label, profile string, revoke bool) string {
-	suffix := "Sessions can use it from their next message."
+	message := "Allowed %s in %s for profile %s. Sessions can use it from their next message.\n"
 	if revoke {
-		suffix = "Its tools stop working on the next call."
+		message = "Revoked %s in %s for profile %s. Its tools stop working on the next call.\n"
 	}
-	return fmt.Sprintf(
-		"%s %s in %s for profile %s. %s\n",
-		map[bool]string{true: "Revoked", false: "Allowed"}[revoke],
-		name,
-		label,
-		profile,
-		suffix,
-	)
+	return fmt.Sprintf(humanLabel(message), name, label, profile)
 }
 
 func writeMCPApprovalOutput(

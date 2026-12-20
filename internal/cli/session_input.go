@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -60,7 +59,7 @@ func newSessionInputEditCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "edit <session-id> <input-id> <message>",
 		Short:   "Replace one queued session input",
-		Args:    exactSessionInputMutationArgs(),
+		Args:    exactNonBlankArgs(3),
 		Example: "  compozy session input edit sess_1234 queue_entry_1234 \"Run the focused test first.\"",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
@@ -89,7 +88,7 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "steer <session-id> <input-id> <message>",
 		Short: "Promote queued input to fenced steering guidance",
-		Args:  exactSessionInputMutationArgs(),
+		Args:  exactNonBlankArgs(3),
 		Example: "  compozy session input steer sess_1234 queue_entry_1234 " +
 			"\"Prefer the smaller patch.\" --expected-turn turn_1234",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,7 +106,7 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 			expectedTurnID := strings.TrimSpace(flags.expectedTurnID)
 			if (cmd.Flags().Changed("expected-turn") || cmd.Flags().Changed("expected-turn-id")) &&
 				expectedTurnID == "" {
-				return fmt.Errorf("cli: --expected-turn cannot be empty")
+				return cliErrorf("cli: --expected-turn cannot be empty")
 			}
 			record, err := client.PromoteSessionInput(cmd.Context(), args[0], args[1], PromoteSessionInputRequest{
 				Text: args[2], MessageID: messageID, IdempotencyKey: idempotencyKey, ExpectedTurnID: expectedTurnID,
@@ -163,18 +162,4 @@ func sessionInputIdentity(cmd *cobra.Command, flags sessionInputIdentityFlags) (
 		return "", "", err
 	}
 	return strings.TrimSpace(messageID), strings.TrimSpace(idempotencyKey), nil
-}
-
-func exactSessionInputMutationArgs() cobra.PositionalArgs {
-	return func(cmd *cobra.Command, args []string) error {
-		if err := cobra.ExactArgs(3)(cmd, args); err != nil {
-			return err
-		}
-		for index, arg := range args {
-			if strings.TrimSpace(arg) == "" {
-				return fmt.Errorf("cli: argument %d for %q cannot be blank", index+1, cmd.CommandPath())
-			}
-		}
-		return nil
-	}
 }

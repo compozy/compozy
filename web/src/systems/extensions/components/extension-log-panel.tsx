@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -11,24 +14,25 @@ import {
 
 import type { ExtensionLogsModel, ExtensionLogStreamStatus } from "../hooks/use-extension-logs";
 
-const CLOCK_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
+const logClock = (locale: string) =>
+  new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
+const statusTextForLocale = (locale = getLocale()): Record<ExtensionLogStreamStatus, string> => ({
+  connecting: m.extensions_connecting_to_the_log_stream({}, { locale }),
+  idle: m.extensions_not_following({}, { locale }),
+  live: m.extensions_following_live({}, { locale }),
+  paused: m.extensions_paused_showing_retained_lines({}, { locale }),
+  reconnecting: m.extensions_reconnecting_showing_retained_lines({}, { locale }),
 });
 
-const STATUS_TEXT: Record<ExtensionLogStreamStatus, string> = {
-  connecting: "Connecting to the log stream",
-  idle: "Not following",
-  live: "Following live",
-  paused: "Paused · showing retained lines",
-  reconnecting: "Reconnecting · showing retained lines",
-};
-
-function formatLogClock(timestamp: string): string {
+function formatLogClock(timestamp: string, clock: Intl.DateTimeFormat): string {
   const parsed = Date.parse(timestamp);
-  return Number.isFinite(parsed) ? CLOCK_FORMATTER.format(parsed) : "--:--:--";
+  return Number.isFinite(parsed) ? clock.format(parsed) : "--:--:--";
 }
 
 /**
@@ -45,6 +49,8 @@ export function ExtensionLogPanel({
   /** Drop the section chrome and card frame when nested in a framed surface. */
   bare?: boolean;
 }) {
+  const locale = useLocale();
+
   const followLabelId = `extension-logs-follow-${name}`;
   const body = (
     <div
@@ -59,12 +65,12 @@ export function ExtensionLogPanel({
         >
           {logs.status === "connecting" ? <Spinner aria-hidden="true" className="size-3" /> : null}
           <span className="text-pretty text-eyebrow text-muted-foreground">
-            {STATUS_TEXT[logs.status]}
+            {statusTextForLocale(locale)[logs.status]}
           </span>
         </span>
         <span className="ms-auto flex shrink-0 items-center gap-2">
           <Eyebrow className="text-muted-foreground" id={followLabelId}>
-            Follow
+            {m.extensions_follow({}, { locale })}
           </Eyebrow>
           <Switch
             aria-labelledby={followLabelId}
@@ -78,15 +84,17 @@ export function ExtensionLogPanel({
     </div>
   );
   if (bare) return body;
-  return <Section label="Logs">{body}</Section>;
+  return <Section label={m.extensions_logs({}, { locale })}>{body}</Section>;
 }
 
 const LOG_SKELETON_IDS = ["log-skeleton-1", "log-skeleton-2", "log-skeleton-3"] as const;
 
 /** Retained-line placeholders in the real two-line row: the clock and sequence, then the message. */
 function ExtensionLogSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading logs">
+    <SkeletonRegion label={m.extensions_loading_logs({}, { locale })}>
       <ol className="divide-y divide-line-soft">
         {LOG_SKELETON_IDS.map(id => (
           <li aria-hidden="true" className="grid animate-skeleton-reveal gap-1 px-4 py-2" key={id}>
@@ -104,16 +112,21 @@ function ExtensionLogSkeleton() {
 }
 
 function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
+  const locale = useLocale();
+
+  const clock = logClock(locale);
   if (logs.isLoading && logs.entries.length === 0) {
     return <ExtensionLogSkeleton />;
   }
   if (logs.error && logs.entries.length === 0) {
     return (
       <div className="space-y-2 px-4 py-3">
-        <p className="text-small-body font-medium text-destructive">Logs could not be loaded</p>
+        <p className="text-small-body font-medium text-destructive">
+          {m.extensions_logs_could_not_be_loaded({}, { locale })}
+        </p>
         <p className="text-eyebrow wrap-anywhere text-muted-foreground">{logs.error.message}</p>
         <Button onClick={logs.refetch} size="sm" type="button" variant="secondary">
-          Retry logs
+          {m.extensions_retry_logs({}, { locale })}
         </Button>
       </div>
     );
@@ -121,7 +134,7 @@ function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
   if (logs.entries.length === 0) {
     return (
       <p className="px-4 py-3 text-small-body text-muted-foreground">
-        No log lines have been recorded for this instance.
+        {m.extensions_no_log_lines_have_been_recorded_for_this({}, { locale })}
       </p>
     );
   }
@@ -137,7 +150,7 @@ function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
           key={`${entry.stream_epoch}:${entry.sequence}`}
         >
           <span className="flex items-center gap-2 font-mono text-mono-id text-muted-foreground tabular-nums">
-            <span>{formatLogClock(entry.timestamp)}</span>
+            <span>{formatLogClock(entry.timestamp, clock)}</span>
             <span aria-hidden="true">·</span>
             <span>{entry.sequence}</span>
           </span>

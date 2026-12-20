@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 /** The ten `[terminal]` keys projected from `config.toml`. */
 export const TERMINAL_SETTINGS_KEYS = [
   "default_shell",
@@ -39,6 +41,9 @@ export type TerminalSettingsProjection =
       invalidKeys: readonly TerminalSettingsKey[];
     };
 
-export function terminalSettingsInvalidKeyMessage(key: TerminalSettingsKey): string {
-  return `${key} is missing or invalid`;
+export function terminalSettingsInvalidKeyMessage(
+  key: TerminalSettingsKey,
+  locale: Locale = getLocale()
+): string {
+  return m.settings_forms_key_is_missing_or_invalid({ key }, { locale });
 }

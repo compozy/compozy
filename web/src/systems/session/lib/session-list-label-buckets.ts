@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { sessionListParentId } from "./session-hierarchy";
 import type { SharedLabelChoice, SharedLabelFacet } from "./session-labels-model";
 import type {
@@ -8,6 +10,7 @@ import type {
 import type { OfflineLabelProfileMatch } from "./session-offline-catalog";
 import { sessionRowKeyFor } from "./session-row-ref";
 import type { SessionCatalogPageResponse, SessionPayload } from "../types";
+export { labelBucketEffectiveCount, formatLabelBucketAriaLabel } from "./session-list-label-count";
 
 export interface LabelBucketSpec {
   key: string;
@@ -37,21 +40,30 @@ function sharedChoiceKey(choice: SharedLabelChoice): string {
 
 export function missingGroupDisplayName(
   facet: SharedLabelFacet | undefined,
-  groupRef: SessionLabelRef
+  groupRef: SessionLabelRef,
+  locale: Locale
 ): string {
-  return facet?.group?.name || groupRef.fallbackGroupName || groupRef.fallbackName || "label";
+  return (
+    facet?.group?.name ||
+    groupRef.fallbackGroupName ||
+    groupRef.fallbackName ||
+    m.session_list_label({}, { locale })
+  );
 }
 
-export function resolveSingleProfileLabelBuckets(options: {
-  facet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  sourceKey: string;
-  missingAxis: boolean;
-  serverBuckets: readonly SessionLabelBucket[] | undefined;
-  missingAxisTotal: number | undefined;
-}): LabelBucketSpec[] {
+export function resolveSingleProfileLabelBuckets(
+  options: {
+    facet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    sourceKey: string;
+    missingAxis: boolean;
+    serverBuckets: readonly SessionLabelBucket[] | undefined;
+    missingAxisTotal: number | undefined;
+  },
+  locale: Locale
+): LabelBucketSpec[] {
   const { facet, groupRef, sourceKey, missingAxis, serverBuckets, missingAxisTotal } = options;
-  const missingName = missingGroupDisplayName(facet, groupRef);
+  const missingName = missingGroupDisplayName(facet, groupRef, locale);
 
   if (missingAxis || !facet || !facet.group) {
     if (missingAxisTotal === undefined || missingAxisTotal <= 0) return [];
@@ -61,7 +73,7 @@ export function resolveSingleProfileLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: `No ${missingName}`,
+        name: m.session_list_no_value({ value: missingName }, { locale }),
         color: null,
         archived: false,
         count: missingAxisTotal,
@@ -124,7 +136,7 @@ export function resolveSingleProfileLabelBuckets(options: {
       bucketId: null,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: `No ${missingName}`,
+      name: m.session_list_no_value({ value: missingName }, { locale }),
       color: null,
       archived: false,
       count: missingCount,
@@ -148,15 +160,18 @@ function addSourceCount(map: Map<string, number>, key: string, delta: number) {
  * computer's own active choice order, keeping archived IDs distinct from recreated active labels,
  * rolling missing-axis profiles into `No {group}`, and hiding empty buckets.
  */
-export function aggregateMultiProfileLabelBuckets(options: {
-  computerFacet: SharedLabelFacet | undefined;
-  fallbackFacet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  entries: readonly MultiProfileHeadEntry[];
-}): LabelBucketSpec[] {
+export function aggregateMultiProfileLabelBuckets(
+  options: {
+    computerFacet: SharedLabelFacet | undefined;
+    fallbackFacet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    entries: readonly MultiProfileHeadEntry[];
+  },
+  locale: Locale
+): LabelBucketSpec[] {
   const { computerFacet, fallbackFacet, groupRef, entries } = options;
   const facet = computerFacet ?? fallbackFacet;
-  const missingName = missingGroupDisplayName(facet, groupRef);
+  const missingName = missingGroupDisplayName(facet, groupRef, locale);
 
   const choiceBySourceLabel = new Map<string, SharedLabelChoice>();
   for (const choice of computerFacet?.options ?? []) {
@@ -285,7 +300,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       countBySource: noneCountBySource,
       testIdSuffix: "none",
       foldBucketId: null,
-      name: `No ${missingName}`,
+      name: m.session_list_no_value({ value: missingName }, { locale }),
       color: null,
       archived: false,
       count: noneCount,
@@ -293,43 +308,6 @@ export function aggregateMultiProfileLabelBuckets(options: {
   }
 
   return result;
-}
-
-/**
- * Computes the effective section header count excluding unavailable profiles (`#212`).
- * Offline buckets never report cached match counts as live totals (`#250`, `#254`).
- */
-export function labelBucketEffectiveCount(
-  bucket: LabelBucketSpec,
-  unavailableSpecKeys?: ReadonlySet<string>,
-  healthyTotal?: number
-): number | undefined {
-  if (bucket.offline) return undefined;
-  if (!unavailableSpecKeys || unavailableSpecKeys.size === 0) {
-    return healthyTotal ?? bucket.count;
-  }
-  if (healthyTotal !== undefined) return healthyTotal;
-  if (!bucket.countBySource || bucket.countBySource.size === 0) return undefined;
-  let healthySum = 0;
-  let healthySources = 0;
-  for (const [sk, count] of bucket.countBySource) {
-    if (unavailableSpecKeys.has(sk)) continue;
-    healthySum += count;
-    healthySources += 1;
-  }
-  return healthySources > 0 ? healthySum : undefined;
-}
-
-/** Accessible label for a single-computer label section header. */
-export function formatLabelBucketAriaLabel(
-  bucket: LabelBucketSpec,
-  displayCount: number | undefined,
-  partial = false
-): string {
-  const base = bucket.archived ? `${bucket.name} · Archived` : bucket.name;
-  if (bucket.offline) return `${base}, cached offline matches`;
-  if (displayCount === undefined) return `${base}, count unavailable`;
-  return partial ? `${base}, ${displayCount} (partial)` : `${base}, ${displayCount}`;
 }
 
 export interface OfflineGroupedLabelBucket {
@@ -361,15 +339,18 @@ function appendBucketThreadRows(
  * Rows whose root lacks explicit `session_labels` on a profile that owns the grouping axis
  * fail closed and are omitted rather than guessing `No {group}`.
  */
-export function buildOfflineGroupedLabelBuckets(options: {
-  computerFacet: SharedLabelFacet | undefined;
-  fallbackFacet: SharedLabelFacet | undefined;
-  groupRef: SessionLabelRef;
-  byProfile: readonly OfflineLabelProfileMatch[];
-}): OfflineGroupedLabelBucket[] {
+export function buildOfflineGroupedLabelBuckets(
+  options: {
+    computerFacet: SharedLabelFacet | undefined;
+    fallbackFacet: SharedLabelFacet | undefined;
+    groupRef: SessionLabelRef;
+    byProfile: readonly OfflineLabelProfileMatch[];
+  },
+  locale: Locale
+): OfflineGroupedLabelBucket[] {
   const { computerFacet, fallbackFacet, groupRef, byProfile } = options;
   const facet = computerFacet ?? fallbackFacet;
-  const missingName = missingGroupDisplayName(facet, groupRef);
+  const missingName = missingGroupDisplayName(facet, groupRef, locale);
 
   const choiceBySourceLabel = new Map<string, SharedLabelChoice>();
   for (const choice of facet?.options ?? []) {
@@ -481,7 +462,7 @@ export function buildOfflineGroupedLabelBuckets(options: {
         bucketId: null,
         testIdSuffix: "none",
         foldBucketId: null,
-        name: `No ${missingName}`,
+        name: m.session_list_no_value({ value: missingName }, { locale }),
         color: null,
         archived: false,
         count: undefined,

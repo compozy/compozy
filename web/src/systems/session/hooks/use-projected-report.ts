@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
 
@@ -9,12 +11,12 @@ import type { SessionReportData } from "../types";
 const NO_INSTANCE = { id: "", profile_name: "" };
 
 /** Check-in reports whose picks, dispositions, read audit, and tool calls the daemon keeps live. */
-function isProjected(data: SessionReportData) {
+function isProjected(data: SessionReportData, locale: Locale) {
   return (
     data.kind === "activity" ||
     data.kind === "scheduled_briefing" ||
     data.kind === "failure" ||
-    (data.kind === "proposal" && reportPayload(data).picksTracked)
+    (data.kind === "proposal" && reportPayload(data, locale).picksTracked)
   );
 }
 
@@ -24,12 +26,14 @@ function isProjected(data: SessionReportData) {
  * keep, stand as published.
  */
 export function useProjectedReport(published: SessionReportData) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const instances = useAgentInstances(computerId);
   const instance = instances.find(candidate => candidate.id === published.instance_id);
   const { data: projected } = useQuery({
     ...agentInstanceProjectedReportsOptions(instance ?? NO_INSTANCE, computerId),
-    enabled: Boolean(instance) && isProjected(published),
+    enabled: Boolean(instance) && isProjected(published, locale),
     select: reports => reports.find(report => report.id === published.report_id) ?? null,
   });
   return { data: withProjection(published, projected), instance, instances };

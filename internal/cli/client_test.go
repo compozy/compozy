@@ -5604,3 +5604,137 @@ func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 		t.Fatalf("BulkAmendLoopNodes() = %#v, %v", amended, err)
 	}
 }
+
+func TestDaemonTransportLanguage(t *testing.T) {
+	t.Run("Should keep the HTTP method, path and decoder cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var result map[string]any
+		err := decodeJSONResponseBody(http.MethodGet, "/api/active", strings.NewReader("{"), &result)
+		assertErrorContains(t, err, "decode GET /api/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(got, "falha ao decodificar a resposta de GET /api/active") {
+			t.Fatalf("human response = %q", got)
+		}
+	})
+
+	t.Run("Should keep the required path field name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := requirePathValue("session_id", " ")
+		assertErrorContains(t, err, "session_id is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe session_id") {
+			t.Fatalf("human request = %q", got)
+		}
+	})
+}
+
+func TestAgentClientLanguage(t *testing.T) {
+	t.Run("Should retain the recovery command when the agent list cannot reach the daemon", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/active.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return nil, os.ErrNotExist
+			})},
+		}
+		_, err := client.ListAgents(t.Context(), AgentQuery{})
+		assertErrorContains(t, err, "cli: list agents: Daemon unavailable")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Daemon indisponível") || !strings.Contains(got, "compozy daemon start") ||
+			!strings.Contains(got, "GET /api/agents") {
+			t.Fatalf("agent list = %q", got)
+		}
+	})
+
+	t.Run("Should keep the role name and original parser cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{"))}, nil
+			})},
+		}
+		_, err := client.GetRole(t.Context(), "active", RoleQuery{})
+		assertErrorContains(t, err, "cli: get role: cli: decode GET /api/roles/active response")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, io.ErrUnexpectedEOF) ||
+			!strings.Contains(
+				got,
+				"falha ao consultar a função: cli: falha ao decodificar a resposta de GET /api/roles/active",
+			) {
+			t.Fatalf("role error = %q", got)
+		}
+	})
+}
+
+func TestSubagentLookupLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name       string
+		list       bool
+		english    string
+		translated string
+	}{
+		{"Should keep the parent ID", true, "session_not_found: Session active not found.",
+			"session_not_found: sessão active não encontrada."},
+		{"Should keep the subagent ID", false, "subagent_not_found: subagent active not found",
+			"subagent_not_found: subagente active não encontrado"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/sessions/active" {
+						return newHTTPResponse(200, "{\"session\":{\"id\":\"active\",\"workspace_id\":\"ws\"}}"), nil
+					}
+					return newHTTPResponse(404, "{\"code\":\"subagent_error\",\"error\":\"request refused\"}"), nil
+				})},
+			}
+			var err error
+			if item.list {
+				_, err = client.ListSessionSubagents(t.Context(), "active", SubagentListQuery{})
+			} else {
+				_, err = client.GetSubagent(t.Context(), "ws", "active")
+			}
+			if err == nil || err.Error() != item.english || cliExitCodeForError(err) != 1 {
+				t.Fatalf("subagent lookup error = %v", err)
+			}
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.HasSuffix(got, item.translated) {
+				t.Fatalf("human lookup error = %q", got)
+			}
+		})
+	}
+}
+
+func TestSupportDownloadLanguage(t *testing.T) {
+	t.Run("Should explain a missing destination before sending the request", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		err := client.DownloadSupportBundle(t.Context(), "active", nil)
+		assertErrorContains(t, err, "support bundle download writer is required")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "informe o destino para salvar o pacote de suporte") {
+			t.Fatalf("missing destination = %q", got)
+		}
+	})
+
+	t.Run("Should preserve both body errors and close the response once", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		body := &responseBodyProbe{reader: iotest.ErrReader(io.ErrUnexpectedEOF), closeErr: io.ErrClosedPipe}
+		client := &daemonClient{httpClient: &http.Client{
+			Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			}),
+		}}
+		err := client.DownloadSupportBundle(t.Context(), "active", io.Discard)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, io.ErrClosedPipe) || body.closeCalls.Load() != 1 {
+			t.Fatalf("download error = %v, closes = %d", err, body.closeCalls.Load())
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao baixar o pacote de suporte") ||
+			!strings.Contains(got, "falha ao fechar a resposta do download do pacote de suporte") {
+			t.Fatalf("human download error = %q", got)
+		}
+	})
+}

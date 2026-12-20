@@ -79,13 +79,16 @@ func (w *restartProgressWatch) observe(status SettingsRestartStatusRecord) error
 	if now.Sub(w.lastAdvance) < idle {
 		return nil
 	}
-	return fmt.Errorf(
-		"cli: daemon data upgrade %q stopped progressing at %d of %d rows for %s",
-		progress.Stage,
-		progress.Completed,
-		progress.Total,
-		idle,
-	)
+	return &cliContextError{render: func(format OutputFormat) string {
+		elapsed := idle.String()
+		if format == OutputHuman {
+			elapsed = humanDuration(elapsed)
+		}
+		return fmt.Sprintf(
+			format.label("cli: daemon data upgrade %q stopped progressing at %s of %s rows for %s"),
+			progress.Stage, format.number(progress.Completed), format.number(progress.Total), elapsed,
+		)
+	}}
 }
 
 // restartProgressPercent converts migration progress into a bounded whole percentage; an unknown

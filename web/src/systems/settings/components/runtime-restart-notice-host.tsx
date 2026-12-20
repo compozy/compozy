@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useStatus } from "@/systems/status";
 
 import { useSettingsRestart } from "../hooks/use-settings-restart";
@@ -8,6 +9,8 @@ import { settingsProductUpdate } from "../lib/update-product";
 import { SettingsRestartNotice } from "./settings-restart-notice";
 
 export function RuntimeRestartNoticeHost() {
+  const locale = useLocale();
+
   const { data } = useStatus();
   const update = useSettingsUpdate();
   const daemon = data?.daemon;
@@ -17,7 +20,7 @@ export function RuntimeRestartNoticeHost() {
   return (
     <RuntimeRestartNotice
       canRestart={
-        update.isSuccess && (dormantRestart || !settingsProductUpdate(update.data).updating)
+        update.isSuccess && (dormantRestart || !settingsProductUpdate(update.data, locale).updating)
       }
       runtime={{ ...daemon.runtime_restart, runningVersion: daemon.version }}
     />

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { createContext, useContext, useEffect } from "react";
 
 import { useAgents } from "@/systems/agent";
@@ -69,6 +71,8 @@ export function useLoopInputCatalogValue(
   workspaceId: string,
   needs: LoopInputCatalogNeeds
 ): LoopInputCatalogs {
+  const locale = useLocale();
+
   const agentsQuery = useAgents(workspaceId, { enabled: needs.entities.has("agent") });
   const skillsQuery = useSkills(workspaceId, needs.entities.has("skill"));
   const loopsQuery = useLoops(
@@ -102,7 +106,7 @@ export function useLoopInputCatalogValue(
     sessionWorkspaceId: workspaceId,
     agents: agentsQuery.data ?? [],
     agentLoading: agentsQuery.isLoading,
-    agentError: errorMessage(agentsQuery.error, "Unable to load agents."),
+    agentError: errorMessage(agentsQuery.error, m.loops_unable_to_load_agents({}, { locale })),
     entities: {
       skill: catalog(
         (skillsQuery.data ?? []).map(skill => ({
@@ -112,13 +116,13 @@ export function useLoopInputCatalogValue(
         })),
         skillsQuery.isLoading,
         skillsQuery.error,
-        "Unable to load skills."
+        m.loops_unable_to_load_skills({}, { locale })
       ),
       loop: catalog(
         loopsQuery.loops.map(loop => ({ value: loop.name, label: loop.name })),
         loopsQuery.isLoading,
         loopsQuery.error,
-        "Unable to load Loops."
+        m.loops_unable_to_load_loops({}, { locale })
       ),
       worktree: catalog(
         worktrees.map(worktree => ({
@@ -128,7 +132,7 @@ export function useLoopInputCatalogValue(
         })),
         worktreesQuery.isLoading,
         worktreesQuery.error,
-        "Unable to load worktrees."
+        m.loops_unable_to_load_worktrees({}, { locale })
       ),
       session: EMPTY_ENTITY_CATALOG,
       workspace: catalog(
@@ -139,7 +143,7 @@ export function useLoopInputCatalogValue(
         })),
         workspacesQuery.isLoading,
         workspacesQuery.error,
-        "Unable to load workspaces."
+        m.loops_unable_to_load_workspaces({}, { locale })
       ),
       secret: catalog(
         (secretsQuery.data ?? []).map(secret => ({
@@ -149,7 +153,7 @@ export function useLoopInputCatalogValue(
         })),
         secretsQuery.isLoading,
         secretsQuery.error,
-        "Unable to load secret references."
+        m.loops_unable_to_load_secret_references({}, { locale })
       ),
     },
     worktrees,
@@ -157,8 +161,10 @@ export function useLoopInputCatalogValue(
     runtimeModels: runtimeCatalog.models,
     runtimeLoading: workspaceQuery.isLoading || runtimeCatalog.loading,
     runtimeError:
-      errorMessage(workspaceQuery.error, "Unable to load runtime providers.") ??
-      runtimeCatalog.error,
+      errorMessage(
+        workspaceQuery.error,
+        m.loops_unable_to_load_runtime_providers({}, { locale })
+      ) ?? runtimeCatalog.error,
     refreshRuntime: runtimeCatalog.refresh,
     refreshingRuntime: runtimeCatalog.refreshing,
   };

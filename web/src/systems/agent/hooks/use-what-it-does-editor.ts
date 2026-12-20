@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useProfileReadScope } from "@/systems/profiles";
@@ -10,14 +12,14 @@ import { buildAuthoredFileResourceKey } from "./use-agent-authored-file-editor";
 import { usePutAgentSoul, useValidateAgentSoul } from "./use-agent-soul";
 import { useEditorDocument } from "./use-editor-document";
 
-const SAVED_COPY = "Saved. It takes effect from the next session.";
-
 /** SOUL.md behind What it does: the form, the raw file, and one guarded write. */
 export function useWhatItDoesEditor(
   agent: AgentPayload,
   workspace: string | null,
   payload: AgentSoulPayload
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const put = usePutAgentSoul();
@@ -30,12 +32,13 @@ export function useWhatItDoesEditor(
     snapshot: soulFromPayload(payload),
     compose: composeSoulFile,
     countChanges: countSoulChanges,
-    savedCopy: SAVED_COPY,
+    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session({}, { locale }),
     validate: async body => {
       const result = await validate.mutateAsync({ ...scope, params: { body, ...selector } });
       return result.valid
         ? undefined
-        : (fileProblem(result.diagnostics) ?? "Fix the file to save.");
+        : (fileProblem(result.diagnostics, locale) ??
+            m.agent_editors_fix_the_file_to_save({}, { locale }));
     },
     write: async (body, expected_digest) => {
       const result = await put.mutateAsync({

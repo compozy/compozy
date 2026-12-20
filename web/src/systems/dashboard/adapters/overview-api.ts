@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
 import {
   apiClient,
   apiRequestFailed,
@@ -46,11 +48,19 @@ export async function getHomeOverview(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch home overview", response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_home_overview({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch home overview").overview;
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_home_overview({}, { locale: getLocale() })
+  ).overview;
 }
 
 export async function getHomeActivity(
@@ -73,11 +83,19 @@ export async function getHomeActivity(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch home activity", response, error),
+      defaultApiErrorMessage(
+        m.dashboard_failed_to_fetch_home_activity({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch home activity").events;
+  return requireResponseData(
+    data,
+    response,
+    m.dashboard_failed_to_fetch_home_activity({}, { locale: getLocale() })
+  ).events;
 }
 
 /**

@@ -3,8 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -68,16 +66,16 @@ func resolveLocalClientTarget(deps commandDeps, homePaths compozyconfig.HomePath
 
 func currentWorkingDirectory(deps commandDeps) (string, error) {
 	if deps.getwd == nil {
-		return "", errors.New("cli: getwd dependency is required")
+		return "", cliErrorf("cli: getwd dependency is required")
 	}
 
 	wd, err := deps.getwd()
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve current working directory: %w", err)
+		return "", wrapCLIError("cli: resolve current working directory", err)
 	}
 	wd = strings.TrimSpace(wd)
 	if wd == "" {
-		return "", errors.New("cli: current working directory is empty")
+		return "", cliErrorf("cli: current working directory is empty")
 	}
 	return wd, nil
 }

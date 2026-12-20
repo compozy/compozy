@@ -1,48 +1,6 @@
-export const LAYOUT_FILE_UNREADABLE = "The selected file could not be read.";
-export const LAYOUT_FILE_NOT_A_DOCUMENT = "The selected file is not a layout document.";
+import { LayoutEditorError } from "./window-manager-layout-errors";
 
-/**
- * Refusals that are not about the document: the project or profile is gone, or
- * this caller may not act on it. Retrying the same file cannot help, and the
- * file is not to blame.
- */
-export const LAYOUT_SCOPE_UNAVAILABLE =
-  "Layouts for this project and profile aren't available here.";
-
-/** What the editor says when a document it sent for conversion does not come back. */
-export interface LayoutConversionMessages {
-  /** The daemon read the document and refused it: a version or shape it does not accept. */
-  refused: string;
-  /** The request was over the daemon's body limit before the document was read. */
-  tooLarge: string;
-  /**
-   * The check did not finish (daemon unreachable, unexpected answer) or ran
-   * against a revision the editor has since moved past: trying again works.
-   */
-  failed: string;
-}
-
-export const LAYOUT_FILE_CONVERSION: LayoutConversionMessages = {
-  refused: "CompozyOS can't open this layout document. It may come from a newer version.",
-  tooLarge: "This layout document is too large to open.",
-  failed: "Couldn't check the layout file. Try again.",
-};
-
-const SAVED_LAYOUT_REFUSED = "This saved layout could not be opened.";
-
-export const SAVED_LAYOUT_CONVERSION: LayoutConversionMessages = {
-  refused: SAVED_LAYOUT_REFUSED,
-  tooLarge: SAVED_LAYOUT_REFUSED,
-  failed: "Couldn't open this saved layout. Try again.",
-};
-
-/** A failure the editor already words for people; its message is shown as is. */
-export class LayoutImportError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LayoutImportError";
-  }
-}
+export type LayoutConversionSource = "file" | "saved";
 
 /**
  * Reads an imported file into the wire object the daemon converts. A file that
@@ -54,21 +12,21 @@ export async function readLayoutFile(file: File): Promise<Record<string, unknown
   try {
     text = await file.text();
   } catch {
-    throw new LayoutImportError(LAYOUT_FILE_UNREADABLE);
+    throw new LayoutEditorError("readFile");
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new LayoutImportError(LAYOUT_FILE_NOT_A_DOCUMENT);
+    throw new LayoutEditorError("invalidFile");
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new LayoutImportError(LAYOUT_FILE_NOT_A_DOCUMENT);
+    throw new LayoutEditorError("invalidFile");
   }
   return value as Record<string, unknown>;
 }
 
-type ConversionFailure = keyof LayoutConversionMessages | "scope";
+type ConversionFailure = "refused" | "tooLarge" | "failed" | "scope";
 
 interface DaemonAnswer {
   status: number;
@@ -121,9 +79,13 @@ function conversionFailure(cause: unknown): ConversionFailure {
  */
 export function layoutConversionError(
   cause: unknown,
-  messages: LayoutConversionMessages
-): LayoutImportError {
-  if (cause instanceof LayoutImportError) return cause;
+  source: LayoutConversionSource
+): LayoutEditorError {
+  if (cause instanceof LayoutEditorError) return cause;
   const failure = conversionFailure(cause);
-  return new LayoutImportError(failure === "scope" ? LAYOUT_SCOPE_UNAVAILABLE : messages[failure]);
+  if (failure === "scope") return new LayoutEditorError("scope");
+  if (source === "saved") {
+    return new LayoutEditorError(failure === "failed" ? "savedFailed" : "savedRefused");
+  }
+  return new LayoutEditorError(failure);
 }

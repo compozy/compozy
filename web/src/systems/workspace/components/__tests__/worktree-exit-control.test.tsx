@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionCreateProvider, createSessionCreateStore } from "@/systems/session";
 import { statusKeys } from "@/systems/status/lib/query-keys";
@@ -5,7 +6,12 @@ import { prepareWorktreeExitPlan, runWorktreeExitAction } from "../../adapters/w
 import { useWorktreeDetailContext } from "../../hooks/use-worktree-detail-context";
 import { workspaceKeys } from "../../lib/query-keys";
 import { buildWorktreeFixture } from "../../mocks/worktree-fixtures";
-import { exitPlanOpenPrFixture } from "../../mocks/worktree-exit-fixtures";
+import {
+  exitPlanNoRemoteFixture,
+  exitPlanOpenPrFixture,
+  exitPlanViewPrFixture,
+  forgeCapabilitiesFixture,
+} from "../../mocks/worktree-exit-fixtures";
 import type { WorktreeExitPlanPayload } from "../../types";
 import { WorktreePrDialog } from "../worktree-pr-dialog";
 
@@ -14,10 +20,33 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { toWorktreeExitLadder } from "../../lib/worktree-exit-ladder";
-import { exitPlanNoRemoteFixture } from "../../mocks/worktree-exit-fixtures";
 import { WorktreeExitControl } from "../worktree-exit-control";
 
 describe("WorktreeExitControl", () => {
+  it("Should translate the GitHub action and keep the original action and other providers' labels", async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    const ladder = toWorktreeExitLadder(exitPlanViewPrFixture);
+    const view = render(
+      <LocaleProvider locale="pt-BR">
+        <WorktreeExitControl ladder={ladder} onAction={onAction} />
+      </LocaleProvider>
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ver PR" }));
+    expect(onAction).toHaveBeenCalledWith(ladder.primary);
+    expect(ladder.primary?.label).toBe("View PR");
+    view.rerender(
+      <LocaleProvider locale="pt-BR">
+        <WorktreeExitControl
+          ladder={{ ...ladder, forge: { ...forgeCapabilitiesFixture, provider: "other" } }}
+          onAction={onAction}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("button", { name: "View PR" })).toBeEnabled();
+  });
+
   it("Should reveal daemon-computed alternatives without breaking the menu", async () => {
     const user = userEvent.setup();
 
@@ -65,6 +94,36 @@ function ColdWorktreeExit({ onPrepareError }: { onPrepareError?: (message: strin
 }
 
 describe("PR action preparation", () => {
+  it("Should translate GitHub actions in place and submit the unmodified PR draft", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const dialog = (
+      <WorktreePrDialog
+        open
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+        worktreeName="payments"
+        ladder={toWorktreeExitLadder(exitPlanOpenPrFixture)}
+        prefill={exitPlanOpenPrFixture.pr_prefill ?? undefined}
+      />
+    );
+    const view = render(<LocaleProvider locale="en">{dialog}</LocaleProvider>);
+    expect(screen.getByRole("button", { name: "Open PR" })).toBeEnabled();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Keep Open PR verbatim");
+
+    view.rerender(<LocaleProvider locale="pt-BR">{dialog}</LocaleProvider>);
+    expect(screen.getByLabelText("Título")).toBe(title);
+    expect(screen.getByRole("button", { name: "Abrir PR" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Ações do PR" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Abrir PR (rascunho)" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ key: "draft" }), {
+      title: "Keep Open PR verbatim",
+      body: exitPlanOpenPrFixture.pr_prefill?.body,
+    });
+  });
+
   it("Should resolve a cold native capability before opening the PR dialog", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const prepared = { ...exitPlanOpenPrFixture, worktree_id: "wt_cold" };

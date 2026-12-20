@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -61,10 +60,10 @@ func (options *agentInstanceOptions) bindPreview(cmd *cobra.Command) {
 
 func (options *agentInstanceOptions) validatePreview(cmd *cobra.Command) error {
 	if options.readPreview && options.dryRun {
-		return withCommandExitCode(2, errors.New("conflicting_check_mode"))
+		return withCommandExitCode(2, cliErrorf("conflicting_check_mode"))
 	}
 	if !options.readPreview && (cmd.Flags().Changed("instruction") || cmd.Flags().Changed("require-read")) {
-		return withCommandExitCode(2, errors.New("preview_fields_require_read_preview"))
+		return withCommandExitCode(2, cliErrorf("preview_fields_require_read_preview"))
 	}
 	options.request.DryRun = options.dryRun
 	if options.readPreview {
@@ -84,33 +83,33 @@ func (options *agentInstanceOptions) validatePreview(cmd *cobra.Command) error {
 func readAuditText(a agentinstance.ReadAudit, calls []agentinstance.CheckInToolCall) string {
 	var b strings.Builder
 	if a.ReadStatus != "" {
-		fmt.Fprintf(&b, "  Read status %s\n", a.ReadStatus)
+		fmt.Fprintf(&b, humanLabel("  Read status %s\n"), humanCheckResult(a.ReadStatus))
 	}
 	for _, r := range a.UnsatisfiedReads {
-		fmt.Fprintf(&b, "  %s %s\n", r.ReadID, r.Reason)
+		fmt.Fprintf(&b, "  %s %s\n", r.ReadID, humanCheckReason(r.Reason))
 	}
 	for _, e := range a.ReadEvidence {
 		fmt.Fprintf(
 			&b,
-			"  %s %s #%d %s %s complete=%t %s\n",
+			humanLabel("  %s %s #%d %s %s complete=%s %s\n"),
 			e.ReadID,
 			e.ToolID,
 			e.CallSeq,
 			e.ResourceRef,
 			e.BaselineRef,
-			e.Complete,
+			humanBool(e.Complete),
 			e.Summary,
 		)
 	}
 	for _, c := range calls {
 		fmt.Fprintf(
 			&b,
-			"  %d %s %s %s %s %s %s matched=%s\n",
+			humanLabel("  %d %s %s %s %s %s %s matched=%s\n"),
 			c.Seq,
 			c.ToolID,
-			c.Access,
-			c.Outcome,
-			c.Decision,
+			humanLabel(c.Access),
+			humanCheckResult(c.Outcome),
+			humanLabel(c.Decision),
 			c.DenyReason,
 			c.ErrorCode,
 			strings.Join(c.MatchedReadIDs, ","),

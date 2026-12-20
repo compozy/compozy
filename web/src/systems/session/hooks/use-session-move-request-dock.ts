@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { use, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -24,6 +26,8 @@ export function useSessionMoveRequestDock(input: {
   computerId: ComputerId;
   openInThisWindow?: (session: SessionPayload) => void;
 }) {
+  const locale = useLocale();
+
   const { session, request, computerId } = input;
   const [confirming, setConfirming] = useState(false);
   const access = useSessionMoveAccess();
@@ -54,14 +58,19 @@ export function useSessionMoveRequestDock(input: {
       });
     },
     onError: error =>
-      toast.error(error instanceof Error ? error.message : "Couldn't dismiss the move request."),
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : m.session_actions_couldnt_dismiss_the_move_request({}, { locale })
+      ),
   });
 
   const feedback = sessionMoveRequestFeedback(
     sessionMoveRequestStatus(request, session.computer_move),
     confirming,
     dialog,
-    { upgrade: access.upgrade, link: access.openComputers }
+    { upgrade: access.upgrade, link: access.openComputers },
+    locale
   );
   return {
     ...feedback,

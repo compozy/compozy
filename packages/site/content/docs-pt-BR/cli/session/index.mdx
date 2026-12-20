@@ -1,0 +1,102 @@
+---
+title: "compozy session"
+description: "Gerenciar sessões do CompozyOS"
+---
+
+## compozy session
+
+Gerenciar sessões do CompozyOS
+
+### Opções
+
+```
+  -h, --help   ajuda para session
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                | Descrição                                                                                           |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [compozy session approve](/docs/cli/session/approve)                   | Aprovar ou rejeitar uma solicitação de permissão pendente da sessão                                 |
+| [compozy session archive](/docs/cli/session/archive)                   | Arquivar uma sessão parada ou usar --stop para parar e arquivar uma sessão ativa                    |
+| [compozy session attachments](/docs/cli/session/attachments)           | Gerenciar anexos da sessão                                                                          |
+| [compozy session changes](/docs/cli/session/changes)                   | Ler a branch da sessão ou as alterações sem commit                                                  |
+| [compozy session checkpoints](/docs/cli/session/checkpoints)           | Listar mensagens do usuário que permitem voltar a esse ponto da sessão                              |
+| [compozy session clarify](/docs/cli/session/clarify)                   | Gerenciar perguntas ativas da sessão                                                                |
+| [compozy session cleanup](/docs/cli/session/cleanup)                   | Excluir sessões arquivadas em lote, em segundo plano                                                |
+| [compozy session commands](/docs/cli/session/commands)                 | Listar comandos disponíveis para uma sessão                                                         |
+| [compozy session compact](/docs/cli/session/compact)                   | Solicitar a compactação nativa do agente e aguardar seu turno (experimental)                        |
+| [compozy session continue](/docs/cli/session/continue)                 | Continuar uma sessão com outro agente, runtime ou rota declarada                                    |
+| [compozy session events](/docs/cli/session/events)                     | Ler eventos da sessão                                                                               |
+| [compozy session folder](/docs/cli/session/folder)                     | Organizar sessões em pastas                                                                         |
+| [compozy session fork](/docs/cli/session/fork)                         | Criar uma sessão derivada com o mesmo agente e o histórico completo ou até uma mensagem e seu turno |
+| [compozy session goal](/docs/cli/session/goal)                         | Gerenciar uma Meta criada na sessão                                                                 |
+| [compozy session health](/docs/cli/session/health)                     | Consultar a integridade da sessão e a possibilidade de reativação                                   |
+| [compozy session history](/docs/cli/session/history)                   | Mostrar o histórico da sessão por turno                                                             |
+| [compozy session input](/docs/cli/session/input)                       | Gerenciar entradas pendentes da sessão                                                              |
+| [compozy session inspect](/docs/cli/session/inspect)                   | Inspecionar a integridade da sessão, a auditoria de reativações e a correlação de políticas         |
+| [compozy session interactions](/docs/cli/session/interactions)         | Listar perguntas e solicitações de permissão pendentes da sessão                                    |
+| [compozy session label](/docs/cli/session/label)                       | Gerenciar etiquetas de sessão de um perfil                                                          |
+| [compozy session label-group](/docs/cli/session/label-group)           | Gerenciar grupos de etiquetas de sessão                                                             |
+| [compozy session labels](/docs/cli/session/labels)                     | Ler ou alterar as etiquetas de uma sessão raiz                                                      |
+| [compozy session later](/docs/cli/session/later)                       | Mover uma sessão e suas sessões filhas para Mais tarde                                              |
+| [compozy session link](/docs/cli/session/link)                         | Listar ou vincular trabalho a uma sessão                                                            |
+| [compozy session list](/docs/cli/session/list)                         | Listar sessões                                                                                      |
+| [compozy session mark-seen](/docs/cli/session/mark-seen)               | Marcar as pendências da sessão como vistas                                                          |
+| [compozy session mcp](/docs/cli/session/mcp)                           | Mostrar os servidores MCP disponíveis para uma sessão                                               |
+| [compozy session move](/docs/cli/session/move)                         | Mover uma sessão para uma pasta ou de volta para a raiz do workspace                                |
+| [compozy session move-to-computer](/docs/cli/session/move-to-computer) | Continuar uma sessão em outro computador                                                            |
+| [compozy session move-to-profile](/docs/cli/session/move-to-profile)   | Copiar uma sessão parada para outro perfil e arquivar a original                                    |
+| [compozy session new](/docs/cli/session/new)                           | Criar uma nova sessão                                                                               |
+| [compozy session outline](/docs/cli/session/outline)                   | Listar mensagens do operador e prévias de respostas no histórico retido da sessão                   |
+| [compozy session panel](/docs/cli/session/panel)                       | Ler painéis de sessão de extensões (experimental)                                                   |
+| [compozy session pending](/docs/cli/session/pending)                   | Listar interações pendentes da sessão                                                               |
+| [compozy session pin](/docs/cli/session/pin)                           | Fixar uma sessão acima da lista de sessões                                                          |
+| [compozy session pr](/docs/cli/session/pr)                             | Mostrar a pull request vinculada à branch da sessão                                                 |
+| [compozy session processes](/docs/cli/session/processes)               | Listar processos da sessão e portas em escuta                                                       |
+| [compozy session prompt](/docs/cli/session/prompt)                     | Enviar um prompt a uma sessão                                                                       |
+| [compozy session prompt-cancel](/docs/cli/session/prompt-cancel)       | Cancelar o prompt ativo da sessão                                                                   |
+| [compozy session recap](/docs/cli/session/recap)                       | Mostrar o resumo determinístico da sessão                                                           |
+| [compozy session release-checkout](/docs/cli/session/release-checkout) | Liberar uma worktree retida por uma sessão transferida                                              |
+| [compozy session remove](/docs/cli/session/remove)                     | Remover uma sessão e seu histórico salvo                                                            |
+| [compozy session rename](/docs/cli/session/rename)                     | Renomear uma sessão do usuário                                                                      |
+| [compozy session reorder](/docs/cli/session/reorder)                   | Fixar uma ordem manual das sessões em uma pasta ou na raiz do workspace                             |
+| [compozy session repair](/docs/cli/session/repair)                     | Inspecionar e reparar uma transcrição de sessão interrompida                                        |
+| [compozy session reparent](/docs/cli/session/reparent)                 | Mover uma sessão de primeiro nível para dentro de outra ou devolvê-la ao primeiro nível             |
+| [compozy session resume](/docs/cli/session/resume)                     | Conectar a uma sessão que permite retomada                                                          |
+| [compozy session resume-later](/docs/cli/session/resume-later)         | Retirar uma sessão de Mais tarde sem iniciá-la                                                      |
+| [compozy session rewind](/docs/cli/session/rewind)                     | Voltar ao ponto anterior a uma mensagem do usuário                                                  |
+| [compozy session runtime](/docs/cli/session/runtime)                   | Gerenciar o runtime padrão dos próximos prompts da sessão                                           |
+| [compozy session search](/docs/cli/session/search)                     | Buscar em toda a transcrição retida da sessão                                                       |
+| [compozy session side](/docs/cli/session/side)                         | Abrir, listar, promover e excluir conversas paralelas                                               |
+| [compozy session soul](/docs/cli/session/soul)                         | Gerenciar snapshots de Soul da sessão                                                               |
+| [compozy session status](/docs/cli/session/status)                     | Mostrar o status da sessão                                                                          |
+| [compozy session stop](/docs/cli/session/stop)                         | Parar uma sessão                                                                                    |
+| [compozy session subagents](/docs/cli/session/subagents)               | Listar subagentes de uma sessão                                                                     |
+| [compozy session tool-grant](/docs/cli/session/tool-grant)             | Gerenciar permissões de ferramentas de uma sessão                                                   |
+| [compozy session unarchive](/docs/cli/session/unarchive)               | Restaurar uma sessão arquivada                                                                      |
+| [compozy session unlink](/docs/cli/session/unlink)                     | Desvincular o trabalho sem excluí-lo                                                                |
+| [compozy session unpin](/docs/cli/session/unpin)                       | Desafixar uma sessão para que volte à posição original na lista                                     |
+| [compozy session usage](/docs/cli/session/usage)                       | Mostrar tokens, contexto e origem dos custos da sessão                                              |
+| [compozy session wait](/docs/cli/session/wait)                         | Aguardar um estado da sessão                                                                        |
+| [compozy session worktree](/docs/cli/session/worktree)                 | Alterar o local de execução de uma sessão ociosa sem recriá-la                                      |

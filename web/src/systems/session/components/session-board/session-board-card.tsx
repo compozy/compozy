@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { use, useContext, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
@@ -356,6 +358,8 @@ function SessionBoardCardButton({
   selection: CardSelection | null;
   labelsSlot?: ReactNode;
 }) {
+  const locale = useLocale();
+
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
@@ -366,7 +370,7 @@ function SessionBoardCardButton({
   const effectiveComputer = props.computerId ?? sessionComputerOf(props.session);
   const draft = useSessionHasDraft(props.session.id, effectiveComputer);
   const links = props.session.linked_work;
-  const more = links ? summaryMoreLabel(links) : null;
+  const more = links ? summaryMoreLabel(links, locale) : null;
   const metaExtra =
     more || metaStatus ? (
       <>
@@ -414,10 +418,12 @@ function SessionBoardCardCheckbox({
   session: SessionBoardPayload;
   selection: CardSelection;
 }) {
+  const locale = useLocale();
+
   const title = useSessionDisplayTitle(session);
   return (
     <Checkbox
-      aria-label={`Select ${title}`}
+      aria-label={m.session_board_select_title({ title }, { locale })}
       checked={selection.selected}
       className={cn(
         SESSION_BOARD_CARD_CHECKBOX,

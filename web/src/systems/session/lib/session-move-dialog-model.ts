@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * The move dialog's view model (`_uiux.md` S2, UT-062): which computer is chosen, whether the
  * move can start, the primary label and the notes that apply to the chosen computer. Containers
@@ -58,11 +60,11 @@ export function sessionMoveInitialTarget(
   return targets.find(isSessionMoveTargetSelectable)?.computerId ?? null;
 }
 
-function primaryLabelOf(target: SessionMoveTargetRow | null): string {
-  if (!target) return "Move";
-  if (target.releaseHold) return "Release and move";
-  if (target.clone) return "Add project and move";
-  return `Move to ${target.name}`;
+function primaryLabelOf(target: SessionMoveTargetRow | null, locale: Locale): string {
+  if (!target) return m.session_management_move({}, { locale });
+  if (target.releaseHold) return m.session_management_release_and_move({}, { locale });
+  if (target.clone) return m.session_management_add_project_and_move({}, { locale });
+  return m.session_management_move_target({ name: target.name }, { locale });
 }
 
 /** Notes for the chosen computer, in reading order. The dialog shows only what is true. */
@@ -86,7 +88,10 @@ function notesOf(
   return notes;
 }
 
-export function sessionMoveDialogModel(input: SessionMoveDialogModelInput): SessionMoveDialogModel {
+export function sessionMoveDialogModel(
+  input: SessionMoveDialogModelInput,
+  locale: Locale = getLocale()
+): SessionMoveDialogModel {
   const target = input.targets.find(row => row.computerId === input.selectedId) ?? null;
   const selectable = target !== null && isSessionMoveTargetSelectable(target);
   const chosen = selectable ? target : null;
@@ -94,7 +99,7 @@ export function sessionMoveDialogModel(input: SessionMoveDialogModelInput): Sess
     empty: input.targets.length === 0,
     target,
     canSubmit: selectable,
-    primaryLabel: primaryLabelOf(chosen),
+    primaryLabel: primaryLabelOf(chosen, locale),
     notes: notesOf(input, chosen),
     releaseHold: chosen?.releaseHold ?? null,
     defaultProfile: chosen?.defaultProfile ?? null,

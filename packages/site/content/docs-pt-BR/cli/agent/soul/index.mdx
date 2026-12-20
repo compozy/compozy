@@ -1,0 +1,45 @@
+---
+title: "compozy agent soul"
+description: "Inspecionar e gerenciar arquivos SOUL.md de agentes"
+---
+
+## compozy agent soul
+
+Inspecionar e gerenciar arquivos SOUL.md de agentes
+
+### Opções
+
+```
+  -h, --help   ajuda para soul
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                      | Descrição                                          |
+| ------------------------------------------------------------ | -------------------------------------------------- |
+| [compozy agent soul delete](/docs/cli/agent/soul/delete)     | Excluir SOUL.md pelo editor gerenciado             |
+| [compozy agent soul history](/docs/cli/agent/soul/history)   | Listar as revisões gerenciadas de Soul             |
+| [compozy agent soul inspect](/docs/cli/agent/soul/inspect)   | Inspecionar o Soul efetivo de um agente            |
+| [compozy agent soul rollback](/docs/cli/agent/soul/rollback) | Restaurar SOUL.md para uma revisão gerenciada      |
+| [compozy agent soul validate](/docs/cli/agent/soul/validate) | Validar uma proposta de Soul ou o SOUL.md atual    |
+| [compozy agent soul write](/docs/cli/agent/soul/write)       | Criar ou substituir SOUL.md pelo editor gerenciado |

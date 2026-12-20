@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 import { Link } from "@tanstack/react-router";
 
@@ -21,15 +23,17 @@ interface PolicySectionProps {
 
 /** Where extensions come from / Trust / Manage — the prototype's three-group split. */
 export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps) {
+  const locale = useLocale();
+
   return (
     <>
       <SettingsGroup
         data-testid="settings-page-extensions-source-section"
-        title="Where extensions come from"
+        title={m.web_routes_where_extensions_come_from({}, { locale })}
       >
         <SettingsFieldRow
           data-testid="settings-page-extensions-policy-github-enabled"
-          help="Install extensions from GitHub releases"
+          help={m.web_routes_install_extensions_from_github_releases({}, { locale })}
           label="GitHub"
           control={
             <Switch
@@ -52,7 +56,7 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
         />
         <SettingsFieldRow
           data-testid="settings-page-extensions-policy-git-enabled"
-          help="Install extensions by cloning a Git repository"
+          help={m.web_routes_install_extensions_by_cloning_a_git_repository({}, { locale })}
           label="Git"
           control={
             <Switch
@@ -74,17 +78,20 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
 
       <SettingsGroup
         data-testid="settings-page-extensions-trust-section"
-        description="Unverified extensions run with the same access as verified ones — allow them only when you trust the author."
-        title="Trust"
+        description={m.web_routes_unverified_extensions_run_with_the_same_access_as({}, { locale })}
+        title={m.web_routes_trust({}, { locale })}
       >
         <SettingsFieldRow
           data-testid="settings-page-extensions-policy-allow-unverified"
-          help="Unverified extensions can be installed after an explicit warning"
+          help={m.web_routes_unverified_extensions_can_be_installed_after_an_explicit(
+            {},
+            { locale }
+          )}
           description={<SettingsLiveChip />}
-          label="Allow unverified extensions"
+          label={m.web_routes_allow_unverified_extensions({}, { locale })}
           control={
             <Switch
-              aria-label="Allow unverified extensions"
+              aria-label={m.web_routes_allow_unverified_extensions({}, { locale })}
               checked={draft.trust.allow_unverified}
               data-testid="settings-page-extensions-policy-allow-unverified-input"
               disabled={!canMutate}
@@ -100,10 +107,13 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
         />
       </SettingsGroup>
 
-      <SettingsGroup data-testid="settings-page-extensions-manage-section" title="Manage">
+      <SettingsGroup
+        data-testid="settings-page-extensions-manage-section"
+        title={m.web_routes_manage({}, { locale })}
+      >
         <SettingLinkRow
           data-testid="settings-page-extensions-link-installed"
-          label="Installed extensions"
+          label={m.web_routes_installed_extensions({}, { locale })}
           render={<Link to="/marketplace" />}
         />
       </SettingsGroup>
@@ -111,8 +121,8 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
       <SettingsAdvancedFold data-testid="settings-page-extensions-advanced">
         <SettingsFieldRow
           data-testid="settings-page-extensions-policy-github-base-url"
-          help="Endpoint used for GitHub installs and search"
-          label="GitHub API URL"
+          help={m.web_routes_endpoint_used_for_github_installs_and_search({}, { locale })}
+          label={m.web_routes_github_api_url({}, { locale })}
           control={
             <Input
               className="w-72 font-mono"

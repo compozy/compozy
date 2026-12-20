@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import { requestSessionSideToggle, requestWindowSessionRewindPicker } from "@/systems/session";
@@ -59,7 +61,13 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
       try {
         await bridge.toggleDevTools(tabId);
       } catch {
-        notifyUser({ message: "Could not toggle DevTools for this Browser tab.", tone: "error" });
+        notifyUser({
+          message: m.shell_commands_could_not_toggle_dev_tools_for_this_browser(
+            {},
+            { locale: getLocale() }
+          ),
+          tone: "error",
+        });
       }
     },
   ],

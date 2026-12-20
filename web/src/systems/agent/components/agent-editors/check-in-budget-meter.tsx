@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Truthful Daily Budget meter shared between `CheckInBudgetCard` and the right rail.
  * Strictly numeric + status pills + HelpTip — active budget alerts live once in `CheckInBudgetCard`.
@@ -21,7 +23,9 @@ export function CheckInBudgetMeter({
   compact = false,
   className,
 }: CheckInBudgetMeterProps) {
-  const meter = formatDailyBudgetMeter(instance);
+  const locale = useLocale();
+
+  const meter = formatDailyBudgetMeter(instance, locale);
 
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="daily-budget-meter">
@@ -29,26 +33,28 @@ export function CheckInBudgetMeter({
         <span className="flex items-center gap-1.5 text-small-body font-medium text-fg tabular-nums">
           <span>{meter.primary}</span>
           {!compact && meter.hasUnpricedUsage && !meter.isPausedByBudget ? (
-            <HelpTip label="About unpriced model usage">
-              One or more turns used unpriced models, so actual spend may exceed the estimated
-              subtotal shown.
+            <HelpTip label={m.agent_editors_about_unpriced_model_usage({}, { locale })}>
+              {m.agent_editors_one_or_more_turns_used_unpriced_models_so({}, { locale })}
             </HelpTip>
           ) : null}
         </span>
         {meter.isPausedByBudget ? (
           <Pill size="xs" tone="warning">
-            Paused
+            {m.agent_editors_paused({}, { locale })}
           </Pill>
         ) : meter.hasUnpricedUsage ? (
           <Pill size="xs" tone="warning">
-            Unpriced usage
+            {m.agent_editors_unpriced_usage({}, { locale })}
           </Pill>
         ) : null}
       </div>
 
       {meter.ratio !== null ? (
         <div
-          aria-label={`Daily budget usage ${meter.fillPct}%`}
+          aria-label={m.agent_editors_daily_budget_usage_fill_pct(
+            { fill_pct: meter.fillPct },
+            { locale }
+          )}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={meter.fillPct}
@@ -67,7 +73,9 @@ export function CheckInBudgetMeter({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-eyebrow text-subtle tabular-nums">
         <span>{meter.secondary}</span>
-        {!compact && meter.hasAnyCap ? <span>Resets 00:00</span> : null}
+        {!compact && meter.hasAnyCap ? (
+          <span>{m.agent_editors_resets_00_00({}, { locale })}</span>
+        ) : null}
       </div>
     </div>
   );

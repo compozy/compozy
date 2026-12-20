@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useState } from "react";
 import { Button, Pill, Spinner, Textarea } from "@compozy/ui";
 import {
@@ -13,6 +15,8 @@ export interface BrowserSurfaceProps extends StreamSurfaceProps {
 }
 
 export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
+  const locale = useLocale();
+
   const { scope, tab, agentName } = props;
   const {
     stream,
@@ -39,7 +43,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {!redacted && (
         <canvas
           ref={canvas}
-          aria-label="Browser page"
+          aria-label={m.browser_browser_page({}, { locale })}
           tabIndex={canInput ? 0 : -1}
           style={{ cursor: pageCursor }}
           className="block max-w-none shrink-0 touch-none outline-none focus-visible:shadow-focus-inset"
@@ -49,7 +53,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
         <Textarea
           ref={keyboard}
           tabIndex={-1}
-          aria-label="Browser keyboard input"
+          aria-label={m.browser_browser_keyboard_input({}, { locale })}
           className="pointer-events-none absolute top-0 left-0 size-px min-h-0 resize-none overflow-hidden border-0 p-0 opacity-0"
           autoCapitalize="off"
           autoComplete="off"
@@ -87,6 +91,8 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
 type BrowserStream = ReturnType<typeof useHeadlessBrowserSurface>["stream"];
 
 function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: boolean }) {
+  const locale = useLocale();
+
   const [delayed, setDelayed] = useState(false);
   const retrying = stream.state === "reconnecting";
   useEffect(() => {
@@ -100,7 +106,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
   if (retrying && !delayed && !redacted)
     return (
       <Pill role="status" className="absolute top-2 right-2">
-        Reconnecting…
+        {m.browser_reconnecting({}, { locale })}
       </Pill>
     );
   const stopped = stream.state === "error" || stream.state === "elsewhere";
@@ -109,7 +115,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
     <>
       {stream.state === "degraded" && (
         <Pill className="absolute top-2 right-2" tone="warning">
-          {stream.reason || "Reduced quality"}
+          {stream.reason || m.browser_reduced_quality({}, { locale })}
         </Pill>
       )}
       {(redacted || stopped || connecting) && (
@@ -119,7 +125,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
           data-state={stream.state}
         >
           {redacted ? (
-            "Vault protected · Page hidden"
+            m.browser_vault_protected_page_hidden({}, { locale })
           ) : (
             <StreamConnection stream={stream} stopped={stopped} />
           )}
@@ -130,13 +136,17 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
 }
 
 function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped: boolean }) {
+  const locale = useLocale();
+
   if (stopped) {
     const elsewhere = stream.state === "elsewhere";
     return (
       <>
-        {elsewhere ? "Shown in another window" : (stream.reason ?? "This tab is closed.")}
+        {elsewhere
+          ? m.browser_shown_in_another_window({}, { locale })
+          : (stream.reason ?? m.browser_this_tab_is_closed({}, { locale }))}
         <Button variant="secondary" size="sm" onClick={elsewhere ? stream.showHere : stream.retry}>
-          {elsewhere ? "Show here" : "Reconnect"}
+          {elsewhere ? m.browser_show_here({}, { locale }) : m.browser_reconnect({}, { locale })}
         </Button>
       </>
     );
@@ -144,7 +154,9 @@ function StreamConnection({ stream, stopped }: { stream: BrowserStream; stopped:
   return (
     <>
       <Spinner />
-      {stream.state === "connecting" ? "Connecting…" : "Reconnecting…"}
+      {stream.state === "connecting"
+        ? m.browser_connecting({}, { locale })
+        : m.browser_reconnecting({}, { locale })}
     </>
   );
 }

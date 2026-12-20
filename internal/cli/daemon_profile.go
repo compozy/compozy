@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/profiling"
@@ -43,10 +44,10 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
 		ValidArgs: []string{"cpu", "heap", "allocs", "goroutine", "mutex", "block", "threadcreate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := profiling.Validate(args[0], seconds); err != nil {
-				return err
+				return daemonProfileFailure(err, args[0])
 			}
 			if cmd.Flags().Changed("seconds") && !profiling.Windowed(args[0]) {
-				return errors.New("cli: --seconds applies only to cpu, mutex and block")
+				return cliErrorf("cli: --seconds applies only to cpu, mutex and block")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -54,13 +55,13 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
 			}
 			profiler, ok := client.(daemonProfileClient)
 			if !ok {
-				return errors.New("cli: daemon client does not support profiling")
+				return cliErrorf("cli: daemon client does not support profiling")
 			}
 			if err := writeDaemonProfile(cmd.Context(), profiler, args[0], seconds, file); err != nil {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{
-				human:     func() (string, error) { return "Profile saved to " + file + "\n", nil },
+				human:     func() (string, error) { return humanLabel("Profile saved to ") + file + "\n", nil },
 				jsonValue: map[string]string{"kind": args[0], "path": file},
 			})
 		},
@@ -81,7 +82,7 @@ func writeDaemonProfile(
 ) (err error) {
 	file, err := os.CreateTemp(filepath.Dir(path), ".profile-*.pprof")
 	if err != nil {
-		return fmt.Errorf("cli: create profile file: %w", err)
+		return wrapCLIError("cli: create profile file", err)
 	}
 	defer func() {
 		if closeErr := file.Close(); closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
@@ -98,17 +99,17 @@ func writeDaemonProfile(
 		return err
 	}
 	if err := os.Rename(file.Name(), path); err != nil {
-		return fmt.Errorf("cli: save profile: %w", err)
+		return wrapCLIError("cli: save profile", err)
 	}
 	return nil
 }
 
 func (c *daemonClient) CaptureDaemonProfile(ctx context.Context, kind string, seconds int, dst io.Writer) (err error) {
 	if c.target.kind != clientTargetLocal || c.target.computerID != "" {
-		return errors.New("cli: profiling requires a local Unix socket connection")
+		return cliErrorf("cli: profiling requires a local Unix socket connection")
 	}
 	if err := profiling.Validate(kind, seconds); err != nil {
-		return err
+		return daemonProfileFailure(err, kind)
 	}
 	query := url.Values{}
 	if profiling.Windowed(kind) {
@@ -130,8 +131,48 @@ func (c *daemonClient) CaptureDaemonProfile(ctx context.Context, kind string, se
 		)
 	}()
 	if response.StatusCode != http.StatusOK {
-		return readAPIError(response)
+		return daemonProfileFailure(readAPIError(response), kind)
 	}
 	_, err = io.Copy(dst, response.Body)
 	return err
+}
+
+func daemonProfileFailure(err error, kind string) error {
+	if err == nil || !usePortuguese() {
+		return err
+	}
+	if !errors.Is(err, profiling.ErrInvalid) {
+		failure, ok := errors.AsType[*daemonAPIError](err)
+		if !ok {
+			return err
+		}
+		switch failure.payload.Code {
+		case "daemon_profile_invalid", "profile_busy", "profile_failed":
+		default:
+			return err
+		}
+	}
+	message := err.Error()
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		if format != OutputHuman {
+			return message
+		}
+		const unknown = "profiling: invalid capture: unknown profile kind %q"
+		const duration = "profiling: invalid capture: seconds must be between 1 and %d"
+		switch message {
+		case fmt.Sprintf(unknown, kind):
+			return fmt.Sprintf(format.label(unknown), kind)
+		case fmt.Sprintf(duration, profiling.MaxSeconds):
+			return fmt.Sprintf(format.label(duration), profiling.MaxSeconds)
+		case "seconds requires an integer from 1 to 120 and a cpu, mutex or block profile":
+			return format.label(message)
+		}
+		if detail, ok := strings.CutPrefix(message, profiling.ErrBusy.Error()); ok {
+			return format.label(profiling.ErrBusy.Error()) + detail
+		}
+		if detail, ok := strings.CutPrefix(message, "profiling: write "+kind+": "); ok {
+			return fmt.Sprintf(format.label("profiling: write %s: "), kind) + detail
+		}
+		return message
+	}}
 }

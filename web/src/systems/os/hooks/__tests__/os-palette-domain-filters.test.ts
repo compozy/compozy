@@ -28,6 +28,9 @@ describe("palette domain filter projection", () => {
 
     const chips = domainChips("Loops", [row("ready"), row("failed"), row()]);
     expect(chips.map(chip => chip.id)).toEqual(["all", "failed", "queued"]);
+    const localized = domainChips("Loops", [row("ready"), row("failed"), row()], "pt-BR");
+    expect(localized.map(chip => chip.id)).toEqual(chips.map(chip => chip.id));
+    expect(localized.find(chip => chip.id === "queued")?.label).toBe("Na fila");
     expect(chips[0]?.count).toBe(3);
     expect(chips.find(chip => chip.id === "queued")?.count).toBe(1);
     expect(chips.find(chip => chip.id === "failed")?.count).toBe(1);
@@ -40,6 +43,9 @@ describe("palette domain filter projection", () => {
     );
     expect(domainEmptyMessage("Loops", "auth", "all", false, null)).toBe("No loops match “auth”.");
     expect(domainEmptyMessage("Loops", "", "queued", false, null)).toBe("No loops are queued.");
+    expect(domainEmptyMessage("Loops", "", "queued", false, null, "pt-BR")).toBe(
+      "Nenhum resultado em loops com o filtro “na fila”."
+    );
     expect(domainEmptyMessage("Loops", "", "all", false, null)).toBe("No loops yet.");
   });
 });

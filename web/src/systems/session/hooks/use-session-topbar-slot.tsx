@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { SessionBrowserActions } from "../components/session-browser-actions";
 import { useCallback, useState } from "react";
 import { AgentAvatar, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
@@ -290,11 +292,17 @@ function useSessionTitleSlot(
   showOrigin: boolean,
   title: string
 ) {
+  const locale = useLocale();
+
   const { session, origin } = input;
   const { roomy, compact, phone } = layout;
   const view = useSessionWindowViewState();
   const windowScopeId = useWorktreeScopeId();
-  const glyphState = sessionBadgeSignal(sessionBadgeOf(session), sessionWaitingOn(session)).state;
+  const glyphState = sessionBadgeSignal(
+    sessionBadgeOf(session),
+    sessionWaitingOn(session),
+    locale
+  ).state;
   return {
     start: inWindow ? (
       <SessionListHeadStart
@@ -344,6 +352,8 @@ function workInDetails(
 }
 
 function useSessionHeader(input: UseSessionTopbarSlotInput) {
+  const locale = useLocale();
+
   const { session } = input;
   const actions = sessionTopbarActions(input);
   const inWindow = useSessionWindowPresentation() === "window";
@@ -352,7 +362,7 @@ function useSessionHeader(input: UseSessionTopbarSlotInput) {
   const instance = alwaysOnMainInstance(useAgentInstances(computerId), session.id);
   const workspaces = useWorkspaces({ computerId });
   const workspaceNames = new Map((workspaces.data ?? []).map(row => [row.id, row.name]));
-  const identity = workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames);
+  const identity = workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames, locale);
   const remote = useRemoteSessionTopbar(session);
   const access = sessionAccess(input, remote.controls, isRemoteComputerId(computerId));
   const { canReadFiles, worktreeBlocked, canOperate } = access;
@@ -416,7 +426,11 @@ function useSessionHeader(input: UseSessionTopbarSlotInput) {
       project: identity.name,
       triggerRef: layout.triggerRef,
       agent: instance?.label ?? linkedList.agentLabel,
-      computer: remote.chip ?? (isRemoteComputerId(computerId) ? computerId : "This computer"),
+      computer:
+        remote.chip ??
+        (isRemoteComputerId(computerId)
+          ? computerId
+          : m.session_actions_this_computer({}, { locale })),
       remote: remote.controls,
       ...details,
     },
@@ -425,6 +439,8 @@ function useSessionHeader(input: UseSessionTopbarSlotInput) {
 
 /** Publish one header for the selected session. The board drawer has no list of its own. */
 export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
+  const locale = useLocale();
+
   const { statusSlot, titleSlot, actions, canUnarchive, menu } = useSessionHeader(input);
   const { instance } = menu;
   useTopbarSlot({
@@ -432,7 +448,13 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
     ...statusSlot,
     actions: (
       <>
-        {instance && <Pill size="sm">{instance.state === "paused" ? "Paused" : "Always-on"}</Pill>}
+        {instance && (
+          <Pill size="sm">
+            {instance.state === "paused"
+              ? m.session_actions_paused({}, { locale })
+              : m.session_actions_always_on({}, { locale })}
+          </Pill>
+        )}
         {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
         {input.browser && <SessionBrowserActions {...input.browser} />}
         {input.panelsControl}

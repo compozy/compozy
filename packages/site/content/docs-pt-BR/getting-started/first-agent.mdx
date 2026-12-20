@@ -1,0 +1,98 @@
+---
+title: "Seu primeiro agente personalizado"
+description: "Crie uma definição mínima em AGENT.md, salve-a no caminho correto do runtime e confirme que o CompozyOS a encontra no workspace atual."
+---
+
+No [Início rápido](/docs/getting-started/quick-start), você usou o agente integrado `general`. Neste tutorial, crie um segundo agente com prompt de sistema e modo de permissão próprios. Salve a definição no caminho correto do runtime e inicie uma sessão com esse agente.
+
+**Antes de começar**, execute as etapas na raiz do repositório onde o agente deve ficar disponível. O runtime atual do CompozyOS usa `<workspace>/.compozy/agents/<name>/AGENT.md` para agentes locais do workspace.
+
+## 1. Crie o diretório do agente no workspace
+
+```bash
+mkdir -p .compozy/agents/code-reviewer
+```
+
+## 2. Escreva o arquivo AGENT.md
+
+Crie `.compozy/agents/code-reviewer/AGENT.md` com este exemplo mínimo.
+
+```yaml
+---
+name: code-reviewer
+provider: claude
+permissions: approve-reads
+---
+You are a focused code reviewer.
+
+- Read the relevant files before answering.
+- Put bugs, regressions, and missing tests first.
+- Cite files and symbols when you can.
+- Keep the final response concise and actionable.
+```
+
+O arquivo é curto para destacar os elementos principais.
+
+| Campo             | Função neste tutorial                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | Identifica o agente para descoberta e seleção no CompozyOS.                                                                         |
+| `provider`        | Indica qual configuração de provider o CompozyOS deve resolver para o agente.                                                       |
+| `permissions`     | Define os limites atuais da sessão. `approve-reads` permite leituras automaticamente e solicita aprovação para as demais operações. |
+| Corpo em Markdown | Torna-se o prompt inicial do agente.                                                                                                |
+
+Consulte o schema completo implementado em [AGENT.md](/docs/configuration/agent-md).
+
+## 3. Confirme que o CompozyOS encontra o agente
+
+```bash
+compozy agent list
+```
+
+Consulte a definição resolvida.
+
+```bash
+compozy agent info code-reviewer
+```
+
+Verifique agora se o caminho está correto. Se o agente não aparecer, o CompozyOS não poderá iniciar uma sessão com ele.
+
+## 4. Inicie uma sessão com o agente personalizado
+
+```bash
+compozy session new --cwd "$PWD" --agent code-reviewer
+```
+
+Depois, envie uma tarefa específica.
+
+```bash
+compozy session prompt sess_1234 "Review the changes in this repository and tell me the highest-risk issue first." \
+  --provider claude \
+  --model claude-sonnet-5 \
+  --reasoning-effort high \
+  --speed normal
+```
+
+A criação da sessão dispensa um prompt e retorna `state: "active"` com `runtime.status: "unbound"`, sem processo ACP. O prompt acima fornece o primeiro snapshot do runtime e vincula o ACP. Como o agente usa `approve-reads`, as leituras podem prosseguir automaticamente. Gravações e operações de terminal ainda exigem aprovação.
+
+## 5. Entenda os limites aplicados
+
+Essa definição mínima especifica apenas um provider e um modo de permissão. Os demais campos do runtime também controlam o comportamento.
+
+- `permissions` define a política de aprovação do runtime.
+- `provider`, `model`, `reasoning_effort` e `speed` formam o snapshot do runtime para cada prompt. O primeiro prompt vincula o ACP. Uma alteração no mesmo provider pode reconfigurar a sessão ACP em tempo real. Trocar de provider ou harness substitui o processo e reproduz a transcrição canônica. Se o provider não anunciar o modelo, o prompt falha sem substituição silenciosa.
+- `tools` e `toolsets` restringem as ferramentas que o agente pode chamar. `deny_tools` restringe ainda mais o conjunto e prevalece em caso de conflito entre permissão e proibição.
+
+Leia o [contrato completo de AGENT.md](/docs/configuration/agent-md) antes de adicionar esses campos. Uma definição mais restritiva altera as permissões do runtime e o comportamento de inicialização, além dos rótulos de descoberta.
+
+## 6. Amplie a definição depois
+
+Para avançar além do exemplo mínimo, consulte as páginas a seguir.
+
+- [Providers de agentes](/docs/agents/providers) explica como o sistema resolve o provider.
+- [Inicialização de agentes](/docs/agents/spawning) descreve a sequência de inicialização.
+- [AGENT.md](/docs/configuration/agent-md) apresenta o contrato completo dos campos.
+- [mcp.json](/docs/configuration/mcp-json) explica como usar sidecars MCP.
+
+## Próxima etapa
+
+Abra a [interface web](/docs/getting-started/web-ui) e consulte o mesmo estado do runtime pelo navegador.

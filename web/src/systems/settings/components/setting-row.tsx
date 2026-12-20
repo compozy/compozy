@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { ChevronRight } from "@compozy/ui/icons";
@@ -57,6 +60,8 @@ export function SettingRow({
   className,
   "data-testid": testId,
 }: SettingRowProps) {
+  const locale = useLocale();
+
   const fallbackId = useId().replace(/:/g, "");
   const { baseId, labelId } = settingRowIds(testId, fallbackId);
   const descriptionId = description ? `${baseId}-description` : undefined;
@@ -89,7 +94,9 @@ export function SettingRow({
           >
             {label}
           </LabelTag>
-          {help ? <HelpTip label={helpLabel ?? helpTriggerLabel(label)}>{help}</HelpTip> : null}
+          {help ? (
+            <HelpTip label={helpLabel ?? helpTriggerLabel(label, locale)}>{help}</HelpTip>
+          ) : null}
         </FieldHeader>
         {description ? (
           <div
@@ -140,6 +147,8 @@ export function ModalSettingRow({
   className,
   "data-testid": testId,
 }: SettingRowProps) {
+  const locale = useLocale();
+
   const fallbackId = useId().replace(/:/g, "");
   const { baseId, labelId } = settingRowIds(testId, fallbackId);
   const descriptionId = description ? `${baseId}-description` : undefined;
@@ -163,7 +172,9 @@ export function ModalSettingRow({
           >
             {label}
           </FieldLabel>
-          {help ? <HelpTip label={helpLabel ?? helpTriggerLabel(label)}>{help}</HelpTip> : null}
+          {help ? (
+            <HelpTip label={helpLabel ?? helpTriggerLabel(label, locale)}>{help}</HelpTip>
+          ) : null}
         </FieldHeader>
         {description ? <FieldDescription id={descriptionId}>{description}</FieldDescription> : null}
       </FieldContent>
@@ -176,8 +187,10 @@ export function ModalSettingRow({
 }
 
 /** Names the help trigger after its row when the label is plain text. */
-function helpTriggerLabel(label: ReactNode) {
-  return typeof label === "string" ? `About ${label.toLowerCase()}` : "More information";
+function helpTriggerLabel(label: ReactNode, locale: Locale = getLocale()) {
+  return typeof label === "string"
+    ? m.settings_forms_about_value({ value: String(label.toLowerCase()) }, { locale })
+    : m.settings_forms_more_information({}, { locale });
 }
 
 interface SettingNavigationRowContentProps {

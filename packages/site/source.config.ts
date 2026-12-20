@@ -1,4 +1,5 @@
 import { COMPOZY_CODE_THEMES } from "@compozy/ui/lib/code-theme";
+import { remarkTranslatedHeadings } from "./lib/translated-headings";
 import { defineConfig } from "fumadocs-mdx/config";
 
 /**
@@ -13,7 +14,7 @@ function remarkRawSource() {
 
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: [remarkRawSource],
+    remarkPlugins: defaults => [remarkTranslatedHeadings, remarkRawSource, ...defaults],
     rehypeCodeOptions: {
       // The docs code frame labels each block by language and turns one-line shell commands into
       // a prompt line; the class on `code` is how the `pre` renderer learns the language.

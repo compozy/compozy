@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import type { Locale as EmojiLocale } from "frimousse";
 
@@ -9,7 +10,7 @@ import type {
   SymbolSwatch,
   SymbolValue,
 } from "../../lib/symbol-palette";
-import { matchesSymbolQuery, SYMBOL_PICKER_DEFAULT_LABELS } from "../../lib/symbol-palette";
+import { matchesSymbolQuery, symbolPickerLabels } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";
 import { PillGroup } from "./pill-group";
@@ -62,11 +63,13 @@ export function SymbolPicker({
   emojiLocale,
   swatches,
   surface,
-  labels = SYMBOL_PICKER_DEFAULT_LABELS,
+  labels: overrideLabels,
   background = "plate",
   onBackgroundChange,
   ...props
 }: SymbolPickerProps) {
+  const locale = useLocale();
+  const labels = overrideLabels ?? symbolPickerLabels(locale);
   // An explicit tab choice persists until the component remounts.
   const [browsing, setBrowsing] = React.useState<SymbolKind | null>(null);
   const [query, setQuery] = React.useState("");
@@ -153,7 +156,7 @@ export function SymbolPicker({
         >
           <LazySymbolPickerEmojiPane
             emojibaseUrl={emojibaseUrl}
-            locale={emojiLocale}
+            locale={emojiLocale ?? (locale === "pt-BR" ? "pt" : "en")}
             selected={symbol.kind === "emoji" ? symbol.value : ""}
             onSelect={value => onSymbolChange({ kind: "emoji", value })}
             color={color}

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
 import { toast } from "@compozy/ui";
@@ -24,27 +27,36 @@ import type {
   SessionCommandMenuSection,
 } from "./use-session-commands";
 
-const REWIND_SLASH_COMMAND: SessionCommandMenuItem = {
-  id: "builtin:rewind",
-  token: "/rewind",
-  label: "Rewind",
-  description: "Rewind conversation and files to an earlier checkpoint",
-  lane: "builtin",
-  available: true,
-};
-
 /**
  * Ensures `/rewind` appears in the composer slash menu for rewind-eligible user sessions
  * and is hidden on ineligible sessions (`_uiux.md` S4, `US-006.EC-2`).
  */
 export function withRewindCommandCatalog(
   catalog: SessionCommandMenuCatalog | undefined,
-  eligible: boolean
+  eligible: boolean,
+  locale: Locale
 ): SessionCommandMenuCatalog | undefined {
+  const rewindCommand: SessionCommandMenuItem = {
+    id: "builtin:rewind",
+    token: "/rewind",
+    label: m.session_actions_rewind({}, { locale }),
+    description: m.session_actions_rewind_conversation_and_files_to_an_earlier_checkpoint(
+      {},
+      { locale }
+    ),
+    lane: "builtin",
+    available: true,
+  };
   if (!catalog || !Array.isArray(catalog.standaloneSections)) {
     if (!eligible) return catalog;
     return {
-      standaloneSections: [{ id: "builtin", label: "Built-in", commands: [REWIND_SLASH_COMMAND] }],
+      standaloneSections: [
+        {
+          id: "builtin",
+          label: m.session_actions_built_in({}, { locale }),
+          commands: [rewindCommand],
+        },
+      ],
       inlineSkills: [],
     };
   }
@@ -71,7 +83,7 @@ export function withRewindCommandCatalog(
   if (builtinIndex >= 0) {
     const standaloneSections = sections.map((section: SessionCommandMenuSection, index: number) =>
       index === builtinIndex
-        ? { ...section, commands: [REWIND_SLASH_COMMAND, ...section.commands] }
+        ? { ...section, commands: [rewindCommand, ...section.commands] }
         : section
     );
     return { ...catalog, standaloneSections };
@@ -79,7 +91,11 @@ export function withRewindCommandCatalog(
   return {
     ...catalog,
     standaloneSections: [
-      { id: "builtin", label: "Built-in", commands: [REWIND_SLASH_COMMAND] },
+      {
+        id: "builtin",
+        label: m.session_actions_built_in({}, { locale }),
+        commands: [rewindCommand],
+      },
       ...sections,
     ],
   };
@@ -106,10 +122,13 @@ export function useSessionWindowRewind({
   hasLiveGoal?: boolean;
   readOnly?: boolean;
 }) {
+  const locale = useLocale();
+
   const refusal = readOnly
-    ? (sessionRewindRefusal(session, { hasLiveGoal }) ?? "This session is read-only.")
-    : sessionRewindRefusal(session, { hasLiveGoal });
-  const eligible = !readOnly && canRewindSession(session, { hasLiveGoal });
+    ? (sessionRewindRefusal(session, { hasLiveGoal }, locale) ??
+      m.session_actions_this_session_is_read_only({}, { locale }))
+    : sessionRewindRefusal(session, { hasLiveGoal }, locale);
+  const eligible = !readOnly && canRewindSession(session, { hasLiveGoal }, locale);
 
   const store = useStore(sessionWindowRewindStoreLogic);
   const picker = useSelector(store, state => state.context.picker);
@@ -150,7 +169,9 @@ export function useSessionWindowRewind({
       const command = parseRewindCommand(text);
       if (!command) return false;
       if (!eligible) {
-        toast.error(refusal ?? "Managed sessions cannot be rewound.");
+        toast.error(
+          refusal ?? m.session_actions_managed_sessions_cannot_be_rewound({}, { locale })
+        );
         return false;
       }
       openPicker(command.query);

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useSession } from "./use-sessions";
 
 import type { AgentInstancePayload } from "@/systems/agent";
@@ -9,6 +11,8 @@ export function useReportSource(
   sessionId: string | undefined,
   instances: readonly AgentInstancePayload[]
 ) {
+  const locale = useLocale();
+
   const { data: session } = useSession(sessionId ?? "");
   const name = session?.agent_name ?? "";
   const instance = instances.find(
@@ -18,7 +22,7 @@ export function useReportSource(
       candidate.workspace_id === session?.workspace_id
   );
   return {
-    agent: reportAgent(instance, name || "An agent"),
-    session: session?.name?.trim() || "another session",
+    agent: reportAgent(instance, name || m.session_actions_an_agent({}, { locale })),
+    session: session?.name?.trim() || m.session_actions_another_session({}, { locale }),
   };
 }

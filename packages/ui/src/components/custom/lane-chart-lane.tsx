@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -106,6 +108,7 @@ export function LaneChartLaneRow({
   inspectedId,
   onInspect,
 }: LaneChartLaneRowProps) {
+  const locale = useLocale();
   const place = (t: number) => placeOnLaneAxis(t, fromMs, toMs, breaks);
   const at = (t: number) => laneAxisCssAt(place(t), breaks.length);
 
@@ -119,7 +122,14 @@ export function LaneChartLaneRow({
 
       <div className="relative h-8">
         <span className="sr-only">
-          {lane.title}: {spans.length} spans, {marks.length} marks
+          {lane.title}:{" "}
+          {spans.length === 1
+            ? m.ui_content_1_span({}, { locale })
+            : m.ui_content_spans({ count: spans.length.toLocaleString(locale) }, { locale })}
+          ,{" "}
+          {marks.length === 1
+            ? m.ui_content_1_mark({}, { locale })
+            : m.ui_content_marks({ count: marks.length.toLocaleString(locale) }, { locale })}
         </span>
 
         {breaks.map(gap => (
@@ -136,7 +146,10 @@ export function LaneChartLaneRow({
             >
               //
             </TooltipTrigger>
-            <TooltipContent>Collapsed gap: {formatLaneIdle(gap.end - gap.start)}</TooltipContent>
+            <TooltipContent>
+              {m.ui_content_collapsed_gap({}, { locale })}{" "}
+              {formatLaneIdle(gap.end - gap.start, locale)}
+            </TooltipContent>
           </Tooltip>
         ))}
 
@@ -180,7 +193,10 @@ export function LaneChartLaneRow({
                         id: mark.id,
                         laneTitle: lane.title,
                         label: mark.label,
-                        detail: `Logged at ${formatLaneClock(atMs)}`,
+                        detail: m.ui_content_logged_at(
+                          { laneClock: formatLaneClock(atMs, locale) },
+                          { locale }
+                        ),
                       })
                     }
                     style={{ left: at(atMs) }}
@@ -197,7 +213,7 @@ export function LaneChartLaneRow({
                 />
               </TooltipTrigger>
               <TooltipContent>
-                {mark.label} · {formatLaneClock(atMs)}
+                {mark.label} · {formatLaneClock(atMs, locale)}
               </TooltipContent>
             </Tooltip>
           );

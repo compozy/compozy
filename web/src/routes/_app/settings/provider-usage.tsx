@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -5,7 +7,13 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/settings/provider-usage")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Provider usage" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_provider_usage({}, { locale: getLocale() });
+        },
+      },
+    },
   }),
   component: createOsRouteSync("settings"),
 });

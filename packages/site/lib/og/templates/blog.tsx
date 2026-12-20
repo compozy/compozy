@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
+import { sitePath } from "@/lib/site-locale";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
@@ -5,6 +8,7 @@ import { LogoLockup } from "../logo";
 import { BEAM, COLORS, FONTS, formatBlogDate, SIZE, truncate, GLOW } from "../tokens";
 
 export interface RenderBlogOGInput {
+  locale?: Locale;
   title: string;
   description?: string;
   slug: string;
@@ -37,6 +41,7 @@ const metaStyle: CSSProperties = {
 };
 
 export async function renderBlogOG({
+  locale = "en",
   title,
   description,
   slug,
@@ -46,7 +51,7 @@ export async function renderBlogOG({
   const fonts = await loadOGFonts();
   const safeTitle = truncate(title, 140);
   const safeDescription = truncate(description, 160);
-  const formattedDate = formatBlogDate(date);
+  const formattedDate = formatBlogDate(date, locale);
   const trimmedSlug = slug.replace(/^posts\//, "");
 
   return new ImageResponse(
@@ -62,7 +67,7 @@ export async function renderBlogOG({
         <LogoLockup height={48} letteringFill={COLORS.textPrimary} />
         <div style={metaStyle}>
           <span style={{ color: COLORS.brandText, textTransform: "uppercase" }}>
-            COMPOZYOS BLOG
+            {m.site_meta_og_blog({}, { locale })}
           </span>
           {formattedDate ? (
             <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
@@ -132,7 +137,7 @@ export async function renderBlogOG({
             letterSpacing: "0.04em",
           }}
         >
-          {`compozy.com/blog/${trimmedSlug}`}
+          {"compozy.com" + sitePath("/blog/" + trimmedSlug, locale)}
         </div>
         {author ? (
           <div
@@ -146,7 +151,7 @@ export async function renderBlogOG({
               textTransform: "uppercase",
             }}
           >
-            {`BY ${author}`}
+            {m.site_meta_og_byline({ author }, { locale })}
           </div>
         ) : null}
       </div>

@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -329,4 +331,37 @@ describe("VerifiedMark", () => {
     rerender(<VerifiedMark verified={false} />);
     expect(screen.queryByLabelText("Checksum verified")).not.toBeInTheDocument();
   });
+});
+
+it("Should preserve the removal choice and confirmation text across a language switch", async () => {
+  const previous = getLocalePreference();
+  try {
+    const user = userEvent.setup();
+    render(
+      <RemoveExtensionDialog
+        canRemovePermanently
+        extension={bundledRow}
+        onOpenChange={vi.fn()}
+        open
+      />
+    );
+    await user.click(screen.getByTestId("remove-extension-choice-permanent"));
+    const input = screen.getByLabelText("Type to confirm");
+    await user.type(input, "otel");
+    localeAct(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(input).toHaveValue("otel");
+    expect(screen.getByTestId("remove-extension-choice-permanent")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByTestId("remove-extension-confirm")).toHaveTextContent(
+      "Remover permanentemente"
+    );
+  } finally {
+    localeAct(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

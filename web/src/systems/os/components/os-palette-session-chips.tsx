@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
@@ -36,6 +38,7 @@ export function OsPaletteSessionChips({
   onFilterChange,
   onArchivedChange,
 }: OsPaletteSessionChipsProps) {
+  const locale = useLocale();
   return (
     <div
       className={cn("flex items-center gap-2 border-b border-line py-2", paletteViewGutterClass)}
@@ -43,11 +46,12 @@ export function OsPaletteSessionChips({
     >
       <div
         role="group"
-        aria-label="Session state"
+        aria-label={m.shell_session_state({}, { locale })}
         className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5"
       >
         {PALETTE_SESSION_FILTER_LIST.map(filter => {
           const count = counts?.[filter.id];
+          const label = filter.label(locale);
           const active = filter.id === filterId;
           return (
             <Pill
@@ -57,13 +61,13 @@ export function OsPaletteSessionChips({
               active={active}
               data-testid={`os-palette-session-filter-${filter.id}`}
               render={<button type="button" />}
-              aria-label={count === undefined ? filter.label : `${filter.label} ${count}`}
+              aria-label={count === undefined ? label : `${label} ${count}`}
               onClick={() => {
                 if (active) return;
                 onFilterChange(filter.id);
               }}
             >
-              {filter.label}
+              {label}
               <span className="tabular-nums text-subtle">{count}</span>
             </Pill>
           );

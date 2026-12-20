@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
@@ -31,6 +34,8 @@ export function useBrowserAnnotations(
   viewportScope: { id: string },
   desktopBridge?: BrowserDesktopBridge
 ) {
+  const locale = useLocale();
+
   const {
     workspaceId,
     computerId,
@@ -69,7 +74,7 @@ export function useBrowserAnnotations(
   const expired = () => {
     if (!live.current) return;
     reset(true);
-    toast.info("The page changed. Start another annotation to use your comment.");
+    toast.info(m.browser_the_page_changed_start_another_annotation_to_use({}, { locale }));
   };
   useEffect(() => {
     mounted.current = true;
@@ -84,7 +89,9 @@ export function useBrowserAnnotations(
             tabId,
             current.annotation_session_id
           )
-          .catch(() => toast.error("Could not restore the page styles."));
+          .catch(() =>
+            toast.error(m.browser_could_not_restore_the_page_styles({}, { locale: getLocale() }))
+          );
     };
   }, [workspaceId, computerId, profile, tabId]);
 
@@ -103,7 +110,8 @@ export function useBrowserAnnotations(
     onError,
   });
   function current() {
-    if (!live.current || readOnly) throw new Error("Start a new annotation.");
+    if (!live.current || readOnly)
+      throw new Error(m.browser_start_a_new_annotation({}, { locale }));
     return live.current;
   }
   const cancel = useMutation({
@@ -174,9 +182,9 @@ export function useBrowserAnnotations(
   const submit = useMutation({
     mutationFn: async (send: boolean) => {
       if (!target || (incognito && !confirmed) || (send && !onSendAnnotation))
-        throw new Error("Select a session and confirm the attachment.");
+        throw new Error(m.browser_select_a_session_and_confirm_the_attachment({}, { locale }));
       const targetSessionId = target === "__new__" ? await onStartSession?.() : target;
-      if (!targetSessionId) throw new Error("Select a session.");
+      if (!targetSessionId) throw new Error(m.browser_select_a_session({}, { locale }));
       const { annotation_session_id, document_seq } = current();
       const annotation = await browserApi.commitAnnotation(scope, tabId, annotation_session_id, {
         document_seq,
@@ -189,14 +197,15 @@ export function useBrowserAnnotations(
       const item: PendingBrowserAnnotation = { ...scope, targetSessionId, annotation };
       reset();
       pendingBrowserAnnotationsStore.add(item);
-      if (annotation.screenshot_failed) toast.info("Annotation attached without an image.");
+      if (annotation.screenshot_failed)
+        toast.info(m.browser_annotation_attached_without_an_image({}, { locale }));
       if (send && onSendAnnotation) {
         try {
           // The session removes the chip when its prompt or steer request is accepted.
           await onSendAnnotation(item);
           return;
         } catch {
-          toast.error("Send failed. The annotation remains in the composer.");
+          toast.error(m.browser_send_failed_the_annotation_remains_in_the_composer({}, { locale }));
         }
       }
       onOpenSession(targetSessionId);
@@ -270,13 +279,16 @@ export function useBrowserAnnotations(
 }
 
 function useAnnotationDestination(props: BrowserWindowAppProps) {
+  const locale = useLocale();
+
   const { targetSessionId, onStartSession } = props;
   const [selectedSession, setTarget] = useState<string>();
 
   const sessions = [...(props.sessions ?? [])];
   if (targetSessionId && !sessions.some(s => s.id === targetSessionId))
-    sessions.unshift({ id: targetSessionId, title: "Current session" });
-  if (onStartSession) sessions.push({ id: "__new__", title: "New session" });
+    sessions.unshift({ id: targetSessionId, title: m.browser_current_session({}, { locale }) });
+  if (onStartSession)
+    sessions.push({ id: "__new__", title: m.browser_new_session({}, { locale }) });
   const target =
     sessions.find(s => s.id === selectedSession)?.id ?? targetSessionId ?? sessions[0]?.id ?? "";
   return { target, setTarget, sessions };

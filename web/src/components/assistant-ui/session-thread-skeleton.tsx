@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { InputGroup, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
@@ -76,9 +78,11 @@ export function SessionTranscriptRowsSkeleton() {
  * region of the area; it never poses as an empty session.
  */
 export function SessionTranscriptSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading transcript"
+      label={m.web_chat_loading_transcript({}, { locale })}
       data-testid="thread-transcript-skeleton"
       className="flex w-full min-w-0 flex-col py-6"
     >
@@ -141,9 +145,11 @@ export function SessionThreadSkeleton({
   className?: string;
   composer?: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading conversation"
+      label={m.web_chat_loading_conversation({}, { locale })}
       data-testid="session-thread-skeleton"
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", className)}
     >

@@ -3,6 +3,7 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { defineConfig, type Plugin } from "vite";
 
+import { localeBundleReport } from "../packages/i18n/scripts/bundle";
 import { resolveApiProxyOrigin, resolveApiProxyTarget } from "./src/lib/vite-api-proxy-target.ts";
 import presentationConfig from "./vite.presentation.ts";
 
@@ -40,6 +41,7 @@ export default defineConfig(({ command }) => ({
     // `proto build` reuse this config for the render origin, where the boundary steps aside.
     proto(),
     dropOnnxRuntimeWasm(),
+    localeBundleReport(),
   ],
   resolve: presentationConfig.resolve,
   build: presentationConfig.build,

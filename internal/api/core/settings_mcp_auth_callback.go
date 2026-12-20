@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/api/mcpoauthpage"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/gin-gonic/gin"
 )
 
@@ -169,6 +170,8 @@ func mcpOAuthServer(page mcpoauthpage.Page) string {
 }
 
 func (h *BaseHandlers) renderMCPOAuthPage(c *gin.Context, code int, page mcpoauthpage.Page) {
+	page.Locale = uilocale.FromRequest(c.Request)
+	c.Header("Content-Language", string(page.Locale))
 	var body bytes.Buffer
 	if err := mcpoauthpage.Render(&body, page); err != nil {
 		if h.Logger != nil {
@@ -177,7 +180,7 @@ func (h *BaseHandlers) renderMCPOAuthPage(c *gin.Context, code int, page mcpoaut
 		c.Data(
 			http.StatusInternalServerError,
 			"text/plain; charset=utf-8",
-			[]byte("MCP sign-in page failed to render."),
+			[]byte(page.Locale.Text("native_oauth_render_failed")),
 		)
 		return
 	}

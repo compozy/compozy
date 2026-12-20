@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -79,6 +80,8 @@ export function useSessionLinkDialogModel({
   workspaceName,
   profile,
 }: UseSessionLinkDialogModelInput): SessionLinkDialogProps {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [refused, setRefused] = useState(false);
   const [forks, setForks] = useState<readonly number[]>([]);
@@ -121,7 +124,8 @@ export function useSessionLinkDialogModel({
       setRefused(failures.some(({ cause }) => isRepositoryMismatch(cause)));
       setError(
         linkFailureMessage(
-          pastedLink ? retryable.filter(({ cause }) => !isRepositoryMismatch(cause)) : retryable
+          pastedLink ? retryable.filter(({ cause }) => !isRepositoryMismatch(cause)) : retryable,
+          locale
         )
       );
       selection.keep(retryable.map(({ candidate }) => candidate));
@@ -133,7 +137,7 @@ export function useSessionLinkDialogModel({
 
   return {
     error,
-    forge: repositoryForgeName(hosted),
+    forge: repositoryForgeName(hosted, locale),
     forgeless: repository !== null && hosted === null,
     forks,
     fetchingMore: candidates.fetchingMore,

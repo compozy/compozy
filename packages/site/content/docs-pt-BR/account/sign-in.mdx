@@ -1,0 +1,69 @@
+---
+title: Por que o CompozyOS pede que você entre
+description: Saiba o que o Compozy Cloud armazena, o que fica nos seus computadores, como funciona o modo offline e como excluir sua conta.
+icon: ShieldCheck
+---
+
+As versões oficiais do CompozyOS pedem que você entre com o Google ou o GitHub na primeira execução. Os agentes, o código e as sessões continuam nos seus computadores. Os servidores do CompozyOS nunca executam esse trabalho.
+
+## Por que é necessário entrar
+
+O login resolve três problemas práticos sem rastrear o que você cria.
+
+1. **Contar instalações reais.** Saber quantos desenvolvedores usam o CompozyOS ajuda a financiar o runtime e definir prioridades sem incluir análises invasivas no daemon.
+2. **Enviar novidades só com consentimento.** Ao entrar, você pode marcar **Receber novidades e ofertas do produto por e-mail**. A opção vem desmarcada. Com ela, o CompozyOS pode enviar dicas e anúncios de versões importantes. E-mails de segurança, como avisos de acesso em novos dispositivos, dispensam o consentimento de marketing.
+3. **Usar planos pessoais e computadores remotos.** Uma só conta vincula notebook, desktop, servidores Linux e celular. O plano gratuito permite um computador remoto. O Pro permite computadores e rotas hospedadas ilimitados em todos os dispositivos.
+
+## O que o CompozyOS armazena
+
+O Compozy Cloud guarda apenas os metadados necessários para identificar sua conta e conectar suas máquinas.
+
+| Categoria        | Campos armazenados                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Conta**        | E-mail verificado, nome de exibição, provedor de login (Google ou GitHub) e ID do usuário no provedor                                        |
+| **Preferências** | Consentimento para receber novidades do produto, data e hora, e origem                                                                       |
+| **Dispositivos** | Nome, tipo (desktop, CLI ou navegador), impressão digital da chave pública, indicador de confiança administrativa e horário do último acesso |
+| **Computadores** | Nome, plataforma, versão do CompozyOS e metadados das rotas                                                                                  |
+| **Cobrança**     | ID de cliente da Stripe e estado da assinatura gratuita ou Pro                                                                               |
+
+## O que o CompozyOS nunca armazena
+
+O Compozy Cloud nunca acessa nem armazena seu trabalho de engenharia.
+
+- Prompts, mensagens de agentes, registros de raciocínio ou transcrições de sessões.
+- Arquivos do projeto, diffs do Git, worktrees ou saída do terminal.
+- Chaves de API e assinaturas do Claude, da OpenAI, do Cursor ou de outros serviços.
+
+As sessões são executadas no seu próprio hardware. Nas conexões remotas entre seus apps e computadores com CompozyOS, o tráfego das rotas hospedadas usa criptografia de ponta a ponta.
+
+## Trabalhe offline após o primeiro login
+
+O **primeiro login** exige conexão com a internet para concluir a autenticação com o Google ou o GitHub. Após registrar o dispositivo, o CompozyOS mantém o estado de autenticação em cache local no SQLite.
+
+- Sessões locais, Loops, tarefas, worktrees e terminais continuam funcionando offline.
+- Quedas temporárias de rede ou indisponibilidade da nuvem não encerram o acesso.
+- Só uma rejeição explícita encerra a sessão. Isso ocorre ao revogar o dispositivo, desvincular o computador ou excluir a conta.
+
+## CI e ambientes sem interface gráfica
+
+Sem login, `compozy session list` termina com o código 1 e mostra como entrar. Use `compozy status --json` para consultar o daemon local antes de entrar.
+
+Em runners de CI ou automações sem interface gráfica, pode ser difícil entrar pelo navegador. Crie um token de conta para uso local em **Configurações → Conta → Tokens da conta** ou pela CLI.
+
+```bash
+compozy account token create --name ci
+```
+
+Informe o token retornado em `COMPOZY_ACCOUNT_TOKEN`. Tokens da conta liberam apenas o uso do daemon local. Eles não podem vincular computadores remotos nem alterar a cobrança. Para mais detalhes, consulte [Tokens da conta](/docs/account/tokens).
+
+## Exclua sua conta
+
+Você pode excluir a conta a qualquer momento em **Configurações → Conta → Excluir conta** ou pelo terminal.
+
+```bash
+compozy account delete
+```
+
+A exclusão encerra o acesso em todas as instalações, desvincula os computadores remotos e cancela imediatamente qualquer assinatura Pro ativa. Se o último pagamento estiver dentro do prazo de 14 dias, você recebe o reembolso integral. O Compozy Cloud remove seus dados pessoais em até 30 dias. **Todas as sessões, os projetos e os arquivos locais ficam no seu computador.**
+
+Para consultar as condições legais completas, leia a [Política de Privacidade](/legal/privacy), os [Termos de Serviço](/legal/terms) e a [Política de Reembolso](/legal/refunds).

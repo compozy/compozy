@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import { QueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { agentInstancesOptions } from "@/systems/agent";
@@ -74,33 +76,31 @@ export function toProfileOwners(rows: readonly ProfilePayload[] | undefined): Pr
  * Resolves the real profile discovery state for one computer without leaking stale cached
  * profiles across failed/denied refreshes or inventing a default profile while loading.
  */
-export function resolveProfilesDiscovery(input: {
-  query: UseQueryResult<ProfilePayload[]> | undefined;
-  includeProfiles: boolean;
-  offline: boolean;
-  denied: boolean;
-}): ResolvedProfilesDiscovery {
+export function resolveProfilesDiscovery(
+  input: {
+    query: UseQueryResult<ProfilePayload[]> | undefined;
+    includeProfiles: boolean;
+    offline: boolean;
+    denied: boolean;
+  },
+  locale: Locale = getLocale()
+): ResolvedProfilesDiscovery {
   const { query, includeProfiles, offline, denied } = input;
   if (!includeProfiles) {
     return { profiles: [], status: undefined, error: undefined, retry: undefined };
   }
-  if (denied) {
+  if (denied || (query?.isError && isProfilesDeniedError(query.error))) {
     return {
       profiles: [],
       status: "forbidden",
-      error: "Access to profiles is denied",
+      error:
+        !denied && query?.error instanceof Error
+          ? query.error.message
+          : m.session_status_access_to_profiles_is_denied({}, { locale }),
       retry: undefined,
     };
   }
   if (offline) {
-    if (query?.isError && isProfilesDeniedError(query.error)) {
-      return {
-        profiles: [],
-        status: "forbidden",
-        error: query.error instanceof Error ? query.error.message : "Access to profiles is denied",
-        retry: undefined,
-      };
-    }
     const cached = toProfileOwners(query?.data);
     return {
       profiles: cached,
@@ -111,18 +111,13 @@ export function resolveProfilesDiscovery(input: {
   }
   // Check error BEFORE cached data so failed/denied background refreshes never expose stale profiles.
   if (query?.isError) {
-    if (isProfilesDeniedError(query.error)) {
-      return {
-        profiles: [],
-        status: "forbidden",
-        error: query.error instanceof Error ? query.error.message : "Access to profiles is denied",
-        retry: undefined,
-      };
-    }
     return {
       profiles: [],
       status: "error",
-      error: query.error instanceof Error ? query.error.message : "Failed to load profiles",
+      error:
+        query.error instanceof Error
+          ? query.error.message
+          : m.session_status_failed_to_load_profiles({}, { locale }),
       retry: () => void query.refetch(),
     };
   }
@@ -215,13 +210,16 @@ function resolveRemotePopulationQuery(input: {
   return { remoteFilters, canQuery };
 }
 
-export function buildLocalSource(input: {
-  localView: LocalComputerFixture;
-  localFacetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
-  registeredWorkspaces: readonly WorkspacePayload[];
-  profilesDiscovery: ResolvedProfilesDiscovery;
-  scope: DataScope | null;
-}): ComputerSessionsSource {
+export function buildLocalSource(
+  input: {
+    localView: LocalComputerFixture;
+    localFacetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
+    registeredWorkspaces: readonly WorkspacePayload[];
+    profilesDiscovery: ResolvedProfilesDiscovery;
+    scope: DataScope | null;
+  },
+  locale: Locale
+): ComputerSessionsSource {
   const { localView, localFacetsQuery, registeredWorkspaces, profilesDiscovery, scope } = input;
   const localRead = mapComputerRead({
     status: "connected",
@@ -235,7 +233,7 @@ export function buildLocalSource(input: {
     name: localView.name,
     computer: localView,
     read: localRead,
-    detail: computerReadDetail(null, localRead, true),
+    detail: computerReadDetail(null, localRead, true, locale),
     canOperate: true,
     canCreate: localView.localRunAgents,
     facets: localFacetsQuery?.data,
@@ -280,16 +278,19 @@ function resolveRemoteSourceRead(input: {
   });
 }
 
-export function buildRemoteSource(input: {
-  computer: ComputerFixture;
-  facetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
-  wsQuery: UseQueryResult<WorkspacePayload[]> | undefined;
-  profilesQuery: UseQueryResult<ProfilePayload[]> | undefined;
-  includeProfiles: boolean;
-  scope: DataScope | null;
-  focusedRepoKey: string | null;
-  queryClient: QueryClient;
-}): ComputerSessionsSource {
+export function buildRemoteSource(
+  input: {
+    computer: ComputerFixture;
+    facetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
+    wsQuery: UseQueryResult<WorkspacePayload[]> | undefined;
+    profilesQuery: UseQueryResult<ProfilePayload[]> | undefined;
+    includeProfiles: boolean;
+    scope: DataScope | null;
+    focusedRepoKey: string | null;
+    queryClient: QueryClient;
+  },
+  locale: Locale = getLocale()
+): ComputerSessionsSource {
   const {
     computer,
     facetsQuery,
@@ -330,12 +331,15 @@ export function buildRemoteSource(input: {
         workspacesPending: scope?.kind === "project" && wsQuery?.data === undefined,
         workspacesFailed: wsQuery?.isError === true,
       });
-  const profilesDiscovery = resolveProfilesDiscovery({
-    query: profilesQuery,
-    includeProfiles,
-    offline: read === "offline" || read === "offline_empty" || computer.status !== "connected",
-    denied,
-  });
+  const profilesDiscovery = resolveProfilesDiscovery(
+    {
+      query: profilesQuery,
+      includeProfiles,
+      offline: read === "offline" || read === "offline_empty" || computer.status !== "connected",
+      denied,
+    },
+    locale
+  );
   const counted = isComputerCounted(read);
   const count = noRepoMatch ? 0 : counted && facets !== undefined ? facets.facets.all : null;
   const canOperate =
@@ -346,7 +350,7 @@ export function buildRemoteSource(input: {
     name: computer.name,
     computer,
     read,
-    detail: computerReadDetail(computer, read, false),
+    detail: computerReadDetail(computer, read, false, locale),
     canOperate,
     canCreate: canOperate,
     facets,

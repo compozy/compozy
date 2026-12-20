@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { Folder } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
@@ -11,12 +13,16 @@ import { SubagentAvatar } from "./subagents/subagent-avatar";
 
 /** "From {title}" with the sender's provider mark and, across workspaces, its workspace (Gap 5). */
 export function SessionQueuedSender({ party, title }: { party: SessionLabel; title: string }) {
+  const locale = useLocale();
+
   const open = useSessionMessageOpen();
   return (
     <span
       data-testid="composer-queued-sender"
       aria-busy={party.pending || undefined}
-      title={party.pending ? undefined : `From ${title}`}
+      title={
+        party.pending ? undefined : m.transcript_messages_from_value({ value: title }, { locale })
+      }
       className="inline-flex max-w-full @lg/queue:max-w-2/5 min-w-0 items-center gap-1.5 text-micro text-muted-foreground"
     >
       {party.alwaysOn ? (
@@ -31,7 +37,7 @@ export function SessionQueuedSender({ party, title }: { party: SessionLabel; tit
       ) : (
         <SubagentAvatar provider={sessionPartyMark(party)} size="sm" className="size-4.5" />
       )}
-      <span className="shrink-0">From</span>
+      <span className="shrink-0">{m.transcript_messages_from({}, { locale })}</span>
       {party.pending ? (
         <Skeleton aria-hidden="true" className="inline-block h-3 w-16 rounded-xs" />
       ) : party.title && party.ownerResolved && open ? (
@@ -40,7 +46,7 @@ export function SessionQueuedSender({ party, title }: { party: SessionLabel; tit
           variant="link"
           type="button"
           className="h-auto min-w-0 shrink justify-start px-0 text-micro text-fg-2"
-          aria-label={`Open ${title}`}
+          aria-label={m.transcript_messages_open_title({ title }, { locale })}
           onClick={event => open(party, { newWindow: event.metaKey || event.ctrlKey })}
         >
           <span className="truncate">{title}</span>

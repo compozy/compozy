@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Repeat2 } from "@compozy/ui/icons";
 
@@ -29,13 +31,15 @@ export function LoopCatalogRow({
   linkSearch = UNBOUND_SEARCH,
   project,
 }: LoopCatalogRowProps) {
-  const activity = loopMonthActivity(entry.aggregate_30d.runs, entry.success_rate_30d);
+  const locale = useLocale();
+
+  const activity = loopMonthActivity(entry.aggregate_30d.runs, entry.success_rate_30d, locale);
   return (
     <ListingRow data-testid="loop-catalog-row" data-loop={entry.name}>
       <ListingRow.Link
         render={
           <Link
-            aria-label={`Open ${entry.name}`}
+            aria-label={m.loops_open_name({ name: entry.name }, { locale })}
             params={{ name: entry.name }}
             search={linkSearch}
             to="/loops/$name"
@@ -57,7 +61,7 @@ export function LoopCatalogRow({
             {project ? (
               <>
                 <WorkspaceBadge data-testid="loop-catalog-row-project" identity={project} />
-                {loopFactsPresent(entry) ? <ListingRow.MetaDot /> : null}
+                {loopFactsPresent(entry, locale) ? <ListingRow.MetaDot /> : null}
               </>
             ) : null}
             <LoopCatalogFacts entry={entry} separator="dot" />

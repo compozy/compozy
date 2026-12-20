@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/account";
 import type {
   AccountDeviceFixture,
   AccountPlan,
@@ -20,18 +22,26 @@ import type {
   AccountTokenPayload,
 } from "../adapters/account-api";
 
-export function formatRelativeTimeLabel(iso: string | null | undefined): string {
-  if (!iso) return "never";
+export function formatRelativeTimeLabel(
+  iso: string | null | undefined,
+  locale = getLocale()
+): string {
+  if (!iso) return m.account_never({}, { locale });
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
-  if (diffSeconds < 60) return "now";
+  if (diffSeconds < 60) return m.account_now({}, { locale });
   const minutes = Math.floor(diffSeconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return m.account_minutes_m_ago({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return m.account_hours_h_ago({ hours }, { locale });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return days === 1
+    ? m.account_one_day_ago({}, { locale })
+    : m.account_days_d_ago(
+        { days: days.toLocaleString(locale, { useGrouping: false }) },
+        { locale }
+      );
 }
 
 export function isAccountCloudUnreachableError(error: unknown): boolean {
@@ -123,7 +133,7 @@ export function buildSignedOutAccountStatus(
 /** Projects a live `/api/account` response into the `AccountStateFixture` view model. */
 export function toAccountView(
   status: AccountStatusPayload,
-  options: { cloudUnreachable?: boolean } = {}
+  options: { cloudUnreachable?: boolean; locale?: Locale } = {}
 ): AccountStateFixture {
   const plan = normalizePlan(status.plan);
   const subscription = status.subscription ?? null;
@@ -141,7 +151,10 @@ export function toAccountView(
   const periodEnd = subscription?.current_period_end ?? null;
   const refundEligibleUntil = subscription?.refund_eligible_until ?? null;
   const isComplimentary = subscriptionSource === "complimentary";
-  const fallbackName = status.name?.trim() || status.email?.split("@")[0] || "Account";
+  const fallbackName =
+    status.name?.trim() ||
+    status.email?.split("@")[0] ||
+    m.account_account({}, { locale: options.locale });
 
   return {
     signedIn: status.signed_in,
@@ -195,11 +208,11 @@ export interface AccountDeleteProImpact {
   showRefundPolicyLink: boolean;
 }
 
-function formatUtcFullDate(iso: string | null): string | null {
+function formatUtcFullDate(iso: string | null, locale: Locale): string | null {
   if (!iso) return null;
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString("en-US", {
+  return parsed.toLocaleDateString(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -207,8 +220,8 @@ function formatUtcFullDate(iso: string | null): string | null {
   });
 }
 
-function formatUtcShortDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-US", {
+function formatUtcShortDate(ms: number, locale: Locale): string {
+  return new Date(ms).toLocaleDateString(locale, {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
@@ -221,15 +234,16 @@ function formatUtcShortDate(ms: number): string {
  */
 export function describeDeleteAccountProImpact(
   subscription: AccountDeleteProInfo,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale = getLocale()
 ): AccountDeleteProImpact {
-  const heading = "Deleting your account also cancels Pro.";
-  const confirmLabel = "Delete account and cancel Pro";
+  const heading = m.account_deleting_your_account_also_cancels_pro({}, { locale });
+  const confirmLabel = m.account_delete_account_and_cancel_pro({}, { locale });
 
   if (subscription.source === "complimentary") {
     return {
       heading,
-      periodLine: "Your complimentary Pro ends now.",
+      periodLine: m.account_your_complimentary_pro_ends_now({}, { locale }),
       refundLine: null,
       refundEligible: false,
       confirmLabel,
@@ -239,22 +253,33 @@ export function describeDeleteAccountProImpact(
 
   const intervalSuffix =
     subscription.interval === "year"
-      ? " (annual)"
+      ? m.account_annual_suffix({}, { locale })
       : subscription.interval === "month"
-        ? " (monthly)"
+        ? m.account_monthly_suffix({}, { locale })
         : "";
-  const paidUntil = formatUtcFullDate(subscription.currentPeriodEnd);
+  const paidUntil = formatUtcFullDate(subscription.currentPeriodEnd, locale);
   const periodLine = paidUntil
-    ? `Pro${intervalSuffix} is paid until ${paidUntil} and ends now.`
-    : `Pro${intervalSuffix} ends now.`;
+    ? m.account_pro_interval_suffix_is_paid_until_paid_until(
+        {
+          interval_suffix: intervalSuffix,
+          paid_until: paidUntil,
+        },
+        { locale }
+      )
+    : m.account_pro_interval_suffix_ends_now({ interval_suffix: intervalSuffix }, { locale });
 
   const refundUntilMs = subscription.refundEligibleUntil
     ? Date.parse(subscription.refundEligibleUntil)
     : Number.NaN;
   const refundEligible = !Number.isNaN(refundUntilMs) && refundUntilMs > now.getTime();
   const refundLine = refundEligible
-    ? `Your last payment on ${formatUtcShortDate(refundUntilMs - REFUND_WINDOW_MS)} is refunded in full.`
-    : "Refunds cover 14 days after a payment, so no refund applies.";
+    ? m.account_your_last_payment_on_format_utc_short_date(
+        {
+          format_utc_short_date: formatUtcShortDate(refundUntilMs - REFUND_WINDOW_MS, locale),
+        },
+        { locale }
+      )
+    : m.account_refunds_cover_14_days_after_a_payment_so({}, { locale });
 
   return {
     heading,
@@ -280,22 +305,28 @@ export function accountDeleteProInfoFromView(
 }
 
 /** Maps billing API errors to plain product copy from `_dx.md`. */
-export function describeBillingApiError(error: unknown, fallback: string): string {
+export function describeBillingApiError(
+  error: unknown,
+  fallback: string,
+  locale: Locale = getLocale()
+): string {
   if (error instanceof AccountApiError) {
     switch (error.code) {
+      case "account_unavailable":
+        return m.account_service_unavailable({}, { locale });
       case "account_cloud_unreachable":
       case "cloud_unavailable":
-        return "Can't reach Compozy Cloud. Local work is unaffected.";
+        return m.account_cant_reach_compozy_cloud_local_work_is_unaffected({}, { locale });
       case "account_suspended":
-        return "This account is suspended. Contact support@compozy.com.";
+        return m.account_this_account_is_suspended_contact_support_compozy_com({}, { locale });
       case "account_deleting":
-        return "Your account is being deleted. Try again in a few minutes.";
+        return m.account_your_account_is_being_deleted_try_again_in({}, { locale });
       case "account_token_local_only":
-        return "Account tokens unlock local use only. Sign in with Google or GitHub for this.";
+        return m.account_account_tokens_unlock_local_use_only_sign_in({}, { locale });
       case "rate_limited":
-        return "Too many requests. Try again in a moment.";
+        return m.account_too_many_requests_try_again_in_a_moment({}, { locale });
       case "already_pro":
-        return "You're already on Pro.";
+        return m.account_youre_already_on_pro({}, { locale });
       default:
         return error.message || fallback;
     }
@@ -306,7 +337,8 @@ export function describeBillingApiError(error: unknown, fallback: string): strin
 /** Projects a live `/api/account/devices` item into `AccountDeviceFixture`. */
 export function toAccountDeviceView(
   device: AccountDevicePayload,
-  scopesOnLocal: readonly RemoteScope[] = []
+  scopesOnLocal: readonly RemoteScope[] = [],
+  locale = getLocale()
 ): AccountDeviceFixture {
   return {
     id: device.id,
@@ -315,7 +347,7 @@ export function toAccountDeviceView(
     admin: device.admin,
     thisDevice: device.this_device,
     lastSeenAt: device.last_seen_at,
-    lastSeenLabel: formatRelativeTimeLabel(device.last_seen_at),
+    lastSeenLabel: formatRelativeTimeLabel(device.last_seen_at, locale),
     keyFingerprint: "",
     scopesOnLocal,
   };
@@ -324,7 +356,8 @@ export function toAccountDeviceView(
 /** Projects a live `/api/account/approvals` item into `PendingApprovalFixture`. */
 export function toPendingApprovalView(
   approval: AccountApprovalPayload,
-  computerNameById: ReadonlyMap<string, string>
+  computerNameById: ReadonlyMap<string, string>,
+  locale = getLocale()
 ): PendingApprovalFixture {
   const applied = approval.applied_result;
   const appliedResult =
@@ -339,7 +372,7 @@ export function toPendingApprovalView(
     deviceKind: inferApprovalDeviceKind(approval.device_name),
     keyFingerprint: approval.key_fingerprint,
     createdAt: approval.created_at,
-    createdLabel: formatRelativeTimeLabel(approval.created_at),
+    createdLabel: formatRelativeTimeLabel(approval.created_at, locale),
     state,
     appliedResult,
     canDecide: approval.can_decide,
@@ -357,7 +390,8 @@ export interface AccountSignInNoticeView {
 
 /** Projects a live `/api/account` `recent_sign_ins` entry into the U3 notice view model. */
 export function toAccountSignInNoticeView(
-  notice: AccountSignInNoticePayload
+  notice: AccountSignInNoticePayload,
+  locale = getLocale()
 ): AccountSignInNoticeView {
   return {
     deviceId: notice.device_id,
@@ -365,26 +399,29 @@ export function toAccountSignInNoticeView(
     kind: normalizeDeviceKind(notice.kind),
     location: notice.location,
     at: notice.at,
-    whenLabel: formatRelativeTimeLabel(notice.at),
+    whenLabel: formatRelativeTimeLabel(notice.at, locale),
   };
 }
 
 /** Projects a live `/api/account/tokens` item into `AccountTokenFixture`. */
-export function toAccountTokenView(token: AccountTokenPayload): AccountTokenFixture {
+export function toAccountTokenView(
+  token: AccountTokenPayload,
+  locale = getLocale()
+): AccountTokenFixture {
   return {
     id: token.id,
     name: token.name,
     createdLabel: "",
-    lastUsedLabel: token.last_used_at ? formatRelativeTimeLabel(token.last_used_at) : null,
+    lastUsedLabel: token.last_used_at ? formatRelativeTimeLabel(token.last_used_at, locale) : null,
   };
 }
 
 /** Formats a grace-period deadline (`Dec 3, 14:00` or date) for the grace banner. */
-export function formatGraceUntil(iso: string | null | undefined): string {
-  if (!iso) return "later";
+export function formatGraceUntil(iso: string | null | undefined, locale = getLocale()): string {
+  if (!iso) return m.account_later({}, { locale });
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-US", {
+  return date.toLocaleString(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 
@@ -215,7 +214,7 @@ func sessionLayoutClient(deps commandDeps) (SessionLayoutClient, error) {
 	}
 	layoutClient, ok := client.(SessionLayoutClient)
 	if !ok {
-		return nil, errors.New("cli: session layout client is unavailable")
+		return nil, cliErrorf("cli: session layout client is unavailable")
 	}
 	return layoutClient, nil
 }
@@ -227,14 +226,14 @@ func sessionLayoutClientFromDeps(cmd *cobra.Command, deps commandDeps) (SessionL
 	}
 	layoutClient, ok := client.(SessionLayoutClient)
 	if !ok {
-		return nil, "", errors.New("cli: session layout client is unavailable")
+		return nil, "", cliErrorf("cli: session layout client is unavailable")
 	}
 	workspace, err := resolveWorkspaceFlagOverride(cmd, deps, client, true)
 	if err != nil {
 		return nil, "", err
 	}
 	if strings.TrimSpace(workspace) == "" {
-		return nil, "", errors.New("cli: session folders need a workspace")
+		return nil, "", cliErrorf("cli: session folders need a workspace")
 	}
 	return layoutClient, workspace, nil
 }
@@ -246,8 +245,8 @@ func sessionFolderBundle(folder contract.SessionFolderPayload) outputBundle {
 			return renderHumanSection("Session Folder", []keyValue{
 				{Label: "ID", Value: stringOrDash(folder.ID)},
 				{Label: automationNameValue, Value: stringOrDash(folder.Name)},
-				{Label: sessionFolderPositionLabel, Value: strconv.Itoa(folder.Position)},
-				{Label: sessionFolderSessionsLabel, Value: strconv.Itoa(folder.SessionCount)},
+				{Label: sessionFolderPositionLabel, Value: OutputHuman.count(folder.Position)},
+				{Label: sessionFolderSessionsLabel, Value: OutputHuman.count(folder.SessionCount)},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -264,9 +263,6 @@ func sessionFoldersBundle(folders []contract.SessionFolderPayload) outputBundle 
 	if folders == nil {
 		folders = []contract.SessionFolderPayload{}
 	}
-	row := func(folder contract.SessionFolderPayload) []string {
-		return []string{folder.ID, folder.Name, strconv.Itoa(folder.Position), strconv.Itoa(folder.SessionCount)}
-	}
 	return listBundle(
 		contract.SessionFoldersResponse{Folders: folders},
 		folders,
@@ -274,7 +270,11 @@ func sessionFoldersBundle(folders []contract.SessionFolderPayload) outputBundle 
 		[]string{"ID", automationNameValue, sessionFolderPositionLabel, sessionFolderSessionsLabel},
 		"session_folders",
 		[]string{"id", automationNameKey, "position", "session_count"},
-		row,
-		row,
+		OutputHuman.sessionFolderRow,
+		OutputToon.sessionFolderRow,
 	)
+}
+
+func (format OutputFormat) sessionFolderRow(folder contract.SessionFolderPayload) []string {
+	return []string{folder.ID, folder.Name, format.count(folder.Position), format.count(folder.SessionCount)}
 }

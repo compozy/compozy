@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import { SessionApiError } from "../adapters/session-api-errors";
 import type { SessionPayload } from "../types";
 import { hasActivePrompt } from "./session-running";
@@ -10,7 +12,7 @@ const COMPACTION_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "compaction_unsupported",
 ]);
 
-export const COMPACTION_FAILURE_MESSAGE = "Couldn't request compaction. Try again.";
+export const getCompactionFailureMessage = m.session_status_couldnt_request_compaction_try_again;
 
 /**
  * Selects the agent's compaction command the way the daemon does
@@ -57,7 +59,7 @@ export function canSendCompactionFallback(session: SessionPayload): boolean {
 }
 
 /** The inline sentence for a failed request: the daemon's message for a refusal, otherwise a generic line. */
-export function describeCompactionFailure(error: unknown): string {
+export function describeCompactionFailure(error: unknown, locale: Locale): string {
   if (
     error instanceof SessionApiError &&
     error.code !== null &&
@@ -65,5 +67,5 @@ export function describeCompactionFailure(error: unknown): string {
   ) {
     return error.message;
   }
-  return COMPACTION_FAILURE_MESSAGE;
+  return getCompactionFailureMessage({}, { locale });
 }

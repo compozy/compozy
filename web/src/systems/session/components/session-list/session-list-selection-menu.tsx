@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { ContextMenuGroup, ContextMenuLabel, MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
 
 import { selectionHeading, type SessionSelectionVerbs } from "../../lib/session-selection-verbs";
@@ -17,7 +18,9 @@ export function SessionSelectionMenuItems({
   /** Item test ids read `<testId>-<verb>`. */
   testId: string;
 }) {
-  return <MenuTreeItems host={kind} nodes={selectionMenuTree(verbs, testId, kind)} />;
+  const locale = useLocale();
+
+  return <MenuTreeItems host={kind} nodes={selectionMenuTree(verbs, testId, kind, locale)} />;
 }
 
 /**
@@ -31,9 +34,13 @@ export function SessionSelectionContextItems({
   verbs: SessionSelectionVerbs;
   testId: string;
 }) {
+  const locale = useLocale();
+
   return (
     <ContextMenuGroup data-testid={testId}>
-      <ContextMenuLabel data-testid={`${testId}-count`}>{selectionHeading(verbs)}</ContextMenuLabel>
+      <ContextMenuLabel data-testid={`${testId}-count`}>
+        {selectionHeading(verbs, locale)}
+      </ContextMenuLabel>
       <SessionSelectionMenuItems verbs={verbs} kind="context" testId={testId} />
     </ContextMenuGroup>
   );

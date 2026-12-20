@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import {
   apiClient,
   apiClientFor,
@@ -12,9 +14,19 @@ import type { RuntimeIdentityPayload, StatusPayload } from "../types";
 export async function fetchStatus(signal?: AbortSignal): Promise<StatusPayload> {
   const { data, error, response } = await apiClient.GET("/api/status", { signal });
   if (apiRequestFailed(response, error)) {
-    throw new Error(defaultApiErrorMessage("Runtime status check failed", response, error));
+    throw new Error(
+      defaultApiErrorMessage(
+        m.web_core_runtime_status_check_failed({}, { locale: getLocale() }),
+        response,
+        error
+      )
+    );
   }
-  return requireResponseData(data, response, "Runtime status check failed");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_runtime_status_check_failed({}, { locale: getLocale() })
+  );
 }
 
 export async function fetchRuntimeIdentity(
@@ -24,7 +36,17 @@ export async function fetchRuntimeIdentity(
   const client = isRemoteComputerId(computerId) ? apiClientFor(computerId) : apiClient;
   const { data, error, response } = await client.GET("/api/status/identity", { signal });
   if (apiRequestFailed(response, error)) {
-    throw new Error(defaultApiErrorMessage("Runtime identity check failed", response, error));
+    throw new Error(
+      defaultApiErrorMessage(
+        m.web_core_runtime_identity_check_failed({}, { locale: getLocale() }),
+        response,
+        error
+      )
+    );
   }
-  return requireResponseData(data, response, "Runtime identity check failed");
+  return requireResponseData(
+    data,
+    response,
+    m.web_core_runtime_identity_check_failed({}, { locale: getLocale() })
+  );
 }

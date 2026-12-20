@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 import type { LaneChartSpanTone } from "@compozy/ui";
 
 /**
@@ -30,10 +32,11 @@ export function panelToneTextClass(tone: string | undefined): string {
 }
 
 /** Metric values are any JSON value; numbers get grouping, other values read as text. */
-export function panelMetricValue(value: unknown): string {
-  if (typeof value === "number") return Number.isFinite(value) ? value.toLocaleString() : "";
+export function panelMetricValue(value: unknown, locale = getLocale()): string {
+  if (typeof value === "number") return Number.isFinite(value) ? value.toLocaleString(locale) : "";
   if (typeof value === "string") return value;
-  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "boolean")
+    return value ? m.panels_yes({}, { locale }) : m.panels_no({}, { locale });
   if (value === null || value === undefined) return "";
   return JSON.stringify(value);
 }
@@ -105,8 +108,12 @@ export function panelShortName(item: PanelNamedItem): string {
 }
 
 /** A graph weight as a short count: integers plain, fractions to one decimal. */
-export function formatGraphWeight(weight: number): string {
-  return Number.isInteger(weight) ? String(weight) : weight.toFixed(1);
+export function formatGraphWeight(weight: number, locale: Locale): string {
+  return weight.toLocaleString(locale, {
+    useGrouping: false,
+    maximumFractionDigits: 1,
+    minimumFractionDigits: Number.isInteger(weight) ? 0 : 1,
+  });
 }
 
 /** Wire tones are free strings; the chart draws five. Anything unknown reads as finished work. */

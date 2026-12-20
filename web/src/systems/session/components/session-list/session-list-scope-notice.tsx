@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Info, RefreshCw, WifiOff, X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -46,6 +48,8 @@ export function SessionListOfflineNotice({
   reconnecting?: boolean;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <RailNotice
       action={
@@ -62,14 +66,17 @@ export function SessionListOfflineNotice({
               aria-hidden="true"
               className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
             />
-            Reconnect
+            {m.session_sidebar_reconnect({}, { locale })}
           </Button>
         ) : undefined
       }
-      body={`Last seen ${computer.lastConnectedLabel || "never"}. These sessions continue when it reconnects.`}
+      body={m.session_sidebar_last_seen_value_these_sessions_continue_when_it(
+        { value: computer.lastConnectedLabel || m.session_sidebar_never({}, { locale }) },
+        { locale }
+      )}
       icon={<WifiOff aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
       testId={`${testIdPrefix}-offline-notice`}
-      title={`${computer.name} is offline`}
+      title={m.session_sidebar_name_is_offline({ name: computer.name }, { locale })}
     />
   );
 }
@@ -84,12 +91,14 @@ export function SessionListScopeRemovedNotice({
   onDismiss?: () => void;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <RailNotice
       action={
         onDismiss ? (
           <Button
-            aria-label="Dismiss notice"
+            aria-label={m.session_sidebar_dismiss_notice({}, { locale })}
             className="size-6 shrink-0 text-subtle"
             onClick={onDismiss}
             size="icon-xs"
@@ -100,10 +109,10 @@ export function SessionListScopeRemovedNotice({
           </Button>
         ) : undefined
       }
-      body="This window shows every computer now."
+      body={m.session_sidebar_this_window_shows_every_computer_now({}, { locale })}
       icon={<Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />}
       testId={`${testIdPrefix}-scope-removed-notice`}
-      title={`${name} was removed`}
+      title={m.session_sidebar_name_was_removed({ name }, { locale })}
     />
   );
 }

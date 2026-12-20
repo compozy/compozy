@@ -1,0 +1,197 @@
+---
+title: "Fontes de plugins"
+description: "Configure marketplaces de plugins e instale exatamente os pacotes que você revisou."
+---
+
+As fontes de plugins adicionam extensões do GitHub, de um repositório Git via HTTPS ou de uma pasta local ao Marketplace do daemon. A pasta ou o repositório deve conter `marketplace.json` na raiz, em `.claude-plugin/` ou no caminho do Codex `.agents/plugins/marketplace.json`. A busca segue essa ordem. Cada plugin da lista usa o mesmo carregador de manifesto da instalação. A lista informa `installable`, `install_blocker`, a estrutura, a categoria e o digest da cópia do pacote.
+
+## Autenticação e limites de requisições do GitHub
+
+Para fontes de plugins do GitHub, descoberta de extensões e consultas de atualização, o daemon tenta `GITHUB_TOKEN` do ambiente do próprio processo. Em seguida, na API pública `https://api.github.com`, ele tenta `gh auth token --hostname github.com` com a conta do usuário do daemon. Origens de API personalizadas usam apenas o token explícito do ambiente. Se o daemon iniciado pelo desktop não tiver um token no ambiente, execute `gh auth login` com essa conta. Na ausência da GitHub CLI ou de login, o acesso é anônimo. A consulta à CLI tem limite de cinco segundos. O resultado permanece na memória por um minuto. O CompozyOS nunca o grava nas configurações nem em cache. Os vínculos de segredos de cada instância de extensão são privados. Esta operação não os importa.
+
+As credenciais só seguem para a origem e a porta exatas da API configurada, por HTTPS ou HTTP local (`127.0.0.1`, `::1` ou `localhost`). Redirecionamentos para outra origem removem as credenciais. Outros endpoints HTTP da API do GitHub falham antes de qualquer solicitação e orientam a usar HTTPS. Se uma fonte atingir o limite de requisições do GitHub, ela manterá o último catálogo válido e informará `rate_limited`, o prazo para nova tentativa e as instruções de recuperação. Leituras e atualizações explícitas respeitam `Retry-After` e, quando a cota principal acaba, `X-RateLimit-Reset`. A espera mínima é de um minuto. Limites de requisições de pacotes de plugins também preservam o último catálogo válido inteiro. O intervalo de espera fica na memória para a configuração atual da fonte. Um novo login ou token de ambiente entra em vigor após o prazo de espera ou quando o daemon reinicia.
+
+## Fontes padrão
+
+O CompozyOS inclui fontes predefinidas. O catálogo de plugins `compozy-plugins` tem curadoria do CompozyOS, está publicado em [github.com/compozy/plugins](https://github.com/compozy/plugins) e vem ativado por padrão. Ele é gerado a partir dos catálogos de plugins da Anthropic sob licença Apache-2.0 e de apps verificados do MCP Registry. Ele inclui referências fixas, categorias do CompozyOS e uma seleção de destaques. Quando uma entrada com curadoria substitui o mesmo app de outra fonte padrão, o catálogo mostra apenas uma entrada. Consulte `supersedes` adiante.
+
+Desative a fonte como qualquer outra predefinição, em Configurações → Marketplace ou pela CLI.
+
+```bash
+compozy config set marketplace.plugin_sources.compozy-plugins.enabled false --scope user
+```
+
+Desativar a fonte mantém os plugins já instalados por ela. As linhas substituídas voltam a aparecer na próxima leitura. Se você desativar a fonte, as atualizações preservarão essa escolha.
+
+## Gerencie fontes (experimental)
+
+Nesta versão, o gerenciamento de fontes é experimental. Use a CLI para listar, adicionar, atualizar e remover fontes. O daemon salva as alterações no `config.toml` global e as aplica imediatamente.
+
+```bash
+compozy marketplace sources list -o json
+compozy marketplace sources add example/team-plugins --name team -o json
+compozy marketplace sources refresh team -o json
+compozy extension install team/tool --allow-unverified --yes -o json
+compozy marketplace sources remove team -o json
+```
+
+O comando `sources add` também aceita o caminho absoluto de uma pasta ou a URL de um repositório do GitHub. Remover uma fonte mantém as extensões instaladas por ela. Você pode desativar fontes predefinidas, mas não pode removê-las. O feed do CompozyOS continua ativo. Se o slug de um plugin coincidir com uma referência de obtenção com curadoria, essa referência terá prioridade. Use `compozy extension install marketplace:team/tool` para selecionar explicitamente a fonte do plugin.
+
+A [referência da API do Marketplace](/docs/api/marketplace) documenta as mesmas operações por HTTP e UDS.
+
+| Operação                                     | Comportamento                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `GET /api/marketplace/sources`               | Lista todas as fontes na ordem do daemon, inclusive as predefinidas desativadas.      |
+| `POST /api/marketplace/sources?dry_run=true` | Inspeciona `{ "ref": "example/team-plugins", "name": "team" }` sem registrar a fonte. |
+| `POST /api/marketplace/sources`              | Valida e salva a fonte e depois atualiza os pacotes dela.                             |
+| `PATCH /api/marketplace/sources/team`        | Envie `{ "enabled": false }` ou `{ "enabled": true }`.                                |
+| `DELETE /api/marketplace/sources/team`       | Remove uma fonte personalizada.                                                       |
+| `POST /api/marketplace/sources/team/refresh` | Retorna o estado atual, inclusive o estado degradado se a obtenção falhar.            |
+
+Cada fonte inclui `stability: experimental` e um array `diagnostics`. Uma fonte com estado `degraded` mantém a última lista obtida com sucesso. O daemon não consulta fontes desativadas nem as mostra no catálogo. Uma fonte que ainda não passou por leitura informa `never`. O comando `compozy marketplace refresh` informa o estado de todas as fontes. Ele retorna o código 1 apenas se todas as tentativas falharem.
+
+Ao obter uma fonte do GitHub, o daemon fixa o documento e o arquivo compactado do repositório no mesmo commit. Por isso, uma fonte pode falhar mesmo com o JSON do marketplace acessível. O campo seguro `error_class` distingue o status HTTP de origem (como `http_415`), `rate_limited`, `dns_failed`, `tls_failed` e `network_blocked`. Falhas desconhecidas mantêm `fetch_failed`. A resposta omite o texto enviado pela origem e as credenciais. Novas tentativas usam a mesma fonte, a mesma política de rede e apenas a credencial do daemon descrita acima. O daemon nunca reutiliza credenciais de instâncias de extensões.
+
+Um conflito de nome retorna `marketplace_source_exists` com `suggested_name`. Um nome reservado por uma extensão instalada retorna `marketplace_source_name_retained` com `retained_by`. Escolha outro nome ou use a referência original da fonte. Os nomes `compozy` e `compozy-catalog` são reservados. Um documento recusado retorna `marketplace_not_a_marketplace` com os dois caminhos em `checked` ou `marketplace_document_too_large` se ultrapassar 2 MiB. Corrija a fonte e consulte a prévia de novo.
+
+## Configure uma fonte
+
+Adicione uma fonte a `config.toml` e recarregue a configuração.
+
+```toml
+[[marketplace.plugin_sources]]
+name = "team"
+source = "github:example/team-plugins"
+enabled = true
+```
+
+As fontes também aceitam `git+https://example.com/team/plugins.git` e uma URL de arquivo absoluta, como `file:///Users/me/team-plugins`. O feed do CompozyOS fornece as predefinições. Uma entrada explícita de configuração para a mesma fonte substitui o estado de ativação, mesmo se o nome da predefinição mudar. O daemon não consulta fontes desativadas. Atualize com `compozy marketplace refresh -o json` e examine os estados das fontes na resposta.
+
+Os nomes das fontes aparecem nos slugs de instalação. O par `(source_ref, entry_id)` é a identidade imutável. Registrar o mesmo repositório com dois nomes cria duas linhas na lista, ambas associadas à mesma extensão instalada. Uma extensão instalada mantém sua identidade se a fonte for removida e registrada de novo. Um nome reservado por uma extensão instalada não pode passar para outra fonte.
+
+## Formatos de origem dos plugins
+
+Cada entrada de `plugins[]` em `marketplace.json` identifica o pacote com um dos cinco formatos de `source`.
+
+```json
+{
+  "name": "acme-plugins",
+  "owner": { "name": "Acme" },
+  "plugins": [
+    { "name": "local", "source": "./plugins/local", "category": "productivity" },
+    { "name": "gh", "source": { "source": "github", "repo": "acme/gh-plugin", "ref": "v1.2.0" } },
+    { "name": "https", "source": "https://github.com/acme/https-plugin" },
+    {
+      "name": "whole",
+      "source": { "source": "url", "url": "https://gitlab.com/acme/whole.git", "ref": "main" },
+      "category": "DATA_ANALYTICS"
+    },
+    {
+      "name": "sub",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/acme/mono.git",
+        "path": "plugins/sub",
+        "ref": "4f2a9c1"
+      },
+      "category": "design"
+    }
+  ]
+}
+```
+
+O formato `url` instala um repositório inteiro. O formato `git-subdir` instala uma pasta do repositório. O `path` deve ficar dentro do repositório. O campo `ref` é opcional nos dois casos. As URLs do Git seguem a política das outras fontes, com HTTPS público, sem credenciais, consulta ou fragmento. Quando o daemon não reconhece um formato, ele informa `unsupported_source` na fonte e ignora a entrada. A lista inclui o restante do documento.
+
+O campo `category` aceita texto livre. O CompozyOS o associa a uma categoria própria. Se não encontrar uma correspondência, usa Mais.
+
+### Campos de curadoria
+
+Fontes com curadoria do CompozyOS (`compozy-catalog` e `compozy-plugins`) podem adicionar um objeto `x-compozy` a uma entrada.
+
+```json
+{
+  "name": "linear",
+  "source": { "source": "github", "repo": "acme/linear-plugin" },
+  "x-compozy": {
+    "category": "productivity",
+    "featured": true,
+    "supersedes": ["claude-plugins-official/linear"]
+  }
+}
+```
+
+O campo `category` define diretamente a categoria do CompozyOS. O campo `featured` inclui a entrada em Destaques. Enquanto ela estiver listada, `supersedes` oculta cada linha `<source>/<entry_id>` indicada na página inicial, nas categorias, na busca e nas contagens. Se você tiver instalado a entrada substituída, ela continuará visível e a entrada com curadoria ficará oculta. As entradas substituídas continuam disponíveis para consulta com `compozy marketplace info`. O daemon ignora `x-compozy` de qualquer outra fonte. Assim, um marketplace de terceiros não pode se destacar nem ocultar outra fonte.
+
+## Compatibilidade com plugins de clientes
+
+O CompozyOS carrega sem alterações os plugins nos formatos do Claude Code (`.claude-plugin/`), Cursor (`.cursor-plugin/`) e Codex (`.codex-plugin/`).
+
+- **Arquivo MCP na raiz.** Se o manifesto não declarar `mcpServers`, o carregador usa `mcp.json` ou `.mcp.json` da raiz do plugin. Quando ambos existem, `mcp.json` tem prioridade. Para um plugin sem manifesto, o carregador usa as skills e o arquivo MCP dos locais padrão e o nome da entrada no marketplace. A entrada informa `client_mcp_discovered`.
+- **Placeholders.** Os valores `${CLAUDE_PLUGIN_ROOT}` e `${CURSOR_PLUGIN_ROOT}` equivalem a `${PLUGIN_ROOT}`. O valor `${CLAUDE_PLUGIN_DATA}` equivale a `${PLUGIN_DATA}`. Se um comando começar com um placeholder da raiz, ele será executado como caminho `./` restrito ao plugin.
+- **Campos de servidor desconhecidos.** Para um campo sem suporte, como `placement`, o CompozyOS descarta o campo, emite o aviso `client_field_ignored` e mantém o servidor.
+- **Valores exigidos pelo plugin.** Os formatos `${NAME}` e `${NAME:-default}` em `url`, `headers`, `env` ou `args` de um servidor se tornam entradas do plugin. Um nome sem valor padrão é obrigatório. Se o nome terminar em `KEY`, `TOKEN`, `SECRET` ou `PASSWORD`, o valor será um segredo armazenado no Vault. Os demais valores são texto simples. O daemon preenche as entradas ao iniciar o servidor. Os segredos nunca aparecem no catálogo, na cópia do manifesto nem nos logs. Um nome inválido gera `client_placeholder_invalid`.
+- **OAuth.** O objeto `auth` de um servidor remoto (`CLIENT_ID`, `CLIENT_SECRET`, `scopes`) define o login OAuth. Escreva o segredo como `${CLIENT_SECRET}` para criar uma entrada secreta. O daemon descarta chaves de `auth` sem correspondência e informa `client_field_ignored`. Um servidor remoto com cabeçalhos declarados pelo plugin também pode oferecer **Entrar** se o desafio Bearer apontar para metadados de recurso protegido OAuth da mesma origem. Após o login OAuth, o servidor usa um cabeçalho `Authorization` próprio.
+
+Por exemplo, este `.mcp.json` na raiz pede `NOTION_TOKEN` (segredo) e `SERVICENOW_HOST` (texto) e autentica `servicenow` com OAuth.
+
+```json
+{
+  "mcpServers": {
+    "notion-local": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/notion-mcp",
+      "env": { "NOTION_TOKEN": "${NOTION_TOKEN}" },
+      "placement": "sidebar"
+    },
+    "servicenow": {
+      "type": "http",
+      "url": "https://${SERVICENOW_HOST}/sncapps/mcp-server/mcp",
+      "auth": {
+        "CLIENT_ID": "abc123",
+        "CLIENT_SECRET": "${CLIENT_SECRET}",
+        "scopes": ["mcp_server"]
+      }
+    }
+  }
+}
+```
+
+No Marketplace, Adicionar abre a caixa de revisão para coletar os valores obrigatórios. A linha exibe **Configurar** até você definir todos os valores e concluir o login em cada servidor que o exige. O carregador ignora as pastas `hooks`, `commands` e `agents` dos plugins e a pasta `rules` do Cursor. Elas geram `client_component_ignored` sem bloquear a instalação.
+
+## Instale o conteúdo aprovado
+
+Leia os detalhes da entrada antes de instalar. Envie o slug de instalação e o digest por HTTP ou UDS.
+
+```json
+{
+  "source": "marketplace",
+  "ref": "team/tool",
+  "expected_digest": "<digest_sha256 from the entry>",
+  "allow_unverified": true
+}
+```
+
+Use este corpo com `POST /api/extensions`. Inclua `"enable": true` para ativar a extensão na mesma operação. O daemon também exige `extensions.trust.allow_unverified = true`. Marketplaces de plugins não são verificados. O formato de plugin do Claude ou um digest correspondente não comprovam a confiabilidade do publicador. As entradas obrigatórias usam o fluxo normal de confirmação de extensões. Se outra origem declarar um nome de instância já instalado, a resposta será `409 extension_name_conflict`.
+
+O daemon guarda uma cópia do pacote listado no cache do próprio diretório base e verifica o digest na leitura. Na atualização, remove pacotes sem referências, dos mais antigos para os mais novos, para respeitar o limite de 1 GiB. As entradas atuais do catálogo e os registros de procedência das instalações mantêm os pacotes fixados. Publicações em andamento terminam antes da leitura desses vínculos. Se apenas os pacotes fixados ultrapassarem o limite, a atualização informará o erro de capacidade e preservará os pacotes. A instalação usa os bytes em cache mesmo se a fonte mudar ou ficar indisponível. Blobs ausentes ou corrompidos aparecem no catálogo com `install_blocker: package_unavailable`. O daemon pode obter o blob de novo e só prossegue se o digest ainda corresponder.
+
+| Resposta                                  | Próxima etapa                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| `404 marketplace_source_not_found`        | Escolha uma fonte registrada no catálogo atual.                          |
+| `409 extension_source_changed`            | Atualize o catálogo, examine o novo pacote e aprove o novo digest.       |
+| `503 source_unreachable`                  | Restabeleça o acesso à fonte e tente instalar o pacote aprovado de novo. |
+| `422 extension_checksum_unverified`       | Revise o pacote não verificado e dê consentimento explícito.             |
+| `422 extension_unverified_policy_blocked` | Revise a política de confiança de extensões do daemon.                   |
+
+As atualizações selecionam o pacote atual pela origem da instalação e comparam os digests, mesmo quando a versão não mudou. Elas preservam o comportamento de entrada, publicação, vinculação e reversão. Consulte a fonte registrada, a revisão resolvida, o formato e o digest com `compozy extension provenance <installed-name> -o json`.
+
+## Configurações do catálogo
+
+Em Configurações → Marketplace, você também pode editar a URL base do catálogo do CompozyOS, o TTL de atualização e o tempo limite das solicitações. As alterações entram em vigor de imediato e preservam as fontes de plugins. Os mesmos campos estão disponíveis via `GET` e `PATCH /api/settings/marketplace` como `config.base_url`, `config.ttl` e `config.timeout`.
+
+Para desativar uma fonte pelo nome, use a CLI.
+
+```bash
+compozy config set marketplace.plugin_sources.team.enabled false --scope user
+```
+
+As configurações de fonte são globais. Desativar ou remover uma fonte mantém as extensões dela disponíveis em Instaladas. O nome original da fonte permanece reservado até a remoção dos pacotes instalados por ela. Você pode adicionar a mesma fonte de novo.

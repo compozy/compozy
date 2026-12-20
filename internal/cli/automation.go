@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 
 	"strings"
 	"time"
@@ -189,7 +188,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !request.HasChanges() {
-				return errors.New("cli: automation job update requires at least one change flag")
+				return cliErrorf("cli: automation job update requires at least one change flag")
 			}
 
 			updated, err := client.UpdateAutomationJob(cmd.Context(), args[0], request)
@@ -276,9 +275,7 @@ func buildAutomationJobUpdateRequest(
 			return AutomationJobUpdateRequest{}, err
 		}
 		if retry == nil {
-			return AutomationJobUpdateRequest{}, errors.New(
-				`cli: --retry requires "none", "backoff", or "backoff:<max_retries>:<base_delay>"`,
-			)
+			return AutomationJobUpdateRequest{}, cliErrorf(automationRetryRequired)
 		}
 		request.Retry = retry
 	}
@@ -326,7 +323,7 @@ func applyAutomationScheduleUpdate(
 	}
 	if request.Schedule == nil {
 		if currentSchedule == nil {
-			return errors.New("cli: automation job has no schedule to update reliability")
+			return cliErrorf("cli: automation job has no schedule to update reliability")
 		}
 		request.Schedule = new(*currentSchedule)
 	}
@@ -354,7 +351,7 @@ func applyAutomationLoopInputCommandUpdate(
 		return err
 	}
 	if loaded.LoopTarget == nil {
-		return errors.New("cli: --loop-input-command requires a Loop target job")
+		return cliErrorf("cli: --loop-input-command requires a Loop target job")
 	}
 	// Patch only the command field. Rebuilding the whole target from this GET would revert a
 	// concurrent edit made between the read and the update.
@@ -396,7 +393,7 @@ func newAutomationJobsTriggerCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("timeout") && !wait {
-				return errors.New("--timeout requires --wait")
+				return cliErrorf("--timeout requires --wait")
 			}
 			var waitTimeout []time.Duration
 			if wait {

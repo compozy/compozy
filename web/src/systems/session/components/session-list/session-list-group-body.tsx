@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import { withCatalogAncestors } from "../../lib/session-catalog-ancestors";
@@ -76,13 +78,15 @@ export function SessionListGroupBody(
     renderSubgroup: SessionListSubgroupRenderer;
   }
 ) {
+  const locale = useLocale();
+
   if (props.group.offline) return <SessionListOfflineGroupBody {...props} />;
   // An empty group spanning pairs reads nothing: Show empty projects can list every
   // registered project, and each open one would otherwise read its own facets (#1085).
   if (props.group.total === 0 && !props.group.pair) {
     return (
       <div className="pl-2.5">
-        <GroupNote>{sessionListGroupEmptyMessage(props.group, props.view.shelf)}</GroupNote>
+        <GroupNote>{sessionListGroupEmptyMessage(props.group, props.view.shelf, locale)}</GroupNote>
       </div>
     );
   }
@@ -140,6 +144,8 @@ function SessionListGroupSplit({
   path: readonly number[];
   renderSubgroup: SessionListSubgroupRenderer;
 }) {
+  const locale = useLocale();
+
   const { view } = props;
   const { registeredWorkspaces: localWorkspaces } = useActiveWorkspace();
   const computerId = group.computerId ?? group.pair?.computerId ?? view.computerId;
@@ -187,7 +193,7 @@ function SessionListGroupSplit({
     );
   }
   if (subgroups.length === 0) {
-    return <GroupNote>{sessionListGroupEmptyMessage(group, view.shelf)}</GroupNote>;
+    return <GroupNote>{sessionListGroupEmptyMessage(group, view.shelf, locale)}</GroupNote>;
   }
   return (
     <div
@@ -287,6 +293,8 @@ function SessionListPairGroupContent({
   catalog: GroupCatalog;
   partitions?: SessionListPartitions;
 }) {
+  const locale = useLocale();
+
   const { view } = props;
   const groupSelection = use(SessionListGroupSelectionContext);
   const { computerId, readOnly } = pairGroupReadTarget(group, view);
@@ -310,7 +318,7 @@ function SessionListPairGroupContent({
   const drag = groupSelection?.drag;
   // A dragged selection moves inside one pair's layout; other groups never take its drop.
   const selectionDrag = selectionDragForPair(drag, pair);
-  const empty = sessionListGroupEmptyMessage(group, view.shelf);
+  const empty = sessionListGroupEmptyMessage(group, view.shelf, locale);
   // The grouped dimension is the header: a profile group repeats no owner tag.
   // A split subgroup's own header and its parent's name both axes already.
   const ownerOf = !nested && group.kind === "project" && view.aggregate ? view.ownerOf : undefined;
@@ -427,14 +435,18 @@ function GroupThreads({
 
 /** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
 function GroupPager({ catalog }: { catalog: GroupCatalog }) {
+  const locale = useLocale();
+
   const showRetry = catalog.failed && catalog.sessions.length > 0;
   return (
     <>
       {showRetry ? (
         <GroupNote>
-          {catalog.loadMoreFailed ? "Couldn’t load more sessions" : "Couldn’t refresh sessions"}{" "}
+          {catalog.loadMoreFailed
+            ? m.session_sidebar_couldnt_load_more_sessions({}, { locale })
+            : m.session_sidebar_couldnt_refresh_sessions({}, { locale })}{" "}
           <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
-            Retry
+            {m.session_sidebar_retry({}, { locale })}
           </Button>
         </GroupNote>
       ) : null}
@@ -451,10 +463,12 @@ function GroupPager({ catalog }: { catalog: GroupCatalog }) {
                 if (!catalog.paging) catalog.loadMore();
               }}
             >
-              Load more
+              {m.session_sidebar_load_more({}, { locale })}
             </Button>
           ) : null}
-          {catalog.paging ? <span role="status">Loading sessions…</span> : null}
+          {catalog.paging ? (
+            <span role="status">{m.session_sidebar_loading_sessions_2({}, { locale })}</span>
+          ) : null}
         </GroupNote>
       ) : null}
     </>

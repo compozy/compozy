@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Minus, Pencil } from "@compozy/ui/icons";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@compozy/ui";
@@ -15,6 +17,8 @@ interface ProposedArgRow {
 }
 
 export function LoopReviewProposedArgs({ proposed, edited }: LoopReviewProposedArgsProps) {
+  const locale = useLocale();
+
   const rows = proposedArgRows(proposed, edited);
   if (rows.length === 0) return null;
   const isEditing = edited !== undefined;
@@ -26,9 +30,13 @@ export function LoopReviewProposedArgs({ proposed, edited }: LoopReviewProposedA
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="h-8 px-3">Argument</TableHead>
-            <TableHead className="h-8 px-3">{isEditing ? "Original" : "Value"}</TableHead>
-            {isEditing ? <TableHead className="h-8 px-3">Edited</TableHead> : null}
+            <TableHead className="h-8 px-3">{m.loops_argument({}, { locale })}</TableHead>
+            <TableHead className="h-8 px-3">
+              {isEditing ? m.loops_original({}, { locale }) : m.loops_value_2({}, { locale })}
+            </TableHead>
+            {isEditing ? (
+              <TableHead className="h-8 px-3">{m.loops_edited({}, { locale })}</TableHead>
+            ) : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -65,11 +73,13 @@ function EditedCell({ row }: { row: ProposedArgRow }) {
 }
 
 function ArgTag({ change }: { change: ProposedArgRow["change"] }) {
+  const locale = useLocale();
+
   if (change === "removed") {
     return (
       <span className="inline-flex items-center gap-1 font-sans text-form-hint font-medium text-destructive">
         <Minus aria-hidden="true" className="size-2.5" />
-        removed
+        {m.loops_removed({}, { locale })}
       </span>
     );
   }
@@ -77,14 +87,14 @@ function ArgTag({ change }: { change: ProposedArgRow["change"] }) {
     return (
       <span className="inline-flex items-center gap-1 font-sans text-form-hint font-medium text-brand-strong">
         <Pencil aria-hidden="true" className="size-2.5" />
-        added
+        {m.loops_added({}, { locale })}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 font-sans text-form-hint font-medium text-brand-strong">
       <Pencil aria-hidden="true" className="size-2.5" />
-      changed
+      {m.loops_changed_2({}, { locale })}
     </span>
   );
 }

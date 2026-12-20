@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { BrowserWindow } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
@@ -60,7 +61,9 @@ export class BootWindow {
       this.render(this.#lastSnapshot);
       presentWindow(this.#window, this.#presentation);
     });
-    void this.#window.loadFile(options.pagePath).catch(options.onError);
+    void this.#window
+      .loadFile(options.pagePath, { query: { locale: getLocale() } })
+      .catch(options.onError);
   }
 
   render(snapshot: ShellSnapshot): void {

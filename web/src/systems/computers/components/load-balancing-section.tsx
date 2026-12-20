@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
 
 import { SettingRow } from "@/systems/settings/components/setting-row";
@@ -26,12 +29,14 @@ export interface LoadBalancingSectionProps {
 function foldedSummaryText(
   enabled: boolean,
   local: LocalComputerFixture,
-  computers: readonly ComputerFixture[]
+  computers: readonly ComputerFixture[],
+  locale: Locale = getLocale()
 ): string {
-  if (!enabled) return "Off";
+  if (!enabled) return m.computers_off({}, { locale });
   const overrides: string[] = [];
   const labelFor = (weight: LoadBalancingWeight) =>
-    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ?? "normal";
+    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ??
+    m.computers_priority_short_normal({}, { locale });
 
   if (local.localRunAgents && local.loadBalancingWeight !== 50) {
     overrides.push(`${local.name} ${labelFor(local.loadBalancingWeight)}`);
@@ -41,7 +46,9 @@ function foldedSummaryText(
       overrides.push(`${computer.name} ${labelFor(computer.loadBalancingWeight)}`);
     }
   }
-  return overrides.length > 0 ? overrides.slice(0, 3).join(" · ") : "On · balanced";
+  return overrides.length > 0
+    ? overrides.slice(0, 3).join(" · ")
+    : m.computers_on_balanced({}, { locale });
 }
 
 /**
@@ -60,6 +67,8 @@ export function LoadBalancingSection({
   onChangeLocalWeight,
   onChangeComputerWeight,
 }: LoadBalancingSectionProps) {
+  const locale = useLocale();
+
   const connected = computers.filter(
     computer =>
       computer.enabled && (computer.status === "connected" || computer.status === "needs_attention")
@@ -68,7 +77,7 @@ export function LoadBalancingSection({
 
   if (connectedTotal < 2 && !enabled) return null;
 
-  const summary = foldedSummaryText(enabled, local, connected);
+  const summary = foldedSummaryText(enabled, local, connected, locale);
 
   return (
     <SettingsAdvancedFold
@@ -76,7 +85,7 @@ export function LoadBalancingSection({
       defaultOpen={defaultOpen}
       label={
         <span className="flex flex-1 items-center justify-between gap-3">
-          <span className="font-medium text-fg">Load balancing</span>
+          <span className="font-medium text-fg">{m.computers_load_balancing({}, { locale })}</span>
           <span
             className="text-meta font-normal text-muted-foreground"
             data-testid="computers-load-balancing-summary"
@@ -90,15 +99,15 @@ export function LoadBalancingSection({
         <SettingRow
           control={
             <Switch
-              aria-label="Enable load balancing"
+              aria-label={m.computers_enable_load_balancing({}, { locale })}
               checked={enabled}
               disabled={isPending}
               onCheckedChange={checked => onToggleEnabled(checked)}
               size="sm"
             />
           }
-          description="Adds Auto to Run on so new sessions start on the computer with the most free CPU and memory."
-          label="Enable load balancing"
+          description={m.computers_adds_auto_to_run_on_so_new_sessions({}, { locale })}
+          label={m.computers_enable_load_balancing({}, { locale })}
         />
 
         {local.localRunAgents ? (
@@ -107,7 +116,10 @@ export function LoadBalancingSection({
               <div className="flex items-center gap-3">
                 <ComputerLoadMeter computerName={local.name} load={local.load} />
                 <NativeSelect
-                  aria-label={`Load balancing preference for ${local.name}`}
+                  aria-label={m.computers_load_balancing_preference_for_name(
+                    { name: local.name },
+                    { locale }
+                  )}
                   data-testid="load-balancing-weight-local"
                   disabled={!enabled || isPending}
                   onChange={event =>
@@ -124,7 +136,7 @@ export function LoadBalancingSection({
                 </NativeSelect>
               </div>
             }
-            description="This computer"
+            description={m.computers_this_computer({}, { locale })}
             label={
               <span className="inline-flex items-center gap-2">
                 <ComputerPlatformIcon
@@ -145,7 +157,10 @@ export function LoadBalancingSection({
               <div className="flex items-center gap-3">
                 <ComputerLoadMeter computerName={computer.name} load={computer.load} />
                 <NativeSelect
-                  aria-label={`Load balancing preference for ${computer.name}`}
+                  aria-label={m.computers_load_balancing_preference_for_name(
+                    { name: computer.name },
+                    { locale }
+                  )}
                   data-testid={`load-balancing-weight-${computer.id}`}
                   disabled={!enabled || isPending}
                   onChange={event =>
@@ -165,7 +180,7 @@ export function LoadBalancingSection({
                 </NativeSelect>
               </div>
             }
-            description={computer.routeInUse?.label ?? "Connected"}
+            description={computer.routeInUse?.label ?? m.computers_connected({}, { locale })}
             key={computer.id}
             label={
               <span className="inline-flex items-center gap-2">

@@ -11,6 +11,7 @@
     "endOfLine": "lf",
     "editorconfig": true,
     "ignorePatterns": [
+        "packages/i18n/generated/**",
         "**/node_modules/**",
         "**/dist/**",
         "web/dist-proto/**",

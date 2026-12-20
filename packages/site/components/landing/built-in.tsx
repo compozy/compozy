@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_landing";
+import type { Locale } from "@compozy/i18n";
 /** Everything else that comes built in: feature tabs over one window, then the smaller details. */
 import { cn } from "@compozy/ui";
 
@@ -8,7 +10,7 @@ import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { Reveal, ScrollWords } from "@/components/site/motion";
 import { H2, LandingEyebrow, Plate } from "@/components/site/primitives";
 
-export function BuiltIn() {
+export function BuiltIn({ locale = "en" }: { locale?: Locale }) {
   return (
     <section
       id="features"
@@ -21,10 +23,10 @@ export function BuiltIn() {
       <div className={cn(CONTAINER, "relative")}>
         <div className="text-center">
           <Reveal>
-            <LandingEyebrow>Built in</LandingEyebrow>
+            <LandingEyebrow>{m.site_landing_built_in({}, { locale })}</LandingEyebrow>
           </Reveal>
           <H2 size="lg">
-            <ScrollWords text="Comes with what you would otherwise build." />
+            <ScrollWords text={m.site_landing_comes_with({}, { locale })} />
           </H2>
         </div>
         <FeatureTabs />

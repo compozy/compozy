@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Input } from "@compozy/ui";
 
 import type { LoopInputSchema } from "../../types";
@@ -14,12 +16,14 @@ interface LoopInputMappingProps {
  * envelope at fire time. A mapped input overrides its static value.
  */
 export function LoopInputMapping({ inputs, mapping, onChange }: LoopInputMappingProps) {
+  const locale = useLocale();
+
   const names = Object.keys(inputs);
   if (names.length === 0) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="loop-input-mapping">
       <p className="text-form-hint text-subtle">
-        Fill Loop inputs from the event details. Leave a row blank to use the value above.
+        {m.loops_fill_loop_inputs_from_the_event_details_leave({}, { locale })}
       </p>
       <div className="flex flex-col rounded-md border border-line-soft">
         {names.map(name => (

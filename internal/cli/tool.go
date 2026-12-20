@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"strings"
 
@@ -56,7 +54,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if err := deps.ensureHome(runtime.HomePaths); err != nil {
-				return fmt.Errorf("cli: ensure CompozyOS home: %w", err)
+				return wrapCLIError("cli: ensure CompozyOS home", err)
 			}
 			client, err := deps.newClient(runtime.Target)
 			if err != nil {
@@ -64,7 +62,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 			}
 			hostedClient, ok := client.(mcppkg.HostedProxyClient)
 			if !ok {
-				return errors.New("cli: daemon client does not support hosted MCP")
+				return cliErrorf("cli: daemon client does not support hosted MCP")
 			}
 			return mcppkg.RunHostedProxy(cmd.Context(), hostedClient, mcppkg.HostedProxyOptions{
 				SessionID:         sessionID,

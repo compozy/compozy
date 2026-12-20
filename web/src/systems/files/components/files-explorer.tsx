@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   FileTree,
@@ -88,6 +90,8 @@ function TreeHeader({
   showIgnored: boolean;
   onShowIgnoredChange: (next: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const root = bridge.root.status === "ready" ? bridge.root.root : null;
   return (
     <div className="@container/file-tree-head flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 py-2">
@@ -109,22 +113,26 @@ function TreeHeader({
           ) : null}
         </p>
         <TreeIconAction
-          label="Show ignored"
+          label={m.files_show_ignored({}, { locale })}
           testId="files-show-ignored"
           pressed={showIgnored}
           onClick={() => onShowIgnoredChange(!showIgnored)}
         >
           <Eye aria-hidden className="size-3.5" />
         </TreeIconAction>
-        <TreeIconAction label="Refresh" testId="files-refresh" onClick={bridge.refresh}>
+        <TreeIconAction
+          label={m.files_refresh({}, { locale })}
+          testId="files-refresh"
+          onClick={bridge.refresh}
+        >
           <RefreshCw aria-hidden className="size-3.5" />
         </TreeIconAction>
         {root ? <OpenRootInMenu root={rootRef} /> : null}
       </div>
       <SearchInput
         dir="auto"
-        aria-label="Filter files"
-        placeholder="Filter files…"
+        aria-label={m.files_filter_files_2({}, { locale })}
+        placeholder={m.files_filter_files({}, { locale })}
         value={filter}
         onChange={onFilterChange}
         data-testid="files-filter"
@@ -150,6 +158,8 @@ function TreeBody({
   onOpenFile: (path: string) => void;
   resetKey: string;
 }) {
+  const locale = useLocale();
+
   switch (bridge.root.status) {
     case "loading":
       return (
@@ -163,7 +173,7 @@ function TreeBody({
       return (
         <FileViewerMessageState
           testId="files-tree-error"
-          title="Couldn't list files"
+          title={m.files_couldnt_list_files({}, { locale })}
           description={bridge.root.message}
           onRetry={bridge.root.retry}
         />
@@ -172,7 +182,7 @@ function TreeBody({
       return (
         <>
           <FileTree
-            aria-label="Project files"
+            aria-label={m.files_project_files({}, { locale })}
             className="min-h-0 flex-1"
             data-testid="files-tree"
             surface="sunken"
@@ -186,9 +196,15 @@ function TreeBody({
             onExpandedChange={bridge.expandedChanged}
             filter={filter}
             filterEmpty={
-              <p className="px-3 py-2 text-xs text-muted-foreground">No loaded files match</p>
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                {m.files_no_loaded_files_match({}, { locale })}
+              </p>
             }
-            empty={<p className="px-3 py-2 text-xs text-muted-foreground">This folder is empty</p>}
+            empty={
+              <p className="px-3 py-2 text-xs text-muted-foreground">
+                {m.files_this_folder_is_empty({}, { locale })}
+              </p>
+            }
             resetKey={resetKey}
             rowMenu={item => <FilesTreeRowMenu root={root} item={item} />}
           />
@@ -203,6 +219,8 @@ function TreeBody({
  * right, over a project checkout or worktree root (the Files app).
  */
 export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: FilesExplorerProps) {
+  const locale = useLocale();
+
   const explorer = useFilesExplorer(root, target);
   const { bridge, pane } = explorer;
   if (bridge.root.status === "unavailable") {
@@ -257,7 +275,7 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
             </div>
           </div>
         </ResizablePanel>
-        <ResizableHandle aria-label="Resize file tree" />
+        <ResizableHandle aria-label={m.files_resize_file_tree({}, { locale })} />
         <ResizablePanel minSize={240} style={{ overflow: "hidden" }}>
           <div className="flex h-full min-h-0 flex-col" data-testid="file-viewer">
             <FileViewerPane

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { ownerDataScope } from "@/systems/workspace";
 import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
@@ -11,18 +13,21 @@ import { useAttentionJump } from "./use-attention-jump";
 import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
 
-const NOTIFICATION_OPEN_FAILURE = "Couldn't open this notification. Try again.";
-
 export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void
 ) {
+  const locale = useLocale();
+  const failureMessage = m.shell_commands_couldnt_open_this_notification_try_again({}, { locale });
   const { coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
   const openItem = useOpenTarget();
   const open = (target: OsOpenTarget) => {
-    void coordinator
-      .userOpen(target)
-      .catch(() => notifyUser({ message: NOTIFICATION_OPEN_FAILURE, tone: "error" }));
+    void coordinator.userOpen(target).catch(() =>
+      notifyUser({
+        message: failureMessage,
+        tone: "error",
+      })
+    );
   };
 
   return (row: OsAttentionRow) => {
@@ -53,10 +58,7 @@ export function useMenubarAttentionSelection(
           open({ app: "loops", route });
           return;
         }
-        openItem(
-          { app: "loops", binding: ownerDataScope(row.workspaceId), route },
-          NOTIFICATION_OPEN_FAILURE
-        );
+        openItem({ app: "loops", binding: ownerDataScope(row.workspaceId), route }, failureMessage);
         return;
       }
       case "loop-request":
@@ -66,7 +68,7 @@ export function useMenubarAttentionSelection(
             binding: ownerDataScope(row.workspaceId),
             route: loopRequestLocation(row),
           },
-          NOTIFICATION_OPEN_FAILURE
+          failureMessage
         );
         return;
       case "terminal-input":
@@ -78,7 +80,7 @@ export function useMenubarAttentionSelection(
             binding: ownerDataScope(row.workspaceId),
             route: terminalAttentionLocation(row.terminalId),
           },
-          "Couldn't open this notification. Try again."
+          failureMessage
         );
         return;
       case "retired-hook":
@@ -95,7 +97,7 @@ export function useMenubarAttentionSelection(
               search: { from_bell: true },
             },
           },
-          NOTIFICATION_OPEN_FAILURE
+          failureMessage
         );
         return;
       }

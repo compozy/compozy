@@ -7,6 +7,7 @@
 // Boundary IN: AccountUpgradeSheetProvider, UpgradeSheet, useUpgradeSheet.
 // Boundary OUT: /api/account/checkout, /api/account, /api/account/stream, window.open.
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -225,6 +226,9 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
       .mockResolvedValueOnce({ url: "https://checkout.stripe.com/c/pay/cs_cancel" })
       .mockRejectedValueOnce(
         new accountApi.AccountApiError("Cloud unreachable", 503, "account_cloud_unreachable")
+      )
+      .mockRejectedValueOnce(
+        new accountApi.AccountApiError("Internal service detail", 503, "account_unavailable")
       );
 
     renderSheet(queryClient, <TriggerHarness />);
@@ -253,5 +257,26 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
         "Can't reach Compozy Cloud. Local work is unaffected."
       );
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue to checkout/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-sheet-error")).toHaveTextContent(
+        "Account service unavailable."
+      )
+    );
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("upgrade-sheet-error")).toHaveTextContent(
+        "O serviço de conta está indisponível."
+      );
+      expect(checkoutSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 });

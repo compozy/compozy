@@ -44,6 +44,7 @@ export const agentMCPAddDialogLogic = createStoreLogic({
       ...context,
       headers: [
         ...context.headers,
+        // The default key is the HTTP header name, a wire value that must stay untranslated.
         { id: event.id, key: context.headers.length === 0 ? "Authorization" : "", value: "" },
       ],
     }),

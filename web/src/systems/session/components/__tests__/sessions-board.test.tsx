@@ -676,7 +676,8 @@ describe("SessionsBoard agents needing you", () => {
       {
         workspaces: [{ id: "ws-alpha", name: "Alpha" }],
         lens: { profile: "default" },
-      }
+      },
+      "en"
     );
     renderBoard({
       ...board(),

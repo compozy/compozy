@@ -194,6 +194,8 @@ jobs:
     needs: changes
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true') && 2 || 1 }}
 
       - name: Install ripgrep
         run: |
@@ -219,6 +221,29 @@ jobs:
         uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Reject new hardcoded UI text
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        env:
+          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: node lint-plugins/localized-copy.mjs
+
+      - name: Verify locale dependencies
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
+        run: node lint-plugins/reactive-locale.mjs
+
+      - name: Upload the UI text inventory
+        if: always() && (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-copy-inventory
+          path: .tmp/i18n-copy.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify bundled extension languages
+        run: bun packages/i18n/scripts/extension-catalogs.ts
 
       - name: Verify cloud source SPDX headers
         run: bash .github/scripts/cloud-license.sh
@@ -260,7 +285,7 @@ jobs:
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
         with:
-          install-playwright: "false"
+          install-playwright: ${{ matrix.lane == 'site-sdk' && (contains(fromJSON(needs.changes.outputs.workspaces), '@compozy/site') || contains(fromJSON(needs.changes.outputs.workspaces), '*')) }}
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
@@ -284,6 +309,20 @@ jobs:
           COMPOZY_CODEGEN_CHECKED: "1"
           CI_WORKSPACES: ${{ needs.changes.outputs.workspaces }}
         run: python3 scripts/ci-frontend.py '${{ matrix.lane }}'
+
+      - name: Measure Paraglide generation and verify all rendered messages
+        if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/i18n/scripts/evidence.ts
+
+      - name: Upload language and bundle measurements
+        if: always() && matrix.lane == 'web'
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-measurements
+          path: web/.artifacts/i18n-*.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
         if: matrix.lane != 'lint'
@@ -827,6 +866,7 @@ jobs:
         run: |
           go test ./internal/cli -run '^(TestAppControlWindows|TestProvisionBundledRuntime|TestDesktopRuntimeBootstrapReplacement)$' -count=1
           go test ./internal/update ./internal/desktoprelease -count=1
+          bun run i18n
           bunx turbo run typecheck --filter=@compozy/desktop --only
           bunx turbo run test --filter=@compozy/desktop --only -- --coverage.enabled=false src/control/__tests__/control-server.test.ts src/release/__tests__/release.test.ts src/update/__tests__/electron-installer-policy.test.ts
       - name: Build the real web shell and signed Windows installer pair
@@ -1043,6 +1083,16 @@ jobs:
         with:
           job: e2e-web-${{ matrix.shard }}
 
+      - name: Upload language switch screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-evidence-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/language-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload session lifecycle QA evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -1161,7 +1211,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bash .github/scripts/apt-mirror-fallback.sh
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes openbox
+          sudo apt-get install --no-install-recommends --yes openbox imagemagick
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
@@ -1191,6 +1241,17 @@ jobs:
         if: always()
         with:
           job: e2e-desktop
+
+      - name: Upload localized desktop screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-desktop-evidence
+          path: .tmp/playwright/desktop-results/**/language-*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Upload desktop E2E artifacts
         if: always()
@@ -1271,12 +1332,17 @@ jobs:
         run: |
           mkdir -p .tmp/playwright
           go run github.com/magefile/mage@v1.17.2 testPerfCensus .tmp/playwright/playwright-web.json 2>&1 | tee .tmp/playwright/perf-judgment.txt
+      - name: Summarize language startup and switching separately
+        if: always() && steps.samples.outcome == 'success'
+        run: python3 scripts/ci-language-perf.py
+
       - name: Retain every performance sample
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
@@ -1299,6 +1365,7 @@ jobs:
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
       - name: Update the performance tracking issue
         env:
           GH_TOKEN: ${{ github.token }}

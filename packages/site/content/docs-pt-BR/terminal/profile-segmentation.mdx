@@ -1,0 +1,28 @@
+---
+title: "Separação por perfil"
+description: "Escopo do terminal, troca de perfil, arquivamento e exclusão de workspaces."
+---
+
+Cada terminal, solicitação de entrada pendente, linha do diário, gravação e artefato salvo em disco pertence a um perfil em um workspace. O perfil ativo determina o escopo padrão de leitura e alteração.
+
+A troca de perfil muda de uma só vez o escopo da lista de terminais, do indicador no dock, das solicitações de entrada, do diário e dos links para gravações. Um terminal do perfil A não aparece no perfil B. Uma aprovação de ferramenta comum ou uma aprovação de comando memorizada no perfil A não autoriza o perfil B.
+
+Os operadores podem solicitar uma leitura agregada para supervisionar a atividade.
+
+```bash
+compozy terminal list --workspace my-project --all-profiles -o json
+compozy terminal input-requests --workspace my-project --all-profiles -o json
+compozy terminal journal --workspace my-project --all-profiles -o json
+```
+
+As linhas agregadas incluem `profile_id` e `profile_name`. Ler um terminal com `--all-profiles` localiza o terminal em qualquer perfil e identifica o perfil proprietário. Use `all_profiles=true` nos detalhes, no fluxo do catálogo ou no download da gravação ou do artefato para obter o mesmo resultado. Ler a saída, aguardar, conectar-se, citar e fazer alterações continuam sendo operações de um único perfil. A opção `--all-profiles` não permite alterações entre perfis.
+
+As sessões de agentes seguem a mesma política de leitura dos outros dados agregados. Uma sessão que aprova tudo ou tem acesso irrestrito ao workspace pode usar `all_profiles=true` em qualquer leitura de terminal. Os demais agentes recebem `profile_selection_conflict` em todas essas leituras.
+
+## Arquivamento e exclusão
+
+Arquivar um perfil fecha seus terminais ativos, invalida os tickets de conexão e resolve as solicitações de entrada pendentes. As leituras agregadas do operador mantêm o acesso ao histórico do diário, aos artefatos e às gravações. Desarquive o perfil antes de consultar o histórico individual ou abrir ou alterar um terminal dele.
+
+Excluir um workspace remove o runtime do terminal e o diário, as gravações e os artefatos do workspace. Os dados do terminal nunca exigem consultas entre workspaces. Um ID de terminal de outro workspace não amplia o escopo de leitura de quem fez a chamada.
+
+O resumo de pendências, exclusivo do operador, mostra a contagem de aprovações de terminal em entradas opcionais `terminal_approvals` com `workspace_id`, `profile_id` e `count`. A ausência do array indica que não há aprovações pendentes. A contagem inclui permissões de sessões filhas. O shell seleciona o workspace e o perfil atuais antes de combinar as aprovações com as solicitações de entrada do terminal. Assim, o shell atualiza as pendências sem outra leitura do catálogo.

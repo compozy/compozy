@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { Pill, cn } from "@compozy/ui";
@@ -33,27 +36,30 @@ import { SessionListThreadList } from "./session-list-thread-list";
 
 type SessionCatalogModel = ReturnType<typeof useSessionCatalog>;
 
-function deriveLabelSectionMetrics({
-  bucket,
-  collapsed,
-  catalog,
-  isOfflineBucket,
-  healthyTotal,
-  partialTotal,
-  failedProfiles,
-  deniedProfiles,
-  unavailableSpecKeys,
-}: {
-  bucket: LabelBucketSpec;
-  collapsed: boolean;
-  catalog: SessionCatalogModel;
-  isOfflineBucket: boolean;
-  healthyTotal?: number;
-  partialTotal: boolean;
-  failedProfiles: readonly MultiProfileLabelSourceFailure[];
-  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
-  unavailableSpecKeys?: ReadonlySet<string>;
-}) {
+function deriveLabelSectionMetrics(
+  {
+    bucket,
+    collapsed,
+    catalog,
+    isOfflineBucket,
+    healthyTotal,
+    partialTotal,
+    failedProfiles,
+    deniedProfiles,
+    unavailableSpecKeys,
+  }: {
+    bucket: LabelBucketSpec;
+    collapsed: boolean;
+    catalog: SessionCatalogModel;
+    isOfflineBucket: boolean;
+    healthyTotal?: number;
+    partialTotal: boolean;
+    failedProfiles: readonly MultiProfileLabelSourceFailure[];
+    deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+    unavailableSpecKeys?: ReadonlySet<string>;
+  },
+  locale: Locale
+) {
   const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
   const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;
   const countUnavailable = singleProfileDenied || Boolean(catalog.countUnavailable);
@@ -76,7 +82,8 @@ function deriveLabelSectionMetrics({
   const ariaLabel = formatLabelBucketAriaLabel(
     bucket,
     displayCount,
-    hasMultiIssues && displayCount !== undefined
+    hasMultiIssues && displayCount !== undefined,
+    locale
   );
   const uncountedNames = [
     ...failedProfiles.map(item => item.name),
@@ -107,6 +114,8 @@ function SessionListLabelSectionHeader({
   testIdPrefix: string;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <button
       type="button"
@@ -125,7 +134,9 @@ function SessionListLabelSectionHeader({
       )}
       {bucket.color ? <Pill.Dot color={bucket.color} /> : null}
       <span className="min-w-0 truncate">{bucket.name}</span>
-      {bucket.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+      {bucket.archived ? (
+        <span className="text-micro text-subtle">{m.session_sidebar_archived({}, { locale })}</span>
+      ) : null}
       {displayCount !== undefined ? (
         <span
           data-testid={`${testIdPrefix}-label-section-count-${bucket.testIdSuffix}`}
@@ -157,6 +168,8 @@ function SessionListLabelSectionIssueNotes({
   hasProfileFailures: boolean;
   catalog: SessionCatalogModel;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {deniedProfiles.map(item => (
@@ -166,12 +179,13 @@ function SessionListLabelSectionIssueNotes({
           testId={`${sectionPrefix}-denied`}
           tone="warning"
         >
-          Access to sessions in {item.name} was denied. Its rows are hidden from this section.
+          {m.session_sidebar_access_to_sessions_in({}, { locale })} {item.name}{" "}
+          {m.session_sidebar_was_denied_its_rows_are_hidden_from_this_2({}, { locale })}
         </SessionListComputerNote>
       ))}
       {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
         <SessionListComputerNote icon={TriangleAlert} testId={`${sectionPrefix}-uncounted`}>
-          Partial counts · Not counted: {uncountedNames.join(", ")}
+          {m.session_sidebar_partial_counts_not_counted({}, { locale })} {uncountedNames.join(", ")}
         </SessionListComputerNote>
       ) : null}
       {failedProfiles.map(item => (
@@ -223,11 +237,13 @@ function SessionListLabelSectionBody({
   uncountedNames: readonly string[];
   displayCount: number | undefined;
 }) {
+  const locale = useLocale();
+
   const { view, testIdPrefix } = props;
   if (singleProfileDenied) {
     return (
       <SessionListComputerNote icon={Ban} testId={`${sectionPrefix}-denied`} tone="warning">
-        Access to sessions in this section was denied.
+        {m.session_sidebar_access_to_sessions_in_this_section_was_denied({}, { locale })}
       </SessionListComputerNote>
     );
   }
@@ -316,6 +332,8 @@ export function SessionListLabelSectionFrame({
   deniedProfiles?: readonly MultiProfileLabelSourceIssue[];
   unavailableSpecKeys?: ReadonlySet<string>;
 }) {
+  const locale = useLocale();
+
   const { view, testIdPrefix, readOnly = false } = props;
   const isOfflineBucket = offline || Boolean(bucket.offline);
   const effectiveReadOnly = readOnly || isOfflineBucket;
@@ -335,17 +353,20 @@ export function SessionListLabelSectionFrame({
     props,
   });
 
-  const metrics = deriveLabelSectionMetrics({
-    bucket,
-    collapsed,
-    catalog,
-    isOfflineBucket,
-    healthyTotal,
-    partialTotal,
-    failedProfiles,
-    deniedProfiles,
-    unavailableSpecKeys,
-  });
+  const metrics = deriveLabelSectionMetrics(
+    {
+      bucket,
+      collapsed,
+      catalog,
+      isOfflineBucket,
+      healthyTotal,
+      partialTotal,
+      failedProfiles,
+      deniedProfiles,
+      unavailableSpecKeys,
+    },
+    locale
+  );
   const sectionPrefix = `${testIdPrefix}-label-section-${bucket.testIdSuffix}`;
 
   return (
@@ -402,19 +423,24 @@ export function OfflineLabelSectionList({
   facet: SharedLabelFacet | undefined;
   props: SessionListSingleBodyProps;
 }) {
+  const locale = useLocale();
+
   const { view, pinnedSection, embedded = false } = props;
   return (
     <div
       className={containerClass}
       data-session-list-scroll={embedded ? undefined : true}
       data-group-by={`label:${facet?.group?.name_key ?? groupRef.fallbackGroupNameKey ?? "missing"}`}
-      aria-label={`Sessions grouped by ${groupTitle}`}
+      aria-label={m.session_sidebar_sessions_grouped_by_group_title(
+        { group_title: groupTitle },
+        { locale }
+      )}
     >
       {pinnedSection}
       {offlineBuckets.length === 0 ? (
         sessionListHasPriorityRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-            No cached matching sessions in {groupTitle}.
+            {m.session_sidebar_no_cached_matching_sessions_in({}, { locale })} {groupTitle}.
           </p>
         )
       ) : (

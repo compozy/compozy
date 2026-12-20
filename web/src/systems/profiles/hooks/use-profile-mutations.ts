@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -32,11 +34,15 @@ function reconcile(queryClient: QueryClient, name?: string): Promise<unknown> {
 
 // Lifecycle dialogs own failure feedback through each mutation's error state.
 export function useCreateProfile() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (params: CreateProfileParams) => createProfile(params),
     onSuccess: (profile, input) => {
-      notifyUser({ message: `Created ${profile.name}.`, tone: "success" });
+      notifyUser({
+        message: m.profiles_created({ name: profile.name }, { locale }),
+        tone: "success",
+      });
       if (input.activate) setProfileView({ kind: "profile", profile: profile.name });
       return reconcile(queryClient, profile.name);
     },
@@ -58,6 +64,7 @@ export function useUpdateProfileIdentity() {
  * new name and no action can still send the old one (#1220).
  */
 export function useRenameProfile({ onRenamed }: { onRenamed?: () => Promise<unknown> } = {}) {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: {
@@ -72,7 +79,10 @@ export function useRenameProfile({ onRenamed }: { onRenamed?: () => Promise<unkn
         ...(input.repos ? { repos: input.repos } : {}),
       }),
     onSuccess: (_result, input) => {
-      notifyUser({ message: `Renamed ${input.name} to ${input.newName}.`, tone: "success" });
+      notifyUser({
+        message: m.profiles_renamed_to({ name: input.name, newName: input.newName }, { locale }),
+        tone: "success",
+      });
       // The old name is gone; any client still looking through it must fall back.
       sweepProfileView(input.name);
       return Promise.all([reconcile(queryClient, input.newName), onRenamed?.()]);
@@ -101,12 +111,16 @@ export function useUnarchiveProfile() {
 }
 
 export function useDeleteProfile() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { name: string; planRevision: string }) =>
       deleteProfile(input.name, input.planRevision),
     onSuccess: (_result, input) => {
-      notifyUser({ message: `Deleted ${input.name}. The name is free.`, tone: "success" });
+      notifyUser({
+        message: m.profiles_deleted_the_name_is_free({ name: input.name }, { locale }),
+        tone: "success",
+      });
       sweepProfileView(input.name);
       queryClient.removeQueries({ queryKey: profileKeys.detail(input.name) });
       return reconcile(queryClient);

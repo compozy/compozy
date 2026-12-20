@@ -282,9 +282,7 @@ func terminalEnvironment(values []string) (map[string]string, error) {
 	for _, value := range values {
 		name, content, ok := strings.Cut(value, "=")
 		if !ok || strings.TrimSpace(name) == "" {
-			return nil, newTerminalTransportError(
-				terminalTransportCodeInvalidRequest, fmt.Sprintf("invalid --env %q; expected K=V", value), nil,
-			)
+			return nil, terminalInvalidRequest("", cliErrorf("invalid --env %q; expected K=V", value))
 		}
 		environment[name] = content
 	}
@@ -320,30 +318,30 @@ func resolveTerminalRequestID(
 	if err != nil {
 		return "", err
 	}
-	if len(requests.Pending) != 1 {
-		if len(requests.Pending) > 1 {
-			return "", terminalInvalidRequest(
-				fmt.Sprintf("terminal %s has multiple pending input requests; select one with --request", terminalID),
-				nil,
-			)
-		}
+	return selectTerminalRequestID(terminalID, requests.Pending)
+}
+
+func selectTerminalRequestID(terminalID string, pending []terminalpkg.PendingInputRequest) (string, error) {
+	switch len(pending) {
+	case 0:
 		return "", &terminalpkg.Error{
-			Code: terminalpkg.ErrorCodeInputRequestNotFound,
-			Message: fmt.Sprintf(
-				"expected one pending request on %s, found %d",
-				terminalID,
-				len(requests.Pending),
-			),
-			Err: terminalpkg.ErrInputNotFound,
+			Code:    terminalpkg.ErrorCodeInputRequestNotFound,
+			Message: fmt.Sprintf("expected one pending request on %s, found 0", terminalID),
+			Err:     terminalpkg.ErrInputNotFound,
 		}
+	case 1:
+		return string(pending[0].ID), nil
+	default:
+		return "", terminalInvalidRequest("", cliErrorf(
+			"terminal %s has multiple pending input requests; select one with --request", terminalID,
+		))
 	}
-	return string(requests.Pending[0].ID), nil
 }
 
 func readTerminalResponse(input io.Reader) ([]byte, error) {
 	line, err := bufio.NewReader(io.LimitReader(input, 64*1024+1)).ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("cli: read terminal response: %w", err)
+		return nil, wrapCLIError("cli: read terminal response", err)
 	}
 	if len(line) > 64*1024 {
 		return nil, newTerminalTransportError(

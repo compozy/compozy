@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   type SessionOriginContextValue,
   type SessionPayload,
@@ -25,6 +26,8 @@ export function useSessionWindowDerive({
   session: SessionPayload;
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const jump = useAttentionJump();
   const deriveHost = useSessionDeriveHost({ workspaceId, currentSession: session });
   const sourceWorkspaceId = sessionDeriveWorkspaceId(session, workspaceId);
@@ -55,7 +58,7 @@ export function useSessionWindowDerive({
       workspaceId: sourceWorkspaceId,
       ...(isRemoteComputerId(session.computerId) ? { computerId: session.computerId } : {}),
     });
-  const inherited = sessionInheritedView(session, sourceWorkspaceId);
+  const inherited = sessionInheritedView(session, sourceWorkspaceId, locale);
   // A moved copy has no origin divider, only the earlier conversation it carried.
   const originContext: SessionOriginContextValue | null =
     origin || inherited

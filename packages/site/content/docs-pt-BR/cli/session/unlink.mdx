@@ -1,0 +1,46 @@
+---
+title: "compozy session unlink"
+description: "Desvincular o trabalho sem excluí-lo"
+---
+
+## compozy session unlink
+
+Desvincular o trabalho sem excluí-lo
+
+```
+compozy session unlink <id> <branch> [flags]
+```
+
+### Opções
+
+```
+  -h, --help                ajuda para unlink
+      --pr-number int       Número da pull request
+      --repository string   Identidade do repositório (padrão: este projeto)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session unlink <id> <branch> -o json
+```

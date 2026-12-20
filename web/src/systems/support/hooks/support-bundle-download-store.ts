@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic, type TriggerObject } from "@xstate/store";
 
 import type { SupportBundleDownloadResult, SupportBundleOperation } from "../types";
@@ -107,7 +109,11 @@ export function createSupportBundleDownloadLogic(options: SupportBundleDownloadO
       },
       lifecycleReset: (context, _event, enqueue) => {
         enqueue.effect(({ trigger }) => {
-          cancelActiveRequest(activeRequests, trigger, "Support bundle request was canceled");
+          cancelActiveRequest(
+            activeRequests,
+            trigger,
+            m.web_core_support_bundle_request_was_canceled({}, { locale: getLocale() })
+          );
         });
         return { error: null, operation: null, phase: "idle", requestId: context.requestId + 1 };
       },
@@ -123,7 +129,11 @@ function startRequest(
   requestId: number,
   timeoutMs: number
 ) {
-  cancelActiveRequest(activeRequests, trigger, "Support bundle request was replaced");
+  cancelActiveRequest(
+    activeRequests,
+    trigger,
+    m.web_core_support_bundle_request_was_replaced({}, { locale: getLocale() })
+  );
   const controller = new AbortController();
   const activeRequest: ActiveRequest = {
     canceled: false,
@@ -147,7 +157,9 @@ async function executeRequest(
 ) {
   const timeout = new Promise<never>((_resolve, reject) => {
     activeRequest.timeoutId = globalThis.setTimeout(() => {
-      const error = new Error("Support bundle did not complete within 2 minutes");
+      const error = new Error(
+        m.web_core_support_bundle_did_not_complete_within_2_minutes({}, { locale: getLocale() })
+      );
       activeRequest.timeoutError = error;
       activeRequest.controller.abort(error);
       reject(error);
@@ -168,7 +180,7 @@ async function executeRequest(
     if (!activeRequest.canceled) {
       trigger.downloadFailed({
         requestId: activeRequest.requestId,
-        error: activeRequest.timeoutError ?? normalizeDownloadError(error),
+        error: activeRequest.timeoutError ?? normalizeDownloadError(error, getLocale()),
       });
     }
   } finally {
@@ -201,6 +213,8 @@ function clearRequestTimer(request: ActiveRequest) {
   request.timeoutId = undefined;
 }
 
-function normalizeDownloadError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Failed to download support bundle");
+function normalizeDownloadError(error: unknown, locale: Locale = getLocale()): Error {
+  return error instanceof Error
+    ? error
+    : new Error(m.web_core_failed_to_download_support_bundle({}, { locale }));
 }

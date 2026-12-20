@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { WindowManagerClientCommand } from "./window-manager-types";
 
 export type WindowManagerClientCommandReply = (result?: unknown) => void;
@@ -23,7 +25,8 @@ export function dispatchWindowManagerClientCommand(
   command: WindowManagerClientCommand,
   execute: WindowManagerClientCommandExecutor,
   send: (frame: WindowManagerClientCommandOutbound) => void,
-  isActive: () => boolean
+  isActive: () => boolean,
+  locale: Locale = getLocale()
 ): void {
   let replied = false;
   const reply: WindowManagerClientCommandReply = result => {
@@ -45,7 +48,10 @@ export function dispatchWindowManagerClientCommand(
       send({
         type: "client_command_result",
         command_id: command.commandId,
-        error: cause instanceof Error ? cause.message : "The client operation failed.",
+        error:
+          cause instanceof Error
+            ? cause.message
+            : m.shell_commands_the_client_operation_failed({}, { locale }),
       });
     });
 }

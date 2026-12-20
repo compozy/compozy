@@ -1,0 +1,144 @@
+---
+title: "Registro de ferramentas"
+description: "Como o CompozyOS disponibiliza ferramentas do daemon para operadores e agentes gerenciados por meio de um registro único sujeito a políticas."
+---
+
+O registro de ferramentas permite que o CompozyOS ofereça ações estruturadas no runtime sem exigir uma convenção de prompt para cada recurso. As ferramentas têm IDs estáveis, schemas JSON, diagnósticos de disponibilidade, verificações de política, regras para ocultar dados sensíveis e eventos de chamada.
+
+Use esta página para entender o que é uma ferramenta, como os agentes descobrem ferramentas e como a CLI do operador se relaciona com as ferramentas MCP da sessão.
+
+<OperatorNote label="Gerenciamento por agentes">
+  Os agentes usam ferramentas como meio padrão de gerenciar o CompozyOS dentro de uma sessão. A
+  interface web pode mostrar o estado. Para descobrir e chamar ferramentas, os agentes devem usar as
+  interfaces estruturadas do registro.
+</OperatorNote>
+
+## Em uma frase
+
+Uma ferramenta do CompozyOS é uma ação do daemon com schema de entrada e resultado tipados, aplicação de políticas e registro de auditoria.
+
+## Por que o CompozyOS oferece ferramentas
+
+Além de receber prompts de texto, as sessões de agente precisam consultar o estado do runtime, assumir tarefas, prorrogar concessões, buscar skills, consultar hooks e informar o progresso. Essas ações dispensam a extração de dados de textos e chamadas a funções privadas em Go.
+
+O registro oferece um fluxo comum para essas ações.
+
+- Descobrir os recursos disponíveis
+- Consultar o schema antes da chamada
+- Chamar a ferramenta conforme a política do daemon
+- Ocultar campos de entrada sensíveis
+- Registrar evidências suficientes para que os operadores possam auditar o que aconteceu
+
+## Etapas da descoberta
+
+<Workflow>
+  <WorkflowStep title="Liste as ferramentas ou pesquise no registro">
+    Operadores usam a CLI. Agentes gerenciados usam as ferramentas do servidor MCP hospedado.
+
+    ```bash
+    compozy tool list -o json
+    compozy tool search session --limit 5 -o json
+    ```
+
+    O CompozyOS retornou os descritores visíveis para o operador e os diagnósticos de disponibilidade do escopo atual.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Consulte a ferramenta antes de chamá-la">
+    ```bash
+    compozy tool info compozy__skill_view -o json
+    ```
+
+    Para o ID informado, o CompozyOS retornou o descritor, o schema de entrada, o formato da saída, os requisitos da política e os diagnósticos.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Chame a ferramenta conforme a política do daemon">
+    ```bash
+    compozy tool invoke compozy__tool_info --input '{"tool_id":"compozy__skill_view"}' -o json
+    ```
+
+    O CompozyOS validou a entrada JSON, aplicou a política, encaminhou a chamada à ferramenta do daemon e retornou um resultado estruturado.
+
+  </WorkflowStep>
+</Workflow>
+
+## Interfaces de ferramentas
+
+| Interface                              | Quem usa                                        | Finalidade                                                                                                   |
+| -------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `compozy tool list/search/info/invoke` | Operador ou script                              | Consultar e chamar ferramentas do registro visíveis para o operador.                                         |
+| `compozy toolsets list/info`           | Operador ou script                              | Consultar a disponibilidade de grupos de ferramentas e os diagnósticos de expansão.                          |
+| Ferramentas MCP hospedadas             | Sessão de agente gerenciado                     | Permitir que um agente descubra e chame ferramentas no escopo da sessão sem extrair dados da saída do shell. |
+| API HTTP/UDS                           | Interface web, integrações e ferramentas locais | Compartilhar o contrato do mesmo handler do daemon entre a CLI e o navegador.                                |
+
+## Seleção de perfil e workspace
+
+Use `--profile <name>` nos comandos de ferramentas e conjuntos de ferramentas do operador para selecionar o perfil responsável. Informe `--workspace <id>` para delimitar explicitamente o workspace. As rotas HTTP e UDS de ferramentas e conjuntos de ferramentas aceitam a mesma seleção pelo parâmetro de consulta `profile`. Essas rotas exigem um único perfil e rejeitam `all_profiles=true`.
+
+Use o mesmo perfil para aprovar e chamar uma ferramenta. O token de aprovação também fica vinculado à ferramenta, à sessão, ao workspace, ao agente e à entrada. Um token de outro perfil não pode autorizar a chamada.
+
+## Ferramentas de descoberta padrão
+
+Em geral, o agente gerenciado descobre as ferramentas antes de chamá-las. Os IDs canônicos a seguir orientam os agentes na consulta ao registro.
+
+- `compozy__bootstrap`
+- `compozy__catalog`
+- `compozy__tool_search`
+- `compozy__tool_info`
+- `compozy__skill_search`
+- `compozy__skill_view`
+
+Em uma sessão gerenciada sem restrições adicionais, o MCP hospedado apresenta todo o catálogo de ferramentas disponíveis para chamada. O CompozyOS não acrescenta uma lista automática de permissões de bootstrap ou catálogo a essa seleção. Definições de agente, linhagem da sessão, fontes desativadas, listas de bloqueio e controles de aprovação e risco ainda podem limitar ou impedir chamadas.
+
+Um agente ou uma sessão delegada que exige ferramentas específicas só pode iniciar com esse catálogo hospedado. Se o MCP hospedado estiver ausente, não puder iniciar ou estiver desativado pelo provider, o CompozyOS retorna um diagnóstico de disponibilidade antes de iniciar o provider. Sessões sem restrições podem iniciar sem ferramentas hospedadas se o contrato não as exigir.
+
+`compozy__tool_list` retorna as ferramentas disponíveis para chamada em páginas compactas de até 100 entradas. Siga `next_offset` enquanto `has_more` for verdadeiro. Use `compozy__tool_info` para consultar o schema completo e o descritor de backend de uma ferramenta. `compozy__tool_search` e `compozy__tool_info` servem para diagnóstico. Podem retornar descritores conhecidos com o status de acesso permitido ou negado. Assim, o agente pode explicar se uma ferramenta está ausente, indisponível ou bloqueada por política antes de recorrer à CLI ou a HTTP.
+
+Esses são os ToolIDs canônicos do CompozyOS. Eles permanecem estáveis no registro, nas políticas, na CLI e nos descritores. O ambiente de execução do agente define o nome de chamada efetivo. Agentes gerenciados devem buscar ou carregar a ferramenta pelo recurso e pelo ID canônico. Depois, devem chamar a referência fornecida pelo ambiente exatamente como a receberam.
+
+A sequência esperada aparece no diagrama.
+
+<Mermaid
+  chart={`flowchart LR
+    ToolSearch["Resolver o ID canônico compozy__tool_search"] --> ToolInfo["Resolver o ID canônico compozy__tool_info"]
+    ToolInfo --> Invoke["Chamar a referência de ferramenta retornada"]
+    SkillSearch["Resolver o ID canônico compozy__skill_search"] --> SkillView["Resolver o ID canônico compozy__skill_view"]`}
+  caption="Agentes gerenciados devem descobrir ferramentas e skills antes de executar uma ação no runtime."
+/>
+
+Com essa sequência, o agente pode examinar as ações e os schemas disponíveis antes de fazer uma chamada.
+
+## O que incluir no registro de ferramentas
+
+Bons candidatos a ferramentas
+
+- Consulta do estado do runtime
+- Atribuição, sinal de atividade, conclusão, falha e liberação de tarefas
+- Listagem, curadoria, atualização e consulta de status do catálogo de modelos dos providers
+- Descoberta de skills e recursos
+- Operações de ciclo de vida de hooks, automações e extensões
+- Inventário de kits de extensão, prévia da ativação, operações de ciclo de vida e consulta do estado desejado
+- Verificações e diagnósticos de status de servidores MCP que reservam o login e a saída da conta às interfaces de controle
+
+Casos inadequados para ferramentas
+
+- Atalhos exclusivos da interface que não usam o estado do daemon
+- Mecanismos de execução arbitrária de comandos do shell
+- Aliases ocultos para ações que já têm uma operação canônica
+- Leitura de segredos em texto puro
+
+## Páginas relacionadas
+
+- A página [Conjuntos de ferramentas](/docs/tools/toolsets) explica como disponibilizar ferramentas em grupos.
+- A página [Política e chamadas](/docs/tools/policy-and-invocation) explica a validação, as aprovações, os campos sensíveis e os diagnósticos.
+- A página [Resultados de ferramentas acima do limite](/docs/tools/result-artifacts) explica as prévias, os artefatos de resultados armazenados, a paginação, o isolamento por workspace e a retenção.
+- A página [Definições de agente](/docs/agents/definitions) explica o papel das ferramentas na inicialização de agentes.
+- A página [Formato do SKILL.md](/docs/skills/skill-md) explica como as skills ensinam os agentes a identificar quando usar ferramentas.
+- [Referência da CLI de ferramentas](/docs/cli/tool) contém a referência de comandos gerada automaticamente.
+
+## Modos de exibição de resultados nativos
+
+As ferramentas nativas com modos de exibição de resultados retornam registros compactos por padrão. Consulte os dois schemas com `compozy tool info <id> -o json`. Para obter o registro completo, informe `"result_view":"full"` em `--input`. Ferramentas com um único formato de resultado rejeitam o seletor. Consulte [Modos de exibição de resultados](/docs/tools/result-views) para saber mais sobre descoberta, erros e migração.
+
+Por padrão, a busca de ferramentas retorna 20 resultados por página, com limite de 100. O valor zero equivale a 20. Leia `has_more` e continue a partir de `next_offset` com a mesma consulta (`--offset` na CLI). O modo completo mantém os descritores integrais. O compacto mantém resumos e metadados de continuação. Use `tool info` para consultar uma ferramenta específica.

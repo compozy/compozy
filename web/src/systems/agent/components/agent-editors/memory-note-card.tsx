@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** One note as a sheet of paper on the board, its inline editor, and the composer for a new one. */
 import { CalendarClock, Gavel, NotebookPen, Pencil, Trash2, UserRound } from "@compozy/ui/icons";
 import { useState, type CSSProperties, type ReactNode } from "react";
@@ -29,13 +32,20 @@ import { InlineCodeText } from "../inline-code-text";
 
 const MAX_NOTE = 1000;
 
-const KINDS: readonly { value: MemoryKind; label: string }[] = [
-  { value: "note", label: "Note" },
-  { value: "rule", label: "Rule" },
+const KINDS = (locale: Locale): readonly { value: MemoryKind; label: string }[] => [
+  {
+    value: "note",
+    get label() {
+      return m.agent_editors_note({}, { locale });
+    },
+  },
+  {
+    value: "rule",
+    get label() {
+      return m.agent_editors_rule({}, { locale });
+    },
+  },
 ];
-
-const RULE_HELP =
-  "The agent follows rules on every turn. Always-on agents can read a rule but cannot change or delete it.";
 
 function Source({
   agent,
@@ -48,6 +58,8 @@ function Source({
   today: string;
   scopeLabel: (scope: string) => string;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 text-eyebrow text-muted-foreground">
       {note.learnedIn ? (
@@ -56,7 +68,12 @@ function Source({
         <UserRound aria-hidden="true" className="size-3.5 shrink-0" />
       )}
       <span className="min-w-0 truncate">
-        {note.learnedIn ? `Learned in ${scopeLabel(note.learnedIn)}` : "You wrote this"}
+        {note.learnedIn
+          ? m.agent_editors_learned_in_scope_label(
+              { scope_label: String(scopeLabel(note.learnedIn)) },
+              { locale }
+            )
+          : m.agent_editors_you_wrote_this({}, { locale })}
         {note.date ? ` · ${formatMemoryDate(note.date, today)}` : ""}
       </span>
     </span>
@@ -64,12 +81,16 @@ function Source({
 }
 
 function Forgets({ note, today }: { note: MemoryNote; today: string }) {
+  const locale = useLocale();
+
   if (!note.until) return null;
   const date = formatMemoryDate(note.until, today);
   return (
     <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
       <CalendarClock aria-hidden="true" className="size-3 shrink-0" />
-      {memoryNoteExpired(note, today) ? `Stopped using this on ${date}` : `Forgets this on ${date}`}
+      {memoryNoteExpired(note, today)
+        ? m.agent_editors_stopped_using_this_on_date({ date }, { locale })
+        : m.agent_editors_forgets_this_on_date({ date }, { locale })}
     </span>
   );
 }
@@ -99,6 +120,8 @@ export function NoteComposer({
   onCancel: () => void;
   onDone: (text: string, until?: string, kind?: MemoryKind) => void;
 }) {
+  const locale = useLocale();
+
   const [text, setText] = useState(initial);
   const [kind, setKind] = useState<MemoryKind>(initialKind);
   const rule = kind === "rule";
@@ -110,26 +133,40 @@ export function NoteComposer({
     <div className="flex flex-col gap-3">
       {chooseKind ? (
         <FieldHeader>
-          <PillGroup aria-label="Kind" items={KINDS} onChange={setKind} size="sm" value={kind} />
-          <HelpTip label="About rules">{RULE_HELP}</HelpTip>
+          <PillGroup
+            aria-label={m.agent_editors_kind({}, { locale })}
+            items={KINDS(locale)}
+            onChange={setKind}
+            size="sm"
+            value={kind}
+          />
+          <HelpTip label={m.agent_editors_about_rules({}, { locale })}>
+            {m.agent_editors_the_agent_follows_rules_on_every_turn_always({}, { locale })}
+          </HelpTip>
         </FieldHeader>
       ) : null}
       <MarkdownEditor
-        aria-label={rule ? "Rule" : "Note"}
+        aria-label={
+          rule ? m.agent_editors_rule({}, { locale }) : m.agent_editors_note({}, { locale })
+        }
         aria-invalid={over}
         autoFocus
         onSubmit={() => (ready ? done() : undefined)}
         onValueChange={setText}
-        placeholder={rule ? "Something it must always do" : "Something it should always remember"}
+        placeholder={
+          rule
+            ? m.agent_editors_something_it_must_always_do({}, { locale })
+            : m.agent_editors_something_it_should_always_remember({}, { locale })
+        }
         value={text}
       />
       <div className="flex flex-wrap items-center gap-2">
         {rule ? null : (
           <div className="w-44">
             <DateTimePicker
-              clearLabel="Keep it forever"
+              clearLabel={m.agent_editors_keep_it_forever({}, { locale })}
               onValueChange={setUntil}
-              placeholder="Forget on a date"
+              placeholder={m.agent_editors_forget_on_a_date({}, { locale })}
               value={until}
             />
           </div>
@@ -140,13 +177,13 @@ export function NoteComposer({
             over ? "font-medium text-destructive" : "text-subtle"
           )}
         >
-          {text.length.toLocaleString("en-US")} / 1,000
+          {text.length.toLocaleString(locale)} / {(1000).toLocaleString(locale)}
         </span>
         <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-          Cancel
+          {m.agent_editors_cancel({}, { locale })}
         </Button>
         <Button disabled={!ready} onClick={done} size="sm" type="button">
-          {chooseKind && rule ? "Add rule" : action}
+          {chooseKind && rule ? m.agent_editors_add_rule({}, { locale }) : action}
         </Button>
       </div>
     </div>
@@ -215,19 +252,23 @@ export function NoteSheet({
 
 /** What a card says about itself beside its source: a rule, or not saved yet. */
 function NoteMarks({ rule, pending }: { rule: boolean; pending: boolean }) {
+  const locale = useLocale();
+
   return (
     <>
       {rule ? (
         <span className="inline-flex items-center gap-1">
           <Pill size="xs" tone="info">
-            Rule
+            {m.agent_editors_rule({}, { locale })}
           </Pill>
-          <HelpTip label="About protected rules">{RULE_HELP}</HelpTip>
+          <HelpTip label={m.agent_editors_about_protected_rules({}, { locale })}>
+            {m.agent_editors_the_agent_follows_rules_on_every_turn_always({}, { locale })}
+          </HelpTip>
         </span>
       ) : null}
       {pending ? (
         <Pill form="plain" size="xs">
-          Not saved yet
+          {m.agent_editors_not_saved_yet({}, { locale })}
         </Pill>
       ) : null}
     </>
@@ -246,8 +287,12 @@ function NoteActions({
   onKind: () => void;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
+
   const name = rule ? "rule" : "note";
-  const kindLabel = rule ? "Make it a note" : "Make it a rule";
+  const kindLabel = rule
+    ? m.agent_editors_make_it_a_note({}, { locale })
+    : m.agent_editors_make_it_a_rule({}, { locale });
   return (
     <div
       className="absolute top-2 right-2 flex gap-0.5 rounded-sm opacity-0 transition-opacity duration-base group-hover/note:opacity-100 group-focus-within/note:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
@@ -264,7 +309,7 @@ function NoteActions({
         {rule ? <NotebookPen aria-hidden="true" /> : <Gavel aria-hidden="true" />}
       </Button>
       <Button
-        aria-label={`Edit ${name}`}
+        aria-label={m.agent_editors_edit_name({ name }, { locale })}
         onClick={onEdit}
         size="icon-xs"
         type="button"
@@ -273,7 +318,7 @@ function NoteActions({
         <Pencil aria-hidden="true" />
       </Button>
       <Button
-        aria-label={`Remove ${name}`}
+        aria-label={m.agent_editors_remove_name({ name }, { locale })}
         onClick={onRemove}
         size="icon-xs"
         type="button"
@@ -290,7 +335,7 @@ export function NoteCard({
   note,
   today,
   pending,
-  scopeLabel = agentScopeLabel,
+  scopeLabel,
   onEdit,
   onKind,
   onRemove,
@@ -307,6 +352,8 @@ export function NoteCard({
   onKind: () => void;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
+
   const [editing, setEditing] = useState(false);
   const expired = memoryNoteExpired(note, today);
   const rule = isMemoryRule(note);
@@ -315,7 +362,7 @@ export function NoteCard({
       <NoteSheet faded={expired && !editing} note={note} tilt={editing ? 0 : tiltOf(note.id)}>
         {editing ? (
           <NoteComposer
-            action="Done"
+            action={m.agent_editors_done({}, { locale })}
             initial={note.text}
             initialKind={rule ? "rule" : "note"}
             onCancel={() => setEditing(false)}
@@ -330,7 +377,12 @@ export function NoteCard({
             <div className="mt-auto flex flex-col gap-1.5 pt-1">
               <Forgets note={note} today={today} />
               <div className="flex min-h-6 items-center gap-1 pr-3">
-                <Source agent={agent} note={note} scopeLabel={scopeLabel} today={today} />
+                <Source
+                  agent={agent}
+                  note={note}
+                  scopeLabel={scopeLabel ?? (scope => agentScopeLabel(scope, locale))}
+                  today={today}
+                />
                 <NoteMarks pending={pending} rule={rule} />
               </div>
             </div>

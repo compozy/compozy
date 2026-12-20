@@ -1,7 +1,8 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionPayload } from "../types";
 
 /** COPY.md: the lineage label once a subagent's parent session is gone. */
-export const SUBAGENT_OF_DELETED_SESSION = "Subagent of a deleted session";
+export const getSubagentOfDeletedSession = m.session_list_subagent_of_a_deleted_session;
 
 /** Chip counts, structurally the subagent components' `SubagentCounts`. */
 export interface SessionSubagentCounts {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useContext, type ReactNode } from "react";
 
@@ -135,8 +137,10 @@ function AlwaysOnRowTargetButton({
   focusHandlers: ReturnType<typeof useKeyboardFocusToken>["focusHandlers"];
   preloadHandlers: ReturnType<typeof useSessionEntryPreload>;
 }) {
+  const locale = useLocale();
+
   const emphasized = !view.archived && (view.avatarState === "needs-you" || current);
-  const tooltip = [path, host, formatAbsoluteTime(session.updated_at), view.line2Text]
+  const tooltip = [path, host, formatAbsoluteTime(session.updated_at, locale), view.line2Text]
     .filter(Boolean)
     .join("\n");
 
@@ -177,11 +181,19 @@ function AlwaysOnRowTargetButton({
         {showPinMark ? (
           <>
             <Icon aria-hidden="true" as={Pin} className="shrink-0 text-faint" size="xs" />
-            <span className="sr-only">, pinned</span>
+            <span className="sr-only">{m.session_sidebar_pinned({}, { locale })}</span>
           </>
         ) : null}
-        {path ? <span className="sr-only">, in {path}</span> : null}
-        {host ? <span className="sr-only">, on {host}</span> : null}
+        {path ? (
+          <span className="sr-only">
+            {m.session_sidebar_in({}, { locale })} {path}
+          </span>
+        ) : null}
+        {host ? (
+          <span className="sr-only">
+            {m.session_sidebar_on({}, { locale })} {host}
+          </span>
+        ) : null}
         <span className="sr-only">, {view.line2Text}</span>
       </HoverCardTrigger>
       <AlwaysOnRowHoverDetails
@@ -230,12 +242,16 @@ export function SessionListAlwaysOnRowBody({
   focusHandlers,
   preloadHandlers,
 }: SessionListAlwaysOnRowBodyProps) {
+  const locale = useLocale();
+
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
-  const view = alwaysOnRowSummary(session, summary);
+  const view = alwaysOnRowSummary(session, summary, undefined, locale);
   const showPinMark = Boolean(session.pinned_at) && !inPinnedSection && !view.archived;
   const hasLocationRow = Boolean(location || computer);
   const path = location ? sessionRowLocationText(location) : undefined;
-  const host = computer?.offline ? `${computer.name} (Offline)` : computer?.name;
+  const host = computer?.offline
+    ? m.session_sidebar_name_offline({ name: computer.name }, { locale })
+    : computer?.name;
 
   return (
     <>

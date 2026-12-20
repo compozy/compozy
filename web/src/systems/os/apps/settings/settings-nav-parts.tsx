@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn, Pill } from "@compozy/ui";
@@ -29,9 +31,10 @@ export function SettingsNavFrame({
   className,
   ...navProps
 }: SettingsNavFrameProps) {
+  const locale = useLocale();
   return (
     <nav
-      aria-label="Settings navigation"
+      aria-label={m.shell_apps_settings_navigation({}, { locale })}
       className={cn(
         "flex w-full shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-line-soft bg-sunken px-2 py-1.5",
         "@min-settings-takeover:w-settings-nav @min-settings-takeover:flex-col @min-settings-takeover:items-stretch @min-settings-takeover:gap-0 @min-settings-takeover:overflow-y-auto @min-settings-takeover:border-r @min-settings-takeover:border-b-0 @min-settings-takeover:px-2.5 @min-settings-takeover:py-0",

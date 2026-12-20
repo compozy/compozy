@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -27,6 +28,15 @@ type PanelOpenRequest struct {
 	// HostAPI is the extension Host API, with its usual instance and permission scope.
 	HostAPI *HostAPI
 	Updates PanelSession
+}
+
+// Locale returns the host language for this view. Use the same language for
+// subsequent updates. Hosts that do not send a locale use English.
+func (r PanelOpenRequest) Locale() string {
+	if slices.Contains(r.Host.Capabilities, "locale:pt-BR") {
+		return "pt-BR"
+	}
+	return "en"
 }
 
 // PanelEvent carries the host's event and a handle scoped to this callback's response.

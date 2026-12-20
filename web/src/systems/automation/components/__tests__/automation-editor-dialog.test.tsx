@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+
 // Suite: Automation editor (S3)
 // Invariant: one dialog builds any automation; the draft, sentence bar, readiness and
 // displayed request agree, and edit mode locks what the daemon can't change.
@@ -409,6 +411,25 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-event-session.created"));
     expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
+  });
+
+  it("Should insert the workspace template unchanged from a localized event chip", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<EditorHarness draft={readyDraft()} />);
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
+      prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+      fireEvent.click(screen.getByRole("button", { name: "Inserir workspace" }));
+      expect(prompt).toHaveValue("Summarize yesterday's sessions.{{ .WorkspaceID }}");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("UT-100 shows the agent message hint per start and the Loop inputs with event mapping", () => {
@@ -851,4 +872,33 @@ describe("AutomationEditorDialog", () => {
       expect(screen.getByTestId("automation-always-on-scope")).toHaveValue("");
     });
   });
+});
+
+it("Should retain the edited name and schedule when the language changes", () => {
+  const previous = getLocalePreference();
+  try {
+    render(<EditorHarness draft={readyDraft()} />);
+    const input = screen.getByTestId("automation-name-input");
+    fireEvent.change(input, { target: { value: "my-name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Weekdays 9am" }));
+    const monday = screen.getByRole("button", { name: "Monday" });
+    monday.focus();
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByRole("button", { name: "segunda-feira" })).toBe(monday);
+    expect(monday).toHaveFocus();
+    expect(monday).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Dias úteis às 9h" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("automation-name-input")).toHaveValue("my-name");
+    fireEvent.click(monday);
+    expect(readout()).toHaveTextContent("0 9 * * 2-5");
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

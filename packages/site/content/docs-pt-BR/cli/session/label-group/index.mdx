@@ -1,0 +1,43 @@
+---
+title: "compozy session label-group"
+description: "Gerenciar grupos de etiquetas de sessão"
+---
+
+## compozy session label-group
+
+Gerenciar grupos de etiquetas de sessão
+
+### Opções
+
+```
+  -h, --help   ajuda para label-group
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                 |
+| ---------------------------------------------------------------------------- | ----------------------------------------- |
+| [compozy session label-group create](/docs/cli/session/label-group/create)   | Criar um grupo de etiquetas de sessão     |
+| [compozy session label-group delete](/docs/cli/session/label-group/delete)   | Excluir um grupo de etiquetas de sessão   |
+| [compozy session label-group reorder](/docs/cli/session/label-group/reorder) | Reordenar um grupo de etiquetas de sessão |
+| [compozy session label-group update](/docs/cli/session/label-group/update)   | Atualizar um grupo de etiquetas de sessão |

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
 import { marketplaceApiError } from "./marketplace-api-error";
@@ -17,10 +19,18 @@ export async function refreshMarketplaceCatalog(
   });
 
   if (apiRequestFailed(response, error)) {
-    throw marketplaceApiError("Failed to refresh the marketplace", response, error);
+    throw marketplaceApiError(
+      m.marketplace_failed_to_refresh_the_marketplace({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 
-  return requireResponseData(data, response, "Failed to refresh the marketplace");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_refresh_the_marketplace({}, { locale: getLocale() })
+  );
 }
 
 export async function installMarketplaceExtension(
@@ -30,10 +40,18 @@ export async function installMarketplaceExtension(
   const { data, error, response } = await apiClient.POST("/api/extensions", { body, signal });
 
   if (apiRequestFailed(response, error)) {
-    throw marketplaceApiError("Failed to install the extension", response, error);
+    throw marketplaceApiError(
+      m.marketplace_failed_to_install_the_extension({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
 
-  return requireResponseData(data, response, "Failed to install the extension");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_install_the_extension({}, { locale: getLocale() })
+  );
 }
 
 export async function updateMarketplaceExtensions(
@@ -45,7 +63,15 @@ export async function updateMarketplaceExtensions(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw marketplaceApiError("Failed to update extensions", response, error);
+    throw marketplaceApiError(
+      m.marketplace_failed_to_update_extensions({}, { locale: getLocale() }),
+      response,
+      error
+    );
   }
-  return requireResponseData(data, response, "Failed to update extensions");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_update_extensions({}, { locale: getLocale() })
+  );
 }

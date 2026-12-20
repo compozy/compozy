@@ -54,13 +54,12 @@ func runLoopExecutionResultCommand(
 		return err
 	}
 	if opts.offset < 0 || opts.limit < 0 || opts.limit > execution.MaxResultPageBytes {
-		return fmt.Errorf(
-			"offset must be nonnegative and limit must be between 0 and %d",
+		return cliErrorf("offset must be nonnegative and limit must be between 0 and %d",
 			execution.MaxResultPageBytes,
 		)
 	}
 	if cmd.Flags().Changed(outputFlagName) && strings.TrimSpace(opts.outputPath) == "" {
-		return errors.New("output path must not be blank")
+		return cliErrorf("output path must not be blank")
 	}
 	mode, err := resolveOutputFormat(cmd)
 	if err != nil {
@@ -104,7 +103,7 @@ func runLoopExecutionResultCommand(
 		TotalBytes:   page.TotalBytes,
 		EOF:          true,
 	}
-	bundle := loopOutputBundle(receipt, fmt.Sprintf("Wrote %d bytes to %s", written, opts.outputPath))
+	bundle := loopOutputBundle(receipt, fmt.Sprintf(humanLabel("Wrote %s to %s"), humanBytes(written), opts.outputPath))
 	bundle.jsonl = func(cmd *cobra.Command) error { return writeJSONLine(cmd, receipt) }
 	return writeCommandOutput(cmd, bundle)
 }
@@ -138,11 +137,11 @@ func writeLoopExecutionResultPage(
 
 func decodeLoopExecutionResultPage(page execution.ResultPage, offset, limit int64) ([]byte, error) {
 	if len(page.DataBase64) > base64.StdEncoding.EncodedLen(int(execution.MaxResultPageBytes)) {
-		return nil, errors.New("execution result page exceeds the maximum size")
+		return nil, cliErrorf("execution result page exceeds the maximum size")
 	}
 	data, err := base64.StdEncoding.Strict().DecodeString(page.DataBase64)
 	if err != nil {
-		return nil, fmt.Errorf("decode execution result page: %w", err)
+		return nil, wrapCLIError("decode execution result page", err)
 	}
 	if limit == 0 {
 		limit = execution.MaxResultPageBytes
@@ -150,7 +149,7 @@ func decodeLoopExecutionResultPage(page execution.ResultPage, offset, limit int6
 	if page.Offset != offset || page.NextOffset < offset || page.NextOffset > page.TotalBytes ||
 		page.NextOffset-offset != int64(len(data)) || int64(len(data)) > limit ||
 		page.EOF != (page.NextOffset == page.TotalBytes) || (!page.EOF && len(data) == 0) {
-		return nil, errors.New("invalid execution result page offsets or EOF")
+		return nil, cliErrorf("invalid execution result page offsets or EOF")
 	}
 	return data, nil
 }
@@ -165,12 +164,12 @@ func downloadLoopExecutionResult(
 	cleanPath := filepath.Clean(path)
 	file, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return 0, fmt.Errorf("create result file: %w", err)
+		return 0, wrapCLIError("create result file", err)
 	}
 	defer func() {
 		err = errors.Join(err, file.Close())
 		if err != nil {
-			err = fmt.Errorf("incomplete result saved to %q (%d bytes): %w", path, written, err)
+			err = incompleteLoopResultError(path, written, err)
 		}
 	}()
 	total := page.TotalBytes
@@ -194,7 +193,19 @@ func downloadLoopExecutionResult(
 			return written, err
 		}
 		if page.TotalBytes != total {
-			return written, errors.New("execution result size changed during download")
+			return written, cliErrorf("execution result size changed during download")
 		}
 	}
+}
+
+func incompleteLoopResultError(path string, written int64, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		if format == OutputHuman {
+			return fmt.Sprintf(
+				humanLabel("incomplete result saved to %q (%s): %s"),
+				path, humanBytes(written), humanCLIErrorText(cause),
+			)
+		}
+		return fmt.Sprintf("incomplete result saved to %q (%d bytes): %s", path, written, cause.Error())
+	}}
 }

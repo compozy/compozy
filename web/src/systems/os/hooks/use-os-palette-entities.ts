@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
@@ -15,7 +17,7 @@ import {
 } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   SHELL_WORKTREE_SCOPE,
   useScopedWorktreeFilter,
   useWorktreeAggregate,
@@ -208,6 +210,8 @@ export function useOsPaletteEntities({
   signals,
   workspaces,
 }: UseOsPaletteEntitiesOptions): OsPaletteEntities {
+  const locale = useLocale();
+
   const remoteQuery = useDebouncedValue(query.trim());
   const searchPending = remoteQuery !== query.trim();
   const profile = useProfileReadScope();
@@ -250,12 +254,13 @@ export function useOsPaletteEntities({
   });
   const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
   const sessionRows = mergeRemotePaletteSessions(
-    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, {
+    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, locale, {
       dataScope,
       workspaces,
       query: remoteQuery,
     }),
-    remoteSessions.remoteSessions
+    remoteSessions.remoteSessions,
+    locale
   );
   const {
     linkSessionId,
@@ -276,7 +281,8 @@ export function useOsPaletteEntities({
     dataScope,
     workspaces,
     worktreeListings,
-    worktreesQuery.data
+    worktreesQuery.data,
+    locale
   );
   const rankedRows = rankEntityRows(
     sessionRows,
@@ -367,6 +373,7 @@ function projectPaletteSessions(
   sessions: readonly SessionPayload[],
   profile: ReturnType<typeof useProfileReadScope>,
   agentLabelOf: SessionAgentLabelOf,
+  locale: Locale,
   {
     dataScope,
     workspaces,
@@ -385,13 +392,13 @@ function projectPaletteSessions(
     if (agentName === "") continue;
     sessionRows.push({
       sessionId: session.id,
-      title: getSessionDisplayTitle(session, agentLabelOf),
+      title: getSessionDisplayTitle(session, agentLabelOf, locale),
       agentName,
       workspaceId,
       workspaceLabel:
         dataScope?.kind === "all"
           ? workspaceId === ""
-            ? DESTINATION_COPY.user
+            ? destinationCopy(locale).user
             : (workspaceNameById.get(workspaceId) ?? workspaceId)
           : undefined,
       owner: profile.aggregate ? profile.ownerOf(session) : undefined,
@@ -415,6 +422,8 @@ export function usePaletteTabs(
   destinationWindowId: string | null,
   sessions: readonly SessionPayload[]
 ) {
+  const locale = useLocale();
+
   // A closed palette has no tab rows. Do not wake its entity/query tree for
   // geometry publications; opening reads the current projection immediately.
   const desktopData = useDesktop(
@@ -438,7 +447,15 @@ export function usePaletteTabs(
       : new Map<string, ReturnType<typeof windowSlotSnapshot>>();
   return desktopData === null
     ? []
-    : projectPaletteTabs(open, destinationWindowId, sessions, desktopData, slots, agentLabelOf);
+    : projectPaletteTabs(
+        open,
+        destinationWindowId,
+        sessions,
+        desktopData,
+        slots,
+        agentLabelOf,
+        locale
+      );
 }
 
 function projectPaletteTabs(
@@ -447,7 +464,8 @@ function projectPaletteTabs(
   sessions: readonly SessionPayload[],
   desktopData: Pick<OsDesktopRuntimeStore, "desktops" | "windows">,
   slots: ReadonlyMap<string, ReturnType<typeof windowSlotSnapshot>>,
-  agentLabelOf: SessionAgentLabelOf
+  agentLabelOf: SessionAgentLabelOf,
+  locale: Locale
 ): OsPaletteTabResult[] {
   const tabs: OsPaletteTabResult[] = [];
   if (open) {
@@ -461,15 +479,15 @@ function projectPaletteTabs(
       const slot = slots.get(win.id);
       const label =
         app === "session" && session
-          ? getSessionDisplayTitle(session, agentLabelOf)
+          ? getSessionDisplayTitle(session, agentLabelOf, locale)
           : (slot?.tabLabel ??
-            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title));
+            (typeof slot?.crumb === "string" ? slot.crumb : getOsAppDescriptor(app).title(locale)));
       tabs.push({
         windowId: win.id,
         app,
         label,
         desktopName: desktopNames.get(win.desktopId) ?? "",
-        needsInput: session !== undefined && isNeedsYouSession(session),
+        needsInput: session !== undefined && isNeedsYouSession(session, locale),
       });
     }
     tabs.sort((left, right) => left.label.localeCompare(right.label));

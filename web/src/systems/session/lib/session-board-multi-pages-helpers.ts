@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -56,24 +57,27 @@ export function buildMultiBoardShelfSlotEntries(
   }));
 }
 
-export function assembleMultiBoardShelfResult(input: {
-  sources: readonly ComputerSessionsSource[];
-  answered: readonly ComputerSessionsSource[];
-  scope: DataScope | null;
-  shared: SessionListFilters;
-  localLens: ProfileScopeParams;
-  shelf: "archive" | "later";
-  slots: readonly MultiPageSlot[];
-  queries: readonly MultiQuerySlotResult[];
-  effectiveFailed: Readonly<Record<string, BoardSpecFailureState>>;
-  restartingKeys: ReadonlySet<string>;
-  queryClient: QueryClient | undefined;
-  gateStore: LabeledCatalogGateStore | null;
-  resetKey: string;
-  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-  labelView?: SessionLabelViewState;
-  labelSources?: LabelSourcesLookup;
-}): SessionsBoardShelf {
+export function assembleMultiBoardShelfResult(
+  input: {
+    sources: readonly ComputerSessionsSource[];
+    answered: readonly ComputerSessionsSource[];
+    scope: DataScope | null;
+    shared: SessionListFilters;
+    localLens: ProfileScopeParams;
+    shelf: "archive" | "later";
+    slots: readonly MultiPageSlot[];
+    queries: readonly MultiQuerySlotResult[];
+    effectiveFailed: Readonly<Record<string, BoardSpecFailureState>>;
+    restartingKeys: ReadonlySet<string>;
+    queryClient: QueryClient | undefined;
+    gateStore: LabeledCatalogGateStore | null;
+    resetKey: string;
+    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+    labelView?: SessionLabelViewState;
+    labelSources?: LabelSourcesLookup;
+  },
+  locale: Locale
+): SessionsBoardShelf {
   const {
     sources,
     answered,
@@ -93,7 +97,7 @@ export function assembleMultiBoardShelfResult(input: {
     labelSources,
   } = input;
   const labelConstrained = hasBoardLabelConstraints(labelView);
-  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed, restartingKeys);
+  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed, restartingKeys, locale);
   const collected = collectBoardShelfEntries({
     answered,
     slots,
@@ -124,27 +128,30 @@ export function assembleMultiBoardShelfResult(input: {
       : "last_activity";
   const labelMerge =
     frontiersKnown && labelView?.sortGroup && labelSources
-      ? mergeBoardOrderedEntries({
-          entries: collectLabelSortedBoardEntries({
-            slots,
-            sessionsBySpec: summary.sessionsBySpec,
-            lastPageBySpec: summary.lastPageBySpec,
-            pendingHeadSpecs: summary.pendingHeadSpecs,
-            queryClient,
-          }),
-          sortGroup: labelView.sortGroup,
-          facets: labelSources.facets,
-          sortFacet: resolveBoardLabelSortContext(answered, localLens, labelView, labelSources)
-            .sortFacet,
-          boardSort: sort,
-        })
+      ? mergeBoardOrderedEntries(
+          {
+            entries: collectLabelSortedBoardEntries({
+              slots,
+              sessionsBySpec: summary.sessionsBySpec,
+              lastPageBySpec: summary.lastPageBySpec,
+              pendingHeadSpecs: summary.pendingHeadSpecs,
+              queryClient,
+            }),
+            sortGroup: labelView.sortGroup,
+            facets: labelSources.facets,
+            sortFacet: resolveBoardLabelSortContext(answered, localLens, labelView, labelSources)
+              .sortFacet,
+            boardSort: sort,
+          },
+          locale
+        )
       : null;
   const flatMerge =
     !frontiersKnown || labelMerge
       ? null
       : labelConstrained
-        ? mergeTogetherLabelRows(entries, sort)
-        : mergeTogetherFlatRows(entries, sort);
+        ? mergeTogetherLabelRows(entries, sort, locale)
+        : mergeTogetherFlatRows(entries, sort, locale);
   const allSessions = !frontiersKnown
     ? []
     : labelMerge
@@ -194,15 +201,18 @@ export function assembleMultiBoardShelfResult(input: {
         if (!slot || slot.source.read !== "ok" || slot.emptyRemoteMatch || !query) continue;
         const key = slot.specKey ?? slot.source.key;
         if (key in effectiveFailed) {
-          retryGatedBoardLabelHead({
-            gateStore,
-            computerId: slot.source.key,
-            key,
-            filters: slot.filters,
-            capturedResetKey,
-            refetch: () => query.refetch(),
-            setPagingState,
-          });
+          retryGatedBoardLabelHead(
+            {
+              gateStore,
+              computerId: slot.source.key,
+              key,
+              filters: slot.filters,
+              capturedResetKey,
+              refetch: () => query.refetch(),
+              setPagingState,
+            },
+            locale
+          );
         } else {
           void query.refetch();
         }
@@ -282,24 +292,30 @@ export function partitionTogetherBoardFailedSpecs(
   return { failedSpecs, deniedSpecs };
 }
 
-export function retryTogetherBoardLabelSpec(input: {
-  gateStore: LabeledCatalogGateStore | null;
-  bucketKey: string;
-  computerId: ComputerId;
-  filters: SessionListFilters;
-  capturedResetKey: string;
-  query: MultiQuerySlotResult;
-  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
-}) {
+export function retryTogetherBoardLabelSpec(
+  input: {
+    gateStore: LabeledCatalogGateStore | null;
+    bucketKey: string;
+    computerId: ComputerId;
+    filters: SessionListFilters;
+    capturedResetKey: string;
+    query: MultiQuerySlotResult;
+    setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+  },
+  locale: Locale
+) {
   const { gateStore, bucketKey, computerId, filters, capturedResetKey, query, setPagingState } =
     input;
-  retryGatedBoardLabelHead({
-    gateStore,
-    computerId,
-    key: bucketKey,
-    filters,
-    capturedResetKey,
-    refetch: () => query.refetch(),
-    setPagingState,
-  });
+  retryGatedBoardLabelHead(
+    {
+      gateStore,
+      computerId,
+      key: bucketKey,
+      filters,
+      capturedResetKey,
+      refetch: () => query.refetch(),
+      setPagingState,
+    },
+    locale
+  );
 }

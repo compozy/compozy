@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -118,7 +117,7 @@ func listBundle[T any](
 		},
 		human: func() (string, error) {
 			if humanRow == nil {
-				return "", errors.New("cli: human list row renderer is required")
+				return "", cliErrorf("cli: human list row renderer is required")
 			}
 			rows := make([][]string, 0, len(items))
 			for _, item := range items {
@@ -128,7 +127,7 @@ func listBundle[T any](
 		},
 		toon: func() (string, error) {
 			if toonRow == nil {
-				return "", errors.New("cli: toon list row renderer is required")
+				return "", cliErrorf("cli: toon list row renderer is required")
 			}
 			rows := make([][]string, 0, len(items))
 			for _, item := range items {
@@ -146,19 +145,19 @@ type keyValue struct {
 
 func resolveOutputFormat(cmd *cobra.Command) (OutputFormat, error) {
 	if cmd == nil {
-		return "", errors.New("cli: command is required")
+		return "", cliErrorf("cli: command is required")
 	}
 	formatFlagName := resolveOutputFormatFlagName(cmd)
 	value, err := cmd.Flags().GetString(formatFlagName)
 	if err != nil {
-		return "", fmt.Errorf("cli: read output flag: %w", err)
+		return "", wrapCLIError("cli: read output flag", err)
 	}
 	jsonEnabled, err := cmd.Flags().GetBool(jsonFlagName)
 	if err == nil && jsonEnabled {
 		outputFlag := cmd.Flag(formatFlagName)
 		normalized := OutputFormat(strings.ToLower(strings.TrimSpace(value)))
 		if outputFlag != nil && outputFlag.Changed && normalized != "" && normalized != OutputJSON {
-			return "", errors.New("cli: --json cannot be combined with a non-json output format")
+			return "", cliErrorf("cli: --json cannot be combined with a non-json output format")
 		}
 		return OutputJSON, nil
 	}
@@ -173,7 +172,7 @@ func resolveOutputFormat(cmd *cobra.Command) (OutputFormat, error) {
 	case OutputToon:
 		return OutputToon, nil
 	default:
-		return "", fmt.Errorf("cli: invalid output format %q", value)
+		return "", cliErrorf("cli: invalid output format %q", value)
 	}
 }
 
@@ -191,7 +190,7 @@ func writeCommandOutput(cmd *cobra.Command, bundle outputBundle) error {
 		return writeJSON(cmd, bundle.jsonValue)
 	case OutputJSONL:
 		if bundle.jsonl == nil {
-			return errors.New("cli: jsonl formatter is required")
+			return cliErrorf("cli: jsonl formatter is required")
 		}
 		if err := writeAggregateReadResolutionFrame(cmd); err != nil {
 			return err
@@ -199,7 +198,7 @@ func writeCommandOutput(cmd *cobra.Command, bundle outputBundle) error {
 		return bundle.jsonl(cmd)
 	case OutputToon:
 		if bundle.toon == nil {
-			return errors.New("cli: toon formatter is required")
+			return cliErrorf("cli: toon formatter is required")
 		}
 		rendered, err := bundle.toon()
 		if err != nil {
@@ -208,7 +207,7 @@ func writeCommandOutput(cmd *cobra.Command, bundle outputBundle) error {
 		return writeRawCommandOutput(cmd, outputToonWithWorkspaceResolution(cmd, rendered))
 	default:
 		if bundle.human == nil {
-			return errors.New("cli: human formatter is required")
+			return cliErrorf("cli: human formatter is required")
 		}
 		rendered, err := bundle.human()
 		if err != nil {
@@ -272,30 +271,32 @@ func renderHumanSection(title string, rows []keyValue) string {
 }
 
 func renderHumanSectionResult(title string, rows []keyValue) (string, error) {
+	title = humanLabel(title)
 	var buffer bytes.Buffer
 	if title != "" {
 		if _, err := fmt.Fprintf(&buffer, "%s\n", title); err != nil {
-			return "", fmt.Errorf("cli: write human section title: %w", err)
+			return "", wrapCLIError("cli: write human section title", err)
 		}
 		if _, err := fmt.Fprintf(&buffer, "%s\n", strings.Repeat("=", humanTableCellWidth(title))); err != nil {
-			return "", fmt.Errorf("cli: write human section underline: %w", err)
+			return "", wrapCLIError("cli: write human section underline", err)
 		}
 	}
 
 	writer := tabwriter.NewWriter(&buffer, 0, 0, 2, ' ', 0)
 	for _, row := range rows {
-		if _, err := fmt.Fprintf(writer, "%s:\t%s\n", row.Label, row.Value); err != nil {
-			return "", fmt.Errorf("cli: write human section row %q: %w", row.Label, err)
+		if _, err := fmt.Fprintf(writer, "%s:\t%s\n", humanLabel(row.Label), row.Value); err != nil {
+			return "", wrapCLIError("cli: write human section row %q", err, row.Label)
 		}
 	}
 	if err := writer.Flush(); err != nil {
-		return "", fmt.Errorf("cli: flush human section rows: %w", err)
+		return "", wrapCLIError("cli: flush human section rows", err)
 	}
 
 	return strings.TrimRight(buffer.String(), "\n"), nil
 }
 
 func renderHumanTable(title string, headers []string, rows [][]string) string {
+	title, headers = humanTableLabels(title, headers)
 	var builder strings.Builder
 	if title != "" {
 		builder.WriteString(title)
@@ -315,7 +316,7 @@ func renderHumanTable(title string, headers []string, rows [][]string) string {
 	tableRows := make([][]string, 0, len(rows)+2)
 	tableRows = append(tableRows, headers, separators)
 	if len(rows) == 0 {
-		tableRows = append(tableRows, []string{"(empty)"})
+		tableRows = append(tableRows, []string{humanLabel("(empty)")})
 	} else {
 		tableRows = append(tableRows, rows...)
 	}

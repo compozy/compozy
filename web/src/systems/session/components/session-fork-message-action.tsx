@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { GitFork } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -10,6 +12,8 @@ import { useSessionForkMessageAction } from "../hooks/use-session-fork-message-a
  * one alone. Absent where rewind is absent; disabled while the thread moves.
  */
 export function SessionForkMessageAction() {
+  const locale = useLocale();
+
   const action = useSessionForkMessageAction();
 
   if (!action.available) {
@@ -18,7 +22,7 @@ export function SessionForkMessageAction() {
 
   return (
     <Button
-      aria-label="Fork from here"
+      aria-label={m.transcript_fork_from_here({}, { locale })}
       data-testid="user-message-fork"
       disabled={action.busy}
       onClick={action.trigger}
@@ -27,7 +31,7 @@ export function SessionForkMessageAction() {
       variant="quiet"
     >
       <GitFork aria-hidden="true" />
-      Fork from here
+      {m.transcript_fork_from_here({}, { locale })}
     </Button>
   );
 }

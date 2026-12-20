@@ -1,0 +1,62 @@
+---
+title: "compozy session continue"
+description: "Continuar uma sessão com outro agente, runtime ou rota declarada"
+---
+
+## compozy session continue
+
+Continuar uma sessão com outro agente, runtime ou rota declarada
+
+### Sinopse
+
+Inicie uma sessão com outro agente e use a conversa de origem como contexto histórico. Use --replace-source para parar e ocultar a origem. Repetir o comando com a mesma --idempotency-key e os mesmos argumentos imprime o resultado salvo sem criar outra sessão.
+
+```
+compozy session continue <session-id> [flags]
+```
+
+### Opções
+
+```
+      --acp-option stringArray      Opção de configuração ACP como id=value (repetível)
+      --agent string                Agente que continua a sessão (obrigatório)
+      --expected-epoch int          Época da transcrição que a origem ainda deve ter
+      --expected-generation int     Geração da transcrição que a origem ainda deve ter
+      --expected-max-sequence int   Sequência máxima de eventos que a origem ainda deve ter
+  -h, --help                        ajuda para continue
+      --idempotency-key string      Chave estável para nova tentativa (gerada se omitida)
+      --message string              Primeira mensagem da nova sessão
+      --model string                Modelo do runtime da nova sessão
+      --name string                 Nome da nova sessão (padrão: título da origem)
+      --provider string             Provider do runtime da nova sessão
+      --reasoning-effort string     Nível de raciocínio da nova sessão
+      --replace-source              Parar e ocultar a origem quando a nova sessão ocupar seu lugar
+      --route int                   Rota declarada em fallback_chain do agente, a partir de 1 (incompatível com todas as flags de runtime)
+      --speed string                Velocidade da nova sessão (normal|fast)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session continue <session-id> -o json
+```

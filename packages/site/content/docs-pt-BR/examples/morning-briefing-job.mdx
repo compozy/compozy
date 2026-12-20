@@ -1,0 +1,144 @@
+---
+title: Job de resumo matinal
+description: Um job do cron ativa um agente nas manhãs dos dias úteis. O agente consulta o estado do workspace e deixa um resumo por escrito para você.
+maturity: shipped
+---
+
+## O que você vai criar
+
+Um job agendado que prepara o resumo antes de você começar a trabalhar. De segunda a sexta-feira, às 8h30, o daemon inicia um agente no workspace. O agente consulta as mudanças e as pendências e escreve um resumo para você ler, sem precisar reunir as informações por conta própria.
+
+O processo dispensa interação. O agendador segue o próprio relógio e registra a execução em `automation_runs` mesmo que ninguém a acompanhe. Se a execução falhar, as novas tentativas seguem os intervalos que você definiu.
+
+Use esse exemplo para receber resumos do estado de um projeto em horários fixos, sem precisar solicitá-los.
+
+## O artefato
+
+O arquivo `config.toml` armazena os jobs definidos por configuração. Veja a definição completa.
+
+```toml title="config.toml"
+[automation]
+timezone = "America/Sao_Paulo" # Replace with your local IANA zone
+
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/Users/you/src/checkout-api"
+name = "morning-briefing"
+agent = "operator"
+prompt = """
+Write this morning's briefing for the checkout-api workspace.
+
+Cover, in this order:
+1. What changed in the working tree and on the current branch since yesterday.
+2. Any session that stopped with an error, and the stop reason.
+3. Open tasks under .compozy/tasks that are still pending.
+4. Anything that needs a decision from a person today.
+
+Keep it under 300 words. Lead with what needs attention, not with what is fine.
+"""
+schedule = { mode = "cron", expr = "30 8 * * 1-5" }
+retry = { strategy = "backoff", max_retries = 2, base_delay = "5m" }
+fire_limit = { max = 4, window = "24h" }
+```
+
+Os agendamentos usam `automation.timezone`. Novas configurações registram o fuso horário IANA detectado no host ou usam `UTC` se a detecção falhar. Configurações existentes sem essa chave continuam em UTC. Defina seu fuso horário antes de usar o exemplo para que `08:30` corresponda às 8h30 locais. Não converta a expressão cron para um deslocamento fixo em relação ao UTC. O horário de verão pode alterar esse deslocamento.
+
+## Como executar
+
+Antes de carregar a definição ou criar o job dinâmico, confirme que o workspace tem uma definição de agente válida para `operator`. O agendador armazena o nome do agente, mas o componente que inicia a sessão só identifica o agente e o provider naquele momento. Primeiro, configure o provider e as credenciais. Depois, consulte a definição efetiva.
+
+```bash
+compozy agent info operator --workspace /Users/you/src/checkout-api
+```
+
+Para usar um agente de automação personalizado, crie antes uma definição global ou local do workspace. Confirme que o runtime efetivo tem um provider configurado. Consulte [Definições de agentes](/docs/agents/definitions) para entender a ordem de resolução.
+
+Você também pode criar o mesmo job dinamicamente sem editar a configuração.
+
+```bash
+job="$(
+  compozy automation jobs create \
+  --name morning-briefing \
+  --scope workspace \
+  --workspace /Users/you/src/checkout-api \
+  --schedule "30 8 * * 1-5" \
+  --catch-up-policy run_once_on_catchup \
+  --misfire-grace-seconds 120 \
+  --agent operator \
+  --prompt "Write this morning's briefing for the checkout-api workspace." \
+  -o json
+)"
+job_id="$(printf '%s' "$job" | jq -er '.id')"
+```
+
+Confirme o registro, dispare uma execução manual para não esperar até amanhã e consulte o histórico. O exemplo usa `jq` para extrair o ID gerado da resposta de criação. Os comandos de disparo e histórico de execuções não aceitam o nome do job.
+
+```bash
+compozy automation jobs get "$job_id" -o json
+compozy automation jobs trigger "$job_id"
+compozy automation runs --job-id "$job_id" -o json
+```
+
+## Como funciona
+
+<Workflow>
+  <WorkflowStep title="O agendador controla os horários">
+    O CompozyOS preserva o estado do agendador para que uma reinicialização do daemon não faça um
+    job perder uma execução sem aviso. A opção `catch-up-policy run_once_on_catchup` faz uma única
+    execução de compensação após uma interrupção, mesmo que vários horários tenham passado. O
+    período de tolerância determina o atraso máximo para que um disparo ainda seja válido.
+  </WorkflowStep>
+  <WorkflowStep title="O sistema aplica os limites antes de iniciar o job">
+    Antes de criar uma execução, o sistema verifica os limites de disparos e de simultaneidade. O
+    campo `fire_limit` limita esse job a 4 execuções por dia, qualquer que seja a origem do disparo.
+    Por padrão, o daemon admite até 5 jobs de automação ativos ao mesmo tempo.
+  </WorkflowStep>
+  <WorkflowStep title="A execução cria uma sessão">
+    Quando o destino é um agente, o sistema inicia uma sessão com o prompt. A sessão fica registrada
+    e disponível para consulta como qualquer outra. Você pode abri-la depois e ler exatamente o que
+    o agente viu e fez.
+  </WorkflowStep>
+  <WorkflowStep title="O sistema repete a execução e registra a falha se as tentativas acabarem">
+    Com `strategy = "backoff"`, o sistema tenta executar o job novamente até `max_retries` vezes. O
+    intervalo inicial é `base_delay`. Se todas as tentativas falharem, a execução permanece no
+    histórico com o estado `failed`.
+  </WorkflowStep>
+  <WorkflowStep title="Como usar um Loop como destino">
+    Para agendar a execução de um Loop publicado, defina `target_kind = "loop"` e informe um
+    `loop_target`. Jobs agendados aceitam apenas entradas estáticas em `loop_target.inputs`. Como o
+    disparo por horário não tem um envelope de ativação, o sistema rejeita `input_mapping`.
+  </WorkflowStep>
+</Workflow>
+
+## Próximas etapas
+
+<GuideGrid>
+  <GuideCard
+    href="/docs/automation/schedules"
+    label="Conceito"
+    title="Automações agendadas (jobs)"
+    description="Consulte os campos do job, os modos cron, every e at, a política de compensação, as novas tentativas e o modelo do histórico."
+    meta="Automação"
+  />
+  <GuideCard
+    href="/docs/examples/react-to-session-end"
+    label="Exemplo"
+    title="Reação ao encerramento de uma sessão"
+    description="Use um evento para iniciar o trabalho quando algo acontecer, sem depender de um horário fixo."
+    meta="session.stopped"
+  />
+  <GuideCard
+    href="/docs/examples/deliver-small-work"
+    label="Exemplo"
+    title="Entrega de pequenas tarefas"
+    description="Deixe um orquestrador sempre ativo receber, distribuir e verificar pequenas solicitações."
+    meta="orchestrator"
+  />
+  <GuideCard
+    href="/docs/cli/automation/jobs"
+    label="Referência"
+    title="compozy automation jobs"
+    description="Referência gerada de todas as flags do comando jobs, incluindo filtros, cursores e formatos de saída."
+    meta="CLI"
+  />
+</GuideGrid>

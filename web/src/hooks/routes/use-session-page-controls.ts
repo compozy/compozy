@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useEffect } from "react";
@@ -44,6 +46,8 @@ export function useSessionPageControls(
   session: SessionPayload,
   options: UseSessionPageControlsOptions = {}
 ) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId(session.computerId);
   const remote = isRemoteComputerId(computerId);
   const aui = useAui();
@@ -110,7 +114,7 @@ export function useSessionPageControls(
         );
         return verdict;
       },
-      failureMessage: "Failed to stop the current prompt.",
+      failureMessage: m.web_core_failed_to_stop_the_current_prompt({}, { locale }),
       scope: "turn",
       turnId: activeTurnId,
     });
@@ -167,7 +171,7 @@ export function useSessionPageControls(
     unarchiveMutation.mutate(session, {
       onError: error => {
         console.error("Failed to unarchive session", error);
-        toast.error("Couldn't unarchive this session.");
+        toast.error(m.web_core_couldnt_unarchive_this_session({}, { locale }));
       },
     });
   };

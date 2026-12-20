@@ -1,0 +1,322 @@
+---
+title: "Operações do daemon"
+description: "Inicie, pare, reinicie, inspecione e supervisione o daemon do CompozyOS."
+---
+
+Use este guia para manter o CompozyOS em execução contínua como daemon, verificar a integridade dele ou instalá-lo com um gerenciador de serviços.
+
+<OperatorNote>
+  Cada `COMPOZY_HOME` tem uma única instância do daemon como runtime. Por padrão, `COMPOZY_HOME` é
+  `~/.compozy`. Se quiser outro diretório inicial, defina a variável de ambiente antes de executar
+  `compozy`.
+</OperatorNote>
+
+## Como iniciar o daemon
+
+Inicie o CompozyOS em segundo plano.
+
+```bash
+compozy daemon start
+```
+
+A CLI inicia um processo filho independente, redireciona stdout e stderr do processo para `$COMPOZY_HOME/logs/compozy.log` e aguarda o daemon ficar pronto. A CLI consulta a API de status do daemon a cada 100 ms por até 15 segundos.
+
+Use o primeiro plano para depurar a inicialização ou deixar o processo sob controle de um gerenciador de serviços.
+
+```bash
+compozy daemon start --foreground
+```
+
+No primeiro plano, o daemon permanece conectado ao terminal. Ele termina quando o processo recebe `SIGINT` ou `SIGTERM` ou quando o contexto pai é cancelado.
+
+As versões oficiais iniciam o daemon e informam a integridade do processo mesmo sem login. Para iniciar um novo trabalho local, é preciso entrar na conta ou estar no período de tolerância para login. Execute `compozy account status` para consultar a restrição nesse diretório inicial e `compozy account login` para entrar. Consulte [Login e uso offline](/docs/account/sign-in).
+
+## Como consultar o status e a integridade
+
+Use `compozy status` para consultar o status do processo.
+
+```bash
+compozy status
+compozy status --output json
+```
+
+Primeiro, o comando chama `/api/status` pelo socket de domínio Unix. Se o socket estiver indisponível, lê `$COMPOZY_HOME/daemon.json` e verifica se o PID registrado ainda corresponde a um processo ativo.
+
+Use `compozy doctor` para verificar o runtime com base em DiagnosticItem.
+
+```bash
+compozy doctor
+compozy doctor --output json
+```
+
+O comando doctor informa os resultados das verificações com códigos estáveis, gravidade, instruções de correção e possíveis sugestões de comandos. Use `compozy status --output json` quando um agente precisar dos campos brutos de integridade do runtime.
+
+Se o HTTP estiver ativado no host e na porta padrão, você também pode consultar os mesmos dados por HTTP.
+
+```bash
+curl -s http://localhost:2123/api/status | jq '.daemon'
+curl -s http://localhost:2123/api/status/identity | jq '.daemon'
+curl -s 'http://localhost:2123/api/status?workspace_id=<workspace-id>' | jq '.skills'
+curl -s http://localhost:2123/api/doctor | jq '.items'
+```
+
+`GET /api/status` aceita `workspace_id=<id>` ou `workspace=<id|name|path>` para consultar diagnósticos de skills de um workspace específico. Sem parâmetros, `compozy status` mostra o processo do daemon como um todo e não presume um workspace.
+
+O app desktop nativo usa `GET /api/status/identity` para verificar com frequência se o daemon está ativo. A resposta limitada inclui apenas a versão do schema e a identificação do processo do daemon, do listener, do diretório inicial e do build. Para obter o snapshot completo do runtime, use `GET /api/status` ou `compozy status`.
+
+<Mermaid
+  chart={`flowchart LR
+  CLI["compozy status"] --> UDS["$COMPOZY_HOME/daemon.sock"]
+  UDS --> Status["/api/status"]
+  CLI --> Fallback["daemon.json e verificação do PID"]
+  Health["compozy doctor"] --> Observe["/api/doctor"]
+  HTTP["curl localhost:2123"] --> Status
+  HTTP --> Observe`}
+  caption="O comando status mostra o estado atual do runtime. O comando doctor executa as verificações de diagnóstico."
+/>
+
+## Como monitorar a integridade dos subprocessos ACP
+
+Use as interfaces compartilhadas de status e doctor para consultar as avaliações dos subprocessos ACP ativos e a integridade das execuções de Loop.
+
+```bash
+compozy status -o json | jq '.subprocess_health, .loop_executions'
+compozy doctor --only runtime.subprocess_health -o json
+```
+
+`status.subprocess_health` assume o valor `degraded` enquanto uma sessão ativa indicar falha na avaliação. O resumo inclui a quantidade de sessões monitoradas, saudáveis e com problemas. Para as sessões com falha, inclui evidências com tamanho limitado e dados sensíveis ocultos. O item `runtime.subprocess_health` de doctor usa a mesma fonte de dados atual e campos de diagnóstico estáveis.
+
+Com o valor padrão de `daemon.subprocess_health_escalation_threshold = 3`, três falhas consecutivas nas verificações levam a execução de Loop ainda não concluída vinculada à sessão para `needs_attention`. Se um worker do Loop cair e a falha for confirmada, o Loop usa o próprio mecanismo de retomada com limite de tentativas. Nesse caso, não aplica a transição genérica. As verificações de integridade ainda podem suspender o worker quando avaliações negativas recorrentes exigirem atenção do operador. Novas observações da mesma falha não geram outra transição. Execuções já encerradas permanecem encerradas. Após corrigir a causa da falha no subprocesso, recupere o nó de Loop suspenso ou em quarentena.
+
+```bash
+compozy loop node requeue --run-id <run-id> --node <node-id> -o json
+```
+
+Para manter as evidências de status e doctor sem alterar o estado das execuções de Loop, defina o limite como `0` e reinicie o daemon. O CompozyOS não reinicia o subprocesso automaticamente.
+
+## Como suspender a entrada de novos trabalhos
+
+Antes de uma manutenção, suspenda a entrada de novos trabalhos para permitir que os prompts já aceitos e as execuções de Loop já assumidas terminem.
+
+```bash
+compozy drain -o json
+compozy drain --status -o json
+compozy status -o json | jq '.daemon.status'
+compozy doctor --only daemon -o json
+```
+
+`compozy drain` é idempotente e retorna `{"state":"draining"}`. A operação `POST /api/drain` oferece o mesmo controle por HTTP e UDS. Durante a suspensão, o CompozyOS retorna HTTP 503 com `daemon is draining;
+new work admission is closed` para novas sessões, reinícios de sessão, prompts, inícios de Loop e solicitações para assumir execuções. Trabalhos aceitos anteriormente podem terminar. Os controles de parada, interrupção, cancelamento, conclusão e encerramento permanecem disponíveis. Os prompts que já estavam na fila permanecem nela até a reabertura.
+
+`compozy drain --status` e `GET /api/drain` por HTTP ou UDS informam o estado atual da entrada de trabalhos, o número de execuções de sessão ativas e a quantidade de execuções de Loop assumidas. `safe_to_stop` exige recuperação de inicialização concluída, entrada de trabalhos fechada e trabalhos finalizados. O daemon também verifica os trabalhos em fase de início, inclusive tentativas de automação e solicitações para assumir execuções ainda não registradas no armazenamento. A consulta de status não altera a entrada de trabalhos.
+
+O comando status informa `daemon.status = "draining"` e doctor emite o diagnóstico informativo `daemon_draining`. A suspensão vale para todos os workspaces do daemon. O estado fica apenas na memória. Após o reinício do daemon, a entrada volta a ficar ativa.
+
+Para retomar a entrada de trabalhos sem reiniciar, execute o comando a seguir.
+
+```bash
+compozy undrain -o json
+```
+
+`compozy undrain` também é idempotente e retorna `{"state":"active"}`. A rota correspondente por HTTP e UDS é `POST /api/undrain`.
+
+## Como atualizar após a conclusão dos trabalhos
+
+```bash
+compozy update --if-idle
+compozy update --drain --drain-timeout 5m
+```
+
+Use `--if-idle` depois de suspender manualmente a entrada de trabalhos. Se o daemon ainda não informar `safe_to_stop: true`, o comando termina com um código diferente de zero. Use `--drain` para suspender a entrada e aguardar automaticamente. O tempo limite padrão é de dois minutos. Em caso de falha ou esgotamento do prazo, o comando termina com um código diferente de zero. Ele reabre a entrada se a atualização ainda controlar a suspensão. Uma suspensão manual continua em vigor, mesmo que solicitada durante a espera. Reiniciar o daemon limpa o estado de suspensão na memória.
+
+As duas proteções só se aplicam quando há uma atualização disponível. Use uma por vez e combine `--drain-timeout` apenas com `--drain`. Para consultar o status ou cancelar, execute `--check` ou `--cancel` separadamente. Se o daemon em execução não reconhecer a consulta de status da suspensão, a atualização protegida termina com um código diferente de zero e preserva o estado de entrada de trabalhos.
+
+## Como parar e reiniciar o daemon
+
+Para encerrar o daemon de forma controlada, execute o comando a seguir.
+
+```bash
+compozy daemon stop
+```
+
+A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, envia `SIGTERM` e aguarda até 15 segundos pelo encerramento do daemon.
+
+Reinicie o daemon e aguarde a nova instância ficar pronta.
+
+```bash
+compozy daemon restart
+```
+
+Se você instalou o daemon com `compozy service install`, o systemd ou o launchd inicia e supervisiona a nova instância. Use `compozy service status` para verificar o serviço do usuário.
+
+Executar `compozy service install` novamente substitui a unidade ou o arquivo LaunchAgent existente pelo arquivo gerado, mesmo que o modo seja `0644` ou `0664`. O comando também substitui um link simbólico no caminho do serviço pelo arquivo gerado.
+
+O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após o reinício. Alguns daemons antigos não permitem reinício pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Pare o serviço do usuário e reabra o app para instalar o runtime incluído.
+
+- No Linux, execute `systemctl --user stop compozy.service`.
+- No macOS, execute `launchctl bootout "gui/$(id -u)/com.compozy.daemon"`.
+
+Se um daemon independente controlar o diretório inicial durante a instalação do serviço, o comando informa um conflito. Feche o app desktop. Se o daemon do app continuar ativo, execute `compozy daemon stop`. Em seguida, execute `compozy service install` novamente. Após atualizar apenas o runtime no macOS, execute `compozy service install` para atualizar um LaunchAgent antigo.
+
+Se o serviço parar durante a primeira atualização a partir de uma versão afetada, execute `compozy service install` com o binário atualizado.
+
+Ao encerrar, o CompozyOS primeiro bloqueia a entrada de novos trabalhos. Depois, para os workers do runtime, as extensões, as automações, as sessões ativas, o HTTP, o UDS e os hooks. Por fim, fecha os recursos persistentes. O contexto de encerramento do daemon tem prazo padrão de 10 segundos.
+
+## Como funciona a recuperação de processos de ferramentas
+
+Ferramentas com operações demoradas podem criar subprocessos fora do processo principal do agente. Alguns exemplos são terminais ACP, subprocessos de hooks, processos de extensões gerenciadas e subprocessos auxiliares compartilhados.
+
+O CompozyOS registra esses processos no banco global quando eles iniciam. Atualiza o registro quando o responsável ou o estado muda e o finaliza quando o processo termina. Cada registro armazena metadados limitados do comando, os IDs dos responsáveis (sessão, turno, terminal, hook ou extensão) e o PID do daemon criador. Para processos locais, também registra informações sobre a hora de início do PID.
+
+Durante a inicialização, o CompozyOS reconcilia os registros de processos ativos antes de aceitar trabalhos no runtime.
+
+- Registros com PID e horário de início correspondentes permanecem ativos para permitir interrupções pontuais.
+- Registros cujos dados do PID já não correspondem aos do processo recebem a marca `stale`.
+- Após o reinício, registros sem dados locais reutilizáveis de PID são encerrados como obsoletos. O daemon não envia sinais para esses PIDs.
+
+Isso evita que o CompozyOS encerre um processo alheio no host após a reutilização de um PID.
+
+O cancelamento de prompts também respeita o escopo. Primeiro, o CompozyOS envia o pedido de cancelamento cooperativo do ACP para o prompt ativo. Depois, interrompe apenas os processos de ferramentas registrados para o mesmo turno da sessão. O sistema também pode interromper um processo de terminal, hook ou extensão pelo escopo registrado. O registro permite atingir o processo correspondente sem reiniciar a sessão ou afetar trabalhos independentes.
+
+## Arquivos do runtime
+
+| Arquivo                          | Finalidade                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/daemon.lock`      | Bloqueio consultivo via flock que impede dois daemons de gerenciar o mesmo diretório inicial.              |
+| `$COMPOZY_HOME/daemon.json`      | Arquivo de descoberta com PID, porta HTTP e hora de início.                                                |
+| `$COMPOZY_HOME/daemon.sock`      | Socket de domínio Unix para tráfego local da CLI e da API.                                                 |
+| `$COMPOZY_HOME/logs/compozy.log` | Arquivo de log estruturado do daemon e destino de stdout e stderr do processo filho independente.          |
+| `$COMPOZY_HOME/compozy.db`       | Catálogo SQLite global de sessões, workspaces, Loops, execuções, automações, extensões e Tasks arquivadas. |
+| `$COMPOZY_HOME/sessions/`        | Diretórios por sessão com bancos de eventos e metadados.                                                   |
+
+Consulte [Locais dos arquivos](/docs/configuration/file-locations) para ver o mapa completo do diretório inicial.
+
+Cada banco de eventos pertence a uma sessão e a um workspace. Se, na inicialização, o daemon detectar um proprietário ausente ou incorreto ou a substituição do conjunto de arquivos do banco, ele registra a recusa dessa sessão no log e mantém as sessões saudáveis disponíveis. As leituras do histórico recusado continuam falhando. Pare o daemon e preserve todo o diretório da sessão, inclusive os arquivos auxiliares do SQLite, antes de restaurar o backup correspondente. Não edite registros de propriedade nem use o reparo de histórico para reatribuir um banco. Falhas na migração de schema ainda impedem a inicialização.
+
+## Como funciona o arquivo de bloqueio
+
+O CompozyOS obtém `$COMPOZY_HOME/daemon.lock` antes de abrir o banco global ou iniciar servidores. Ele usa um bloqueio consultivo de arquivo do sistema operacional e grava o PID do daemon nesse arquivo.
+
+Se outro processo já detiver o bloqueio, a inicialização falhará com um erro de instância única, como no exemplo a seguir.
+
+```text
+daemon: already running with pid 12345
+```
+
+Se o PID anterior estiver obsoleto, o sistema registra esse PID, remove o caminho do socket antigo e tenta limpar processos filhos órfãos cujo processo pai era o daemon anterior. Nunca exclua `daemon.lock` enquanto o daemon estiver ativo. Use `compozy daemon stop` para que o CompozyOS possa encerrar as sessões e liberar o bloqueio.
+
+## Gerenciamento de logs
+
+Acompanhe as últimas linhas do log do daemon.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+tail -f "$COMPOZY_HOME/logs/compozy.log"
+```
+
+O nível padrão de log é `info`. Os níveis disponíveis são `debug`, `info`, `warn` e `error`. Configure-os em [config.toml](/docs/configuration/config-toml). A mesma seção `[log]` controla a rotação de `compozy.log` pelo daemon.
+
+Ao iniciar em segundo plano, o sistema acrescenta stdout e stderr do processo filho ao mesmo arquivo. Se o processo filho terminar antes de ficar pronto, a CLI retorna o trecho recente do log e dá preferência a uma linha recente que comece com `error:`.
+
+## Gerenciamento do socket Unix
+
+O socket padrão é `$COMPOZY_HOME/daemon.sock`. Para substituí-lo, defina `[daemon].socket` em `config.toml`. O sistema expande `~` durante o carregamento da configuração.
+
+O servidor UDS executa as seguintes ações.
+
+- Cria o diretório pai do socket quando necessário
+- Remove um socket Unix obsoleto antes de começar a escutar
+- Recusa a substituição de um arquivo que já existe no mesmo caminho e não é um socket
+- Altera as permissões do socket ativo para `0600`
+- Remove o socket ao encerrar
+
+Execute a CLI com um usuário que tenha acesso ao socket configurado. Em instalações comuns, execute o daemon e a CLI com o mesmo usuário do sistema operacional.
+
+## Execução com systemd
+
+Use o primeiro plano com o systemd para que ele controle diretamente o processo do daemon.
+
+```ini
+[Unit]
+Description=CompozyOS daemon
+After=network.target
+
+[Service]
+Type=simple
+User=compozy
+Group=compozy
+Environment=COMPOZY_HOME=/var/lib/compozy
+EnvironmentFile=-/etc/compozy/compozy.env
+ExecStart=/usr/local/bin/compozy daemon start --foreground
+ExecStop=/usr/local/bin/compozy daemon stop
+Restart=on-failure
+RestartSec=3
+WorkingDirectory=/var/lib/compozy
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Instale e inicie o serviço.
+
+```bash
+sudo install -d -o compozy -g compozy -m 0750 /var/lib/compozy /etc/compozy
+sudo systemctl daemon-reload
+sudo systemctl enable --now compozy
+sudo systemctl status compozy
+```
+
+Coloque em `/etc/compozy/compozy.env` as substituições de caminhos, as variáveis de ambiente do daemon e os segredos `env:` que os providers `bound_secret` usam. Os providers ACP nativos usam o login e o estado de sessão da CLI do usuário do serviço, exceto quando a configuração do provider define `home_policy = "isolated"`. Os subprocessos dos agentes recebem o ambiente do provider selecionado por `env_policy`.
+
+## Execução com launchd
+
+No macOS, execute o comando de primeiro plano por meio de um LaunchAgent do usuário.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.compozy.daemon</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/compozy</string>
+    <string>daemon</string>
+    <string>start</string>
+    <string>--foreground</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>COMPOZY_HOME</key>
+    <string>/Users/you/.compozy</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/you/.compozy/logs/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/you/.compozy/logs/launchd.err.log</string>
+</dict>
+</plist>
+```
+
+Carregue o LaunchAgent.
+
+```bash
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.compozy/logs"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.compozy.daemon.plist"
+launchctl print "gui/$(id -u)/dev.compozy.daemon"
+```
+
+## Páginas relacionadas
+
+- A página [Operações de banco de dados](/docs/operations/database) descreve os arquivos SQLite em `COMPOZY_HOME`.
+- A página [Solução de problemas](/docs/operations/troubleshooting) lista falhas comuns de inicialização do daemon e de socket.
+- A página [Referência da CLI do daemon](/docs/cli/daemon) lista os comandos exatos do daemon.

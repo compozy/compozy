@@ -10,7 +10,56 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
+
+func TestRoleLanguage(t *testing.T) {
+	t.Run("Should translate role diagnostics and preserve configured routes and raw mode names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		role := RoleRecord{
+			Role:           "auto_title",
+			Enabled:        true,
+			ResolutionMode: contract.RoleResolutionModeInherit,
+			Timeout:        new("1.5s"),
+			Agent:          new("pending"),
+			Provider:       new("high"),
+			FallbackChain: []contract.RoleFallbackStatus{
+				{Provider: "backup", Model: "waiting", ReasoningEffort: "medium"},
+			},
+			Provenance: map[string]string{"provider": "workspace_profile"},
+			Diagnostics: []contract.RoleDiagnostic{
+				{Code: contract.CodeRoleAgentNotFound, Agent: "pending", Message: "Agent \"pending\" is not available"},
+				{
+					Code:    contract.CodeProviderDisabled,
+					Message: (&compozyconfig.ProviderDisabledError{Provider: "high"}).Error(),
+				},
+				{Code: "custom", Message: "waiting"},
+			},
+		}
+		list, err := roleListBundle([]RoleRecord{role}).human()
+		if err != nil || !strings.Contains(list, "herdada") || !strings.Contains(list, "sim") {
+			t.Fatalf("roles list = %q, error = %v", list, err)
+		}
+		bundle := roleBundle(role)
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"1,5s", "médio", "perfil do workspace", "O agente \"pending\" está indisponível",
+			"O provedor \"high\" está desativado", "compozy config set providers.high.enabled true", "waiting",
+		} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "auto_title,true,inherit,pending,high") ||
+			!strings.Contains(toon, "backup,waiting,medium") || !strings.Contains(toon, "provider,workspace_profile") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
 
 func TestRolesCommands(t *testing.T) {
 	t.Parallel()

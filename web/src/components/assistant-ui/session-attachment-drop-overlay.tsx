@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -27,6 +29,8 @@ export function SessionComposerDropRoot({
 }
 
 function SessionAttachmentDropOverlay({ visible }: { visible: boolean }) {
+  const locale = useLocale();
+
   return (
     <div
       data-testid="composer-drop-overlay"
@@ -38,8 +42,12 @@ function SessionAttachmentDropOverlay({ visible }: { visible: boolean }) {
       )}
     >
       <div>
-        <b className="block text-small-body font-medium text-fg">Drop files</b>
-        <span className="mt-1 block text-micro text-subtle">Images, PDF, Markdown, or text</span>
+        <b className="block text-small-body font-medium text-fg">
+          {m.web_chat_drop_files({}, { locale })}
+        </b>
+        <span className="mt-1 block text-micro text-subtle">
+          {m.web_chat_images_pdf_markdown_or_text({}, { locale })}
+        </span>
       </div>
     </div>
   );

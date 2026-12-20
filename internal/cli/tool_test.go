@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	mcppkg "github.com/compozy/compozy/internal/mcp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -1530,4 +1532,193 @@ func toolErrorResponse(
 			},
 		},
 	}
+}
+
+func TestToolInventoryLanguage(t *testing.T) {
+	t.Run("Should keep tool IDs and reason codes while localizing page counts and availability", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleToolsResponse()
+		response.Total = 1234
+		response.HasMore = true
+		bundle := toolListBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1.234") || !strings.Contains(got, "indisponível") ||
+			!strings.Contains(
+				got,
+				"mcp__github__create_issue",
+			) || !strings.Contains(got, string(toolspkg.ReasonMCPAuthRequired)) {
+			t.Fatalf("tools = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "unavailable,false") || !strings.Contains(toon, "1234,true") {
+			t.Fatalf("tools TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize policy and expansion labels without editing schemas or toolset IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		info := toolInfoBundle(&ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]})
+		got, err := info.human()
+		if err != nil || !strings.Contains(got, "leitura") || !strings.Contains(got, "modelo") ||
+			!strings.Contains(got, "{\"type\":\"object\"}") || !strings.Contains(got, "sim") {
+			t.Fatalf("tool info = %q, %v", got, err)
+		}
+		sets := sampleToolsetsResponse()
+		for _, bundle := range []outputBundle{
+			toolsetListBundle(sets),
+			toolsetInfoBundle(ToolsetResponseRecord{Toolset: sets.Toolsets[0]}),
+		} {
+			human, err := bundle.human()
+			if err != nil || !strings.Contains(human, "expandido") ||
+				!strings.Contains(human, sets.Toolsets[0].ID.String()) {
+				t.Fatalf("toolsets = %q, %v", human, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "expanded") {
+				t.Fatalf("toolsets TOON = %q, %v", toon, err)
+			}
+		}
+	})
+}
+
+func TestToolTitleLanguage(t *testing.T) {
+	t.Run("Should localize built-in titles without changing the descriptor", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]}
+		bundle := toolInfoBundle(&response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Ver skill") || !strings.Contains(got, "compozy__skill_view") ||
+			response.Tool.Descriptor.DisplayTitle != "Skill View" {
+			t.Fatalf("native tool = %q, %v", got, err)
+		}
+		response.Tool.Descriptor.DisplayTitle = "active"
+		if got := humanToolTitle(&response.Tool); got != "active" {
+			t.Fatalf("unknown title = %q", got)
+		}
+	})
+	t.Run("Should retain matching MCP and extension titles", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, source := range []toolspkg.SourceKind{toolspkg.SourceMCP, toolspkg.SourceExtension} {
+			response := ToolResponseRecord{Tool: sampleToolsResponse().Tools[1]}
+			response.Tool.Descriptor.Source.Kind = source
+			response.Tool.Descriptor.DisplayTitle = "Skill View"
+			got, err := toolInfoBundle(&response).human()
+			if err != nil || !strings.Contains(got, "Skill View") || strings.Contains(got, "Ver skill") {
+				t.Fatalf("%s tool = %q, %v", source, got, err)
+			}
+		}
+	})
+}
+
+func TestToolInvocationLanguage(t *testing.T) {
+	t.Run("Should keep result previews verbatim and machine metrics ungrouped", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleInvokeResponse()
+		response.Result.Preview = "running"
+		response.DurationMS = 1234
+		response.Result.Bytes = 5678
+		response.Truncated = true
+		bundle := toolInvokeBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "concluída") || !strings.Contains(got, "1.234 ms") ||
+			!strings.Contains(got, "5.678") || !strings.Contains(got, "sim") || !strings.Contains(got, "running") {
+			t.Fatalf("invocation = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "completed,true,1234,5678") {
+			t.Fatalf("invocation TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve approval identifiers and the machine timestamp", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := toolApprovalBundle(ToolApprovalRecord{
+			ToolID: toolspkg.ToolIDSkillView, ApprovalToken: "active", InputDigest: "running", ExpiresAt: fixedTestNow,
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "03/04/2026 12:00:00") ||
+			!strings.Contains(got, "active") || !strings.Contains(got, "running") {
+			t.Fatalf("approval = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("approval TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize a size mismatch without changing any artifact bytes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		content := []byte("active\x00running\n")
+		page := ToolArtifactPageRecord{DataBase64: base64.StdEncoding.EncodeToString(content), Bytes: 1234}
+		err := writeToolArtifactPage(cmd, page)
+		if err == nil || !strings.Contains(err.Error(), "expected 1234") ||
+			!strings.Contains(humanCLIErrorText(err), "Total esperado: 1.234") || out.Len() != 0 {
+			t.Fatalf("artifact size = %v, output = %q", err, out)
+		}
+		page.Bytes = int64(len(content))
+		if err := writeToolArtifactPage(cmd, page); err != nil || !bytes.Equal(out.Bytes(), content) {
+			t.Fatalf("artifact = %q, %v", out, err)
+		}
+	})
+}
+
+func TestToolInputLanguage(t *testing.T) {
+	t.Run("Should translate the validation message and keep the original error payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseToolIDArg("INVALID")
+		if err == nil {
+			t.Fatal("expected an invalid tool ID")
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "ID de ferramenta inválido") || !strings.Contains(got, "tool_id") ||
+			!strings.Contains(
+				got,
+				string(toolspkg.ReasonIDInvalidFormat),
+			) || !strings.Contains(got, "letra minúscula") {
+			t.Fatalf("invalid tool = %q", got)
+		}
+		response, ok := toolErrorResponseForError(err)
+		if !ok || response.Error.Message != "tool id is invalid" ||
+			response.Error.Code != toolspkg.ErrorCodeInvalidInput ||
+			!strings.Contains(err.Error(), "segment must start with a lowercase letter") {
+			t.Fatalf("invalid tool = %+v, %v", response, err)
+		}
+	})
+	t.Run("Should redact sensitive input in both rendered and returned command errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := toolspkg.NewValidationError("input", toolspkg.ReasonSchemaInvalid, "bad token=super-secret")
+		err := toolValidationCommandError(toolspkg.ToolIDSkillView, "tool input is invalid", cause)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "entrada da ferramenta") || strings.Contains(got+err.Error(), "super-secret") {
+			t.Fatal("tool input error was not localized and redacted")
+		}
+	})
+}
+
+func TestToolClientLanguage(t *testing.T) {
+	t.Run("Should explain a missing hosted binding without changing its sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newToolMCPCommand(commandDeps{})
+		if err := cmd.Flags().Set("session", "active"); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		if !errors.Is(err, mcppkg.ErrHostedNonceRequired) {
+			t.Fatalf("binding error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "nonce de vínculo do MCP hospedado com --bind-nonce") {
+			t.Fatalf("human binding error = %q", got)
+		}
+	})
+
+	t.Run("Should omit the rejected URI from the localized artifact error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{}
+		_, err := client.ReadToolArtifact(t.Context(), "ws", "private-value", 0, 10)
+		assertErrorContains(t, err, "cli: parse tool artifact URI: invalid tool artifact URI")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "URI de artefato de ferramenta inválido") ||
+			strings.Contains(got, "private-value") {
+			t.Fatalf("human artifact error = %q", got)
+		}
+	})
 }

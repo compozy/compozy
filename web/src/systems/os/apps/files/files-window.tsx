@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { SkeletonRegion, SkeletonRows } from "@compozy/ui";
@@ -17,6 +19,7 @@ const BARE_FILES_ROUTE = { pathname: FILES_APP_PATH, search: {} } as const;
 
 /** Files app controller: one window per project, keyed by the route's workspace id. */
 export function FilesWindow({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const route = useDesktop(state => state.windows[windowId]?.route ?? BARE_FILES_ROUTE);
   const { coordinator } = useOsShell();
   const computerId: ComputerId = normalizeComputerId(
@@ -57,7 +60,11 @@ export function FilesWindow({ windowId }: { windowId: string }) {
   }
   if (pending || fallback !== null) {
     return (
-      <SkeletonRegion label="Loading files" className="p-3" data-testid="files-app-binding">
+      <SkeletonRegion
+        label={m.shell_apps_loading_files({}, { locale })}
+        className="p-3"
+        data-testid="files-app-binding"
+      >
         <SkeletonRows count={8} />
       </SkeletonRegion>
     );

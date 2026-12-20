@@ -1,5 +1,7 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
-import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, m as motionElement, useReducedMotionConfig } from "motion/react";
 
 import { PopoverTitle } from "@compozy/ui";
 
@@ -54,16 +56,18 @@ function SubagentListPane({
   view: SubagentRosterView;
   onViewChange: (view: SubagentRosterView) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <header className="flex flex-col gap-2.5 px-4 pt-3.5 pb-1">
         <div className="flex items-baseline gap-2">
           <PopoverTitle className="text-card-title font-semibold text-fg-strong">
-            Subagents
+            {m.session_subagents_subagents({}, { locale })}
           </PopoverTitle>
           {counts.total > 0 ? (
             <span className="ml-auto text-transcript-meta text-muted-foreground tabular-nums">
-              {subagentFinishedLabel(counts)}
+              {subagentFinishedLabel(counts, locale)}
             </span>
           ) : null}
         </div>
@@ -95,6 +99,8 @@ export function SubagentPanel({
   stale = false,
   ...list
 }: SubagentPanelProps) {
+  const locale = useLocale();
+
   const { subagents, onSelect, onOpen, onStop } = list;
   const reduced = useReducedMotionConfig();
   const selected = subagents.find(subagent => subagent.id === selectedId) ?? null;
@@ -110,7 +116,7 @@ export function SubagentPanel({
   return (
     <div className="relative overflow-hidden">
       <AnimatePresence custom={direction} initial={false} mode="popLayout">
-        <m.div
+        <motionElement.div
           animate="center"
           className="w-full"
           custom={direction}
@@ -143,10 +149,10 @@ export function SubagentPanel({
                 setView(next);
               }}
               stale={stale}
-              view={subagentRosterViewWith(subagents, view, returningTo)}
+              view={subagentRosterViewWith(subagents, view, returningTo, locale)}
             />
           )}
-        </m.div>
+        </motionElement.div>
       </AnimatePresence>
     </div>
   );

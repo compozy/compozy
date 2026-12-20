@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import type { RuntimeSpeed } from "@/lib/api-contract";
@@ -155,6 +157,8 @@ export function useRuntimeSelector({
   speed,
   retainUnavailableOptions = false,
 }: UseRuntimeSelectorArgs) {
+  const locale = useLocale();
+
   const popupStore = useStore(runtimeSelectorPopupLogic);
   const popupState = useSelector(popupStore, snapshot => snapshot.context);
   // The active row is a compound (provider,model) cursor, never a list index.
@@ -206,6 +210,7 @@ export function useRuntimeSelector({
 
   const listModel = open
     ? buildRuntimeListModel({
+        locale,
         exactEntry: entryMode === "exact",
         query,
         railFilter,
@@ -394,7 +399,10 @@ export function useRuntimeSelector({
     toggleFavorite(model.provider, model.id);
     const providerName = providerById.get(model.provider)?.name ?? model.provider;
     popupStore.trigger.favoriteAnnounced({
-      message: `${wasFavorite ? "Unfavorited" : "Favorited"} ${model.name} from ${providerName}`,
+      message: (wasFavorite ? m.web_core_favorite_removed : m.web_core_favorite_added)(
+        { name: model.name, provider_name: providerName },
+        { locale }
+      ),
     });
     return true;
   };

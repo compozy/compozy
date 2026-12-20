@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useIsMutating,
   useMutation,
@@ -51,8 +53,8 @@ import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import { deleteSessionTarget, subagentParentOf } from "./session-delete-request";
 
 /** A captured session without a project belongs to User, unlike an absent UI selection. */
-function sessionOwnerWorkspace(workspaceId: string | null | undefined): string {
-  return requireWorkspace(workspaceId ?? "");
+function sessionOwnerWorkspace(workspaceId: string | null | undefined, locale: Locale): string {
+  return requireWorkspace(workspaceId ?? "", locale);
 }
 
 export type SessionActionTarget = Pick<SessionPayload, "id" | "workspace_id" | "profile_name"> & {
@@ -65,6 +67,8 @@ export interface RenameSessionParams extends SessionActionTarget {
 
 /** Renames the supplied row and invalidates its owning workspace after settlement. */
 export function useRenameSession() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
 
@@ -73,17 +77,23 @@ export function useRenameSession() {
       request(signal =>
         isRemoteComputerId(computerId)
           ? renameSession(
-              sessionOwnerWorkspace(workspace_id),
+              sessionOwnerWorkspace(workspace_id, locale),
               id,
               profile_name,
               { name },
               signal,
               computerId
             )
-          : renameSession(sessionOwnerWorkspace(workspace_id), id, profile_name, { name }, signal)
+          : renameSession(
+              sessionOwnerWorkspace(workspace_id, locale),
+              id,
+              profile_name,
+              { name },
+              signal
+            )
       ),
     onSuccess: (session, { computerId }) => {
-      const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id);
+      const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id, locale);
       queryClient.setQueryData(
         sessionKeys.forComputer(computerId).detail(successWorkspaceId, session.id),
         withSessionComputer(session, computerId)
@@ -92,7 +102,7 @@ export function useRenameSession() {
     onSettled: (_data, _error, variables) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        sessionOwnerWorkspace(variables.workspace_id),
+        sessionOwnerWorkspace(variables.workspace_id, locale),
         variables.id,
         variables.computerId
       );
@@ -107,6 +117,8 @@ export type CreateSessionVariables = CreateSessionParams & {
 };
 
 export function useCreateSession() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   // The default owner is the acting profile — the Profile picker overrides it
   // under the aggregate (ADR-003).
@@ -140,15 +152,16 @@ export function useCreateSession() {
           : registeredWorkspaces;
         const projectLabel = workspaceBadgeIdentity(
           session.workspace_id,
-          new Map(workspaces.map(workspace => [workspace.id, workspace.name]))
+          new Map(workspaces.map(workspace => [workspace.id, workspace.name])),
+          locale
         ).name;
         notifyUser({
-          message: sessionStartedToast(projectLabel, session.profile_name),
+          message: sessionStartedToast(projectLabel, session.profile_name, locale),
           tone: "success",
         });
       }
       // A User session reads and lists through `@user`.
-      const workspaceId = requireWorkspace(session.workspace_id ?? "");
+      const workspaceId = requireWorkspace(session.workspace_id ?? "", locale);
       queryClient.setQueryData(
         keys.detail(workspaceId, session.id),
         withSessionComputer(session, scopedComputerId)
@@ -173,6 +186,8 @@ export interface StopSessionParams extends SessionActionTarget {
 
 /** Stops the captured session in its owner scope and refreshes owner and aggregate reads. */
 export function useStopSession() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -186,13 +201,19 @@ export function useStopSession() {
     }: StopSessionParams) => {
       const options = { wait, ...(processes ? { processes } : {}) };
       return isRemoteComputerId(computerId)
-        ? stopSession(sessionOwnerWorkspace(workspace_id), id, profile_name, options, computerId)
-        : stopSession(sessionOwnerWorkspace(workspace_id), id, profile_name, options);
+        ? stopSession(
+            sessionOwnerWorkspace(workspace_id, locale),
+            id,
+            profile_name,
+            options,
+            computerId
+          )
+        : stopSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, options);
     },
     onSettled: (_data, _error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        sessionOwnerWorkspace(workspace_id),
+        sessionOwnerWorkspace(workspace_id, locale),
         id,
         computerId
       );
@@ -278,6 +299,8 @@ export interface DeleteSessionParams extends SessionActionTarget {
 export function useDeleteSession(
   options: { onDeleteSuccess?: (session: SessionActionTarget) => void | Promise<void> } = {}
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   // Capture ownership with the target, not the active profile/workspace at confirmation time.
@@ -292,7 +315,7 @@ export function useDeleteSession(
     }: DeleteSessionParams) => {
       // A subagent's child session deletes through its roster row, with the answers given.
       await deleteSessionTarget({
-        workspaceId: sessionOwnerWorkspace(session.workspace_id),
+        workspaceId: sessionOwnerWorkspace(session.workspace_id, locale),
         session: { ...session, lineage },
         processes,
         tree: Boolean(descendants),
@@ -300,7 +323,7 @@ export function useDeleteSession(
       });
     },
     onMutate: async ({ id, workspace_id, computerId }) => {
-      const deleteWorkspaceId = sessionOwnerWorkspace(workspace_id);
+      const deleteWorkspaceId = sessionOwnerWorkspace(workspace_id, locale);
       const keys = sessionKeys.forComputer(computerId);
       sessionStore.trigger.sessionLiveTailSuspended({
         sessionId: sessionRowKey({ computerId: normalizeComputerId(computerId), sessionId: id }),
@@ -311,7 +334,7 @@ export function useDeleteSession(
       ]);
     },
     onSuccess: async (_data, session) => {
-      const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id);
+      const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id, locale);
       const keys = sessionKeys.forComputer(session.computerId);
       const targets: SessionActionTarget[] = [
         session,
@@ -347,7 +370,7 @@ export function useDeleteSession(
         for (const target of [{ id }, ...(descendants ?? [])]) {
           void invalidateSessionMutationQueries(
             queryClient,
-            sessionOwnerWorkspace(workspace_id),
+            sessionOwnerWorkspace(workspace_id, locale),
             target.id,
             computerId
           );
@@ -368,6 +391,8 @@ export interface ArchiveSessionParams extends SessionActionTarget {
 
 /** Archives the supplied row without depending on the currently selected workspace. */
 export function useArchiveSession(options: { requestOwnerId?: string } = {}) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
 
@@ -384,7 +409,7 @@ export function useArchiveSession(options: { requestOwnerId?: string } = {}) {
       computerId,
     }: ArchiveSessionParams) =>
       request(signal => {
-        const workspace = sessionOwnerWorkspace(workspace_id);
+        const workspace = sessionOwnerWorkspace(workspace_id, locale);
         const remote = isRemoteComputerId(computerId);
         if (descendants) {
           return remote
@@ -418,7 +443,7 @@ export function useArchiveSession(options: { requestOwnerId?: string } = {}) {
       for (const target of [{ id }, ...(descendants ?? [])]) {
         void invalidateSessionMutationQueries(
           queryClient,
-          sessionOwnerWorkspace(workspace_id),
+          sessionOwnerWorkspace(workspace_id, locale),
           target.id,
           computerId
         );
@@ -429,6 +454,8 @@ export function useArchiveSession(options: { requestOwnerId?: string } = {}) {
 
 /** Restores the supplied row and refreshes the catalog in its owning workspace. */
 export function useUnarchiveSession() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
 
@@ -437,18 +464,18 @@ export function useUnarchiveSession() {
       request(signal =>
         isRemoteComputerId(computerId)
           ? unarchiveSession(
-              sessionOwnerWorkspace(workspace_id),
+              sessionOwnerWorkspace(workspace_id, locale),
               id,
               profile_name,
               signal,
               computerId
             )
-          : unarchiveSession(sessionOwnerWorkspace(workspace_id), id, profile_name, signal)
+          : unarchiveSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, signal)
       ),
     onSettled: (_data, _error, { id, workspace_id, computerId }) => {
       void invalidateSessionMutationQueries(
         queryClient,
-        sessionOwnerWorkspace(workspace_id),
+        sessionOwnerWorkspace(workspace_id, locale),
         id,
         computerId
       );

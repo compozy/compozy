@@ -332,7 +332,7 @@ func TestCloudDeviceSessions(t *testing.T) {
 				t.Fatal("Resend did not receive a per-account unsubscribe link")
 			}
 			path := link.RequestURI()
-			f.request(t, http.MethodGet, path, nil).expect(t, http.StatusOK, "Unsubscribe from Compozy product news?")
+			f.request(t, http.MethodGet, path, nil).expect(t, http.StatusOK, "Unsubscribe from CompozyOS product news?")
 			assertAuthRow(t, f, "SELECT count(*) FROM accounts WHERE marketing_opt_in", 1)
 			form := url.Values{"List-Unsubscribe": {"One-Click"}}
 			f.request(t, http.MethodPost, path+"tampered", form).expect(t, http.StatusBadRequest, "invalid")

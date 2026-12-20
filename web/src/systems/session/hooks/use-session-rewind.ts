@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { withSessionComputer } from "../lib/session-row-ref";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -31,7 +34,8 @@ function rewindFence(
   queryClient: ReturnType<typeof useQueryClient>,
   workspaceId: string,
   sessionId: string,
-  computerId: ComputerId
+  computerId: ComputerId,
+  locale: Locale
 ) {
   const transcript = queryClient.getQueryData<SessionTranscriptData>(
     sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId)
@@ -39,7 +43,12 @@ function rewindFence(
   const head = transcript?.pages[0];
   if (!head) {
     throw new SessionApiError(
-      `Cannot rewind session "${sessionId}" before its transcript has loaded`,
+      m.session_actions_cannot_rewind_session_session_id_before_its_transcript(
+        {
+          session_id: sessionId,
+        },
+        { locale }
+      ),
       409,
       sessionId
     );
@@ -71,6 +80,8 @@ function shouldReleaseEditAttempt(error: unknown): boolean {
  * cached profile names cannot survive a profile rename.
  */
 export function useSessionRewind(workspaceId: string) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId();
   const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
@@ -94,7 +105,7 @@ export function useSessionRewind(workspaceId: string) {
           attempt.current = {
             identity,
             request: {
-              ...rewindFence(queryClient, workspaceId, sessionId, computerId),
+              ...rewindFence(queryClient, workspaceId, sessionId, computerId, locale),
               idempotency_key: idempotencyKey,
               message_id: messageId,
             },
@@ -142,7 +153,7 @@ export function useSessionRewind(workspaceId: string) {
           exact: true,
         }),
         queryClient.fetchInfiniteQuery(
-          sessionTranscriptOptions(workspaceId, sessionId, computerId)
+          sessionTranscriptOptions(workspaceId, sessionId, computerId, locale)
         ),
       ]);
     },

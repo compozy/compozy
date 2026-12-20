@@ -149,7 +149,7 @@ func (v *swarmPanelView) publishMessageRange(
 		label = block.Label
 		items = append(items, block.Items...)
 	case page.more:
-		label = "Go to newest"
+		label = v.input.locale.text("swarm_newest")
 	}
 	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
 		if err := v.patchMessageRange(updates, collection, window, label); err != nil {

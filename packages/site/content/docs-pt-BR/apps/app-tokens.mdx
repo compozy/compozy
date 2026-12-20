@@ -1,0 +1,101 @@
+---
+title: Gerencie tokens de app
+description: Crie, audite, atualize e revogue o acesso de apps que fazem chamadas ao daemon local.
+icon: Key
+---
+
+> Recurso experimental nesta versão. Os nomes e formatos podem mudar na próxima versão sem período de descontinuação. Fixe a versão exata.
+
+Um token de app é uma credencial do tipo bearer para o daemon local. Cada token tem um nome e pode ser revogado. A lista de origens permitidas concede [acesso direto pelo navegador](/docs/apps/browser). Processos fora do navegador podem usar o token para identificar quem fez a chamada, sem especificar uma origem. Execute os comandos em um terminal local. Apps de outras origens no navegador não podem gerenciar os próprios tokens.
+
+## Crie um token
+
+```bash
+compozy app-token create "My dashboard" --origin http://localhost:3000 -o json
+```
+
+A resposta deve seguir este formato. Os valores são exemplos.
+
+```json
+{
+  "app_token": {
+    "id": "apt_example",
+    "name": "My dashboard",
+    "origins": ["http://localhost:3000"],
+    "created_at": "2026-10-17T12:00:00Z",
+    "last_used_at": null,
+    "revoked_at": null
+  },
+  "token": "cpz_app_<secret>"
+}
+```
+
+Guarde o segredo agora em um local seguro. Apenas a criação retorna `token`. As operações de listagem, atualização e revogação nunca revelam o segredo. Repita `--origin` para permitir até 16 origens. Omita essa opção para criar um token de uso fora do navegador.
+
+```bash
+compozy app-token create "CI bot" -o json
+```
+
+A resposta deve manter o mesmo formato, com `origins: []`. O nome do token deve ter de 1 a 64 caracteres. O daemon permite até 64 tokens ativos. Cada origem deve começar com `http://` ou `https://`, seguido do host e de uma porta opcional. Caminhos, parâmetros de consulta, curingas e `null` são inválidos. O daemon normaliza os hosts e remove a barra final. Ele aceita endereços IPv6 entre colchetes, como `http://[::1]:3000`.
+
+## Audite o acesso
+
+```bash
+compozy app-token list -o json
+compozy app-token list --state all -o json
+```
+
+A resposta deve conter `{"app_tokens": [...]}` com os metadados e a data e hora do último uso, sem segredos. O primeiro comando lista os tokens ativos. A opção `--state all` inclui os tokens revogados. Use `--state revoked` para listar só os revogados. Os tokens ativos aparecem antes dos revogados. Em cada grupo, os mais recentes aparecem primeiro. O comando `compozy device list` lista os dispositivos pareados separadamente.
+
+## Substitua as origens ou altere o nome
+
+```bash
+compozy app-token update apt_example --origin https://app.example.com -o json
+```
+
+A resposta deve conter `{"app_token": {...}}` com apenas `https://app.example.com` em `origins`. A opção `--origin` substitui toda a lista. A próxima requisição da origem anterior falhará. Para manter várias origens, informe cada uma delas novamente.
+
+```bash
+compozy app-token update apt_example --name "Dashboard service" --clear-origins -o json
+```
+
+A resposta deve mostrar o novo nome e uma lista de origens vazia. O token ainda identifica processos fora do navegador. O daemon nega o acesso a todas as origens externas do navegador. Não combine `--clear-origins` com `--origin`. Os campos omitidos mantêm seus valores.
+
+## Revogue o acesso
+
+```bash
+compozy app-token revoke apt_example -o json
+```
+
+A resposta deve incluir os metadados do token revogado, `changed: true` e `canceled`, que indica quantos fluxos abertos com o token foram encerrados. O daemon rejeita o segredo na próxima requisição e encerra os fluxos abertos em até cinco segundos. É seguro repetir a revogação. Nesse caso, a resposta indica `changed: false`. Não é possível atualizar um token revogado. Se o app precisar de acesso novamente, crie outro token.
+
+Revogar o último token que permite uma origem do navegador também remove a permissão de CORS dessa origem. Por isso, o JavaScript do navegador pode receber um erro de CORS ou de rede em vez de `401 app_token_revoked`. Consulte [Revogação e recuperação no navegador](/docs/apps/browser#revoke-and-recover).
+
+## Automatize via HTTP ou UDS
+
+As rotas a seguir oferecem o mesmo contrato de gerenciamento.
+
+| Método e rota                                                                    | Resultado                                                        |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `POST /api/app-tokens` com `{name, origins}`                                     | `201` com `app_token` e o segredo `token`, exibido uma única vez |
+| `GET /api/app-tokens?state=active`                                               | `200` com `app_tokens`                                           |
+| `PATCH /api/app-tokens/{app_token_id}` com os campos opcionais `{name, origins}` | `200` com `app_token`                                            |
+| `DELETE /api/app-tokens/{app_token_id}`                                          | `200` com `app_token`, `changed` e `canceled`                    |
+
+Use HTTP local sem um cabeçalho `Origin` externo ou use o socket Unix do daemon. As rotas remotas não permitem gerenciar tokens de app. A [referência da API](/docs/api) mostra as chamadas dos SDKs de TypeScript e Go. Os tokens de app não acrescentam ferramentas nativas `compozy__*` nem chaves ao `config.toml`. Os agentes usam a CLI estruturada ou as interfaces locais HTTP e UDS.
+
+Tokens de app não permitem ler os diagnósticos do operador em `/api/status` nem registrar diretórios em `/api/workspaces/resolve`. Use `/api/status/identity` para a troca inicial de informações limitada ao SDK e liste os workspaces que o operador já registrou. O operador mantém as operações de gerenciamento via HTTP local e UDS.
+
+## Resolva erros
+
+| Código                     | Significado                                                     |
+| -------------------------- | --------------------------------------------------------------- |
+| `app_token_name_invalid`   | O nome está em branco ou tem mais de 64 caracteres.             |
+| `app_token_origin_invalid` | Uma origem tem formato incompatível.                            |
+| `app_token_origin_limit`   | Você informou mais de 16 origens.                               |
+| `app_token_limit`          | Revogue um token ativo antes de criar outro.                    |
+| `app_token_not_found`      | O ID é desconhecido. A CLI termina com o código `69`.           |
+| `app_token_revoked`        | Não é possível atualizar um token revogado (`409`).             |
+| `app_token_state_invalid`  | Em HTTP, `state` deve ser `active`, `revoked` ou `all` (`400`). |
+
+A CLI rejeita valores inválidos de `--state` e flags incompatíveis antes de enviar a requisição. O código de saída é `2`. O corpo dos erros HTTP mantém `error`, `code` e o campo opcional `details`. Assim, a automação pode escolher a ação conforme o código.

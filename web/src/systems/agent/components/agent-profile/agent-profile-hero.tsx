@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** The agent's header: who it is, edited in place, and what it's doing right now. */
 import { Folder, UserRound } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -36,6 +38,8 @@ export function AgentProfileHero({
   singlePlace?: { scope: string; label: string } | null;
   onSave: (patch: AgentIdentityPatch) => void;
 }) {
+  const locale = useLocale();
+
   const { readOnly } = identity;
   const live = state === "working" || state === "needs-you";
   return (
@@ -57,7 +61,7 @@ export function AgentProfileHero({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="flex min-w-0 flex-col">
             <AgentInlineText
-              label="Name"
+              label={m.agent_name({}, { locale })}
               max={80}
               onSave={display_name => onSave({ display_name })}
               readOnly={readOnly}
@@ -67,7 +71,9 @@ export function AgentProfileHero({
             />
           </h2>
           <Pill data-testid="agent-profile-kind" size="sm" tone="neutral">
-            {identity.alwaysOn ? "Always-on" : "On-demand"}
+            {identity.alwaysOn
+              ? m.agent_always_on({}, { locale })
+              : m.agent_on_demand({}, { locale })}
           </Pill>
           {identity.alwaysOn && singlePlace ? (
             <Pill data-testid="profile-1to1-place-badge" size="sm" tone="info">
@@ -76,7 +82,8 @@ export function AgentProfileHero({
               ) : (
                 <Folder aria-hidden="true" className="size-3" />
               )}
-              Working in {singlePlace.label}
+              {m.agent_working_in({}, { locale })}
+              {singlePlace.label}
             </Pill>
           ) : null}
           {identity.owner ? (
@@ -85,16 +92,17 @@ export function AgentProfileHero({
               form="plain"
               size="sm"
             >
-              From {identity.owner}
+              {m.agent_from({}, { locale })}
+              {identity.owner}
             </Pill>
           ) : null}
         </div>
         <AgentInlineText
-          label="Description"
+          label={m.agent_description({}, { locale })}
           max={280}
           multiline
           onSave={description => onSave({ description })}
-          placeholder="Add what it does"
+          placeholder={m.agent_add_what_it_does({}, { locale })}
           readOnly={readOnly}
           textClassName="text-body text-muted-foreground"
           value={identity.description}

@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionBatchAction } from "../lib/session-menu-actions";
 import { use, useLayoutEffect, useRef, type KeyboardEvent } from "react";
@@ -33,7 +35,7 @@ import { useSelector } from "@xstate/store-react";
 import {
   isSubagentSelectionKey,
   subagentTarget,
-  SUBAGENT_PARENT_ARCHIVED_SKIP,
+  getSubagentParentArchivedSkip,
   withSubagentOrder,
   type SubagentSelectionEntry,
 } from "../lib/subagent-selection";
@@ -83,7 +85,8 @@ function selectionMoveUnder(
   sessions: readonly SessionPayload[],
   selected: readonly SessionPayload[],
   selectedIds: ReadonlySet<string>,
-  titleOf: (session: SessionPayload) => string
+  titleOf: (session: SessionPayload) => string,
+  locale: Locale
 ): SessionSelectionMoveUnder | undefined {
   if (
     !handler ||
@@ -99,7 +102,7 @@ function selectionMoveUnder(
       selected.some(
         session =>
           sessionComputerOf(session) === parentComputer &&
-          sessionAdoptRefusal(session, parent) === null
+          sessionAdoptRefusal(session, parent, locale) === null
       )
     );
   });
@@ -108,7 +111,7 @@ function selectionMoveUnder(
     parents.some(
       parent =>
         sessionComputerOf(session) === sessionComputerOf(parent) &&
-        sessionAdoptRefusal(session, parent) === null
+        sessionAdoptRefusal(session, parent, locale) === null
     )
   ).length;
   return { parents, movable, onMoveUnder: parent => handler(selected, parent), titleOf };
@@ -123,11 +126,12 @@ function bindToSelection(handler: ManyHandler, selected: readonly SessionPayload
 function bindUnarchive(
   handler: SessionLifecycleActionHandlers["onUnarchiveMany"],
   selected: readonly SessionPayload[],
-  waiting: ReadonlySet<SessionPayload>
+  waiting: ReadonlySet<SessionPayload>,
+  locale: Locale
 ) {
   if (!handler) return undefined;
   if (waiting.size === 0) return () => handler(selected);
-  const skipped = new Map([[SUBAGENT_PARENT_ARCHIVED_SKIP, waiting.size]]);
+  const skipped = new Map([[getSubagentParentArchivedSkip({}, { locale }), waiting.size]]);
   return () =>
     handler(
       selected.filter(session => !waiting.has(session)),
@@ -180,25 +184,28 @@ function collectWaitingForArchivedParent(
   );
 }
 
-function buildSessionSelectionVerbs(input: {
-  sessions: readonly SessionPayload[];
-  selectedSessions: readonly SessionPayload[];
-  selectedSubagents: readonly SubagentSelectionEntry[];
-  selectedIdSet: ReadonlySet<string>;
-  waitingForParent: ReadonlySet<SessionPayload>;
-  counts: ReturnType<typeof sessionSelectionCounts>;
-  actionPending: boolean;
-  deleteSelected: (() => void) | undefined;
-  sessionActions: SessionLifecycleActionHandlers;
-  subagents: SubagentSelectionSource | undefined;
-  openLabelPicker: React.ContextType<typeof SessionLabelPickerContext>;
-  folderMenu: ReturnType<typeof useSessionListBulkFolders> extends infer T
-    ? T extends { menu: infer M }
-      ? M
-      : undefined
-    : undefined;
-  titleOf: (session: SessionPayload) => string;
-}): SessionSelectionVerbs {
+function buildSessionSelectionVerbs(
+  input: {
+    sessions: readonly SessionPayload[];
+    selectedSessions: readonly SessionPayload[];
+    selectedSubagents: readonly SubagentSelectionEntry[];
+    selectedIdSet: ReadonlySet<string>;
+    waitingForParent: ReadonlySet<SessionPayload>;
+    counts: ReturnType<typeof sessionSelectionCounts>;
+    actionPending: boolean;
+    deleteSelected: (() => void) | undefined;
+    sessionActions: SessionLifecycleActionHandlers;
+    subagents: SubagentSelectionSource | undefined;
+    openLabelPicker: React.ContextType<typeof SessionLabelPickerContext>;
+    folderMenu: ReturnType<typeof useSessionListBulkFolders> extends infer T
+      ? T extends { menu: infer M }
+        ? M
+        : undefined
+      : undefined;
+    titleOf: (session: SessionPayload) => string;
+  },
+  locale: Locale
+): SessionSelectionVerbs {
   const {
     sessions,
     selectedSessions,
@@ -221,8 +228,12 @@ function buildSessionSelectionVerbs(input: {
   return {
     // Held sessions have no payload to act on, so the count names what the verbs receive.
     count: selectedSessions.length,
-    markSeenable: selectedSessions.filter(sessionBatchAction("mark-seen").eligible).length,
-    topLevelable: selectedSessions.filter(sessionBatchAction("make-top-level").eligible).length,
+    markSeenable: selectedSessions.filter(
+      sessionBatchAction("mark-seen", undefined, locale).eligible
+    ).length,
+    topLevelable: selectedSessions.filter(
+      sessionBatchAction("make-top-level", undefined, locale).eligible
+    ).length,
     stoppable: counts.stoppable,
     archivable: counts.archivable,
     archivableLive: counts.archivableLive,
@@ -244,7 +255,12 @@ function buildSessionSelectionVerbs(input: {
     onDelete: deleteSelected,
     onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
     onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
-    onUnarchive: bindUnarchive(sessionActions.onUnarchiveMany, selectedSessions, waitingForParent),
+    onUnarchive: bindUnarchive(
+      sessionActions.onUnarchiveMany,
+      selectedSessions,
+      waitingForParent,
+      locale
+    ),
     onMoveToLater: bindLater(
       sessionActions.onMoveToLaterMany,
       selectedSessions,
@@ -267,7 +283,8 @@ function buildSessionSelectionVerbs(input: {
       sessions,
       selectedSessions,
       selectedIdSet,
-      titleOf
+      titleOf,
+      locale
     ),
     folders: folderMenu,
   };
@@ -290,6 +307,8 @@ export function useSessionListBulkSelection({
   holdMissing,
   subagents,
 }: SessionListBulkSelectionInput) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   const openLabelPicker = use(SessionLabelPickerContext);
   const rail = useSelector(subagents?.registry ?? NO_SUBAGENT_ROWS, snapshot => snapshot.context);
@@ -385,21 +404,24 @@ export function useSessionListBulkSelection({
     selectedSessions,
     new Map(targets.map(session => [sessionOwnerKeyFor(session), session]))
   );
-  const sessionVerbs = buildSessionSelectionVerbs({
-    sessions: targets,
-    selectedSessions,
-    selectedSubagents,
-    selectedIdSet: new Set(selectedSessions.map(session => sessionOwnerKeyFor(session))),
-    waitingForParent,
-    counts,
-    actionPending,
-    deleteSelected,
-    sessionActions,
-    subagents,
-    openLabelPicker,
-    folderMenu: folderMove?.menu,
-    titleOf,
-  });
+  const sessionVerbs = buildSessionSelectionVerbs(
+    {
+      sessions: targets,
+      selectedSessions,
+      selectedSubagents,
+      selectedIdSet: new Set(selectedSessions.map(session => sessionOwnerKeyFor(session))),
+      waitingForParent,
+      counts,
+      actionPending,
+      deleteSelected,
+      sessionActions,
+      subagents,
+      openLabelPicker,
+      folderMenu: folderMove?.menu,
+      titleOf,
+    },
+    locale
+  );
   const { onStopMany, onArchiveMany } = sessionActions;
   const verbs = withSubagentVerbs(
     sessionVerbs,
@@ -411,7 +433,8 @@ export function useSessionListBulkSelection({
       stop: onStopMany && (onSettled => onStopMany(selectedSessions, onSettled)),
       archive: onArchiveMany && (onSettled => onArchiveMany(selectedSessions, onSettled)),
       unarchiveWaiting: waitingForParent.size,
-    }
+    },
+    locale
   );
 
   return {

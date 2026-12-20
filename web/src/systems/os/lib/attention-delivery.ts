@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
@@ -40,10 +42,16 @@ export type AttentionDeliveryTarget = Pick<
  * The single finished toast's body line (`_uiux.md` S7): an open PR is named
  * as ready for review; otherwise the session simply finished.
  */
-export function finishedDeliveryBody(target: AttentionDeliveryTarget): string {
+export function finishedDeliveryBody(
+  target: AttentionDeliveryTarget,
+  locale: Locale = getLocale()
+): string {
   return target.openPullRequestNumber === undefined
-    ? "Finished while you were away"
-    : `#${target.openPullRequestNumber} ready for review`;
+    ? m.shell_commands_finished_while_you_were_away({}, { locale })
+    : m.shell_commands_ready_for_review(
+        { openPullRequestNumber: target.openPullRequestNumber },
+        { locale }
+      );
 }
 
 export interface NeedsYouDelivery {

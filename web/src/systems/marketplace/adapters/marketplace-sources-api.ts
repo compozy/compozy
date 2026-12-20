@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import { marketplaceApiError, MarketplaceApiError } from "./marketplace-api-error";
 import type {
@@ -14,7 +16,11 @@ export class MarketplaceSourceApiError extends MarketplaceApiError {
   readonly checked: string[];
 
   constructor(response: Response, body: unknown) {
-    const error = marketplaceApiError("Failed to manage marketplace sources", response, body);
+    const error = marketplaceApiError(
+      m.marketplace_failed_to_manage_marketplace_sources({}, { locale: getLocale() }),
+      response,
+      body
+    );
     super(error.message, error.status, error.diagnosticCode);
     this.name = "MarketplaceSourceApiError";
     const field = (key: string): unknown =>
@@ -37,7 +43,11 @@ export async function listMarketplaceSources(
 ): Promise<MarketplaceSourcesResponse> {
   const { data, error, response } = await apiClient.GET("/api/marketplace/sources", { signal });
   if (apiRequestFailed(response, error)) throw new MarketplaceSourceApiError(response, error);
-  return requireResponseData(data, response, "Failed to load marketplace sources");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_load_marketplace_sources({}, { locale: getLocale() })
+  );
 }
 
 export async function previewMarketplaceSource(
@@ -50,8 +60,15 @@ export async function previewMarketplaceSource(
     signal,
   });
   if (apiRequestFailed(response, error)) throw new MarketplaceSourceApiError(response, error);
-  const result = requireResponseData(data, response, "Failed to inspect marketplace source");
-  if ("source" in result) throw new Error("Marketplace preview returned a registered source");
+  const result = requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_inspect_marketplace_source({}, { locale: getLocale() })
+  );
+  if ("source" in result)
+    throw new Error(
+      m.marketplace_marketplace_preview_returned_a_registered_source({}, { locale: getLocale() })
+    );
   return result;
 }
 
@@ -64,8 +81,15 @@ export async function addMarketplaceSource(
     signal,
   });
   if (apiRequestFailed(response, error)) throw new MarketplaceSourceApiError(response, error);
-  const result = requireResponseData(data, response, "Failed to add marketplace source");
-  if (!("source" in result)) throw new Error("Marketplace registration returned a preview");
+  const result = requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_add_marketplace_source({}, { locale: getLocale() })
+  );
+  if (!("source" in result))
+    throw new Error(
+      m.marketplace_marketplace_registration_returned_a_preview({}, { locale: getLocale() })
+    );
   return result;
 }
 
@@ -80,7 +104,11 @@ export async function updateMarketplaceSource(
     signal,
   });
   if (apiRequestFailed(response, error)) throw new MarketplaceSourceApiError(response, error);
-  return requireResponseData(data, response, "Failed to update marketplace source");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_update_marketplace_source({}, { locale: getLocale() })
+  );
 }
 
 export async function removeMarketplaceSource(name: string, signal?: AbortSignal): Promise<void> {
@@ -103,5 +131,9 @@ export async function refreshMarketplaceSource(
     }
   );
   if (apiRequestFailed(response, error)) throw new MarketplaceSourceApiError(response, error);
-  return requireResponseData(data, response, "Failed to refresh marketplace source");
+  return requireResponseData(
+    data,
+    response,
+    m.marketplace_failed_to_refresh_marketplace_source({}, { locale: getLocale() })
+  );
 }

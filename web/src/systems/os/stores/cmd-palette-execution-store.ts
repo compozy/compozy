@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { createStore } from "@xstate/store";
 
 import type { PaletteArgsState } from "../lib/cmd-palette-args";
@@ -163,7 +165,8 @@ export function requestPaletteConfirmation(
 
 export function requestPaletteApproval(
   command: ResolvedPaletteCommand,
-  approval: CmdPaletteApprovalIntent
+  approval: CmdPaletteApprovalIntent,
+  locale: Locale = getLocale()
 ): void {
   cmdPaletteExecutionStore.trigger.entryRequested({
     intent: {
@@ -172,8 +175,9 @@ export function requestPaletteApproval(
       args: {},
       confirmation: {
         title: command.title,
-        body: command.confirmation?.body ?? "Allow this command to run?",
-        confirm: "Approve",
+        body:
+          command.confirmation?.body ?? m.shell_commands_allow_this_command_to_run({}, { locale }),
+        confirm: m.shell_commands_approve({}, { locale }),
       },
       destructive: command.destructive,
       approval,

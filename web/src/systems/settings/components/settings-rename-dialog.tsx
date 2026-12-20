@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type FormEvent } from "react";
 import { Pencil } from "@compozy/ui/icons";
 
@@ -54,7 +56,7 @@ function SettingsRenameForm({
   description,
   label,
   initialName,
-  emptyMessage = "Enter a name.",
+  emptyMessage: providedEmptyMessage,
   maxBytes,
   requestError,
   pending,
@@ -63,6 +65,12 @@ function SettingsRenameForm({
   onNameChange,
   onSubmit,
 }: SettingsRenameFormProps) {
+  const locale = useLocale();
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.settings_forms_enter_a_name({}, { locale })
+      : providedEmptyMessage;
+
   const [name, setName] = useState(initialName);
   const [touched, setTouched] = useState(false);
   const trimmed = name.trim();
@@ -70,7 +78,7 @@ function SettingsRenameForm({
     trimmed.length === 0
       ? emptyMessage
       : renameByteLength(trimmed) > maxBytes
-        ? `Use a shorter name. Names can be up to ${maxBytes} bytes, and accented letters and emoji count as more than one.`
+        ? m.settings_forms_use_a_shorter_name_names_can_be_up({ max_bytes: maxBytes }, { locale })
         : null;
   const unchanged = trimmed === initialName.trim();
   const visibleError = (touched ? validationError : null) ?? requestError;
@@ -117,11 +125,11 @@ function SettingsRenameForm({
         </EntityDialogBody>
         <EntityDialogFooter
           cancelDisabled={pending}
-          cancelLabel="Cancel"
+          cancelLabel={m.settings_forms_cancel({}, { locale })}
           isSaving={pending}
           onCancel={() => onOpenChange(false)}
           primaryDisabled={!canSave}
-          primaryLabel="Save"
+          primaryLabel={m.settings_forms_save({}, { locale })}
           primaryTestId={`${testId}-save`}
           primaryType="submit"
         />

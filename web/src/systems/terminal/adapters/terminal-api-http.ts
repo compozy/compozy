@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 import { clientID, computerApiBaseUrl, daemonFetch, type ComputerId } from "@/lib/api-client";
 import type { ZodType } from "zod";
 
@@ -35,11 +37,12 @@ export class TerminalApiError extends Error {
   }
 }
 
-const TERMINAL_PROTOCOL_ERROR_MESSAGE = "The daemon returned an invalid terminal response.";
+const terminalProtocolErrorMessageForLocale = (locale = getLocale()) =>
+  m.terminal_the_daemon_returned_an_invalid_terminal_response({}, { locale });
 
 export class TerminalProtocolError extends Error {
   constructor(public readonly status: number) {
-    super(TERMINAL_PROTOCOL_ERROR_MESSAGE);
+    super(terminalProtocolErrorMessageForLocale(getLocale()));
     this.name = "TerminalProtocolError";
   }
 }

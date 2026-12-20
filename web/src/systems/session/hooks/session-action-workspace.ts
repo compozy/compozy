@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
@@ -5,9 +7,9 @@ import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
  * The session's own workspace path segment. An empty `workspace_id` is a User
  * session, addressed through `@user`; only an absent value has no target.
  */
-export function requireWorkspace(workspaceId: string | null | undefined): string {
+export function requireWorkspace(workspaceId: string | null | undefined, locale: Locale): string {
   if (workspaceId === null || workspaceId === undefined) {
-    throw new SessionApiError("No active workspace selected", 400);
+    throw new SessionApiError(m.session_actions_no_active_workspace_selected({}, { locale }), 400);
   }
   return workspaceSelectorForScope(ownerDataScope(workspaceId));
 }

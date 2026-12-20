@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useRef } from "react";
 import { useLiveTab, useSavedTab } from "../hooks/use-browser-window-tab";
 import { useTopbarSlot } from "@compozy/ui";
@@ -23,18 +26,18 @@ export function BrowserWindowApp(props: BrowserWindowOptions) {
   return <BrowserStartView key={key} {...props} />;
 }
 
-const closeReasons = {
-  closed_by_user: "You closed this tab.",
-  closed_by_agent: "The agent closed this tab.",
+const closeReasons = (locale: Locale) => ({
+  closed_by_user: m.browser_you_closed_this_tab({}, { locale }),
+  closed_by_agent: m.browser_the_agent_closed_this_tab({}, { locale }),
   closed_by_page: null,
-  navigation_blocked: "The browser blocked this popup.",
-  idle: "This tab closed after a period of inactivity.",
-  loop_cancelled: "The loop stopped.",
-  loop_ended: "This tab closed when its Loop finished.",
-  profile_cleared: "The browser profile was cleared.",
-  runtime_switch: "This tab moved to another runtime.",
-  crashed: "The browser stopped unexpectedly.",
-};
+  navigation_blocked: m.browser_the_browser_blocked_this_popup({}, { locale }),
+  idle: m.browser_this_tab_closed_after_a_period_of_inactivity({}, { locale }),
+  loop_cancelled: m.browser_the_loop_stopped({}, { locale }),
+  loop_ended: m.browser_this_tab_closed_when_its_loop_finished({}, { locale }),
+  profile_cleared: m.browser_the_browser_profile_was_cleared({}, { locale }),
+  runtime_switch: m.browser_this_tab_moved_to_another_runtime({}, { locale }),
+  crashed: m.browser_the_browser_stopped_unexpectedly({}, { locale }),
+});
 type TabProps = { app: BrowserWindowOptions; id: string };
 
 function TabBody({ app, id }: TabProps) {
@@ -87,6 +90,8 @@ function DormantTab({
   pending: boolean;
   onReopen: () => void;
 }) {
+  const locale = useLocale();
+
   const active = Boolean(app.focused && app.visible !== false && !app.readOnly);
   // An earlier Start or Journal prefetch can already have failed for this selection.
   const wasActive = useRef(active && Boolean(error));
@@ -94,8 +99,14 @@ function DormantTab({
     if (!wasActive.current && active && !pending) onReopen();
     wasActive.current = active;
   }, [active, pending, onReopen]);
-  const title = tab.vault_tainted ? "Browser" : tab.title || "Browser";
-  useTopbarSlot({ tabLabel: error ? "Browser" : "Dormant · " + title });
+  const title = tab.vault_tainted
+    ? m.browser_browser({}, { locale })
+    : tab.title || m.browser_browser({}, { locale });
+  useTopbarSlot({
+    tabLabel: error
+      ? m.browser_browser({}, { locale })
+      : m.browser_dormant_title({ title }, { locale }),
+  });
   const retry = app.readOnly ? undefined : onReopen;
   if (error)
     return (
@@ -168,7 +179,9 @@ function MissingTab({
   tab: BrowserTab | undefined;
   error: BrowserApiError;
 }) {
-  const reason = error.reason ? closeReasons[error.reason] : error.message;
+  const locale = useLocale();
+
+  const reason = error.reason ? closeReasons(locale)[error.reason] : error.message;
   if (reason === null && app.onClose) return <ClosedPopup onClose={app.onClose} />;
   if (tab && reason) return <ClosedTab app={app} tab={tab} reason={reason} />;
   return (

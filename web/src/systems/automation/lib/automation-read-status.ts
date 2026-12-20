@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import type { PillTone } from "@compozy/ui";
 
 import type { AutomationJob } from "../types";
@@ -7,19 +9,20 @@ export interface JobReadStatusBadge {
   tone: PillTone;
 }
 
-const READ_STATUS_META: Record<string, JobReadStatusBadge> = {
-  ok: { label: "Verified clean", tone: "success" },
-  briefing: { label: "Briefing sent", tone: "info" },
-  incomplete_read: { label: "Incomplete read", tone: "warning" },
-  failed: { label: "Tool error", tone: "destructive" },
-  skipped: { label: "Skipped", tone: "neutral" },
-};
+const readStatusMetaForLocale = (locale = getLocale()): Record<string, JobReadStatusBadge> => ({
+  ok: { label: m.automation_verified_clean({}, { locale }), tone: "success" },
+  briefing: { label: m.automation_briefing_sent({}, { locale }), tone: "info" },
+  incomplete_read: { label: m.automation_incomplete_read({}, { locale }), tone: "warning" },
+  failed: { label: m.automation_tool_error({}, { locale }), tone: "destructive" },
+  skipped: { label: m.automation_skipped({}, { locale }), tone: "neutral" },
+});
 
 /** Maps a job's durable `last_read_status` onto a user-facing pill label and tone. */
 export function automationReadStatusBadge(
-  status: AutomationJob["last_read_status"] | string | null | undefined
+  status: AutomationJob["last_read_status"] | string | null | undefined,
+  locale = getLocale()
 ): JobReadStatusBadge | null {
   const code = typeof status === "string" ? status : status?.read_status;
   if (!code) return null;
-  return READ_STATUS_META[code] ?? null;
+  return readStatusMetaForLocale(locale)[code] ?? null;
 }

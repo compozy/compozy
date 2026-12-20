@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -30,14 +32,22 @@ export function GateGraceBannerView({
   onSignIn,
   onTryAgain,
 }: GateGraceBannerViewProps) {
-  const untilLabel = formatGraceUntil(grace.until);
+  const locale = useLocale();
+
+  const untilLabel = formatGraceUntil(grace.until, locale);
   const isOffline = grace.source === "offline";
   const customMessage = grace.message?.trim();
 
   const message = isOffline
-    ? `Can't reach CompozyOS to sign in. CompozyOS keeps working until ${untilLabel}.`
+    ? m.account_cant_reach_compozyos_to_sign_in_compozyos_keeps(
+        { until_label: untilLabel },
+        { locale }
+      )
     : customMessage ||
-      `Sign-in is having problems. CompozyOS keeps working until ${untilLabel}. Sign in when you can.`;
+      m.account_sign_in_is_having_problems_compozyos_keeps_working(
+        { until_label: untilLabel },
+        { locale }
+      );
 
   return (
     <div
@@ -57,12 +67,12 @@ export function GateGraceBannerView({
               variant="neutral"
             >
               <RefreshCw aria-hidden="true" className={isRetrying ? "animate-spin" : undefined} />
-              Try again
+              {m.account_try_again({}, { locale })}
             </Button>
           ) : (
             <Button onClick={onSignIn} size="sm" type="button" variant="neutral">
               <LogIn aria-hidden="true" />
-              Sign in
+              {m.account_sign_in({}, { locale })}
             </Button>
           )
         }
@@ -130,19 +140,21 @@ export function AccountGraceSignInPrompt({
   onSignIn,
   testId = "account-grace-sign-in-prompt",
 }: AccountGraceSignInPromptProps) {
+  const locale = useLocale();
+
   return (
     <div data-testid={testId}>
       <Empty
         action={
           <Button onClick={onSignIn} size="sm" type="button">
             <LogIn aria-hidden="true" />
-            Sign in
+            {m.account_sign_in({}, { locale })}
           </Button>
         }
-        description="Sign in to CompozyOS to manage computers, remote access, billing, and devices."
+        description={m.account_sign_in_to_compozyos_to_manage_computers_remote({}, { locale })}
         fill={false}
         icon={ShieldAlert}
-        title="Sign in to use this."
+        title={m.account_sign_in_to_use_this({}, { locale })}
       />
     </div>
   );

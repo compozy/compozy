@@ -2272,3 +2272,209 @@ func TestWindowManagerTabCLICompatibility(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerReportLanguage(t *testing.T) {
+	t.Run("Should translate the layout heading without changing the document", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		document := windowManagerTestLayoutDocument()
+		document.Desktops[0].Name = "active"
+		got, err := windowManagerLayoutDocumentBundle(document).human()
+		if err != nil || !strings.HasPrefix(got, "Layout de janelas\n\n") {
+			t.Fatalf("document = %q, %v", got, err)
+		}
+		var decoded contract.WindowManagerLayoutDocument
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "Layout de janelas\n\n")), &decoded); err != nil ||
+			len(decoded.Desktops) == 0 || decoded.Desktops[0].Name != "active" {
+			t.Fatalf("layout = %+v, %v", decoded, err)
+		}
+	})
+	t.Run("Should translate window flags but preserve routes and machine timestamps", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		windows := windowManagerWindowListBundle(windowManagerTestSnapshot(7))
+		got, err := windows.human()
+		if err != nil || !strings.Contains(got, "sim") || !strings.Contains(got, "não") ||
+			!strings.Contains(got, "/settings") {
+			t.Fatalf("windows = %q, %v", got, err)
+		}
+		toon, err := windows.toon()
+		if err != nil || !strings.Contains(toon, "true,false,1,/settings") {
+			t.Fatalf("windows TOON = %q, %v", toon, err)
+		}
+		clients := windowManagerClientListBundle(
+			[]contract.WindowManagerClientView{windowManagerTestClientView("active")},
+		)
+		got, err = clients.human()
+		if err != nil || !strings.Contains(got, "active") || !strings.Contains(got, "22/07/2026 12:00:00 +00:00") {
+			t.Fatalf("clients = %q, %v", got, err)
+		}
+		toon, err = clients.toon()
+		if err != nil || !strings.Contains(toon, "2026-07-22T12:00:00Z") {
+			t.Fatalf("clients TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestWindowManagerInputLanguage(t *testing.T) {
+	t.Run("Should retain the validation kind and field when the flag guidance changes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, newWindowManagerCommandStub())
+		_, _, err := executeRootCommand(t, deps, "desktop", "create", "--workspace", "w1")
+		validation, ok := errors.AsType[*windowManagerCLIValidationError](err)
+		if !ok || validation.Kind != windowManagerCLIValidationRequired || validation.Field != cliRevisionKey ||
+			!strings.Contains(err.Error(), "--revision is required") {
+			t.Fatalf("validation = %v", err)
+		}
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "informe --revision") {
+			t.Fatalf("revision message = %q", message)
+		}
+	})
+	t.Run("Should preserve the coordinate and flag in translated rectangle errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseWindowManagerRectValue("rect", "0,active,1,1")
+		if err == nil || !strings.Contains(err.Error(), "coordinate") {
+			t.Fatalf("rectangle error = %v", err)
+		}
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "coordenada de --rect") || !strings.Contains(message, "\"active\"") {
+			t.Fatalf("rectangle message = %q", message)
+		}
+	})
+}
+
+func TestWindowManagerStreamLanguage(t *testing.T) {
+	t.Run("Should preserve revisions and command IDs in the translated stream", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		handlers := windowManagerStreamHandlers(cmd, OutputHuman)
+		if err := handlers.Snapshot(contract.WindowManagerSnapshotFrame{
+			Revision: 1000, Snapshot: windowManagerTestSnapshot(1000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := handlers.Event(contract.WindowManagerEventFrame{
+			Revision: 1001, Event: contract.WindowManagerEvent{CommandID: contract.WindowManagerCommandDesktopCreate},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got := output.String()
+		if !strings.Contains(got, "janelas=2\n") || !strings.Contains(got, "evento\trevisão=1001\t") ||
+			!strings.Contains(got, string(contract.WindowManagerCommandDesktopCreate)) {
+			t.Fatalf("layout watch = %q", got)
+		}
+	})
+	t.Run("Should keep deprecation warnings in English for machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		warnings := []windowmanager.Deprecation{windowmanager.SurfaceDeprecation("window.toggle_floating")}
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		cmd.SetErr(output)
+		warnWindowManagerDeprecations(cmd, warnings)
+		if !strings.Contains(output.String(), "está obsoleto") || !strings.Contains(output.String(), "window float") {
+			t.Fatalf("human warning = %q", output)
+		}
+		cmd, output = newOutputTestCommand(t, OutputJSON)
+		cmd.SetErr(output)
+		warnWindowManagerDeprecations(cmd, warnings)
+		if !strings.Contains(output.String(), "is deprecated") {
+			t.Fatalf("machine warning = %q", output)
+		}
+	})
+}
+
+func TestLayoutDiagnosticLanguage(t *testing.T) {
+	t.Run("Should preserve paths, codes and unknown diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		details := []windowmanager.Diagnostic{
+			{Code: "topology.split_size", Path: "desktops[0]", Message: "split requires at least two children"},
+			{Code: "future", Path: "windows", Message: "active"},
+		}
+		bundle := windowManagerValidationBundle(contract.WindowManagerLayoutValidationResponse{Diagnostics: details})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "pelo menos dois nós filhos") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "topology.split_size") || !strings.Contains(got, "desktops[0]") ||
+			details[0].Message != "split requires at least two children" {
+			t.Fatalf("validation = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep quoted shortcut IDs and keys even when they include delimiters", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const detail = "shortcut \"tab: next\": chord repeats modifier \"alt\": window manager invalid command"
+		got := humanLayoutDiagnostic(detail)
+		if !strings.Contains(got, "atalho \"tab: next\"") || !strings.Contains(got, "tecla modificadora \"alt\"") {
+			t.Fatalf("shortcut diagnostic = %q", got)
+		}
+	})
+}
+
+func TestWindowManagerFrameLanguage(t *testing.T) {
+	t.Run("Should keep the frame type when the stream has no snapshot", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		reader := windowManagerFrameReader{}
+		err := reader.handle([]byte("{\"type\":\"event\"}"))
+		assertErrorContains(t, err, "window-manager event arrived before snapshot")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "recebeu o frame event antes do snapshot") {
+			t.Fatalf("snapshot error = %q", got)
+		}
+	})
+
+	t.Run("Should retain the JSON parser cause in the human frame error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		reader := windowManagerFrameReader{}
+		err := reader.handle([]byte("{"))
+		assertErrorContains(t, err, "decode window-manager frame")
+		cause, ok := errors.AsType[*json.SyntaxError](err)
+		if !ok {
+			t.Fatalf("frame error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "frame do gerenciador de janelas: "+cause.Error()) {
+			t.Fatalf("human frame error = %q", got)
+		}
+	})
+}
+
+func TestWindowManagerWarningLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should name both app IDs and keep the requested route", func(t *testing.T) {
+		client := newWindowManagerCommandStub()
+		client.executeFn = func(_ context.Context, _ string, request contract.WindowManagerCommandRequest) (
+			contract.WindowManagerResult, error,
+		) {
+			if !strings.Contains(string(request.Payload), `"app":"jobs"`) ||
+				!strings.Contains(string(request.Payload), `"pathname":"/jobs"`) {
+				t.Fatalf("open payload = %s", request.Payload)
+			}
+			return windowManagerTestResult(), nil
+		}
+		_, warning, err := executeRootCommand(t, newTestDeps(t, client), "window", "open",
+			"--workspace", "w1", "--revision", "7", "--app", "jobs", "--pathname", "/jobs", "--search-json", "{}",
+		)
+		if err != nil || !strings.Contains(warning, `o app "jobs" está obsoleto`) ||
+			!strings.Contains(warning, `Use "automations".`) {
+			t.Fatalf("app warning = %q, error = %v", warning, err)
+		}
+	})
+	t.Run("Should preserve retired layout keys and their wire values", func(t *testing.T) {
+		cmd := newRootCommand(newTestDeps(t, &stubClient{}))
+		if err := cmd.ParseFlags(nil); err != nil {
+			t.Fatal(err)
+		}
+		var warning strings.Builder
+		cmd.SetErr(&warning)
+		cmd.SetIn(strings.NewReader(`{"version":6,"overrides":{"raise_on_focus":true,"new_window_policy":"floating"}}`))
+		document, err := readWindowManagerDocument(cmd, "-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(warning.String(), "chave descontinuada window_manager.raise_on_focus") ||
+			!strings.Contains(warning.String(), `window_manager.new_window_policy = "floating" está obsoleto`) {
+			t.Fatalf("layout warnings = %q", warning.String())
+		}
+		payload, err := json.Marshal(document)
+		if err != nil || !strings.Contains(string(payload), `"raise_on_focus":true`) ||
+			!strings.Contains(string(payload), `"new_window_policy":"floating"`) {
+			t.Fatalf("layout = %s, error = %v", payload, err)
+		}
+	})
+}

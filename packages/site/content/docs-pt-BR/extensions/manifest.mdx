@@ -1,0 +1,344 @@
+---
+title: Manifesto da extensão
+description: Consulte a referência de extension.toml. O arquivo é gerado para extensões com subprocessos e escrito à mão para pacotes que só contêm recursos.
+---
+
+O arquivo `extension.toml` define o contrato entre a extensão e o daemon. Ele inclui identidade, versão mínima compatível, interfaces fornecidas, permissões, recursos do pacote e instruções para iniciar o subprocesso.
+
+Para extensões com subprocessos, o comando `compozy extension build` executa o binário compilado em modo de descrição e gera o manifesto em um diretório de geração imutável. Faça alterações no código. O próximo build sobrescreve qualquer edição manual do manifesto gerado.
+
+Escreva `extension.toml` à mão apenas para extensões **exclusivas de recursos**. Esses pacotes distribuem skills, agentes, Loops, automações ou layouts e não executam código próprio.
+
+Um pacote nativo exclusivo de recursos pode usar `extension build`, `dev`, `reload` e `dev --watch` se declarar pelo menos um caminho de skill, agente, Loop, automação ou layout. O build valida o manifesto escrito à mão e copia as árvores de recursos sem executar comandos de build ou descrição. O comportamento do subprocesso no nível raiz, os recursos do runtime, as permissões da Host API, os hooks, as ferramentas e os servidores MCP exigem código. O mesmo vale para grupos de comandos e publicação dinâmica de recursos. Esses contratos exigem `package.json` ou `go.mod`.
+
+O CompozyOS lê primeiro `extension.toml` e depois `extension.json`. Os dois formatos usam o mesmo schema.
+
+## Exemplo gerado
+
+Veja o manifesto completo que `compozy extension build` gerou para a extensão do [guia de início rápido](/docs/guides/build-your-first-extension).
+
+```toml
+[capabilities]
+  provides = ["tool.provider"]
+
+[extension]
+  description = "Search extension-owned data"
+  min_compozy_version = "0.3.0-beta.1"
+  name = "hello"
+  version = "0.1.0"
+
+[permissions]
+  requires = ["sessions/list"]
+
+[resources]
+  [resources.tools]
+    [resources.tools.search]
+      concurrency_safe = true
+      description = "Search extension-owned data"
+      destructive = false
+      handler = "search"
+      id = "ext__hello__search"
+      input_schema = "{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"}"
+      open_world = false
+      read_only = true
+      risk = "read"
+      visibility = "model"
+      [resources.tools.search.backend]
+        handler = "search"
+        kind = "extension_host"
+
+[subprocess]
+  command = "./bin"
+```
+
+A geração é determinística. Fontes idênticas produzem arquivos idênticos byte a byte, com chaves classificadas e ordem estável. Assim, `dist/gen-<hash>` identifica a geração pelo conteúdo.
+
+## `[extension]`
+
+Esta seção reúne os metadados principais. O CompozyOS também aceita essas chaves na raiz do documento. Se definir o mesmo campo nos dois locais, use o mesmo valor.
+
+| Campo                 | Obrigatório | Observações                                                                                                                                                                                               |
+| --------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                | Sim         | Identidade no registro. Ao iniciar o daemon, deve corresponder à entrada instalada no registro.                                                                                                           |
+| `version`             | Sim         | Versão semântica.                                                                                                                                                                                         |
+| `description`         | Não         | Aparece nos metadados da extensão e no catálogo.                                                                                                                                                          |
+| `min_compozy_version` | Sim         | Versão semântica que o CompozyOS compara com a do daemon em execução. Para extensões com subprocessos, `build` usa a maior versão mínima entre a exigida pelo SDK e a declarada na definição da extensão. |
+| `requires_env`        | Não         | **Nomes** das variáveis de ambiente necessárias. Os diagnósticos mostram apenas os nomes e indicam os que estão sem valor como `missing_env`.                                                             |
+
+O CompozyOS rejeita o manifesto na instalação e no carregamento se `min_compozy_version` exceder a versão do daemon em execução. Para extensões com subprocessos, `build` ignora o valor de um manifesto escrito à mão. Usa a maior versão mínima entre a do SDK e a que a extensão declara em `ExtensionDefinition.MinCompozyVersion` no Go ou `min_compozy_version` no TypeScript. Uma declaração vazia mantém a versão mínima do SDK. Uma declaração superior aumenta o requisito. Se o valor não for uma versão semântica, o build falha.
+
+Declare uma versão mínima igual ou superior à exigida pela versão do SDK usada no build da extensão. O comando `build` valida a sintaxe da versão semântica e aplica o limite mínimo do SDK incorporado ao daemon em execução. Ele não identifica a versão do SDK vinculada à extensão. Portanto, não detecta se a versão declarada é inferior ao mínimo exigido por esse SDK. Um valor abaixo desse mínimo indica compatibilidade indevida. O manifesto gerado permite instalar a extensão em um daemon incompatível com o SDK dela.
+
+## `[capabilities]`
+
+```toml
+[capabilities]
+  provides = ["tool.provider"]
+```
+
+O campo `provides` aceita um conjunto fechado de valores. Ao registrar uma ferramenta, o SDK adiciona `tool.provider` automaticamente. Por isso, a maioria dos autores dispensa esse bloco.
+
+| Recurso fornecido               | Métodos que o CompozyOS chama na extensão               | Público      |
+| ------------------------------- | ------------------------------------------------------- | ------------ |
+| `tool.provider`                 | `provide_tools`, `tools/call`                           | Sim          |
+| `model.source`                  | `models/list`                                           | Sim          |
+| `loop.watch_source`             | `watch/poll`                                            | Sim          |
+| `session.subscriber`            | `sessions/changed`                                      | Sim          |
+| `heartbeat.source`              | `heartbeat/source_poll`                                 | Sim          |
+| `view.provider`                 | `view/open`, `view/event`, `view/close`                 | Sim          |
+| `transcript.component_provider` | `component/render`                                      | Experimental |
+| `forge.provider`                | `forge/capabilities`, `forge/status`, `forge/pr_create` | Sim          |
+
+Um valor desconhecido impede o carregamento do manifesto. O erro lista os valores válidos. A validação inclui o conteúdo e nunca ignora um valor desconhecido.
+
+Um `forge.provider` precisa registrar os três métodos que o daemon chama e seguir o contrato fechado de recursos, status e criação. Consulte [Desenvolvimento de extensões](/docs/extensions/develop#forge-providers) para conhecer os requisitos de vocabulário, rascunho, URL de comparação, origem das credenciais e idempotência.
+
+Declare os [componentes da transcrição](/docs/extensions/transcript-components) em `resources.transcript.components`. Uma ferramenta pode associar seu resultado estruturado a um desses componentes com `result_component`.
+
+## `[permissions]`
+
+```toml
+[permissions]
+  requires = ["sessions/list", "skills/list"]
+```
+
+Esta seção lista os métodos da Host API que a extensão chama. O CompozyOS verifica se pertencem ao conjunto permitido e determina as áreas de consentimento. Consulte o catálogo completo e os limites por origem em [Permissões das extensões](/docs/extensions/permissions).
+
+## `[subprocess]`
+
+```toml
+[subprocess]
+  command = "./bin"
+  args = ["serve"]
+  health_check_interval = "30s"
+  shutdown_timeout = "10s"
+
+[subprocess.env]
+  LOG_LEVEL = "info"
+
+[subprocess.secret_env]
+  API_TOKEN = "env:MY_TOKEN"
+```
+
+O caminho de `command` é relativo à raiz da extensão. Os valores de `env` podem usar `{{env:NAME}}` para ler o ambiente do processo do daemon e `{{config_dir}}` para indicar a raiz da extensão. O campo `secret_env` vincula os secrets resolvidos. O CompozyOS oculta os valores em logs, eventos e todos os transportes.
+
+Um manifesto exige um subprocesso quando declara `subprocess.command`, `capabilities.provides` ou ferramentas.
+
+## `[resources]`
+
+O daemon carrega esses recursos estáticos enquanto a extensão está ativa. Todos os caminhos devem apontar para locais dentro da raiz da extensão.
+
+Use tabelas com `path` e o campo opcional `profile` para skills, agentes, Loops, automações e layouts. Até a v0.3.0-beta.30, o CompozyOS aceita o formato anterior de array de strings, como `agents = ["agents"]`. Ao carregar, converte as entradas em caminhos sem perfil definido. Os builds geram tabelas. Atualize os arquivos escritos à mão antes da v0.3.0-beta.31, que remove o suporte ao array de strings. Substitua cada string por uma tabela com o mesmo `path`. Omita `profile` para manter a visibilidade.
+
+| Campo                      | Conteúdo carregado                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `resources.skills`         | Arquivos Markdown de skills processados como arquivos `SKILL.md` comuns.              |
+| `resources.agents`         | Diretórios de definição de agentes que contêm `AGENT.md`.                             |
+| `resources.loops`          | Definições de Loops.                                                                  |
+| `resources.automation`     | Arquivos TOML ou diretórios que declaram jobs e gatilhos do pacote.                   |
+| `resources.layouts`        | Arquivos JSON ou diretórios que seguem estritamente o formato `window_layout`.        |
+| `resources.hooks`          | Declarações de hooks com origem `extension`.                                          |
+| `resources.tools`          | Ferramentas do host de extensões geradas a partir dos registros do SDK.               |
+| `resources.cmd_palette`    | Comandos, visualizações declarativas e sugestões de atalhos padrão.                   |
+| `resources.session_panels` | Painéis experimentais em sessões com anotações correspondentes.                       |
+| `resources.command_groups` | Grupos de comandos apenas para apresentação, gerados a partir de `commandGroup(...)`. |
+| `resources.mcp_servers`    | Declarações de servidores MCP nomeados.                                               |
+| `resources.publish`        | Famílias de recursos e limite de escopo solicitados para `resources/snapshot`.        |
+
+Toda declaração de recurso estático aceita o campo opcional `profile` com o nome de um dos [perfis](/docs/profiles) do operador. Omita o campo para publicar o recurso em todos os perfis. Informe um nome para publicar somente quando o perfil existir e a extensão estiver ativa nele.
+
+```toml
+[[resources.skills]]
+path = "skills/release-notes"
+profile = "marketing"
+
+[[resources.skills]]
+path = "skills/code-review"
+```
+
+O mesmo campo se aplica a skills, agentes, Loops, automações, layouts, hooks, ferramentas, servidores MCP, grupos de comandos e comandos e visualizações da paleta. Se o perfil estiver ausente, a associação ficará inativa. A extensão continua válida, mas o CompozyOS só publica o recurso quando o perfil existe. A resposta com os detalhes da extensão lista as associações inativas e oferece a ação de criar o perfil.
+
+### Painéis de sessão
+
+Declare o painel de sessão em `resources.session_panels`. Extensões com subprocessos usam a definição do SDK. O comando `compozy extension build` gera uma declaração como esta.
+
+```toml
+[[resources.session_panels]]
+id = "activity"
+title = "Activity"
+icon = "activity"
+program = true
+default_size = "45%"
+
+[resources.session_panels.activation.annotation]
+namespace = "activity"
+kinds = ["tracked"]
+
+[resources.session_panels.source]
+tool = "ext__activity__panel_read"
+```
+
+Os campos `id`, `title`, `icon`, `activation.annotation.namespace`, `activation.annotation.kinds` e `source.tool` são obrigatórios. A origem precisa ser uma ferramenta somente leitura da própria extensão. A opção `program = true` seleciona um provider em tempo real em Go ou TypeScript e exige `view.provider`. Caso contrário, o host lê a árvore inicial da ferramenta de origem. O valor padrão de `kind` é `blocks`. O valor `app` é reservado e a validação do manifesto o rejeita. O campo `default_size` define o tamanho inicial.
+
+Consulte [Painéis de sessão](/docs/extensions/session-panels) para conhecer o registro no SDK, os tipos de bloco e o registro de ícones.
+
+## `[[profiles]]`
+
+A extensão pode declarar perfis. O instalador cria apenas aqueles cujos nomes ainda não existem.
+
+```toml
+[[profiles]]
+name = "marketing"
+color = "#5FBF85"
+icon = "chart-line"
+
+[profiles.defaults]
+agent = "growth-analyst"
+provider = "openai"
+
+[[profiles.credentials]]
+provider = "openai"
+slot = "api_key"
+```
+
+| Campo                  | Obrigatório | Observações                                                                                                         |
+| ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `name`                 | Sim         | Nome normalizado do perfil. A validação rejeita nomes reservados e nomes com sintaxe inválida.                      |
+| `color`                | Não         | Cor inicial de identificação.                                                                                       |
+| `icon` ou `emoji`      | Não         | Símbolo inicial de identificação. Defina no máximo um deles.                                                        |
+| `profiles.defaults`    | Não         | Valores iniciais de `agent` e `provider`.                                                                           |
+| `profiles.credentials` | Não         | Requisitos de `provider` e `slot` associados ao Vault. Aparecem como pendentes de configuração até o preenchimento. |
+
+As declarações só inicializam perfis novos. Se o nome já existir, o instalador vincula o perfil e preserva a identidade e os padrões. As atualizações criam apenas os perfis com nomes recém-declarados e nunca reescrevem perfis existentes. Remover a extensão preserva os perfis e seus requisitos de credenciais. Se o operador excluir um perfil declarado, o marcador da extensão impede que uma atualização posterior o recrie.
+
+Antes de alterar o estado, a prévia da instalação informa quais perfis serão criados ou vinculados. Ela lista as credenciais necessárias e identifica todas as associações.
+
+### `[resources.mcp_servers.<name>]`
+
+O manifesto de uma extensão nativa pode incluir um servidor stdio local ou um servidor HTTP remoto.
+
+```toml
+[resources.mcp_servers.local-search]
+transport = "stdio"
+command = "uvx"
+args = ["mcp-server-git"]
+env = { REPO_ROOT = "{{env:REPO_ROOT}}" }
+
+[resources.mcp_servers.deployment-api]
+transport = "http"
+url = "https://deploy.example.com/mcp"
+headers = { "X-Client" = "acme-tools" }
+```
+
+| Campo        | Observações                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `transport`  | Use `stdio` para um comando ou `http` para uma URL remota.                                                              |
+| `command`    | Executável obrigatório para `stdio`. O CompozyOS usa o ambiente de execução da extensão para localizá-lo.               |
+| `args`       | Lista opcional de argumentos para `stdio`.                                                                              |
+| `env`        | Valores de ambiente não confidenciais para `stdio`.                                                                     |
+| `secret_env` | Nomes de variáveis de ambiente vinculados ao Vault para `stdio`. Os valores nunca aparecem em consultas ou logs.        |
+| `url`        | Endpoint obrigatório para `http`. Hosts fora da interface de loopback devem usar HTTPS.                                 |
+| `headers`    | Cabeçalhos remotos sem dados confidenciais. Vincule os cabeçalhos de credenciais pela interface de secrets da extensão. |
+
+Esses campos pertencem aos recursos do pacote da extensão. Eles não adicionam `headers` ao arquivo auxiliar de configuração `mcp.json` do workspace. Pacotes Agent Plugins usam `type: "streamable-http"`. Durante a importação, o CompozyOS converte esse nome portátil no transporte nativo `http`.
+
+### `[resources.tools.<handler>]`
+
+O SDK gera uma entrada para cada ferramenta registrada. O daemon lê os campos a seguir.
+
+| Campo                                                                                        | Significado                                                                                                                        |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                                                                         | ID canônico da ferramenta no formato `ext__<extension>__<tool>`.                                                                   |
+| `handler`, `backend.handler`                                                                 | Nome do handler chamado por `tools/call`.                                                                                          |
+| `backend.kind`                                                                               | Sempre `extension_host` para ferramentas registradas pelo SDK.                                                                     |
+| `input_schema`, `output_schema`                                                              | Strings canônicas de JSON Schema. O hash de `input_schema` deve corresponder ao informado pela extensão em execução.               |
+| `risk`, `read_only`, `destructive`, `open_world`, `requires_interaction`, `concurrency_safe` | Metadados de política que o runtime da ferramenta aplica.                                                                          |
+| `visibility`                                                                                 | Use `model` para ferramentas que agentes podem chamar.                                                                             |
+| `command`                                                                                    | Bloco opcional para apresentar a ferramenta como comando ao operador. Consulte [Comandos de extensões](/docs/extensions/commands). |
+
+O schema e o handler vêm da mesma declaração de código. Isso evita divergências no hash do schema, que podiam ocorrer com manifestos mantidos à mão.
+
+### `[resources.cmd_palette]`
+
+Para extensões com subprocessos, o SDK gera esta tabela a partir do campo `resources.cmd_palette` da definição. Arquivos `extension.toml` exclusivos de recursos podem declarar entradas estáticas da paleta de comandos diretamente. Entradas programáveis ou baseadas em ferramentas ainda exigem os recursos correspondentes implementados em código. O runtime usa o nome da extensão como prefixo dos IDs locais. Ações de ferramentas só podem usar ferramentas do mesmo manifesto. As fontes de visualizações declarativas devem permitir apenas leitura. Consulte o contrato completo e os exemplos em [Contribuições para a paleta de comandos](/docs/extensions/cmd-palette).
+
+### `[[resources.hooks]]`
+
+Para os eventos de hook compatíveis, o SDK gera hooks com um executor de subprocesso que aponta para o mesmo binário. Os hooks exigem ferramentas de desenvolvimento compatíveis. Pacotes exclusivos de recursos não podem declarar hooks executáveis.
+
+```toml
+[[resources.hooks]]
+name = "review-session-ready"
+event = "session.post_create"
+mode = "async"
+command = "/usr/bin/env"
+args = ["bash", "{{config_dir}}/hooks/session-ready.sh"]
+```
+
+Os hooks da extensão têm origem `extension` e prioridade padrão `300`. Consulte [Formato de declaração de hooks](/docs/hooks/declaration).
+
+### `[resources.publish]`
+
+```toml
+[resources.publish]
+families = ["window_layouts"]
+max_scope = "workspace"
+```
+
+A seção declara as famílias de recursos que a extensão pode publicar por `resources/snapshot` e o escopo mais amplo que solicita. A permissão efetiva segue o limite mais restrito entre essa solicitação, o nível da origem, a política do operador em `[extensions.resources]` e o escopo da sessão.
+
+## Entradas descontinuadas do manifesto
+
+A partir da v0.9.0, o carregador ainda aceita manifestos com métodos `tasks/*` da Host API, permissões `task.read` ou `task.write` e eventos de hook `task.*` ou `coordinator.*` descontinuados. Ele descarta essas entradas e registra um único aviso. Durante a execução, chamar um método `tasks/*` descontinuado da Host API retorna `host_api_retired`. Migre para `loops/executions/list`, `loops/executions/get` e `loops/executions/result` (`loop:read`). Os recursos de automação `job.task` salvos continuam na lista como desativados (`retired_target`) e nunca disparam. Consulte o [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0).
+
+A partir da v0.6.1, o manifesto rejeita o recurso removido de backend de memória, métodos e permissões de memória descontinuados e filtros de hook `compaction_reason` ou `compaction_strategy`. Remova essas declarações e use `compaction_trigger` para hooks de contexto. As automações rejeitam os gatilhos removidos de consolidação de memória. Os arquivos de origem de pacotes inválidos permanecem intactos. Quando uma extensão chama um método de memória descontinuado da Host API, recebe o erro de método inexistente (`-32601`). Consulte o [guia de migração](/docs/migration#memory-removal).
+
+## Manifestos exclusivos de recursos
+
+Esses manifestos dispensam código, subprocessos e permissões.
+
+```toml
+[extension]
+name = "review-pack"
+version = "0.1.0"
+description = "Review skills, agents, automation, and layouts"
+min_compozy_version = "0.3.0-beta.1"
+
+[[resources.skills]]
+path = "skills"
+
+[[resources.agents]]
+path = "agents"
+
+[[resources.automation]]
+path = "automation"
+
+[[resources.layouts]]
+path = "layouts"
+```
+
+A instalação por si só não ativa os recursos. Eles entram em vigor quando você ativa a extensão. Desativá-la remove os registros que pertencem a ela. Instale a extensão de um diretório local ou publique-a como qualquer outra.
+
+## Valide antes de distribuir
+
+```bash
+compozy extension validate ./dist/gen-<hash> -o json
+```
+
+O comando `validate` nunca executa o código da extensão. Ele informa os problemas com a localização correspondente (`path`, `line`, `column`, `field`, `message`, `severity`) e as áreas de consentimento derivadas. Assim, o autor pode ver de antemão o que o operador verá.
+
+## Consulte também
+
+- [Desenvolvimento de extensões](/docs/extensions/develop)
+- [Permissões das extensões](/docs/extensions/permissions)
+- [Comandos de extensões](/docs/extensions/commands)
+- [Publicação de extensões](/docs/extensions/publish)
+- [Interoperabilidade com Agent Plugins](/docs/extensions/agent-plugins)
+
+### Consultas periódicas a fontes de check-in
+
+Declare `heartbeat.source` e registre os tipos com `extension.HeartbeatSource` em Go ou `extension.heartbeatSource` em TypeScript. Os dois métodos incluem `heartbeat_source_kinds` nos resultados da descrição e da inicialização e negociam `heartbeat/source_poll`. Cada tipo declara `kind`, `title`, o campo opcional `description` e `params_schema`. O catálogo usa o nome da extensão como prefixo do tipo local, por exemplo, `example/issues`.
+
+Antes de consultar a fonte, o daemon valida `context.sources[].with` com base em `params_schema`. A solicitação contém `version: 1`, `source_id`, o `kind` local, `params`, o `state` confirmado, `limits` (`max_items`, `max_summary_bytes`, `max_state_bytes`), `workspace` (`id`, `root_dir`), `now` e `dry_run`. Retorne `{items: [], state, more: false}`. Cada item tem uma `key` estável, um `title` e os campos opcionais `summary`, `url` e `attributes`. Omita `state` para manter o cursor. Avance o cursor apenas pelos itens retornados. O daemon salva o cursor ao concluir a verificação. Simulações devem preservar o estado do provider. Se atingir o limite de requisições, retorne o erro JSON-RPC com os dados `{code: "rate_limited"}`. Outras falhas do processo resultam em `source_extension_failed`.
+
+O CompozyOS identifica os tipos no workspace e no perfil selecionados. O escopo do usuário usa a instância global do perfil. Uma extensão ativa apenas em outro workspace fica indisponível. Consulte os tipos e limites disponíveis com `compozy agent heartbeat sources <agent> --workspace <workspace> -o json` ou `compozy__agent_heartbeat_sources`.

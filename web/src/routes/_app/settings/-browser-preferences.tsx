@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import {
   Input,
   Select,
@@ -37,10 +40,11 @@ const presets: Record<string, string> = {
   "nest-hub": "Nest Hub",
   "nest-hub-max": "Nest Hub Max",
 };
-const runtimes = new Map([
-  ["auto", "Auto"],
-  ["headless", "Streamed"],
-]);
+const runtimes = (locale: Locale) =>
+  new Map([
+    ["auto", m.web_routes_auto({}, { locale })],
+    ["headless", m.web_routes_streamed({}, { locale })],
+  ]);
 const searchEngines = ["DuckDuckGo", "Google", "Bing", "Brave", "Kagi", "Custom"];
 const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
@@ -51,28 +55,36 @@ interface PreferenceProps {
 }
 
 export function BrowserPreferences({ value, update, disabled }: PreferenceProps) {
+  const locale = useLocale();
+
   return (
     <>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={SlidersHorizontal}>General</BrowserSettingLabel>}
+        title={
+          <BrowserSettingLabel icon={SlidersHorizontal}>
+            {m.web_routes_general({}, { locale })}
+          </BrowserSettingLabel>
+        }
       >
         <SettingRow
-          label="Search engine"
+          label={m.web_routes_search_engine({}, { locale })}
           control={
             <Select
               disabled={disabled}
               value={value.search_engine}
               onValueChange={next => next !== null && update({ search_engine: next })}
             >
-              <SelectTrigger aria-label="Search engine">
+              <SelectTrigger aria-label={m.web_routes_search_engine({}, { locale })}>
                 <SelectValue>
-                  {searchEngines.find(engine => engine.toLowerCase() === value.search_engine)}
+                  {value.search_engine === "custom"
+                    ? m.web_routes_custom({}, { locale })
+                    : searchEngines.find(engine => engine.toLowerCase() === value.search_engine)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {searchEngines.map(item => (
                   <SelectItem key={item} value={item.toLowerCase()}>
-                    {item}
+                    {item === "Custom" ? m.web_routes_custom({}, { locale }) : item}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -81,10 +93,10 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         />
         {value.search_engine === "custom" && (
           <SettingRow
-            label="Search URL"
+            label={m.web_routes_search_url({}, { locale })}
             error={
               !validSearch(value.custom_search_url ?? "")
-                ? "Enter an HTTP or HTTPS URL with %s for the query."
+                ? m.web_routes_enter_an_http_or_https_url_with_s({}, { locale })
                 : undefined
             }
             control={
@@ -98,28 +110,32 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
           />
         )}
         <SettingRow
-          label="Open links in"
+          label={m.web_routes_open_links_in({}, { locale })}
           control={
             <Select
               disabled={disabled}
               value={value.link_target}
               onValueChange={next => next !== null && update({ link_target: next })}
             >
-              <SelectTrigger aria-label="Open links in">
+              <SelectTrigger aria-label={m.web_routes_open_links_in({}, { locale })}>
                 <SelectValue>
-                  {value.link_target === "app" ? "Browser" : "System browser"}
+                  {value.link_target === "app"
+                    ? m.web_routes_browser({}, { locale })
+                    : m.web_routes_system_browser({}, { locale })}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="app">Browser</SelectItem>
-                <SelectItem value="system">System browser</SelectItem>
+                <SelectItem value="app">{m.web_routes_browser({}, { locale })}</SelectItem>
+                <SelectItem value="system">
+                  {m.web_routes_system_browser({}, { locale })}
+                </SelectItem>
               </SelectContent>
             </Select>
           }
         />
         <SettingRow
-          label="Open terminal links in Browser"
-          description="Set $BROWSER in new terminal sessions."
+          label={m.web_routes_open_terminal_links_in_browser({}, { locale })}
+          description={m.web_routes_set_browser_in_new_terminal_sessions({}, { locale })}
           control={
             <Switch
               disabled={disabled}
@@ -129,23 +145,30 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
           }
         />
       </SettingsGroup>
-      <SettingsGroup title={<BrowserSettingLabel icon={Monitor}>New tabs</BrowserSettingLabel>}>
+      <SettingsGroup
+        title={
+          <BrowserSettingLabel icon={Monitor}>
+            {m.web_routes_new_tabs({}, { locale })}
+          </BrowserSettingLabel>
+        }
+      >
         <SettingRow
-          label="Runtime"
-          description="Auto uses the browser on this computer when available."
+          label={m.web_routes_runtime({}, { locale })}
+          description={m.web_routes_auto_uses_the_browser_on_this_computer_when({}, { locale })}
           control={
             <Select
               disabled={disabled}
               value={value.default_runtime}
               onValueChange={next => next !== null && update({ default_runtime: next })}
             >
-              <SelectTrigger aria-label="Runtime">
+              <SelectTrigger aria-label={m.web_routes_runtime({}, { locale })}>
                 <SelectValue>
-                  {runtimes.get(value.default_runtime) ?? "Unavailable runtime"}
+                  {runtimes(locale).get(value.default_runtime) ??
+                    m.web_routes_unavailable_runtime({}, { locale })}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {Array.from(runtimes, ([id, label]) => (
+                {Array.from(runtimes(locale), ([id, label]) => (
                   <SelectItem key={id} value={id}>
                     {label}
                   </SelectItem>
@@ -161,16 +184,24 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
 }
 
 export function JournalPreferences({ value, update, disabled }: PreferenceProps) {
+  const locale = useLocale();
+
   const remote = value.remote;
   return (
     <>
-      <SettingsGroup title={<BrowserSettingLabel icon={History}>Journal</BrowserSettingLabel>}>
+      <SettingsGroup
+        title={
+          <BrowserSettingLabel icon={History}>
+            {m.web_routes_journal({}, { locale })}
+          </BrowserSettingLabel>
+        }
+      >
         <SettingRow
-          label="Keep journal entries"
-          description="Days before Browser deletes old entries."
+          label={m.web_routes_keep_journal_entries({}, { locale })}
+          description={m.web_routes_days_before_browser_deletes_old_entries({}, { locale })}
           error={
             !inRange(value.journal_retention_days, 1)
-              ? "Enter a positive number of days."
+              ? m.web_routes_enter_a_positive_number_of_days({}, { locale })
               : undefined
           }
           control={
@@ -186,11 +217,15 @@ export function JournalPreferences({ value, update, disabled }: PreferenceProps)
         />
       </SettingsGroup>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={Monitor}>Remote computers</BrowserSettingLabel>}
-        description="These limits apply to all workspaces on this computer."
+        title={
+          <BrowserSettingLabel icon={Monitor}>
+            {m.web_routes_remote_computers_label({}, { locale })}
+          </BrowserSettingLabel>
+        }
+        description={m.web_routes_these_limits_apply_to_all_workspaces_on_this({}, { locale })}
       >
         <SettingRow
-          label="Stream remote tabs"
+          label={m.web_routes_stream_remote_tabs({}, { locale })}
           control={
             <Switch
               disabled={disabled}
@@ -202,10 +237,12 @@ export function JournalPreferences({ value, update, disabled }: PreferenceProps)
         {limits.map(({ name, key, min, max, unit }) => (
           <SettingRow
             key={key}
-            label={name}
+            label={name({}, { locale })}
             description={min + "–" + max + " " + unit}
             error={
-              !inRange(remote[key], min, max) ? "Enter a whole number in this range." : undefined
+              !inRange(remote[key], min, max)
+                ? m.web_routes_enter_a_whole_number_in_this_range({}, { locale })
+                : undefined
             }
             control={
               <Input
@@ -228,13 +265,15 @@ export function JournalPreferences({ value, update, disabled }: PreferenceProps)
 }
 
 function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
+  const locale = useLocale();
+
   const viewport = value.default_viewport;
   const custom = viewport !== "fill" && !viewport.startsWith("preset:");
   const zoom = value.default_zoom;
   return (
     <>
       <SettingRow
-        label="Viewport"
+        label={m.web_routes_viewport({}, { locale })}
         control={
           <Select
             disabled={disabled}
@@ -246,37 +285,39 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
               })
             }
           >
-            <SelectTrigger aria-label="Viewport">
+            <SelectTrigger aria-label={m.web_routes_viewport({}, { locale })}>
               <SelectValue>
                 {custom
-                  ? "Custom"
+                  ? m.web_routes_custom({}, { locale })
                   : viewport === "fill"
-                    ? "Fill"
-                    : (presets[viewport.slice(7)] ?? "Saved preset")}
+                    ? m.web_routes_fill({}, { locale })
+                    : (presets[viewport.slice(7)] ?? m.web_routes_saved_preset({}, { locale }))}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="fill">Fill</SelectItem>
+              <SelectItem value="fill">{m.web_routes_fill({}, { locale })}</SelectItem>
               {Object.entries(presets).map(([id, label]) => (
                 <SelectItem key={id} value={"preset:" + id}>
                   {label}
                 </SelectItem>
               ))}
               {viewport.startsWith("preset:") && !Object.hasOwn(presets, viewport.slice(7)) && (
-                <SelectItem value={viewport}>Saved preset</SelectItem>
+                <SelectItem value={viewport}>
+                  {m.web_routes_saved_preset({}, { locale })}
+                </SelectItem>
               )}
-              <SelectItem value="custom">Custom</SelectItem>
+              <SelectItem value="custom">{m.web_routes_custom({}, { locale })}</SelectItem>
             </SelectContent>
           </Select>
         }
       />
       {custom && (
         <SettingRow
-          label="Width × height"
+          label={m.web_routes_width_height({}, { locale })}
           error={
             validViewport(viewport)
               ? undefined
-              : "Use 100 to 4096 pixels per dimension, for example 1280x720."
+              : m.web_routes_use_100_to_4096_pixels_per_dimension_for({}, { locale })
           }
           control={
             <Input
@@ -288,14 +329,14 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
         />
       )}
       <SettingRow
-        label="Page zoom"
+        label={m.web_routes_page_zoom({}, { locale })}
         control={
           <Select
             disabled={disabled}
             value={zoom}
             onValueChange={next => next !== null && update({ default_zoom: Number(next) })}
           >
-            <SelectTrigger aria-label="Page zoom">
+            <SelectTrigger aria-label={m.web_routes_page_zoom({}, { locale })}>
               <SelectValue>{Math.round(zoom * 100)}%</SelectValue>
             </SelectTrigger>
             <SelectContent>

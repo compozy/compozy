@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription, Field, FieldDescription, FieldLabel } from "@compozy/ui";
 import { WifiOff } from "@compozy/ui/icons";
 
@@ -29,6 +31,8 @@ export function WhereSection({
   onComputerChange,
   timeZone,
 }: WhereSectionProps) {
+  const locale = useLocale();
+
   const computers = useComputers();
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const effectiveComputerId = normalizeComputerId(computerId);
@@ -42,17 +46,17 @@ export function WhereSection({
   const isOffline = selectedRemote?.status === "offline";
   const ownerName = isRemoteComputerId(effectiveComputerId)
     ? (selectedRemote?.name ?? effectiveComputerId)
-    : "this computer";
+    : m.automation_this_computer_2({}, { locale });
 
   return (
     <AutomationFormSection
       data-testid="automation-form-where"
-      description="Choose which computer stores and schedules this job"
+      description={m.automation_choose_which_computer_stores_and_schedules_this_job({}, { locale })}
       number={number}
-      title="Where it runs"
+      title={m.automation_where_it_runs({}, { locale })}
     >
       <Field>
-        <FieldLabel htmlFor="automation-run-on">Run on</FieldLabel>
+        <FieldLabel htmlFor="automation-run-on">{m.automation_run_on({}, { locale })}</FieldLabel>
         <RunOnPicker
           allowAuto={false}
           computers={computers.computerViews}
@@ -69,14 +73,16 @@ export function WhereSection({
           value={effectiveComputerId}
         />
         <FieldDescription data-testid="automation-where-hint">
-          This job is saved on {ownerName} and runs there, even when this app is closed.
-          {timeZone ? ` Schedule runs in ${timeZone}.` : ""}
+          {m.automation_this_job_is_saved_on({}, { locale })} {ownerName}{" "}
+          {m.automation_and_runs_there_even_when_this_app_is({}, { locale })}
+          {timeZone ? m.automation_schedule_runs_in_timezone({ timeZone }, { locale }) : ""}
         </FieldDescription>
         {isOffline && selectedRemote ? (
           <Alert data-testid="automation-offline-notice" variant="warning">
             <WifiOff aria-hidden="true" className="size-4" />
             <AlertDescription>
-              {selectedRemote.name} is offline. Reconnect or pick another computer before saving.
+              {selectedRemote.name}{" "}
+              {m.automation_is_offline_reconnect_or_pick_another_computer_before({}, { locale })}
             </AlertDescription>
           </Alert>
         ) : null}

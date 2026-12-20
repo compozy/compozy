@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { SettingRow, SettingsGroup, type SettingsGeneralSection } from "@/systems/settings";
@@ -14,12 +17,14 @@ interface DraftSectionProps {
 
 /** Memory-usage logging cadence — an operator knob, rendered as a row inside General's Advanced fold. */
 export function MemoryReportRow({ draft, setDraft }: DraftSectionProps) {
+  const locale = useLocale();
+
   return (
     <SettingRow
       data-testid="settings-page-general-memory-report-interval"
-      help="How often CompozyOS writes its memory use to the logs."
-      description="0 turns it off. Applies after CompozyOS restarts."
-      label="Memory usage logging"
+      help={m.web_routes_how_often_compozyos_writes_its_memory_use_to({}, { locale })}
+      description={m.web_routes_0_turns_it_off_applies_after_compozyos_restarts({}, { locale })}
+      label={m.web_routes_memory_usage_logging({}, { locale })}
       control={
         <Input
           className="w-32 font-mono"
@@ -42,13 +47,21 @@ export function MemoryReportRow({ draft, setDraft }: DraftSectionProps) {
 }
 
 export function RedactionSection({ draft, setDraft }: DraftSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="settings-page-general-redact" title="Privacy">
+    <SettingsGroup
+      data-testid="settings-page-general-redact"
+      title={m.web_routes_privacy({}, { locale })}
+    >
       <SettingRow
         data-testid="settings-page-general-redact-enabled"
-        help="Masks text that looks like a password or API key."
-        description="Known secrets are always hidden. Applies after CompozyOS restarts."
-        label="Hide passwords and keys in logs"
+        help={m.web_routes_masks_text_that_looks_like_a_password_or({}, { locale })}
+        description={m.web_routes_known_secrets_are_always_hidden_applies_after_compozyos(
+          {},
+          { locale }
+        )}
+        label={m.web_routes_hide_passwords_and_keys_in_logs({}, { locale })}
         control={
           <Switch
             data-testid="settings-page-general-redact-enabled-switch"
@@ -77,16 +90,24 @@ export function EditorCommandSection({
   setDraft,
   saveError,
 }: DraftSectionProps & { saveError: string | null }) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="settings-page-general-editor" title="Editor">
+    <SettingsGroup
+      data-testid="settings-page-general-editor"
+      title={m.web_routes_editor({}, { locale })}
+    >
       <SettingRow
         data-testid="settings-page-general-editor-command"
-        description="Used by the desktop app to open files from the transcript. Use {path}, {line} and {col}. Leave empty to use the system text editor."
+        description={m.web_routes_used_by_the_desktop_app_to_open_files(
+          { path: "{path}", line: "{line}", col: "{col}" },
+          { locale }
+        )}
         error={editorCommandError(saveError)}
-        label="Editor command"
+        label={m.web_routes_editor_command({}, { locale })}
         control={
           <Input
-            aria-label="Editor command"
+            aria-label={m.web_routes_editor_command({}, { locale })}
             className="font-mono"
             data-testid="settings-page-general-editor-command-input"
             placeholder="code -g {path}:{line}:{col}"
@@ -119,29 +140,29 @@ function timezoneFallback(runtime: GeneralRuntime): TimezoneFallback {
   return { zone, source: runtime.host_timezone ? "host" : "utc" };
 }
 
-const FALLBACK_COPY: Record<
+const FALLBACK_COPY = (
+  locale: Locale
+): Record<
   TimezoneFallbackSource,
   { note: string; option: (zone: string) => string; unset: (zone: string) => string }
-> = {
+> => ({
   automation: {
-    note: "from Automation",
-    option: zone => `Use default (${zone}, from Automation)`,
+    note: m.web_routes_from_automation({}, { locale }),
+    option: zone => m.web_routes_use_default_zone_from_automation({ zone }, { locale }),
     unset: zone =>
-      `Not set. Agents and scheduled automations use the Automation time zone (${zone}).`,
+      m.web_routes_not_set_agents_and_scheduled_automations_use_the({ zone }, { locale }),
   },
   host: {
-    note: "this machine",
-    option: zone => `Follow this machine’s time zone (${zone})`,
-    unset: zone =>
-      `Not set. Agents use this machine’s time zone (${zone}) and scheduled automations use UTC, unless Automation sets a zone.`,
+    note: m.web_routes_this_machine({}, { locale }),
+    option: zone => m.web_routes_follow_this_machines_time_zone_zone({ zone }, { locale }),
+    unset: zone => m.web_routes_not_set_agents_use_this_machines_time_zone({ zone }, { locale }),
   },
   utc: {
-    note: "default",
-    option: () => "Use default (UTC)",
-    unset: () =>
-      "Not set. Agents and scheduled automations use UTC, unless Automation sets a zone.",
+    note: m.web_routes_timezone_default_note({}, { locale }),
+    option: () => m.web_routes_use_default_utc({}, { locale }),
+    unset: () => m.web_routes_not_set_agents_and_scheduled_automations_use_utc({}, { locale }),
   },
-};
+});
 
 /** `defaults.timezone`: the zone agents present times in; schedules inherit it unless Automation overrides. */
 export function TimezoneSection({
@@ -149,27 +170,32 @@ export function TimezoneSection({
   setDraft,
   runtime,
 }: DraftSectionProps & { runtime: GeneralRuntime }) {
+  const locale = useLocale();
+
   const timezone = draft.timezone ?? "";
   const fallback = timezoneFallback(runtime);
-  const copy = FALLBACK_COPY[fallback.source];
+  const copy = FALLBACK_COPY(locale)[fallback.source];
   return (
-    <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
+    <SettingsGroup
+      data-testid="settings-page-general-timezone"
+      title={m.web_routes_time_zone({}, { locale })}
+    >
       <SettingRow
         data-testid="settings-page-general-timezone-row"
         description={
           <>
             <span>
               {timezone
-                ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+                ? m.web_routes_agents_show_times_in_this_zone_scheduled_automations({}, { locale })
                 : copy.unset(fallback.zone)}
             </span>{" "}
-            <span>Applies after CompozyOS restarts.</span>
+            <span>{m.web_routes_applies_after_compozyos_restarts({}, { locale })}</span>
           </>
         }
-        label="Your time zone"
+        label={m.web_routes_your_time_zone({}, { locale })}
         control={
           <TimezonePicker
-            aria-label="Your time zone"
+            aria-label={m.web_routes_your_time_zone({}, { locale })}
             data-testid="settings-page-general-timezone-picker"
             value={timezone}
             hostTimezone={runtime.host_timezone}

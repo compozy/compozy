@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,7 +53,7 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 			}
 			usage, ok := client.(ProviderUsageClient)
 			if !ok {
-				return errors.New("provider usage client is unavailable")
+				return cliErrorf("provider usage client is unavailable")
 			}
 			var envelope contract.ProviderUsageEnvelope
 			if refresh {
@@ -99,18 +98,28 @@ func newProviderUsageAction(deps commandDeps, refresh bool) *cobra.Command {
 
 func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time) string {
 	if !envelope.Enabled {
-		return "Provider usage is turned off. Enable it with: compozy config set provider_usage.enabled true"
+		return humanLabel(
+			"Provider usage is turned off. Enable it with: compozy config set provider_usage.enabled true",
+		)
 	}
-	rows := [][]string{{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", "UPDATED"}}
+	_, headers := humanTableLabels(
+		"",
+		[]string{"PROVIDER", "STATUS", "TIGHTEST WINDOW", "USED", "RESETS IN", "UPDATED"},
+	)
+	rows := [][]string{headers}
 	for _, target := range envelope.Targets {
 		status := target.Status
 		if target.Refreshing {
 			status = "refreshing"
 		}
-		row := []string{target.ProviderName, status, "—", "—", "—", "—"}
+		row := []string{target.ProviderName, humanState("provider_usage.", status), "—", "—", "—", "—"}
 		tightest := providerUsageTightestWindow(target.Windows)
 		if tightest != nil {
-			row[2], row[3] = tightest.Label, fmt.Sprintf("%g%%", *tightest.UsedPercent)
+			row[2] = providerUsageWindowLabel(tightest)
+			row[3] = fmt.Sprintf("%g%%", *tightest.UsedPercent)
+			if usePortuguese() {
+				row[3] = portugueseAmount(row[3])
+			}
 			if tightest.ResetsAt != nil {
 				row[4] = providerUsageDuration(tightest.ResetsAt.Sub(now))
 			} else if tightest.ResetText != "" {
@@ -118,7 +127,7 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 			}
 		}
 		if target.MeasuredAt != nil {
-			row[5] = providerUsageDuration(now.Sub(*target.MeasuredAt)) + " ago"
+			row[5] = fmt.Sprintf(humanLabel("%s ago"), providerUsageDuration(now.Sub(*target.MeasuredAt)))
 		}
 		rows = append(rows, row)
 	}
@@ -131,7 +140,7 @@ func renderProviderUsage(envelope contract.ProviderUsageEnvelope, now time.Time)
 	for _, target := range envelope.Targets {
 		writeProviderUsageDetail(&b, target)
 	}
-	b.WriteString(providerUsageExperimental)
+	b.WriteString(humanLabel(providerUsageExperimental))
 	return b.String()
 }
 
@@ -142,29 +151,29 @@ func writeProviderUsageDetail(output *strings.Builder, target contract.ProviderU
 	if target.ProviderID == "agy" {
 		switch providerusage.ErrorCode(target.Error.Code) {
 		case providerusage.ErrorCodeProviderUnavailable, providerusage.ErrorCodeKeychainReadTimeout:
-			fmt.Fprintf(output, "%s: %s\n", target.ProviderName, target.Error.Message)
+			fmt.Fprintf(output, "%s: %s\n", target.ProviderName, providerUsageMessage(target.Error.Message))
 		}
 	}
 	if compozyconfig.ProviderUsageKeychainProvider(target.ProviderID) &&
 		target.Error.Action == string(providerusage.ActionAllowKeychain) {
-		message := cmp.Or(target.Error.Message, "Needs Keychain access")
+		message := providerUsageMessage(cmp.Or(target.Error.Message, "Needs Keychain access"))
 		fmt.Fprintf(output,
-			"%s: %s. Allow it with: compozy config set provider_usage.providers.%s.keychain_access true\n",
+			humanLabel("%s: %s. Allow it with: compozy config set provider_usage.providers.%s.keychain_access true\n"),
 			target.ProviderName, message, target.ProviderID)
 	}
 }
 
 func providerUsageDuration(d time.Duration) string {
 	if d < time.Minute {
-		return "<1m"
+		return humanLabel("<1m")
 	}
 	if d < time.Hour {
-		return fmt.Sprintf("%dm", int(d/time.Minute))
+		return fmt.Sprintf(humanLabel("%dm"), int(d/time.Minute))
 	}
 	if d < 24*time.Hour {
-		return fmt.Sprintf("%dh %dm", int(d/time.Hour), int(d/time.Minute)%60)
+		return fmt.Sprintf(humanLabel("%dh %dm"), int(d/time.Hour), int(d/time.Minute)%60)
 	}
-	return fmt.Sprintf("%dd %dh", int(d/(24*time.Hour)), int(d/time.Hour)%24)
+	return fmt.Sprintf(humanLabel("%sd %dh"), humanNumber(int64(d/(24*time.Hour))), int(d/time.Hour)%24)
 }
 
 func providerUsageTightestWindow(windows []contract.ProviderUsageWindow) *contract.ProviderUsageWindow {
@@ -181,4 +190,37 @@ func providerUsageTightestWindow(windows []contract.ProviderUsageWindow) *contra
 		}
 	}
 	return tightest
+}
+
+// Collectors can combine localized periods with unmodified provider and model names.
+func providerUsageWindowLabel(window *contract.ProviderUsageWindow) string {
+	if !usePortuguese() {
+		return window.Label
+	}
+	switch providerusage.WindowKind(window.Kind) {
+	case providerusage.WindowKindModel:
+		if window.ID == "weekly_opus" || strings.HasSuffix(window.ID, ":weekly") ||
+			strings.HasSuffix(window.ID, ":session") {
+			if period, name, ok := strings.Cut(window.Label, " · "); ok {
+				return providerUsagePeriod(period) + " · " + name
+			}
+		}
+		return window.Label
+	case providerusage.WindowKindOther:
+		if !strings.HasPrefix(window.ID, "window:") {
+			return window.Label
+		}
+	}
+	if index := strings.LastIndex(window.Label, " · "); index >= 0 && strings.HasPrefix(window.ID, "bucket:") {
+		start := index + len(" · ")
+		return window.Label[:start] + providerUsagePeriod(window.Label[start:])
+	}
+	return providerUsagePeriod(window.Label)
+}
+
+func providerUsagePeriod(label string) string {
+	if translated, ok := portugueseOutput()["usage_period."+label]; ok {
+		return translated
+	}
+	return label
 }

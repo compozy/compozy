@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -363,6 +365,8 @@ export function useDeleteSettingsProvider() {
  * provider inventory, model catalog, and provider usage.
  */
 export function useSetProviderEnabled() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
@@ -375,12 +379,20 @@ export function useSetProviderEnabled() {
       const name = result.provider.settings.display_name?.trim() || result.provider.name;
       if (result.apply.next_action === "retry") {
         // Saved to config, but the live apply failed: new sessions still see the old state.
-        toast.warning(`Saved, but couldn't apply ${name} yet`, {
-          description: "New sessions keep the previous setting until it applies.",
-          action: { label: "Retry", onClick: () => mutation.mutate(variables) },
+        toast.warning(m.settings_forms_saved_but_couldnt_apply_name_yet({ name }, { locale }), {
+          description: m.settings_forms_new_sessions_keep_the_previous_setting_until_it(
+            {},
+            { locale }
+          ),
+          action: {
+            label: m.settings_forms_retry({}, { locale }),
+            onClick: () => mutation.mutate(variables),
+          },
         });
       } else if (!variables.enabled) {
-        toast.success(`${name} disabled. Running sessions keep going; new ones can't use it.`);
+        toast.success(
+          m.settings_forms_name_disabled_running_sessions_keep_going_new_ones({ name }, { locale })
+        );
       }
       queryClient.setQueryData<SettingsProviderCollection>(settingsKeys.providersList(), current =>
         current

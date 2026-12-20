@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,7 +23,7 @@ func (c *daemonClient) ProbeProviderAuth(
 ) (contract.ProviderAuthProbeResponse, error) {
 	trimmed := strings.TrimSpace(providerID)
 	if trimmed == "" {
-		return contract.ProviderAuthProbeResponse{}, fmt.Errorf("provider auth provider_id is required")
+		return contract.ProviderAuthProbeResponse{}, cliErrorf("provider auth provider_id is required")
 	}
 	path := "/api/providers/" + url.PathEscape(trimmed) + "/auth/probe"
 	var response contract.ProviderAuthProbeResponse

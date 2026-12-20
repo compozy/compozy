@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Pill, Skeleton, SkeletonText, Switch } from "@compozy/ui";
 import { ChevronRight, Pencil, Plug } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -17,8 +19,6 @@ import {
   mcpServerProvenanceLine,
   mcpServerRowTestId,
 } from "./mcp-server-labels";
-
-const HEADER_COLUMNS = ["Server", "Status", "Actions"];
 
 // Share the column tracks between the header and rows. Stack actions in the smallest panes.
 const ROW_GRID = "@2xl/mcp:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_13rem]";
@@ -77,9 +77,11 @@ export function MCPServersTable({
   highlightedServer,
   heading,
 }: MCPServersTableProps) {
+  const locale = useLocale();
+
   return (
     <section
-      aria-label="MCP servers"
+      aria-label={m.settings_mcp_mcp_servers({}, { locale })}
       data-testid="settings-page-mcp-servers-list"
       className="@container/mcp"
     >
@@ -111,14 +113,20 @@ export function MCPServersTable({
 }
 
 function MCPServersTableHeader() {
+  const locale = useLocale();
+  const columns = [
+    m.settings_mcp_server({}, { locale }),
+    m.settings_mcp_status({}, { locale }),
+    m.settings_mcp_actions({}, { locale }),
+  ];
   return (
     <div aria-hidden="true" className={HEADER_CLASS}>
-      {HEADER_COLUMNS.map((column, index) => (
+      {columns.map((column, index) => (
         <span
           key={column}
           className={cn(
             "eyebrow text-muted-foreground",
-            index === HEADER_COLUMNS.length - 1 && "text-end"
+            index === columns.length - 1 && "text-end"
           )}
         >
           {column}
@@ -193,12 +201,16 @@ function MCPServerRow({
   allowing: boolean;
   approvalNote?: MCPApprovalNote;
 }) {
-  const status = composeMCPRowStatus(server);
+  const locale = useLocale();
+
+  const status = composeMCPRowStatus(server, locale);
   const waiting = !server.disabled && onAllow !== undefined && isMCPApprovalWaiting(server);
   const extension = mcpOwnerExtensionName(server.owner);
-  const sourceLine = mcpServerProvenanceLine(server);
+  const sourceLine = mcpServerProvenanceLine(server, locale);
   const rowTestId = mcpServerRowTestId(server);
-  const accessibleName = extension ? `${server.name} from ${extension}` : server.name;
+  const accessibleName = extension
+    ? m.settings_mcp_name_from_extension({ name: server.name, extension }, { locale })
+    : server.name;
 
   return (
     <div
@@ -223,7 +235,10 @@ function MCPServerRow({
             <button
               type="button"
               aria-current={selected ? "true" : undefined}
-              aria-label={`Select ${accessibleName}`}
+              aria-label={m.settings_mcp_select_accessible_name(
+                { accessible_name: accessibleName },
+                { locale }
+              )}
               onClick={() => onSelect(server)}
               data-testid={`${rowTestId}-name`}
               className="min-w-0 rounded-xs text-start wrap-anywhere font-mono text-small-body font-medium text-fg hover:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
@@ -235,7 +250,8 @@ function MCPServerRow({
                 className="text-form-hint wrap-anywhere text-muted-foreground"
                 data-testid={`${rowTestId}-owner`}
               >
-                from {extension}
+                {m.settings_mcp_from({}, { locale })}
+                {extension}
               </span>
             ) : null}
           </div>
@@ -269,7 +285,10 @@ function MCPServerRow({
         enablement={
           onSetEnabled && deriveMCPEnablementFilter(server) ? (
             <Switch
-              aria-label={`Enable ${accessibleName}`}
+              aria-label={m.settings_mcp_enable_accessible_name(
+                { accessible_name: accessibleName },
+                { locale }
+              )}
               checked={!server.disabled}
               disabled={changingEnablement}
               onCheckedChange={enabled => onSetEnabled(server, enabled)}
@@ -349,6 +368,8 @@ function MCPServerRowActions({
   onCheck?: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
   enablement: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 @sm/mcp:justify-end">
       {waiting ? (
@@ -356,12 +377,15 @@ function MCPServerRowActions({
           type="button"
           variant="neutral"
           size="sm"
-          aria-label={`Allow ${accessibleName}`}
+          aria-label={m.settings_mcp_allow_accessible_name(
+            { accessible_name: accessibleName },
+            { locale }
+          )}
           disabled={allowing}
           onClick={event => onAllow?.(server, event.currentTarget)}
           data-testid={`${rowTestId}-allow`}
         >
-          Allow
+          {m.settings_mcp_allow({}, { locale })}
         </Button>
       ) : status.repairable && status.authorizeLabel ? (
         <Button
@@ -380,11 +404,14 @@ function MCPServerRowActions({
           variant="quiet"
           size="sm"
           className="text-muted-foreground"
-          aria-label={`${accessibleName} is not working`}
+          aria-label={m.settings_mcp_accessible_name_is_not_working(
+            { accessible_name: accessibleName },
+            { locale }
+          )}
           onClick={event => onCheck(server, event.currentTarget)}
           data-testid={`${rowTestId}-issue`}
         >
-          Not working
+          {m.settings_mcp_not_working({}, { locale })}
           <ChevronRight data-icon="inline-end" />
         </Button>
       ) : null}
@@ -393,7 +420,10 @@ function MCPServerRowActions({
         variant="ghost"
         size="icon-sm"
         onClick={() => onEdit(server)}
-        aria-label={`Edit ${accessibleName}`}
+        aria-label={m.settings_mcp_edit_accessible_name(
+          { accessible_name: accessibleName },
+          { locale }
+        )}
         data-testid={`${rowTestId}-edit`}
       >
         <Pencil className="size-3.5" />

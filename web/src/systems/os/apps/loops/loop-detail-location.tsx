@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Repeat2 } from "@compozy/ui/icons";
 
 import { Empty } from "@compozy/ui";
@@ -7,6 +9,7 @@ import { useLoopDetail } from "./use-loop-detail";
 import { LoopDetailSkeleton, LoopDetailView } from "@/systems/loops";
 
 export function LoopDetailLocation({ name }: { name: string }) {
+  const locale = useLocale();
   const {
     scope,
     workspaceId,
@@ -22,7 +25,7 @@ export function LoopDetailLocation({ name }: { name: string }) {
   if (workspaceId === "") {
     return (
       <LoopUnboundState
-        description="Open this Loop from the Loops catalog."
+        description={m.shell_apps_open_this_loop_from_the_loops_catalog({}, { locale })}
         scope={scope}
         testId="loop-detail-no-workspace"
       />
@@ -37,11 +40,13 @@ export function LoopDetailLocation({ name }: { name: string }) {
     return (
       <DetailState
         description={
-          loopQuery.error?.message ?? configQuery.error?.message ?? `Loop ${name} not found.`
+          loopQuery.error?.message ??
+          configQuery.error?.message ??
+          m.shell_apps_loop_not_found({ name }, { locale })
         }
         icon={AlertCircle}
         testId="loop-detail-not-found"
-        title="Couldn't open this Loop"
+        title={m.shell_apps_couldnt_open_this_loop({}, { locale })}
       />
     );
   }
@@ -49,10 +54,10 @@ export function LoopDetailLocation({ name }: { name: string }) {
   if (!configQuery.effectiveConfig) {
     return (
       <DetailState
-        description="Couldn't load this Loop's settings. Try again in a moment."
+        description={m.shell_apps_couldnt_load_this_loops_settings_try_again_in({}, { locale })}
         icon={AlertCircle}
         testId="loop-detail-config-error"
-        title="Couldn't load settings"
+        title={m.shell_apps_couldnt_load_settings({}, { locale })}
       />
     );
   }

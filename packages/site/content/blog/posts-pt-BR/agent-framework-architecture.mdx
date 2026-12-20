@@ -1,0 +1,147 @@
+---
+title: "Frameworks de agentes e como localizar a origem da falha"
+description: "Descubra qual parte da arquitetura do agente precisa mudar. Simule falhas de aprovação, novas tentativas e entregas duplicadas. Use o modelo para registrar a decisão."
+date: 2026-09-11
+updated: 2026-09-11
+category: engineering
+tags:
+  - agent-architecture
+  - langchain
+  - durable-execution
+  - engineering-decisions
+author: pedronauck
+cover: ../covers/agent-framework-architecture.webp
+---
+
+O agente redigiu a resposta certa. Uma pessoa aprovou o texto. O worker enviou a resposta ao sistema de chamados, perdeu a conexão e repetiu o envio. Agora o cliente recebeu duas respostas.
+
+Que parte do sistema você substituiria?
+
+Esse exemplo mostra a dificuldade de buscar “alternativas ao LangChain”. Uma biblioteca de modelos, um mecanismo de workflows e um ambiente para coding agents podem aparecer na mesma comparação. Cada um responde por uma parte diferente do problema. Reescrever o loop de prompts pode deixar a duplicação intacta. Acrescentar execução durável pode até tornar a duplicação mais previsível.
+
+Vamos analisar uma decisão de arquitetura para esse agente de suporte. O cenário é ilustrativo. As funcionalidades dos produtos vêm da documentação indicada nos links, consultada em 11 de setembro de 2026. Ao final, você terá um registro curto da decisão e um exercício de simulação de falha. Há também um [modelo em branco](/blog-examples/agent-architecture/decision-record.md) para usar na sua aplicação.
+
+## Descreva a falha sem citar um framework
+
+“Nosso agente não é confiável” é uma afirmação ampla demais para orientar uma mudança. Neste exemplo, podemos descrever o resultado desejado com mais precisão. Após a aprovação, o sistema deve entregar aquela resposta exata uma única vez ou indicar a um operador que a entrega continua sem confirmação. Gerar uma resposta diferente em uma nova tentativa também violaria o requisito.
+
+Represente o trabalho como uma sequência de eventos que alguém possa inspecionar.
+
+```text
+ticket received
+  → draft saved as proposal P, revision 3
+  → reviewer approves revision 3
+  → delivery requested for P:3
+  → ticketing service accepts reply R
+  → connection disappears before R is recorded locally
+```
+
+Tudo até a aprovação pode estar funcionando. A incerteza aparece entre dois sistemas independentes. O remetente não sabe se o destinatário confirmou a gravação. Um checkpoint local que diga “prestes a publicar” não responde a essa pergunta. A próxima chamada ao modelo também não.
+
+Comece pela API de destino. Ela aceita uma chave de idempotência? Você consegue localizar uma resposta por um identificador estável fornecido na solicitação? A API rejeita uma chave repetida com conteúdo diferente? Se nenhum desses recursos existir, inclua um estado explícito de incerteza e um procedimento de reconciliação no projeto. Repetir o envio às cegas é uma decisão de produto com consequências, mesmo quando uma biblioteca reduz o código a uma linha.
+
+Essa descrição já evita uma investigação cara. Até aqui, nenhuma evidência aponta o framework do agente como causa da duplicação.
+
+## Defina onde cada fato fica registrado
+
+O agente de suporte trabalha com pelo menos três tipos de estado. É fácil misturá-los no histórico da conversa, pois o histórico contém referências a todos eles.
+
+O **contexto de raciocínio** inclui o chamado, os documentos recuperados, os resultados das ferramentas e os rascunhos de mensagens. Ele ajuda a próxima chamada ao modelo a continuar a tarefa. Pode conter erros e ideias descartadas.
+
+O **estado do negócio** informa qual proposta existe, quem aprovou cada revisão e se a entrega está pendente, confirmada ou incerta. Um serviço precisa consultar esses dados sem depender de um modelo para interpretar a transcrição.
+
+O **estado externo** inclui a resposta que o sistema de chamados realmente armazenou. O registro local serve como evidência sobre esse estado. O sistema de chamados continua sendo a fonte do dado.
+
+Um registro compacto para esse fluxo poderia ter a forma abaixo. É um exemplo de projeto, sem vínculo com o schema de um framework específico.
+
+```json
+{
+  "ticket_id": "ticket-42",
+  "proposal_id": "proposal-17",
+  "revision": 3,
+  "approved_revision": 3,
+  "delivery_key": "proposal-17:3",
+  "delivery_state": "uncertain",
+  "external_reply_id": null
+}
+```
+
+Verificar a revisão só funciona se as revisões forem imutáveis. Se alguém puder alterar o corpo da revisão 3, vincule a aprovação também ao hash do conteúdo exato. Exija essa verificação no envio. Trate uma resposta editada como uma nova revisão da proposta. Caso contrário, a tela de aprovação pode mostrar um texto e o serviço de publicação enviar outro.
+
+O registro independe de quem criou o rascunho. Pode ter sido o LangChain, uma chamada direta ao modelo ou uma pessoa. Essa independência facilita a troca do mecanismo de redação mais tarde.
+
+## Substitua o componente responsável pelo contrato que você precisa mudar
+
+Há vários pontos possíveis de intervenção. Para escolher, considere o trabalho que cada alternativa deixa sob sua responsabilidade.
+
+Se a dificuldade é **entender o fluxo de controle do modelo**, comece pelo agente. Um loop curto pode ser mais fácil de inspecionar do que uma abstração desnecessária. Um grafo pode dar mais clareza quando há várias ramificações e pausas legítimas. O LangChain atual oferece `create_agent` e usa o LangGraph como base para os agentes. Esse ecossistema vai além de cadeias sem estado e permite intervenção humana. A [visão geral](https://docs.langchain.com/oss/python/langchain/overview) explica essa relação. Você pode simplificar o agente e preservar o serviço ao redor.
+
+Se a dificuldade é **retomar o estado da aplicação após uma interrupção**, examine a configuração de persistência antes de migrar. Os checkpoints do LangGraph usam um identificador de thread para associar o estado a uma execução. Um novo identificador ou um backend em memória pode explicar por que “o agente esqueceu” mesmo com o fluxo de controle correto. O [guia de persistência](https://docs.langchain.com/oss/python/langgraph/persistence) descreve o modelo de checkpoints. No exemplo de suporte, reiniciar com o ID de thread errado pode começar uma conversa de redação nova enquanto a proposta aprovada continua salva em outro lugar.
+
+Se o processo precisa **esperar entre execuções de workers e coordenar ações de negócio**, vale avaliar um sistema de workflows duráveis. No Temporal, o trabalho externo fica nas Activities. Cada Activity precisa levar em conta as regras de execução e de novas tentativas. Assim, o workflow pode chamar o código de redação existente sem exigir que você reescreva todos os prompts. Comece pelo [contrato de Activities do Temporal](https://docs.temporal.io/activities). A gravação ambígua na API de chamados ainda exige uma solução.
+
+Se o trabalho é **uma função da aplicação acionada por eventos**, as etapas registradas do Inngest oferecem outra forma de delimitar as novas tentativas no código comum. Salvar o rascunho e entregar o rascunho aprovado devem ser etapas separadas, com entradas estáveis. O [modelo de etapas](https://www.inngest.com/docs/learn/inngest-steps) explica o que fica registrado e o que se repete. Além da conclusão da função, mantenha um registro que permita determinar se a resposta externa existe.
+
+Se a dificuldade é **representar funções especializadas e transferências de trabalho**, o CrewAI pode oferecer um vocabulário mais natural. Seus [Flows](https://docs.crewai.com/en/concepts/flows) também permitem gerenciar o estado e o controle das equipes de agentes. Essa necessidade difere de “precisamos de um lugar para salvar o ID da resposta”. Para uma resposta curta de suporte, acrescentar um pesquisador, um redator e um crítico exige um benefício de qualidade demonstrável. O número de transferências, por si só, diz pouco sobre o resultado.
+
+Se o workflow já é **uma coleção de scripts internos**, os [scripts e fluxos do Windmill](https://www.windmill.dev/docs/getting_started/flows_quickstart) podem se encaixar bem na rotina da equipe. O modelo pode ocupar uma única etapa bem delimitada. Mantenha o contrato de aprovação e entrega visível. Evite escondê-lo em um script chamado `ask_agent`.
+
+Essas escolhas podem coexistir. Um workflow de negócio pode chamar um grafo de agentes. Uma plataforma de scripts pode chamar um serviço existente. O custo da integração aparece nos pontos de contato. É preciso definir versões das entradas, timeouts, identidades, quem controla as novas tentativas e quais registros o operador usa na reconciliação.
+
+## Avalie a operação de coding agents separadamente
+
+Uma aplicação de suporte chama seu código para realizar uma tarefa de negócio. Operar um coding agent existente começa com outra necessidade. Você quer manter o agente trabalhando em um repositório, examinar as sessões e controlar o acesso a ferramentas e arquivos.
+
+Esse é o ponto de partida do CompozyOS, projeto que publica este artigo. O daemon gerencia sessões por meio de integrações com o Agent Client Protocol. O provider executa o turno do agente. O sistema ao redor mantém os registros das sessões e os controles do operador. O [guia de recuperação de sessões](/blog/defining-agent-sessions-compozyos/) explica o que essa divisão preserva e o que você ainda pode perder.
+
+Os dois sistemas usam a palavra “agente”. Essa coincidência seria uma justificativa fraca para trocar o grafo Python da aplicação de suporte pelo CompozyOS. Não há um importador automático para o grafo, seus checkpoints ou as ferramentas da aplicação. Primeiro, você precisaria de um motivo claro para mudar a unidade de trabalho e de um plano para os registros existentes.
+
+Para um desenvolvedor que revisa alterações em um repositório, sessões gerenciadas podem ser a abstração certa. No exemplo de suporte, ainda falta o contrato de entrega. Use as categorias de produto para restringir a investigação e evitar migrações sem justificativa.
+
+## Simule uma falha capaz de mudar sua decisão
+
+Uma demonstração geralmente percorre o caminho de sucesso. Uma avaliação útil interrompe o fluxo no ponto em que o projeto atual deixa o resultado incerto. Use um chamado descartável ou um serviço de destino local. Mantenha as entradas e o comportamento esperado iguais para todas as alternativas.
+
+| Momento da interrupção            | Evidências a inspecionar                       | Resultado esperado neste exemplo                                 |
+| --------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------- |
+| Após salvar o rascunho            | ID, revisão e corpo salvo da proposta          | Recuperar a mesma proposta sem substituí-la em silêncio          |
+| Durante a espera por aprovação    | Registro de aprovação e ação pendente          | Continuar aguardando, sem interpretar o reinício como aprovação  |
+| Após o destino aceitar a resposta | Registro no destino e estado local da entrega  | Reconciliar a resposta aceita ou parar com a incerteza explícita |
+| Após editar o rascunho            | Revisão aprovada e dados de entrada da entrega | Recusar a entrega com a aprovação anterior                       |
+
+Em cada execução, registre o ID da entrada, o ponto de interrupção, os dados que restaram nos dois sistemas e a ação tomada na recuperação. “A tarefa acabou ficando verde” diz pouco se o cliente recebeu duas respostas durante o processo. Uma execução que pausa para reconciliação pode cumprir o requisito melhor que outra que repete a operação até aparentar sucesso.
+
+Você pode reproduzir a janela mais difícil sem instalar um framework de orquestração. O [laboratório de novas tentativas](/blog/ai-agent-retries-idempotency/) executa a origem e o destino com bancos SQLite separados. Ele encerra a origem depois que o destino confirma a gravação e repete a tentativa. O exercício compara uma gravação comum com outra em que o destino garante a idempotência. A equipe ganha um entendimento comum da falha antes de alguém criar uma branch de migração.
+
+## Registre o que faria você mudar de ideia
+
+Veja um registro de decisão preenchido para o fluxo de suporte deste exemplo. Ele pressupõe que o destino oferece um contrato de idempotência documentado. Se essa premissa for falsa, a decisão precisa mudar.
+
+```text
+Problem
+  A connection loss after delivery can produce duplicate ticket replies.
+
+Required result
+  Deliver the exact approved revision once, or expose uncertainty for review.
+
+Decision
+  Keep the current drafting agent. Add a durable proposal/delivery record.
+  Use a stable delivery key derived from immutable proposal identity.
+  Reconcile the receiver before retrying an uncertain delivery.
+
+Why this is enough for now
+  The observed defect is at delivery. Draft generation and approval waiting
+  have not shown a failure that requires a different orchestration system.
+
+Revisit when
+  Recovery loses approval state, workflow waits exceed the current host's
+  lifecycle, or operators cannot locate unfinished work reliably.
+
+Required evidence before release
+  Recovery drills pass at all four interruption points above.
+  The receiver's key retention and changed-payload rules are documented.
+```
+
+O registro permite adotar um mecanismo de workflows no futuro e explica por que a equipe pode esperar. Também dá ao revisor pontos concretos para contestar. Talvez o sistema já perca o estado de aprovação, a API de destino expire as chaves cedo demais ou a aplicação não tenha um operador capaz de resolver as incertezas. Cada objeção aponta uma evidência ausente ou uma mudança específica no projeto.
+
+Use o [modelo de decisão](/blog-examples/agent-architecture/decision-record.md) para analisar uma falha do seu sistema. Se você ainda não consegue identificar o registro que a substituição preservaria, talvez a decisão ainda dependa do nome de uma funcionalidade. Ao identificar o registro, você reduz a lista de alternativas e delimita o que pode permanecer como está.

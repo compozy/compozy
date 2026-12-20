@@ -1,0 +1,58 @@
+---
+title: "compozy logs"
+description: "Ler logs do runtime de várias sessões"
+---
+
+## compozy logs
+
+Ler logs do runtime de várias sessões
+
+```
+compozy logs [flags]
+```
+
+### Opções
+
+```
+      --actor string       Filtrar por autor como kind:id
+      --after-seq int      Reproduzir logs após a sequência de resumo de eventos indicada
+      --agent string       Filtrar por nome do agente
+      --component string   Filtrar por componente do registro
+      --error-only         Mostrar apenas falhas e avisos
+      --follow             Acompanhar novos logs por SSE
+  -h, --help               ajuda para logs
+      --last int           Mostrar somente os N logs mais recentes
+      --outcome string     Filtrar por resultado do registro
+      --provider string    Filtrar por ID do provider
+      --run string         Filtrar por ID da execução da tarefa
+      --session string     Filtrar por ID da sessão
+      --since string       Mostrar logs desde um horário RFC3339 ou uma duração relativa
+      --type string        Filtrar por tipo de evento
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy logs -o json
+```

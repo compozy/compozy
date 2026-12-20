@@ -31,6 +31,11 @@ export interface PanelOpenRequest {
   updates: PanelSession;
 }
 
+/** Use the host language for this view and its updates. Older hosts use English. */
+export function panelLocale(host: PanelHostCapabilities): "en" | "pt-BR" {
+  return host.capabilities?.includes("locale:pt-BR") ? "pt-BR" : "en";
+}
+
 export interface PanelEvent extends ViewEvent {
   name: string;
   updates: PanelSession;

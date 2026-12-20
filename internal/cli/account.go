@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	accountCommandName = "account"
-	accountSignInHint  = "Sign in to use CompozyOS: compozy account login"
+	accountAccessDenied = "access_denied"
+	accountCommandName  = "account"
+	accountSignInHint   = "Sign in to use CompozyOS: compozy account login"
 )
 
 func newAccountCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: accountCommandName, Short: "Manage the Compozy Cloud account on this computer"}
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return newCLIUsageError(err.Error()) })
+	cmd.SetFlagErrorFunc(commandFlagUsageError)
 	cmd.AddCommand(
 		newAccountLoginCommand(deps),
 		accountVerb(deps, "status", "Show account, plan, and device status", runAccountStatus),
@@ -80,26 +81,30 @@ func runAccountStatus(cmd *cobra.Command, client accountCommandClient) error {
 	result := status.CLIStatus()
 	return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 		if !status.SignedIn {
-			return accountSignInHint, nil
+			return humanLabel(accountSignInHint), nil
 		}
 		if status.TokenName != nil {
-			return fmt.Sprintf("Signed in with account token %q", *status.TokenName), nil
+			return fmt.Sprintf(humanLabel("Signed in with account token %q"), *status.TokenName), nil
 		}
 		plan := accountPlanLabel(result.Plan)
 		if result.RemoteComputersLimit != nil {
 			plan += fmt.Sprintf(
-				" (%d of %d remote computers used)",
-				result.RemoteComputersUsed,
-				*result.RemoteComputersLimit,
+				humanLabel(" (%s of %s remote computers used)"),
+				humanNumber(result.RemoteComputersUsed),
+				humanNumber(*result.RemoteComputersLimit),
 			)
 		} else if result.Plan != "" {
-			plan += fmt.Sprintf(" (%d remote computers used)", result.RemoteComputersUsed)
+			usage := " (%s remote computers used)"
+			if usePortuguese() && result.RemoteComputersUsed == 1 {
+				usage = " (%s remote computer used)"
+			}
+			plan += fmt.Sprintf(humanLabel(usage), humanNumber(result.RemoteComputersUsed))
 		}
-		text := fmt.Sprintf("Account   %s\nPlan      %s", result.Email, plan)
+		text := fmt.Sprintf(humanLabel("Account   %s\nPlan      %s"), result.Email, plan)
 		if result.Device != nil {
-			text += fmt.Sprintf("\nDevice    %s (%s)", result.Device.Name, result.Device.ID)
+			text += fmt.Sprintf(humanLabel("\nDevice    %s (%s)"), result.Device.Name, result.Device.ID)
 			if result.Device.Admin {
-				text += " — trusted for admin"
+				text += humanLabel(" — trusted for admin")
 			}
 		}
 		return text, nil
@@ -121,8 +126,11 @@ func newAccountLogoutCommand(deps commandDeps) *cobra.Command {
 				status, readErr := client.ReadAccount(cmd.Context())
 				if readErr == nil && status.Email != "" {
 					failure.payload.Error = fmt.Sprintf(
-						"This computer is also linked to %s for remote access. Signing out unlinks it too.\n"+
-							"Run again with --unlink to continue.",
+						commandLabel(
+							cmd,
+							"This computer is also linked to %s for remote access. Signing out unlinks it too.\n"+
+								"Run again with --unlink to continue.",
+						),
 						status.Email,
 					)
 				}
@@ -131,7 +139,9 @@ func newAccountLogoutCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return "Signed out. CompozyOS needs you to sign in again before it can be used on this computer.", nil
+				return humanLabel(
+					"Signed out. CompozyOS needs you to sign in again before it can be used on this computer.",
+				), nil
 			}})
 		},
 	)
@@ -157,14 +167,13 @@ func newAccountUpgradeCommand(deps commandDeps) *cobra.Command {
 			if !validAccountBrowserURL(result.URL) {
 				return errors.New("invalid checkout URL")
 			}
-			message := fmt.Sprintf("Opening checkout in your browser… (%s)", result.URL)
-			if err := deps.openBrowser(cmd.Context(), result.URL); err != nil {
-				message = "Open " + result.URL
-			}
-			return writeCommandOutput(
-				cmd,
-				outputBundle{jsonValue: result, human: func() (string, error) { return message, nil }},
-			)
+			openErr := deps.openBrowser(cmd.Context(), result.URL)
+			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
+				if openErr != nil {
+					return fmt.Sprintf(humanLabel("Open %s"), result.URL), nil
+				}
+				return fmt.Sprintf(humanLabel("Opening checkout in your browser… (%s)"), result.URL), nil
+			}})
 		},
 	)
 	cmd.Flags().BoolVar(&annual, "annual", false, "Choose annual billing")
@@ -257,7 +266,7 @@ func runAccountLogin(
 		return err
 	}
 	return writeCommandOutput(cmd, outputBundle{jsonValue: status.CLIStatus(), human: func() (string, error) {
-		return fmt.Sprintf("Signed in as %s (%s)", status.Email, accountPlanLabel(status.Plan)), nil
+		return fmt.Sprintf(humanLabel("Signed in as %s (%s)"), status.Email, accountPlanLabel(status.Plan)), nil
 	}})
 }
 
@@ -279,7 +288,10 @@ func applyLoginNews(
 	cmd *cobra.Command, deps commandDeps, client accountCommandClient, news *bool, newAccount bool,
 ) error {
 	if news == nil && newAccount && deps.inputIsTerminal(cmd.InOrStdin()) {
-		if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Email me product news and offers? [y/N] "); err != nil {
+		if _, err := fmt.Fprint(
+			cmd.ErrOrStderr(),
+			commandLabel(cmd, "Email me product news and offers? [y/N] "),
+		); err != nil {
 			return err
 		}
 		answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -287,7 +299,8 @@ func applyLoginNews(
 			return err
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
-		news = new(answer == "y" || answer == yesFlagName)
+		news = new(answer == "y" || answer == yesFlagName ||
+			(localizedCommand(cmd) && (answer == "s" || answer == humanLabel(yesFlagName))))
 	}
 	if news == nil {
 		return nil
@@ -315,7 +328,8 @@ func announceAccountLogin(
 	}
 	if _, err := fmt.Fprintf(
 		writer,
-		"Open %s\nCheck that the page shows code %s, then continue with Google or GitHub.\nWaiting for sign-in…\n",
+		commandLabel(cmd, "Open %s\nCheck that the page shows code %s, then continue with Google or GitHub.\n"+
+			"Waiting for sign-in…\n"),
 		attempt.VerificationURIComplete,
 		attempt.UserCode,
 	); err != nil {
@@ -386,13 +400,38 @@ func accountLoginFailure(code string) error {
 			Code:  code,
 			Error: "This computer is linked for remote access. Unlink it before signing in with another account.",
 		}}
-	case "", "access_denied":
-		code, message = "access_denied", "Sign-in was cancelled." //nolint:misspell // Spec copy.
+	case "", accountAccessDenied:
+		code, message = accountAccessDenied, "Sign-in was cancelled." //nolint:misspell // Spec copy.
 	}
 	return &daemonAPIError{
 		statusCode: http.StatusUnauthorized,
 		payload:    contract.ErrorPayload{Code: code, Error: message},
 	}
+}
+
+func (format OutputFormat) renderAccountExecutionError(err error) (string, bool) {
+	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
+		switch failure.payload.Code {
+		case "sign_in_required":
+			return format.label(accountSignInHint), true
+		case "installation_linked_to_other_account", "logout_requires_unlink":
+			return format.label(failure.payload.Error), true
+		case "account_login_expired", "account_operation_failed", "account_cloud_unreachable",
+			"account_suspended", "dpop_invalid", accountAccessDenied, "account_token_local_only",
+			"account_credentials_unavailable", "account_unavailable":
+			if format == OutputHuman && usePortuguese() {
+				if message, found := portugueseOutput()[failure.payload.Error]; found {
+					return format.label(humanErrorPrefix) + message, true
+				}
+			}
+		}
+	}
+	if _, ok := errors.AsType[accountExecutionError](err); ok && format == OutputHuman && usePortuguese() {
+		if message, found := portugueseOutput()[err.Error()]; found {
+			return format.label(humanErrorPrefix) + message, true
+		}
+	}
+	return "", false
 }
 
 func accountPlanLabel(plan string) string {
@@ -402,7 +441,7 @@ func accountPlanLabel(plan string) string {
 	case "pro":
 		return "Pro"
 	default:
-		return "Unknown"
+		return humanLabel("Unknown")
 	}
 }
 

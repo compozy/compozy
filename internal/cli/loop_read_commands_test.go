@@ -1396,3 +1396,109 @@ func loopExecutionTestDeps(t *testing.T, transport roundTripperFunc) commandDeps
 		readLoopExecutionResultFn: httpClient.ReadLoopExecutionResult,
 	})
 }
+
+func TestLoopExecutionLanguage(t *testing.T) {
+	t.Run("Should preserve identifiers and the cursor when translating execution fields", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := execution.Record{
+			ID: "running", LoopRunID: "loop", Kind: execution.KindGoalSegment,
+			Status: execution.StatusCompleted, Attempt: 1, TokensUsed: 2345,
+		}
+		got, err := loopExecutionsBundle(execution.List{
+			Executions: []execution.Record{record},
+			Page:       execution.Page{Total: 1234, HasMore: true, NextCursor: "finished"},
+		}).human()
+		if err != nil || !strings.Contains(got, "running") || !strings.Contains(got, "finalizada") ||
+			!strings.Contains(got, "1 de 1.234") || !strings.Contains(got, "--cursor finished") {
+			t.Fatalf("executions = %q, %v", got, err)
+		}
+		got, err = loopExecutionDetailBundle(&execution.Detail{Record: record, RecoveryCount: 3}).human()
+		if err != nil || !strings.Contains(got, "segmento do objetivo") || !strings.Contains(got, "Tokens: 2.345") {
+			t.Fatalf("execution = %q, %v", got, err)
+		}
+	})
+	t.Run("Should retain the original download cause and singular byte count", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := incompleteLoopResultError("active", 1, io.ErrShortWrite)
+		if !errors.Is(err, io.ErrShortWrite) || !strings.Contains(err.Error(), "(1 bytes)") {
+			t.Fatalf("partial result = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "resultado incompleto salvo em \"active\" (1 byte)") {
+			t.Fatalf("partial result guidance = %q", got)
+		}
+	})
+}
+
+func TestLoopEventLanguage(t *testing.T) {
+	t.Run("Should preserve IDs, sequence numbers and TOON titles", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entries := []looppkg.TimelineEntry{
+			{Kind: looppkg.RunEventNodeFailed, Seq: 1234, NodeID: "running", Title: "Step running failed"},
+			{Kind: looppkg.RunEventNeedsApproval, Seq: 1235, Title: "Approval \"test: gate\" is waiting"},
+		}
+		bundle := loopEventsOutputBundle(contract.LoopTimelineResponse{}, entries)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1234") || !strings.Contains(got, "Falha na etapa running") ||
+			!strings.Contains(got, "Aprovação \"test: gate\" pendente") {
+			t.Fatalf("events = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "Step running failed") {
+			t.Fatalf("events TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize repeated heartbeats only in human follow mode", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entry := looppkg.TimelineEntry{Kind: looppkg.RunEventTokenTick, Title: "Token usage increased ×1234"}
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		if err := writeFollowTimelineEntry(
+			cmd,
+			entry,
+		); err != nil ||
+			!strings.Contains(output.String(), "aumentou ×1.234") {
+			t.Fatalf("human follow = %q, %v", output, err)
+		}
+		cmd, output = newOutputTestCommand(t, OutputJSONL)
+		if err := writeFollowTimelineEntry(cmd, entry); err != nil || !strings.Contains(output.String(), entry.Title) {
+			t.Fatalf("JSONL follow = %q, %v", output, err)
+		}
+	})
+}
+
+func TestLoopBriefingLanguage(t *testing.T) {
+	t.Run("Should keep unblock commands intact beside the progress details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const command = "compozy loop approve active --gate running"
+		response := looppkg.Briefing{
+			RunID: "active", Status: looppkg.StatusNeedsApproval, Tone: looppkg.BriefingToneNeedsYou,
+			Headline: "This run needs attention: approval.", Detail: "2 of 3 steps are complete in round 1.",
+			Progress: looppkg.StepProgress{Round: 1, StepsDone: 2, StepsTotal: 3},
+			Blockers: []looppkg.Blocker{{Kind: "approval", Unblocker: command}},
+		}
+		got, err := loopWhyOutputBundle(response).human()
+		if err != nil || !strings.Contains(got, "atenção: aprovação") || !strings.Contains(got, "2 de 3 na rodada 1") ||
+			!strings.Contains(got, command) || !strings.Contains(got, "compozy loop events active --follow") {
+			t.Fatalf("briefing = %q, %v", got, err)
+		}
+	})
+	t.Run("Should format totals while keeping the outcome message and artifact name literal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopWhyOutputBundle(looppkg.Briefing{
+			Status: looppkg.StatusDone, Outcome: &looppkg.RunOutcome{At: fixedTestNow, Message: "running"},
+			Detail:    "running. 1 of 1 steps are complete in round 1.",
+			Progress:  looppkg.StepProgress{Round: 1, StepsDone: 1, StepsTotal: 1},
+			Usage:     looppkg.RunUsage{Tokens: 1234, CostUSD: 0.87, BudgetUsedPct: 38, Duration: "1s"},
+			Artifacts: []looppkg.RunArtifact{{Name: "active", Output: "failed"}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1 rodada") || !strings.Contains(got, "1.234 tokens · US$ 0,87") ||
+			!strings.Contains(got, "active (saída \"failed\")") || !strings.Contains(got, "running. Etapas") {
+			t.Fatalf("finished briefing = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "running. 1 of 1 steps are complete in round 1.") {
+			t.Fatalf("briefing TOON = %q, %v", toon, err)
+		}
+	})
+}

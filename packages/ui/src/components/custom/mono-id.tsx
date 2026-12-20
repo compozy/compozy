@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { CheckIcon, CopyIcon } from "../../icons";
@@ -41,12 +43,19 @@ function MonoId({
   value,
   copy = false,
   size = "default",
-  copyLabel = "Copy identifier",
-  copiedLabel = "Copied",
+  copyLabel: providedCopyLabel,
+  copiedLabel: providedCopiedLabel,
   preserveCase = false,
   className,
   ...props
 }: MonoIdProps) {
+  const locale = useLocale();
+  const copyLabel =
+    providedCopyLabel === undefined
+      ? m.ui_controls_copy_identifier({}, { locale })
+      : providedCopyLabel;
+  const copiedLabel =
+    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
   const text = preserveCase ? value : value.toLowerCase();
   return (
     <span

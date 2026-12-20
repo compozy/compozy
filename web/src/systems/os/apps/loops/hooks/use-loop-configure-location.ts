@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -6,6 +8,7 @@ import { useCurrentWindowLiveDataEnabled } from "../../../hooks/use-window-live-
 import { useLoopWindowScope } from "./use-loop-window-scope";
 
 export function useLoopConfigureLocation(name: string) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const { scope, workspaceId, search } = useLoopWindowScope();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
@@ -18,10 +21,10 @@ export function useLoopConfigureLocation(name: string) {
   useTopbarSlot({
     onBack: close,
     crumbs: [
-      { id: "loops", label: "Loops", onSelect: openLoops },
+      { id: "loops", label: m.shell_apps_loops({}, { locale }), onSelect: openLoops },
       { id: "loop", label: name, onSelect: close },
     ],
-    crumb: "Configure",
+    crumb: m.shell_apps_configure({}, { locale }),
   });
 
   return {

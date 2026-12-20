@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
@@ -110,7 +113,8 @@ function activate(
   jump: AttentionJump,
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
-  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void
+  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void,
+  locale: Locale = getLocale()
 ): void {
   if (delivery.kind === "mcp-auth") {
     openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
@@ -123,8 +127,14 @@ function activate(
     openBell();
     return;
   }
-  if (delivery.kind === "needs-you" && !isNeedsYouBadge(resolve(delivery.target.id)?.badge)) {
-    notifyUser({ message: "This session no longer needs attention.", tone: "info" });
+  if (
+    delivery.kind === "needs-you" &&
+    !isNeedsYouBadge(resolve(delivery.target.id)?.badge, locale)
+  ) {
+    notifyUser({
+      message: m.shell_commands_this_session_no_longer_needs_attention({}, { locale }),
+      tone: "info",
+    });
   }
   jump(target);
 }
@@ -159,6 +169,7 @@ export function useAttentionNotifier({
   bellOpen,
   presentToast,
 }: UseAttentionNotifierOptions): void {
+  const locale = useLocale();
   const policy = useAttentionPolicy();
   const queryClient = useQueryClient();
   const appActive = useDocumentActive();
@@ -169,7 +180,10 @@ export function useAttentionNotifier({
     void coordinator
       .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
       .catch(() =>
-        notifyUser({ message: "Couldn't open this notification. Try again.", tone: "error" })
+        notifyUser({
+          message: m.shell_commands_couldnt_open_this_notification_try_again({}, { locale }),
+          tone: "error",
+        })
       );
   };
   // Occurrences this client already told, across stream reconnects.
@@ -243,7 +257,7 @@ export function useAttentionNotifier({
           kind: "delivery",
           delivery,
           onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
         });
       }
     }
@@ -252,9 +266,9 @@ export function useAttentionNotifier({
     if (systemNotificationsArmed(policy.system) && !appActive) {
       for (const delivery of batch) {
         showSystemNotification({
-          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label),
+          ...systemNotificationContent(delivery, name => identityOfRef.current(name).label, locale),
           onActivate: () =>
-            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
         });
       }
     }

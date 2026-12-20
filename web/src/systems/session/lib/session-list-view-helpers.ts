@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   workspaceBadgeIdentity,
   type DataScope,
@@ -36,23 +38,28 @@ export const SESSION_LIST_MIN_THREADS = 10;
 export const SESSION_LIST_MAX_AUTO_PAGES = 8;
 
 /** Shown in the toolbar while the stored `manual` sort cannot apply to what is listed. */
-export const SESSION_LIST_MANUAL_SORT_NOTE =
-  "Manual order applies inside one project and profile. Group the list to use it.";
+export function sessionListManualSortNote(locale: Locale): string {
+  return m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale });
+}
 
 /** Shown when multiple computers are visible (`O3`). */
-export const SESSION_LIST_MANUAL_SORT_MULTI_COMPUTER_NOTE =
-  "Manual order applies inside one project and profile on one computer.";
+export const getSessionListManualSortMultiComputerNote =
+  m.session_list_manual_order_applies_inside_one_project_and_profile_2;
 
 /** Shown on the disabled toolbar New folder button while multiple computers are visible (`Q-G`). */
-export const SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE =
-  "Folders live on one computer. Use the + of a computer or project.";
+export const getSessionListNewFolderMultiComputerNote =
+  m.session_list_folders_live_on_one_computer_use_the_of;
 
 export function focusedScopeName(
   scope: DataScope | null,
-  workspaces: readonly { id: string; name: string }[]
+  workspaces: readonly { id: string; name: string }[],
+  locale: Locale
 ) {
-  if (scope?.kind !== "project") return "Global";
-  return workspaces.find(workspace => workspace.id === scope.workspaceId)?.name ?? "this project";
+  if (scope?.kind !== "project") return m.session_list_global({}, { locale });
+  return (
+    workspaces.find(workspace => workspace.id === scope.workspaceId)?.name ??
+    m.session_list_this_project({}, { locale })
+  );
 }
 
 export function hiddenProjectGroupKeys(
@@ -120,12 +127,13 @@ export function settledSearchCatalog<
 export function manualSortNote(
   sort: string,
   manualBlocked: boolean,
-  multiComputer = false
+  multiComputer = false,
+  locale: Locale = getLocale()
 ): string | null {
   if (sort !== "manual" || !manualBlocked) return null;
   return multiComputer
-    ? SESSION_LIST_MANUAL_SORT_MULTI_COMPUTER_NOTE
-    : SESSION_LIST_MANUAL_SORT_NOTE;
+    ? getSessionListManualSortMultiComputerNote({}, { locale })
+    : m.session_list_manual_order_applies_inside_one_project_and_profile({}, { locale });
 }
 
 export function newFolderUnavailableReason(
@@ -133,30 +141,37 @@ export function newFolderUnavailableReason(
   paired: boolean,
   breadth: { allProjects: boolean; allProfiles: boolean },
   groupBy: SessionListGroupBy,
-  multiComputer = false
+  multiComputer = false,
+  locale: Locale = getLocale()
 ): string | null {
-  if (multiComputer) return SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE;
+  if (multiComputer) return getSessionListNewFolderMultiComputerNote({}, { locale });
   if (groupBy === "project" && breadth.allProjects) {
     return breadth.allProfiles
-      ? "Project folders belong to one profile. Choose a profile to add one."
+      ? m.session_list_project_folders_belong_to_one_profile_choose_a({}, { locale })
       : null;
   }
-  if (!flat) return "Add a folder from a group's +.";
+  if (!flat) return m.session_list_add_a_folder_from_a_groups({}, { locale });
   if (paired) return null;
   const axes = availableSessionListGroupBys(breadth).filter(option => option !== "none");
   return axes.length === 0
-    ? "Folders live inside one project and profile."
-    : `Folders live inside one project and profile. Group by ${axes.join(" or ")} to add one.`;
+    ? m.session_list_folders_live_inside_one_project_and_profile({}, { locale })
+    : m.session_list_folders_live_inside_one_project_and_profile_group(
+        {
+          value: axes.join(m.session_list_or({}, { locale })),
+        },
+        { locale }
+      );
 }
 
 export function sessionBadgeResolver(
   workspaces: readonly { id: string; name: string }[],
-  isRemote = false
+  isRemote: boolean,
+  locale: Locale
 ): (session: SessionPayload) => WorkspaceBadgeIdentity {
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
   if (isRemote) {
     return (session: SessionPayload) =>
-      computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true });
+      computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, { isRemote: true });
   }
-  return (session: SessionPayload) => workspaceBadgeIdentity(session.workspace_id, names);
+  return (session: SessionPayload) => workspaceBadgeIdentity(session.workspace_id, names, locale);
 }

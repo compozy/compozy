@@ -1,10 +1,14 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 export function createClientId(): string {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === "function") {
     return cryptoApi.randomUUID();
   }
   if (typeof cryptoApi?.getRandomValues !== "function") {
-    throw new Error("Browser cryptography is required to create a client identifier");
+    throw new Error(
+      m.web_core_browser_cryptography_is_required_to_create_a_client({}, { locale: getLocale() })
+    );
   }
 
   const bytes = cryptoApi.getRandomValues(new Uint8Array(16));

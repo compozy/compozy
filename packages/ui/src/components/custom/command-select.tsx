@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
@@ -77,11 +79,16 @@ function CommandSelectShell({
   className,
   commandProps,
   inputProps,
-  inputPlaceholder = "Search...",
+  inputPlaceholder: providedInputPlaceholder,
   align = "start",
   initialFocus,
   ...props
 }: CommandSelectShellProps) {
+  const locale = useLocale();
+  const inputPlaceholder =
+    providedInputPlaceholder === undefined
+      ? m.ui_controls_search({}, { locale })
+      : providedInputPlaceholder;
   // The search field owns focus on open so typing and arrow keys reach the list.
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const mergedInputRef = useMergedRefs(inputRef, inputProps?.ref);

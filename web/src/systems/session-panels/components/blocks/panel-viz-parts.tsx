@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { HelpTip, type RunTransitLinkSlotProps } from "@compozy/ui";
 import { useRouter } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
@@ -9,10 +11,18 @@ import type { PanelBlock } from "../../types";
  * block's `subtitle`. Live status never goes into the tip.
  */
 export function PanelVizHelp({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   if (!block.subtitle) return null;
   const title = block.title ?? "";
   return (
-    <HelpTip label={title ? `About ${title.toLowerCase()}` : "About this view"}>
+    <HelpTip
+      label={
+        title
+          ? m.panels_about_value({ value: title.toLowerCase() }, { locale })
+          : m.panels_about_this_view({}, { locale })
+      }
+    >
       {block.subtitle}
     </HelpTip>
   );

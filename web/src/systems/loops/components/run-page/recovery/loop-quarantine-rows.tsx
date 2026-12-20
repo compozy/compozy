@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, MoreHorizontal, Pencil, ShieldAlert } from "@compozy/ui/icons";
 
 import {
@@ -48,20 +51,30 @@ function nodeRowKey(node: LoopNodeLifecycle): string {
   return `${node.nodeId}${node.itemIndex === null ? "" : `-${node.itemIndex}`}-g${node.generation}`;
 }
 
-function genericDetail(attempts: number, runEnded: boolean): string {
-  const lead = attempts > 0 ? `Needs a decision after ${attempts} tries.` : "Needs a decision.";
-  return runEnded ? `${lead} This run has ended.` : `${lead} Retry it once the problem is fixed.`;
+function genericDetail(attempts: number, runEnded: boolean, locale = getLocale()): string {
+  const lead =
+    attempts === 1
+      ? m.loops_one_try_needed({}, { locale })
+      : attempts > 0
+        ? m.loops_needs_a_decision_after_attempts_tries({ attempts }, { locale })
+        : m.loops_needs_a_decision_3({}, { locale });
+  return runEnded
+    ? m.loops_lead_this_run_has_ended({ lead }, { locale })
+    : m.loops_lead_retry_it_once_the_problem_is_fixed({ lead }, { locale });
 }
 
-function resolveCausePrimaryAction(params: {
-  group: QuarantineCauseGroup;
-  copy: QuarantineReasonCopy;
-  partialChanged: boolean;
-  runEnded: boolean;
-  onGroupAction?: (request: LoopQuarantineGroupAction) => void;
-  onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
-  onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
-}): CausePrimaryAction | null {
+function resolveCausePrimaryAction(
+  params: {
+    group: QuarantineCauseGroup;
+    copy: QuarantineReasonCopy;
+    partialChanged: boolean;
+    runEnded: boolean;
+    onGroupAction?: (request: LoopQuarantineGroupAction) => void;
+    onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
+    onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
+  },
+  locale = getLocale()
+): CausePrimaryAction | null {
   const {
     group,
     copy,
@@ -84,7 +97,11 @@ function resolveCausePrimaryAction(params: {
       };
     }
     if (!onSingleNodeVerb) return null;
-    return { label: "Retry…", onClick: () => onSingleNodeVerb("requeue", singleNode), testId };
+    return {
+      label: m.loops_retry({}, { locale }),
+      onClick: () => onSingleNodeVerb("requeue", singleNode),
+      testId,
+    };
   }
   if (!onGroupAction) return null;
   if (group.isWatchReason && group.changedCount === 0) {
@@ -94,21 +111,33 @@ function resolveCausePrimaryAction(params: {
       testId,
     };
   }
-  const label = partialChanged ? `Retry the ${group.changedCount} changed…` : "Retry all…";
+  const label = partialChanged
+    ? m.loops_retry_the_changedcount_changed({ changedCount: group.changedCount }, { locale })
+    : m.loops_retry_all({}, { locale });
   return { label, onClick: () => onGroupAction({ action: "requeue", group }), testId };
 }
 
 function resolveCauseStatusBadge(
   group: QuarantineCauseGroup,
   partialChanged: boolean,
-  allChanged: boolean
+  allChanged: boolean,
+  locale = getLocale()
 ): { label: string; tone: "warning" | "info" } | null {
   const count = group.nodes.length;
   if (partialChanged) {
-    return { label: `${group.changedCount} of ${count} changed`, tone: "warning" };
+    return {
+      label: m.loops_changedcount_of_count_changed(
+        { changedCount: group.changedCount, count },
+        { locale }
+      ),
+      tone: "warning",
+    };
   }
   if (group.isWatchReason && allChanged) {
-    return { label: count === 1 ? "Changed" : "All changed", tone: "info" };
+    return {
+      label: count === 1 ? m.loops_changed({}, { locale }) : m.loops_all_changed({}, { locale }),
+      tone: "info",
+    };
   }
   return null;
 }
@@ -131,6 +160,8 @@ export function LoopQuarantineRows({
   onSingleWatchAmend,
   onSingleNodeVerb,
 }: LoopQuarantineRowsProps) {
+  const locale = useLocale();
+
   const { groups, genericNodes } = partitionQuarantinedNodes(nodes);
 
   return (
@@ -162,19 +193,19 @@ export function LoopQuarantineRows({
             <StateGlyph className="mt-1" state="attention" />
             <div className="min-w-0 flex-1">
               <div className="text-ws-name font-medium text-fg-strong">
-                {node.label} needs a decision
+                {node.label} {m.loops_needs_a_decision({}, { locale })}
               </div>
               <p
                 className="mt-1 max-w-[62ch] text-small-body leading-relaxed text-muted-foreground"
                 data-testid={`loop-run-needs-quarantine-detail-${rowKey}`}
               >
-                {genericDetail(attempts, runEnded)}
+                {genericDetail(attempts, runEnded, locale)}
               </p>
             </div>
             <span className="flex shrink-0 items-center gap-2 pt-0.5">
               {node.quarantinedAt ? (
                 <span className="font-mono text-mono-id whitespace-nowrap text-subtle">
-                  {formatRelativeTime(node.quarantinedAt)}
+                  {formatRelativeTime(node.quarantinedAt, undefined, locale)}
                 </span>
               ) : null}
               {onOpenQuarantine ? (
@@ -187,7 +218,7 @@ export function LoopQuarantineRows({
                   variant="secondary"
                 >
                   <ShieldAlert aria-hidden="true" className="size-3.5" />
-                  View details
+                  {m.loops_view_details({}, { locale })}
                 </Button>
               ) : null}
             </span>
@@ -210,7 +241,7 @@ interface QuarantineCauseRowProps {
   onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
 }
 
-function resolveCauseRowModel(props: QuarantineCauseRowProps) {
+function resolveCauseRowModel(props: QuarantineCauseRowProps, locale = getLocale()) {
   const {
     group,
     runEnded,
@@ -221,35 +252,48 @@ function resolveCauseRowModel(props: QuarantineCauseRowProps) {
     onSingleNodeVerb,
   } = props;
   const { singleNode } = group;
-  const copy = quarantineReasonCopy(group.reason, group.nodes.length, singleNode?.label);
+  const copy = quarantineReasonCopy(group.reason, group.nodes.length, singleNode?.label, locale);
   const partialChanged = group.isWatchReason && group.changedCount > 0 && group.leftCount > 0;
   const allChanged = !group.isWatchReason || group.leftCount === 0;
-  const primary = resolveCausePrimaryAction({
-    group,
-    copy,
-    partialChanged,
-    runEnded,
-    onGroupAction,
-    onSingleWatchAmend,
-    onSingleNodeVerb,
-  });
-  const badge = resolveCauseStatusBadge(group, partialChanged, allChanged);
+  const primary = resolveCausePrimaryAction(
+    {
+      group,
+      copy,
+      partialChanged,
+      runEnded,
+      onGroupAction,
+      onSingleWatchAmend,
+      onSingleNodeVerb,
+    },
+    locale
+  );
+  const badge = resolveCauseStatusBadge(group, partialChanged, allChanged, locale);
   const reviewAction = singleNode
     ? onOpenQuarantine
-      ? { label: "Review", onClick: () => onOpenQuarantine(singleNode.nodeId) }
+      ? {
+          label: m.loops_review({}, { locale }),
+          onClick: () => onOpenQuarantine(singleNode.nodeId),
+        }
       : null
     : onOpenQuarantineGroup
-      ? { label: "Review steps", onClick: () => onOpenQuarantineGroup(group.reason) }
+      ? {
+          label: m.loops_review_steps({}, { locale }),
+          onClick: () => onOpenQuarantineGroup(group.reason),
+        }
       : null;
   const showMenu = !runEnded && (singleNode ? Boolean(onSingleNodeVerb) : Boolean(onGroupAction));
-  const detailText = runEnded ? `${copy.detail} This run has ended.` : copy.detail;
+  const detailText = runEnded
+    ? m.loops_detail_this_run_has_ended({ detail: copy.detail }, { locale })
+    : copy.detail;
   return { copy, partialChanged, allChanged, primary, badge, reviewAction, showMenu, detailText };
 }
 
 function QuarantineCauseRow(props: QuarantineCauseRowProps) {
+  const locale = useLocale();
+
   const { group, borderTop, isPending, onGroupAction, onSingleWatchAmend, onSingleNodeVerb } =
     props;
-  const model = resolveCauseRowModel(props);
+  const model = resolveCauseRowModel(props, locale);
 
   return (
     <div
@@ -327,20 +371,22 @@ function QuarantineCauseMenu({
   onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
   onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
 }) {
+  const locale = useLocale();
+
   const singleNode = group.singleNode;
   const showChangeInMenu = group.isWatchReason && (partialChanged || allChanged);
   const changeMenuLabel = singleNode
-    ? "Change again…"
+    ? m.loops_change_again({}, { locale })
     : partialChanged
-      ? `Change the ${group.leftCount} left…`
-      : "Change all…";
+      ? m.loops_change_the_leftcount_left({ leftCount: group.leftCount }, { locale })
+      : m.loops_change_all({}, { locale });
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label={`More actions for ${group.reason}`}
+            aria-label={m.loops_more_actions_for_reason({ reason: group.reason }, { locale })}
             data-testid={`loop-quarantine-cause-menu-${group.reason}`}
             disabled={isPending}
             size="sm"
@@ -376,7 +422,7 @@ function QuarantineCauseMenu({
           }}
         >
           <Ban aria-hidden="true" className="size-3.5" />
-          {singleNode ? "Cancel…" : "Cancel all…"}
+          {singleNode ? m.loops_cancel({}, { locale }) : m.loops_cancel_all({}, { locale })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

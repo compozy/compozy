@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/email"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 func (s *Service) PatchAccountEmail(
@@ -198,7 +199,7 @@ func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountE
 		}
 		if account.State != accountDeleting {
 			key := event.Type + "/" + strconv.FormatInt(entry.ID, 10)
-			msg := s.securityEmail(account.Email, entry.ID, event)
+			msg := s.securityEmail(account, entry.ID, event)
 			if err := s.config.Email.Send(ctx, key, msg); err != nil {
 				return err
 			}
@@ -207,17 +208,21 @@ func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountE
 	})
 }
 
-func (s *Service) securityEmail(address string, id int64, event store.AccountEmail) email.Message {
+func (s *Service) securityEmail(account store.AuthAccount, id int64, event store.AccountEmail) email.Message {
+	locale := uilocale.Locale(account.Locale)
 	if event.Type == store.EventAccountSuspended {
-		return email.Message{To: address, Subject: "Your CompozyOS account was suspended",
-			Text: "This account is suspended. Contact support@compozy.com."}
+		return email.Message{
+			To: account.Email, Subject: locale.Text("native_cloud_mail_suspension_subject"),
+			Text: locale.Text("native_cloud_mail_suspension_body"),
+		}
 	}
-	name, location := event.Notice.Name, cmp.Or(event.Notice.Location, "Unknown location")
 	link := s.config.Issuer + "/account/sign-ins/" + strconv.FormatInt(id, 10)
 	return email.Message{
-		To:      address,
-		Subject: "New sign-in to CompozyOS on " + name + " (" + location + ")",
-		Text: "A device signed in to your CompozyOS account. " +
-			"If this wasn’t you, sign in again to revoke this device:\n" + link,
+		To: account.Email,
+		Subject: locale.Format("native_cloud_mail_sign_in_subject", map[string]string{
+			"device":   cmp.Or(event.Notice.Name, locale.Text("native_cloud_mail_device")),
+			"location": cmp.Or(event.Notice.Location, locale.Text("native_cloud_mail_unknown_location")),
+		}),
+		Text: locale.Format("native_cloud_mail_sign_in_body", map[string]string{"link": link}),
 	}
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** What every editor shows around its form: loading, a failed read, and who owns the file. */
 import { Info, TriangleAlert } from "@compozy/ui/icons";
 
@@ -17,11 +19,13 @@ export function EditorLoading({ label }: { label: string }) {
 }
 
 export function EditorLoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={onRetry} type="button" variant="secondary">
-          Try again
+          {m.agent_editors_try_again({}, { locale })}
         </Button>
       }
       fill={false}
@@ -32,21 +36,28 @@ export function EditorLoadError({ title, onRetry }: { title: string; onRetry: ()
 }
 
 export function ReadOnlyNotice({ agent }: { agent: AgentPayload }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="info">
       <Info aria-hidden="true" className="size-4" />
       <AlertDescription>
-        {`${formatAgentOwner(agent)} owns this agent, so you can read this page but not change it.`}
+        {m.agent_editors_format_agent_owner_owns_this_agent_so_you(
+          { format_agent_owner: String(formatAgentOwner(agent, locale)) },
+          { locale }
+        )}
       </AlertDescription>
     </Alert>
   );
 }
 
 export function FileBlockNotice({ block }: { block: FileBlock }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="info">
       <Info aria-hidden="true" className="size-4" />
-      <AlertDescription>{fileBlockCopy(block)}</AlertDescription>
+      <AlertDescription>{fileBlockCopy(block, locale)}</AlertDescription>
     </Alert>
   );
 }

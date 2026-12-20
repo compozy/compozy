@@ -1,8 +1,9 @@
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, Field, FieldLabel, RadioCard } from "@compozy/ui";
 
-import { AGENT_WORKSPACE_ACCESS_COPY } from "../lib/agent-access-copy";
+import { agentWorkspaceAccessCopy } from "../lib/agent-access-copy";
 import {
   agentWorkspaceAccessEditable,
   type AgentSettingsDraft,
@@ -16,11 +17,6 @@ export interface AgentSettingsWorkspaceAccessFieldProps {
   onPatch: (patch: Partial<AgentSettingsDraft>) => void;
 }
 
-const OPTIONS: { value: AgentWorkspaceAccess; copy: { title: string; description: string } }[] = [
-  { value: "", copy: AGENT_WORKSPACE_ACCESS_COPY.default },
-  { value: "unrestricted", copy: AGENT_WORKSPACE_ACCESS_COPY.unrestricted },
-];
-
 /**
  * The per-agent workspace grant (USW S6). Unrestricted shows an inline warning
  * and saves without an extra dialog; definitions from a marketplace or an
@@ -32,19 +28,24 @@ export function AgentSettingsWorkspaceAccessField({
   readOnly,
   onPatch,
 }: AgentSettingsWorkspaceAccessFieldProps) {
+  const locale = useLocale();
+  const copy = agentWorkspaceAccessCopy(locale);
+  const options: { value: AgentWorkspaceAccess; copy: { title: string; description: string } }[] = [
+    { value: "", copy: copy.default },
+    { value: "unrestricted", copy: copy.unrestricted },
+  ];
+
   const editable = agentWorkspaceAccessEditable(draft);
   const locked = readOnly || !editable;
   return (
     <Field data-testid="agent-settings-workspace-access">
-      <FieldLabel id="agent-settings-workspace-access-label">
-        {AGENT_WORKSPACE_ACCESS_COPY.label}
-      </FieldLabel>
+      <FieldLabel id="agent-settings-workspace-access-label">{copy.label}</FieldLabel>
       <div
         aria-labelledby="agent-settings-workspace-access-label"
         className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-2"
         role="radiogroup"
       >
-        {OPTIONS.map(option => (
+        {options.map(option => (
           <RadioCard
             key={option.value || "default"}
             aria-disabled={locked || undefined}
@@ -64,12 +65,12 @@ export function AgentSettingsWorkspaceAccessField({
           className="text-small-body text-muted-foreground"
           data-testid="agent-settings-workspace-access-readonly"
         >
-          {AGENT_WORKSPACE_ACCESS_COPY.readOnlyNote}
+          {copy.readOnlyNote}
         </p>
       ) : draft.workspaceAccess === "unrestricted" ? (
         <Alert data-testid="agent-settings-workspace-access-warning" variant="warning">
           <AlertTriangle aria-hidden="true" className="size-4" />
-          <AlertDescription>{AGENT_WORKSPACE_ACCESS_COPY.warning}</AlertDescription>
+          <AlertDescription>{copy.warning}</AlertDescription>
         </Alert>
       ) : null}
     </Field>

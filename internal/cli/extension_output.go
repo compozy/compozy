@@ -43,13 +43,13 @@ func extensionListBundle(items []ExtensionRecord) outputBundle {
 			return []string{
 				stringOrDash(item.Name),
 				stringOrDash(item.Version),
-				stringOrDash(extensionUpdateLabel(item.UpdateAvailable, item.RemoteVersion)),
+				stringOrDash(humanLabel(extensionUpdateLabel(item.UpdateAvailable, item.RemoteVersion))),
 				stringOrDash(item.Type),
-				stringOrDash(item.State),
+				stringOrDash(humanLabel(item.State)),
 				stringOrDash(item.Source),
 				stringOrDash(strings.Join(item.MissingEnv, ", ")),
 				stringOrDash(strings.Join(item.Capabilities, ", ")),
-				stringOrDash(extensionUnmetDependenciesLabel(item.UnmetDependencies, ", ")),
+				stringOrDash(extensionUnmetDependenciesLabel(item.UnmetDependencies, OutputHuman)),
 			}
 		},
 		func(item ExtensionRecord) []string {
@@ -62,7 +62,7 @@ func extensionListBundle(items []ExtensionRecord) outputBundle {
 				item.Source,
 				strings.Join(item.MissingEnv, "|"),
 				strings.Join(item.Capabilities, "|"),
-				extensionUnmetDependenciesLabel(item.UnmetDependencies, "|"),
+				extensionUnmetDependenciesLabel(item.UnmetDependencies, OutputToon),
 			}
 		},
 	)
@@ -123,9 +123,9 @@ func extensionBundle(item *ExtensionRecord) outputBundle {
 				strings.Join(item.MissingEnv, "|"),
 				fmt.Sprintf("%d", item.ConsecutiveFailures),
 				fmt.Sprintf("%d", item.RestartBackoffMS),
-				extensionRuntimeSummary(item),
+				extensionRuntimeSummary(item, OutputToon),
 				string(diagnosticsJSON),
-				extensionUnmetDependenciesLabel(item.UnmetDependencies, "|"),
+				extensionUnmetDependenciesLabel(item.UnmetDependencies, OutputToon),
 			}), nil
 		},
 	}
@@ -143,28 +143,28 @@ func extensionHumanDetail(item *ExtensionRecord, includeFormat bool) string {
 	rows = append(
 		rows,
 		keyValue{Label: authoredContextSourceValue, Value: stringOrDash(item.Source)},
-		keyValue{Label: extensionEnabledValue, Value: fmt.Sprintf("%t", item.Enabled)},
-		keyValue{Label: authoredContextStateValue, Value: stringOrDash(item.State)},
-		keyValue{Label: "Daemon", Value: boolLabel(item.DaemonRunning, "running", "offline")},
+		keyValue{Label: extensionEnabledValue, Value: humanBool(item.Enabled)},
+		keyValue{Label: authoredContextStateValue, Value: stringOrDash(humanLabel(item.State))},
+		keyValue{Label: "Daemon", Value: humanLabel(boolLabel(item.DaemonRunning, "running", "offline"))},
 		keyValue{Label: cliPIDValue, Value: intOrDash(item.PID)},
 		keyValue{Label: cliUptimeValue, Value: stringOrDash(formatExtensionUptime(item.UptimeSeconds))},
 		keyValue{
 			Label: extensionHealthValue,
-			Value: stringOrDash(joinExtensionHealth(item.Health, item.HealthMessage)),
+			Value: stringOrDash(joinExtensionHealth(humanLabel(item.Health), item.HealthMessage)),
 		},
 		keyValue{Label: extensionCapabilitiesValue, Value: stringOrDash(strings.Join(item.Capabilities, ", "))},
 		keyValue{Label: installPermissionsValue, Value: stringOrDash(strings.Join(item.Permissions, ", "))},
 		keyValue{Label: "Requires Env", Value: stringOrDash(strings.Join(item.RequiresEnv, ", "))},
 		keyValue{Label: "Missing Env", Value: stringOrDash(strings.Join(item.MissingEnv, ", "))},
-		keyValue{Label: "Consecutive Failures", Value: fmt.Sprintf("%d", item.ConsecutiveFailures)},
-		keyValue{Label: "Restart Backoff", Value: formatExtensionBackoff(item.RestartBackoffMS)},
-		keyValue{Label: "Summary", Value: extensionRuntimeSummary(item)},
+		keyValue{Label: "Consecutive Failures", Value: humanNumber(int64(item.ConsecutiveFailures))},
+		keyValue{Label: "Restart Backoff", Value: OutputHuman.extensionBackoff(item.RestartBackoffMS)},
+		keyValue{Label: "Summary", Value: extensionRuntimeSummary(item, OutputHuman)},
 		keyValue{Label: "Last Error", Value: stringOrDash(item.LastError)},
 	)
 	if len(item.UnmetDependencies) > 0 {
 		rows = append(rows, keyValue{
 			Label: extensionUnmetDependenciesValue,
-			Value: extensionUnmetDependenciesLabel(item.UnmetDependencies, ", "),
+			Value: extensionUnmetDependenciesLabel(item.UnmetDependencies, OutputHuman),
 		})
 	}
 	blocks := []string{renderHumanSection("Extension", rows)}
@@ -185,7 +185,7 @@ func extensionEnableBundle(result *ExtensionEnableRecord) outputBundle {
 			if err != nil {
 				return "", err
 			}
-			blocks := []string{fmt.Sprintf("✓ Enabled %s", strings.TrimSpace(result.Extension.Name))}
+			blocks := []string{fmt.Sprintf(humanLabel("✓ Enabled %s"), strings.TrimSpace(result.Extension.Name))}
 			if len(result.AutomationStarted) > 0 {
 				automation := renderHumanSection("Automation started", []keyValue{
 					{Label: "Definitions", Value: strings.Join(result.AutomationStarted, ", ")},
@@ -211,10 +211,10 @@ func extensionEnableBundle(result *ExtensionEnableRecord) outputBundle {
 
 func extensionEnableNextStep(item *ExtensionRecord) string {
 	if len(item.MissingEnv) > 0 {
-		return "next: compozy extension secrets set " + strings.TrimSpace(item.Name) +
+		return humanLabel(extensionNextLabel) + "compozy extension secrets set " + strings.TrimSpace(item.Name) +
 			" --env " + strings.TrimSpace(item.MissingEnv[0])
 	}
-	return "next: compozy extension status " + strings.TrimSpace(item.Name)
+	return humanLabel(extensionNextLabel) + extensionStatusCommandPrefix + strings.TrimSpace(item.Name)
 }
 
 func extensionSuccessBundle(verb string, item *ExtensionRecord) outputBundle {
@@ -226,8 +226,8 @@ func extensionSuccessBundle(verb string, item *ExtensionRecord) outputBundle {
 			return "", err
 		}
 		return renderHumanBlocks(
-			fmt.Sprintf("✓ %s %s", strings.TrimSpace(verb), strings.TrimSpace(item.Name)),
-			"next: "+extensionSuccessNextCommand(verb, item.Name),
+			fmt.Sprintf("✓ %s %s", humanLabel(strings.TrimSpace(verb)), strings.TrimSpace(item.Name)),
+			humanLabel(extensionNextLabel)+extensionSuccessNextCommand(verb, item.Name),
 			detail,
 		), nil
 	}
@@ -240,7 +240,7 @@ func extensionSuccessNextCommand(verb string, name string) string {
 	case extensionDevVerb, extensionReloadVerb:
 		return "compozy extension logs " + trimmedName + " --follow"
 	default:
-		return "compozy extension status " + trimmedName
+		return extensionStatusCommandPrefix + trimmedName
 	}
 }
 
@@ -254,41 +254,56 @@ func extensionUpdateLabel(available bool, remoteVersion string) string {
 	return extensionUpdateAvailable
 }
 
-func formatExtensionBackoff(milliseconds int64) string {
+func (format OutputFormat) extensionBackoff(milliseconds int64) string {
 	if milliseconds <= 0 {
 		return "0s"
 	}
 	if milliseconds > math.MaxInt64/int64(time.Millisecond) {
-		return fmt.Sprintf("%dms", milliseconds)
+		return format.number(milliseconds) + "ms"
 	}
-	return (time.Duration(milliseconds) * time.Millisecond).String()
+	duration := (time.Duration(milliseconds) * time.Millisecond).String()
+	if format == OutputHuman {
+		return humanDuration(duration)
+	}
+	return duration
 }
 
-func extensionRuntimeSummary(item *ExtensionRecord) string {
+func extensionRuntimeSummary(item *ExtensionRecord, format OutputFormat) string {
+	localized := format == OutputHuman && usePortuguese()
 	if item.ConsecutiveFailures > 0 {
-		return fmt.Sprintf(
-			"crash-looping (%d failures, backoff %s)",
-			item.ConsecutiveFailures,
-			formatExtensionBackoff(item.RestartBackoffMS),
-		)
-	}
-	if !item.Enabled {
-		return daemonDisabledKey
-	}
-	if item.DaemonRunning && strings.EqualFold(strings.TrimSpace(item.Health), "healthy") {
-		if skipped := extensionSkippedComponentCount(item.Diagnostics); skipped > 0 {
-			component := "components"
-			if skipped == 1 {
-				component = cliComponentKey
-			}
-			return fmt.Sprintf("running (%d %s skipped)", skipped, component)
+		wait := format.extensionBackoff(item.RestartBackoffMS)
+		if !localized {
+			return fmt.Sprintf("crash-looping (%d failures, backoff %s)", item.ConsecutiveFailures, wait)
 		}
-		return "running and healthy"
+		label := "crash-looping (%s failures, backoff %s)"
+		if item.ConsecutiveFailures == 1 {
+			label = "crash-looping (%s failure, backoff %s)"
+		}
+		return fmt.Sprintf(humanLabel(label), humanNumber(int64(item.ConsecutiveFailures)), wait)
 	}
-	if state := strings.TrimSpace(item.State); state != "" {
-		return state
+	state := strings.TrimSpace(item.State)
+	switch {
+	case !item.Enabled:
+		state = daemonDisabledKey
+	case item.DaemonRunning && strings.EqualFold(strings.TrimSpace(item.Health), "healthy"):
+		if skipped := extensionSkippedComponentCount(item.Diagnostics); skipped > 0 {
+			label := "running (%s components skipped)"
+			if skipped == 1 {
+				label = "running (%s component skipped)"
+			}
+			if localized {
+				return fmt.Sprintf(humanLabel(label), humanNumber(int64(skipped)))
+			}
+			return fmt.Sprintf(label, fmt.Sprint(skipped))
+		}
+		state = "running and healthy"
+	case state == "":
+		state = extensionRuntimeUnknown
 	}
-	return extensionRuntimeUnknown
+	if localized {
+		return humanLabel(state)
+	}
+	return state
 }
 
 func formatExtensionUptime(seconds int64) string {
@@ -306,9 +321,9 @@ func formatExtensionUptime(seconds int64) string {
 	hours := seconds / int64(time.Hour/time.Second)
 	minutes := seconds % int64(time.Hour/time.Second) / int64(time.Minute/time.Second)
 	if minutes == 0 {
-		return fmt.Sprintf("%dh", hours)
+		return humanNumber(hours) + "h"
 	}
-	return fmt.Sprintf("%dh %dm", hours, minutes)
+	return fmt.Sprintf("%sh %dm", humanNumber(hours), minutes)
 }
 
 func joinExtensionHealth(health string, message string) string {
@@ -333,11 +348,11 @@ func extensionProvenanceBundle(item ExtensionProvenanceRecord) outputBundle {
 				{Label: "Installed From", Value: stringOrDash(item.InstalledFrom)},
 				{Label: "Source URL", Value: stringOrDash(item.SourceURL)},
 				{Label: "Checksum", Value: stringOrDash(item.ChecksumSHA256)},
-				{Label: "Checksum Verified", Value: fmt.Sprintf("%t", item.ChecksumVerified)},
-				{Label: "Registry Tier", Value: stringOrDash(item.RegistryTier)},
-				{Label: "Allow Unverified", Value: fmt.Sprintf("%t", item.AllowUnverified)},
+				{Label: "Checksum Verified", Value: humanBool(item.ChecksumVerified)},
+				{Label: "Registry Tier", Value: stringOrDash(humanLabel(item.RegistryTier))},
+				{Label: "Allow Unverified", Value: humanBool(item.AllowUnverified)},
 				{Label: "Installed By", Value: stringOrDash(item.InstalledBy)},
-				{Label: "Trust", Value: stringOrDash(extensionTrustDecisionLabel(item.Trust))},
+				{Label: "Trust", Value: stringOrDash(humanLabel(extensionTrustDecisionLabel(item.Trust)))},
 				{Label: "Permissions", Value: stringOrDash(strings.Join(item.Permissions, ", "))},
 			}), nil
 		},
@@ -384,15 +399,25 @@ func boolLabel(value bool, whenTrue string, whenFalse string) string {
 }
 
 const (
+	extensionStatusCommandPrefix    = "compozy extension status "
+	extensionNextLabel              = "next: "
 	extensionUnmetDependenciesValue = "Unmet Dependencies"
 	extensionUnmetDependenciesKey   = "unmet_dependencies"
 )
 
 // extensionUnmetDependenciesLabel lists the experimental unmet dependencies as "name (state)".
-func extensionUnmetDependenciesLabel(items []contract.ExtensionDependencyPayload, separator string) string {
+func extensionUnmetDependenciesLabel(items []contract.ExtensionDependencyPayload, format OutputFormat) string {
+	separator := "|"
+	if format == OutputHuman {
+		separator = ", "
+	}
 	labels := make([]string, 0, len(items))
 	for _, item := range items {
-		labels = append(labels, item.Name+" ("+item.State+")")
+		state := item.State
+		if format == OutputHuman {
+			state = humanLabel(state)
+		}
+		labels = append(labels, item.Name+" ("+state+")")
 	}
 	return strings.Join(labels, separator)
 }

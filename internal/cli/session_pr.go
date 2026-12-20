@@ -2,10 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -51,7 +51,7 @@ func newSessionPRCommand(deps commandDeps) *cobra.Command {
 			if refresh {
 				refresher, ok := client.(sessionPullRequestClient)
 				if !ok {
-					return errors.New("cli: pull request refresh is unavailable")
+					return cliErrorf("cli: pull request refresh is unavailable")
 				}
 				result, err = refresher.RefreshSessionPullRequest(cmd.Context(), args[0])
 			} else {
@@ -81,8 +81,8 @@ func newSessionPRCommand(deps commandDeps) *cobra.Command {
 				cmd,
 				outputBundle{
 					jsonValue: result,
-					human:     func() (string, error) { return sessionPRText(result), nil },
-					toon:      func() (string, error) { return sessionPRText(result), nil },
+					human:     func() (string, error) { return sessionPRText(result, OutputHuman), nil },
+					toon:      func() (string, error) { return sessionPRText(result, OutputToon), nil },
 				},
 			)
 		},
@@ -91,32 +91,32 @@ func newSessionPRCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func sessionPRText(result contract.SessionPullRequestResponse) string {
+func sessionPRText(result contract.SessionPullRequestResponse, format OutputFormat) string {
 	if result.Branch == "" {
-		return "No branch linked to this session.\n"
+		return format.label("No branch linked to this session.\n")
 	}
-	lookup := statusOTelPending
+	lookup := format.label(statusOTelPending)
 	if result.PullRequestLookup != nil {
-		lookup = string(result.PullRequestLookup.State)
+		lookup = format.label(string(result.PullRequestLookup.State))
 		if result.PullRequestLookup.Stale {
-			lookup += " (stale)"
+			lookup += format.label(" (stale)")
 		}
 		if result.PullRequestLookup.Cause != "" {
 			lookup += ": " + result.PullRequestLookup.Cause
 		}
 	}
 	if result.PullRequest == nil {
-		return fmt.Sprintf("Branch: %s\nPull request: none\nLookup: %s\n", result.Branch, lookup)
+		return fmt.Sprintf(format.label("Branch: %s\nPull request: none\nLookup: %s\n"), result.Branch, lookup)
 	}
 	pr := result.PullRequest
 	return fmt.Sprintf(
-		"Branch: %s\nPR #%d: %s\nState: %s\nChecks: %s\nReady to merge: %t\nLookup: %s\n",
+		format.label("Branch: %s\nPR #%d: %s\nState: %s\nChecks: %s\nReady to merge: %s\nLookup: %s\n"),
 		result.Branch,
 		pr.Number,
 		pr.URL,
-		pr.State,
-		pr.Checks.State,
-		pr.ReadyToMerge,
+		format.label(string(pr.State)),
+		format.label(string(pr.Checks.State)),
+		format.label(strconv.FormatBool(pr.ReadyToMerge)),
 		lookup,
 	)
 }

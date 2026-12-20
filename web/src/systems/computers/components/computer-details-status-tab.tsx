@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 import { Copy, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
 
@@ -18,15 +21,20 @@ import {
 } from "@compozy/ui";
 
 import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
-import { buildHealthyDiagnosisSteps } from "../mocks/remote-computers-fixtures-lane-b";
+import { buildHealthyDiagnosisSteps } from "../lib/computer-setup-steps";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
 const GB = 1024 * 1024 * 1024;
 
-function formatGb(bytes: number): string {
+function formatGb(bytes: number, locale: Locale): string {
   const gb = bytes / GB;
-  return gb >= 100 ? `${Math.round(gb)}` : gb.toFixed(1);
+  const digits = gb >= 100 ? 0 : 1;
+  return gb.toLocaleString(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
 }
 
 function formatPlatform(platform: ComputerFixture["platform"]): string {
@@ -44,17 +52,35 @@ function formatPlatform(platform: ComputerFixture["platform"]): string {
   }
 }
 
-function buildDiagnosticsText(computer: ComputerFixture): string {
+function buildDiagnosticsText(computer: ComputerFixture, locale: Locale = getLocale()): string {
   const lines = [
-    `Computer: ${computer.name} (${computer.id})`,
-    `Status: ${computer.status}`,
-    `Version: ${computer.version}`,
-    `Platform: ${computer.platform}`,
-    `Last connected: ${computer.lastConnectedLabel}`,
+    m.computers_computer_name_id({ name: computer.name, id: computer.id }, { locale }),
+    m.computers_status_status({ status: computer.status }, { locale }),
+    m.computers_version_version({ version: computer.version }, { locale }),
+    m.computers_platform_platform({ platform: computer.platform }, { locale }),
+    m.computers_last_connected_last_connected_label_10(
+      {
+        last_connected_label: computer.lastConnectedLabel,
+      },
+      { locale }
+    ),
   ];
   if (computer.diagnosis) {
-    lines.push(`Failing step: ${computer.diagnosis.failingStep}`);
-    lines.push(`Error: ${computer.diagnosis.code} — ${computer.diagnosis.message}`);
+    lines.push(
+      m.computers_failing_step_failing_step(
+        { failing_step: computer.diagnosis.failingStep },
+        { locale }
+      )
+    );
+    lines.push(
+      m.computers_error_code_message(
+        {
+          code: computer.diagnosis.code,
+          message: computer.diagnosis.message,
+        },
+        { locale }
+      )
+    );
     for (const step of computer.diagnosis.steps) {
       lines.push(`  [${step.status}] ${step.label}: ${step.message ?? "—"}`);
     }
@@ -78,6 +104,8 @@ export function ComputerDetailsStatusTab({
   onSelectTab,
   onRetry,
 }: ComputerDetailsStatusTabProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-5" data-slot="computer-details-status-tab">
       {computer.attentionReason ? (
@@ -103,7 +131,7 @@ export function ComputerDetailsStatusTab({
                 type="button"
                 variant="secondary"
               >
-                Open Providers
+                {m.computers_open_providers({}, { locale })}
               </Button>
             ) : null}
           </AlertDescription>
@@ -113,10 +141,16 @@ export function ComputerDetailsStatusTab({
       {computer.status === "incompatible" && onSelectTab ? (
         <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{computer.name} needs an update</AlertTitle>
+          <AlertTitle>
+            {computer.name}
+            {m.computers_needs_an_update({}, { locale })}
+          </AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>
-              Runs CompozyOS {computer.version}. This app requires 0.8.0 or newer to connect.
+              {m.computers_minimum_version(
+                { version: computer.version, minimum: "0.8.0" },
+                { locale }
+              )}
             </span>
             <Button
               className="w-fit"
@@ -125,7 +159,7 @@ export function ComputerDetailsStatusTab({
               type="button"
               variant="secondary"
             >
-              Open Update
+              {m.computers_open_update({}, { locale })}
             </Button>
           </AlertDescription>
         </Alert>
@@ -144,22 +178,30 @@ export function ComputerDetailsStatusTab({
       {!computer.diagnosis ? (
         <section className="flex flex-col gap-3 border-t border-line-soft pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-small-body font-semibold text-fg-strong">Connection check</h3>
-            <span className="text-meta text-success">All 4 checks passed</span>
+            <h3 className="text-small-body font-semibold text-fg-strong">
+              {m.computers_connection_check({}, { locale })}
+            </h3>
+            <span className="text-meta text-success">
+              {m.computers_all_4_checks_passed({}, { locale })}
+            </span>
           </div>
-          <StepProgressList steps={buildHealthyDiagnosisSteps(computer)} />
+          <StepProgressList steps={buildHealthyDiagnosisSteps(computer, locale)} />
         </section>
       ) : null}
 
       <section className="border-t border-line-soft pt-3">
-        <Disclosure label="About" variant="inline">
+        <Disclosure label={m.computers_about({}, { locale })} variant="inline">
           <div className="flex flex-col divide-y divide-line-soft">
-            <PropertyRow label="Version">CompozyOS {computer.version}</PropertyRow>
-            <PropertyRow label="Platform">{formatPlatform(computer.platform)}</PropertyRow>
-            <PropertyRow label="Added via">
-              {computer.originKind === "ssh" ? "SSH" : "Account link"}
+            <PropertyRow label={m.computers_version({}, { locale })}>
+              CompozyOS {computer.version}
             </PropertyRow>
-            <PropertyRow label="Computer ID">
+            <PropertyRow label={m.computers_platform({}, { locale })}>
+              {formatPlatform(computer.platform)}
+            </PropertyRow>
+            <PropertyRow label={m.computers_added_via({}, { locale })}>
+              {computer.originKind === "ssh" ? "SSH" : m.computers_account_link({}, { locale })}
+            </PropertyRow>
+            <PropertyRow label={m.computers_computer_id({}, { locale })}>
               <MonoId copy preserveCase value={computer.id} />
             </PropertyRow>
           </div>
@@ -176,6 +218,8 @@ function ComputerConnectionDiagnosis({
 }: Pick<ComputerDetailsStatusTabProps, "computer" | "onRetry"> & {
   diagnosis: NonNullable<ComputerFixture["diagnosis"]>;
 }) {
+  const locale = useLocale();
+
   const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     if (!retrying) return;
@@ -194,29 +238,34 @@ function ComputerConnectionDiagnosis({
   const handleRetry = () => {
     setRetrying(true);
     onRetry?.();
-    toast.message(`Retrying connection to ${computer.name}…`);
+    toast.message(m.computers_retrying_connection_to_name({ name: computer.name }, { locale }));
   };
 
   const handleCopyDiagnostics = async () => {
-    const text = buildDiagnosticsText(computer);
+    const text = buildDiagnosticsText(computer, locale);
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       }
-      toast.success("Diagnostics copied to clipboard.");
+      toast.success(m.computers_diagnostics_copied_to_clipboard({}, { locale }));
     } catch {
-      toast.success("Diagnostics ready.");
+      toast.success(m.computers_diagnostics_ready({}, { locale }));
     }
   };
 
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-small-body font-semibold text-fg-strong">Connection diagnosis</h3>
+        <h3 className="text-small-body font-semibold text-fg-strong">
+          {m.computers_connection_diagnosis({}, { locale })}
+        </h3>
         {diagnosis.retryInSeconds ? (
           <span className="text-meta text-muted-foreground tabular-nums">
-            Retrying in {diagnosis.retryInSeconds}s
-            {diagnosis.attempt ? ` · attempt ${diagnosis.attempt}` : ""}
+            {m.computers_retrying_in({}, { locale })}
+            {diagnosis.retryInSeconds}s
+            {diagnosis.attempt
+              ? m.computers_attempt_attempt({ attempt: diagnosis.attempt }, { locale })
+              : ""}
           </span>
         ) : null}
       </div>
@@ -225,7 +274,7 @@ function ComputerConnectionDiagnosis({
 
       {diagnosis.whatToTry?.length ? (
         <div className="flex flex-col gap-1.5 pt-1">
-          <h4 className="eyebrow text-subtle">What to try</h4>
+          <h4 className="eyebrow text-subtle">{m.computers_what_to_try({}, { locale })}</h4>
           <ol className="flex list-decimal flex-col gap-1.5 pl-4 text-meta text-muted-foreground">
             {diagnosis.whatToTry.map(tip => (
               <li key={tip}>{tip}</li>
@@ -243,7 +292,7 @@ function ComputerConnectionDiagnosis({
           variant="secondary"
         >
           {retrying ? <Spinner className="size-3.5" /> : <RefreshCw aria-hidden="true" />}
-          {retrying ? "Retrying…" : "Retry now"}
+          {retrying ? m.computers_retrying({}, { locale }) : m.computers_retry_now({}, { locale })}
         </Button>
         <Button
           onClick={() => void handleCopyDiagnostics()}
@@ -252,7 +301,7 @@ function ComputerConnectionDiagnosis({
           variant="ghost"
         >
           <Copy aria-hidden="true" />
-          Copy diagnostics
+          {m.computers_copy_diagnostics({}, { locale })}
         </Button>
       </div>
     </section>
@@ -260,6 +309,8 @@ function ComputerConnectionDiagnosis({
 }
 
 function ComputerCapacity({ computer }: { computer: ComputerFixture }) {
+  const locale = useLocale();
+
   const load = computer.load && !computer.load.stale ? computer.load : null;
   const cpuPct = load ? Math.max(0, Math.min(100, Math.round(load.cpuUtil * 100))) : null;
   const memUsedBytes = load ? Math.max(0, load.memTotalBytes - load.memAvailableBytes) : 0;
@@ -271,11 +322,13 @@ function ComputerCapacity({ computer }: { computer: ComputerFixture }) {
   return (
     <section className="flex flex-col gap-3 border-t border-line-soft pt-4 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-small-body font-semibold text-fg-strong">Capacity</h3>
+        <h3 className="text-small-body font-semibold text-fg-strong">
+          {m.computers_capacity({}, { locale })}
+        </h3>
         {load ? (
           <ComputerLoadMeter computerName={computer.name} load={load} />
         ) : (
-          <span className="text-meta text-faint">Unsampled</span>
+          <span className="text-meta text-faint">{m.computers_unsampled({}, { locale })}</span>
         )}
       </div>
 
@@ -284,24 +337,40 @@ function ComputerCapacity({ computer }: { computer: ComputerFixture }) {
           <Progress tone="brand" value={cpuPct}>
             <ProgressLabel className="text-meta">CPU</ProgressLabel>
             <ProgressValue className="text-meta">
-              {() => `${cpuPct}% · ${load.cpuCount} cores`}
+              {() =>
+                m.computers_cpu_pct_cpu_count_cores(
+                  { cpu_pct: cpuPct, cpu_count: load.cpuCount },
+                  { locale }
+                )
+              }
             </ProgressValue>
           </Progress>
           <Progress tone="brand" value={memPct}>
-            <ProgressLabel className="text-meta">Memory</ProgressLabel>
+            <ProgressLabel className="text-meta">
+              {m.computers_memory({}, { locale })}
+            </ProgressLabel>
             <ProgressValue className="text-meta">
               {() =>
-                `${formatGb(load.memAvailableBytes)} / ${formatGb(load.memTotalBytes)} GB free`
+                m.computers_format_gb_format_gb_1_gb_free(
+                  {
+                    format_gb: String(formatGb(load.memAvailableBytes, locale)),
+                    format_gb_1: String(formatGb(load.memTotalBytes, locale)),
+                  },
+                  { locale }
+                )
               }
             </ProgressValue>
           </Progress>
           <p className="text-badge text-faint tabular-nums">
-            Sampled {load.sampledAgoLabel} · used by Load balancing when Auto is on
+            {m.computers_sampled({}, { locale })}
+            {load.sampledAgoLabel}
+            {m.computers_used_by_load_balancing_when_auto_is_on({}, { locale })}
           </p>
         </div>
       ) : (
         <p className="text-meta text-muted-foreground">
-          No live CPU or memory sample available. Last connected {computer.lastConnectedLabel}.
+          {m.computers_no_live_cpu_or_memory_sample_available_last({}, { locale })}
+          {computer.lastConnectedLabel}.
         </p>
       )}
     </section>

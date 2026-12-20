@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * AffectUI `breakdown-chart-clean.tsx` stacked-bar port: stacked vertical bars in neutral ink
  * alpha steps (`tokens.css` §viz), hover dim with a clamped breakdown tooltip, keyboard
@@ -204,8 +206,13 @@ function StackedLegend({
   onToggle: (index: number) => void;
   onShowAll: () => void;
 }) {
+  const locale = useLocale();
   return (
-    <div aria-label="Chart series" className="flex flex-wrap items-center gap-1.5" role="group">
+    <div
+      aria-label={m.ui_content_chart_series({}, { locale })}
+      className="flex flex-wrap items-center gap-1.5"
+      role="group"
+    >
       {series.map((entry, index) => {
         const visible = !hidden.has(index);
         return (
@@ -236,7 +243,7 @@ function StackedLegend({
           onClick={onShowAll}
           type="button"
         >
-          Show all
+          {m.ui_content_show_all({}, { locale })}
         </button>
       ) : null}
     </div>
@@ -256,6 +263,7 @@ export function StackedChart({
   emptyText,
   className,
 }: StackedChartProps) {
+  const locale = useLocale();
   const sizing = plotSizing(height);
   const state = useStackedChart(labels.length, series.length);
   const model = buildStackedModel({ labels, series, hidden: state.hidden });
@@ -292,7 +300,13 @@ export function StackedChart({
       >
         {showY ? <TrendYAxis axisFormat={axisFormat} geo={geo} /> : null}
         <div
-          aria-label={plotAriaLabel(label, emptyText, model.empty, "columns")}
+          aria-label={plotAriaLabel(
+            label,
+            emptyText,
+            model.empty,
+            m.ui_content_columns({}, { locale }),
+            locale
+          )}
           className={cn(
             "relative min-w-0 touch-pan-y rounded-xs outline-none focus-visible:shadow-focus-ring",
             sizing.plotClass

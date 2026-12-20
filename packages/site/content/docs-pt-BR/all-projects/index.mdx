@@ -1,0 +1,54 @@
+---
+title: "Todos os projetos"
+description: "Veja e abra sessões, Loops, Goals, tarefas, automações, terminais, worktrees e agentes de todos os projetos em um só lugar, sem trocar de projeto."
+---
+
+Se você usa agentes em vários projetos, pode acompanhar todo o trabalho sem alternar entre eles. **Todos os projetos** reúne os projetos registrados e o [escopo do usuário](/docs/user-scope). Cada linha identifica o projeto. Você abre itens sem sair desse modo. Ao criar uma sessão, informe a qual projeto e perfil ela pertence.
+
+Ative o modo pelo ícone de globo na barra superior ou pressione ⇧⌘G. Desative o globo para voltar ao projeto ou ao escopo do usuário exatamente como estavam.
+
+É sua primeira vez? Siga [Trabalhe em todos os projetos](/docs/all-projects/quickstart) no app web. Para usar scripts, consulte [Consulte todos os projetos pela CLI e por HTTP](/docs/all-projects/scripts).
+
+## O que aparece
+
+Em Todos os projetos, as interfaces a seguir listam todos os projetos e o escopo do usuário. Cada linha tem um identificador de projeto.
+
+| Interface          | Observações                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sessões            | Por padrão, as sessões aparecem agrupadas por projeto, com as respectivas pastas e ordem. Selecione **Agrupar por** → **Nenhum** para obter uma lista única. |
+| Tarefas e Início   | Todas as tarefas. A página Início inclui todos os projetos nas contagens.                                                                                    |
+| Loops e Goals      | Definições, execuções, Goals e solicitações pendentes.                                                                                                       |
+| Automações         | Jobs, gatilhos, execuções e sugestões. Se não for possível identificar o projeto de uma execução, ela mostra **Projeto desconhecido**.                       |
+| Terminais          | Apenas os do daemon local.                                                                                                                                   |
+| Worktrees          | Status em cache, sem atualizar o Git em todos os projetos.                                                                                                   |
+| Agentes            | Seus agentes de usuário e os de cada projeto.                                                                                                                |
+| Sino de pendências | Sempre inclui todos os projetos e perfis, em qualquer modo.                                                                                                  |
+
+A barra de ferramentas de cada lista ganha o filtro **Projeto**. Selecione um ou mais projetos ou **Usuário**. O filtro é limpo quando você sai desse modo.
+
+Skills, extensões, MCP, hooks, configurações e layouts fazem parte da configuração e ficam fora da agregação. Em Todos os projetos, essas interfaces mostram a camada **Usuário**.
+
+## O que permanece igual
+
+- **Perfis.** Todos os projetos mostra o trabalho do perfil atual em cada projeto. Para ver todos os perfis ao mesmo tempo, escolha **Todos os perfis** separadamente. Consulte [Perfis](/docs/profiles/reads).
+- **Alcance dos agentes.** As sessões dos agentes continuam nos próprios projetos. Somente agentes com a permissão [`workspace_access: unrestricted`](/docs/user-scope/unrestricted-agents) podem consultar essas listas agregadas.
+- **Tokens de app.** As novas rotas de agregação recusam tokens de app. As rotas já acessíveis a um app mantêm o mesmo conjunto de dados.
+
+## Um desktop próprio
+
+Todos os projetos tem um desktop próprio e mantém intactos os desktops de cada projeto. As janelas abertas nessa lista registram a qual projeto ou escopo de usuário o item pertence. Se você remover o projeto depois, a janela volta à lista do app e uma notificação identifica o projeto removido.
+
+Ao abrir um item pelo desktop de um projeto, o comportamento continua igual. Se o item pertencer a outro projeto, o sistema pergunta primeiro “Trocar de projeto?”.
+
+## Nesta seção
+
+- [Trabalhe em todos os projetos](/docs/all-projects/quickstart) apresenta o passo a passo no app web.
+- [Consulte todos os projetos pela CLI e por HTTP](/docs/all-projects/scripts) explica `--all-workspaces` e `all_workspaces=true`.
+
+## Páginas relacionadas
+
+- [Escopo do usuário](/docs/user-scope) aborda o trabalho sem projeto.
+- [`[shell.sessions]`](/docs/configuration/config-toml#shellsessions) explica `group_by` e a chave obsoleta `scope`.
+- [Gerenciamento de janelas](/docs/workspaces/window-management) aborda desktops e partições reservadas.
+
+O aninhamento de sessões rejeita toda a subárvore se houver descendentes em outro workspace. A hierarquia permanece intacta. A API e a ferramenta nativa retornam `session_reparent_cross_workspace_subtree`. A sessão de origem e a sessão pai precisam pertencer ao perfil efetivo.

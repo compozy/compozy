@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 // S9: the wire review → what the card and viewer show. "Runs automatically" follows the daemon's
 // own inventory (`internal/agentinstance/skill_automatic.go`): scripts under `scripts/`, servers in
 // `mcp.json`, and hooks or MCP servers declared in SKILL.md metadata.
@@ -145,11 +147,26 @@ export function skillReviewChangeCounts(files: readonly SkillReviewFile[]) {
 type AutomaticCounts = AgentSkillReviewPayload["runs_automatically"];
 
 /** "1 hook, 0 MCP servers, 2 scripts": the counts an edit compares, proposed against installed. */
-export function skillAutomaticSummary(counts: AutomaticCounts) {
+export function skillAutomaticSummary(counts: AutomaticCounts, locale: Locale = getLocale()) {
   return [
-    plural(counts.hooks, "hook", "hooks"),
-    plural(counts.mcp_servers, "MCP server", "MCP servers"),
-    plural(counts.scripts, "script", "scripts"),
+    (counts.hooks === 1 ? m.agent_editors_skill_hooks_one : m.agent_editors_skill_hooks_many)(
+      {
+        count: counts.hooks.toLocaleString(locale),
+      },
+      { locale }
+    ),
+    (counts.mcp_servers === 1
+      ? m.agent_editors_skill_mcp_servers_one
+      : m.agent_editors_skill_mcp_servers_many)(
+      {
+        count: counts.mcp_servers.toLocaleString(locale),
+      },
+      { locale }
+    ),
+    (counts.scripts === 1 ? m.agent_editors_skill_scripts_one : m.agent_editors_skill_scripts_many)(
+      { count: counts.scripts.toLocaleString(locale) },
+      { locale }
+    ),
   ].join(", ");
 }
 
@@ -160,14 +177,11 @@ export function skillReviewWhy(review: AgentSkillReviewPayload) {
   return typeof description === "string" && description.trim() ? description.trim() : undefined;
 }
 
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /** Hooks and MCP servers first, then scripts, each naming the files that declare it. */
 export function skillAutomaticItems(
   review: AgentSkillReviewPayload,
-  files: readonly SkillReviewFile[] = skillReviewFiles(review)
+  files: readonly SkillReviewFile[] = skillReviewFiles(review),
+  locale: Locale = getLocale()
 ): SkillAutomaticItem[] {
   const counts = review.runs_automatically;
   const where = (match: (file: SkillReviewFile) => boolean) =>
@@ -176,14 +190,28 @@ export function skillAutomaticItems(
   if (counts.hooks > 0) {
     items.push({
       kind: "hook",
-      label: `${plural(counts.hooks, "hook runs", "hooks run")} when events happen`,
+      label: (counts.hooks === 1
+        ? m.agent_editors_skill_automatic_hooks_one
+        : m.agent_editors_skill_automatic_hooks_many)(
+        {
+          count: counts.hooks.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail: where(file => file.path === SKILL_DEFINITION_FILE) || SKILL_DEFINITION_FILE,
     });
   }
   if (counts.mcp_servers > 0) {
     items.push({
       kind: "mcp",
-      label: `Starts ${plural(counts.mcp_servers, "MCP server", "MCP servers")}`,
+      label: (counts.mcp_servers === 1
+        ? m.agent_editors_skill_automatic_mcp_servers_one
+        : m.agent_editors_skill_automatic_mcp_servers_many)(
+        {
+          count: counts.mcp_servers.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail:
         where(
           file => baseName(file.path) === MCP_JSON_NAME || file.path === SKILL_DEFINITION_FILE
@@ -193,7 +221,14 @@ export function skillAutomaticItems(
   if (counts.scripts > 0) {
     items.push({
       kind: "script",
-      label: `Includes ${plural(counts.scripts, "script", "scripts")} it can run`,
+      label: (counts.scripts === 1
+        ? m.agent_editors_skill_automatic_scripts_one
+        : m.agent_editors_skill_automatic_scripts_many)(
+        {
+          count: counts.scripts.toLocaleString(locale),
+        },
+        { locale }
+      ),
       detail: where(file => file.path.startsWith(SCRIPTS_DIR)),
     });
   }
@@ -206,14 +241,22 @@ export function skillReviewState(review: AgentSkillReviewPayload): AgentSkillRev
     : "pending";
 }
 
-const REVERT_REFUSED: Record<string, string> = {
-  superseded: "A newer change to this skill exists. Revert that one first.",
-  changed_on_disk: "This skill changed after it was approved. Edit it directly instead.",
-  legacy: "This skill was approved before reverts were recorded, so it can't be reverted.",
-  target_unavailable: "The previous version of this skill can't be read, so it can't be reverted.",
-};
+const REVERT_REFUSED = (locale: Locale): Record<string, string> => ({
+  get superseded() {
+    return m.agent_editors_revert_superseded({}, { locale });
+  },
+  get changed_on_disk() {
+    return m.agent_editors_revert_changed_on_disk({}, { locale });
+  },
+  get legacy() {
+    return m.agent_editors_revert_legacy({}, { locale });
+  },
+  get target_unavailable() {
+    return m.agent_editors_revert_target_unavailable({}, { locale });
+  },
+});
 
 /** Product copy for a refused revert, by the daemon's `reason`; never the raw code. */
-export function skillRevertRefusedMessage(reason: string) {
-  return REVERT_REFUSED[reason] ?? "This change can't be reverted now.";
+export function skillRevertRefusedMessage(reason: string, locale: Locale = getLocale()) {
+  return REVERT_REFUSED(locale)[reason] ?? m.agent_editors_revert_refused({}, { locale });
 }

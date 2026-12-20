@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, CopyIconButton } from "@compozy/ui";
 
 export interface KeyFingerprintProps {
@@ -41,6 +43,8 @@ export function KeyFingerprint({
   copyable = true,
   className,
 }: KeyFingerprintProps) {
+  const locale = useLocale();
+
   const { prefix, chunks } = splitFingerprint(value);
 
   if (layout === "grid") {
@@ -80,9 +84,9 @@ export function KeyFingerprint({
       {copyable ? (
         <CopyIconButton
           className="size-6 shrink-0 text-subtle hover:text-fg"
-          copiedLabel="Fingerprint copied"
-          copiedToastLabel="Fingerprint copied"
-          copyLabel="Copy key fingerprint"
+          copiedLabel={m.computers_fingerprint_copied({}, { locale })}
+          copiedToastLabel={m.computers_fingerprint_copied({}, { locale })}
+          copyLabel={m.computers_copy_key_fingerprint({}, { locale })}
           value={value}
         />
       ) : null}
@@ -99,6 +103,8 @@ function FingerprintGrid({
   prefix,
   chunks,
 }: Omit<KeyFingerprintProps, "layout"> & { prefix: string | null; chunks: string[] }) {
+  const locale = useLocale();
+
   const resolvedColumns: 3 | 4 =
     columns ?? (chunks.length % 3 === 0 && chunks.length % 4 !== 0 ? 3 : 4);
   return (
@@ -113,13 +119,16 @@ function FingerprintGrid({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="eyebrow min-w-0 wrap-anywhere text-subtle">
-          {label ?? (prefix ? `${prefix} fingerprint` : "Key fingerprint")}
+          {label ??
+            (prefix
+              ? m.computers_prefix_fingerprint({ prefix }, { locale })
+              : m.computers_key_fingerprint({}, { locale }))}
         </span>
         {copyable ? (
           <CopyIconButton
-            copiedLabel="Fingerprint copied"
-            copiedToastLabel="Fingerprint copied"
-            copyLabel="Copy key fingerprint"
+            copiedLabel={m.computers_fingerprint_copied({}, { locale })}
+            copiedToastLabel={m.computers_fingerprint_copied({}, { locale })}
+            copyLabel={m.computers_copy_key_fingerprint({}, { locale })}
             value={value}
           />
         ) : null}

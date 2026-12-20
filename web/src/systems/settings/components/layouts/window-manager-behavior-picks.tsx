@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentType, Dispatch, SetStateAction } from "react";
 
 import { HelpTip, PillGroup, Switch, cn } from "@compozy/ui";
@@ -31,71 +34,114 @@ interface PickRow<TKey extends keyof WindowManagerConfig> {
   options: ReadonlyArray<PickOption<Extract<WindowManagerConfig[TKey], string>>>;
 }
 
-const NEW_WINDOW: PickRow<"newWindowPolicy"> = {
+const NEW_WINDOW = (locale: Locale): PickRow<"newWindowPolicy"> => ({
   key: "newWindowPolicy",
-  label: "New windows",
-  description: "Where a window lands when it opens without a home.",
+  label: m.settings_layout_new_windows({}, { locale }),
+  description: m.settings_layout_where_a_window_lands_when_it_opens_without({}, { locale }),
   options: [
-    { value: "tab", label: "New tab", diagram: DiagramTabInFocus },
-    { value: "beside_focus", label: "Split beside focus", diagram: DiagramSplitBesideFocus },
+    {
+      value: "tab",
+      label: m.settings_layout_new_tab({}, { locale }),
+      diagram: DiagramTabInFocus,
+    },
+    {
+      value: "beside_focus",
+      label: m.settings_layout_split_beside_focus({}, { locale }),
+      diagram: DiagramSplitBesideFocus,
+    },
   ],
-};
+});
 
-const SMALL_VIEWPORT: PickRow<"smallViewportPolicy"> = {
+const SMALL_VIEWPORT = (locale: Locale): PickRow<"smallViewportPolicy"> => ({
   key: "smallViewportPolicy",
-  label: "Not enough room",
-  description: "When the screen can no longer hold every window of a split side by side.",
+  label: m.settings_layout_not_enough_room({}, { locale }),
+  description: m.settings_layout_when_the_screen_can_no_longer_hold_every({}, { locale }),
   options: [
-    { value: "stack", label: "One window at a time", diagram: DiagramOneAtATime },
-    { value: "reject", label: "Refuse the layout", diagram: DiagramRefuse },
+    {
+      value: "stack",
+      label: m.settings_layout_one_window_at_a_time({}, { locale }),
+      diagram: DiagramOneAtATime,
+    },
+    {
+      value: "reject",
+      label: m.settings_layout_refuse_the_layout({}, { locale }),
+      diagram: DiagramRefuse,
+    },
   ],
-};
+});
 
-const FOCUS: PickRow<"focusPolicy"> = {
+const FOCUS = (locale: Locale): PickRow<"focusPolicy"> => ({
   key: "focusPolicy",
-  label: "Taking focus",
-  description: "Whether a click can move focus, or only the keyboard.",
+  label: m.settings_layout_taking_focus({}, { locale }),
+  description: m.settings_layout_whether_a_click_can_move_focus_or_only({}, { locale }),
   options: [
-    { value: "click_directional", label: "Click and keys", diagram: DiagramClickAndKeys },
-    { value: "directional", label: "Keys only", diagram: DiagramKeysOnly },
+    {
+      value: "click_directional",
+      label: m.settings_layout_click_and_keys({}, { locale }),
+      diagram: DiagramClickAndKeys,
+    },
+    {
+      value: "directional",
+      label: m.settings_layout_keys_only({}, { locale }),
+      diagram: DiagramKeysOnly,
+    },
   ],
-};
+});
 
-const TRANSITION: PickRow<"desktopTransition"> = {
+const TRANSITION = (locale: Locale): PickRow<"desktopTransition"> => ({
   key: "desktopTransition",
-  label: "Switching desktops",
-  description: "How this browser moves between desktops.",
+  label: m.settings_layout_switching_desktops({}, { locale }),
+  description: m.settings_layout_how_this_browser_moves_between_desktops({}, { locale }),
   options: [
-    { value: "slide", label: "Slide", diagram: DiagramSlide },
-    { value: "crossfade", label: "Crossfade", diagram: DiagramCrossfade },
-    { value: "instant", label: "Instant", diagram: DiagramInstant },
+    {
+      value: "slide",
+      label: m.settings_layout_slide({}, { locale }),
+      diagram: DiagramSlide,
+    },
+    {
+      value: "crossfade",
+      label: m.settings_layout_crossfade({}, { locale }),
+      diagram: DiagramCrossfade,
+    },
+    {
+      value: "instant",
+      label: m.settings_layout_instant({}, { locale }),
+      diagram: DiagramInstant,
+    },
   ],
-};
+});
 
-const MODIFIER_KEYS: ReadonlyArray<{
+const MODIFIER_KEYS = (
+  locale: Locale
+): ReadonlyArray<{
   value: WindowManagerDragModifier;
   symbol: string;
   name: string;
-}> = [
+}> => [
   { value: "alt", symbol: "⌥", name: "Option" },
   { value: "control", symbol: "⌃", name: "Control" },
   { value: "meta", symbol: "⌘", name: "Command" },
   { value: "shift", symbol: "⇧", name: "Shift" },
-  { value: "none", symbol: "None", name: "None" },
+  {
+    value: "none",
+    symbol: m.settings_layout_none({}, { locale }),
+    name: m.settings_layout_none({}, { locale }),
+  },
 ];
 
-const TOGGLES = [
-  {
-    key: "focusWrap",
-    label: "Wrap directional focus",
-    description: "At the last window in a direction, continue from the opposite edge.",
-  },
-  {
-    key: "focusFollowsPointer",
-    label: "Focus follows the pointer",
-    description: "A window takes focus as soon as the pointer enters it.",
-  },
-] as const;
+const TOGGLES = (locale: Locale) =>
+  [
+    {
+      key: "focusWrap",
+      label: m.settings_layout_wrap_directional_focus({}, { locale }),
+      description: m.settings_layout_at_the_last_window_in_a_direction_continue({}, { locale }),
+    },
+    {
+      key: "focusFollowsPointer",
+      label: m.settings_layout_focus_follows_the_pointer({}, { locale }),
+      description: m.settings_layout_a_window_takes_focus_as_soon_as_the({}, { locale }),
+    },
+  ] as const;
 
 /**
  * The kept behavior enums, each drawn as the arrangement it produces, so the
@@ -109,21 +155,23 @@ export function WindowManagerBehaviorPicks({
   draft: WindowManagerConfig;
   setDraft: ConfigDraft;
 }) {
+  const locale = useLocale();
+
   return (
     <>
-      <DiagramPickRow draft={draft} row={NEW_WINDOW} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={SMALL_VIEWPORT} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={FOCUS} setDraft={setDraft} />
-      <DiagramPickRow draft={draft} row={TRANSITION} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={NEW_WINDOW(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={SMALL_VIEWPORT(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={FOCUS(locale)} setDraft={setDraft} />
+      <DiagramPickRow draft={draft} row={TRANSITION(locale)} setDraft={setDraft} />
 
       <ModifierRow
-        help="Hold this while dropping onto another window to trade places."
-        label="Swap two windows"
+        help={m.settings_layout_hold_this_while_dropping_onto_another_window_to({}, { locale })}
+        label={m.settings_layout_swap_two_windows({}, { locale })}
         value={draft.swapModifier}
         onChange={swapModifier => setDraft(current => ({ ...current, swapModifier }))}
       />
 
-      {TOGGLES.map(toggle => (
+      {TOGGLES(locale).map(toggle => (
         <SettingRow
           control={
             <Switch
@@ -153,6 +201,8 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
   draft: WindowManagerConfig;
   setDraft: ConfigDraft;
 }) {
+  const locale = useLocale();
+
   const current = draft[row.key];
 
   return (
@@ -160,7 +210,14 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <p className="text-body font-medium text-fg">{row.label}</p>
-          <HelpTip label={`About ${row.label.toLowerCase()}`}>{row.description}</HelpTip>
+          <HelpTip
+            label={m.settings_layout_about_value(
+              { value: String(row.label.toLowerCase()) },
+              { locale }
+            )}
+          >
+            {row.description}
+          </HelpTip>
         </div>
       </div>
       <div
@@ -215,12 +272,14 @@ function ModifierRow({
   value: WindowManagerDragModifier;
   onChange: (next: WindowManagerDragModifier) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <SettingRow
       control={
         <PillGroup
           aria-label={label}
-          items={MODIFIER_KEYS.map(key => ({
+          items={MODIFIER_KEYS(locale).map(key => ({
             value: key.value,
             label:
               key.value === "none" ? (

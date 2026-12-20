@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -44,7 +45,15 @@ func (c *daemonClient) ImportRuntimeMCPServer(
 		case "mcp_import_unsupported_definition":
 			hint = ". Add it by hand in Settings"
 		}
-		err = fmt.Errorf("%w%s (%s)", err, hint, apiErr.payload.Code)
+		cause := err
+		code := apiErr.payload.Code
+		err = &cliContextError{cause: cause, render: func(format OutputFormat) string {
+			message := cause.Error()
+			if format == OutputHuman && usePortuguese() {
+				message = mcpImportMessage(message, name, body.Name, code)
+			}
+			return fmt.Sprintf("%s%s (%s)", message, format.label(hint), code)
+		}}
 		if strings.HasPrefix(apiErr.payload.Code, "mcp_import_") || apiErr.payload.Code == "mcp_server_not_found" {
 			err = withCommandExitCode(1, err)
 		}
@@ -64,7 +73,7 @@ func newMCPImportCommand(deps commandDeps) *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		runtime, server, found := strings.Cut(args[0], "/")
 		if !found || runtime == "" || server == "" {
-			return errors.New("cli: expected <runtime>/<server>")
+			return cliErrorf("cli: expected <runtime>/<server>")
 		}
 		client, err := clientFromDeps(deps)
 		if err != nil {
@@ -72,7 +81,7 @@ func newMCPImportCommand(deps commandDeps) *cobra.Command {
 		}
 		importer, ok := client.(runtimeMCPImportClient)
 		if !ok {
-			return errors.New("cli: runtime MCP copy unavailable")
+			return cliErrorf("cli: runtime MCP copy unavailable")
 		}
 		body := contract.RuntimeMCPImportRequest{Scope: contract.SettingsScopeKind(scope), Name: name}
 		if workspaceRef != "" || scope == workspaceSkillSource {
@@ -137,29 +146,96 @@ func runtimeMCPImportOutput(runtime, scope string, result *contract.RuntimeMCPIm
 	label := map[string]string{"user": "Personal", workspaceSkillSource: "Project", profileFlagName: "Profile"}[scope]
 	var output strings.Builder
 	fmt.Fprintf(&output,
-		"Copied %s from %s (%s) to CompozyOS (%s).\n",
+		humanLabel("Copied %s from %s (%s) to CompozyOS (%s).\n"),
 		result.MCPServer.Name,
 		display,
 		result.Source.SourceLabel,
-		label,
+		humanLabel(label),
 	)
 	if result.MCPServer.AuthStatus != nil && result.MCPServer.AuthStatus.Status == "needs_login" {
 		fmt.Fprintf(&output,
-			"%s uses OAuth: sign in with `compozy mcp auth login %s`.\n",
+			humanLabel("%s uses OAuth: sign in with `compozy mcp auth login %s`.\n"),
 			result.MCPServer.Name,
 			result.MCPServer.Name,
 		)
 	}
 	for _, note := range result.Notes {
+		if note == display+" still loads its own copy" {
+			note = fmt.Sprintf(humanLabel("%s still loads its own copy"), display)
+		}
 		for _, descriptor := range runtimemcp.Descriptors() {
 			if descriptor.Runtime == runtime && descriptor.CanDisableRuntimeMCP {
-				note += fmt.Sprintf("; turn off \"Use %s's own MCP servers\" to avoid duplicates", display)
+				note += fmt.Sprintf(humanLabel("; turn off \"Use %s's own MCP servers\" to avoid duplicates"), display)
 			}
 		}
 		output.WriteString(note + ".\n")
 	}
 	for _, warning := range result.Warnings {
-		output.WriteString(warning + "\n")
+		output.WriteString(mcpImportWarning(result.MCPServer.Name, warning) + "\n")
 	}
 	return output.String()
+}
+
+func mcpImportWarning(name, warning string) string {
+	if !usePortuguese() {
+		return warning
+	}
+	const cleanup = "%s was copied, but CompozyOS couldn't confirm its secrets were cleaned up. " +
+		"Check Settings → MCP servers → %s."
+	if warning == fmt.Sprintf(cleanup, name, name) {
+		return fmt.Sprintf(humanLabel(cleanup), name, name)
+	}
+	if translated, ok := portugueseOutput()["mcp_warning."+warning]; ok {
+		return translated
+	}
+	return warning
+}
+
+func mcpImportMessage(message, name, target, code string) string {
+	switch code {
+	case "mcp_import_name_taken":
+		name = cmp.Or(strings.TrimSpace(target), name)
+		if scope, ok := strings.CutPrefix(message, "A CompozyOS server named "+name+" already exists in "); ok {
+			const pattern = "A CompozyOS server named %s already exists in %s"
+			return fmt.Sprintf(humanLabel(pattern), name, humanLabel(scope))
+		}
+	case "mcp_server_not_found":
+		if runtime, ok := strings.CutPrefix(message, "No MCP server named "+name+" in "); ok {
+			return fmt.Sprintf(humanLabel("No MCP server named %s in %s"), name, runtime)
+		}
+		if source, ok := strings.CutPrefix(message, "The server "+name+" is no longer in "); ok {
+			return fmt.Sprintf(humanLabel("The server %s is no longer in %s"), name, source)
+		}
+		if tail, ok := strings.CutPrefix(message, "The server "+name+" changed in "); ok {
+			if source, found := strings.CutSuffix(tail, ". List it again before copying"); found {
+				const pattern = "The server %s changed in %s. List it again before copying"
+				return fmt.Sprintf(humanLabel(pattern), name, source)
+			}
+		}
+	case "mcp_import_unsupported_transport":
+		if transport, ok := strings.CutPrefix(message, "CompozyOS runs stdio and HTTP servers; "+name+" uses "); ok {
+			const pattern = "CompozyOS runs stdio and HTTP servers; %s uses %s"
+			return fmt.Sprintf(humanLabel(pattern), name, transport)
+		}
+	case "mcp_import_unsupported_definition", "mcp_import_unsupported_source":
+		return mcpImportDefinitionMessage(message, name)
+	}
+	return message
+}
+
+func mcpImportDefinitionMessage(message, name string) string {
+	detail, ok := strings.CutPrefix(message, name+" ")
+	if !ok {
+		return message
+	}
+	if translated, known := portugueseOutput()["mcp_import."+detail]; known {
+		return fmt.Sprintf(translated, name)
+	}
+	if tail, found := strings.CutPrefix(detail, "uses runtime-specific settings ("); found {
+		if key, match := strings.CutSuffix(tail, "), which CompozyOS servers can't keep"); match {
+			const pattern = "%s uses runtime-specific settings (%s), which CompozyOS servers can't keep"
+			return fmt.Sprintf(humanLabel(pattern), name, key)
+		}
+	}
+	return message
 }

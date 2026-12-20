@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -15,23 +16,26 @@ const (
 
 type retiredTaskCommandError string
 
-func (e retiredTaskCommandError) Error() string { return string(e) }
+func (e retiredTaskCommandError) Error() string {
+	return fmt.Sprintf(string(e), retired.RemovalVersion)
+}
 
 func (retiredTaskCommandError) cliExitCode() int { return 1 }
 
 func (e retiredTaskCommandError) errorPayload() contract.ErrorPayload {
 	return contract.ErrorPayload{
 		Code:  taskSurfaceRemovedErrCode,
-		Error: string(e),
+		Error: e.Error(),
 	}
 }
 
-func retiredTaskCommandMessage() string {
-	return fmt.Sprintf(
-		`Tasks were removed in %s. Use "compozy loop executions" for Loop work or `+
-			`"compozy session" for agent work. Old data: "compozy tasks-archive export".`,
-		retired.RemovalVersion,
-	)
+func renderRetiredTaskExecutionError(err error) (string, bool) {
+	removed, ok := errors.AsType[retiredTaskCommandError](err)
+	if !ok || !usePortuguese() || removed.Error() != err.Error() {
+		return "", false
+	}
+	message := fmt.Sprintf(humanLabel(string(removed)), retired.RemovalVersion)
+	return humanLabel(humanErrorPrefix) + message, true
 }
 
 func newTaskCommand() *cobra.Command {
@@ -42,7 +46,10 @@ func newTaskCommand() *cobra.Command {
 		Hidden:             true,
 		DisableFlagParsing: true,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return retiredTaskCommandError(retiredTaskCommandMessage())
+			return retiredTaskCommandError(
+				`Tasks were removed in %s. Use "compozy loop executions" for Loop work or ` +
+					`"compozy session" for agent work. Old data: "compozy tasks-archive export".`,
+			)
 		},
 	}
 }

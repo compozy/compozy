@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Panel, Textarea } from "@compozy/ui";
@@ -56,6 +58,8 @@ export type AgentAuthoredFileEditorProps =
     });
 
 export function AgentAuthoredFileEditor(props: AgentAuthoredFileEditorProps) {
+  const locale = useLocale();
+
   const { kind, isLoading, isError, onRetry, headerSlot } = props;
   const editor = useAgentAuthoredFileEditor(props);
   const saving = editor.phase === "saving";
@@ -110,7 +114,7 @@ export function AgentAuthoredFileEditor(props: AgentAuthoredFileEditorProps) {
           disabled={saving}
           className="min-h-64 rounded-none border-0 border-b border-line-soft"
           data-testid={`agent-${kind}-textarea`}
-          aria-label={`${editor.fileLabel} body`}
+          aria-label={m.agent_editors_file_label_body({ file_label: editor.fileLabel }, { locale })}
         />
 
         <AuthoredFileDiagnostics kind={kind} diagnostics={editor.diagnostics} />

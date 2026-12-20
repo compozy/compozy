@@ -1,0 +1,57 @@
+---
+title: "compozy workspace add"
+description: "Registrar um workspace"
+---
+
+## compozy workspace add
+
+Registrar um workspace
+
+```
+compozy workspace add <path> [flags]
+```
+
+### Exemplos
+
+```
+  # Registrar um workspace com nome estável
+  compozy workspace add "$PWD" --name checkout-api
+
+  # Incluir um diretório adicional e definir um agente padrão do workspace
+  compozy workspace add "$PWD" --name platform --add-dir "$PWD/docs" --default-agent architect
+```
+
+### Opções
+
+```
+      --add-dir stringArray    Diretório adicional a incluir (repetível)
+      --default-agent string   Agente padrão alternativo deste workspace
+  -h, --help                   ajuda para add
+      --name string            Nome opcional do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace add <path> -o json
+```

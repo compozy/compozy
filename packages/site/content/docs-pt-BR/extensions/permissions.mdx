@@ -1,0 +1,140 @@
+---
+title: Permissões das extensões
+description: Declare os métodos da Host API que a extensão usa. Consulte as áreas de consentimento correspondentes e os limites de cada origem de instalação.
+---
+
+A extensão declara **uma única lista** com os métodos da Host API que chama. O CompozyOS usa essa lista para determinar o resumo de consentimento que o operador vê, as permissões efetivas e o limite da origem de instalação.
+
+```go
+compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+	Name:    "release-notes",
+	Version: "0.1.0",
+	Permissions: compozysdk.PermissionsConfig{
+		Requires: []compozysdk.HostAPIMethod{"sessions/list", "skills/list"},
+	},
+	Subprocess: compozysdk.DescribeSubprocess{Command: "./bin"},
+})
+```
+
+O comando `compozy extension build` grava a lista no manifesto gerado.
+
+```toml
+[permissions]
+  requires = ["sessions/list", "skills/list"]
+```
+
+## Conjunto fechado
+
+Durante o build, a validação, a instalação e o carregamento no daemon, o CompozyOS compara `permissions.requires` com o conjunto fechado de métodos da Host API. Qualquer valor desconhecido interrompe a operação com um erro.
+
+```text
+ERROR permissions.requires[0]  unknown Host API permission
+```
+
+Os dois SDKs exportam os nomes dos métodos como constantes tipadas. Assim, erros de digitação causam falhas antes de chegar ao daemon.
+
+Para manter a compatibilidade com os manifestos existentes, o carregador ainda aceita os métodos `tasks/*` e as permissões `task.read` e `task.write` descontinuados. Em seguida, descarta essas entradas e emite um aviso. A chamada de um método `tasks/*` descontinuado retorna `host_api_retired`. Consulte o [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0) e as [entradas descontinuadas do manifesto](/docs/extensions/manifest#retired-manifest-entries).
+
+## Áreas de consentimento derivadas
+
+O CompozyOS associa cada método a um par `area:access` e mostra o conjunto sem duplicatas sempre que solicita consentimento. O comando `compozy extension validate` exibe exatamente o que o operador precisa aceitar.
+
+```bash
+compozy extension validate ./dist/gen-<hash>
+```
+
+```text
+Extension package validation
+===========================
+Status:   valid
+Issues:   0
+Consent:  sessions:read, skills:read
+```
+
+Você também pode obter o mesmo resumo em formato estruturado.
+
+```bash
+compozy extension validate ./dist/gen-<hash> -o json
+```
+
+```json
+{
+  "manifest": {
+    "name": "hello",
+    "provides": ["tool.provider"],
+    "permissions": ["sessions/list", "skills/list"]
+  },
+  "issues": [],
+  "consent_areas": [
+    { "area": "sessions", "access": "read" },
+    { "area": "skills", "access": "read" }
+  ]
+}
+```
+
+As áreas de consentimento servem para a exibição e a definição de políticas. O CompozyOS verifica cada chamada com base na lista de métodos declarados.
+
+Um subprocesso vinculado a um workspace e a um perfil nomeado mantém os dois vínculos nas chamadas de domínio da Host API. Por exemplo, `loops/executions/list` usa o workspace e o perfil do processo. O CompozyOS recusa tentativas explícitas de usar outro workspace ou perfil. Os métodos de recursos mantêm o escopo `workspace_profile` completo para autorização pelo kernel. Aprovar um comando da paleta não amplia o escopo da extensão.
+
+## Catálogo de permissões
+
+A tabela mostra as áreas de consentimento dos métodos da Host API.
+
+| Área de consentimento | Métodos da Host API                                                                                                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `automation:read`     | `automation/jobs`, `automation/jobs/get`, `automation/jobs/runs`, `automation/runs`, `automation/triggers`, `automation/triggers/get`, `automation/triggers/runs`                                                             |
+| `automation:write`    | `automation/jobs/create`, `automation/jobs/delete`, `automation/jobs/trigger`, `automation/jobs/update`, `automation/triggers/create`, `automation/triggers/delete`, `automation/triggers/fire`, `automation/triggers/update` |
+| `clarify:ask`         | `clarify/ask`                                                                                                                                                                                                                 |
+| `heartbeat:read`      | `agents/heartbeat/get`, `agents/heartbeat/history`, `agents/heartbeat/status`, `agents/heartbeat/validate`                                                                                                                    |
+| `heartbeat:write`     | `agents/heartbeat/delete`, `agents/heartbeat/put`, `agents/heartbeat/rollback`, `agents/heartbeat/wake`                                                                                                                       |
+| `logs:read`           | `logs/list`                                                                                                                                                                                                                   |
+| `loop:read`           | `loops/usage`, `loops/executions/list`, `loops/executions/get`, `loops/executions/result`                                                                                                                                     |
+| `model:read`          | `models/list`, `models/status`                                                                                                                                                                                                |
+| `model:write`         | `models/refresh`                                                                                                                                                                                                              |
+| `observe:read`        | `observe/health`                                                                                                                                                                                                              |
+| `resources:read`      | `resources/get`, `resources/list`                                                                                                                                                                                             |
+| `resources:write`     | `resources/snapshot`                                                                                                                                                                                                          |
+| `sessions:read`       | `sessions/events`, `sessions/health/get`, `sessions/list`, `sessions/prompt/status`, `sessions/read`, `sessions/status`, `sessions/status/get`, `sessions/usage`, `sessions/usage/summary`, `worktrees/get`                   |
+| `sessions:verdict`    | `sessions/verdict`                                                                                                                                                                                                            |
+| `sessions:write`      | `sessions/annotate`, `sessions/archive`, `sessions/children/create`, `sessions/create`, `sessions/prompt`, `sessions/stop`, `sessions/unarchive`, `worktrees/remove`                                                          |
+| `skills:read`         | `skills/list`                                                                                                                                                                                                                 |
+| `soul:read`           | `agents/soul/get`, `agents/soul/history`, `agents/soul/validate`                                                                                                                                                              |
+| `soul:write`          | `agents/soul/delete`, `agents/soul/put`, `agents/soul/rollback`, `sessions/soul/refresh`                                                                                                                                      |
+
+Em `sessions/archive`, `processes: "terminate"` também encerra as árvores de processos de uma sessão filha parada que a extensão criou no mesmo perfil e workspace. A permissão de arquivamento continua a mesma. Para manter o comportamento padrão, omita `processes` ou informe `"keep"`. Se o arquivamento funcionar e o encerramento dos processos falhar, o chamador poderá repetir a limpeza.
+
+A permissão `sessions:verdict` (`session.verdict`) é distinta de `sessions:write` (`session.write`). Ela permite consumir tokens em sessões isoladas de veredito.
+
+Leitura e escrita sempre têm áreas distintas. Assim, uma extensão de revisão somente leitura nunca solicita permissão para alterar dados. Os métodos de coleções paginadas (`loops/executions/list`, `automation/jobs`, `automation/triggers`) limitam o tamanho da resposta e incluem metadados de paginação. Leia o campo da coleção junto com os metadados da página. A resposta é um objeto que contém ambos.
+
+## Limites por origem
+
+A origem da instalação determina quais permissões da lista declarada a extensão pode receber.
+
+| Origem da instalação                                 | Nível armazenado | Permissões concedidas                                                                                                                                |
+| ---------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vínculo de desenvolvimento (`compozy extension dev`) | `workspace`      | Todos os métodos declarados.                                                                                                                         |
+| Caminho local (`compozy extension install ./dir`)    | `user`           | Todos os métodos declarados.                                                                                                                         |
+| Incluída no daemon                                   | `bundled`        | Todos os métodos declarados.                                                                                                                         |
+| Publicada (`curated`, `github`, `git`)               | `marketplace`    | Apenas os métodos dentro do limite de leitura descrito abaixo. Ao conceder acesso, o CompozyOS descarta os demais pedidos e registra um diagnóstico. |
+
+Para extensões publicadas, o limite inclui `logs.read`, `observe.read`, `session.read`, `skills.read` e `tool.read`. Uma extensão publicada que declare `sessions/prompt`, `models/refresh` ou `automation/jobs/create` ainda pode ser instalada. O CompozyOS nega esses métodos e identifica cada pedido descartado no relatório de confiança. Como `session.verdict` excede esse limite, a concessão padrão do marketplace não inclui essa permissão. Para concedê-la, o operador pode instalar a extensão de um caminho local ou vinculá-la a um workspace. Consulte o resultado com o comando a seguir.
+
+```bash
+compozy extension provenance <name> -o json
+```
+
+Planeje a versão publicada para operações de leitura. Distribua os recursos que alteram o estado do runtime como uma extensão local ou vinculada ao workspace.
+
+## Aplicação das permissões
+
+A cada chamada da Host API, o CompozyOS verifica as permissões efetivas da extensão. Se negar a chamada, o protocolo retorna o erro `capability_denied` com o nome do método, sem resultados parciais. O CompozyOS calcula as permissões uma vez por escopo da sessão. Considera a lista declarada, o limite da origem e a política de recursos do operador em `[extensions.resources]`. As permissões nunca aumentam durante a execução.
+
+A publicação de recursos (`resources/snapshot`) tem uma restrição adicional. Em `[resources.publish]`, o manifesto declara as famílias de recursos e o limite de escopo solicitado. Vale a condição mais restritiva entre o pedido do manifesto, o nível da origem, a política do operador e o escopo da sessão.
+
+## Consulte também
+
+- [Desenvolvimento de extensões](/docs/extensions/develop) explica quando definir as permissões durante o desenvolvimento.
+- [Manifesto da extensão](/docs/extensions/manifest) descreve o bloco `[permissions]` gerado.
+- [Instalação de extensões](/docs/extensions/install) explica a confiança, o consentimento e a procedência na instalação.
+- [`compozy extension validate`](/docs/cli/extension/validate) contém a referência gerada da CLI.

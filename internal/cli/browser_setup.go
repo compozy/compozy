@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func renderBrowserSetupExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	if errors.Is(err, headless.ErrUnsupportedPlatform) && err.Error() == headless.ErrUnsupportedPlatform.Error() {
+		return humanLabel(humanErrorPrefix) + humanLabel(err.Error()), true
+	}
+	failure, ok := errors.AsType[*headless.HostFailure](err)
+	if !ok || failure == nil || failure.Error() != err.Error() {
+		return "", false
+	}
+	return humanLabel(humanErrorPrefix) + fmt.Sprintf(humanLabel("%s: %s. Run %s."),
+		headless.ErrHostSetupRequired.Error(), humanLabel(failure.Reason), failure.RemediationCommand), true
+}
+
 func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "setup",
@@ -22,7 +38,7 @@ func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if agentIdentityEnvironmentPresent(deps) {
-				return errors.New("browser_operator_only")
+				return cliErrorf("browser_operator_only")
 			}
 			if err := headless.ClassifyHostFailure(runtime.GOOS, runtime.GOARCH, os.Getuid(), ""); err != nil {
 				return err
@@ -34,7 +50,7 @@ func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 			}
 			if runtime.GOOS == "linux" {
 				if filepath.Base(status.ExecutablePath) != "chrome-headless-shell" {
-					return errors.New("run compozy browser engine install before the Linux dependency check")
+					return cliErrorf("run compozy browser engine install before the Linux dependency check")
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
 				defer cancel()
@@ -59,7 +75,7 @@ func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 					return err
 				}
 				if strings.TrimSpace(string(policy)) == "1" {
-					return errors.New(
+					return cliErrorf(
 						"ask the host administrator to permit user namespaces for Chromium in its AppArmor profile",
 					)
 				}

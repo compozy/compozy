@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `ComponentBlock`: the one session-agnostic renderer for `TranscriptBlock v1`.
  *
@@ -42,10 +45,17 @@ export interface ComponentBlockProps extends ComponentBlockActionProps {
 
 const LIVE_IDLE: ComponentLiveState = { status: "none" };
 
-function liveStatusBadge(live: ComponentLiveState): ReactNode {
-  if (live.status === "connected") return <LiveBadge label="Live" pulse tone="success" />;
+function liveStatusBadge(live: ComponentLiveState, locale: Locale): ReactNode {
+  if (live.status === "connected")
+    return <LiveBadge label={m.ui_content_live({}, { locale })} pulse tone="success" />;
   if (live.status === "paused") {
-    return <LiveBadge label="Live updates paused" pulse={false} tone="neutral" />;
+    return (
+      <LiveBadge
+        label={m.ui_content_live_updates_paused({}, { locale })}
+        pulse={false}
+        tone="neutral"
+      />
+    );
   }
   return null;
 }
@@ -67,6 +77,7 @@ function CardHeaderLines({
   subtitle?: string;
   toolName?: string;
 }) {
+  const locale = useLocale();
   return (
     <div className="grid min-w-0 flex-1 gap-0.5">
       {title ? (
@@ -84,7 +95,8 @@ function CardHeaderLines({
           ) : null}
           {toolName ? (
             <span className="inline-flex items-center gap-1 text-transcript-caption text-subtle">
-              from <code className="font-mono text-mono-id text-muted-foreground">{toolName}</code>
+              {m.ui_content_from_3({}, { locale })}{" "}
+              <code className="font-mono text-mono-id text-muted-foreground">{toolName}</code>
             </span>
           ) : null}
         </CardDescription>
@@ -125,9 +137,10 @@ function CardHeaderView({
   provenance?: ComponentProvenance;
   live: ComponentLiveState;
 }) {
+  const locale = useLocale();
   const { title, subtitle, icon, badge } = card.props;
   const toolName = provenance?.toolName;
-  const liveBadge = liveStatusBadge(live);
+  const liveBadge = liveStatusBadge(live, locale);
   const mark = headerMark(icon, provenance?.mark);
   if (![title, subtitle, mark, badge, liveBadge, toolName].some(Boolean)) return null;
 

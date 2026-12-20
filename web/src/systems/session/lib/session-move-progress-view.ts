@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * The move dialog's step list (`_uiux.md` S3), from the move record
  * (`GET /api/session-moves/{move_id}`). Steps show only what the daemon reported: a phase that has
@@ -64,26 +66,55 @@ function writerNames(move: SessionMoveStatusResponse): string {
   return move.stopped.map(writer => writer.name).join(", ");
 }
 
-function titleOf(id: StepId, done: boolean, move: SessionMoveStatusResponse, target: string) {
+function titleOf(
+  id: StepId,
+  done: boolean,
+  move: SessionMoveStatusResponse,
+  target: string,
+  locale: Locale
+) {
   const { bytes_done: copied, bytes_total: total } = move.progress;
   switch (id) {
     case "stop":
-      return done ? "Stopped processes" : "Stopping processes";
+      return done
+        ? m.session_management_stopped_processes({}, { locale })
+        : m.session_management_stopping_processes({}, { locale });
     case "copy":
-      if (done) return `Copied ${sessionMoveSizeLabel(total || move.bytes)}`;
+      if (done)
+        return m.session_management_copied_value(
+          {
+            value: sessionMoveSizeLabel(total || move.bytes, locale),
+          },
+          { locale }
+        );
       return total > 0
-        ? `Copying ${sessionMoveSizeLabel(copied)} of ${sessionMoveSizeLabel(total)}`
-        : "Copying changes";
+        ? m.session_management_copying_value_of_detail1(
+            {
+              value: sessionMoveSizeLabel(copied, locale),
+              detail1: sessionMoveSizeLabel(total, locale),
+            },
+            { locale }
+          )
+        : m.session_management_copying_changes({}, { locale });
     case "prepare":
-      return done ? `Prepared on ${target}` : `Preparing on ${target}`;
+      return done
+        ? m.session_management_prepared_on_target({ target }, { locale })
+        : m.session_management_preparing_on_target({ target }, { locale });
     case "setup":
-      return done ? `Ran setup on ${target}` : `Running setup on ${target}`;
+      return done
+        ? m.session_management_ran_setup_on_target({ target }, { locale })
+        : m.session_management_running_setup_on_target({ target }, { locale });
     case "start":
-      return done ? `Started on ${target}` : `Starting on ${target}`;
+      return done
+        ? m.session_management_started_on_target({ target }, { locale })
+        : m.session_management_starting_on_target({ target }, { locale });
   }
 }
 
-export function sessionMoveProgressView(move: SessionMoveStatusResponse): SessionMoveProgressView {
+export function sessionMoveProgressView(
+  move: SessionMoveStatusResponse,
+  locale: Locale
+): SessionMoveProgressView {
   const target = move.target.computer_name || move.target.computer_id;
   const failed = move.phase === "aborted";
   const active = failed ? failedStep(move) : activeStep(move);
@@ -97,7 +128,7 @@ export function sessionMoveProgressView(move: SessionMoveStatusResponse): Sessio
     else if (failed) status = "skipped";
     return {
       id,
-      title: titleOf(id, done, move, target),
+      title: titleOf(id, done, move, target, locale),
       status,
       ...(id === "stop" && names ? { caption: names } : {}),
       ...(failed && index === activeIndex && move.error ? { caption: move.error.message } : {}),
@@ -108,7 +139,12 @@ export function sessionMoveProgressView(move: SessionMoveStatusResponse): Sessio
     committed: move.phase === "committed",
     failed,
     moved: move.phase === "moved" || move.phase === "active",
-    note: failed && names ? `Stopped: ${names}. They were not restarted.` : null,
-    error: failed ? (move.error?.message ?? `Move to ${target} failed.`) : null,
+    note:
+      failed && names
+        ? m.session_management_stopped_names_they_were_not_restarted({ names }, { locale })
+        : null,
+    error: failed
+      ? (move.error?.message ?? m.session_management_move_to_target_failed({ target }, { locale }))
+      : null,
   };
 }

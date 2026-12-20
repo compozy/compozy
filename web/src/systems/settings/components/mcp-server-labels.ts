@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { deriveMCPManagementFilter, mcpManagementScopeLabel } from "../lib/mcp-management-target";
 import type {
   SettingsLayeredScope,
@@ -5,46 +7,72 @@ import type {
   SettingsMCPServerTarget,
 } from "../types";
 
-export function mcpTargetLabel(target: SettingsMCPServerTarget): string {
-  if (target === "auto") return "Automatic (where it's already saved)";
-  if (target === "config") return "Settings file (config.toml)";
-  return "MCP file (mcp.json)";
+export function mcpTargetLabel(
+  target: SettingsMCPServerTarget,
+  locale: Locale = getLocale()
+): string {
+  if (target === "auto") return m.settings_mcp_automatic_where_its_already_saved({}, { locale });
+  if (target === "config") return m.settings_mcp_settings_file_config_toml({}, { locale });
+  return m.settings_mcp_mcp_file_mcp_json({}, { locale });
 }
 
-const TRANSPORT_LABEL: Record<string, string> = {
-  stdio: "Local program",
-  http: "Remote URL",
-};
+const TRANSPORT_LABEL = (locale: Locale): Record<string, string> => ({
+  get stdio() {
+    return m.settings_mcp_local_program({}, { locale });
+  },
+  get http() {
+    return m.settings_mcp_remote_url({}, { locale });
+  },
+});
 
 /** Plain label for how a server runs; unknown transports fall back to their raw value. */
-export function mcpTransportLabel(transport: string): string {
-  return TRANSPORT_LABEL[transport] ?? transport;
+export function mcpTransportLabel(transport: string, locale: Locale = getLocale()): string {
+  return TRANSPORT_LABEL(locale)[transport] ?? transport;
 }
 
-const SOURCE_KIND_LABEL: Record<string, string> = {
-  "workspace-config": "project settings",
-  "global-config": "settings file",
-  "workspace-mcp-sidecar": "project mcp.json",
+const SOURCE_KIND_LABEL = (locale: Locale): Record<string, string> => ({
+  get "workspace-config"() {
+    return m.settings_mcp_project_settings({}, { locale });
+  },
+  get "global-config"() {
+    return m.settings_mcp_settings_file({}, { locale });
+  },
+  get "workspace-mcp-sidecar"() {
+    return m.settings_mcp_project_mcp_json({}, { locale });
+  },
   "global-mcp-sidecar": "mcp.json",
-  "workspace-agent-file": "project agent file",
-  "global-agent-file": "agent file",
-  extension: "added by an extension",
-};
+  get "workspace-agent-file"() {
+    return m.settings_mcp_project_agent_file({}, { locale });
+  },
+  get "global-agent-file"() {
+    return m.settings_mcp_agent_file({}, { locale });
+  },
+  get extension() {
+    return m.settings_mcp_added_by_an_extension({}, { locale });
+  },
+});
 
 /** Human-readable config source for a server row (non-catalog provenance). */
-export function mcpSourceKindLabel(kind: string): string {
-  return SOURCE_KIND_LABEL[kind] ?? kind.replace(/-/g, " ");
+export function mcpSourceKindLabel(kind: string, locale: Locale = getLocale()): string {
+  return SOURCE_KIND_LABEL(locale)[kind] ?? kind.replace(/-/g, " ");
 }
 
 /** Catalog provenance line, or null for a hand-configured server (nothing invented). */
 export function mcpProvenanceLine(
   catalogEntry: string | undefined,
-  catalogVersion: string | undefined
+  catalogVersion: string | undefined,
+  locale: Locale = getLocale()
 ): string | null {
   const entry = catalogEntry?.trim();
   if (!entry) return null;
   const version = catalogVersion?.trim();
-  return `installed from catalog · ${entry}${version ? `@${version}` : ""}`;
+  return m.settings_mcp_installed_from_catalog_entry_value(
+    {
+      entry,
+      value: String(version ? `@${version}` : ""),
+    },
+    { locale }
+  );
 }
 
 const EXTENSION_OWNER_PREFIX = "extension:";
@@ -66,13 +94,16 @@ export function isExtensionOwnedMCPServer(server: SettingsMCPServerEntry): boole
  * resolved it from. A project collection may list a user-scoped definition; the scope word
  * names where an edit or delete lands, never the scope currently selected on the page.
  */
-export function mcpServerProvenanceLine(server: SettingsMCPServerEntry): string {
+export function mcpServerProvenanceLine(
+  server: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): string {
   const extension = mcpOwnerExtensionName(server.owner);
   const source = extension
-    ? `added by ${extension}`
-    : (mcpProvenanceLine(server.catalog_entry, server.catalog_version) ??
-      mcpSourceKindLabel(server.source_metadata.effective_source.kind));
-  const scope = mcpManagementScopeLabel(server);
+    ? m.settings_mcp_added_by_extension({ extension }, { locale })
+    : (mcpProvenanceLine(server.catalog_entry, server.catalog_version, locale) ??
+      mcpSourceKindLabel(server.source_metadata.effective_source.kind, locale));
+  const scope = mcpManagementScopeLabel(server, locale);
   return scope ? `${source} · ${scope}` : source;
 }
 
@@ -94,25 +125,45 @@ export function mcpServerRowTestId(server: SettingsMCPServerEntry): string {
  */
 export function mcpScopeWords(
   scope: SettingsLayeredScope,
-  names: { projectName?: string | null; profile?: string | null } = {}
+  names: { projectName?: string | null; profile?: string | null } = {},
+  locale: Locale = getLocale()
 ): string {
-  if (scope === "workspace") return `Only ${names.projectName?.trim() || "this project"}`;
+  if (scope === "workspace")
+    return m.settings_mcp_only_value(
+      {
+        value: String(
+          names.projectName?.trim() || m.settings_mcp_this_project_fallback({}, { locale })
+        ),
+      },
+      { locale }
+    );
   if (scope === "profile") {
     const profile = names.profile?.trim();
-    return profile ? `Only the ${profile} profile` : "Only this profile";
+    return profile
+      ? m.settings_mcp_only_the_profile_profile({ profile }, { locale })
+      : m.settings_mcp_only_this_profile({}, { locale });
   }
-  return "All projects";
+  return m.settings_mcp_all_projects({}, { locale });
 }
 
 /** `mcpScopeWords` for a listed definition, from the scope an edit or delete lands in. */
-export function mcpEntryScopeWords(entry: SettingsMCPServerEntry): string {
+export function mcpEntryScopeWords(
+  entry: SettingsMCPServerEntry,
+  locale: Locale = getLocale()
+): string {
   const target = deriveMCPManagementFilter(entry);
   const scope = target?.scope ?? (entry.scope as SettingsLayeredScope);
-  return mcpScopeWords(scope, { profile: target && "profile" in target ? target.profile : null });
+  return mcpScopeWords(
+    scope,
+    { profile: target && "profile" in target ? target.profile : null },
+    locale
+  );
 }
 
 /** Who added a definition, in words: the extension's name, else the person. */
-export function mcpAddedByWords(owner: string | undefined): string {
+export function mcpAddedByWords(owner: string | undefined, locale: Locale = getLocale()): string {
   const extension = mcpOwnerExtensionName(owner);
-  return extension ? `The ${extension} extension` : "You";
+  return extension
+    ? m.settings_mcp_the_extension_extension({ extension }, { locale })
+    : m.settings_mcp_you({}, { locale });
 }

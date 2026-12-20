@@ -1,6 +1,10 @@
-export const MARKETPLACE_DESCRIPTION =
-  "Extensions with MCP servers, skills and tools for CompozyOS — rendered from this build's checked-in catalog snapshot.";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 
-export function bundledExtensionDescription(description: string): string {
-  return `${description} Bundled with the CompozyOS runtime and enrolled at first boot.`;
+export function marketplaceDescription(locale: Locale) {
+  return m.site_meta_marketplace({}, { locale });
+}
+
+export function bundledExtensionDescription(description: string, locale: Locale = "en"): string {
+  return m.site_meta_bundled({ description }, { locale });
 }

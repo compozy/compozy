@@ -1,0 +1,530 @@
+---
+title: Instalação de extensões
+description: Instale extensões do catálogo, do GitHub, do Git ou de fontes locais. Entenda confiança e consentimento, gerencie atualizações e ativação, remova extensões e consulte a procedência.
+---
+
+Extensões são pacotes instaláveis que adicionam recursos estáticos ou comportamentos ao runtime do CompozyOS. Uma extensão pode incluir skills, definições de agentes com arquivos auxiliares de contexto, automações, layouts, hooks, Loops, servidores MCP, fontes de modelos e ferramentas em subprocessos.
+
+O CompozyOS mantém as extensões instaladas no registro global e copia as instalações gerenciadas para `<COMPOZY_HOME>/extensions/<name>`.
+
+<OperatorNote>
+  Para usar **seu próprio código**, vincule-o ao workspace atual com [`compozy extension
+  dev`](/docs/extensions/develop#dev-reload-logs). Esse comando vincula o diretório de origem sem
+  aplicar uma política de confiança nem solicitar consentimento. Esta página trata de código de
+  outras fontes.
+</OperatorNote>
+
+## Origens de instalação
+
+O comando `compozy extension install <source>` aceita um conjunto fechado de tipos de origem. A CLI identifica a origem pelo argumento.
+
+| Formato do argumento                | Origem       | Observações                                                                           |
+| ----------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `./dir`, `../dir`, `/abs/dir`       | `local_path` | Diretório que contém `extension.toml`, `extension.json` ou `plugin.json`.             |
+| `github:owner/repo[@ref]`           | `github`     | Arquivo de uma release do GitHub.                                                     |
+| `git:https://host/owner/repo[@ref]` | `git`        | Clone superficial na referência indicada. Exige o executável `git` no host do daemon. |
+| `owner/repo[@ref]`                  | `curated`    | Consulta primeiro o catálogo selecionado. Só recorre a `github` se receber `404`.     |
+
+```bash
+compozy extension install ./hello
+compozy extension install github:acme/hello@v0.1.0
+compozy extension install git:https://github.com/acme/hello@v0.1.0
+compozy extension install acme/review-tools
+```
+
+Se o caminho não existir, a CLI retornará um erro com o caminho e dispensará a consulta por slug. A CLI rejeita URLs do Git com credenciais incorporadas antes de enviar qualquer requisição. Clientes HTTP, UDS e de ferramentas nativas enviam diretamente a estrutura que identifica o tipo de origem. A sintaxe abreviada é exclusiva da CLI.
+
+Para origens publicadas, `--version` e `--asset` selecionam uma versão específica do registro ou um arquivo.
+
+## Escolha o escopo de instalação
+
+Use `--scope global` para uma instalação global ou `--scope workspace --workspace <name|path|id>` para um workspace registrado. A opção `--workspace` sozinha já seleciona o escopo de workspace. Adicione `--profile <name>` para vincular o pacote a um perfil. Se omitir essa flag, a CLI usará `COMPOZY_PROFILE`. Sem um seletor de perfil, o operador local instala o pacote para todos os perfis. A instalação com escopo definido exige um daemon em execução.
+
+```bash
+compozy extension install compozy/context7 --scope workspace --workspace my-project --profile engineering
+```
+
+HTTP, UDS e `compozy__extensions_install` aceitam `scope`, `workspace_id` e `profile`. Use um ID registrado em `workspace_id` e o nome de um perfil em `profile`. Se omitir os seletores, um agente vinculado a um workspace usará o workspace e o perfil de confiança dele. Ele não pode selecionar outro workspace ou perfil. A prévia e a instalação usam os mesmos seletores. As entradas e os vínculos de secrets pertencem à combinação de perfil e workspace selecionada.
+
+Após reiniciar o daemon, uma instalação vinculada explicitamente a um perfil de workspace inicia no runtime desse perfil no workspace. Ela não inicia uma instância global nem fica visível em outro workspace. Vínculos de perfis arquivados mantêm o estado sem iniciar processos.
+
+Sem um perfil explícito, a instalação inicia o runtime base no próprio workspace. Perfis nomeados usam subprocessos isolados com permissões limitadas ao perfil do workspace. Na reinicialização, uma versão de desenvolvimento sobreposta tem prioridade. Removê-la reativa o runtime publicado do workspace a partir do vínculo existente. As transições também substituem as instâncias de perfis em execução no workspace. Se a ativação ou a restauração do runtime publicado falhar, o CompozyOS restaura o vínculo anterior e as definições que estavam em execução.
+
+Se omitir `scope` e `workspace_id`, o operador local usará o valor de `default_scope` do servidor MCP do pacote. Se o servidor não declarar esse valor, o padrão será `global`. O padrão de workspace exige um chamador vinculado a um workspace. Nos demais casos, informe `--workspace` ou selecione `--scope global` explicitamente. Se os servidores declararem padrões diferentes, selecione um escopo. As atualizações preservam os vínculos das instalações existentes.
+
+Para usar `--replace` com um caminho local, o pacote já deve estar instalado no workspace e no perfil selecionados antes da preparação. Um agente só pode substituir o pacote se todos os vínculos pertencerem ao workspace dele e se aplicarem ao perfil dele ou a todos os perfis. Um vínculo com outro perfil exige autorização de operador mesmo dentro do mesmo workspace. Se o CompozyOS negar a substituição, o pacote candidato não será publicado.
+
+## Informe as entradas do pacote
+
+O pacote declara IDs, tipos, perguntas, padrões e valores obrigatórios das entradas. Você pode repetir a flag `--input id=value`. A CLI lê o tipo no manifesto. Assim, um booleano vira um booleano JSON e uma string como `true` continua sendo uma string.
+
+```bash
+compozy extension install compozy/supabase --input project_ref=my-project
+compozy extension install compozy/context7
+compozy extension install compozy/grafana --input-file inputs.json
+```
+
+Em um terminal com saída para leitura humana, se a instalação for recusada, a CLI solicita cada entrada indicada na resposta e tenta novamente. Valores secretos ficam ocultos. Os padrões aparecem entre colchetes. Pressione Enter para aceitá-los. Sem um terminal ou com `-o json|toon`, a CLI lista as entradas ausentes, indica `--input` e `--input-file` e encerra com código 2, sem fazer perguntas.
+
+A chave da API do Context7 é opcional. Para o Grafana, `inputs.json` pode fornecer a URL e uma referência a um secret existente.
+
+```json
+{
+  "grafana_url": { "value": "https://grafana.example.com" },
+  "grafana_service_account_token": {
+    "vault_ref": "vault:extensions/global/grafana/profiles/default/env/GRAFANA_TOKEN"
+  }
+}
+```
+
+Cada entrada aceita exatamente um dos campos `value` ou `vault_ref`. Valores secretos vão para o Vault. Os demais ficam na instância da extensão. As referências do Vault já devem existir no mesmo namespace de extensão, perfil e workspace. Uma referência de servidor MCP configurado manualmente não pode servir como entrada da extensão. Flags têm prioridade sobre IDs correspondentes no arquivo. O limite é de 8 KiB por entrada e 1 MiB para o arquivo JSON. Instalar pacotes com entradas exige um daemon em execução, inclusive para pacotes de caminhos locais.
+
+As atualizações mantêm a origem de aquisição registrada. Um pacote obtido diretamente do GitHub usa a release do GitHub mesmo quando o catálogo do Marketplace está indisponível.
+
+O CompozyOS verifica as entradas obrigatórias antes de alterar arquivos instalados ou valores armazenados. As atualizações reutilizam os valores salvos e solicitam as novas entradas obrigatórias. Quando uma declaração é removida, seu valor permanece inativo. Reintroduzir o ID reativa o valor salvo. Os parâmetros de URL usam os valores salvos ou os padrões do manifesto sem consultar o ambiente do daemon. Você pode inspecionar um pacote sem configuração. Para ativá-lo, forneça as entradas obrigatórias no perfil selecionado. A publicação de servidores MCP verifica cada perfil separadamente. Um perfil sem configuração não publica servidores MCP do pacote nem impede a instalação ou reinicialização em outro perfil configurado. O CompozyOS nunca copia valores entre perfis.
+
+Para uma extensão identificada pelo nome, clientes HTTP e UDS enviam as mesmas estruturas no campo `inputs` de `POST /api/extensions`, `PUT /api/extensions/{name}` ou `POST /api/extensions/update`. As ferramentas nativas `compozy__extensions_install` e `compozy__extensions_update` aceitam as mesmas entradas.
+
+A prévia da instalação retorna `digest_sha256` para os bytes validados, mesmo em solicitações diretas de origem sem hash. Quando você confirma o pacote revisado, a caixa de diálogo de instalação envia esse hash.
+
+A CLI lê o hash de aquisição atual do catálogo e o envia como `expected_digest`. Para usar um hash já revisado, passe `--expected-digest <sha256>`. Se a entrada mudar ou o arquivo obtido não corresponder ao esperado, a resposta será `409 extension_source_changed` com `listed_digest` e `fetched_digest`. Confira a entrada atual antes de tentar novamente. Quando a origem muda no Marketplace, ele recarrega a entrada e pede nova confirmação antes de instalar o artefato atualizado. Se o publicador perder a verificação, você precisará consentir novamente. O erro `422 extension_inputs_required` inclui os IDs ausentes em `inputs` e as declarações correspondentes do manifesto candidato em `input_definitions`. Essas declarações incluem tipo, pergunta, obrigatoriedade, vínculo e padrão não confidencial. O erro também informa o hash do pacote obtido em `fetched_digest`. Use `expected_digest` para fixar esse hash na próxima tentativa. Os clientes podem coletar os campos e repetir a atualização no mesmo escopo sem baixar outra prévia. A resposta exclui valores armazenados e referências a secrets. Em atualizações nativas em lote, os resultados parciais preservam esses metadados em `operation_error` junto às atualizações concluídas. O erro `422 extension_input_invalid` identifica `input_id`. Quando o daemon informa entradas ausentes ou inválidas, a CLI encerra com código `2`.
+
+Reinstalar uma extensão publicada usa a transação de atualização. Se a aquisição e as entradas forem idênticas, a operação retorna o resultado instalado e preserva o pacote, os registros das entradas e os vínculos de secrets. Se os bytes ou as entradas mudarem, a operação preserva os vínculos existentes. Se a publicação falhar, restaura o pacote, as entradas e as credenciais anteriores. Selecione um vínculo existente com os mesmos seletores de escopo.
+
+O nome de uma extensão classificada pertence ao par `(source_ref, entry_id)`. Outra origem recebe `409 extension_name_conflict` com `installed_origin`. Renomear o catálogo localmente não altera essa identidade. Para associar uma instalação gerenciada ainda sem classificação a uma entrada do catálogo, o operador pode instalar essa entrada explicitamente. Agentes não podem fazer essa associação.
+
+## Nomes de servidores MCP no runtime
+
+Durante a publicação, o CompozyOS atribui um nome ao servidor. Se necessário, acrescenta o nome da extensão e um sufixo numérico para evitar conflitos. O nome permanece estável enquanto a instância existir, mesmo desativada. Se a instalação falhar, as novas reservas serão liberadas após a reversão do pacote. As reservas existentes e as instâncias do workspace permanecem intactas.
+
+## Confira os perfis declarados antes de instalar
+
+Um [perfil](/docs/profiles) é um contexto de trabalho nomeado que determina quais extensões estão ativas nele. A prévia da instalação obtém e valida o pacote sem alterar o estado. Ela identifica cada perfil que o manifesto criará ou vinculará, as credenciais necessárias, as associações de recursos e as entradas obrigatórias atuais. O fluxo de instalação na Web mostra esse resumo antes da ação final. HTTP e UDS usam `POST /api/extensions/preview-install` com a mesma solicitação de origem da instalação.
+
+Ao concluir a instalação, o CompozyOS cria os perfis declarados sem ativá-los. Para nomes existentes, o instalador vincula os perfis e preserva a identidade e os padrões. Por padrão, a extensão fica ativa no escopo de instalação. Omitir o seletor de perfil mantém a disponibilidade em todos os perfis. Use `compozy --profile <name> extension disable <extension>` para abrir uma exceção em um perfil.
+
+Os detalhes da extensão só mostram `created_by_extension: true` quando os dados de procedência confirmam que a extensão criou o perfil atual. O valor `false` inclui vínculos com perfis existentes e instalações antigas que não registraram a origem da criação. As atualizações preservam esses perfis e suas declarações sem presumir autoria nem reaplicar padrões.
+
+## Estruturas de pacote reconhecidas
+
+O CompozyOS identifica a estrutura do pacote após obter os arquivos de origem. Você não precisa informar o formato por uma flag.
+
+| Arquivos na raiz                     | Formato identificado | Resultado                                                                                                             |
+| ------------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `extension.toml` ou `extension.json` | `compozy`            | O manifesto nativo define identidade, recursos, permissões e comportamento no runtime.                                |
+| Apenas `plugin.json`                 | `agent-plugin`       | O CompozyOS lê o schema `1.0.0` do Agent Plugins e gera um manifesto exclusivo de recursos.                           |
+| Manifesto nativo e `plugin.json`     | `compozy`            | O manifesto nativo tem prioridade. A instalação registra um diagnóstico informativo sobre o arquivo que não utilizou. |
+
+Um pacote Agent Plugins pode incluir subdiretórios diretos em `skills/` e servidores MCP em `mcp.json`. O CompozyOS mapeia servidores `stdio` e `streamable-http` e registra em diagnósticos os componentes incompatíveis que ignorou. O restante do pacote continua utilizável. Estruturas de clientes usam o [adaptador de sintaxe do cliente](/docs/extensions/agent-plugins#client-plugin-layouts), que informa os componentes incompatíveis sem reescrever o pacote.
+
+```bash
+compozy extension install ./acme-tools --allow-unverified --yes
+compozy extension install git:https://github.com/acme/acme-tools@v1.2.0 \
+  --allow-unverified --yes
+```
+
+Se a decodificação de `extension.toml` falhar, o erro de instalação identifica o arquivo de manifesto e inclui o diagnóstico de TOML. Com `-o json`, a CLI grava o erro de validação em stderr. As solicitações de prévia e de instalação retornam HTTP 422. Se o decodificador TOML fornecer a posição, o erro de validação incluirá linha e coluna. Erros de validação do schema do manifesto usam HTTP 400. Um erro de manifesto local encerra a CLI com código 1. Para um erro 422 do daemon, a CLI usa o código de saída 78, que indica erro de configuração.
+
+Instâncias gerenciadas e de desenvolvimento recebem caminhos absolutos em `PLUGIN_ROOT` e `PLUGIN_DATA`. Instâncias gerenciadas mantêm os dados entre atualizações em `<COMPOZY_HOME>/extension-data/<name>/`. Cada instância de desenvolvimento usa o local isolado `<COMPOZY_HOME>/extension-data/<name>@ws-<workspace-id>/`. Consulte o mapeamento completo em [Interoperabilidade com Agent Plugins](/docs/extensions/agent-plugins).
+
+## Confiança e consentimento
+
+A instalação de um pacote publicado depende de uma **política** do operador e do **consentimento** para cada solicitação.
+
+| Instalação                                                                | Política necessária                                 | Consentimento necessário |
+| ------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------ |
+| Entrada do catálogo com nível `official` ou `community`                   | Nenhuma                                             | Nenhum                   |
+| Entrada do catálogo com nível `unverified`, `github`, `git`, `local_path` | `extensions.trust.allow_unverified` (padrão `true`) | `--allow-unverified`     |
+| Qualquer uma das anteriores com saída para processamento automático       | A mesma                                             | Exige também `--yes`     |
+
+Com saída para leitura humana, a CLI pede confirmação ao usar `--allow-unverified`, exceto se você passar `--yes`. A saída estruturada exige `--yes`. Assim, um agente não pode ocultar uma decisão de confiança interativa.
+
+A tabela relaciona cada falha ao respectivo código.
+
+| Código do motivo                            | Significado                                                           | Correção                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `extension_unverified_policy_blocked`       | A política em vigor está desativada. Consulte `/settings/extensions`. | Revise a origem e execute `compozy config set extensions.trust.allow_unverified true`. |
+| `extension_checksum_unverified`             | A política está ativa, mas a solicitação não inclui consentimento.    | Adicione `--allow-unverified` e, para saída estruturada, `--yes`.                      |
+| `extension_archive_digest_mismatch`         | Os bytes do arquivo diferem dos que o catálogo fixou.                 | Pare. A opção `--allow-unverified` não permite ignorar essa falha.                     |
+| `extension_git_unavailable`                 | O executável `git` está ausente no host do daemon.                    | Instale `git` ou use outra origem.                                                     |
+| `extension_git_version_unsupported`         | A versão do Git no host do daemon é anterior à 2.37.                  | Instale o Git 2.37 ou posterior e tente novamente.                                     |
+| `extension_agent_plugin_schema_unsupported` | O arquivo `plugin.json` declara um schema diferente de `1.0.0`.       | Publique um pacote Agent Plugins `1.0.0`.                                              |
+| `extension_agent_plugin_not_manifest`       | O arquivo `plugin.json` é um manifesto inválido do Agent Plugins.     | Substitua o arquivo por um objeto válido com a identidade obrigatória.                 |
+| `extension_agent_plugin_manifest_invalid`   | O manifesto portátil falhou na validação semântica.                   | Corrija o campo indicado e valide o pacote novamente.                                  |
+
+As duas falhas de consentimento retornam `422`.
+
+A instalação pelo catálogo baixa o artefato do feed e verifica o SHA-256 fixado pelo catálogo **antes** da extração. Em seguida, armazena separadamente a entrada do catálogo, o hash do arquivo e a soma de verificação da árvore extraída. Uma divergência de hash interrompe a operação antes da gravação no registro. Assim, nenhuma instalação parcial permanece.
+
+Uma release do GitHub pode incluir um arquivo auxiliar `<asset>.sha256`. Se ele existir, o daemon o usa para verificar o arquivo baixado e registra `digest_matched`. Esse dado informa apenas a integridade do arquivo. Ele nunca eleva `registry_tier` acima de `unverified`, define `checksum_verified` ou dispensa o consentimento.
+
+O nível do registro e a verificação do hash fornecem informações sobre a procedência. Eles não garantem segurança.
+
+## Limites de permissão
+
+Instalações publicadas (`curated`, `github`, `git`) usam o nível do marketplace. As permissões da Host API se limitam a `logs.read`, `observe.read`, `session.read`, `skills.read` e `tool.read`. A extensão publicada pode declarar outros métodos. Ao conceder as permissões, o CompozyOS descarta os pedidos fora desse limite e registra um diagnóstico.
+
+Instalações por caminho local e vínculos de desenvolvimento não têm esse limite. Consulte [Permissões das extensões](/docs/extensions/permissions) para saber mais.
+
+Nas instalações gerenciadas, links simbólicos de dependências do runtime devem apontar para dentro da raiz da extensão extraída. Se `node_modules` do pacote ou um link simbólico de dependência apontar para fora dessa raiz, a instalação falhará sem copiar conteúdo do sistema de arquivos do host.
+
+## Configure as origens e a política de confiança
+
+```toml
+[extensions.trust]
+# Operator policy for non-curated installs. Per-install consent still applies.
+allow_unverified = true
+
+[extensions.sources.github]
+enabled = true
+base_url = "https://api.github.com"
+
+[extensions.sources.git]
+enabled = true
+
+[marketplace.catalog]
+base_url = "https://raw.githubusercontent.com/compozy/compozy/main/catalog"
+ttl = "1h"
+timeout = "10s"
+```
+
+O campo `extensions.sources.github.base_url` aceita `https` ou `http`. HTTP gera um aviso nos logs sobre o uso de um protocolo inseguro. Registros locais autenticados só funcionam em `127.0.0.1`, `::1` ou `localhost`. Para outros endpoints HTTP da API do GitHub, o cliente pede HTTPS e interrompe a operação antes de enviar a requisição. Para acessar releases com autenticação e obter limites maiores de requisições, o cliente do GitHub consulta primeiro `GITHUB_TOKEN` no ambiente do daemon. Depois, consulta `gh auth token` do usuário do daemon para `https://api.github.com`. Origens de API personalizadas usam apenas o token explícito do ambiente e nunca recebem a credencial da CLI para github.com. Sem uma credencial aplicável, os endpoints compatíveis usam acesso anônimo. O cliente só envia as credenciais à origem e à porta configuradas. Ele as remove em redirecionamentos para outras origens. A publicação usa sua credencial explícita por HTTPS ou HTTP de loopback.
+
+Depois de alterar a política, faça a reconciliação e consulte o registro de aplicação do daemon.
+
+```bash
+compozy config reload -o json
+compozy config apply-history --limit 5 -o json
+```
+
+Consulte a lista completa de chaves em [`config.toml`](/docs/configuration/config-toml#extensionstrust).
+
+## Pesquise em várias origens
+
+```bash
+compozy extension search notes --sources curated,github --limit 20
+compozy extension search notes --cursor <cursor>
+```
+
+A busca consulta o catálogo selecionado e o GitHub. Se uma origem estiver indisponível ou atingir o limite de requisições, a busca usa resultados em cache ou omite essa origem. O marcador `sources_degraded` indica essa condição. O comando `compozy marketplace search <query> -o json` retorna os mesmos dados do catálogo com o estado da instalação e os campos de confiança.
+
+## Liste, inspecione e atualize
+
+```bash
+compozy extension list
+compozy extension status hello
+compozy extension provenance hello
+```
+
+O comando `list` consulta o daemon quando ele está em execução e recorre ao registro local quando ele está offline. A coluna `Update` usa o campo `update_available` para mostrar atualizações pendentes sem exigir outra consulta. Os comandos `status` e `provenance` exigem o daemon.
+
+Ambos consultam o conjunto global de instalações. As instâncias de desenvolvimento de um workspace ficam fora desse conjunto. Consulte-as por `GET /api/extensions?workspace=<id>`, por um agente com sessão vinculada ao workspace ou por `compozy extension logs <name>`. Consulte [Desenvolvimento de extensões](/docs/extensions/develop#instances).
+
+O comando `status` reúne as informações do registro e do runtime.
+
+| Campo                                                                          | Significado                                                                                                                             |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `version`, `source`, `format`                                          | Identidade no registro, origem da instalação e formato identificado como `compozy` ou `agent-plugin`.                                   |
+| `type`                                                                         | `resource` se não exigir subprocesso. Nos demais casos, `subprocess`.                                                                   |
+| `enabled`                                                                      | Indicador no registro. O gerenciador ignora extensões desativadas.                                                                      |
+| `state`                                                                        | `disabled`, `enabled`, `registered`, `active` ou `error`.                                                                               |
+| `health`                                                                       | `unknown`, `healthy` ou `unhealthy`.                                                                                                    |
+| `capabilities`, `permissions`                                                  | Recursos fornecidos e métodos da Host API declarados no manifesto.                                                                      |
+| `consecutive_failures`, `restart_backoff_ms`                                   | Permitem distinguir falhas e reinicializações sucessivas de uma falha persistente sem reinício.                                         |
+| `dev`, `overrides_published`, `origin_path`, `generation_hash`, `workspace_id` | Identidade da versão de desenvolvimento sobreposta, quando ativa.                                                                       |
+| `update_available`, `remote_version`                                           | Informações de atualização obtidas em segundo plano.                                                                                    |
+| `requires_env`, `missing_env`, `bound_env_keys`                                | Nomes declarados, nomes ausentes no momento e nomes vinculados pelo Vault.                                                              |
+| `provenance`, `trust`                                                          | Origem da instalação, somas de verificação, nível do registro, `allow_unverified`, identidade de quem instalou, decisão e diagnósticos. |
+| `diagnostics`                                                                  | Problemas de importação e execução em ordem determinística. Os componentes portáteis ignorados permanecem visíveis aqui.                |
+
+Para aplicar as atualizações, use os comandos a seguir.
+
+```bash
+compozy extension update hello
+compozy extension update --all
+```
+
+A atualização se aplica a extensões instaladas de origens com metadados de versão remota. Instalações locais e vínculos de desenvolvimento ficam de fora. Quando a atualização funciona, o CompozyOS substitui o diretório gerenciado, atualiza o registro e a procedência, recarrega os recursos do runtime e grava um evento `extension.updated`.
+
+Use `--workspace <name|path|id>` e `--profile <name>` para selecionar a instalação existente. A flag explícita de perfil tem prioridade sobre `COMPOZY_PROFILE`. A opção `--all` inclui apenas instalações do escopo e perfil selecionados. As solicitações de atualização por HTTP, UDS e ferramentas nativas usam `scope`, `workspace_id` e `profile`.
+
+```bash
+compozy extension update hello --workspace my-project --profile engineering
+compozy extension update --all --scope workspace --workspace my-project --profile engineering
+```
+
+Os seletores indicam o conjunto de entradas e o vínculo existente. As atualizações não criam vínculos nem aplicam novos padrões de escopo do manifesto. Todos os vínculos compartilham a versão do pacote. A atualização preserva cada vínculo e sua data de criação. Os valores e as credenciais das outras combinações de perfil e workspace permanecem iguais.
+
+Uma atualização em lote para na primeira falha **sem descartar o progresso anterior**. A resposta `200` contém todos os itens concluídos e o item que falhou. Nesse item, o campo `status` tem o valor `failed` com `extension_update_failed`. Os itens seguintes ficam sem tentativa de atualização.
+
+A ativação do runtime confirma a atualização. Se a nova versão estiver ativa, mas o CompozyOS não conseguir excluir um diretório temporário ou um backup, o resultado continuará sendo `status: "updated"`. O aviso `extension_update_cleanup_failed` indica o caminho que permaneceu no disco.
+
+## Inspecione o kit
+
+Use o inventário para comparar cada recurso da extensão instalada com os recursos da instância ativa selecionada.
+
+```bash
+compozy extension inventory hello --workspace <workspace-id> --profile default -o json
+```
+
+O inventário portátil preserva o `format` detectado e os diagnósticos de importação mesmo quando o CompozyOS ignora todos os componentes MCP. Assim, você pode distinguir uma instância sem recursos ativos de uma extensão nativa vazia.
+
+## Ative, desative ou remova
+
+```bash
+compozy --profile marketing extension disable hello
+compozy --profile marketing extension enable hello
+compozy extension remove hello
+compozy extension remove hello --global
+```
+
+Ativar e desativar exigem o daemon e afetam apenas o perfil selecionado. Sem um registro de exceção, a extensão fica ativa. Desativar grava uma exceção e remove os recursos da extensão desse perfil. Ativar exclui a exceção e republica os recursos cuja associação corresponde ao perfil. Cada alteração grava `extension.enablement_changed`.
+
+Ao reativar, o CompozyOS verifica as entradas obrigatórias armazenadas para cada instalação visível no perfil. Se faltarem entradas em uma instalação de workspace, o erro identificará o workspace. Execute `compozy extension setup <name> --workspace <workspace>` no mesmo perfil para preenchê-las. Você pode desativar a instalação mesmo se faltarem entradas.
+
+Perfis nomeados iniciam o próprio subprocesso de ferramentas ou visualizações sob demanda. Uma entrada ausente no perfil padrão aparece no status do runtime desse perfil e afeta os recursos fornecidos pelo processo base. Chamadas de agentes aos endpoints antigos de ativação e desativação por HTTP ou UDS exigem instalação global.
+
+Dentro de um workspace, `remove` desvincula a versão de desenvolvimento e permite retomar a instalação publicada. A opção `--global` remove a instalação publicada. A operação exclui o diretório gerenciado e a entrada do registro com suporte a reversão em caso de falha. Se a limpeza falhar após a confirmação, o resultado mantém `status: "removed"` e inclui um aviso `extension_remove_cleanup_failed` com o caminho restante. Esse caminho indica uma limpeza pendente. A extensão já foi removida.
+
+A confirmação da remoção global libera os nomes de runtime MCP da instalação e as personalizações em todos os seus perfis. As alocações dos workspaces permanecem separadas. Se a liberação falhar, o CompozyOS restaura os arquivos gerenciados, a entrada do registro, a ativação por perfil, os registros de criação dos perfis e os vínculos de secrets. Só então recarrega a extensão. Os nomes alocados e as personalizações permanecem intactos.
+
+Desvincular uma instância de desenvolvimento de um workspace libera seus nomes MCP e suas personalizações em todos os perfis. A liberação e o evento de conclusão fazem parte da mesma transação. Se uma das gravações falhar, o CompozyOS restaura o vínculo de desenvolvimento e seus vínculos de secrets. A instalação publicada e os outros workspaces mantêm suas alocações.
+
+Quando uma atualização falha, o CompozyOS primeiro restaura o pacote anterior, o registro e as entradas. Depois, libera os nomes que o candidato introduziu em todos os workspaces e perfis. Atualizações de pacotes e reinstalações de versões publicadas aguardam o término das operações ativas no pacote. Elas mantêm acesso exclusivo até o fim de uma eventual reversão. Os nomes e as personalizações existentes permanecem reservados, inclusive para servidores temporariamente removidos da declaração. Outros pacotes mantêm suas alocações. Se a restauração do pacote falhar, o CompozyOS preserva as reservas e impede o recarregamento da instalação parcialmente restaurada.
+
+Remover uma instalação do Agent Plugins também exclui `PLUGIN_DATA`. Primeiro, o CompozyOS move os dados para a quarentena. Assim, pode restaurar o diretório se a gravação da remoção falhar. Depois de confirmar a remoção, o CompozyOS exclui os dados em quarentena na etapa de limpeza. Se a limpeza falhar, um aviso informa o caminho preservado. Se a transferência inicial para a quarentena falhar, a remoção falhará e a extensão permanecerá instalada.
+
+Extensões integradas, como `spec-cycle`, voltam na próxima inicialização do daemon após um simples `remove`. Para manter a extensão removida, adicione `--permanent --global`. O CompozyOS confirma a remoção e seu marcador na mesma transação. A extensão permanece removida após reinicializações e atualizações. O comando `compozy extension restore <name>` restaura e ativa a versão incluída no produto sem exigir reinicialização. O comando `compozy extension removed` lista os nomes disponíveis para restauração. Uma instalação explícita com o mesmo nome funciona, mas preserva o marcador. Enquanto essa cópia existir, o CompozyOS recusará a restauração. Somente operadores podem usar `--permanent`. Agentes podem restaurar extensões e consultar a lista por ferramentas nativas.
+
+## Valide um pacote Agent Plugins
+
+A validação usa a mesma identificação de formato e o mesmo mapeamento de componentes da instalação, sem alterar o registro nem iniciar código.
+
+```bash
+compozy extension validate ./acme-tools -o json
+```
+
+O resultado inclui `format: "agent-plugin"`, `would_ingest` e `issues` com a posição dos problemas. Use a validação antes de instalar de um caminho local ou do Git para identificar schemas incompatíveis ou manifestos de cliente malformados. Componentes portáteis incompatíveis aparecem como itens ignorados. Os recursos que ainda podem ser importados continuam visíveis.
+
+Para um pacote válido com duas skills, dois servidores utilizáveis e três componentes ignorados, a CLI retorna o resultado a seguir.
+
+```console
+Extension bundle validation
+===========================
+Status:   valid
+Format:   agent plugin
+Package:  acme.tools 1.2.0
+Issues:   3
+
+Would ingest
+============
+Kind        Name     Transport
+----        ----     ---------
+skill       release
+skill       review
+mcp_server  local    stdio
+mcp_server  remote   streamable-http
+
+WARN mcp:legacy-events:  sse transport is not supported
+WARN mcp:malformed:  invalid mcp server entry
+WARN skill:skipped:  name must match the directory "skipped"
+```
+
+## Declare as variáveis de ambiente necessárias
+
+As extensões declaram os **nomes** das variáveis de ambiente de que precisam.
+
+```toml
+[extension]
+name = "deployment-tools"
+version = "1.2.3"
+min_compozy_version = "0.3.0-beta.1"
+requires_env = ["DEPLOY_API_KEY", "DEPLOY_ORGANIZATION_ID"]
+```
+
+O CompozyOS valida `requires_env` na instalação e ao carregar o status. Os diagnósticos informam apenas os nomes e nunca exibem os valores. Variáveis vazias ou não definidas aparecem em `missing_env` nos comandos `list` e `status`, na API e na página de configurações.
+
+Vincule os valores obrigatórios pelo fluxo do Vault para a instância descrito em [Vínculos de secrets das extensões](/docs/extensions/secrets). Os vínculos permanecem após uma atualização da mesma instância gerenciada. Se o novo manifesto deixar de declarar um nome, o vínculo antigo continuará visível, mas o CompozyOS não injetará o valor.
+
+## Declare entradas dos servidores do pacote
+
+Use `[[inputs]]` para valores solicitados na instalação. Cada ID de entrada e cada vínculo deve ser único. Os tipos aceitos são `string`, `identifier`, `boolean` e `secret`. Cada declaração inclui uma pergunta, um indicador de obrigatoriedade e um vínculo `env` ou `url_query`. O exemplo mostra uma credencial opcional do Context7.
+
+```toml
+[[inputs]]
+id = "context7_api_key"
+prompt = "Context7 API key (optional)"
+type = "secret"
+required = false
+binding = { type = "env", name = "CONTEXT7_API_KEY" }
+
+[resources.mcp_servers.context7]
+transport = "stdio"
+command = "npx"
+args = ["-y", "@upstash/context7-mcp@3.2.3"]
+secret_env = { CONTEXT7_API_KEY = "context7_api_key" }
+default_scope = "global"
+```
+
+Os mapas de ambiente mantêm a estrutura de mapa. O valor é o ID de entrada declarado. Use `env` para entradas de ambiente comuns e `secret_env` para secrets. Entradas de URL devem indicar um parâmetro já declarado na URL do servidor remoto. Entradas secretas não podem ter valores padrão nem vínculos com parâmetros de URL. O padrão de um booleano deve ser booleano. Os padrões de strings e identificadores devem ser strings. Os valores não podem conter NUL nem exceder 8 KiB.
+
+Um servidor hospedado pode declarar `[resources.mcp_servers.<name>.auth]` com `method = "oauth"`, `registration = "dynamic"` e escopos. O campo opcional `issuer_url` restringe o servidor de autorização a um emissor anunciado. O campo `default_scope` define o padrão de instalação e não autoriza a ampliação do escopo da instância instalada. Valide o pacote com `compozy extension validate <directory>`.
+
+A ferramenta de publicação deriva as entradas do feed v3 do pacote e verifica se são iguais. Editar o feed gerado não altera as solicitações do pacote. Altere o manifesto e publique novamente.
+
+## Declare entradas do processo da extensão
+
+Uma entrada `env` também chega ao subprocesso da própria extensão se o nome do vínculo aparecer em `requires_env`. Isso dispensa um servidor MCP. Uma entrada secreta também dispensa uma declaração em `secret_env`.
+
+```toml
+[extension]
+name = "acme-tool"
+version = "1.0.0"
+min_compozy_version = "0.7.9"
+requires_env = ["ACME_TOKEN", "ACME_PROJECT"]
+
+[[inputs]]
+id = "api_token"
+prompt = "API token for Acme"
+type = "secret"
+required = true
+binding = { type = "env", name = "ACME_TOKEN" }
+
+[[inputs]]
+id = "project_id"
+prompt = "Acme project"
+type = "identifier"
+required = false
+default = "default-project"
+binding = { type = "env", name = "ACME_PROJECT" }
+```
+
+Extensões criadas com os SDKs declaram as mesmas entradas no código com `inputs` (TypeScript) ou `Inputs` (Go). O comando `compozy extension build` grava as entradas no manifesto gerado. Consulte [Declaração de entradas de instalação](/docs/extensions/develop#declare-install-inputs).
+
+Se uma entrada chegar apenas ao subprocesso, o manifesto deverá definir `min_compozy_version` como `0.7.9` ou posterior. Assim, daemons antigos recusam o pacote e evitam interpretar a entrada incorretamente. Se nenhum servidor referenciar uma entrada e o nome dela não estiver em `requires_env`, a validação falhará em `inputs[N].binding`.
+
+A instalação retorna `422 extension_inputs_required` enquanto faltar uma entrada obrigatória do subprocesso. As entradas do subprocesso e dos servidores MCP aparecem juntas em `inputs` e `input_definitions`. O Vault armazena os valores informados por `--input`, `--input-file`, uma atualização ou `compozy extension secrets set <extension> --env <NAME>` como vínculos de ambiente da instância. Isso inclui valores não confidenciais. Na inicialização, o subprocesso recebe cada valor vinculado sob o nome da variável de ambiente correspondente. Sem vínculo, recebe o padrão da entrada. Se um servidor também referenciar a entrada, ele receberá o valor.
+
+O CompozyOS nunca copia o ambiente do daemon para o processo da extensão. Uma entrada usada apenas pelo subprocesso exige um valor armazenado ou um padrão. Uma variável de ambiente do daemon não basta. Se um servidor também consumir a entrada, um valor fornecido apenas pelo ambiente do daemon continua a atender ao servidor, como antes. O processo da extensão só recebe o valor depois de salvá-lo para a instância.
+
+A cada leitura, o CompozyOS verifica se o valor armazenado corresponde ao tipo da entrada. Se uma atualização mudar o tipo e o valor antigo se tornar incompatível, a leitura indicará uma entrada inválida. Uma entrada obrigatória inválida impede a ativação da mesma forma que uma entrada ausente. O processo e seus servidores MCP não recebem entradas opcionais inválidas. Para corrigir o problema, informe um novo valor.
+
+## Complete as entradas após a instalação
+
+O comando `compozy extension setup <name>` completa as entradas de uma extensão instalada no escopo, workspace e perfil selecionados.
+
+```bash
+compozy extension setup acme-tool                       # prompt for what is missing
+compozy extension setup acme-tool --all                 # revisit every input
+compozy extension setup acme-tool --input project=platform
+compozy extension setup acme-tool -o json               # read state, never prompt
+```
+
+- Por padrão, o comando solicita as entradas obrigatórias ausentes ou inválidas e todas as entradas atendidas apenas pelo ambiente do daemon. Pressione Enter para manter uma dessas entradas sem vínculo. Se o processo da extensão usar a entrada, a configuração indicará que ele ainda não a recebe. Se apenas um servidor MCP a usar, a configuração informará que o valor salvo aqui ficará armazenado para esse servidor.
+- A opção `--all` solicita todas as entradas. Pressione Enter para manter um valor já definido. Os secrets nunca aparecem.
+- As opções `--input` e `--input-file` gravam os valores sem fazer perguntas e informam o que ainda falta.
+- Uma gravação só reinicia a instância ativa se algum valor mudar. Repetir o comando sem entradas pendentes não altera nada. Só essa instância reinicia. As outras extensões, os perfis e os workspaces continuam em execução.
+- Uma extensão global mantém um único conjunto de valores para todos os workspaces. Configure-a com `--scope global`. A configuração recusa uma gravação de escopo de workspace em uma instalação global antes de solicitar qualquer valor.
+- Se uma entrada alimentar um servidor MCP que usa OAuth, a saída termina com `Sign in: compozy mcp auth login <server>`. A configuração não inicia a sessão.
+- O código de saída é 0 se não faltar nenhuma entrada obrigatória ou em qualquer leitura `-o json|toon`. É 2 se faltarem entradas obrigatórias na saída para leitura humana ou se um valor for inválido. Os demais erros retornam 1.
+
+Agentes usam `compozy__extensions_setup`. Essa ferramenta pode preencher apenas entradas ausentes, inválidas ou fornecidas pelo ambiente do daemon na instalação do próprio workspace. Somente o operador pode mudar um valor já definido ou qualquer valor de uma instalação global.
+
+## Instale um pacote em vários escopos
+
+Instalar a mesma origem em outro workspace adiciona uma instalação para esse workspace. Cada escopo mantém seus próprios valores de entrada. Atualizar o pacote preserva todas as instalações e o estado de ativação em cada perfil. Reiniciar o daemon restaura os mesmos escopos.
+
+Remover a instalação de um workspace preserva o pacote e as outras instalações. O CompozyOS remove o pacote com a última instalação. Se houver um vínculo de desenvolvimento ativo no workspace selecionado, o ciclo de desenvolvimento cuida da desvinculação. Os nomes de runtime MCP permanecem reservados enquanto a instalação existir, mesmo desativada.
+
+## Inspecione os servidores MCP da extensão
+
+Antes da instalação, a página de detalhes do catálogo baixa o artefato listado, verifica o hash SHA-256 e lê o conteúdo, os servidores MCP e as entradas declaradas. A inspeção não instala o pacote, inicia servidores nem concede permissão para executar código da comunidade. Servidores ainda não instalados não têm status observado nem nome de runtime atribuído. Se os bytes baixados divergirem da entrada, a rota de detalhes retornará `409 extension_source_changed`. Atualize a listagem antes de tentar novamente.
+
+Para uma instalação com a mesma origem e o mesmo ID de entrada, a página de detalhes usa o inventário instalado e o estado dos servidores publicados no perfil selecionado. Ela dispensa outro download do artefato.
+
+As respostas de extensões incluem `mcp_servers` com o nome do servidor no manifesto, a extensão responsável, o escopo, o perfil, o workspace, o transporte e um resumo da inicialização. As definições publicadas incluem o `runtime_name` atribuído. Desativar a extensão preserva esse nome. Os metadados de autenticação contêm apenas método, modo de registro, URL do emissor e escopos. Os resumos de inicialização omitem argumentos, credenciais de URL, caminhos e valores dos parâmetros de consulta.
+
+Para um servidor publicado, o CompozyOS usa a mesma consulta de status MCP com tempo limitado da tela de configurações. O status `running` indica que o servidor iniciou e listou as ferramentas. O status `needs_authorization` indica que a autenticação OAuth do servidor exige atenção. Servidores ativados que não respondem ou ainda não foram publicados informam `stopped`. Uma extensão desativada informa `disabled` sem consultar o servidor. Até o provider de status do runtime ficar disponível, o status permanece `unknown`.
+
+## Autorize os servidores MCP da extensão
+
+No app Web, abra **Marketplace → Instalados** e selecione **Autorizar** na linha do servidor da extensão. Você também pode abrir os detalhes e expandir **Servidor** ou acessar **Configurações → Servidores MCP**. As configurações separam definições manuais e definições de extensões e mostram o responsável e o nome de runtime atribuído. Selecione a definição no perfil ou workspace desejado antes de autorizar. A caixa de diálogo só informa sucesso quando a definição selecionada tem status autenticado e um token.
+
+O servidor MCP de uma extensão usa credenciais OAuth próprias. Um servidor manual com o mesmo nome mantém um token e um registro de cliente separados. Selecione a extensão explicitamente com `--owner`.
+
+```bash
+compozy mcp auth login linear --scope user --owner extension:linear
+compozy mcp auth status linear --scope user --owner extension:linear
+compozy mcp auth logout linear --scope user --owner extension:linear
+```
+
+Ativar a extensão concede consentimento para seus servidores. Iniciar sessão disponibiliza um servidor OAuth. Basta um login para que as sessões nesse escopo possam chamar as ferramentas do servidor, mesmo com `tools.policy.external_default = "disabled"`. Sessões em andamento recebem acesso a partir da próxima mensagem. Sair da conta ou desativar a extensão retira esse acesso.
+
+Use o nome do servidor no manifesto como argumento posicional e `extension:<extension-name>` como responsável. O nome de runtime atribuído não serve como alias de gerenciamento ou autorização, mesmo com um responsável explícito. Para um perfil nomeado, passe `--profile <name> --scope profile`. Para uma definição de workspace, passe `--scope workspace --workspace <id>`. Sair da conta remove somente as credenciais da definição selecionada.
+
+As rotas OAuth de HTTP e UDS aceitam o mesmo seletor. Por exemplo, `GET /api/settings/mcp-servers/linear/auth/status?scope=user&owner=extension%3Alinear` retorna o status com dados confidenciais ocultos e `owner: "extension:linear"`. As rotas `begin`, `exchange` e `logout` mantêm esse responsável durante toda a sessão de autorização. Use `owner=manual` explicitamente para selecionar a definição manual.
+
+Quando um token expira, a descoberta ou a execução de ferramentas o renova com o registro de cliente salvo para o responsável. O processo dispensa novo login e novo registro de cliente. Se o registro tiver mudado ou o secret do cliente tiver expirado, autorize o servidor novamente. Renovar o token ou sair da conta no servidor da extensão preserva as credenciais do servidor manual.
+
+## Edite a configuração MCP da extensão
+
+Selecione **Editar configuração** na seção **Servidor** dos detalhes, **Editar configuração do servidor** no menu da linha em Instalados ou a ação de edição em Configurações. O editor mantém o nome do servidor, o responsável, o comando de inicialização e a declaração de autorização em modo somente leitura. Ele aceita variáveis de ambiente para um servidor local ou cabeçalhos e um endpoint opcional para um servidor remoto.
+
+Os valores salvos têm prioridade sobre a declaração da extensão no escopo da definição selecionada. Deixe o endpoint em branco para usar a URL do pacote. **Redefinir personalização** remove a personalização armazenada e restaura os valores do pacote. A extensão permanece instalada. Servidores manuais têm seu próprio editor e sua própria ação de remoção em Configurações.
+
+## Interfaces para agentes
+
+Agentes podem gerenciar o ciclo de vida das extensões. O conjunto de ferramentas `compozy__extensions` usa os mesmos serviços da CLI. Operações por nome aceitam o campo opcional `owner: "extension:<name>"`. Antes de consultar ou alterar a instância, rejeitam um responsável que não corresponda a `name`. Isso vale para detalhes, inventário, procedência, atualização, remoção, ativação, desativação, recarregamento e logs. A ferramenta `extensions_list` aceita o mesmo responsável como filtro. As operações de listagem, detalhes e procedência mantêm o perfil selecionado pelo chamador mesmo sem um workspace selecionado. A seleção do responsável preserva os limites de acesso do chamador ao workspace e ao perfil.
+
+| Ação                                        | Ferramenta                              | CLI                                |
+| ------------------------------------------- | --------------------------------------- | ---------------------------------- |
+| Criar estrutura inicial                     | `compozy__extensions_init`              | `compozy extension init`           |
+| Fazer o build                               | `compozy__extensions_build`             | `compozy extension build`          |
+| Validar                                     | `compozy__extensions_validate`          | `compozy extension validate`       |
+| Vincular para desenvolvimento ou recarregar | `compozy__extensions_dev`/`_reload`     | `compozy extension dev`/`reload`   |
+| Ler logs                                    | `compozy__extensions_logs`              | `compozy extension logs`           |
+| Pesquisar                                   | `compozy__extensions_search`            | `compozy extension search`         |
+| Listar instalações                          | `compozy__extensions_list`              | `compozy extension list`           |
+| Inspecionar uma extensão                    | `compozy__extensions_info`              | `compozy extension status`         |
+| Consultar procedência                       | `compozy__extensions_provenance`        | `compozy extension provenance`     |
+| Inspecionar kit                             | `compozy__extensions_inventory`         | `compozy extension inventory`      |
+| Instalar                                    | `compozy__extensions_install`           | `compozy extension install`        |
+| Atualizar                                   | `compozy__extensions_update`            | `compozy extension update`         |
+| Remover                                     | `compozy__extensions_remove`            | `compozy extension remove`         |
+| Ativar ou desativar                         | `compozy__extensions_enable`/`_disable` | `compozy extension enable/disable` |
+| Completar entradas                          | `compozy__extensions_setup`             | Rota HTTP/UDS `{name}/inputs`      |
+| Publicar                                    | `compozy__extensions_publish`           | `compozy extension publish`        |
+| Restaurar extensão integrada                | `compozy__extensions_restore`           | `compozy extension restore`        |
+| Listar extensões integradas removidas       | `compozy__extensions_removed_list`      | `compozy extension removed`        |
+
+Somente o operador pode remover uma extensão integrada de forma permanente. Não há ferramenta para essa ação. Use `compozy extension remove <name> --permanent --global` na CLI ou a operação correspondente por HTTP ou UDS.
+
+Ferramentas que executam código do autor ou da extensão (`build`, `dev`, `reload`) exigem interação. A ferramenta `publish` também é `open_world`. A ferramenta `validate` permite apenas leitura. As recusas determinísticas incluem `EXTENSION_SOURCE_FORBIDDEN`, `EXTENSION_APPROVAL_REQUIRED`, `EXTENSION_NOT_INSTALLED` e `EXTENSION_VALIDATION_FAILED`. As entradas das ferramentas nunca contêm credenciais. O servidor obtém o token de publicação e o registra para ocultação.
+
+As ferramentas nativas `dev` e `reload` nunca fazem o build. Primeiro, chame `compozy__extensions_build` e passe o `generation_hash` que ela retornar.
+
+Para consultar os registros de estado desejado que pertencem à extensão, use `compozy__resources_list`, `compozy__resources_info` e `compozy__resources_snapshot`. A extensão declara os métodos correspondentes da Host API em `permissions.requires`. Alguns exemplos são `resources/list`, `resources/get` e `resources/snapshot`.
+
+## Solução de problemas
+
+| Sintoma                                          | Causa                                                                                                    | Correção                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `extension_unverified_policy_blocked`            | A política em vigor está desativada.                                                                     | Revise a origem, defina `extensions.trust.allow_unverified` e recarregue.     |
+| `extension_checksum_unverified`                  | Falta consentimento na solicitação.                                                                      | Adicione `--allow-unverified` e, para saída estruturada, `--yes`.             |
+| `extension_archive_digest_mismatch`              | O arquivo do catálogo difere dos bytes fixados.                                                          | Pare. Atualize o catálogo ou aguarde a correção da entrada.                   |
+| `extension_git_unavailable`                      | O host do daemon não tem o binário `git`.                                                                | Instale `git` ou escolha outra origem.                                        |
+| `extension_git_version_unsupported`              | A versão do Git no host do daemon é anterior à 2.37.                                                     | Instale o Git 2.37 ou posterior e tente novamente.                            |
+| `extension_agent_plugin_schema_unsupported`      | O pacote declara um schema incompatível do Agent Plugins.                                                | Publique um pacote com o schema `1.0.0`.                                      |
+| A extensão está `enabled`, mas não está `active` | O daemon está offline, a extensão está desativada ou a ativação falhou.                                  | Consulte `compozy extension status <name>` e `compozy extension logs <name>`. |
+| Um comando do marketplace exige o daemon         | O daemon gerencia a busca, a instalação, a atualização, a remoção, a ativação, o status e a procedência. | Inicie o daemon e tente novamente.                                            |
+
+Consulte também os guias e as referências a seguir.
+
+- [Desenvolvimento de extensões](/docs/extensions/develop)
+- [Publicação de extensões](/docs/extensions/publish)
+- [Permissões das extensões](/docs/extensions/permissions)
+- [Vínculos de secrets das extensões](/docs/extensions/secrets)
+- [Interoperabilidade com Agent Plugins](/docs/extensions/agent-plugins)
+- [Referência da CLI de extensões](/docs/cli/extension)
+- [Formato de declaração de hooks](/docs/hooks/declaration)
+- [Marketplace unificado](/docs/marketplace)

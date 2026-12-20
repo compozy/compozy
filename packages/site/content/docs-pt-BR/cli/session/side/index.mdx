@@ -1,0 +1,43 @@
+---
+title: "compozy session side"
+description: "Abrir, listar, promover e excluir conversas paralelas"
+---
+
+## compozy session side
+
+Abrir, listar, promover e excluir conversas paralelas
+
+### Opções
+
+```
+  -h, --help   ajuda para side
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [compozy session side delete](/docs/cli/session/side/delete)   | Excluir permanentemente uma conversa paralela, suas antecessoras e os subagentes delegados |
+| [compozy session side list](/docs/cli/session/side/list)       | Listar conversas paralelas de uma sessão                                                   |
+| [compozy session side open](/docs/cli/session/side/open)       | Fazer uma pergunta paralela sem interromper a sessão                                       |
+| [compozy session side promote](/docs/cli/session/side/promote) | Promover uma conversa paralela a uma sessão independente                                   |

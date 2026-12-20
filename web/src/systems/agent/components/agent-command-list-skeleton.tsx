@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow, Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
 
 // The agent picker's list while the catalog has not answered: the groups and rows the loaded list
@@ -32,8 +34,13 @@ const GROUPS = [
 ] as const;
 
 export function AgentCommandListSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion data-testid="agent-command-loading" label="Loading agents">
+    <SkeletonRegion
+      data-testid="agent-command-loading"
+      label={m.agent_loading_agents({}, { locale })}
+    >
       {GROUPS.map(group => (
         <div aria-hidden="true" className="overflow-hidden p-1" key={group.id}>
           <div className="eyebrow px-2 py-1.5">

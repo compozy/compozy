@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { MenubarContent, MenubarItem, MenubarMenu, MenubarTrigger } from "@compozy/ui";
 
 import { usePaletteRegistry } from "../../hooks/use-palette-registry";
@@ -15,10 +17,11 @@ export interface SessionMenuProps {
 
 /** Session menu: create work, or reach the global sessions catalog. */
 export function SessionMenu({ open, onOpenChange, onRun, onNewAgent }: SessionMenuProps) {
+  const locale = useLocale();
   const registry = usePaletteRegistry();
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
-      <MenubarTrigger>Session</MenubarTrigger>
+      <MenubarTrigger>{m.shell_session({}, { locale })}</MenubarTrigger>
       <MenubarContent align="start" data-testid="os-menu-session">
         <MenubarCommandGroups
           groups={[
@@ -28,7 +31,7 @@ export function SessionMenu({ open, onOpenChange, onRun, onNewAgent }: SessionMe
                 <>
                   <MenubarCommandItem commandId="session.new" onRun={onRun} />
                   <MenubarItem data-testid="os-menu-new-agent" onClick={onNewAgent}>
-                    New agent…
+                    {m.shell_new_agent({}, { locale })}
                   </MenubarItem>
                 </>
               ),

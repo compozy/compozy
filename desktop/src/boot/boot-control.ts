@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import { isForwardedBootMethod, type ForwardedBootMethod } from "./boot-contract";
 
 const RELEASES_URL = "https://github.com/compozy/compozy/releases/tag/v";
@@ -41,7 +43,7 @@ export function createBootControl(dependencies: BootControlDependencies) {
     }
     if (method === "open_release_notes") {
       const url = releaseNotesURL(dependencies.targetVersion());
-      if (!url) throw new Error("There are no release notes for this version.");
+      if (!url) throw new Error(m.desktop_boot_no_notes({}, { locale: getLocale() }));
       await dependencies.openExternal(url);
       return { opened: true };
     }

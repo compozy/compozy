@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -16,13 +15,13 @@ func readManualMCPAuthFileContext(
 ) (string, error) {
 	if err := file.SetReadDeadline(time.Time{}); err != nil {
 		if !errors.Is(err, os.ErrNoDeadline) {
-			return "", fmt.Errorf("cli: prepare MCP authorization input deadline: %w", err)
+			return "", wrapCLIError("cli: prepare MCP authorization input deadline", err)
 		}
 		info, statErr := file.Stat()
 		if statErr != nil {
 			return "", errors.Join(
-				fmt.Errorf("cli: inspect MCP authorization input: %w", statErr),
-				fmt.Errorf("cli: prepare MCP authorization input deadline: %w", err),
+				wrapCLIError("cli: inspect MCP authorization input", statErr),
+				wrapCLIError("cli: prepare MCP authorization input deadline", err),
 			)
 		}
 		if info.Mode().IsRegular() {
@@ -35,8 +34,8 @@ func readManualMCPAuthFileContext(
 		cancellableFile, cleanup, prepareErr := prepareCancellableMCPAuthInput(file)
 		if prepareErr != nil {
 			return "", errors.Join(
-				fmt.Errorf("cli: prepare cancellable MCP authorization input: %w", prepareErr),
-				fmt.Errorf("cli: prepare MCP authorization input deadline: %w", err),
+				wrapCLIError("cli: prepare cancellable MCP authorization input", prepareErr),
+				wrapCLIError("cli: prepare MCP authorization input deadline", err),
 			)
 		}
 		value, readErr := readManualMCPAuthDeadlineFileContext(ctx, cancellableFile, readInput)
@@ -99,5 +98,5 @@ func wrapMCPAuthInputDeadlineError(action string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("cli: %s MCP authorization input deadline: %w", action, err)
+	return &cliContextError{label: "cli: " + action + " MCP authorization input deadline", cause: err}
 }

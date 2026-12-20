@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button } from "@compozy/ui";
@@ -42,8 +45,9 @@ function SessionsPaletteViewFrame({
   onDismiss,
   ...shell
 }: PaletteViewFrameProps) {
+  const locale = useLocale();
   const content = useOsPaletteSessionsView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("sessions");
+  const definition = paletteViewDefinition("sessions", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
 }
@@ -59,8 +63,9 @@ function ProfilesPaletteViewFrame({
   onDismiss,
   ...shell
 }: PaletteViewFrameProps) {
+  const locale = useLocale();
   const content = useProfilesPaletteView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("profiles");
+  const definition = paletteViewDefinition("profiles", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
 }
@@ -73,8 +78,10 @@ function DomainPaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
-  const definition = paletteViewDefinition(viewId);
-  const fallbackDefinition = definition ?? unavailableDefinition(viewId);
+  const locale = useLocale();
+
+  const definition = paletteViewDefinition(viewId, locale);
+  const fallbackDefinition = definition ?? unavailableDefinition(viewId, locale);
   const content = useOsPaletteDomainView(fallbackDefinition, {
     query: shell.query,
     onDismiss,
@@ -90,6 +97,7 @@ function DeclarativePaletteViewFrame({
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string }) {
+  const locale = useLocale();
   const program = useCmdPaletteProgramView({
     client,
     dispatch,
@@ -117,14 +125,18 @@ function DeclarativePaletteViewFrame({
           header: null,
           empty: (
             <div className="space-y-3 px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-              <p>{source ? `${source} view unavailable.` : "View unavailable."}</p>
+              <p>
+                {source
+                  ? m.shell_view_unavailable({ source }, { locale })
+                  : m.shell_view_unavailable_2({}, { locale })}
+              </p>
               <Button size="sm" variant="secondary" onClick={model.retry}>
-                Retry
+                {m.shell_retry({}, { locale })}
               </Button>
             </div>
           ),
           note: null,
-          backHint: "back",
+          backHint: m.shell_back({}, { locale }),
           resetKey: `${viewId}:unavailable`,
           onEmptyQueryBackspace: () => false,
         }}
@@ -169,11 +181,12 @@ export function OsPaletteViewStack({
   onDismiss,
   openDomainRow,
 }: OsPaletteViewStackProps) {
+  const locale = useLocale();
   const [ownedQuery, setOwnedQuery] = useState({ viewId, value: "" });
   if (ownedQuery.viewId !== viewId) {
     setOwnedQuery({ viewId, value: "" });
   }
-  const definition = paletteViewDefinition(viewId);
+  const definition = paletteViewDefinition(viewId, locale);
   const shell = {
     breadcrumb,
     client,
@@ -212,6 +225,7 @@ export function OsPaletteViewUnavailable({
   onPop: () => void;
   viewId: string;
 }) {
+  const locale = useLocale();
   return (
     <OsPaletteViewShell
       breadcrumb={breadcrumb}
@@ -220,15 +234,18 @@ export function OsPaletteViewUnavailable({
         header: null,
         empty: (
           <p className="px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground">
-            {parseExtensionName(viewId) ?? viewId} view is not available in this client.
+            {m.shell_view_is_not_available_in_this_client(
+              { parseExtensionName: parseExtensionName(viewId) ?? viewId },
+              { locale }
+            )}
           </p>
         ),
         note: null,
-        backHint: "back",
+        backHint: m.shell_back({}, { locale }),
         resetKey: viewId,
         onEmptyQueryBackspace: () => false,
       }}
-      definition={unavailableDefinition(viewId)}
+      definition={unavailableDefinition(viewId, locale)}
       query=""
       onPop={onPop}
       onQueryChange={() => {}}
@@ -236,13 +253,13 @@ export function OsPaletteViewUnavailable({
   );
 }
 
-function unavailableDefinition(viewId: string) {
+function unavailableDefinition(viewId: string, locale: Locale = getLocale()) {
   return {
     id: viewId,
-    title: "Unavailable",
+    title: m.shell_unavailable({}, { locale }),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: "Search…",
-    enterHint: "open",
-    description: "This view isn't available here.",
+    placeholder: m.shell_search({}, { locale }),
+    enterHint: m.shell_open({}, { locale }),
+    description: m.shell_this_view_isnt_available_here({}, { locale }),
   };
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ArchiveX,
   ArrowDownAZ,
@@ -53,26 +55,62 @@ import {
 
 export type { SessionViewLabelOptions };
 
-const SORT_ITEMS: Record<SessionListSort, { label: string; icon: LucideIcon }> = {
-  created: { label: "Created", icon: CalendarPlus },
-  name: { label: "Name", icon: ArrowDownAZ },
-  last_activity: { label: "Last activity", icon: Clock },
-  attention: { label: "Attention first", icon: CircleAlert },
-  manual: { label: "Manual", icon: GripVertical },
+const SORT_ITEMS: Record<
+  SessionListSort,
+  { label: typeof m.session_sidebar_created; icon: LucideIcon }
+> = {
+  created: {
+    label: m.session_sidebar_created,
+    icon: CalendarPlus,
+  },
+  name: {
+    label: m.session_sidebar_name,
+    icon: ArrowDownAZ,
+  },
+  last_activity: {
+    label: m.session_sidebar_last_activity,
+    icon: Clock,
+  },
+  attention: {
+    label: m.session_sidebar_attention_first,
+    icon: CircleAlert,
+  },
+  manual: {
+    label: m.session_sidebar_manual,
+    icon: GripVertical,
+  },
 };
 
-const GROUP_BY_ITEMS: Record<SessionListGroupBy, { label: string; icon: LucideIcon }> = {
-  none: { label: "None", icon: Rows3 },
-  project: { label: "Project", icon: FolderGit2 },
-  profile: { label: "Profile", icon: UserRound },
+const GROUP_BY_ITEMS: Record<
+  SessionListGroupBy,
+  { label: typeof m.session_sidebar_created; icon: LucideIcon }
+> = {
+  none: {
+    label: m.session_sidebar_none,
+    icon: Rows3,
+  },
+  project: {
+    label: m.session_sidebar_project,
+    icon: FolderGit2,
+  },
+  profile: {
+    label: m.session_sidebar_profile,
+    icon: UserRound,
+  },
 };
 
 const COMPUTER_LAYOUT_ITEMS: Record<
   SessionListComputerLayout,
-  { label: string; icon: LucideIcon }
+  { label: typeof m.session_sidebar_created; icon: LucideIcon }
 > = {
-  together: { label: "Together", icon: Layers },
-  separate: { label: "Separate", icon: Monitor },
+  together: {
+    label: m.session_sidebar_together,
+    icon: Layers,
+  },
+  separate: {
+    label: m.session_sidebar_separate,
+    icon: Monitor,
+  },
 };
 
 /** Sections read as blocks: the rule is the line token, not the softer one between rows. */
@@ -82,7 +120,7 @@ interface ChoiceSectionProps<T extends string> {
   label: string;
   value: T;
   options: readonly T[];
-  items: Record<T, { label: string; icon: LucideIcon }>;
+  items: Record<T, { label: typeof m.session_sidebar_created; icon: LucideIcon }>;
   onValueChange: (value: T) => void;
   testId: string;
   children?: React.ReactNode;
@@ -98,6 +136,7 @@ function ChoiceSection<T extends string>({
   testId,
   children,
 }: ChoiceSectionProps<T>) {
+  const locale = useLocale();
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel>{label}</DropdownMenuLabel>
@@ -110,7 +149,7 @@ function ChoiceSection<T extends string>({
             value={option}
           >
             <Icon as={items[option].icon} size="sm" />
-            {items[option].label}
+            {items[option].label({}, { locale })}
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
@@ -226,12 +265,14 @@ function GroupByMenuSection({
   onShowEmptyProjectsChange: (show: boolean) => void;
   testId: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <DropdownMenuSeparator className={SECTION_DIVIDER} />
       <ChoiceSection
         items={GROUP_BY_ITEMS}
-        label="Group by"
+        label={m.session_sidebar_group_by({}, { locale })}
         onValueChange={next => {
           labelOptions?.onGroupByGroupChange?.(null);
           onGroupByChange(next);
@@ -256,7 +297,7 @@ function GroupByMenuSection({
             onCheckedChange={checked => onShowEmptyProjectsChange(checked === true)}
           >
             <Icon as={FolderOpen} size="sm" />
-            Show empty projects
+            {m.session_sidebar_show_empty_projects({}, { locale })}
           </DropdownMenuCheckboxItem>
         ) : null}
       </ChoiceSection>
@@ -288,6 +329,8 @@ export function SessionViewOptionsMenu({
   testId,
   className,
 }: SessionViewOptionsMenuProps) {
+  const locale = useLocale();
+
   const { hasLabelSort, hasLabelGroupBy, showGroupBySection, marked } = deriveViewOptionsState({
     groupBy,
     groupByOptions,
@@ -303,7 +346,7 @@ export function SessionViewOptionsMenu({
       {/* No tooltip: focus returns here when the menu closes, and an open tooltip would take
           the next Escape that should dismiss the surrounding dialog. The name says it all. */}
       <DropdownMenuTrigger
-        aria-label="View options"
+        aria-label={m.session_sidebar_view_options({}, { locale })}
         data-testid={`${testId}-view-options-trigger`}
         render={
           <Button
@@ -335,7 +378,7 @@ export function SessionViewOptionsMenu({
         ) : null}
         <ChoiceSection
           items={SORT_ITEMS}
-          label="Sort by"
+          label={m.session_sidebar_sort_by({}, { locale })}
           onValueChange={next => {
             labelOptions?.onSortGroupChange(null);
             onSortChange(next);
@@ -370,7 +413,7 @@ export function SessionViewOptionsMenu({
             <DropdownMenuSeparator className={SECTION_DIVIDER} />
             <ChoiceSection
               items={COMPUTER_LAYOUT_ITEMS}
-              label="Computers"
+              label={m.session_sidebar_computers({}, { locale })}
               onValueChange={computerLayout.onValueChange}
               options={SESSION_LIST_COMPUTER_LAYOUTS}
               testId={`${testId}-computers`}
@@ -414,12 +457,14 @@ function FilterSection({
   SessionViewOptionsMenuProps,
   "onHideChildrenChange" | "onShowAutomationChange" | "testId"
 > & { hideChildren: boolean; showAutomation: boolean }) {
+  const locale = useLocale();
+
   if (!onHideChildrenChange && !onShowAutomationChange) return null;
   return (
     <>
       <DropdownMenuSeparator className={SECTION_DIVIDER} />
       <DropdownMenuGroup>
-        <DropdownMenuLabel>Filter</DropdownMenuLabel>
+        <DropdownMenuLabel>{m.session_sidebar_filter({}, { locale })}</DropdownMenuLabel>
         {onHideChildrenChange ? (
           <DropdownMenuCheckboxItem
             checked={hideChildren}
@@ -428,7 +473,7 @@ function FilterSection({
             onCheckedChange={checked => onHideChildrenChange(checked === true)}
           >
             <Icon as={ListTree} size="sm" />
-            Hide child sessions
+            {m.session_sidebar_hide_child_sessions({}, { locale })}
           </DropdownMenuCheckboxItem>
         ) : null}
         {onShowAutomationChange ? (
@@ -439,7 +484,7 @@ function FilterSection({
             onCheckedChange={checked => onShowAutomationChange(checked === true)}
           >
             <Icon as={Zap} size="sm" />
-            Show automation runs
+            {m.session_sidebar_show_automation_runs({}, { locale })}
           </DropdownMenuCheckboxItem>
         ) : null}
       </DropdownMenuGroup>

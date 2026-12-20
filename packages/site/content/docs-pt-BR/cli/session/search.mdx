@@ -1,0 +1,51 @@
+---
+title: "compozy session search"
+description: "Buscar em toda a transcrição retida da sessão"
+---
+
+## compozy session search
+
+Buscar em toda a transcrição retida da sessão
+
+```
+compozy session search <id> <query> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session search sess_1234 lifecycle --limit 50 -o json
+```
+
+### Opções
+
+```
+  -h, --help        ajuda para search
+      --limit int   Máximo de correspondências (1 a 1000). Resultados omitidos ativam truncated (padrão 200)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session search <id> <query> -o json
+```

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { use, useLayoutEffect } from "react";
@@ -338,18 +339,23 @@ export function useAssistantMessageTimeline() {
     subagents.sessionId,
     settledSubagentIds
   );
-  const rows = deriveSessionRows(parts, {
-    settledSubagentIds: new Set(settledIds),
-    activeTurnId: workingPart?.turnId,
-    foldSettledTurns: true,
-    interruptedTurnIds: endings.interrupted,
-    supersededTurnIds: endings.superseded,
-    failedTurnIds: endings.failed,
-    turnOutcomes: outcomes,
-    expandedWorkGroupIds: expandedWorkGroups,
-    workGroupAnchors,
-    expandedChangedFilesIds: expandedChangedFiles,
-  });
+  const locale = useLocale();
+  const rows = deriveSessionRows(
+    parts,
+    {
+      settledSubagentIds: new Set(settledIds),
+      activeTurnId: workingPart?.turnId,
+      foldSettledTurns: true,
+      interruptedTurnIds: endings.interrupted,
+      supersededTurnIds: endings.superseded,
+      failedTurnIds: endings.failed,
+      turnOutcomes: outcomes,
+      expandedWorkGroupIds: expandedWorkGroups,
+      workGroupAnchors,
+      expandedChangedFilesIds: expandedChangedFiles,
+    },
+    locale
+  );
   const observedWorkGroupAnchors = workGroupAnchorsFromRows(rows, workGroupAnchors);
   useLayoutEffect(() => {
     for (const anchor of observedWorkGroupAnchors) {

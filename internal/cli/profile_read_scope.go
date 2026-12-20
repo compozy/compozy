@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -118,7 +117,7 @@ func configureSingleProfileCommand(cmd *cobra.Command, deps commandDeps) {
 func commandProfileSelectionRequested(cmd *cobra.Command, deps commandDeps) (bool, error) {
 	flag, err := commandProfileFlag(cmd)
 	if err != nil {
-		return false, fmt.Errorf("cli: read profile flag: %w", err)
+		return false, wrapCLIError(profileFlagReadError, err)
 	}
 	return strings.TrimSpace(flag) != "" || strings.TrimSpace(deps.getenv(profileEnvName)) != "", nil
 }
@@ -160,7 +159,7 @@ func prepareProfileReadSelectionMode(
 	if profiles == nil {
 		flag, err := commandProfileFlag(cmd)
 		if err != nil {
-			return fmt.Errorf("cli: read profile flag: %w", err)
+			return wrapCLIError(profileFlagReadError, err)
 		}
 		if strings.TrimSpace(flag) != "" || strings.TrimSpace(deps.getenv(profileEnvName)) != "" {
 			return newProfileSelectionError(
@@ -181,7 +180,7 @@ func prepareProfileReadSelectionMode(
 	}
 	resolution, err := resolve(cmd.Context(), cmd, deps, profiles, workspaces)
 	if err != nil {
-		return fmt.Errorf("cli: resolve profile read scope: %w", err)
+		return wrapCLIError("cli: resolve profile read scope", err)
 	}
 	recordProfileReadSelection(cmd, profileReadSelection{Profile: resolution.Profile.Name})
 	return nil
@@ -242,8 +241,8 @@ func prepareAgentProfileSelection(
 		}
 		sessions, ok := client.(agentSessionClient)
 		if !ok || profiles == nil {
-			return true, fmt.Errorf(
-				"cli: resolve agent session profile: %w",
+			return true, wrapCLIError(
+				"cli: resolve agent session profile",
 				agentidentity.ErrIdentityLookupUnavailable,
 			)
 		}
@@ -256,7 +255,7 @@ func prepareAgentProfileSelection(
 		if profileID != store.DefaultProfileID {
 			items, listErr := profiles.ListProfiles(cmd.Context())
 			if listErr != nil {
-				return true, fmt.Errorf("cli: list profiles for agent session: %w", listErr)
+				return true, wrapCLIError("cli: list profiles for agent session", listErr)
 			}
 			name = ""
 			for _, item := range items {
@@ -266,7 +265,7 @@ func prepareAgentProfileSelection(
 				}
 			}
 			if name == "" {
-				return true, fmt.Errorf("cli: agent session profile %q was not found", profileID)
+				return true, cliErrorf("cli: agent session profile %q was not found", profileID)
 			}
 		}
 		source = profileResolutionSession

@@ -1,0 +1,639 @@
+---
+title: Providers
+description: Consulte os IDs e comandos dos providers integrados, ajuste as configurações e adicione providers personalizados aos agentes do CompozyOS.
+---
+
+Um provider é o comando compatível com ACP que o CompozyOS executa para um agente. O provider faz a integração com o LLM. O CompozyOS resolve as definições e gerencia o ciclo de vida dos processos, os limites do workspace, as permissões, a conexão dos servidores MCP e a persistência dos eventos.
+
+Os IDs dos providers aparecem em `AGENT.md`.
+
+```yaml
+---
+name: implementation
+provider: codex
+---
+You implement scoped changes and verify them before handoff.
+```
+
+Você também pode selecionar um provider globalmente.
+
+```toml
+[defaults]
+agent = "general"
+provider = "claude"
+```
+
+## Providers integrados
+
+O registro de providers integrados fica em `internal/config/provider.go`.
+
+| ID do provider      | Adaptador | Provider do runtime | Comando                                                          | `models.default`            | Modo de autenticação | Destino da credencial |
+| ------------------- | --------- | ------------------- | ---------------------------------------------------------------- | --------------------------- | -------------------- | --------------------- |
+| `claude`            | `acp`     | `claude`            | `npx -y @agentclientprotocol/claude-agent-acp@latest`            | `claude-sonnet-5`           | `native_cli`         | Login do provider     |
+| `codex`             | `acp`     | `codex`             | `npx -y @agentclientprotocol/codex-acp@latest`                   | `gpt-5.6-sol`               | `native_cli`         | Login do provider     |
+| `gemini`            | `acp`     | `gemini`            | `gemini --acp`                                                   | `gemini-3.1-pro-preview`    | `native_cli`         | Login do provider     |
+| `opencode`          | `acp`     | `opencode`          | `opencode acp`                                                   | Nenhum                      | `native_cli`         | Login do provider     |
+| `copilot`           | `acp`     | `copilot`           | `copilot --acp --stdio`                                          | Nenhum                      | `native_cli`         | Login do provider     |
+| `cursor`            | `acp`     | `cursor`            | `cursor-agent acp`                                               | Nenhum                      | `native_cli`         | Login do provider     |
+| `kimi-cli`          | `acp`     | `kimi-cli`          | `kimi acp`                                                       | Nenhum                      | `native_cli`         | Login do provider     |
+| `qwen-code`         | `acp`     | `qwen-code`         | `npx -y @qwen-code/qwen-code@latest --acp --experimental-skills` | `qwen3.6-plus`              | `native_cli`         | Login do provider     |
+| `agy`               | `acp`     | `agy`               | `agy acp`                                                        | Nenhum                      | `native_cli`         | Login pelo protocolo  |
+| `pi`                | `pi_acp`  | `anthropic`         | `npx -y pi-acp@latest`                                           | `claude-opus-4-7`           | `native_cli`         | `/login` do Pi        |
+| `openrouter`        | `pi_acp`  | `openrouter`        | `npx -y pi-acp@latest`                                           | `openai/gpt-5.4`            | `bound_secret`       | `OPENROUTER_API_KEY`  |
+| `zai`               | `pi_acp`  | `zai`               | `npx -y pi-acp@latest`                                           | `glm-4.6`                   | `bound_secret`       | `ZAI_API_KEY`         |
+| `moonshot`          | `pi_acp`  | `kimi-coding`       | `npx -y pi-acp@latest`                                           | `kimi-k2-thinking`          | `bound_secret`       | `KIMI_API_KEY`        |
+| `vercel-ai-gateway` | `pi_acp`  | `vercel-ai-gateway` | `npx -y pi-acp@latest`                                           | `anthropic/claude-opus-4-7` | `bound_secret`       | `AI_GATEWAY_API_KEY`  |
+| `xai`               | `pi_acp`  | `xai`               | `npx -y pi-acp@latest`                                           | `grok-4-fast-non-reasoning` | `bound_secret`       | `XAI_API_KEY`         |
+
+<OperatorNote>
+  `pi` é o provider direto do Pi. Ele gerencia a autenticação pelo comando `/login` do Pi e pelo
+  arquivo de autenticação do Pi. OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway e xAI usam um
+  adaptador. O CompozyOS os apresenta como providers próprios, inicia o Pi internamente e injeta a
+  chave do provider por meio de uma configuração do Pi local da sessão.
+</OperatorNote>
+
+## Modos de autenticação
+
+Cada provider define explicitamente como se autentica. O CompozyOS não presume que todos precisem de uma chave de API gerenciada por ele.
+
+| Modo           | Responsável                                  | Comportamento do runtime                                                                                                   |
+| -------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `native_cli`   | CLI do provider                              | O CompozyOS inicia o provider sem verificar chaves antes da execução. A CLI usa o próprio armazenamento de login e sessão. |
+| `bound_secret` | Configuração do CompozyOS ou CompozyOS Vault | O CompozyOS resolve `credential_slots` e injeta os valores vinculados no subprocesso do provider.                          |
+| `none`         | Sem autenticação pelo CompozyOS              | O CompozyOS inicia o provider sem diagnósticos de autenticação nativa nem injeção de segredos.                             |
+
+Os providers ACP diretos e o provider direto `pi` usam `native_cli` por padrão. Providers com chave de API que usam o adaptador do Pi adotam `bound_secret` por padrão porque seu contrato público exige uma chave gerenciada pelo CompozyOS. Providers personalizados com `credential_slots` usam `bound_secret` por padrão. Sem slots, usam `native_cli`, a menos que você defina `auth_mode = "none"` explicitamente.
+
+Providers `native_cli` não podem definir `credential_slots`. Para que o CompozyOS injete uma chave em um comando ACP nativo, defina `auth_mode = "bound_secret"` na configuração específica do provider e declare os slots ali. Assim, a injeção de segredos exige uma escolha explícita e as variáveis do shell do daemon não substituem o login do provider sem aviso.
+
+## Campos de configuração do provider
+
+Configure ajustes dos providers integrados e providers personalizados em `config.toml`.
+
+| Campo                   | Tipo   | Obrigatório                        | Comportamento do runtime                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`               | string | Sim, para providers personalizados | Comando que inicia o subprocesso ACP. Quando definido, substitui o comando integrado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `display_name`          | string | Não                                | Nome exibido ao operador nas configurações e nos seletores de provider.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `models`                | Tabela | Não                                | Bloco aninhado de configuração de modelos (`models.default`, `models.curated`, `models.discovery`). Consulte “Modelos do provider”.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `harness`               | string | Não                                | `acp` para execução direta por ACP ou `pi_acp` para providers iniciados pelo adaptador Pi ACP. O padrão é `acp`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `runtime_provider`      | string | Não                                | ID do provider de destino usado por adaptadores como o Pi. O padrão é o ID do provider no CompozyOS.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `transport`             | string | Não                                | Indicação opcional da família de API do provider de modelos do Pi para providers personalizados.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `base_url`              | string | Não                                | URL base opcional do provider de modelos do Pi para gateways personalizados.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `auth_mode`             | string | Não                                | `native_cli`, `bound_secret` ou `none`. O padrão depende dos slots de credenciais configurados.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `none_security`         | string | Não                                | Justificativa de segurança para `auth_mode = "none"`. Aceita `local_transport`, `external_identity` ou `public_readonly`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `env_policy`            | string | Não                                | `filtered` remove variáveis do ambiente do daemon que parecem conter segredos. `isolated` mantém apenas uma lista de variáveis operacionais permitidas.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `home_policy`           | string | Não                                | `operator` usa o diretório base do usuário do daemon. `isolated` usa `$COMPOZY_HOME/providers/<provider>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `auth_status_command`   | string | Não                                | Comando opcional da CLI nativa para consultar o status com `compozy provider auth status`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `auth_login_command`    | string | Não                                | Comando de login da CLI nativa usado por `compozy provider auth login`. Só pode ser gravado. Consultas retornam apenas um descritor seguro do login, sem o comando.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `auth_acp_method`       | string | Não                                | ID do método de login gerenciado pelo protocolo, por exemplo, `oauth-personal` em `agy`. O comando `compozy provider auth login` e as consultas remotas usam esse método quando não há comando nativo de login ou status configurado. As consultas mostram somente `source: auth_acp_method` com o nome do executável e a indicação de presença.                                                                                                                                                                                                                                                                                                                                                      |
+| `session_mcp_transport` | string | Não                                | Define como os servidores MCP por stdio da sessão, inclusive as ferramentas nativas do CompozyOS, chegam a um provider ACP. O valor `stdio` os encaminha sem alterações. Um valor vazio usa o padrão do provider. O valor `http` disponibiliza cada servidor em um endpoint HTTP de loopback protegido por um token bearer da sessão para agentes que só aceitam servidores MCP remotos. Agentes com versões do protocolo MCP anteriores a 2026-07-28 não recebem por esse canal notificações de mudança na lista de ferramentas. Exige `harness = "acp"`. O provider `copilot` usa `http` por padrão. No Windows, o Claude usa `http` para ferramentas hospedadas, salvo se você selecionar `stdio`. |
+| `enabled`               | bool   | Não                                | `false` desativa o provider. Ele permanece nos inventários, mas sai dos seletores, do catálogo de modelos e das visualizações de uso. Novas tentativas de inicialização falham com `provider_disabled`. Disponível apenas nas configurações globais e de perfil. Consulte [Como desativar um provider](/docs/configuration/config-toml#turn-off-a-provider).                                                                                                                                                                                                                                                                                                                                          |
+| `credential_slots`      | array  | Não                                | Segredos vinculados na inicialização. Permitidos apenas com `auth_mode = "bound_secret"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `mcp_servers`           | array  | Não                                | Servidores MCP do provider. A combinação ocorre antes da inclusão dos servidores MCP do agente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+`auth_mode = "none"` declara explicitamente o contrato `No auth required`. Esse modo não indica que houve autenticação. Defina `none_security` para justificar o uso seguro do provider sem credenciais. Use `local_transport` para transportes estritamente locais, `external_identity` quando outro sistema autenticar quem faz a chamada ou `public_readonly` para providers públicos de leitura. Providers sem autenticação não podem definir `credential_slots`, `auth_status_command` ou `auth_login_command`. O CompozyOS rejeita essas combinações ao carregar a configuração.
+
+Se o nome corresponder ao de um provider integrado, o CompozyOS aplica a configuração sobre os padrões desse provider. Nomes desconhecidos só são aceitos quando existe uma entrada `[providers.<name>]`.
+
+O comando nativo de status integrado do Claude é `claude auth status`. A inicialização e a recuperação verificam o login antes de negociar o modelo. Quando a CLI nativa informa que não há login ativo, a inicialização aguarda o login e evita negociar com a lista offline do adaptador. O comando de status verifica a presença de credenciais locais sem validar o token com o provider. Se a divergência na lista de modelos for temporária, a recuperação repete as tentativas por um período limitado. Se esse prazo expirar, ela preserva a última falha. Uma opção `auth_status_command` personalizada continua definindo o comando de status da rota.
+
+Um login válido não garante que o seletor integrado de modelos do adaptador do Claude esteja atualizado. Ao iniciar ou recarregar um modelo do Claude com ID completo fixado, o CompozyOS fornece esse ID exato pela opção de modelo personalizado na inicialização do Claude. Em seguida, exige o anúncio e a confirmação habituais do ACP. Se a sessão carregada já informar o modelo exato, o sistema o mantém sem redefini-lo. Ele nunca substitui o ID por um alias de família nem por um modelo mais antigo. Se o modelo for recusado ou ficar sem confirmação, o sistema informa uma falha de configuração com orientações sobre o modelo, sem pedir outro login.
+
+`auth_acp_method` exige `harness = "acp"` e `auth_mode = "native_cli"`. Quando você muda um provider integrado para `pi_acp`, um método vazio ou omitido deixa de herdar o método ACP integrado. O sistema ainda rejeita um método explícito não vazio com `pi_acp`. A troca de adaptador mantém a responsabilidade pela autenticação.
+
+### Como configurar e consultar o login nativo
+
+`auth_login_command` é um campo de configuração que só pode ser gravado. Defina-o em `config.toml`, pela CLI do operador ou pela ferramenta nativa `compozy__config_set`. Veja o exemplo abaixo.
+
+```bash
+compozy config set providers.local-agent.auth_login_command "local-agent auth login" -o json
+```
+
+O sistema aceita o comando na gravação e o oculta na resposta. Ele também omite o comando em `compozy config show`, `list`, `get` e `diff`. A leitura da configuração, o status e o diagnóstico do provider, as Configurações, HTTP e UDS nunca revelam o comando, seus argumentos ou o caminho resolvido.
+
+Essas consultas expõem o descritor `login`. Ele contém apenas `configured`, o campo `source` com o valor fixo `auth_login_command`, o nome do executável, `presence` (`present`, `missing` ou `unknown`) e a orientação de recuperação `recommended_action`. Os valores possíveis são `install_cli`, `login`, `bind_secret`, `retry`, `inspect` e `no_retry`. Use a orientação e o estado de autenticação do provider para decidir o próximo passo. O descritor não é um comando que você possa copiar ou executar.
+
+### Login gerenciado pelo protocolo (Google Antigravity)
+
+O provider integrado `agy` dispensa o bloco `[providers.agy]`. Ele inicia a CLI oficial do Antigravity com `agy acp`. Instale a CLI conforme as [instruções do Google](https://antigravity.google/docs/install?tab=cli) e confirme que `agy acp --help` funciona. O sistema não exige nem usa um servidor ACP independente baixado à parte. Se já houver um login interativo de `agy`, ele será reutilizado. Caso contrário, entre explicitamente.
+
+```bash
+compozy provider auth login agy --timeout 5m -o json
+compozy provider list -o json
+```
+
+Se o login mencionar `agy_acp_server.par` ou `agy_acp_server.exe`, confira `providers.agy.command` e `providers.agy.auth_login_command` no `config.toml` local. Remova a configuração obsoleta para usar a CLI integrada. Execute `compozy provider inspect agy` e confirme que o executável de login é `agy`. Comandos explícitos mantêm o próprio login e a própria conta. Se faltar o executável do servidor configurado, as Configurações mostram **Comando indisponível** e identificam a opção. A CLI informa `missing_cli` com `login.recommended_action` definido como `inspect`. Se faltar a CLI integrada, a recomendação continua sendo `install_cli`.
+
+O login usa exatamente o método `oauth-personal` anunciado pelo agente e verifica a disponibilidade com uma sessão sem prompt. Depois, o daemon local em execução faz sua própria verificação sem prompt para as Configurações e o seletor de modelos. O comando de status remoto nunca envia `authenticate` nem abre o navegador. Para ambientes sem interface gráfica ou com SSH, o comando `agy acp --login` do Google faz o login interativo no terminal e termina. O CompozyOS nunca o executa como verificação em segundo plano. Não há login automático após uma falha. Sem login, a consulta retorna `needs_login`. Sem a CLI, retorna `missing_cli` e recomenda `install_cli` indicando apenas `agy`. As sessões mantêm o modelo padrão do provider. O login feito somente no servidor independente não pode ser reutilizado. Nesse caso, a consulta retorna `needs_login` e o sistema mantém intactos os dois armazenamentos de tokens do Google, sem copiar nem excluir dados. Os perfis compartilham o login do diretório base do operador por definição. Outro diretório base ou contexto exige autenticação própria.
+
+Em Configurações → Provedores, `Google Antigravity` mostra `Login não verificado` e nunca `Disponível` até que uma consulta em tempo real tenha sucesso. A presença do executável não comprova a autenticação da conta. O editor de autenticação nativa oferece o campo opcional `Método de login` e não inclui controles de chave, segredo nem rotação. Se o campo estiver vazio, vale o padrão integrado `oauth-personal`. Limpar um valor personalizado remove o ajuste local e restaura esse padrão. Alterar outro campo preserva o método armazenado. O descritor de login informa o nome do executável `agy`. A presença dele é independente da disponibilidade do serviço e dos direitos de acesso.
+
+O transporte HTTP opcional do MCP do Google exige `--process-per-session` na configuração da CLI. O CompozyOS mantém o transporte padrão por stdio. As ferramentas nativas hospedadas dispensam flags adicionais. Se criar uma configuração HTTP para MCP, documente esse requisito.
+
+Uma sessão nativa de `agy acp` exige **Acesso total**. A CLI executa gravações com suas próprias ferramentas sem consultar o host, mesmo no modo `plan`. O CompozyOS não consegue exigir aprovação nessa rota. Por isso, antes de enviar qualquer prompt, recusa a inicialização com `deny-all`, `approve-reads`, `approve-edits` ou `auto`. Para manter uma política mais restrita, configure uma rota cujas chamadas de ferramentas passem pelo CompozyOS. Nunca amplie as permissões do agente para contornar a recusa. Pelo mesmo motivo, a rota rejeita uma entrada `deny` em `permission_rules` mesmo com **Acesso total**. Ela aceita entradas `allow` porque elas não restringem a execução. A verificação reconhece os dois nomes de executável distribuídos pelo Google, `agy` e `antigravity`.
+
+Quando o Antigravity faz uma pergunta, envia um pedido de permissão com as respostas possíveis como opções. O CompozyOS apresenta a pergunta para você escolher sob qualquer política, inclusive **Acesso total**. Se ninguém puder responder, ele cancela a pergunta sem escolher por você. Toda sessão do Antigravity também desativa a ferramenta `run_workflow` da CLI, que gravaria `skills/system/run-workflow/SKILL.md` no seu workspace.
+
+O Antigravity também pode enviar perguntas em um formulário. O CompozyOS exibe cada pergunta com seu título e na ordem numérica do Antigravity. Cada resposta em texto livre permanece associada à pergunta correspondente.
+
+O CompozyOS mostra os comandos de barra anunciados pelo Antigravity ao iniciar a sessão, antes do primeiro prompt.
+
+A verificação de login, a descoberta de modelos e a inspeção de sessões abrem, cada uma, uma sessão curta do Antigravity. Ao terminar a verificação, o CompozyOS exclui os arquivos dessa sessão do armazenamento do Antigravity (`~/.gemini/antigravity-cli`). Apenas a sessão criada pela verificação é removida. Quando o comando define um diretório de dados personalizado, o sistema não exclui nada.
+
+### GitHub Copilot CLI
+
+O provider integrado `copilot` inicia `copilot --acp --stdio` e dispensa o bloco `[providers.copilot]`. O servidor ACP do Copilot está em prévia pública. Suas opções e seu comportamento podem mudar entre versões da CLI. A versão usada para verificar o CompozyOS foi a Copilot CLI 1.0.105.
+
+1. Instale a CLI oficial do Copilot com um dos comandos documentados pelo GitHub. Depois, confirme que ela está no `PATH`.
+
+   ```bash
+   npm install -g @github/copilot   # or: brew install copilot-cli
+   copilot --version
+   ```
+
+2. Entre na conta. O comando `copilot login` abre o navegador ou exibe um código de dispositivo em máquinas sem interface gráfica. Ele armazena o token no chaveiro do sistema.
+
+   ```bash
+   compozy provider auth login copilot -o json
+   ```
+
+   O comando executa `copilot login` e pede ao daemon local em execução que verifique a disponibilidade por ACP. O Copilot também aceita um login existente da CLI do GitHub (`gh`). Seu plano do Copilot ou a política da organização precisa permitir a Copilot CLI.
+
+3. Inicie uma sessão com `--provider copilot` ou escolha **GitHub Copilot CLI** no seletor de provider da sessão.
+
+Se o Copilot estiver desconectado, `compozy provider auth status copilot --remote` retornará `needs_login` e a tentativa de iniciar uma nova sessão falhará com `provider_not_authenticated`. Nos dois casos, a orientação é executar `compozy provider auth login copilot`. Antes de iniciar providers, o CompozyOS remove do ambiente do daemon variáveis que parecem conter tokens, como `GH_TOKEN` e `COPILOT_GITHUB_TOKEN`. Entre com `copilot login` e evite exportar um token para o daemon. Para executar o Copilot com um diretório de configuração separado, exporte `COPILOT_HOME` no ambiente do daemon ou declare `COPILOT_HOME = "env:COPILOT_HOME"` em `[providers.copilot.session_env]`. Os diretórios de configuração compartilham o login do chaveiro.
+
+O Copilot oferece os recursos abaixo pelo CompozyOS.
+
+- **Modelos e esforço de raciocínio.** O Copilot anuncia a opção `model` e, para modelos compatíveis, a opção `reasoning_effort`. O CompozyOS descobre as duas, mostra-as no seletor de modelos e as aplica por sessão. A lista depende do plano. Contas com apenas um modelo, como o Copilot Free, não anunciam a opção de modelo. O Copilot escolhe o modelo automaticamente (Auto), e a atualização informa que nenhuma opção de modelo foi anunciada. Solicitar um modelo ou esforço explícito causa uma falha antes do primeiro prompt.
+- **Permissões.** O Copilot pede aprovação por ACP e o CompozyOS responde conforme o modo de permissão da sessão. O modo `approve-all` ativa a opção `allow_all` do Copilot. O modo Autopilot do Copilot também aprova tudo. Por isso, o CompozyOS o trata como um modo sem restrições que exige `approve-all`.
+- **Ferramentas nativas do CompozyOS.** O Copilot ignora servidores MCP por stdio enviados via ACP. Por isso, `copilot` usa `session_mcp_transport = "http"` por padrão. As ferramentas do CompozyOS chegam ao Copilot por um endpoint HTTP de loopback com token bearer por sessão. O endpoint fecha quando o processo do Copilot da sessão termina. O CompozyOS encaminha o progresso das ferramentas demoradas para que o Copilot continue aguardando.
+
+Os recursos abaixo ainda não têm suporte.
+
+- Sessões de triagem. O Copilot não tem modo somente leitura. Até o modo Plan pode alterar arquivos.
+- Redirecionamento de um turno em andamento. O Copilot não recebe orientações durante o turno. Quando a sessão está ocupada, uma mensagem no modo padrão cancela o turno atual e inicia outro. Para aguardar o fim do turno, envie a mensagem com `--queue` ou coloque-a na fila pelo editor.
+- Uso do provider (limites de assinatura). O Copilot não publica uma API de uso com suporte oficial. Use `/usage` em uma sessão do Copilot ou consulte a página de cobrança do GitHub.
+
+A lista de aliases dos providers integrados é curta e o sistema resolve esses nomes antes da inicialização. Aliases comuns como `claude-code`, `ai-gateway`, `vercel`, `kimi`, `glm`, `x.ai`, `grok`, `open-code` e `qwen` correspondem aos IDs canônicos dos providers. IDs de modelo não têm aliases. A configuração, os registros do catálogo, os diagnósticos de sessão, a CLI e a negociação ACP usam o ID canônico exato. Uma abreviação ou um ID desconhecido nunca resulta no modelo padrão do provider.
+
+A v1 removeu a antiga chave de configuração `providers.<id>.aliases`. Use apenas o nome canônico do provider. Durante a leitura, o sistema rejeita arquivos que definem `aliases = [...]` na seção de um provider.
+
+O sistema deixou de aceitar as chaves de nível único `default_model`, `supported_models` e `supports_reasoning_effort`. Se elas ainda estiverem presentes, a leitura falha com um erro específico que indica o caminho exato. Mova cada valor para o bloco aninhado `[providers.<id>.models]` abaixo.
+
+## Ambiente declarado da sessão
+
+Use `session_env` para passar variáveis de ambiente específicas ao processo de um provider, inclusive um provider `native_cli`. A CLI do provider continua responsável pela autenticação. Essas declarações não convertem o login nativo em autenticação por `bound_secret`.
+
+```toml
+[providers.codex.session_env]
+GH_TOKEN = "vault:providers/codex/github"
+SSH_AUTH_SOCK = { ref = "env:SSH_AUTH_SOCK", required = false }
+DBUS_SESSION_BUS_ADDRESS = { ref = "env:DBUS_SESSION_BUS_ADDRESS", required = false }
+```
+
+Cada chave é o nome da variável de ambiente de destino. Os valores devem ser referências `env:NAME` ou `vault:<namespace>/<path>` aceitas, como string ou tabela com `ref` e `required`. O sistema rejeita valores literais. Uma declaração em string é obrigatória por padrão. A ausência de uma referência obrigatória impede a inicialização. Quando falta uma referência opcional, o sistema a ignora e emite um diagnóstico. Variáveis não declaradas, inclusive as de sockets, continuam sujeitas ao filtro de ambiente existente. Um ambiente de inicialização explicitamente vazio permanece vazio. Só um ambiente não especificado (`nil`) herda as variáveis do daemon. Quando a descoberta do executável tem sucesso, a preparação ACP ainda adiciona `COMPOZY_BIN` e inclui o diretório do binário em `PATH`. O sistema remove destinos opcionais ausentes sem restaurar credenciais do operador. No Windows, o Go mantém o comportamento documentado de adicionar `SYSTEMROOT` quando essa variável obrigatória do sistema está ausente. Ele preserva um valor explícito. Nomes que começam com `COMPOZY_` são reservados para a identidade do runtime gerenciado.
+
+A CLI de configuração aceita uma referência para um vínculo simples ou JSON para um vínculo estruturado.
+
+```sh
+compozy config set providers.codex.session_env.GH_TOKEN env:GH_TOKEN -o json
+compozy config set providers.codex.session_env.SSH_AUTH_SOCK \
+  '{"ref":"env:SSH_AUTH_SOCK","required":false}' -o json
+compozy config get providers.codex.session_env -o json
+```
+
+Para substituir a tabela inteira, atribua a `providers.codex.session_env` um objeto JSON de declarações. A ferramenta nativa `compozy__config_set` aceita os mesmos caminhos de tabela e de vínculo com valores estruturados. Consulte o ciclo de aplicação retornado antes de iniciar uma sessão.
+
+O agente pode substituir declarações do provider pelo nome em `AGENT.md`.
+
+```yaml
+session_env:
+  GH_TOKEN: vault:providers/codex/project-github
+  SSH_AUTH_SOCK:
+    ref: env:SSH_AUTH_SOCK
+    required: false
+```
+
+Rotas alternativas aceitam o mesmo mapeamento de `session_env` junto a `command`. A resolução ocorre na inicialização e o runtime registra os valores resolvidos para ocultá-los como segredos. Referências ao Vault com escopo de perfil devem pertencer ao perfil que iniciou a sessão. As consultas de configuração e definição preservam apenas as referências e nunca os valores resolvidos. O comando `compozy provider inspect codex -o json` informa presença e origem. Configurações → Provedores → Detalhes técnicos mostra os mesmos dados, limitados às referências. O comando `compozy agent show <name> -o json` inclui metadados de presença e origem do ambiente efetivo. Salvar outras configurações do agente preserva as declarações de ambiente existentes, inclusive nas rotas alternativas. Salvar outras opções do provider preserva `session_env` quando o campo é omitido. Para remover as declarações do provider, envie uma tabela vazia explicitamente.
+
+Para comandos de agentes, o terminal integrado usa as declarações vinculadas ao agente que iniciou o processo. Para shells de usuários, usa as declarações do agente padrão do workspace. O sistema resolve as referências obrigatórias antes de iniciar o processo. Se uma declaração opcional estiver ausente, o sistema remove o destino herdado para evitar a reutilização de um valor antigo. Consumidores de pipes gerenciados pelo sistema mantêm a própria política de inicialização. Ferramentas de shell do provider podem aplicar outro filtro de ambiente após a inicialização do processo. O shell do Codex, por exemplo, pode remover nomes de tokens por conta própria. Quando o comando precisar do ambiente declarado, use as ferramentas nativas de terminal do CompozyOS. Elas resolvem as referências explicitamente na inicialização. Workers delegados herdam as declarações e o comando da conta de quem os criou, salvo quando a sessão filha declara o próprio comando ou ambiente.
+
+Alterar uma referência declarada muda a identidade da rota nativa. Na retomada, o CompozyOS reproduz o contexto para evitar carregar uma sessão nativa criada para outra conta. Configurações existentes sem `session_env` mantêm as impressões digitais anteriores das rotas e dispensam migração.
+
+Consulte [Vault](/docs/configuration/vault) para saber como armazenar segredos e migrar explicitamente o chaveiro do sistema operacional.
+
+## Modelos do provider
+
+Cada provider declara os padrões de modelo anteriores à sessão e os metadados da seleção em `[providers.<id>.models]`. O catálogo de modelos do daemon permite escolher o modelo antes de iniciar a sessão. O catálogo combina padrões integrados, configuração do operador, metadados opcionais de `models.dev`, descoberta em tempo real dos providers e fontes de modelos de extensões. Ele disponibiliza os dados por HTTP, UDS, CLI, projeção compatível com OpenAI, API do host e Web. As opções `configOptions` do ACP ativo continuam determinando os controles de modelo e raciocínio na sessão em execução.
+
+| Campo                                           | Tipo    | Obrigatório                | Comportamento do runtime                                                                                                                               |
+| ----------------------------------------------- | ------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `models.default`                                | string  | Não                        | Modelo padrão quando `AGENT.md` omite `model`. O valor é livre e não precisa aparecer em `models.curated`.                                             |
+| `models.curated`                                | array   | Não                        | Entradas selecionadas que aparecem nos seletores e como registros `config` no catálogo. Elas não restringem os modelos permitidos.                     |
+| `models.curated[].id`                           | string  | Sim, por entrada           | Identificador de modelo do provider enviado ao runtime. Deve ser único no provider.                                                                    |
+| `models.curated[].display_name`                 | string  | Não                        | Nome de exibição opcional.                                                                                                                             |
+| `models.curated[].context_window`               | integer | Não                        | Janela de contexto em tokens.                                                                                                                          |
+| `models.curated[].max_input_tokens`             | integer | Não                        | Número máximo de tokens de entrada.                                                                                                                    |
+| `models.curated[].max_output_tokens`            | integer | Não                        | Número máximo de tokens de saída.                                                                                                                      |
+| `models.curated[].supports_tools`               | bool    | Não                        | Indica se o modelo aceita chamadas de ferramentas.                                                                                                     |
+| `models.curated[].supports_reasoning`           | bool    | Não                        | Indica se o modelo aceita esforço de raciocínio.                                                                                                       |
+| `models.curated[].reasoning_efforts`            | array   | Não                        | Subconjunto específico do modelo entre `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` e `ultra`. O sistema rejeita entradas em branco.     |
+| `models.curated[].default_reasoning_effort`     | string  | Não                        | Nível de raciocínio padrão do modelo. Quando ambos os campos estão definidos, o valor deve constar em `reasoning_efforts`.                             |
+| `models.curated[].default_speed`                | string  | Não                        | Velocidade padrão do modelo, `normal` ou `fast`. Quando as configurações de velocidade são explícitas, o modelo ativo deve anunciar Fast.              |
+| `models.curated[].cost_input_per_million`       | number  | Não                        | Tarifa de entrada para estimativas de uso pelo catálogo quando o agente não informa o custo real.                                                      |
+| `models.curated[].cost_output_per_million`      | number  | Não                        | Tarifa de saída para estimativas de uso pelo catálogo quando o agente não informa o custo real.                                                        |
+| `models.curated[].cost_cache_read_per_million`  | number  | Não                        | Tarifa de leitura de cache aplicada somente aos tokens dessa categoria.                                                                                |
+| `models.curated[].cost_cache_write_per_million` | number  | Não                        | Tarifa de gravação de cache aplicada somente aos tokens dessa categoria.                                                                               |
+| `models.curated[].cost_reasoning_per_million`   | number  | Não                        | Tarifa de raciocínio aplicada somente aos tokens dessa categoria.                                                                                      |
+| `models.curated[].deprecated`                   | bool    | Não                        | Marca o registro como obsoleto e o exclui da seleção. Omita para herdar os metadados de fontes com menor prioridade. Use `false` para remover a marca. |
+| `models.curated[].hidden`                       | bool    | Não                        | Flag de seleção do operador. Registros ocultos sempre ficam fora da seleção. Omita para herdar ou use `false` para remover a marca.                    |
+| `models.curated[].featured`                     | bool    | Não                        | Inclui o registro entre os candidatos à seleção. Omita para herdar ou use `false` para remover o destaque de uma fonte de menor prioridade.            |
+| `models.curated[].release_date`                 | string  | Não                        | Data de lançamento opcional no formato `YYYY-MM` ou `YYYY-MM-DD`, usada na ordenação.                                                                  |
+| `models.reasoning.apply`                        | string  | Não                        | `acp_option` aplica o esforço por ACP. `none` não oferece uma estratégia de seleção de esforço.                                                        |
+| `models.discovery.enabled`                      | bool    | Não                        | Ativa o adaptador de descoberta sem efeitos colaterais do provider. Para providers sem uma rota segura integrada, o padrão é `false`.                  |
+| `models.discovery.command`                      | string  | Sim, para alguns providers | Comando de descoberta sem efeitos colaterais. Não pode ser usado com `endpoint`, a menos que o adaptador documente o uso conjunto.                     |
+| `models.discovery.endpoint`                     | string  | Sim, para alguns providers | URL do endpoint de descoberta sem efeitos colaterais.                                                                                                  |
+| `models.discovery.timeout`                      | string  | Não                        | Prazo de cada descoberta. Por padrão, usa o prazo do catálogo de modelos.                                                                              |
+
+Alterações de tarifas valem a partir das próximas atualizações de uso. O CompozyOS não recalcula o preço das estatísticas de tokens já armazenadas. O valor real informado pelo agente sempre tem prioridade sobre a estimativa do catálogo. Cada categoria com consumo diferente de zero exige uma tarifa própria, finita e não negativa. Isso vale para entrada, saída, leitura de cache, gravação de cache e raciocínio. O CompozyOS não usa tarifas de entrada para tokens de cache nem tarifas de saída para tokens de raciocínio.
+
+Requisições PUT das configurações do provider distinguem a omissão de uma mudança explícita na seleção. Se você omitir `models.curated`, o CompozyOS preservará a lista original mantida pelo servidor, mesmo quando as fontes do catálogo estiverem temporariamente indisponíveis. Enviar um array vazio solicita a limpeza da seleção. A operação falha com `503 Service Unavailable` se o CompozyOS não puder enumerar as fontes atuais do catálogo. Quando você envia um array, o CompozyOS compara cada entrada com a projeção efetiva do catálogo e salva apenas as mudanças explícitas, inclusive nos cinco campos de preço. Os metadados complementares inalterados não são copiados para `config.toml`. Use o objeto `model_curation` da requisição ou o endpoint de seleção atômica quando a mudança afetar apenas `hidden`, `featured`, `deprecated`, o esforço de raciocínio padrão ou a velocidade padrão.
+
+A descoberta usa as políticas efetivas de autenticação, ambiente e diretório base do provider. Claude, Codex, Agy e Copilot inspecionam uma sessão ACP temporária. O Agy publica os IDs lógicos exatos anunciados e os níveis de raciocínio de cada modelo. Preços, contexto e velocidade continuam desconhecidos quando não observados. A opção `thought_level` controla o ajuste de raciocínio no seletor da sessão sem acrescentar sufixos de esforço aos IDs. O nível máximo varia por modelo (`xhigh` no Hydrogen, sem suporte a `max`). Consulte o inventário verificado em [Catálogo de modelos dos providers](/docs/agents/model-catalog). O Cursor executa `cursor-agent models`, converte os aliases de transporte retornados em IDs lógicos de modelo e mantém os vínculos privados. Quando não há um transporte sem esforço definido, modelos sem padrão declarado priorizam o menor esforço normal aceito sem Thinking. Consulte a [regra de seleção](/docs/agents/model-catalog). O seletor exibe esse padrão do catálogo antes de aplicar a escolha do modelo. O OpenCode consulta a instalação selecionada com `--version`. Depois, lista os modelos da v1 com `models --verbose` ou os da v2 via `opencode api --standalone`, usando a operação `model.list` do workspace na [API do OpenCode](https://opencode.ai/v2/docs/api/). O comando herdado prefere uma instalação local de `opencode acp`. Ele usa `npx -y opencode-ai@latest acp` apenas na ausência de um executável nativo. Um `command` explícito, inclusive com prefixos `VAR=value` e comandos intermediários, preserva a instalação escolhida e nunca recorre ao npm. A atualização verifica novamente a versão sem substituir a sessão ativa. Se um comando intermediário ocultar os detalhes da instalação, o sistema não conseguirá deduzir o comando de descoberta. Configure `models.discovery.command` ou `models.discovery.endpoint` para permitir a atualização do catálogo. Ao iniciar o Cursor, o CompozyOS converte o modelo lógico escolhido e as opções de raciocínio, Fast e Thinking em um único alias e executa `cursor-agent --model <alias> acp`. Quando a descoberta falha, o catálogo registra o status da fonte e mantém os últimos registros válidos como dados desatualizados. O Cursor usa o diretório base do operador exigido pelo login nativo. Alterações em `models.discovery` têm efeito imediato. O CompozyOS refaz o vínculo e atualiza atomicamente apenas a fonte do provider alterado. Editar metadados do modelo não inicia a descoberta do provider. Se a atualização em tempo real falhar, os registros anteriores ficam marcados como desatualizados e a gravação da configuração continua válida.
+
+Ao criar uma sessão, você pode substituir `provider`, `model`, `reasoning_effort`, `speed` e opções tipadas do ACP para uma única inicialização. A velocidade independe do provider, aceita `normal | fast` e usa `normal` por padrão. A configuração aceita um ID de modelo personalizado como candidato porque `models.curated` contém metadados e não restringe os modelos permitidos. O adaptador ACP ativo ainda precisa anunciar ou aceitar o ID exato. Caso contrário, a inicialização falha com `model_unavailable` sem selecionar outro modelo.
+
+A enumeração única `modelcatalog.ReasoningEffort` aceita `none | minimal | low | medium | high | xhigh | max | ultra`. Cada modelo expõe apenas o subconjunto que aceita. As únicas fontes são o catálogo, a configuração e as observações em tempo real. Prefixos de nomes de modelos nunca geram níveis de esforço. O valor `supports_reasoning=true` com uma lista de esforços vazia é válido e deixa a decisão para o provider.
+
+Os providers integrados Claude, Codex, OpenCode, Agy e Copilot usam `models.reasoning.apply = "acp_option"`. Providers personalizados e `pi_acp` usam `none` por padrão, salvo configuração explícita. A estratégia `none` indica que o CompozyOS não tem como aplicar o esforço. Já o esforço explícito `none` é enviado pelo ACP quando o modelo ativo o anuncia.
+
+A negociação segue uma ordem fixa. Primeiro vêm o modo da sessão, o modelo e as opções de configuração atualizadas que a mudança de modelo retorna. Depois vêm o esforço de raciocínio, a velocidade e as opções ACP restantes em ordem estável de ID. O CompozyOS atualiza e valida os dados após cada resposta ACP. O esforço vazio dispensa uma chamada RPC. O valor explícito `none` gera uma chamada. Os dados atuais do ACP prevalecem mesmo quando o conjunto de esforços está vazio. Controles ausentes ou incompatíveis geram diagnósticos estáveis antes do primeiro prompt. A v1 do controle de velocidade grava apenas uma opção de seleção ACP com ID de valor inequívoco. Opções booleanas de velocidade continuam sem suporte até que o contrato publicado de capacidades ACP possa anunciar gravações booleanas. Opções de velocidade ausentes ou ambíguas geram um resultado persistente `unsupported`. Uma recusa do provider retorna `speed_rejected` antes do primeiro prompt.
+
+As consultas da sessão distinguem `runtime.requested` (intenção atual ou anterior de vínculo), `runtime.effective` (observações do provider) e `runtime.selected` (substituição persistente para o próximo prompt). Uma notificação posterior do provider pode revogar Fast ou remover um seletor de raciocínio. O editor de mensagens e os prompts gerenciados de objetivos preservam a escolha solicitada durante essas mudanças. Se um provider saudável recusar explicitamente uma configuração, o CompozyOS faz apenas uma tentativa por nova solicitação de prompt. Ele não substitui o processo só para repetir a tentativa recusada.
+
+Consulte [Catálogo de modelos dos providers](/docs/agents/model-catalog) para ver a seleção inicial de Claude e Codex, as visualizações completa e selecionada, as interfaces de seleção e os códigos de erro.
+
+O provider controla o estado da autenticação nativa. Execute o comando de login do próprio provider, como `claude auth login`, `codex login`, `opencode auth login` ou `/login` do Pi, fora do CompozyOS ou por um `auth_login_command` configurado. Os providers integrados `claude`, `codex`, `opencode` e `pi` oferecem esses comandos de login por meio de `compozy provider auth login <provider>`. A CLI executa localmente o comando de login configurado. Quando stdin, stdout e stderr são TTYs, a CLI conecta o terminal para manter visíveis as URLs de OAuth e as solicitações do provider. Em seguida, retorna o status sem dados sensíveis e o descritor seguro de login. Use `--no-tty` para execuções não interativas com comportamento previsível e `--timeout` para limitar a duração de tentativas de login em scripts. Essas são as únicas flags do comando. Quando o provider usa `home_policy = "isolated"`, o CompozyOS executa o login nativo no diretório base do provider para armazenar as credenciais onde serão usadas. Ele não exibe o prefixo de ambiente nem o comando resolvido. HTTP e UDS nunca executam comandos de login. Eles fazem verificações de autenticação sem interação. Providers com adaptador e chave de API usam os `credential_slots` configurados em vez do login do Pi. Para providers personalizados, defina `auth_mode` conforme o contrato real de autenticação do runtime.
+
+Quando o provider tem um comando de status de autenticação ou uma verificação de disponibilidade ACP configurada, o login pela CLI também pede ao daemon local que verifique o acesso. Se o daemon estiver indisponível, a CLI ainda informa o resultado local. A confirmação pelo daemon limpa falhas de inicialização em cache, permite recuperar sessões em espera e repete descobertas de modelos que falharam no perfil verificado. A próxima sessão confere as credenciais do próprio workspace e perfil ao iniciar.
+
+Se você entrar diretamente pelo provider, execute `compozy provider auth status <provider> --remote` para atualizar o resultado no daemon. O comando faz a mesma verificação sem interação por HTTP ou UDS.
+
+O daemon mantém o último resultado de login em tempo real de cada provider `native_cli`. O resultado pode vir dessa consulta, de **Verificar login** em Configurações → Provedores ou da verificação anterior ao início de cada sessão. Configurações → Provedores e `compozy provider list` mostram o resultado. A CLI mostra `Ready` com a indicação de que a verificação ocorreu há poucos minutos ou `Needs sign-in`. Na interface, esses estados correspondem a **Disponível** e **Requer login**. O horário fica disponível em `auth_status.last_probe_at`. Abrir as Configurações nunca executa um comando de status. O estado **Login não verificado** (`Sign-in unverified`) só aparece até a primeira verificação após o início do daemon ou uma alteração na configuração do provider. Se uma verificação informar `Needs sign-in` e você entrar fora do CompozyOS, a próxima coleta de uso bem-sucedida desse provider descartará o resultado antigo e verificará o login mais uma vez. Assim, o provider passa a `Ready` sem verificação manual nem reinicialização do daemon.
+
+### Recuperação após recusa do provider antes da aceitação
+
+Quando um agente declara `fallback_chain` (consulte [Definições de agentes](/docs/agents/definitions)), a sessão de trabalho tenta a próxima rota se o provider recusar a execução antes de o ACP aceitar a sessão. Isso pode ocorrer por falta da CLI, exigência de login ou limite de requisições da conta durante `session/new`. A regra vale para o primeiro prompt que vincula uma sessão lógica e para sessões iniciadas antecipadamente em seu nome, como as solicitadas por um agente. Funções em segundo plano usam a própria `roles.<role>.fallback_chain` no lugar da cadeia do agente. Assim, uma inicialização nunca executa duas cadeias.
+
+Antes de iniciar cada rota posterior à primeira, o CompozyOS grava um evento `session.fallback.used` no log do daemon. O evento inclui o agente, a fase (`bind` ou `create`), o número da tentativa, o provider, o modelo e `provider_command_fingerprint`. Esse último campo contém uma impressão digital `sha256:` do comando da rota. O próprio comando nunca aparece em eventos, logs ou marcadores da transcrição.
+
+```bash
+compozy logs --session <session-id> --type session.fallback.used -o json
+```
+
+Cada rota recusada deixa na transcrição um marcador `provider_failure` associado à impressão digital da rota. Se a recusa for `rate_limited` ou `not_authenticated` e ainda houver outra rota, o campo `next_action` do marcador recebe `use_fallback` com uma orientação que identifica a próxima rota. Você não precisa intervir. Outras recusas mantêm a ação habitual, como `install_cli`. Se todas as rotas recusarem a solicitação, o erro listará as tentativas na ordem em que ocorreram.
+
+Depois que o ACP aceita uma rota, o CompozyOS não muda para outra, mesmo se uma etapa posterior da mesma inicialização falhar. O sistema salva a rota aceita junto à sessão para retomá-la na mesma conta após uma reinicialização. Quando a rota deixa de estar configurada, o CompozyOS inicia uma nova sessão ACP pela rota principal e reconstrói o contexto a partir da transcrição (motivo `accepted_route_missing`).
+
+Sessões registradas por versões anteriores podem conter o modo efetivo do provider sem registrar separadamente a intenção da escolha. Nesse caso, não é possível distinguir a seleção automática da explícita. O CompozyOS preserva o modo sem excluí-lo nem remapeá-lo. Se o runtime deixar de oferecer o modo, a inicialização falhará com as orientações existentes para corrigir opções incompatíveis. A sessão e a transcrição permanecem intactas. Para confirmar sua escolha atual, selecione novamente o provider, o modelo e o esforço conforme [Como escolher o runtime da sessão](/docs/sessions/lifecycle#selecting-the-session-runtime). O próximo prompt reproduzirá a mesma sessão lógica com um novo ID de sessão ACP. O comando `compozy session runtime clear` restaura o padrão efetivo ou o do agente e não confirma a escolha. Se a rota aceita ainda corresponder a um comando declarado, a sessão mantém essa rota.
+
+### Recuperação após um erro do provider durante um turno
+
+A cadeia de rotas alternativas não entra em ação após o início do turno. Se a sessão perder o login, o CompozyOS aguarda a recuperação da autenticação e repete o turno automaticamente em intervalos crescentes por até `session.auth_recovery.window` (10 minutos por padrão). Consulte [Quando o login do provider expira durante um prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt). A falha só encerra o turno afetado quando esse prazo termina ou quando o provider atinge o limite de requisições. A sessão permanece disponível. Após restaurar a autenticação ou aguardar a recuperação do provider, envie outro prompt na mesma sessão. O CompozyOS não repete automaticamente prompts recusados por limite de requisições.
+
+Em uma sessão de usuário, uma falha por limite de requisições em `session/prompt` recomenda `handoff`. Falhas de autenticação da CLI nativa mantêm a orientação `login` e recuperam a mesma conversa após o login. Em uma transferência, o campo `provider_error.next_action` do evento de erro recebe `handoff` e a orientação indica o comando para continuar.
+
+```json
+{
+  "provider_error": {
+    "code": "provider_rate_limited",
+    "provider": "claude",
+    "next_action": "handoff",
+    "guidance": "continue this session with another agent or route: compozy session continue <id> --agent <name>"
+  }
+}
+```
+
+`handoff` é uma sugestão. O CompozyOS nunca cria outra sessão por conta própria. Continue a sessão com outro agente ou outra rota declarada (consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session)). A sessão de origem permanece intacta. Sessões filhas, de coordenação e de sistema mantêm `retry` ou `login`. Falhas de inicialização ou vínculo usam as ações anteriores à aceitação descritas acima (`use_fallback`). Clientes que não reconhecem `handoff` tratam esse valor como `inspect`.
+
+Eventos de erro incluem `provider_error` com os campos `code` (`provider_auth_required` ou `provider_rate_limited`), `provider`, `next_action` e `guidance`. Erros de autenticação sugerem `login` para autenticação nativa por CLI, `bind_secret` para credenciais vinculadas ou `inspect` quando o provider declara que dispensa autenticação. Limites de requisições sugerem `retry`. Os campos `occurrence_count`, `first_seen_at` e `last_seen_at` agrupam ocorrências do mesmo código em um processo do provider. Eventos armazenados na transcrição preservam as contagens originais. Um processo substituto inicia uma nova contagem. Eventos antigos podem omitir esse objeto.
+
+## Como substituir configurações de um provider integrado
+
+Use essa opção para fixar outro comando de adaptador ou alterar o modelo padrão dos agentes que omitem `model`.
+
+Mantenha `claude auth status` no modo JSON padrão. O CompozyOS lê o booleano `loggedIn` do nível superior. O valor `true` exige código de saída zero e `false` solicita login nativo. Resultados ausentes, inválidos ou com outro tipo permanecem desconhecidos. Erros de permissão, limite de requisições, transporte e login têm prioridade sobre um resultado de sucesso. A saída estruturada da verificação mostra apenas o resultado e omite dados da conta e da organização nas respostas de status e nos diagnósticos. Não é preciso usar uma camada de tradução nem a opção `--text`.
+
+```toml
+[providers.claude]
+auth_mode = "native_cli"
+auth_status_command = "claude auth status"
+auth_login_command = "claude auth login"
+
+[providers.claude.models]
+default = "claude-sonnet-5"
+
+[providers.claude.models.reasoning]
+apply = "acp_option"
+
+[[providers.claude.models.curated]]
+id = "claude-sonnet-5"
+display_name = "Claude Sonnet 5"
+
+[[providers.claude.models.curated]]
+id = "claude-fable-5"
+display_name = "Claude Fable 5"
+featured = true
+release_date = "2026-06-09"
+
+[[providers.claude.mcp_servers]]
+name = "github"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-github"]
+secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
+```
+
+Apenas campos escalares não vazios substituem os valores integrados. Os servidores MCP são combinados por `name`.
+
+## Ferramentas nativas em sessões do Pi
+
+O CompozyOS carrega uma extensão específica da sessão em `pi_acp` pela opção `--extension` do Pi. A extensão registra o servidor MCP hospedado da sessão no cliente MCP nativo do Pi. O Pi deve fornecer `registerMcpServer` e suporte nativo a MCP (verificado no Pi 1.4.0). Versões anteriores continuam disponíveis com orientações para a CLI e um aviso tipado `pi_native_tools_unsupported` no runtime.
+
+A extensão acompanha o binário do CompozyOS e segue seu versionamento. A inicialização dispensa o download de um adaptador MCP. A camada de inicialização preserva `PI_ACP_PI_COMMAND` e o diretório de autenticação nativa escolhido para o provider. Ela não edita as configurações do Pi do operador nem copia credenciais de login. Providers com segredo vinculado mantêm seu `PI_CODING_AGENT_DIR` privado gerenciado pelo CompozyOS.
+
+Antes de entregar o primeiro prompt, o CompozyOS verifica se o Pi registrou ferramentas que podem ser descobertas. Uma extensão ausente ou falha de conexão gera um aviso `pi_native_tools_*` no runtime e ativa as orientações para a CLI. Use os nomes de ferramentas retornados pelo Pi, que incluem um namespace MCP. O ID canônico do registro continua sendo `compozy__*`. Mesmo após atualizar o Pi ou o pi-acp, essa verificação continua obrigatória. Como o CompozyOS gerencia a entrega de MCP para essas sessões, o adaptador ACP não recebe uma segunda cópia do servidor hospedado.
+
+## Como configurar providers com chave de API e adaptador
+
+OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway e xAI são providers integrados com adaptador. O operador seleciona o provider diretamente. O CompozyOS usa o Pi apenas como adaptador ACP interno. Por padrão, esses providers usam `auth_mode = "bound_secret"` e exigem slots para a chave do provider. Substitua a configuração do slot para que o CompozyOS Vault gerencie a credencial de inicialização no lugar do ambiente do daemon.
+
+```toml
+[providers.openrouter]
+display_name = "OpenRouter"
+harness = "pi_acp"
+auth_mode = "bound_secret"
+runtime_provider = "openrouter"
+command = "npx -y pi-acp@latest"
+
+[providers.openrouter.models]
+default = "openai/gpt-5.4"
+
+[[providers.openrouter.models.curated]]
+id = "openai/gpt-5.4"
+display_name = "OpenAI GPT-5.4"
+
+[[providers.openrouter.credential_slots]]
+name = "api_key"
+target_env = "OPENROUTER_API_KEY"
+secret_ref = "env:OPENROUTER_API_KEY"
+kind = "api_key"
+required = true
+```
+
+Nomes de `target_env` que começam com `COMPOZY_INTERNAL_` são reservados para a transferência entre processos do CompozyOS e nunca chegam ao processo do agente.
+
+Para usar o armazenamento criptografado do CompozyOS, informe uma referência `vault:providers/<provider>/<slot>` e salve o valor pela API de configurações ou pelo editor Web de providers. Os segmentos `<provider>` e `<slot>` são identificadores em minúsculas que aceitam letras, números, hífens, sublinhados ou pontos. O sistema rejeita travessia de diretórios, espaços e caminhos arbitrários do cofre.
+
+```toml
+[[providers.openrouter.credential_slots]]
+name = "api_key"
+target_env = "OPENROUTER_API_KEY"
+secret_ref = "vault:providers/openrouter/api-key"
+kind = "api_key"
+required = true
+```
+
+O CompozyOS nunca expõe valores de segredos de providers na leitura de configurações. As consultas de status indicam apenas a presença da credencial vinculada.
+
+## Como adicionar um provider personalizado
+
+Um provider personalizado exige um comando compatível com ACP. O CompozyOS inicia esse comando da mesma forma que os providers integrados.
+
+```toml
+[providers.local-agent]
+command = "local-agent --acp --stdio"
+auth_mode = "native_cli"
+auth_status_command = "local-agent auth status"
+auth_login_command = "local-agent auth login"
+
+[providers.local-agent.models]
+default = "local-default"
+
+[[providers.local-agent.models.curated]]
+id = "local-default"
+display_name = "Local Default"
+
+[[providers.local-agent.mcp_servers]]
+name = "filesystem-index"
+command = "local-index-mcp"
+args = ["serve"]
+```
+
+Em seguida, configure um agente para usar o provider personalizado.
+
+```yaml
+---
+name: local-operator
+provider: local-agent
+permissions: approve-reads
+---
+You inspect this repository with the local agent runtime.
+Report risks and cite exact files.
+```
+
+Se o provider personalizado dispensar autenticação, defina `auth_mode = "none"` e documente o motivo em `none_security`.
+
+```toml
+[providers.local-readonly]
+command = "local-readonly-agent --acp"
+auth_mode = "none"
+none_security = "local_transport"
+```
+
+Providers sem autenticação aparecem como `No auth required` nas consultas de status, nos diagnósticos, na Web e na CLI. Eles não podem definir slots de credenciais nem comandos de login ou status. Se um provider personalizado exigir uma chave gerenciada pelo CompozyOS, use `auth_mode = "bound_secret"` e defina `credential_slots`.
+
+```toml
+[providers.team-gateway]
+command = "team-gateway acp"
+auth_mode = "bound_secret"
+
+[[providers.team-gateway.credential_slots]]
+name = "api_key"
+target_env = "TEAM_GATEWAY_API_KEY"
+secret_ref = "vault:providers/team-gateway/api-key"
+kind = "api_key"
+required = true
+```
+
+### Como executar outra CLI ACP
+
+Qualquer CLI de agente que se comunique por ACP via stdio pode funcionar como provider personalizado, mesmo sem integração nativa. Declare o comando de inicialização em `[providers.<id>]` e use esse ID em `defaults.provider`, no campo `provider:` do agente ou na configuração específica da sessão. Veja o exemplo do Hermes.
+
+```toml
+[providers.hermes]
+display_name = "Hermes"
+command = "hermes acp"
+```
+
+Se a CLI usar o adaptador do Pi, declare também `harness = "pi_acp"`, o `runtime_provider` correspondente e o slot de credencial que fornece a chave de API.
+
+```toml
+[providers.mistral]
+display_name = "Mistral"
+command = "npx -y pi-acp@latest"
+harness = "pi_acp"
+runtime_provider = "mistral"
+
+[providers.mistral.models]
+default = "devstral-medium-latest"
+
+[[providers.mistral.credential_slots]]
+name = "api_key"
+target_env = "MISTRAL_API_KEY"
+secret_ref = "env:MISTRAL_API_KEY"
+kind = "api_key"
+required = true
+```
+
+## Providers integrados descontinuados
+
+O CompozyOS deixou de incluir os providers `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax`. Também descontinuou os aliases `blackbox-ai`, `blackboxai`, `cline-cli`, `goose-cli`, `hermes-agent`, `junie-cli`, `open-hands`, `openhands-cli`, `openclaw-cli`, `qoder-cli`, `minimax-ai`, `minimax-cn`, `mistralai` e `mistral-ai`.
+
+Até a v0.5.0, referências a esses IDs ou aliases continuam usando a definição integrada anterior. Isso inclui `defaults.provider`, ajustes parciais em `[providers.<id>]`, o campo `provider:` de um agente, os padrões de runtime de Loops e automações e as sessões persistidas. O daemon registra um aviso `provider.retired_builtin` por ID com `removed_in=v0.5.0` e um campo `replacement` que contém a antiga entrada `[providers.<id>]`. O aviso nunca reproduz valores que você escreveu. O campo `action` orienta a adicionar a entrada ou, se `config.toml` já contiver tabelas `[providers.<id>]`, a combiná-la com essas tabelas. Adicione as chaves ou tabelas ausentes e preserve os valores que já definiu. Se a tabela já definir `auth_mode` ou seus próprios `credential_slots`, a substituição respeitará sua escolha e não adicionará credenciais. Os logs ocultam referências a segredos. Por isso, para `mistral`, `groq` e `minimax`, a entrada registrada omite cada linha de `credential_slots` referente a `secret_ref`. O campo `action` do aviso indica o valor a incluir em cada novo slot, por exemplo, `secret_ref = "env:MISTRAL_API_KEY"`, como no exemplo do Mistral acima.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+grep provider.retired_builtin "$COMPOZY_HOME/logs/compozy.log"
+```
+
+Declarar `[providers.<id>]` com seu próprio `command` transforma o ID em um provider personalizado comum e elimina o aviso. Os IDs que usam o Pi (`mistral`, `groq`, `minimax`) também precisam de `harness = "pi_acp"`. A v0.5.0 remove a resolução alternativa. Uma referência sem declaração falha como qualquer provider desconhecido, com indicação de provider indisponível. Sessões e transcrições registradas com um provider descontinuado continuam acessíveis nos dois casos.
+
+As definições anteriores são as seguintes.
+
+| ID do provider | `command`                                | Observações                                                                          |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `hermes`       | `hermes acp`                             |                                                                                      |
+| `openclaw`     | `openclaw acp`                           | `session_mcp = false`                                                                |
+| `blackbox`     | `blackbox --experimental-acp`            |                                                                                      |
+| `cline`        | `npx -y cline@latest --acp`              |                                                                                      |
+| `goose`        | `goose acp`                              |                                                                                      |
+| `junie`        | `junie --acp true`                       |                                                                                      |
+| `kiro`         | `kiro-cli-chat acp`                      |                                                                                      |
+| `openhands`    | `openhands acp`                          |                                                                                      |
+| `qoder`        | `npx -y @qoder-ai/qodercli@latest --acp` |                                                                                      |
+| `mistral`      | `npx -y pi-acp@latest`                   | `harness = "pi_acp"`, `MISTRAL_API_KEY`, `models.default = "devstral-medium-latest"` |
+| `groq`         | `npx -y pi-acp@latest`                   | `harness = "pi_acp"`, `GROQ_API_KEY`, `models.default = "openai/gpt-oss-120b"`       |
+| `minimax`      | `npx -y pi-acp@latest`                   | `harness = "pi_acp"`, `MINIMAX_API_KEY`, `models.default = "MiniMax-M2.1"`           |
+
+Nos IDs que usam o Pi, `runtime_provider` é igual ao ID do provider. O slot de credencial segue o exemplo do Mistral acima.
+
+Hermes e OpenClaw também perdem o tratamento específico. O CompozyOS deixou de tratá-los como leitores nativos de `.agents/skills`. Assim, ele injeta essas skills nas sessões como faz com outros providers. Também deixou de gerenciar `HERMES_HOME` e `OPENCLAW_STATE_DIR` nos diretórios isolados dos providers, de executar a descoberta de modelos do Hermes em tempo real e de aplicar ao OpenClaw a estratégia de runtime gerenciado pelo provider.
+
+## Interpretação de comandos
+
+O CompozyOS interpreta as aspas nos comandos dos providers conforme as regras do shell e executa os comandos sem um shell. Aplicam-se as regras abaixo.
+
+- Argumentos entre aspas permanecem intactos.
+- O sistema não faz expansão de shell.
+- O executável deve estar no `PATH` do processo do daemon.
+- Providers integrados baseados em `npx` podem baixar e executar o pacote do adaptador com as ferramentas locais do Node.
+
+O exemplo abaixo é válido.
+
+```toml
+[providers.reviewer]
+command = "reviewer-acp --profile \"team default\""
+```
+
+No próximo exemplo, o sistema não aplica a expansão de shell.
+
+```toml
+[providers.bad-example]
+command = "reviewer-acp --profile $HOME"
+```
+
+Use valores literais. O sistema mantém os tokens `NAME=value` no início do comando como variáveis privadas de ambiente do subprocesso. Esses valores também não passam por expansão.
+
+## Modelos e autenticação
+
+O sistema resolve `model` e `models.default` e os apresenta como metadados do runtime. Providers diretos `acp` seguem a inicialização ACP normal. Sessões nativas `pi` recebem o valor resolvido de `runtime_provider/model` pela seleção de modelo do ACP. Providers com chave de API que usam o adaptador do Pi recebem arquivos `settings.json` e `models.json` do Pi locais da sessão. Assim, o Pi usa o provider, o modelo e a credencial injetada que o CompozyOS selecionou. O operador continua vendo OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway ou xAI.
+
+Use estas orientações para configurar a autenticação e os modelos.
+
+- Use `model` em `AGENT.md` para que os metadados do CompozyOS e os adaptadores específicos do provider indiquem o mesmo modelo.
+- Use `native_cli` quando o comando do provider gerenciar o login, os arquivos de sessão ou a autenticação pelo navegador ou dispositivo.
+- Use `bound_secret` com `credential_slots` para que o CompozyOS injete uma chave de API específica no subprocesso.
+- Use referências `env:` para segredos do gerenciador de serviços e `vault:providers/<provider>/<slot>` para credenciais criptografadas de providers gerenciadas pelo CompozyOS.
+
+## Ordem de combinação dos servidores MCP
+
+Você pode declarar servidores MCP em vários níveis. A inicialização segue esta ordem.
+
+1. `mcp_servers` do nível superior da configuração efetiva
+2. `mcp_servers` do provider
+3. `mcp_servers` do agente
+4. Servidores MCP das skills ativas
+
+O sistema combina os campos da configuração, do provider e do agente pelo nome do servidor. Antes de combinar esses escopos, os arquivos auxiliares `mcp.json` locais do agente substituem por inteiro as declarações internas de servidores com o mesmo nome. Os valores de `env` configurados para MCP seguem como strings literais. Providers que usam o Pi iniciam por `pi-acp`. O suporte atual do Pi ACP não transfere as declarações de servidores MCP do CompozyOS para a configuração MCP do próprio Pi.
+
+## Como escolher um provider
+
+Escolha o provider que já gerencia suas credenciais e oferece seu fluxo de trabalho preferido.
+
+| Se você usa                         | Comece com                |
+| ----------------------------------- | ------------------------- |
+| Claude Code                         | `claude`                  |
+| Codex                               | `codex`                   |
+| Gemini CLI                          | `gemini`                  |
+| OpenCode                            | `opencode`                |
+| GitHub Copilot CLI                  | `copilot`                 |
+| Cursor Agent                        | `cursor`                  |
+| Kimi CLI                            | `kimi-cli`                |
+| Qwen Code                           | `qwen-code`               |
+| Google Antigravity                  | `agy`                     |
+| Pi                                  | `pi`                      |
+| OpenRouter                          | `openrouter`              |
+| z.ai / GLM                          | `zai`                     |
+| Moonshot / Kimi API                 | `moonshot`                |
+| Vercel AI Gateway                   | `vercel-ai-gateway`       |
+| xAI                                 | `xai`                     |
+| Um adaptador ACP local ou da equipe | Um provider personalizado |
+
+Mantenha o comportamento específico do provider no comando ou na configuração dele. Defina a função, as permissões, os servidores MCP e o prompt inicial do agente em `AGENT.md`.
+
+## Como manter ativa uma solicitação de esclarecimento
+
+Enquanto uma chamada de `compozy__clarify` aguarda a resposta do operador, o daemon envia a notificação de extensão ACP `_compozy/clarify_ping` ao processo ativo do agente da sessão. O primeiro envio ocorre assim que a pergunta fica pendente. Depois, o daemon repete o envio a cada 30 segundos até a resposta, a expiração do prazo ou o cancelamento. Providers que implementam o tratamento da notificação reiniciam o temporizador de inatividade da chamada bloqueada. Assim, a pergunta permanece ativa além do limite de cerca de 60 segundos do agente. Os demais providers ignoram a notificação conforme as regras de extensão do ACP e mantêm o comportamento anterior.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "_compozy/clarify_ping",
+  "params": {
+    "session_id": "sess-9f2c",
+    "request_id": "req-clarify-01",
+    "seq": 7,
+    "asked_at": "2026-09-17T10:00:00Z",
+    "deadline": null
+  }
+}
+```
+
+- `deadline: null` indica uma espera sem expiração automática. Esperas com prazo definido incluem a data e hora no formato RFC 3339. Os agentes nunca devem criar um prazo local. Vale o prazo do CompozyOS.
+- `seq` conta os pings da solicitação a partir de 1. Duplicatas e lacunas são normais e nunca indicam uma mudança de estado. O sistema ignora IDs de solicitação desconhecidos.
+- A notificação contém apenas dados de identificação, sem tokens, respostas nem o conteúdo da pergunta. Falhas de entrega nunca encerram a espera. O daemon tenta novamente no próximo intervalo.
+
+## Páginas relacionadas
+
+- [Definições de agentes](/docs/agents/definitions) explica os campos de `AGENT.md` que fazem referência a providers.
+- [Inicialização de agentes](/docs/agents/spawning) mostra como o comando efetivo do provider inicia um processo ACP.
+- [Catálogo de modelos dos providers](/docs/agents/model-catalog) descreve o catálogo do daemon, as fontes, o ciclo de atualização, a projeção compatível com OpenAI e a extensão `model.source`.
+- [Referência da CLI de agentes](/docs/cli/agent) lista os comandos atuais de inspeção de `compozy agent`.
+- [CLI de `compozy provider models`](/docs/cli/provider/models) permite consultar e atualizar o catálogo sem interface gráfica.
+
+## Ambiente reduzido para workers do Claude
+
+Defina `lean_environment: true` no `AGENT.md` de um agente para desativar servidores MCP herdados do ambiente do Claude, conectores do claude.ai e memória automática. Continuam disponíveis os servidores MCP configurados na sessão, as instruções de `CLAUDE.md` do repositório, as skills, as ferramentas e os hooks das configurações. A opção vale para sessões novas e retomadas. Outros providers a ignoram. Quando a opção está ausente, sessões de usuário e sessões filhas mantêm os padrões atuais. Sessões `system` do daemon e sessões `triage` do heartbeat sempre usam o ambiente reduzido.
+
+Por padrão, agentes sempre ativos que omitem `lean_environment` excluem os servidores MCP herdados do ambiente do Claude e os conectores do claude.ai, mas mantêm a memória automática. Nesse caso, os servidores MCP vêm apenas da configuração do CompozyOS, onde se aplica a política de ferramentas. O contexto deixa de listar todos os conectores da sua configuração pessoal do Claude. Declare em `mcp_servers` os servidores de que o agente precisa ou defina `lean_environment: false` para voltar a herdar o ambiente do Claude. O Codex e outros providers carregam os servidores MCP das próprias configurações. O CompozyOS não restringe essa lista.

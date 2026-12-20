@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useState, type DragEvent } from "react";
 import { toast } from "@compozy/ui";
 
@@ -10,7 +12,8 @@ import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 
 /** Refusal reason shown when a dragged session hovers another computer (Q10). */
-export const SESSION_DROP_CROSS_COMPUTER_REASON = "Sessions stay on the computer that runs them.";
+export const getSessionDropCrossComputerReason =
+  m.session_actions_sessions_stay_on_the_computer_that_runs_them;
 
 export type SessionDropPosition = "before" | "after";
 
@@ -374,7 +377,8 @@ function selectionDrops(
 export function sessionRowNestTarget(
   roots: ReadonlyMap<string, SessionPayload>,
   target: SessionPayload,
-  onAdopt: ((session: SessionPayload, parent: SessionPayload) => void) | undefined
+  onAdopt: ((session: SessionPayload, parent: SessionPayload) => void) | undefined,
+  locale: Locale
 ): SessionRowNestTarget | undefined {
   if (!onAdopt) return undefined;
   const targetComputer = sessionComputerOf(target);
@@ -385,7 +389,7 @@ export function sessionRowNestTarget(
       return (
         source !== undefined &&
         sessionComputerOf(source) === targetComputer &&
-        sessionAdoptRefusal(source, target) === null
+        sessionAdoptRefusal(source, target, locale) === null
       );
     },
     adopt: sourceKey => {

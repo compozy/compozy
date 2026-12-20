@@ -1,0 +1,124 @@
+---
+title: "Como adicionar e usar um servidor"
+description: "Adicione um servidor MCP com a sessão aberta, use as ferramentas na próxima mensagem, entre em um servidor OAuth e remova um servidor."
+---
+
+Ao concluir este guia, o agente de uma sessão já aberta vai chamar uma ferramenta de um servidor que você acabou de adicionar. A sessão continua ativa durante todo o processo.
+
+## Antes de começar
+
+- O daemon do CompozyOS deve estar em execução (`compozy status`).
+- Mantenha uma sessão aberta e ociosa. Copie o ID no cabeçalho da sessão ou na saída de `compozy session list`.
+- Para a etapa de OAuth, você precisa de uma conta em um serviço MCP remoto que exija login, como Linear, Sentry ou Notion.
+
+## Etapa 1. Consulte os servidores atuais da sessão
+
+```bash
+compozy session mcp <session-id>
+```
+
+```text
+SESSION sess-27200ac31012601a · claude · 1 usable
+COMPOZYOS SERVERS
+  github                   Ready                        26 tools
+RUNTIME SERVERS (Claude Code)
+  cua-driver               Loaded by Claude Code
+```
+
+No app web, abra a mesma lista pelo controle **Servidores MCP** (ícone de plugue) no campo de mensagem da sessão.
+
+## Etapa 2. Adicione um servidor
+
+Abra **Configurações → Servidores MCP → Adicionar servidor MCP**, selecione **Pessoal** e informe os dados de um servidor local.
+
+- **Nome**: `everything`
+- **Comando**: `npx`
+- **Argumentos**: `-y @modelcontextprotocol/server-everything`
+
+Salve. A notificação mostra `Saved "everything" · … Open sessions use it from their next message.`
+
+Você também pode declarar o mesmo servidor em `~/.compozy/mcp.json`. O CompozyOS detecta a alteração no arquivo automaticamente.
+
+```json
+{
+  "mcpServers": {
+    "everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    }
+  }
+}
+```
+
+Servidores adicionados nas Configurações ou nos seus próprios arquivos em `~/.compozy` dispensam aprovação. Os servidores declarados em `.compozy/mcp.json` de um projeto exigem aprovação. Consulte [Os servidores do projeto exigem aprovação](/docs/mcp/project-servers).
+
+## Etapa 3. Verifique se a alteração está pendente
+
+```bash
+compozy session mcp <session-id>
+```
+
+```text
+  everything               Applies on your next message 0 tools
+```
+
+O controle no campo de mensagem exibe um ponto e o cabeçalho mostra **Entra em vigor na próxima mensagem**. A alteração ainda não afetou o agente em execução.
+
+## Etapa 4. Envie a próxima mensagem
+
+Peça ao agente que use o novo servidor. Por exemplo, `Call the echo tool of the everything server with
+"hello"`. O agente chama `echo` nesse turno.
+
+Em geral, o Claude Code reconhece as novas ferramentas sem reiniciar. Runtimes que precisam reiniciar, como o Codex, recarregam a sessão nativa uma vez antes da mensagem e preservam a conversa. O histórico exibe uma linha.
+
+```text
+MCP servers updated · everything added
+```
+
+Execute `compozy session mcp <session-id>` novamente. A linha de `everything` mostra o status **Pronto** e a quantidade de ferramentas.
+
+## Etapa 5. Entre em um servidor OAuth
+
+Adicione um servidor remoto que exija login, como o Linear em `https://mcp.linear.app/mcp`. A linha do servidor mostra **Login necessário** nas Configurações e no controle MCP da sessão. Clique em **Entrar** em qualquer um desses locais e conclua a autorização no navegador. Se preferir, execute o comando a seguir.
+
+```bash
+compozy mcp auth login linear
+```
+
+O comando aguarda a conclusão do login. Na próxima mensagem, o agente já pode chamar as ferramentas do Linear. Se o token expirar, repita o mesmo procedimento.
+
+Se o cliente OAuth já estiver registrado, use uma entrada `auth.scopes` para cada escopo solicitado. Execute `compozy mcp check <name> -o json` para verificar se o servidor remoto está pronto. Em caso de falha, leia o diagnóstico com os dados sensíveis ocultos. Se o servidor remoto rejeitar o token armazenado, entre novamente.
+
+Um Agent Plugin pode declarar cabeçalhos e ainda oferecer OAuth. Se o servidor remoto responder com um desafio Bearer que indica metadados de recurso protegido por OAuth da mesma origem, selecione **Entrar** nas Configurações ou use o comando da CLI com o nome do responsável.
+
+```bash
+compozy mcp auth login mcp --owner extension:datadog
+```
+
+Se você usa chaves de API, informe-as nos [vínculos de segredos da extensão](/docs/extensions/secrets).
+
+## Etapa 6. Remova um servidor
+
+Exclua `everything` nas Configurações ou remova-o de `~/.compozy/mcp.json`. As ferramentas deixam de funcionar na próxima chamada do agente e a linha do servidor sai da lista MCP da sessão. Quando o runtime recarregar na próxima mensagem, uma linha do histórico identificará o servidor removido. O mesmo ocorre quando você sai de um servidor (`compozy mcp auth logout linear`) ou desativa uma extensão.
+
+## A mesma regra vale para extensões
+
+Ao instalar ou ativar uma extensão no [Marketplace](/docs/marketplace), você autoriza seus servidores MCP e ferramentas. Eles ficam disponíveis nas sessões abertas na próxima mensagem, como ocorre com um servidor adicionado manualmente. Se o servidor da extensão usar OAuth, entre nele uma vez.
+
+## Solução de problemas
+
+| Sintoma                                                                                                       | Solução                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A linha mostra **Aguardando aprovação**.                                                                      | O servidor vem de um arquivo do projeto. Para autorizá-lo, consulte [Os servidores do projeto exigem aprovação](/docs/mcp/project-servers).                                            |
+| A linha mostra **Indisponível nesta sessão**.                                                                 | A sessão foi iniciada com uma lista explícita de servidores MCP. Isso pode ocorrer em uma sessão filha criada com essa lista. Inicie outra sessão sem a lista.                         |
+| O histórico mostra **Não foi possível iniciar … com os novos servidores MCP · sua mensagem não foi enviada**. | A mensagem voltou para o campo de edição. Envie-a novamente para tentar aplicar a alteração. Se o problema persistir, verifique o runtime (`compozy provider auth status <provider>`). |
+| O histórico mostra **conversa retomada a partir do histórico**.                                               | Nenhuma ação é necessária. O runtime não conseguiu retomar a própria conversa. O CompozyOS usou o histórico para dar continuidade à conversa com as novas ferramentas.                 |
+| O agente informa que a ferramenta não existe, mas a linha mostra **Pronto**.                                  | A alteração entra em vigor no início de uma mensagem. Envie outra mensagem para iniciar um novo turno.                                                                                 |
+| Um servidor exibe **Falha** (Não foi possível conectar).                                                      | Abra o servidor em Configurações → Servidores MCP para consultar o erro de conexão. Corrija o comando ou a URL e envie outra mensagem.                                                 |
+| Um servidor stdio local não encontra o socket do serviço.                                                     | Informe o [caminho absoluto do socket](/docs/configuration/mcp-json#connect-a-stdio-server-to-a-local-socket) ao servidor em **Argumentos**.                                           |
+
+## Próximos passos
+
+- [Os servidores do projeto exigem aprovação](/docs/mcp/project-servers)
+- [Servidores do runtime](/docs/mcp/runtime-servers)
+- [Referência de `mcp.json`](/docs/configuration/mcp-json)

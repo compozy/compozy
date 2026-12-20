@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -70,21 +72,25 @@ type AgentSettingsEditorEventPayloadMap = {
   draftPatched: { patch: Partial<AgentSettingsDraft> };
   discardRequested: {};
   saveRequested: {
+    /** The active language when the user saves. Feedback for this save uses it. */
+    locale: Locale;
     name: string;
     save: (input: AgentSettingsSaveInput) => Promise<AgentPayload>;
     workspaceId: string | null;
   };
-  saveSucceeded: { requestId: number; agent: AgentPayload };
+  saveSucceeded: { requestId: number; agent: AgentPayload; locale: Locale };
   saveFailed: {
     requestId: number;
     kind: "conflict" | "denied" | "failed";
     error: string;
   };
-  reloadRequested: { reload: () => Promise<AgentPayload | undefined> };
+  reloadRequested: { locale: Locale; reload: () => Promise<AgentPayload | undefined> };
   reloadSucceeded: { requestId: number; agent: AgentPayload | undefined };
   reloadFailed: { requestId: number; error: string };
 };
 
+// Each event carries the active language, so a store kept across a language change gives
+// feedback in the current language.
 export function createAgentSettingsEditorLogic() {
   return createStoreLogic<
     AgentSettingsEditorState,
@@ -118,7 +124,8 @@ export function createAgentSettingsEditorLogic() {
           !isDirty(context)
         )
           return;
-        const params = buildUpdateAgentParams(context.draft, event.workspaceId);
+        const { locale } = event;
+        const params = buildUpdateAgentParams(context.draft, event.workspaceId, locale);
         if (!params) return;
         const requestId = context.requestId + 1;
         const input = {
@@ -128,15 +135,15 @@ export function createAgentSettingsEditorLogic() {
         };
         enqueue.effect(async ({ trigger }) => {
           try {
-            trigger.saveSucceeded({ requestId, agent: await event.save(input) });
+            trigger.saveSucceeded({ requestId, agent: await event.save(input), locale });
           } catch (error) {
             const conflict = isAgentDigestConflict(error);
             trigger.saveFailed({
               requestId,
               kind: conflict ? "conflict" : isAgentPermissionDenied(error) ? "denied" : "failed",
               error: conflict
-                ? "This agent changed elsewhere. Reload the latest definition, then retry your edits."
-                : errorMessage(error, "Couldn't save agent"),
+                ? m.agent_this_agent_changed_elsewhere_reload_the_latest_definition({}, { locale })
+                : errorMessage(error, m.agent_couldnt_save_agent({}, { locale })),
             });
           }
         });
@@ -144,7 +151,12 @@ export function createAgentSettingsEditorLogic() {
       },
       saveSucceeded: (context, event, enqueue) => {
         if (context.phase !== "saving" || context.requestId !== event.requestId) return;
-        enqueue.effect(() => notifyUser({ message: "Changes saved", tone: "success" }));
+        enqueue.effect(() =>
+          notifyUser({
+            message: m.agent_changes_saved({}, { locale: event.locale }),
+            tone: "success",
+          })
+        );
         return seedState(context.resourceKey, event.agent, context.requestId);
       },
       saveFailed: (context, event) => {
@@ -155,6 +167,7 @@ export function createAgentSettingsEditorLogic() {
       },
       reloadRequested: (context, event, enqueue) => {
         if (context.phase === "saving" || context.phase === "reloading") return;
+        const { locale } = event;
         const requestId = context.requestId + 1;
         enqueue.effect(async ({ trigger }) => {
           try {
@@ -162,7 +175,7 @@ export function createAgentSettingsEditorLogic() {
           } catch (error) {
             trigger.reloadFailed({
               requestId,
-              error: errorMessage(error, "Couldn't reload agent"),
+              error: errorMessage(error, m.agent_couldnt_reload_agent({}, { locale })),
             });
           }
         });

@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +14,33 @@ describe("Time", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("Should translate relative text and absolute titles without replacing the instant", () => {
+    const original = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const iso = new Date(FIXED_NOW - 300_000).toISOString();
+      const { container } = render(<Time iso={iso} />);
+      const node = container.querySelector("time");
+      const title = node?.title;
+      expect(node?.textContent).toBe("5m ago");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(container.querySelector("time")).toBe(node);
+      expect(node?.dateTime).toBe(iso);
+      expect(node?.textContent).toBe("há 5min");
+      expect(node?.title).not.toBe(title);
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(node?.title).toBe(title);
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
   });
 
   it("Should render <time dateTime> with relative text by default", () => {

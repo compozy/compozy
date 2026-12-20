@@ -1,0 +1,922 @@
+---
+title: Guia de migração
+description: Como migrar para as versões atuais do CompozyOS após mudanças incompatíveis e como fazer a transição da v0.2.15 para a v0.3.
+---
+
+# Guia de migração do CompozyOS
+
+A v0.4.0 é a primeira versão estável do CompozyOS. Ela sucede as versões beta da v0.3.0.
+O Homebrew e a tag `latest` do npm passam da v0.2.15 para a v0.4.0.
+
+- **Da v0.8.x para a v0.9.0.** Atualize a instalação e siga o guia de [execução de Loops e remoção de Tasks](#loop-substrate-0-9-0).
+- **Da v0.7.x para a v0.8.0.** Atualize a instalação e consulte [Computadores remotos, login obrigatório e remoção do Remote Gateway](#remote-computers-0-8-0).
+- **Da v0.5.0.** Atualize a instalação. Antes de passar da v0.5.2, consulte [Stays on agora se chama Always-on](#always-on-vocabulary).
+- **De qualquer beta da v0.3.0.** Use a ação **Atualizar** no app ou execute `compozy update`. Não é preciso reinstalar. Na primeira inicialização, o CompozyOS aplica as mudanças de [Escopo do usuário e Todos os projetos](#user-scope-and-all-projects). Se a sua versão beta for anterior às remoções, faça primeiro os procedimentos de [remoção da Memória](#memory-removal) e de [remoção de Networks, Bridges e Sandbox](#networks-bridges-and-sandbox-removal), nessa ordem.
+- **Da v0.2.** O suporte à v0.2 terminou. Essa versão não receberá mais atualizações. As seções numeradas mostram como partir de uma instalação limpa para migrar da v0.2.15.
+
+A v0.3 do CompozyOS rompe a compatibilidade com a versão anterior. Ela preserva o binário `compozy` e o formato de tarefas de `.compozy/tasks/`.
+O daemon assume o lugar do executor de workflows e gerencia o ambiente onde você cria, automatiza e supervisiona o trabalho dos agentes.
+A transição não é automática para bancos de dados do runtime, nomes de comandos, contratos de extensões ou procedimentos de revisão.
+
+Este guia usa a v0.2.15 (`8f8908afd70c731b815e20282bacad05aa026827`) como referência da versão anterior.
+Antes de mudar a instalação, faça backup do diretório `.compozy/` global e do diretório `.compozy/` de cada workspace.
+
+<a id="loop-substrate-0-9-0"></a>
+
+## Execução de Loops e remoção de Tasks (v0.9.0)
+
+A v0.9.0 remove o produto independente Tasks, a função de segundo plano `coordinator` e as interfaces de autonomia de Tasks.
+As execuções de Loops e Goals passam para um armazenamento próprio dos Loops (`loop_executions`).
+A atualização é automática e mantém `~/.compozy`. Ela preserva sessões, Loops, Goals, automações, agentes, perfis, workspaces, layouts do desktop e especificações em `.compozy/tasks/` nos repositórios.
+
+A mudança interrompe a compatibilidade com as interfaces públicas de Tasks.
+Isso inclui `compozy task`, `/api/tasks*`, `compozy__task_*`, `tasks/*` da Host API e os hooks `task.*` e `coordinator.*`.
+A atualização preserva os dados do usuário. O CompozyOS continua a reconhecer as configurações, definições de agentes, hooks, automações, manifestos e estados das janelas ao carregá-los.
+Os arquivos originais não mudam.
+
+### Atualização automática do SQLite com cópia e substituição
+
+Na primeira inicialização de um diretório anterior à v0.9.0 (schema inferior a `00239`), o daemon atualiza uma cópia isolada antes de alterar os dados em uso.
+
+1. **Bloqueio exclusivo e cópia.** O daemon obtém acesso exclusivo ao `compozy.db` em uso. Ele verifica se o espaço livre comporta `2 × (compozy.db + WAL)`. Sem suporte a hard links, reserve também o espaço de mais um banco de dados. O daemon usa `VACUUM INTO` para criar `<home>/upgrade/compozy.db`. Só o proprietário tem acesso ao diretório (`0700`) e ao arquivo (`0600`). Para schemas anteriores a `00191`, o daemon também prepara `<home>/upgrade/compozy.db.telemetry.db`. Os dados de telemetria em uso só mudam após a confirmação.
+2. **Conversão e verificação.** Na cópia, o daemon avança até o schema `00238`. Ele classifica os registros de Loops e Tasks e calcula os totais de referência. Em seguida, aplica a migração `00239_loop_executions_and_task_archive.sql` e incorpora o WAL ao banco com `wal_checkpoint(TRUNCATE)`. O daemon verifica `PRAGMA quick_check`, as chaves estrangeiras, a soma das linhas copiadas e em quarentena e os totais de tokens de cada Loop.
+3. **Backup e substituição atômica.** Após a verificação, o daemon sincroniza toda a cópia com o disco. Ele salva o banco anterior em `<home>/backups/compozy-<schema>-<timestamp>.db` por hard link ou cópia sincronizada dos bytes, com modo `0600`. Se migrou a telemetria, salva também o arquivo `.telemetry.db` correspondente. O daemon renomeia a cópia atualizada em uma operação atômica que substitui `compozy.db`. Depois sincroniza o diretório principal e grava um marcador `.ok` ao lado do backup. O daemon mantém os dois backups mais recentes com o marcador `.ok`.
+
+Se ocorrer uma falha antes da renomeação, o daemon remove os arquivos temporários.
+O schema confirmado e os dados do usuário permanecem intactos em `compozy.db`, `compozy.db.telemetry.db` e nos bancos das sessões.
+Ao fechar, o SQLite pode incorporar um WAL existente ao arquivo principal sem alterar o estado lógico.
+O daemon registra `database_upgrade_disk_space`, `database_in_use` ou `database_upgrade_failed` em `<home>/upgrade/status.json`. A versão anterior continua a funcionar.
+Se a atualização estiver pendente ou em andamento, os comandos da CLI que abrem o banco sem o daemon encerram com `database_upgrade_pending` ou `database_upgrade_in_progress`.
+Os pacotes de diagnóstico para suporte excluem `backups/` e `upgrade/`.
+
+A inicialização pode falhar em `reconcile_publish` se a publicação do grupo 1B sofrer uma interrupção ou se `<home>/upgrade/telemetry-publish.json` estiver corrompido.
+Nesse caso, pare o daemon. Restaure `compozy.db` e o arquivo `.telemetry.db` correspondente, se houver, a partir de `<home>/backups/`, conforme as etapas abaixo.
+Remova `<home>/upgrade/telemetry-publish.json` e tente novamente.
+
+### Como restaurar um backup anterior à v0.9.0
+
+Para voltar à última versão estável da série v0.8.x após a atualização, siga estas etapas.
+
+1. Pare o daemon com `compozy daemon stop`.
+2. Antes de substituir `compozy.db`, exclua `compozy.db-wal` e `compozy.db-shm` do diretório principal do CompozyOS.
+3. Copie um backup concluído `<home>/backups/compozy-<schema>-<timestamp>.db` com marcador `.ok` correspondente sobre `<home>/compozy.db`.
+4. Confira o `<schema>` no nome do backup. Ajuste `<home>/compozy.db.telemetry.db` de acordo com o tratamento da telemetria durante a atualização.
+   - **Schema `>= 00191` (grupos 2 e 3, inclusive a `v0.8.4` com `00236`).** A atualização abriu o banco de telemetria existente somente para leitura. O backup contém apenas o banco principal, sem um arquivo `.telemetry.db` correspondente. **Mantenha intactos `<home>/compozy.db.telemetry.db`, `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`. Não exclua esses arquivos.**
+   - **Schema `<= 00190` com o backup correspondente `compozy-<schema>-<timestamp>.db.telemetry.db` (grupo 1B).** Exclua `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`, se existirem. Copie `compozy-<schema>-<timestamp>.db.telemetry.db` sobre `<home>/compozy.db.telemetry.db` para restaurar o par correto de bancos.
+   - **Schema `<= 00190` sem backup `.telemetry.db` correspondente (grupo 1A).** A instalação anterior não tinha banco de telemetria. A atualização criou `<home>/compozy.db.telemetry.db` com uma nova identidade de telemetria. Remova esse arquivo e os arquivos auxiliares `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`, se existirem. Assim, o banco principal restaurado pode abrir sem o arquivo de telemetria incompatível que a atualização criou.
+5. Se você incluiu `loops.max_active_executions_per_workspace` em `config.toml`, remova a chave antes de iniciar o binário da v0.8.x. As versões anteriores rejeitam chaves desconhecidas.
+6. Inicie o binário da última versão estável da série v0.8.x. As sessões criadas após a atualização saem do catálogo. Os diretórios dessas sessões permanecem no disco.
+
+Os backups anteriores à atualização podem conter tokens de reserva em texto aberto, segredos do Vault e registros excluídos após a atualização.
+Restrinja o acesso a `backups/` ao proprietário. Exclua manualmente os backups antigos quando não precisar mais voltar à versão anterior.
+
+### Tabelas de Tasks arquivadas e `compozy tasks-archive export`
+
+A migração `00239` acrescenta o prefixo `archived_` aos nomes das 17 tabelas de Tasks.
+Ela remove as proteções para comandos de terminal e os triggers de perfil dessas tabelas.
+A lista inclui `tasks`, `task_events`, `task_blocks`, `task_block_recurrences`, `task_dependencies`, `task_designation_rollups`, `task_triage_state`,
+`task_execution_profiles`, `task_profile_agents`, `task_profile_capabilities`, `task_runs`, `task_run_idempotency`, `task_run_preferred_capabilities`,
+`task_run_required_capabilities`, `task_run_reviews`, `task_run_starvation` e `task_run_terminal_commands`.
+A tabela `scheduler_pause` continua ativa e controla as execuções de Loops.
+
+- O registro `task_retirement_log` marca como `retired_by_upgrade` as execuções abertas que não pertencem a Loops. Elas não contam como concluídas.
+- Se a classificação de uma linha for incerta, ela permanece no arquivo com `quarantined_by_upgrade` e não impede a inicialização.
+  O sistema continua a contabilizar seus tokens em `loop_runs.quarantined_tokens`. O nó afetado do Loop entra em quarentena (**Requer uma decisão**).
+  Se não for possível identificar o nó, a execução do Loop pausa entre gerações com `pause_reason = "upgrade_quarantine"`.
+- Ao excluir um workspace ou perfil, você também exclui os registros arquivados das respectivas Tasks.
+  O comando `compozy profile delete --dry-run` informa a quantidade em `archived_task_records`.
+
+Para exportar o histórico arquivado de Tasks, use um dos comandos abaixo. A exportação funciona offline, em modo somente leitura, e omite dados sensíveis no JSONL.
+
+```bash
+compozy tasks-archive export --out tasks.jsonl
+compozy tasks-archive export --workspace my-project --out project-tasks.jsonl
+compozy tasks-archive export --all-profiles --out -
+```
+
+Use `--force` para sobrescrever um arquivo existente ou `--profile <name>` para selecionar um perfil.
+A exportação gera dez tipos de registro JSONL (`task`, `run`, `event`, `review`, `block`, `dependency`, `profile`, `triage`, `terminal_command` e `retirement`).
+Ela remove os tokens de reserva originais de todos os registros.
+
+### Como a atualização preserva os arquivos e desativa as referências antigas
+
+Durante a atualização, o CompozyOS mantém os arquivos `config.toml` e `AGENT.md`, as declarações de hooks, as automações e os manifestos de extensões de terceiros.
+
+- **`config.toml`.** O sistema continuará a reconhecer as chaves de `[task]`, `[autonomy]` e `[roles.coordinator]`. Ele as ignora e mostra um aviso por processo que indica `compozy config unset <key>`.
+  A nova chave `max_active_executions_per_workspace` de `[loops]` tem o valor padrão `16`. Use `0` para desativar o limite.
+  Em cada camada de configuração, o sistema usa `task.orchestration.max_active_runs_per_workspace` se a nova chave estiver ausente. A nova chave tem prioridade na mesma camada.
+- **`AGENT.md` e políticas de ferramentas.** Ao carregar os arquivos, o sistema descarta referências às ferramentas `compozy__task_*` e aos conjuntos `compozy__tasks` e `compozy__autonomy`. Ele emite um aviso por proprietário.
+- **Hooks.** As declarações de eventos removidos (`task.*` ou `coordinator.*`) e dos filtros antigos (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id` ou `autonomy`) permanecem salvas e inativas.
+  O comando `compozy hooks list` as identifica como `retired (use <replacement>)`. Se você criar um hook para um evento removido, receberá `hook_event_retired`.
+  Hooks salvos de `task.run.pre_claim` também geram um aviso em **Precisa de você**. Ele informa que o veto à reserva deixou de funcionar.
+  A opção **Limpar tudo** preserva o aviso até que você o marque individualmente como lido.
+- **Automações.** Os agendamentos `job.task` salvos aparecem como desativados (`retired_target`) e não são executados.
+  Novas gravações de `job.task` via HTTP, UDS ou ferramentas nativas retornam `automation_target_retired`. Use um agente ou Loop como destino.
+- **Manifestos de extensões.** O sistema ainda carrega extensões instaladas cujos manifestos declaram métodos `tasks/*` ou permissões `task.read` ou `task.write`, mas emite um aviso.
+- **Layouts do desktop e rotas.** Ao carregar o layout, o CompozyOS converte as janelas salvas de `tasks` e `scheduler` em `session`.
+  As rotas web `/tasks` e `/tasks/*` redirecionam para `/sessions`.
+- **Sessões do coordenador.** Você ainda pode ler sessões `coordinator` existentes, mas não pode retomá-las.
+
+### Como recuperar nós de Loop em quarentena
+
+Durante a atualização, os motivos de quarentena são `upgrade_unclassified`, `retired_task_gate`, `retired_watch_event` e `retired_watch_field`.
+Os nós aparecem como **Requer uma decisão** na execução do Loop e nas notificações de **Precisa de você**.
+Recupere os nós individualmente ou em grupos, conforme o motivo da quarentena.
+
+```bash
+compozy loop node requeue --run-id lr-8f21 --reason retired_task_gate
+compozy loop node cancel --run-id lr-8f21 --reason retired_task_gate
+compozy loop node amend --run-id lr-8f21 --reason retired_watch_event --event loop.execution.completed
+compozy loop node requeue --run-id lr-8f21 --reason retired_watch_event
+```
+
+Para `retired_watch_event` e `retired_watch_field`, corrija primeiro o evento de espera ou o filtro CEL.
+Substitua `event.task_id`, `event.payload.task_id` ou `event.payload.task_run_id` por `event.execution_id` e um valor de execução atual.
+A operação `requeue` em lote ignora nós de observação sem correção e retorna `node_amend_required`.
+
+### Interfaces removidas e substituições
+
+| Interface                 | Remoções na v0.9.0                                                                                                                                                          | Substituição                                                                                                                                                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI                       | `compozy task ...` (encerra com código 1), `compozy scheduler backlog`                                                                                                      | `compozy loop executions` (`--status queued`), `compozy loop execution show`, `compozy loop execution result --output`, `compozy session ...`, `compozy tasks-archive export`                                                                                                                          |
+| HTTP / UDS                | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks/*`, `/api/agent/coordinator/config`, `/api/scheduler/backlog` (`410 task_surface_removed`)       | `GET /api/loop-executions`, `GET /api/loop-executions/summary`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`, `.../executions/{execution_id}`, `.../result`, `GET /api/sessions/finished-summary`, `GET /api/loop-nodes?attention=true`, `POST .../nodes/{requeue,cancel,amend}` |
+| Ferramentas nativas       | `compozy__task_*`, conjuntos de ferramentas `compozy__tasks` e `compozy__autonomy`                                                                                          | `compozy__loop_executions`, `compozy__loop_execution_result`, `compozy__loop_nodes_{requeue,cancel,amend}` (em `compozy__loops`), `compozy__session_*`                                                                                                                                                 |
+| Host API                  | `tasks/*` (`host_api_retired`)                                                                                                                                              | `loops/executions/list`, `loops/executions/get`, `loops/executions/result`                                                                                                                                                                                                                             |
+| Configuração              | `[task]`, `[autonomy]`, `[roles.coordinator]`                                                                                                                               | `[loops] max_active_executions_per_workspace` (padrão `16`)                                                                                                                                                                                                                                            |
+| Observação de Loops / CEL | `task.run.completed`, `task.run.failed` (`watch_event_retired`); `event.task_id`, `event.payload.task_id`, `event.payload.task_run_id` (`watch_field_retired`)              | `loop.execution.completed`, `loop.execution.failed`; `event.execution_id`                                                                                                                                                                                                                              |
+| Campos de resposta        | `task_run_id`, `cell_task_id`, `GET /api/status` `tasks`, `GET /api/agent/context` `task`/`active_task_leases`, campos do agendador `paused_task_count`/`starved_run_count` | `execution_id`, `latest_execution_id`, `GET /api/status` `loop_executions` + `scheduler_pause`, `GET /api/agent/context` `loop_execution`/`active_execution_leases`/`max_active_execution_leases`                                                                                                      |
+
+A tabela mostra os eventos que substituem os hooks antigos.
+
+| Evento de hook removido                                                                                            | Substituição                     |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `task.run.enqueued`                                                                                                | `loop.execution.enqueued`        |
+| `task.run.pre_claim`                                                                                               | `loop.execution.pre_claim`       |
+| `task.run.post_claim`                                                                                              | `loop.execution.claimed`         |
+| `task.run.lease_extended`                                                                                          | `loop.execution.lease_extended`  |
+| `task.run.lease_expired`                                                                                           | `loop.execution.lease_expired`   |
+| `task.run.lease_recovered`                                                                                         | `loop.execution.lease_recovered` |
+| `task.run.released`                                                                                                | `loop.execution.released`        |
+| `task.run.completed`                                                                                               | `loop.execution.completed`       |
+| `task.run.failed`                                                                                                  | `loop.execution.failed`          |
+| `task.blocked`, `task.unblocked`, `task.needs_attention`, `task.recovered`, `task.status_changed`, `coordinator.*` | Nenhuma                          |
+
+Os comandos `compozy scheduler status`, `pause`, `resume` e `drain` continuam disponíveis e se aplicam às execuções de Loops.
+Recompile os clientes e as extensões Go e TypeScript com os SDKs gerados para a v0.9.0.
+
+<a id="remote-computers-0-8-0"></a>
+
+## Computadores remotos, login obrigatório e remoção do Remote Gateway (v0.8.0)
+
+Na v0.8.0, [Computadores remotos](https://compozy.com/docs/computers) substitui o antigo Remote Gateway.
+As versões oficiais exigem que você entre uma vez com o Google ou GitHub.
+Leia o anúncio [CompozyOS 0.8, seus agentes em todos os seus computadores](https://compozy.com/blog/compozy-0-8-remote-computers).
+
+### Como entrar após a atualização
+
+- Use **Atualizar** no app ou execute `compozy update`. A atualização preserva as sessões, os workspaces, os agentes, os Loops, as configurações e os agendamentos existentes.
+- As versões oficiais abrem a tela **Entre para continuar a usar o CompozyOS** ou solicitam que você execute `compozy account login`.
+  Você precisa de uma conexão com a internet para o primeiro login. Após o cadastro, as sessões locais continuam a funcionar offline.
+- A Compozy Cloud não tem acesso a seus prompts, transcrições, arquivos ou código. Para CI e ambientes sem interface gráfica, consulte [Por que o CompozyOS pede que você entre](https://compozy.com/docs/account/sign-in) e [Tokens da conta](https://compozy.com/docs/account/tokens).
+
+### Remoção do Remote Gateway
+
+A atualização remove o Remote Gateway, a extensão Tailscale integrada, os manifestos e modelos de provedores de conectividade e os códigos de pareamento antigos.
+A opção `--confirm-gateway-requirement` para extensões deixa de existir.
+Na primeira inicialização, o CompozyOS remove as configurações de `[gateway]` e os perfis de conexão de `config.toml`.
+Ele também exclui o diretório local de credenciais desses perfis. Adicione cada computador novamente.
+
+| Comando removido  | Substituição                                                    |
+| ----------------- | --------------------------------------------------------------- |
+| `compozy connect` | `compozy computer`                                              |
+| `compozy gateway` | `compozy remote`                                                |
+| `compozy pair`    | `compozy remote link` / `compozy account login`                 |
+| `compozy device`  | `compozy remote devices` / Configurações → Conta → Dispositivos |
+
+- A migração dos tokens de apps, das origens permitidas e dos gatilhos de webhook é automática.
+  Se o endereço público de um gatilho mudar, ele mostrará **Confirmação necessária** até que você confirme o endereço.
+- Quem usava o Gateway recebe um aviso único em **Configurações → Computadores**. O aviso contém o anúncio e um código promocional para três meses grátis do Compozy Pro.
+  Insira o código na primeira compra do Pro até 27 de janeiro de 2027.
+  Na v0.8.0, os comandos e a opção removidos encerram com código 2 e indicam como migrar. Essas orientações expiram na v0.9.0.
+- Substitua `/api/gateway/ingress-bindings` por `/api/ingress/bindings`. As demais rotas da API do Gateway e a ferramenta `compozy__gateway` saíram de uso.
+  Use uma rota hospedada ou configure `remote.ingress.public_url` antes de confirmar um novo endereço de webhook.
+- Os métodos de instalação oficiais não incluem mais `go install`. Use o app para desktop, o instalador verificado, o Homebrew, o npm ou os pacotes para Linux disponíveis em [Download](https://compozy.com/download).
+  Para tornar o login opcional, [compile a partir do código-fonte](https://compozy.com/docs/getting-started/installation#build-from-source).
+  Execute `compozy account login` para usar os recursos da Compozy Cloud em uma versão compilada localmente.
+
+<a id="always-on-vocabulary"></a>
+
+## Stays on agora se chama Always-on (v0.5.1)
+
+A versão posterior à v0.5.2 remove os aliases de entrada criados na mudança de nome da v0.5.1.
+Atualize a CLI e o daemon juntos. Use `always_on` para `kind` em AGENT.md, para `--kind` e para criar agentes com ferramentas nativas.
+Use também esse valor nas solicitações de criação, atualização e duplicação via HTTP ou UDS.
+A entrada antiga causa o erro `agent_kind_invalid` com a mensagem "agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)".
+
+Ao carregar a configuração, o sistema migra as tabelas `[agents.stays_on]` para `[agents.always_on]`.
+Em caso de conflito, as chaves canônicas têm prioridade. Os valores e o texto originais permanecem como comentários inativos.
+O CompozyOS migra arquivos AGENT.md com `kind: stays_on` ao carregá-los de qualquer diretório de descoberta.
+Em arquivos do usuário com permissão de escrita e campo escalar compatível, ele altera apenas o valor de `kind`.
+Os pacotes de extensões permanecem intactos.
+Em arquivos somente para leitura ou com estrutura incompatível com a edição, o sistema ainda interpreta o valor como `always_on`.
+Ele registra orientações para alterar a origem.
+A v0.6.1 rejeitava esses arquivos, o que podia impedir a inicialização do CompozyOS.
+A v0.6.2 restabelece a migração. A v0.7.0 remove essa camada de compatibilidade para arquivos salvos.
+Na CLI e nas ferramentas nativas, os caminhos `agents.stays_on.*` ainda geram um erro com orientações de substituição.
+As operações públicas de criação, atualização e duplicação continuam a rejeitar o tipo antigo. A v0.5.1 já migrou os registros do banco.
+
+Os rótulos de permissão no app também mudaram. Como os valores continuam iguais, você não precisa editar nada.
+Os novos rótulos são **Aceitar edições** (`approve-edits`), **Revisão automática** (`auto`) e **Acesso total** (`approve-all`).
+
+<a id="spec-cycle-simplification"></a>
+
+## Agentes assumem a entrega de especificações antes feita por Loops
+
+Esta versão atualiza a instalação atual sem intervenção manual. O daemon inicia normalmente.
+Mantenha todo o conteúdo de `~/.compozy`. Os arquivos de `.compozy/tasks` permanecem intactos.
+A extensão `spec-cycle` agora inclui quatro agentes e duas skills. Ela não inclui Loops nem ferramentas.
+As seções deste guia sobre versões anteriores usam os nomes dos recursos da época.
+
+| Recurso removido                                                                    | Substituição                                          |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Loop `implement-tasks`                                                              | Agente `spec_conductor`                               |
+| Loop `review-and-fix`                                                               | Agente `reviewer`, depois `code_implementer`          |
+| Agente `review_fixer`                                                               | Agente `code_implementer`                             |
+| `ext__spec_cycle__import_tasks`                                                     | Arquivo `_slices.md` que o `spec_conductor` lê        |
+| `ext__spec_cycle__write_review_artifacts`, `ext__spec_cycle__finalize_review_round` | Arquivo de resultados da revisão do agente `reviewer` |
+| Skill `cy-create-tasks`                                                             | `_slices.md` em `cy-create-spec`                      |
+| Skills `cy-execute-task`, `cy-final-verify`, `cy-workflow-memory`                   | Agente `code_implementer`                             |
+| Skill `cy-orchestrate-tasks`                                                        | Agente `spec_conductor`                               |
+| Skills `cy-review-round`, `cy-fix-reviews`                                          | Agentes `reviewer` e `code_implementer`               |
+
+Para entregar uma especificação, inicie `spec_conductor`.
+
+```bash
+compozy session new --agent spec_conductor --workspace acme --name "Deliver billing-export"
+compozy session prompt <session-id> "Deliver .compozy/tasks/billing-export"
+```
+
+Encaminhe trabalhos pequenos ao agente `orchestrator`, que permanece ativo.
+
+```bash
+compozy agent instance create orchestrator --workspace acme
+compozy session prompt <main-session-id> "Fix the login redirect on expired sessions"
+```
+
+### O que acontece com as referências salvas
+
+- **Automações e sessões permanecem disponíveis.** Se uma automação tiver como destino um Loop ou agente removido, ela permanece salva. A execução falha e mostra o motivo.
+  Você ainda pode ler sessões de um agente removido. Se tentar retomá-las, receberá uma mensagem de erro.
+- **Personalizações dos Loops permanecem salvas.** O sistema mantém as configurações específicas de um Loop removido e deixa de consultá-las.
+- **Execuções dos Loops removidos param.** Uma execução ativa durante a atualização falha na primeira etapa removida e informa o motivo. O histórico permanece intacto e as outras execuções continuam normalmente.
+- **Loops de workspaces com o mesmo nome continuam a funcionar.** A remoção afeta apenas as definições da extensão.
+- **Instâncias Always-on entram em pausa.** Uma instância de um agente removido pausa com o motivo `definition_missing`.
+- **Batuta sai do catálogo.** As cópias instaladas ainda carregam. Apenas `batuta-deliver` falha na execução.
+
+Se você tentar executar um Loop removido, iniciar uma sessão com um agente removido ou chamar uma ferramenta removida, o sistema informará que não encontrou o recurso.
+
+<a id="user-scope-and-all-projects"></a>
+
+## Escopo do usuário e Todos os projetos (v0.4.0)
+
+A v0.4.0 atualiza a instalação sem edições manuais nem perda de dados.
+Como em qualquer versão, pare o daemon e faça backup de `COMPOZY_HOME` antes da primeira inicialização.
+Inclua `compozy.db`, seus arquivos auxiliares do SQLite e `workspaces/`.
+
+### O que muda na primeira inicialização
+
+- **O projeto oculto de `COMPOZY_HOME` passa para Usuário.** As versões anteriores executavam tarefas pessoais, automações, avaliadores de Loops e Goals gerenciados em um projeto oculto registrado em `COMPOZY_HOME`, geralmente `~/.compozy`.
+  A atualização move esse trabalho e os registros remanescentes do diretório pessoal para o escopo Usuário de cada perfil proprietário.
+  As sessões mantêm seus identificadores e datas de criação. O CompozyOS copia o histórico do terminal e as gravações mantidas por perfil.
+  Depois de verificar as cópias, ele renomeia o diretório antigo de registros com o sufixo `.migrated`.
+  Se o escopo Usuário ainda não tiver layout, o CompozyOS copia os layouts do desktop.
+  O sistema só remove o projeto oculto quando todos os armazenamentos confirmam a conclusão e nenhuma tabela faz referência a ele.
+  Se houver uma interrupção, a atualização continua na próxima inicialização.
+- **As exceções continuam como projetos.** Se o projeto oculto tiver worktrees ou receber uma automação direcionada a um Loop, ele permanece como projeto comum.
+  O sistema registra `keep_project` uma vez. Acesse o projeto pelo ID ou pelo nome.
+- **Todos os dados são preservados.** Alguns registros não podem mudar de escopo. Por exemplo, nomes que já existem no escopo Usuário, registros de coordenação, vínculos e links de desenvolvimento de extensões e contextos de descoberta de modelos.
+  A tabela `user_scope_migration_archive` mantém esses registros com o JSON e a identidade de origem. A tabela `user_scope_migrations` mostra o progresso.
+  As automações com nomes repetidos passam a usar `<name> (migrated)`. Mantenha os diretórios `.migrated` enquanto precisar da opção de voltar à versão anterior.
+- **Projetos com nomes reservados recebem novos nomes.** O sistema reserva `user`, `global` e os nomes que começam com `@`.
+  Para projetos existentes, ele remove o `@` inicial. Se o resultado ficar vazio ou reservado, acrescenta `-project`.
+  Por fim, aplica o sufixo usual para garantir um nome único. Os IDs dos workspaces permanecem iguais.
+- **O histórico das automações passa a indicar o projeto.** Em execuções antigas, se o agendamento ou gatilho ainda existir, o projeto ficará marcado como `derived`.
+  As demais execuções permanecem como `unknown` e mostram "Projeto desconhecido".
+
+### Como atualizar scripts e integrações
+
+| Antes                                                           | Depois                                                                                               | Prazo ou restrição                                                            |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Nome antigo de um projeto renomeado como seletor                | ID ou novo nome do projeto                                                                           | O alias funciona com aviso até a v0.4.0. A v0.5.0 o remove.                   |
+| `workspace_id=global` ou `--workspace global` em rotas de dados | `@user` para Usuário, `all_workspaces=true` para todos os projetos                                   | O sistema retorna `workspace_reserved`, exceto para aliases de migração.      |
+| `shell.sessions.scope`                                          | `shell.sessions.group_by` para agrupar, ícone de globo na barra superior para escolher a abrangência | Funciona com aviso até a v0.4.0. A v0.5.0 ignora a chave antiga.              |
+| `workspace_label` igual a `"Global"` nas notificações           | `"User"` (texto de exibição)                                                                         | A mudança ocorreu na v0.4.0. Use `workspace_id` para identificar o workspace. |
+| Registro de `COMPOZY_HOME` como projeto                         | Execute o trabalho em Usuário (`--user`, `@user`)                                                    | O sistema recusa o registro com `workspace_home_forbidden`.                   |
+
+Para substituir `shell.sessions.scope` agora, execute estes comandos.
+
+```bash
+compozy config unset shell.sessions.scope
+compozy config set shell.sessions.group_by project
+```
+
+Na v0.5.0, se o agrupamento estiver indefinido, o daemon converte `scope = "all-workspaces"` em `group_by = "project"`.
+Ele descarta a chave, registra um aviso e a remove de `config.toml` na próxima aplicação das configurações.
+
+### Definições de agentes com `workspace_access`
+
+`workspace_access: unrestricted` é um novo campo de AGENT.md. Os daemons anteriores à v0.4.0 fazem uma leitura estrita e rejeitam arquivos com esse campo.
+Antes de adicioná-lo, atualize todos os daemons que leem a pasta compartilhada de agentes.
+O campo restabelece uma autorização específica para acessar outros workspaces. Ele substitui a regra anterior, que não previa tal autorização.
+Tarefas, automações e execuções de Loops salvas antes da v0.4.0 não têm limite de autorização registrado.
+Se um agente autorizado precisar manter o acesso nessas execuções, salve os registros novamente como operador.
+
+<a id="memory-removal"></a>
+
+## Remoção da Memória
+
+Esta versão remove do CompozyOS a memória dos agentes, a consolidação Dream, o app Knowledge e a inclusão automática de `knowledge/` do workspace nos prompts.
+Ela também remove a compactação de sessões do próprio CompozyOS, que dependia do serviço de checkpoints da memória.
+A mudança afeta o daemon, a CLI, HTTP e UDS, as ferramentas nativas, o MCP, a Host API das extensões e os SDKs.
+Ela também afeta a configuração, a interface web e a documentação.
+A mudança rompe a compatibilidade sem aliases nem período de transição.
+A atualização prossegue sem intervenção manual. O daemon inicia no diretório atualizado e arquiva ou ignora entradas antigas dos seus arquivos.
+
+Não há um novo recurso para substituir Memória ou Knowledge.
+Continue a usar `AGENT.md`, `SOUL.md`, `HEARTBEAT.md` e skills para definir o contexto.
+Sessões, agentes, Loops, Tasks e Goals continuam a funcionar.
+
+### Antes de atualizar
+
+Pare o daemon. Faça backup de `compozy.db`, do diretório de estado global, dos diretórios `.compozy/` dos workspaces e de `config.toml`.
+A atualização exclui de forma permanente os dados da Memória no banco.
+Isso inclui o índice, o registro de decisões, os sinais de recuperação de contexto, o histórico de execuções do Dream e o estado do extrator.
+A nova versão não lê nem exporta esses dados. Antes de atualizar, use a versão anterior para exportar o que deseja manter.
+Os arquivos Markdown de memória ficam fora do banco e permanecem no disco.
+Não execute um binário antigo com os bancos atualizados. Para voltar à versão anterior, restaure o backup completo anterior à atualização.
+
+### O que muda na primeira inicialização
+
+Não é preciso editar arquivos manualmente. Na primeira inicialização, o CompozyOS aplica as mudanças a seguir.
+
+- **Migração 00130 do banco global.** O script `00130_retire_memory.sql` exclui as tabelas de memória, os índices de texto completo e `goose_db_version_memory`.
+  Ele remove os gatilhos de automação `memory.consolidated`, suas configurações sobrepostas, entradas de catálogo, vínculos de entrada do gateway e referências aos segredos associados.
+  O histórico de execuções permanece disponível. O script exclui as sessões antigas de `dream`, as sessões filhas `memory-extractor` e `checkpoint-summary` e os registros dependentes.
+  Os diretórios das sessões permanecem no disco.
+- **Migração 00009 dos bancos de sessões.** O script `00009_unarchive_compaction_spans.sql` restaura os eventos arquivados pela antiga compactação do CompozyOS, as entradas da transcrição e as rotas de ferramentas correspondentes.
+  O histórico completo das sessões compactadas volta a aparecer na transcrição, na busca, na estrutura da conversa e nos pontos de bifurcação e de retorno.
+  Os eventos arquivados quando você voltou a um ponto anterior da conversa continuam arquivados.
+- **Arquivamento da configuração (até a v0.7.0).** O daemon identifica as opções antigas em cada `config.toml` global, de perfil ou de workspace.
+  São elas `[memory]` e suas subtabelas, `[roles.dream]`, `[roles.checkpoint_summary]`, `[roles.memory_extractor]`, `[roles.memory_controller]` e `[session.compaction]`.
+  Isso inclui entradas `[[automation.triggers]]` com `event = "memory.consolidated"` e os filtros de hooks `compaction_reason` e `compaction_strategy`.
+  O daemon move essas entradas para o fim do próprio arquivo, como comentários, sob a linha `# Archived retired memory and compaction settings; these values are inactive.`.
+  A gravação é atômica e preserva os valores. O daemon registra `config.retired_keys_archived` uma vez. A segunda inicialização não altera o arquivo.
+  O arquivamento nunca impede a inicialização. Se o arquivo mudar durante a gravação ou se o daemon não puder gravar, ele registra `config.retired_keys_archive_failed` com o caminho e o motivo.
+  Isso pode ocorrer em um diretório somente para leitura. O daemon mantém os valores antigos inativos, preserva o arquivo e tenta novamente no próximo carregamento.
+  O sistema ainda recusa tentativas de definir uma chave removida, como `compozy config set memory.enabled true`.
+- **Filtros de hooks em AGENT.md (até a v0.7.0).** O daemon ignora as chaves `compaction_reason` e `compaction_strategy` nas declarações de hooks do `AGENT.md`.
+  Ele registra um aviso `agent.retired_entries_ignored` por arquivo e mantém o conteúdo intacto.
+- **Filtros removidos na v0.6.1.** A remoção persiste para os filtros que ignoravam `memory_policy` no SOUL, políticas de ferramentas, manifestos de extensões, recursos de automação e filtros de hooks em `SKILL.md`.
+  Uma declaração antiga invalida apenas o respectivo arquivo ou pacote. O conteúdo permanece intacto e o CompozyOS inicia normalmente.
+- **Layouts salvos do desktop.** O sistema remove a janela Knowledge dos layouts salvos, inclusive dos recursos de layout persistidos.
+  Se a janela Configurações estiver em `/settings/memory`, ela passa para `/settings`. O sistema salva o layout atualizado uma vez.
+- **Arquivos preservados.** A atualização não exclui nem reescreve os arquivos Markdown de memória em `~/.compozy/profiles/<name>/memory/`, `<workspace>/.compozy/memory/` e nos diretórios `memory/` dos agentes.
+  A regra inclui os candidatos de `_inbox/` que o extrator não processou, os diretórios `<workspace>/knowledge/` e os arquivos `ledger.jsonl` das sessões.
+  O sistema não lê mais esses arquivos. Copie o que quiser manter e exclua o restante quando preferir.
+  Os diretórios das sessões antigas excluídas também permanecem no disco.
+  O daemon não os inclui de novo no catálogo e registra `observe.session_recovery_skipped` uma vez por sessão.
+
+### Interfaces removidas
+
+- **CLI.** A remoção abrange toda a árvore `compozy memory` (`list`, `show`, `write`, `edit`, `delete`, `search`, `reindex`, `history`, `health`, `promote`, `reset`, `reload`, `scope-show`, `decisions`, `recall`, `dream`, `daily`, `extractor`, `provider` e `adhoc`).
+  A saída de `compozy status -o json` perde o objeto `memory` e passa a usar `schema_version` igual a `2026-10-07`.
+  O comando `compozy roles list` mostra apenas `coordinator` e `auto_title`. A saída de `compozy profile delete --dry-run` perde `memory_entries`.
+  O comando `compozy extension init --template memory-backend-ts` deixa de existir.
+- **HTTP e UDS.** As 40 operações em `/api/memory*`, `/api/settings/memory` e `/api/workspaces/{id}/memory/**` retornam `404`, como qualquer caminho desconhecido.
+  A enumeração `type` das sessões perde o valor `dream`. As respostas de configurações e funções perdem as quatro funções de memória.
+  O filtro de eventos `component=memory` passa a ser inválido.
+- **Ferramentas nativas e MCP.** O sistema remove as 35 ferramentas `compozy__memory_*`, os conjuntos `compozy__memory` e `compozy__memory_admin` e `compozy_host__memory__recall|store|forget`.
+  A remoção desses IDs é permanente.
+- **Extensões e SDKs.** A mudança remove `memory/recall|store|forget` da Host API (erro JSON-RPC `-32601`), a capacidade `memory.backend`, as permissões de consentimento `memory:read|write` e o limite `memory.read` do Marketplace.
+  Também remove o modelo `memory-backend-ts` e os membros e tipos de memória dos SDKs TypeScript e Go. Recompile as extensões com o SDK atual.
+- **Configuração e automação.** A remoção inclui `[memory]`, `[session.compaction]`, as quatro funções de memória e o evento de gatilho `memory.consolidated`.
+  A validação rejeita novos gatilhos para esse evento. A função de título automático continua disponível com prazo fixo de 60 segundos.
+- **Web.** Saem o app Knowledge e a rota `/knowledge`, a seção **Configurações → Memória**, o bloco de memória da página inicial e os painéis das funções de memória.
+  A tela Configurações passa a ter 18 seções.
+- **Prompts.** Os agentes deixam de receber o conteúdo inicial de memória, a recuperação de contexto a cada turno e o bloco `<workspace-knowledge-snapshot>`.
+
+### Mudanças na compactação
+
+O agente gerencia sua janela de contexto. O CompozyOS deixa de compactar sessões por conta própria.
+Nenhum limite, temporizador ou indicador de uso faz o CompozyOS criar um resumo, arquivar mensagens ou iniciar uma sessão filha.
+
+- **Reconstrução com limites.** A reprodução de uma transcrição em uma nova sessão do agente respeita `max_replay_bytes` e `max_message_bytes` de `[session.derive]`.
+  Isso vale para retomada sem carregamento nativo, troca de runtime ou modelo, uso de uma conta alternativa, recuperação de prompt, continuação e bifurcação.
+  A reprodução mantém as mensagens mais recentes e fixa a primeira mensagem do usuário.
+  Ela indica o workspace como fonte de referência e aponta para `compozy__session_history` para consultar o histórico omitido.
+- **Observação da compactação do agente (experimental).** Quando o agente oferece compactação via ACP, cada operação aparece como um item `compaction` na transcrição e na linha do tempo da web.
+  Os comandos `compozy session events` e `compozy session history` mostram registros de snapshot `compaction` e um evento `session.compaction_fired`.
+  O novo payload inclui `compaction_id`, `trigger`, `context_used` e `context_size`. Cada operação também gera um marcador de uso.
+  Saem `pressure_threshold` e os campos `from_sequence`, `to_sequence`, `pressure`, `strategy` e `span_archived` do marcador.
+  Os eventos anteriores à atualização permanecem no registro como histórico opaco e não geram marcadores.
+- **Compactar agora (experimental).** Use `compozy session compact <session-id>`, `POST /api/workspaces/{workspace_id}/sessions/{session_id}/compact`, a ferramenta nativa `compozy__session_compact` ou o botão **Compactar agora** no painel de contexto da web.
+  Essas opções pedem ao agente que compacte o contexto com o comando que ele oferece (`/compact` ou `/compress`).
+  O executor de Goals usa o mesmo comando. Consulte [Compactação do contexto](https://compozy.com/docs/sessions/compaction).
+- **Hooks.** Os hooks `context.pre_compact` e `context.post_compact` servem apenas para observação.
+  Só `labels` aceita alterações. Os campos `deny`, `summary` e `context_blocks` deixam de aceitar alterações.
+  A chave `compaction_trigger` (`requested` ou `agent`) substitui os filtros `compaction_reason` e `compaction_strategy`.
+
+### Como atualizar scripts, extensões e automações
+
+Remova chamadas aos comandos, às rotas, às ferramentas e aos membros de SDK removidos. Não há aliases.
+Retire as ferramentas e os conjuntos de ferramentas de memória das políticas de agentes, perfis e sessões.
+Exclua `memory_policy` de `SOUL.md`. Remova `memory.backend` e as entradas de métodos e consentimentos de memória dos manifestos de extensões.
+Exclua os gatilhos de automação que usam `memory.consolidated`.
+Nos hooks de configurações, extensões e skills, substitua `compaction_reason` e `compaction_strategy` por `compaction_trigger`.
+Hooks definidos nos agentes não podem usar eventos de contexto.
+
+Os conjuntos removidos falham na validação do catálogo. Um ID exato de ferramenta removida permanece na política sem corresponder a nenhuma ferramenta.
+A linhagem das sessões salvas continua legível. Os curingas permanecem intactos e não correspondem a ferramentas removidas.
+Listas explícitas de permissões nunca se tornam irrestritas.
+
+### Camadas de compatibilidade removidas na v0.6.1 e restabelecidas até a v0.7.0
+
+A v0.6.1 removeu de uma só vez as regras de migração de arquivos e as regras que ignoravam configurações antigas.
+Alguns arquivos aceitos pela v0.6.0 passaram a impedir a inicialização do CompozyOS.
+A v0.6.2 restabelece as regras necessárias para iniciar o sistema. A v0.7.0 remove esta geração de regras.
+
+- Arquivamento das configurações antigas de memória e compactação em todas as camadas.
+- Migração da configuração de `[agents.stays_on]` para `[agents.always_on]`.
+- Migração de `kind: stays_on` em AGENT.md, inclusive em arquivos sem suporte à regravação.
+- Regra para ignorar os filtros de hooks `compaction_reason` e `compaction_strategy` em AGENT.md.
+- Remoção de `permissions.provider_full_access` conforme a descrição a seguir.
+
+Se o sistema não puder regravar um arquivo de configuração, ele ainda o carregará com os valores antigos inativos.
+Se os recursos de uma extensão instalada não carregarem, o sistema ignorará a extensão e registrará `extension.resources.skipped` com o nome e o motivo.
+As demais extensões continuam a carregar.
+
+As outras remoções da v0.6.1 permanecem em vigor. Altere o código-fonte das extensões assinadas. Preserve os pacotes instalados.
+As migrações SQL da v0.5.1 e da remoção da memória continuam disponíveis, assim como a recuperação permanente do catálogo de sessões.
+O sistema preserva comentários arquivados, arquivos de memória, transcrições e registros de extensões mantidas.
+
+Os adaptadores ACP devem enviar `cachedReadTokens` e `cachedWriteTokens`.
+O sistema deixa de contar os aliases antigos `cacheReadTokens` e `cacheWriteTokens`.
+A v0.6.0 aceitava `permissions.provider_full_access` sem efeito e emitia um aviso. A v0.6.1 rejeitava essa chave desconhecida, o que impedia a inicialização do CompozyOS.
+A partir da v0.6.2, todas as camadas de configuração voltam a ignorar a chave. Ao carregar `config.toml`, o daemon remove apenas essa linha.
+Ele salva o arquivo original no mesmo diretório como `config.toml.retired-keys.bak`. Se não puder regravar o arquivo, ainda o carregará.
+Use `permissions.mode` para selecionar o acesso do provedor. A v0.7.0 deixa de ignorar a chave antiga.
+
+O estado da extensão integrada `dev-cycle` deixa de migrar automaticamente para `spec-cycle`.
+O operador ainda pode migrar o estado anterior e usar `compozy doctor` para diagnósticos.
+Ao assumir o controle, o sistema deixa de reclassificar falhas de processos de inicializações canceladas antes da v0.4.8.
+Recupere essas sessões com a v0.6.0 antes de atualizar. Os metadados atuais de interrupções canceladas continuam iguais.
+O gerenciamento de fontes do Marketplace permanece experimental.
+
+<a id="networks-bridges-and-sandbox-removal"></a>
+
+## Remoção de Networks, Bridges e Sandbox
+
+A versão que reorganiza os pacotes remove os produtos Network, Bridges e Sandbox gerenciado do CompozyOS.
+A mudança afeta o daemon, a CLI, HTTP e UDS, as ferramentas nativas, os SDKs, a configuração, a interface web e a documentação.
+Ela rompe a compatibilidade sem aliases nem período de transição.
+
+### Antes de atualizar
+
+Pare o daemon e faça backup do diretório de estado global, dos diretórios `.compozy/` dos workspaces e de `config.toml`.
+Use a versão anterior para exportar as mensagens do Network e os registros de entrega do Bridge que deseja manter.
+A nova versão não lê nem recupera os dados removidos.
+Não execute um binário antigo com o banco atualizado. Para voltar à versão anterior, restaure o backup completo anterior à atualização.
+
+### Migração 00121 do banco de dados
+
+Ao abrir um banco existente, o sistema aplica `00121_retire_network_bridges_sandbox.sql` em uma transação.
+Essa migração exclui de forma permanente os canais, conversas, mensagens, inscrições, registros de participação e coordenação, projeções de auditoria e cronologia e filas de ativação do Network.
+No Bridge, ela exclui instâncias, rotas, histórico de entregas, vínculos de segredos, diretórios de destino e inscrições em tarefas.
+Ela também remove as predefinições de notificações e suas permissões de entrega.
+
+A migração exclui as execuções de ativação do Network e seus registros dependentes.
+Ela remove o estado de triagem dos participantes desativados do Network e preserva o dos demais.
+As Tasks e os eventos de tarefas mantidos perdem as referências às execuções removidas.
+A migração elimina os campos específicos de Network, Bridge e Sandbox dos registros mantidos no runtime.
+Ela também exclui os eventos históricos de mensagens de canais dos Loops.
+
+O sistema preserva as sessões comuns e seus históricos locais, Tasks e execuções comuns de tarefas, perfis de execução, Loops e nós de Goals.
+Também preserva a memória, os workspaces, as notificações que exigem atenção e os cursores de status de tarefas.
+O suporte aos documentos `SOUL.md` e `HEARTBEAT.md` dos agentes, às revisões, aos agendamentos e à política de ativação continua.
+A supervisão das sessões e os heartbeats das concessões de tarefas também continuam disponíveis.
+
+### Como atualizar configurações e integrações
+
+Remova as configurações de Network, Bridges e Sandboxes gerenciados, inclusive a seleção do Sandbox padrão e os drivers de Sandboxes remotos.
+Remova os campos antigos das solicitações de sessões, Tasks, perfis, agendamentos e Loops.
+Retire dos scripts as chamadas aos comandos da CLI, às rotas, às ferramentas nativas e aos métodos de SDK removidos. Não há aliases.
+Recompile as extensões com o SDK atual. Os catálogos de capacidades dos agentes continuam como entradas locais para selecionar os responsáveis pelas Tasks.
+
+Até a série v0.7.x, o Gateway e os webhooks continuaram disponíveis após a migração.
+A configuração abaixo vale para essas versões. Para a configuração atual, consulte [Computadores remotos e remoção do Gateway](#remote-computers-0-8-0).
+As extensões declaravam como receber conexões com `[gateway]` e permissões explícitas.
+
+```toml
+[gateway]
+permissions = ["gateway.private", "gateway.public"]
+```
+
+Declare apenas as permissões necessárias para a extensão.
+Ao instalar, atualizar ou vincular uma extensão em desenvolvimento, confirme o valor de `gateway_requirement_digest` retornado.
+Use `--confirm-gateway-requirement` na CLI ou `confirm_gateway_digest` na solicitação.
+A migração preserva o digest, a identidade de quem confirmou e o horário de confirmação nos campos do Gateway.
+Se o requisito mudar, confirme o novo valor. A remoção do Network não concede acesso público de forma implícita.
+O sistema não converte nem aceita manifestos antigos com `network_participation` como declarações de Gateway.
+Recompile essas extensões com `[gateway]`, examine o novo digest dos requisitos e confirme-o antes de usar o Gateway.
+O registro mantido no banco preserva o consentimento anterior. Ele não autoriza outro manifesto nem dispensa a confirmação após a mudança.
+
+As permissões de execução e políticas de sandbox dos provedores, o isolamento do sistema operacional, os adaptadores stdio de MCP e ACP e a ponte IPC dos hooks do Herdr independem dos produtos removidos.
+
+<a id="command-map"></a>
+
+## 1. Correspondência entre comandos
+
+Escolha um dos métodos de instalação da versão atual.
+
+```bash
+brew install compozy/compozy/compozy
+
+npm install -g @compozy/cli
+
+curl -fsSL https://compozy.com/install.sh | sh
+
+go install github.com/compozy/compozy@<release-tag>
+```
+
+O instalador hospedado fixa a versão publicada mais recente.
+Para usar `go install`, copie a tag exata das notas da [versão mais recente](https://github.com/compozy/compozy/releases/latest).
+
+Na v0.3, os comandos com escopo de workspace determinam o workspace ativo nesta ordem de prioridade.
+Primeiro, consultam a referência posicional do workspace. Depois, verificam `--workspace`, `COMPOZY_WORKSPACE`, a identidade validada da sessão e o diretório de trabalho atual.
+Execute os comandos em qualquer diretório sob a raiz de um workspace registrado.
+Use `--workspace <id|name|path>` apenas para substituir esse contexto.
+
+A tabela mostra as principais mudanças nos comandos de entrega.
+
+| v0.2.15                                                                             | v0.4                                                                                             | Observações                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy tasks run demo`                                                            | `compozy loop run --name implement-tasks --input slug=demo`                                      | Execute no diretório do projeto. O comando usa o Loop integrado de implementação de tarefas e a estrutura existente em `.compozy/tasks/demo/`.                                                                        |
+| `--task-runtime type=frontend,ide=codex,model=gpt-5.5-codex,reasoning-effort=xhigh` | `--runtime type=frontend:codex/gpt-5.5-codex@xhigh`                                              | Você pode repetir `--runtime`. A opção também aceita os seletores `worker=`, `judge=`, `id=` e `complexity=`.                                                                                                         |
+| `--dry-run`                                                                         | `--dry-run`                                                                                      | Na v0.3, o plano informa os valores de entrada efetivos e suas origens sem criar uma execução.                                                                                                                        |
+| `--auto-commit`                                                                     | `--input auto_commit=true`                                                                       | Os dois Loops integrados de dev-cycle aceitam a opção. Nenhum deles faz push.                                                                                                                                         |
+| `compozy reviews fix <task>`                                                        | `compozy loop run --name review-and-fix --input task_name=<task>`                                | Execute no diretório do projeto. Um agente revisor do CompozyOS cria uma rodada antes das correções. O sistema não importa rodadas dos provedores.                                                                    |
+| `compozy reviews watch <task> --pr <N>`                                             | Mesmo comando `review-and-fix` da linha anterior                                                 | O sistema deixa de consultar o PR periodicamente, buscar dados do CodeRabbit, resolver discussões e fazer push ao final. Não há substitutos para `--pr` e `--provider`.                                               |
+| `compozy exec "prompt"`                                                             | `compozy session new --agent <name>`, depois `compozy session prompt <id> "prompt"`              | Execute no diretório do projeto. A v0.3 cria uma sessão persistente explícita. Use `resume` apenas para conectar outro cliente à sessão ativa. Após `stop`, um novo prompt continua a mesma sessão com seu histórico. |
+| `compozy agents list` / `agents inspect <name>`                                     | `compozy agent list` / `compozy agent info <name>`                                               | Na v0.3, o daemon gerencia as definições de agentes como recursos do runtime.                                                                                                                                         |
+| `compozy mcp-serve`                                                                 | `compozy mcp serve`                                                                              | Execute no diretório do projeto. O relay usa o workspace detectado. Use `--workspace` para selecionar outro.                                                                                                          |
+| `compozy workspaces list/show/register/unregister`                                  | `compozy workspace list/info/add/remove`                                                         | Use os IDs ou diretórios raiz que o daemon retorna. Não há substituto direto para `resolve`.                                                                                                                          |
+| `compozy daemon start`                                                              | `compozy install` uma vez, depois `compozy daemon start`                                         | O comando `install` prepara a configuração e o agente padrão. Inicie o daemon separadamente e consulte `compozy status`.                                                                                              |
+| `compozy daemon status/stop`                                                        | `compozy status` / `compozy daemon stop`                                                         | Use `-o json` para obter uma saída estruturada.                                                                                                                                                                       |
+| `compozy upgrade`                                                                   | `compozy update`                                                                                 | Instala a versão estável mais recente. Não há retorno à série v0.2.                                                                                                                                                   |
+| `compozy ext list/install/enable/disable/doctor`                                    | `compozy extension list/install/enable/disable/status` e `compozy doctor`                        | Os manifestos de extensões e os contratos dos SDKs têm APIs incompatíveis. Reinstale ou adapte as extensões antes de usar os novos diretórios.                                                                        |
+| `compozy runs watch <id>`                                                           | `compozy loop status --run-id <id>` ou a URL indicada `/loop-runs/<id>`                          | Execute no diretório do projeto. Os IDs de execuções anteriores não existem no novo banco. Para sessões, use `status`, `events` e `wait`.                                                                             |
+| `compozy runs attach <id>`                                                          | Sem substituto na TUI                                                                            | Use o status e os eventos estruturados e a página da execução na web.                                                                                                                                                 |
+| `compozy runs purge`                                                                | Sem comando compatível em lote                                                                   | Comece com o estado do runtime da v0.3 vazio. Quando necessário, use `session remove` para remover o histórico de cada sessão.                                                                                        |
+| `compozy sync`                                                                      | Não exige substituição                                                                           | As interfaces dos respectivos componentes do runtime importam tarefas de Loops e registram os recursos do daemon.                                                                                                     |
+| `compozy archive`                                                                   | Sem substituto                                                                                   | Antes de mover manualmente as pastas de tarefas concluídas, preserve as evidências exigidas pelo repositório.                                                                                                         |
+| `compozy tasks validate`                                                            | Removido. Não use `loop validate` como substituto                                                | O comando `loop validate` valida a definição de um Loop. Ele não verifica arquivos antigos de tarefas. Evite essa substituição em scripts e instruções.                                                               |
+| `compozy migrate`                                                                   | Execute o comando da v0.2 antes de atualizar, apenas para artefatos de tarefas e revisões em XML | O conversor antigo transforma XML em frontmatter. O comando `compozy migrate config` tem outra finalidade.                                                                                                            |
+
+A tabela a seguir cobre todos os grupos de opções da v0.2.
+
+| Opções antigas                                                                                                                                                                  | Situação na v0.3                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks run`: slug posicional, `--name`                                                                                                                                          | Use `--name implement-tasks --input slug=<slug>`. O nome do Loop e o slug da tarefa são valores distintos.                                                                                         |
+| `--ide`, `--model`, `--reasoning-effort`, opção repetível `--task-runtime`                                                                                                      | Use `--runtime` quantas vezes precisar para definir regras para executores, avaliadores ou tarefas. Não há aliases para provedores incompatíveis.                                                  |
+| `--format`, saída estruturada comum                                                                                                                                             | Use a opção global `-o` com `human`, `json`, `jsonl` ou `toon`.                                                                                                                                    |
+| `--dry-run`, `--auto-commit`                                                                                                                                                    | Use `--dry-run` e `--input auto_commit=<bool>`.                                                                                                                                                    |
+| `--multiple`, `--parallel`, `--parallel-limit`                                                                                                                                  | Adiado. Inicie execuções separadas de Loops em workspaces ou worktrees explicitamente isolados.                                                                                                    |
+| `--parallel-tasks` e opções ocultas de resolução de conflitos                                                                                                                   | Adiado. O Loop integrado distribui as tarefas com `max_parallel: 1`.                                                                                                                               |
+| `--include-completed`, `--recursive`, `--skip-validation`, `--force`                                                                                                            | Removidas. O importador integrado seleciona as tarefas. Nenhuma opção ignora essa seleção. Para alterar o contrato, crie e publique uma variante do Loop.                                          |
+| `--attach`, `--ui`, `--stream`, `--detach`                                                                                                                                      | O sistema removeu a conexão pela TUI. Use a URL da última linha, `loop status`, eventos de execução via HTTP, UDS ou SSE ou a saída estruturada.                                                   |
+| `--add-dir`, `--tail-lines`, `--access-mode`, `--timeout`, `--max-retries`, `--retry-backoff-multiplier`                                                                        | Não há opções diretas de invocação. Defina a política de execução no agente, na configuração ou nos campos `timeout` e `retry` de um nó personalizado.                                             |
+| `--recovery`, `--no-recovery`, `--recovery-ide`, `--recovery-model`, `--recovery-reasoning`, `--recovery-max-attempts`                                                          | Removidas. A v0.3 não tem substituto para o agente de recuperação antigo. Use as tentativas, os indicadores de falta de progresso e os estados finais do Loop. O operador pode repetir a execução. |
+| `reviews fetch`: `--provider`, `--pr`, `--name`, `--round`                                                                                                                      | O sistema não busca revisões externas. Só `task_name` é obrigatório para indicar o alvo da revisão. A numeração das rodadas é automática.                                                          |
+| `reviews fix`: `--name`, `--round`, `--agent`, `--batch-size`, `--concurrent`, `--include-resolved`, opções comuns de runtime, recuperação e conexão                            | Use `task_name`, os parâmetros opcionais `fixer` e `auto_commit` e a opção `--runtime`. As demais opções não têm substituição direta.                                                              |
+| `reviews watch`: opções de consulta e `--auto-push`, `--push-remote`, `--push-branch`, `--poll-interval`, `--quiet-period`, `--max-rounds`, `--review-timeout`, `--until-clean` | Removidas com o monitoramento do provedor. Execute `review-and-fix` uma vez. O operador ou o Loop externo faz o push.                                                                              |
+| `exec`: prompt/stdin, `--agent`, `--prompt-file`, `--format`, `--persist`, `--run-id`, `--tui`, `--extensions`, opções de runtime, novas tentativas e falta de progresso        | Use `session new`, `session prompt`, comandos de ciclo de vida das sessões, configurações de agentes e provedores e políticas de extensões. Não há equivalência individual entre opções.           |
+| `setup`: `--agent`, `--skill`, `--global`, `--copy`, `--list`, `--yes`                                                                                                          | O instalador que copiava arquivos ou criava links simbólicos para CLIs externas saiu de uso. Use os recursos de agentes e skills do daemon e a extensão integrada dev-cycle.                       |
+| `migrate`, `sync`, `archive`: `--root-dir`, `--name`, `--tasks-dir`, `--reviews-dir`, `--dry-run`, `--format`                                                                   | Só o conversor XML antigo ainda se aplica antes da atualização. A v0.3 não tem comandos equivalentes de sincronização ou arquivamento.                                                             |
+
+<a id="config-translation"></a>
+
+## 2. Regras de conversão da configuração
+
+A versão atual não inclui um migrador automático de configurações. Esta seção descreve a conversão manual.
+Aplique separadamente as mudanças globais e as de cada workspace.
+Na v0.3, o valor da execução tem prioridade. Depois vêm `[loops.inputs.<loop>]` do workspace, o padrão global da entrada e o padrão da definição do Loop.
+O sistema considera `false`, `0` e strings vazias válidas como valores explícitos.
+
+| Origem na v0.2.15                                                                                                                                              | Destino ou situação na v0.3                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaults.ide`                                                                                                                                                 | Após converter o nome do provedor, atribua o valor a `loops.defaults.{delivery,watch}.runtime_defaults.{worker,judge}.provider`.                                                   |
+| `defaults.model`                                                                                                                                               | Atribua o valor a `loops.defaults.{delivery,watch}.runtime_defaults.{worker,judge}.model`.                                                                                         |
+| `defaults.reasoning_effort`                                                                                                                                    | Atribua `low`, `medium`, `high`, `xhigh` ou `max` a `loops.defaults.{delivery,watch}.runtime_defaults.{worker,judge}.reasoning`.                                                   |
+| `defaults.timeout`                                                                                                                                             | `session.limits.timeout`.                                                                                                                                                          |
+| `defaults.auto_commit`                                                                                                                                         | `loops.inputs.implement-tasks.auto_commit` e `loops.inputs.review-and-fix.auto_commit`.                                                                                            |
+| `defaults.by_complexity.<level>.<field>`                                                                                                                       | Use `runtime_rules` em ordem de execução na entrega com `match.complexity`. Os níveis são `low`, `medium`, `high` e `critical`. Os campos são `ide`, `model` e `reasoning_effort`. |
+| `tasks.run.task_runtime_rules[]`                                                                                                                               | Use `runtime_rules` em ordem de execução na entrega com `match.type`. O schema antigo só armazenava seletores de tipo.                                                             |
+| `defaults.{output_format,access_mode,tail_lines,add_dirs,max_retries,retry_backoff_multiplier}`                                                                | Removido. Não há destino na configuração do runtime.                                                                                                                               |
+| `defaults.stall.{enabled,timeout,child_timeout,terminal_command_timeout,retries}`                                                                              | Removido. Use as regras de repetição, falta de progresso e estado final do Loop.                                                                                                   |
+| `tasks.types`                                                                                                                                                  | Removido.                                                                                                                                                                          |
+| `tasks.run.{include_completed,recursive,output_format,run_multiple_mode,run_multiple_parallel_limit,tui}`                                                      | Removido. O Loop integrado seleciona as tarefas e não tem TUI.                                                                                                                     |
+| `tasks.run.parallel.{enabled,max_concurrency}`                                                                                                                 | Removido. A execução por grupos de dependências foi adiada.                                                                                                                        |
+| `tasks.run.parallel.conflict_resolver.{enabled,ide,model,reasoning_effort,max_attempts,validation_command}`                                                    | Removido. A resolução de conflitos entre worktrees e a execução paralela de tarefas foram adiadas.                                                                                 |
+| `fix_reviews.{concurrent,batch_size,include_resolved,output_format,tui}`                                                                                       | Removido. Na v0.3, o agente faz a revisão e o Loop integrado organiza os lotes.                                                                                                    |
+| `fetch_reviews.{provider,nitpicks}`                                                                                                                            | Removido. A v0.3 não busca revisões externas.                                                                                                                                      |
+| `watch_reviews.{auto_push,push_remote,poll_interval,quiet_period,max_rounds,review_timeout,until_clean,push_branch}`                                           | Removido. Não há monitoramento do provedor, resolução de discussões ou push ao final.                                                                                              |
+| `exec.{ide,model,output_format,reasoning_effort,access_mode,timeout,tail_lines,add_dirs,auto_commit,max_retries,retry_backoff_multiplier,verbose,tui,persist}` | Removido. Crie e configure sessões explícitas.                                                                                                                                     |
+| `exec.stall.{enabled,timeout,child_timeout,terminal_command_timeout,retries}`                                                                                  | Removido.                                                                                                                                                                          |
+| `runs.{default_attach_mode,keep_terminal_days,keep_max,shutdown_drain_timeout}`                                                                                | Removido. O sistema não importa o histórico antigo.                                                                                                                                |
+| `recovery.{enabled,ide,model,reasoning_effort,max_attempts}`                                                                                                   | Removido junto com o agente de recuperação.                                                                                                                                        |
+| `sound.{enabled,on_completed,on_failed,on_parked}`                                                                                                             | Removido. Não há destino na v0.3.                                                                                                                                                  |
+
+A correspondência entre provedores é exata.
+Use `codex → codex`, `claude → claude`, `cursor-agent → cursor`, `opencode → opencode`, `pi → pi`, `gemini → gemini` e `copilot → copilot`.
+Descarte `droid`, `devin`, `kiro` e o nível de raciocínio antigo `ultra` com o motivo `unsupported_destination_value`.
+Nunca substitua esses valores por aliases nem reduza o nível de raciocínio sem aviso.
+O provedor `kiro` deixou de ser integrado. Quem ainda usa o Kiro CLI pode declará-lo como [provedor personalizado](https://compozy.com/docs/agents/providers#run-another-acp-cli) com `command = "kiro-cli-chat acp"`.
+O schema da v0.2 não armazenava `defaults.provider` nem `defaults.pr`. Não crie essas chaves na conversão.
+
+Para gerenciar manualmente o valor padrão de uma entrada, use estes comandos.
+
+```bash
+cd /absolute/project/root
+
+compozy config set loops.inputs.implement-tasks.auto_commit false \
+  --scope workspace
+
+compozy config get loops.inputs.implement-tasks.auto_commit
+
+compozy config unset loops.inputs.implement-tasks.auto_commit \
+  --scope workspace
+```
+
+Os comandos detectam o workspace pelo diretório de trabalho atual.
+Defina `COMPOZY_WORKSPACE` para selecionar outro workspace em todo o shell. Use `--workspace <id|name|path>` para mudar apenas um comando.
+
+Via HTTP e UDS, use `/api/workspaces/{workspace_id}/loops/{name}/input-defaults` para consultar, substituir, definir ou excluir valores em um escopo específico.
+Como o registro dos Loops pode ocorrer dinamicamente, o sistema só valida os valores para o Loop indicado na simulação ou no envio.
+
+<a id="config-migrator"></a>
+
+## 3. Disponibilidade do migrador de configurações
+
+A versão atual **não inclui** `compozy migrate config`.
+Não execute esse comando nem crie automações que dependam dele. O daemon não usa a configuração da v0.2 como alternativa.
+
+Para migrar da v0.2, siga estas etapas.
+
+1. Faça backup de `~/.compozy/` e de cada diretório `<workspace>/.compozy/`.
+2. Use a tabela anterior para converter manualmente as configurações em um novo arquivo da v0.3.
+3. Mova os diretórios antigos `agents/` e `extensions/` para fora do diretório `.compozy/` compartilhado. Evite que a v0.3 registre os formatos antigos.
+4. Inicie a v0.3 com o estado do runtime vazio. Não copie `global.db`, sockets do daemon, locks, logs, diretórios de execução ou outros dados de estado da v0.2.
+5. Mantenha o backup até verificar o novo fluxo e as evidências necessárias das tarefas.
+
+O antigo `compozy migrate` da v0.2 converte artefatos de tarefas e revisões com tags XML em frontmatter.
+Se a estrutura de tarefas ainda contiver `<task_context>` ou `<review_context>`, execute o conversor da v0.2.15 **antes** de substituir a CLI.
+Nenhum comando de configuração da v0.3 substitui essa conversão de artefatos.
+
+<a id="skills"></a>
+
+## 4. Onde encontrar as skills
+
+A extensão `dev-cycle` da v0.3 inclui as oito skills de processo mantidas.
+
+- `cy-create-spec`
+- `cy-create-tasks`
+- `cy-execute-task`
+- `cy-workflow-memory`
+- `cy-review-round`
+- `cy-fix-reviews`
+- `cy-final-verify`
+- `git-rebase`
+
+Essas skills são recursos versionados da extensão. Acesse-as pelas interfaces de skills e recursos do runtime.
+A skill antiga `compozy` saiu de uso. O novo guia oficial `skills/compozy/` é o manual do runtime e dos colaboradores.
+Ele não faz parte das skills de processo de dev-cycle.
+
+Na v0.2, `compozy setup` copiava skills públicas e arquivos `AGENT.md` reutilizáveis para os diretórios de CLIs externas de agentes ou criava links simbólicos.
+A v0.3 não tem instalador equivalente para CLIs externas.
+Use `compozy skill` para as skills locais ou do Marketplace que o daemon gerencia.
+Use `compozy agent` para definir agentes do runtime e `compozy extension` para os recursos versionados das extensões.
+Copiar os arquivos instalados anteriormente não os torna compatíveis.
+
+Remova `tasks validate` das instruções de processo. Esse comando deixou de existir.
+O comando `loop validate` verifica definições de Loops. Ele não valida artefatos de tarefas.
+Use as verificações disponíveis no Loop selecionado e no repositório.
+
+<a id="deferred-and-removed"></a>
+
+## 5. Interfaces adiadas e removidas
+
+A tabela lista as interfaces antigas e o destino de cada uma.
+A indicação de remoção significa que a v0.3 não oferece alias, rota, carregador nem alternativa implícita de compatibilidade.
+
+| Interface da v0.2.15                                                                                                                         | Situação na v0.3                   | Substituição ou alternativa                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entrega básica com `tasks run`                                                                                                               | Substituída                        | Loop integrado `implement-tasks`.                                                                                                                    |
+| Grupos de dependências de `--parallel-tasks`                                                                                                 | Adiados                            | Execute em série. Você pode definir uma distribuição paralela segura e explícita em um Loop personalizado.                                           |
+| Isolamento de worktrees com `--multiple` ou `--parallel`                                                                                     | Adiado                             | Crie worktrees ou workspaces explícitos e inicie execuções separadas.                                                                                |
+| Assistente de cinco etapas de execução de tarefas                                                                                            | Removido                           | Especifique as opções de `loop run` e confira a saída de `--dry-run -o json`.                                                                        |
+| Painel da TUI, `runs attach` e `--attach ui`                                                                                                 | Removidos                          | Use a página da execução na web, a CLI estruturada, HTTP, UDS e SSE.                                                                                 |
+| `tasks validate`                                                                                                                             | Removido                           | Sem substituto. O comando `loop validate` verifica outra condição.                                                                                   |
+| Comandos `reviews fetch/list/show/fix/watch`                                                                                                 | Removidos                          | O único fluxo integrado de revisão é `review-and-fix`. Consulte os arquivos em `reviews-NNN/` e o status da execução.                                |
+| Consulta e resolução de revisões externas, CodeRabbit, observações menores, origem do provedor, consultas periódicas ao PR e push automático | Removidos                          | Um agente revisor do CompozyOS faz as revisões. Depois, faça push manualmente ou por um Loop externo.                                                |
+| Abstração e hooks de extensões dos antigos provedores de revisão                                                                             | Removidos                          | A v0.3 não tem API para provedores externos de revisão.                                                                                              |
+| Agente, opções e configuração de recuperação                                                                                                 | Removidos                          | Use os resultados de novas tentativas, falta de progresso e conclusão do Loop. Repita a execução explicitamente ou solicite intervenção do operador. |
+| Orçamentos de tarefas por custo                                                                                                              | Adiados                            | Loops aceitam limites de tokens e tempo decorrido. Não há conversão compatível dos limites de custo por tarefa.                                      |
+| Regras de agente por tarefa                                                                                                                  | Adiadas                            | Use `runtime` no frontmatter da tarefa importada ou `--runtime id=<task>:...`. O Loop define a identidade do agente.                                 |
+| Instalador de skills e configurações para CLIs externas                                                                                      | Removido                           | Use `skill`, `agent` e os recursos das extensões que o daemon gerencia.                                                                              |
+| Recursos de `setup` para agentes reutilizáveis                                                                                               | Removidos                          | Recrie as definições dos agentes com `compozy agent`. Não copie o estado de instalação antigo.                                                       |
+| Comando `compozy ext` e API antiga de manifestos                                                                                             | Substituídos sem compatibilidade   | Adapte o manifesto e o SDK à v0.3. Use `compozy extension` para gerenciar as extensões.                                                              |
+| Conversor XML `compozy migrate`                                                                                                              | Apenas na versão antiga            | Se houver artefatos XML, execute o conversor da v0.2.15 antes de atualizar.                                                                          |
+| `compozy migrate config`                                                                                                                     | Indisponível                       | Use a tabela de conversão manual e o procedimento de instalação limpa deste guia.                                                                    |
+| `sync` e `archive`                                                                                                                           | Removidos                          | Cada componente do runtime importa seus próprios recursos. Arquive manualmente as pastas das tarefas quando for seguro.                              |
+| `runs watch` e `runs purge`                                                                                                                  | Removidos                          | Use os comandos de ciclo de vida do Loop ou da sessão. O histórico de execuções começa vazio.                                                        |
+| Executor avulso `exec`                                                                                                                       | Substituído por sessões explícitas | Use `session new`, `session prompt` e os comandos de ciclo de vida.                                                                                  |
+| Painel antigo de workflows em `/`                                                                                                            | Substituído                        | Na v0.3, a raiz abre a página inicial do sistema operacional.                                                                                        |
+| `/memory` e `/memory/:slug`                                                                                                                  | Removidas                          | A versão que removeu a memória também eliminou essas páginas. As URLs antigas não redirecionam.                                                      |
+| `/reviews`, `/reviews/:slug/:round`, `/reviews/:slug/:round/:issueId`                                                                        | Removidas                          | Use `/loops/review-and-fix`, `/loop-runs/:runId` e os artefatos de revisão no disco.                                                                 |
+| `/runs` e `/runs/:runId`                                                                                                                     | Substituídas sem compatibilidade   | Conforme o recurso, use `/loop-runs`, `/loop-runs/:runId`, `/session/:id` ou as rotas de execução de tarefas.                                        |
+| `/workflows`                                                                                                                                 | Substituída                        | `/loops`.                                                                                                                                            |
+| `/workflows/:slug/spec`                                                                                                                      | Substituída                        | `/loops/:name` e `/loops/:name/editor`.                                                                                                              |
+| `/workflows/:slug/tasks` e `/workflows/:slug/tasks/:taskId`                                                                                  | Substituídas sem compatibilidade   | `/tasks` e `/tasks/:id`. As definições de Loops e as tarefas persistentes são recursos distintos.                                                    |
+| Interface pública Go `compozy.go` e `pkg/compozy/{events,runs}`                                                                              | Removidos                          | Para usar a biblioteca, fixe a v0.2.x. A v0.3 fornece um executável e o runtime.                                                                     |
+| Extensão e skill `cy-capture-decisions`                                                                                                      | Removidas                          | Sem substituto integrado na v0.3. Se ainda forem úteis, mantenha os arquivos de decisão como artefatos do repositório.                               |
+| Extensão e skill `cy-idea-factory`                                                                                                           | Removidas                          | Sem substituto integrado na v0.3. Se necessário, recrie o processo fora do runtime.                                                                  |
+| Extensão `cy-qa-workflow`                                                                                                                    | Removida                           | Use o processo e as skills de QA atuais do repositório. O sistema não registra uma extensão de compatibilidade.                                      |
+| Antiga skill integrada `compozy`                                                                                                             | Descontinuada                      | Use o novo guia oficial do runtime e as skills de dev-cycle.                                                                                         |
+| Skills de processo mantidas                                                                                                                  | Transferidas                       | Recursos integrados à extensão `dev-cycle`.                                                                                                          |
+| Banco antigo do daemon, artefatos de execução, sockets, locks, logs e diretórios de estado                                                   | Sem migração                       | Inicie a v0.3 com o estado vazio. Mantenha os backups apenas para investigar o histórico.                                                            |
+
+A correspondência entre rotas web indica funções equivalentes. Ela não garante redirecionamentos.
+A v0.3 não inclui aliases para as rotas antigas.
+
+### Destino das âncoras do README antigo
+
+Registros de pacotes, resultados de busca e artigos externos contêm links para o README da v0.2.
+Na v0.3, cada seção equivalente preserva o título correspondente. O README não mantém títulos vazios para etapas removidas do pipeline.
+A tabela indica o destino de cada link. Os títulos seguem a grafia do README original.
+
+| Título na v0.2                | Âncora original               | Situação na v0.3                                                                                           |
+| ----------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Highlights                    | `#-highlights`                | Mantida em **Highlights** no README.                                                                       |
+| Installation                  | `#-installation`              | Mantida em **Installation** no README.                                                                     |
+| Homebrew                      | `#homebrew`                   | Mantida em **Homebrew** no README. A fórmula instala a versão estável atual.                               |
+| NPM                           | `#npm`                        | Mantida em **NPM** no README. O pacote agora é `@compozy/cli`.                                             |
+| Go                            | `#go`                         | Mantida em **Go** no README com a tag explícita da versão.                                                 |
+| From Source                   | `#from-source`                | Mantida em **From Source** no README com o alvo de compilação da raiz.                                     |
+| How It Works                  | `#-how-it-works`              | Mantida em **How It Works** no README.                                                                     |
+| Daemon Runtime Model          | `#daemon-runtime-model`       | Mantida na explicação do runtime que o daemon gerencia.                                                    |
+| Task Schema v2                | `#task-schema-v2`             | Mantida na explicação da migração de tarefas para Loops.                                                   |
+| Config Files                  | `#-config-files`              | Mantida em **Config Files** no README.                                                                     |
+| Reusable Agents               | `#reusable-agents`            | Mantida em **Reusable Agents** no README.                                                                  |
+| Extensions                    | `#-extensions`                | Mantida em **Extensions** no README.                                                                       |
+| SDK support                   | `#sdk-support`                | Mantida na descrição dos limites do SDK da v0.3.                                                           |
+| Extension CLI                 | `#extension-cli`              | Mantida nos comandos atuais de extensões.                                                                  |
+| Learn more                    | `#learn-more`                 | Mantida nos links da documentação de extensões.                                                            |
+| Ad Hoc Exec                   | `#-ad-hoc-exec`               | **Sem equivalente.** Use sessões persistentes explícitas. Consulte a tabela de interfaces removidas acima. |
+| Quick Start                   | `#-quick-start`               | Mantida no fluxo da primeira sessão da v0.3.                                                               |
+| 1. Install skills             | `#1-install-skills`           | **Sem etapa numerada equivalente.** Na v0.3, o daemon gerencia as skills como recursos.                    |
+| 2. (Optional) Create an Issue | `#2-optional-create-an-issue` | **Sem equivalente.** A criação de issues não faz parte do início rápido do runtime da v0.3.                |
+| 3. Create a PRD               | `#3-create-a-prd`             | **Sem equivalente no README.** A skill mantida de dev-cycle define esse processo opcional.                 |
+| 4. Create a TechSpec          | `#4-create-a-techspec`        | **Sem equivalente no README.** A skill mantida de dev-cycle define esse processo opcional.                 |
+| 5. Break down into tasks      | `#5-break-down-into-tasks`    | **Sem equivalente no README.** Use as interfaces atuais de tarefas para criar tarefas persistentes.        |
+| 6. Execute tasks              | `#6-execute-tasks`            | **Sem equivalente.** Os Loops substituem o executor do pipeline da v0.2.                                   |
+| 7. Review                     | `#7-review`                   | **Sem equivalente.** Os comandos de revisão por provedores foram removidos.                                |
+| 8. Fix review issues          | `#8-fix-review-issues`        | **Sem equivalente.** Use o Loop integrado `review-and-fix`.                                                |
+| 9. Iterate and ship           | `#9-iterate-and-ship`         | **Sem equivalente.** Cada repositório define a política de entrega.                                        |
+| Skills                        | `#-skills`                    | Mantida em **Skills** no README.                                                                           |
+| Workflow Memory               | `#-workflow-memory`           | Mantida em **Workflow Memory** no README. A seção descreve arquivos comuns do repositório.                 |
+| Supported Agents              | `#-supported-agents`          | Mantida na explicação sobre runtime e provedores.                                                          |
+| CLI Reference                 | `#-cli-reference`             | Mantida no link da referência gerada da CLI.                                                               |
+| Development                   | `#-development`               | Mantida em **Development** no README.                                                                      |
+| Star History                  | `#star-history`               | Mantida no widget do repositório.                                                                          |
+| Contributing                  | `#-contributing`              | Mantida em **Contributing** no README.                                                                     |
+| License                       | `#-license`                   | Mantida em **License** no README.                                                                          |
+
+<a id="license"></a>
+
+## 6. Correção dos metadados da licença
+
+O CompozyOS manteve a licença MIT. Alguns metadados de distribuição antigos identificavam os artefatos incorretamente como `BSL-1.1`.
+A v0.3 corrige esses metadados para indicar a licença MIT do repositório. **A licença não mudou.**
+
+<a id="go-library"></a>
+
+## 7. Fim do suporte à biblioteca e ao SDK antigos de Go
+
+A distribuição da v0.3 inclui o binário e o runtime do CompozyOS. Ela rompe a compatibilidade com a biblioteca pública Go anterior.
+Códigos que importam a interface da raiz, `pkg/compozy/events`, `pkg/compozy/runs` ou o SDK Go antigo de extensões não compilam com a v0.3.
+Fixe o módulo na última v0.2.x enquanto mantiver essa integração.
+Outra opção é adaptar a integração aos contratos de CLI, HTTP, UDS, ferramentas ou extensões da v0.3.
+
+Para criar extensões, use o pacote npm `@compozy/extension-sdk` ou o módulo `github.com/compozy/compozy/sdk/go`.
+As versões de ambos correspondem à versão do daemon. Use `compozy extension init` para criar a estrutura de novos projetos.
+
+<a id="domain-and-clean-state"></a>
+
+## 8. Domínio, canais e instalação limpa
+
+Desde a transição para a v0.3, o site está em `https://compozy.com`. O domínio anterior saiu de uso sem redirecionamentos.
+O código-fonte e os materiais das versões antigas permanecem congelados na branch `legacy/v0.2`.
+O suporte à v0.2 terminou e a série não receberá novas versões.
+
+Canais de distribuição disponíveis na transição
+
+- A partir da v0.4.0, o Homebrew (`compozy/compozy/compozy`), o npm `@compozy/cli`, o instalador hospedado e `go install` com versão explícita fornecem a versão estável atual.
+- Em qualquer beta da v0.3.0, use **Atualizar** no app ou `compozy update` para instalar a versão estável mais recente sem reinstalar.
+
+Inicie o runtime com o histórico vazio. Preserve os artefatos de tarefas que podem entrar no Git em `.compozy/tasks/` e converta a configuração manualmente.
+Deixe os bancos do daemon e os diretórios antigos de extensões e instalação fora do novo runtime.
+Você ainda pode usar o schema das tarefas. Descarte o estado antigo do runtime na nova instalação.
+
+No Git, mantenha os artefatos de configuração e tarefas conforme a política do repositório.
+Ignore o estado do runtime no diretório compartilhado. Revise, no mínimo, as regras para os seguintes caminhos.
+
+```text
+.compozy/compozy.db
+.compozy/workspace.toml
+.compozy/daemon.sock
+.compozy/daemon.lock
+.compozy/logs/
+.compozy/cache/
+```
+
+Se o repositório versiona `.compozy/tasks/`, definições de Loops, skills, agentes ou configurações de workspace, não ignore todo o diretório `.compozy/`.
+Após o backup e a conversão manual, simule o plano de entrega. Confira a origem dos valores de entrada e a procedência do runtime.
+Inicie a execução real e abra a URL `/loop-runs/<id>` da última linha.
+
+## Como criar Agent Plugins portáteis
+
+Para novos pacotes compatíveis com vários clientes, mantenha a estrutura padrão de Agent Plugins `1.0.0`.
+Inclua `plugin.json` na raiz com o `$schema` canônico, o diretório `skills/` e, se necessário, `mcp.json`.
+O CompozyOS também usa adaptadores para carregar manifestos de clientes em `.claude-plugin/`, `.codex-plugin/` e `.cursor-plugin/`.
+Você pode instalar pacotes de clientes existentes sem reescrevê-los.
+O sistema carrega apenas as skills e declarações MCP compatíveis. Ele registra comandos, agentes e hooks incompatíveis como `client_component_ignored`.
+Consulte [Interoperabilidade dos Agent Plugins](https://compozy.com/docs/extensions/agent-plugins).
+
+<a id="marketplace-acquisition-hard-cut"></a>
+
+## Mudanças incompatíveis na instalação pelo Marketplace
+
+Os servidores MCP incorporados às skills já instaladas do ClawHub ou do Marketplace ficam desativados.
+Você ainda pode ler os arquivos das skills e consultar sua procedência. Os MCPs manuais e os de extensões continuam disponíveis.
+Ao carregar a configuração, o sistema arquiva a chave descontinuada `skills.allowed_marketplace_mcp` como comentário inativo.
+Remova essa chave dos scripts que gravam configurações ou enviam dados à tela Configurações. O arquivamento não concede acesso ao runtime.
+
+Para consultar o Marketplace, use `compozy marketplace search [query]`, `compozy marketplace info <entry_id>` e `compozy marketplace refresh`.
+Remova `--kind` e o argumento de tipo que você passava a `info`.
+Clientes HTTP e UDS devem usar `GET /api/marketplace`, `GET /api/marketplace/entries/{entry_id}` e `POST /api/marketplace/refresh`.
+As rotas antigas por tipo e de busca agrupada saíram de uso. A ferramenta nativa `compozy__marketplace_search` não aceita mais `kind`.
+
+Use as interfaces de instalação de extensões para instalar recursos empacotados.
+O sistema removeu `compozy mcp install`, os comandos remotos `compozy skill search|install|update|remove` e `POST /api/settings/mcp-servers/install`.
+O suporte aos pacotes de extensões, identidades, referências de aquisição, credenciais e recursos de gerenciamento existentes continua.
+Os comandos locais de skills ainda permitem ler arquivos instalados e consultar sua procedência.
+A configuração e a autorização manuais de MCP continuam disponíveis.
+
+Remova as configurações ativas `skills.marketplace.registry` e `skills.marketplace.base_url` dos modelos de configuração.
+Nos arquivos existentes, uma única gravação atômica arquiva esses valores como comentários inativos e preserva as demais configurações.
+O runtime ativo e `config set` deixam de ler essas opções de aquisição.
+Os espelhos do catálogo devem fornecer `v3/extensions.json` e `v3/marketplaces.json`.
+Se a versão v3 estiver ausente, o sistema informa uma falha da fonte sem consultar o feed da raiz.
+
+A instalação de extensões não aceita mais `runtime_name` nem `--runtime-name`. O sistema atribui os nomes de runtime automaticamente.
+As entradas das extensões têm um namespace de credenciais próprio.
+Você não pode importar referências do Vault de MCPs manuais para essas entradas.
+Consulte o bloco de migração em **Unreleased** nas [notas da versão](https://github.com/compozy/compozy/blob/main/RELEASE_NOTES.md).
+Ele descreve as atualizações que apenas acrescentam registros ao banco e os dados preservados.
+
+## Visualizações dos resultados de ferramentas nativas
+
+O resultado padrão das ferramentas nativas mudou. Para continuar a receber o registro completo, use a opção adequada ao seu caso.
+
+| Onde você usa a ferramenta           | Como solicitar o registro completo                                                                                                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prompt de agente ou AGENT.md         | Oriente o agente a enviar `result_view: "full"` nas chamadas que precisam do registro completo.                                                                             |
+| Nó de Loop                           | Adicione `result_view: full` ao campo `params` do nó.                                                                                                                       |
+| Hook `tool.post_call`                | Em `tool.pre_call`, inclua `result_view: "full"` em `tool_input`, exceto em chamadas com `pinned_result_view` (nós de Loops). O agente também receberá o registro completo. |
+| Cliente MCP                          | Envie `"result_view": "full"` em `arguments` na chamada.                                                                                                                    |
+| Script que usa `compozy tool invoke` | Inclua `"result_view":"full"` em `--input`.                                                                                                                                 |
+
+Os clientes MCP hospedados deixam de receber `outputSchema` para todas as ferramentas nativas.
+Consulte os contratos com `compozy__tool_info`, `compozy tool info` ou os descritores HTTP e UDS (`output_views`).
+O conteúdo de `structuredContent` e o texto JSON serializado permanecem iguais, inclusive os dados de continuação e os erros tipados.
+
+As notas da versão listam as ferramentas cujo padrão mudou e os campos transferidos para a visualização completa.
+As respostas de sessões via HTTP e UDS continuam iguais. As respostas de ferramentas nativas usam a visualização selecionada.
+
+As definições existentes permanecem intactas. A v0.6.0 introduziu visualizações de resultados e converteu temporariamente as referências fixadas em execuções antigas de Loops.
+A v0.6.1 remove essa conversão e a antiga tabela de digests dos schemas de saída (alteração #1462).
+Execuções incompletas iniciadas antes da v0.6.0 não podem retomar ações de ferramentas com essas referências desatualizadas.
+Elas falham com `ActionContractStale` (`action_contract_stale`).
+Inicie uma nova execução com `compozy loop run --name <name>` para fixar os contratos atuais da definição.
+Você ainda pode consultar as execuções concluídas.
+Consulte [Visualizações de resultados](/docs/tools/result-views) para conhecer os erros de Loops, os hooks e os limites do MCP.

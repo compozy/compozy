@@ -1,4 +1,6 @@
 "use client";
+import * as m from "@compozy/i18n/messages/docs_search";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The docs home's large search field: it opens the same palette as ⌘K. */
 import { Kbd, cn } from "@compozy/ui";
@@ -8,6 +10,7 @@ import { FOCUS } from "@/components/docs/docs-classes";
 import { useDocsChrome } from "@/components/docs/hooks/use-docs-chrome";
 
 export function DocsHomeSearch() {
+  const locale = useSiteLocale();
   const { openSearch } = useDocsChrome();
   return (
     <button
@@ -19,7 +22,7 @@ export function DocsHomeSearch() {
       )}
     >
       <Search className="size-[18px] shrink-0" aria-hidden />
-      <span className="flex-1">Search the docs</span>
+      <span className="flex-1">{m.docs_search_search({}, { locale })}</span>
       <Kbd>⌘K</Kbd>
     </button>
   );

@@ -108,7 +108,7 @@ func newAgentListCommand(deps commandDeps) *cobra.Command {
   compozy agent list -o json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "agents")
+				return writeAggregateCatalog(cmd, deps, cliAgentsKey)
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -233,11 +233,11 @@ func agentListBundle(items []AgentRecord) outputBundle {
 				stringOrDash(string(item.Origin)),
 				stringOrDash(item.WorkspaceID),
 				stringOrDash(agentSkillsLabel(item.Skills)),
-				stringOrDash(item.Layer),
-				stringOrDash(agentShadowLayers(item.Shadows)),
+				stringOrDash(humanLabel(item.Layer)),
+				stringOrDash(agentShadowLayers(item.Shadows, OutputHuman)),
 				stringOrDash(item.DefinitionDigest),
-				strconv.Itoa(len(item.Tools)),
-				stringOrDash(item.Permissions),
+				OutputHuman.count(len(item.Tools)),
+				stringOrDash(humanLabel(item.Permissions)),
 			}
 		},
 		func(item AgentRecord) []string {
@@ -250,7 +250,7 @@ func agentListBundle(items []AgentRecord) outputBundle {
 				item.WorkspaceID,
 				agentSkillsLabel(item.Skills),
 				item.Layer,
-				agentShadowLayers(item.Shadows),
+				agentShadowLayers(item.Shadows, OutputToon),
 				item.DefinitionDigest,
 				strconv.Itoa(len(item.Tools)),
 				item.Permissions,
@@ -303,7 +303,7 @@ func agentBundle(record *AgentRecord) outputBundle {
 				item.WorkspaceID,
 				agentSkillsLabel(item.Skills),
 				item.Layer,
-				agentShadowLayers(item.Shadows),
+				agentShadowLayers(item.Shadows, OutputToon),
 				item.DefinitionDigest,
 				strings.Join(item.Tools, "|"),
 				item.Permissions,
@@ -328,7 +328,7 @@ func agentBundle(record *AgentRecord) outputBundle {
 			}
 			return renderHumanBlocks(header, renderToonArray(
 				"fallback_chain", chainFields, agentFallbackChainToonRows(item.FallbackChain),
-			), overrideChain, renderAgentEnvironment(item, true)), nil
+			), overrideChain, renderAgentEnvironment(item, OutputToon)), nil
 		},
 	}
 }
@@ -339,24 +339,24 @@ func renderAgentHuman(item *AgentRecord) string {
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
 		{Label: "Display name", Value: stringOrDash(item.Label)},
 		{Label: extensionMarketplaceDescriptionValue, Value: stringOrDash(item.Description)},
-		{Label: cliOutputKindValue, Value: stringOrDash(item.Kind)},
+		{Label: cliOutputKindValue, Value: stringOrDash(humanLabel(item.Kind))},
 		{Label: agentKernelProviderValue, Value: stringOrDash(item.Provider)},
 		{Label: cliCommandValue, Value: stringOrDash(item.Command)},
 		{Label: agentKernelModelValue, Value: stringOrDash(item.Model)},
-		{Label: agentReasoningEffortValue, Value: stringOrDash(string(item.ReasoningEffort))},
-		{Label: agentSpeedValue, Value: stringOrDash(string(item.Speed))},
+		{Label: agentReasoningEffortValue, Value: stringOrDash(humanLabel(string(item.ReasoningEffort)))},
+		{Label: agentSpeedValue, Value: stringOrDash(humanLabel(string(item.Speed)))},
 		{Label: agentACPOptionsValue, Value: stringOrDash(agentACPOptionsLabel(item.ACPOptions))},
 		{Label: agentCategoryValue, Value: stringOrDash(agentCategoryLabel(item.CategoryPath))},
 		{Label: cliOriginValue, Value: stringOrDash(string(item.Origin))},
 		{Label: automationWorkspaceValue, Value: stringOrDash(item.WorkspaceID)},
 		{Label: "Disabled Skills", Value: stringOrDash(agentSkillsLabel(item.Skills))},
-		{Label: "Layer", Value: stringOrDash(item.Layer)},
-		{Label: "Shadows", Value: stringOrDash(agentShadowLayers(item.Shadows))},
+		{Label: "Layer", Value: stringOrDash(humanLabel(item.Layer))},
+		{Label: "Shadows", Value: stringOrDash(agentShadowLayers(item.Shadows, OutputHuman))},
 		{Label: "Definition Digest", Value: stringOrDash(item.DefinitionDigest)},
 		{Label: toolOperatorToolsValue, Value: stringOrDash(strings.Join(item.Tools, ", "))},
-		{Label: installPermissionsValue, Value: stringOrDash(item.Permissions)},
+		{Label: installPermissionsValue, Value: stringOrDash(humanLabel(item.Permissions))},
 		{Label: "Effective permissions", Value: agentEffectivePermissionsLabel(item)},
-		{Label: "workspace_access", Value: stringOrDash(item.WorkspaceAccess)},
+		{Label: "workspace_access", Value: stringOrDash(humanLabel(item.WorkspaceAccess))},
 	})
 
 	servers := make([][]string, 0, len(item.MCPServers))
@@ -389,21 +389,21 @@ func renderAgentHuman(item *AgentRecord) string {
 		"Prompt",
 		[]keyValue{{Label: agentBodyValue, Value: stringOrDash(item.Prompt)}},
 	)
-	return renderHumanBlocks(base, mcp, fallbackChain, renderAgentEnvironment(item, false), prompt)
+	return renderHumanBlocks(base, mcp, fallbackChain, renderAgentEnvironment(item, OutputHuman), prompt)
 }
 
-func renderAgentEnvironment(item *AgentRecord, toon bool) string {
+func renderAgentEnvironment(item *AgentRecord, format OutputFormat) string {
 	if item.EffectiveRuntime == nil || len(item.EffectiveRuntime.SessionEnvStatus) == 0 {
 		return ""
 	}
 	rows := make([][]string, 0, len(item.EffectiveRuntime.SessionEnvStatus))
 	for _, status := range item.EffectiveRuntime.SessionEnvStatus {
 		rows = append(rows, []string{
-			status.Name, status.SecretRef, status.Source,
-			strconv.FormatBool(status.Present), strconv.FormatBool(status.Required),
+			status.Name, status.SecretRef, format.label(status.Source),
+			format.label(strconv.FormatBool(status.Present)), format.label(strconv.FormatBool(status.Required)),
 		})
 	}
-	if toon {
+	if format == OutputToon {
 		return renderToonArray(
 			"session_env",
 			[]string{"name", "ref", cmdPaletteSourceFlag, "present", "required"},
@@ -417,11 +417,11 @@ func renderAgentEnvironment(item *AgentRecord, toon bool) string {
 	)
 }
 
-func agentShadowLayers(shadows []contract.AgentDefinitionShadowPayload) string {
+func agentShadowLayers(shadows []contract.AgentDefinitionShadowPayload, format OutputFormat) string {
 	layers := make([]string, 0, len(shadows))
 	for _, shadow := range shadows {
 		if layer := strings.TrimSpace(shadow.Layer); layer != "" {
-			layers = append(layers, layer)
+			layers = append(layers, format.label(layer))
 		}
 	}
 	return strings.Join(layers, ", ")
@@ -444,12 +444,12 @@ func agentSkillsLabel(skills *contract.CreateAgentSkillsConfig) string {
 
 // agentEffectivePermissionsLabel shows the level a new session starts at and which layer set it.
 func agentEffectivePermissionsLabel(item *AgentRecord) string {
-	level := agentEffectivePermissions(item)
+	level := humanLabel(agentEffectivePermissions(item))
 	if level == "" {
 		return "-"
 	}
 	if source := agentEffectivePermissionsSource(item); source != "" {
-		return level + " (" + source + ")"
+		return level + " (" + humanLabel(source) + ")"
 	}
 	return level
 }

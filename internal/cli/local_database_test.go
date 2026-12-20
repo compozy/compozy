@@ -198,6 +198,41 @@ func TestExecuteContextLocalDatabaseMigrationErrors(t *testing.T) {
 	}
 }
 
+func TestLocalDatabaseLanguage(t *testing.T) {
+	t.Run("Should preserve the legacy table and path in the localized recovery instructions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		seedLegacyCLIDatabase(t, path)
+		_, err := openLocalGlobalDatabase(testutil.Context(t), path, "provider auth")
+		failure, ok := errors.AsType[*localDatabaseOpenError](err)
+		if !ok || !errors.Is(err, store.ErrLegacyDatabase) {
+			t.Fatalf("legacy refusal = %v", err)
+		}
+		got, rendered := renderHumanExecutionError(err)
+		if !rendered || !strings.Contains(got, "autenticação do provedor") ||
+			!strings.Contains(got, failure.Path) || !strings.Contains(got, "tabela antiga schema_migrations") ||
+			!strings.Contains(got, "todo o diretório COMPOZY_HOME") {
+			t.Fatalf("human refusal = %q", got)
+		}
+		payload := failure.errorPayload()
+		if payload.Diagnostic == nil || payload.Diagnostic.Code != diagnosticcontract.CodeLegacyDatabase ||
+			!strings.Contains(payload.Diagnostic.Message, "contains legacy table schema_migrations") {
+			t.Fatalf("machine refusal = %#v", payload.Diagnostic)
+		}
+	})
+	t.Run("Should keep upgrade codes and operating system errors verbatim", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &localDatabaseOpenError{Surface: "extension", Path: "database.db", Err: &store.SQLiteUpgradeError{
+			Code: store.SQLiteUpgradeInProgress, Path: "database.db", Step: "preflight", Cause: errors.New("active"),
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "database_upgrade_in_progress em database.db (preflight)") ||
+			!strings.HasSuffix(got, "Seus dados permanecem intactos: active") {
+			t.Fatalf("human refusal = %q", got)
+		}
+	})
+}
+
 func seedLegacyCLIDatabase(t *testing.T, path string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)

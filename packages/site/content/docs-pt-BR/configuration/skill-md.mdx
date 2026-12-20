@@ -1,0 +1,271 @@
+---
+title: "SKILL.md"
+description: "Consulte o esquema completo de SKILL.md aceito pelo runtime, os metadados do CompozyOS, os arquivos auxiliares, as declarações de hooks e as convenções do corpo."
+---
+
+`SKILL.md` é o arquivo portátil que o CompozyOS lê para incluir uma skill no catálogo. O diretório da skill contém esse arquivo e pode incluir recursos de apoio e arquivos auxiliares.
+
+```text
+<group>/
+  <skill-name>/
+    SKILL.md
+    mcp.json
+    resources/
+```
+
+O CompozyOS lê o cabeçalho YAML padrão e mantém o corpo em Markdown disponível como instruções para os agentes.
+
+<OperatorNote>
+  O CompozyOS distingue os campos que usa daqueles que apenas reconhece. O leitor reconhece campos
+  da especificação AgentSkills e das extensões do Claude Code sem emitir avisos. Esses campos não
+  controlam o runtime. Campos ausentes das duas listas geram avisos no log.
+</OperatorNote>
+
+## Referência rápida
+
+| Campo                          | Tipo                             | Padrão                         | Valores válidos                                           | Descrição                                                                                     |
+| ------------------------------ | -------------------------------- | ------------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `name`                         | string                           | obrigatório                    | Deve conter um valor.                                     | Identidade da skill e chave do catálogo.                                                      |
+| `description`                  | string                           | vazio                          | Qualquer string.                                          | Descrição no catálogo. A ausência de uma descrição gera um aviso no log.                      |
+| `version`                      | string                           | vazio                          | Qualquer string.                                          | Metadados da versão da skill.                                                                 |
+| `metadata`                     | objeto                           | vazio                          | Qualquer mapeamento YAML.                                 | Metadados de formato livre. O CompozyOS usa `metadata.compozy`.                               |
+| `metadata.compozy.mcp_servers` | array de objetos de servidor MCP | vazio                          | Cada objeto exige `name` e `command`.                     | Servidores MCP declarados pela skill.                                                         |
+| `metadata.compozy.hooks`       | array de objetos de hook         | vazio                          | Cada objeto exige valores válidos de `event` e `command`. | Hooks de runtime declarados pela skill.                                                       |
+| Corpo em Markdown              | Texto em Markdown                | o leitor aceita um corpo vazio | Instruções de execução.                                   | Conteúdo que o sistema lê ao usar a skill e inspeciona em busca de padrões críticos de abuso. |
+
+## Exemplo completo com comentários
+
+```text
+---
+# Required. Used as the skill catalog key.
+name: docs-search
+
+# Optional by parser, but missing descriptions log a warning.
+description: Search repository documentation and return file-backed answers.
+
+# Optional metadata.
+version: "1.0.0"
+
+metadata:
+  compozy:
+    # Optional. Merged into session MCP servers when the skill is active.
+    mcp_servers:
+      - name: docs-files
+        command: npx
+        args: ["-y", "@modelcontextprotocol/server-filesystem", "."]
+        env:
+          LOG_LEVEL: "info"
+
+    # Optional. Declares hooks owned by this skill.
+    hooks:
+      - event: session.post_create
+        command: printf
+        args: ["docs-search loaded\n"]
+        mode: async
+        timeout: 5s
+---
+
+# Docs Search
+
+Use this skill when the user asks for an answer that must be grounded in repository docs.
+
+## Sequence
+
+1. Search the relevant docs before answering.
+2. Prefer current source and active task documents over archived notes.
+3. Cite the file path that supports each factual claim.
+
+## Verification
+
+Return the exact file paths you used and call out any stale or conflicting source.
+```
+
+## Cabeçalho de nível superior
+
+| Campo         | Tipo   | Padrão | Valores válidos                                                | Descrição                                                                                                                                    |
+| ------------- | ------ | ------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | string | nenhum | Deve conter texto após a remoção dos espaços nas extremidades. | Obrigatório. A ausência do nome impede a leitura.                                                                                            |
+| `description` | string | vazio  | Qualquer string.                                               | O código aceita a ausência da descrição. Nesse caso, o sistema emite um aviso e o catálogo perde informações úteis.                          |
+| `version`     | string | vazio  | Qualquer string.                                               | O sistema armazena a versão nos metadados e, quando disponível, usa esse valor para comparar a procedência e as atualizações no marketplace. |
+| `metadata`    | objeto | vazio  | Mapeamento YAML.                                               | Namespace de metadados em formato livre. Coloque os campos específicos do CompozyOS em `metadata.compozy`.                                   |
+
+O sistema reconhece sem aviso os campos do ecossistema, como `license`, `compatibility`, `allowed-tools`, `disallowed-tools`, `argument-hint`, `arguments`, `when_to_use`, `user-invocable`, `disable-model-invocation`, `model`, `effort`, `context`, `agent`, `background`, `hooks`, `paths`, `shell` e `aliases`. Assim, skills criadas para outras ferramentas podem ser carregadas normalmente. O CompozyOS não usa esses campos. Não dependa deles para controlar acesso, chamadas ou permissões no CompozyOS. Um campo de nível superior fora das duas listas gera um aviso, mas a skill continua a carregar.
+
+## `metadata.compozy`
+
+Os recursos do runtime específicos do CompozyOS ficam em `metadata.compozy` para manter a compatibilidade do arquivo com outros leitores de AgentSkills.
+
+| Campo         | Tipo                             | Padrão | Valores válidos          | Descrição                                                        |
+| ------------- | -------------------------------- | ------ | ------------------------ | ---------------------------------------------------------------- |
+| `mcp_servers` | array de objetos de servidor MCP | vazio  | Objetos listados abaixo. | Adiciona servidores MCP quando a skill está ativa e é confiável. |
+| `hooks`       | array de objetos de hook         | vazio  | Objetos listados abaixo. | Adiciona hooks do runtime pertencentes à skill.                  |
+
+Valores malformados de `metadata.compozy` geram avisos. Sempre que possível, o sistema os ignora. Declarações de hooks inválidas impedem a leitura da skill porque o registro dos hooks exige uma definição segura.
+
+## `metadata.compozy.mcp_servers`
+
+| Campo     | Tipo             | Padrão      | Valores válidos                  | Descrição                                                                                  |
+| --------- | ---------------- | ----------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
+| `name`    | string           | obrigatório | Deve conter um valor.            | Chave do servidor MCP. Se faltar o nome, o sistema emite um aviso e ignora a entrada.      |
+| `command` | string           | obrigatório | Deve conter um valor.            | Comando do servidor MCP. Se faltar o comando, o sistema emite um aviso e ignora a entrada. |
+| `args`    | array de strings | vazio       | Strings.                         | Argumentos do comando.                                                                     |
+| `env`     | mapa de strings  | vazio       | Chaves e valores do tipo string. | Valores literais de ambiente. O CompozyOS não expande variáveis do shell.                  |
+
+O comportamento do MCP depende da origem da skill.
+
+| Origem                                          | Comportamento do MCP                                                                                                          |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Integrada, usuário, raiz adicional ou workspace | O sistema permite servidores MCP.                                                                                             |
+| Marketplace                                     | O sistema bloqueia os servidores MCP incluídos na skill. O conteúdo e a procedência da skill instalada continuam disponíveis. |
+
+Se várias skills ativas declararem o mesmo nome de servidor após a remoção dos espaços nas extremidades, vale o servidor da última skill na ordem de prioridade das fontes. Em seguida, o sistema combina os servidores MCP das skills com os da sessão, após os da configuração, do provedor e do agente.
+
+## `metadata.compozy.hooks`
+
+| Campo      | Tipo             | Padrão                                                                 | Valores válidos                                                                   | Descrição                                                                            |
+| ---------- | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `event`    | string           | obrigatório                                                            | Evento de hook atual na notação com pontos.                                       | Evento que aciona o hook. O leitor rejeita nomes antigos, como `on_session_created`. |
+| `command`  | string           | obrigatório                                                            | Comando de subprocesso não vazio.                                                 | Comando executado pelo hook.                                                         |
+| `args`     | array de strings | vazio                                                                  | Strings.                                                                          | Argumentos do comando.                                                               |
+| `env`      | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                  | Valores explícitos do ambiente do hook.                                              |
+| `timeout`  | duração          | `0s`. O executor de subprocessos usa 5 segundos quando o valor é zero. | Duração não negativa no formato do Go.                                            | Tempo limite do hook.                                                                |
+| `mode`     | string           | `async`                                                                | `sync` ou `async`. Use `sync` somente para eventos que aceitem execução síncrona. | Modo de execução.                                                                    |
+| `priority` | inteiro          | Se omitido, usa o padrão da origem da skill.                           | Número inteiro.                                                                   | Prioridade de execução.                                                              |
+| `matcher`  | objeto           | vazio                                                                  | Campos de correspondência do hook.                                                | Restringe os casos em que o hook se aplica.                                          |
+
+Os campos de correspondência aceitos são `agent_name`, `agent_type`, `workspace_id`, `workspace_root`, `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`, `tool_read_only`, `decision_class`, `message_role`, `message_delta_type` e `compaction_trigger`. Cada família de eventos aceita apenas parte deles. As chaves descontinuadas `compaction_reason` e `compaction_strategy` falham na validação na versão v0.6.1. Para hooks de contexto, use `compaction_trigger`. Os arquivos de origem permanecem intactos. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
+
+`[skills].allowed_marketplace_hooks` controla a confiança nos hooks das skills do marketplace. Use os mesmos formatos de slug, `registry:slug` ou hash aceitos para a confiança no MCP do marketplace.
+
+## Nomes dos eventos de hooks
+
+Use os nomes atuais de eventos na notação com pontos.
+
+```text
+session.pre_create
+session.post_create
+session.pre_resume
+session.post_resume
+session.pre_stop
+session.post_stop
+input.pre_submit
+prompt.post_assemble
+event.pre_record
+event.post_record
+automation.job.pre_fire
+automation.job.post_fire
+automation.trigger.pre_fire
+automation.trigger.post_fire
+automation.run.completed
+automation.run.failed
+agent.pre_start
+agent.spawned
+agent.crashed
+agent.stopped
+turn.start
+turn.end
+message.start
+message.delta
+message.end
+tool.pre_call
+tool.post_call
+tool.post_error
+permission.request
+permission.resolved
+permission.denied
+context.pre_compact
+context.post_compact
+```
+
+## Corpo em Markdown
+
+O corpo após o cabeçalho contém as instruções de execução. O leitor aceita um corpo vazio, mas nesse caso a skill não fornece instruções úteis.
+
+O corpo de uma skill costuma incluir os itens a seguir.
+
+| Seção           | Finalidade                                                                   |
+| --------------- | ---------------------------------------------------------------------------- |
+| Quando usar     | Condições que ativam a skill.                                                |
+| Entradas        | Arquivos, comandos, sistemas externos ou premissas a verificar.              |
+| Sequência       | Etapas que o agente deve seguir em ordem.                                    |
+| Verificação     | Verificações concretas que demonstrem que o resultado está correto.          |
+| Casos especiais | Erros a evitar.                                                              |
+| Recursos        | Caminhos relativos dos arquivos que o agente pode ler no diretório da skill. |
+
+O CompozyOS inspeciona o conteúdo das skills em busca de padrões críticos de injeção de prompt, comandos destrutivos e extração de credenciais. Alertas críticos impedem o carregamento. O sistema registra os demais avisos no log. Conteúdo com mais de 50.000 caracteres gera uma mensagem informativa.
+
+## Arquivo auxiliar do MCP
+
+Coloque `mcp.json` ao lado de `SKILL.md` se a configuração do MCP for gerada automaticamente ou se for mais fácil mantê-la em JSON.
+
+```text
+<workspace>/.compozy/skills/workspace-files/
+  SKILL.md
+  mcp.json
+```
+
+```json
+{
+  "mcpServers": {
+    "workspace-files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "env": {
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}
+```
+
+Se o cabeçalho e o arquivo auxiliar JSON declararem o mesmo nome de servidor, o arquivo auxiliar substituirá todo o objeto do servidor no cabeçalho. Consulte o esquema JSON compartilhado em [mcp.json](/docs/configuration/mcp-json).
+
+O sistema só carrega arquivos auxiliares locais cujo caminho resolvido fique dentro do diretório da skill. O CompozyOS rejeita `SKILL.md`, `mcp.json` e caminhos de recursos com hash que saiam da raiz aprovada da skill por links simbólicos.
+
+## Arquivo auxiliar de procedência do marketplace
+
+Skills instaladas pelo marketplace incluem `.compozy-meta.json` ao lado de `SKILL.md`. Em geral, o usuário não cria esse arquivo.
+
+```json
+{
+  "hash": "sha256-directory-hash",
+  "registry": "clawhub",
+  "slug": "@team/docs-search",
+  "version": "1.0.0",
+  "installed_at": "2026-04-16T12:00:00Z"
+}
+```
+
+Todos os campos são obrigatórios. O CompozyOS recalcula o hash do diretório instalado sem incluir `.compozy-meta.json`. Se o resultado divergir do hash salvo, o sistema bloqueia a skill do marketplace.
+
+## Limites de descoberta
+
+| Comportamento                                     | Valor                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Nome do arquivo                                   | `SKILL.md`                                                                                 |
+| Profundidade da busca                             | Sem profundidade fixa. Os arquivos elegíveis podem estar em qualquer nível de subdiretório |
+| Máximo de entradas por raiz de busca              | 20,000                                                                                     |
+| Máximo de candidatos por raiz de busca            | 300                                                                                        |
+| Diretórios ignorados                              | `.git`, `node_modules` e diretórios ocultos, com exceção de `.compozy`                     |
+| Ordem de prioridade básica no sistema de arquivos | Integradas, marketplace, usuário, raiz adicional e workspace                               |
+
+Os diretórios entre a raiz de busca e o diretório de uma skill servem para organização. Podem ficar vazios e dispensam um `SKILL.md`. O campo `name` do cabeçalho identifica a skill no catálogo. Os grupos e o nome do diretório final não afetam a identidade. Entre skills com o mesmo `name`, a de maior prioridade substitui as demais. Depois de resolver o `AGENT.md` com maior prioridade, o CompozyOS aplica a camada local do agente por último. Essa camada fica fora da lista de raízes de busca da tabela acima.
+
+Skills que extensões ativas registram no runtime formam uma camada adicional fora das raízes de busca. Consulte [Visão geral das skills](/docs/skills) para conhecer a ordem de prioridade completa do registro ativo.
+
+## Diferenças em relação à RFC 002
+
+| Campo ou comportamento                                              | Implementação atual                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `allowed-tools`                                                     | O CompozyOS reconhece sem aviso, mas ignora o valor.         |
+| `user-invocable`                                                    | Reconhecido, mas ignorado.                                   |
+| `argument-hint`                                                     | Reconhecido, mas ignorado.                                   |
+| Eventos de hook antigos `on_session_created` e `on_session_stopped` | Rejeitados. Use `session.post_create` e `session.post_stop`. |
+| Campos de nível superior fora das duas listas                       | O sistema emite um aviso e continua.                         |
+| Campos desconhecidos de hooks                                       | Impedem a decodificação do hook.                             |
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta os requisitos de confiança em skills do marketplace.
+- [mcp.json](/docs/configuration/mcp-json) documenta a validação e a substituição por arquivos auxiliares.
+- [Visão geral das skills](/docs/skills) explica a ordem de prioridade das fontes do catálogo.

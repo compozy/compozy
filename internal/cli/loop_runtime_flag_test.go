@@ -186,3 +186,31 @@ func assertRuntimeFlagSpec(t *testing.T, got looppkg.RuntimeSpec, want looppkg.R
 		t.Fatalf("runtime spec = %#v, want %#v", got, want)
 	}
 }
+
+func TestLoopRuntimeFlagLanguage(t *testing.T) {
+	t.Run("Should keep the supplied selector and the migration link", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopRuntimeFlags([]string{"running=paused"})
+		if err == nil || !strings.Contains(err.Error(), "unknown selector") {
+			t.Fatalf("runtime error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `--runtime "running=paused": seletor desconhecido`) ||
+			!strings.Contains(got, "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+
+	t.Run("Should localize a runtime suffix error inside an input error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopRuntimeExpression("active:speed=")
+		if err == nil || !strings.Contains(err.Error(), "invalid speed suffix") {
+			t.Fatalf("runtime error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(wrapCLIError("cli: input %q", err, "running"))
+		if !ok || !strings.Contains(got, `entrada "running"`) ||
+			!strings.Contains(got, `--runtime "active:speed=": sufixo de velocidade inválido`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}

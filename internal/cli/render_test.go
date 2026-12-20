@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -327,4 +328,37 @@ func TestTerminalQuoteShouldEscapeTerminalContext(t *testing.T) {
 	if escaped != wantEscaped {
 		t.Fatalf("terminalQuote() unsafe output = %q, want %q", escaped, wantEscaped)
 	}
+}
+
+func TestAggregateCatalogLanguage(t *testing.T) {
+	t.Run("Should preserve project, terminal and provider names in aggregate reports", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		headers := []string{cliProjectHeader, cliNameHeader, cliStateHeader}
+		for _, item := range []struct{ kind, value, want string }{
+			{"terminals", "running", "em execução"},
+			{"worktrees", "ready", "pronta"},
+			{"suggestions", "accepted", "aceita"},
+			{"agents", "running", "running"},
+		} {
+			got := renderAggregateTable(item.kind, headers, [][]string{{"User", "active", item.value}})
+			for _, value := range []string{"PROJETO", "User", "active", item.want} {
+				if !strings.Contains(got, value) {
+					t.Fatalf("%s table = %q, want %q", item.kind, got, value)
+				}
+			}
+		}
+	})
+
+	t.Run("Should distinguish User scope from a workspace called User", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, _ := newOutputTestCommand(t, OutputHuman)
+		cmd.SetContext(t.Context())
+		client := &stubClient{listWorkspacesFn: func(context.Context) ([]WorkspaceRecord, error) {
+			return []WorkspaceRecord{{ID: "ws", Name: "User"}}, nil
+		}}
+		labels, err := aggregateProjectLabels(cmd, client)
+		if err != nil || labels[""] != "Usuário" || labels["ws"] != "User" {
+			t.Fatalf("project labels = %v, %v", labels, err)
+		}
+	})
 }

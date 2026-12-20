@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -12,7 +14,7 @@ import type { SettingsMCPServerEntry } from "../types";
 import { useDeleteSettingsMCPServer, usePutSettingsMCPServer } from "./use-settings-mutations";
 
 type Editor = { entry: SettingsMCPServerEntry; draft: MCPOverrideDraft };
-type State = { editor: Editor | null; pending: boolean; error: string | null };
+type State = { editor: Editor | null; pending: boolean; error: { message: string | null } | null };
 const overrideLogic = createStoreLogic({
   context: (): State => ({ editor: null, pending: false, error: null }),
   on: {
@@ -40,31 +42,33 @@ const overrideLogic = createStoreLogic({
           await event.execute();
           trigger.succeeded();
         } catch (error) {
-          trigger.failed({
-            message: error instanceof Error ? error.message : "Could not save the override",
-          });
+          trigger.failed({ message: error instanceof Error ? error.message : null });
         }
       });
       return { ...context, pending: true, error: null };
     },
     succeeded: context => ({ ...context, pending: false, editor: null, error: null }),
-    failed: (context, event: { message: string }) => ({
+    failed: (context, event: { message: string | null }) => ({
       ...context,
       pending: false,
-      error: event.message,
+      error: { message: event.message },
     }),
   },
 });
 
 /** Both Marketplace and Settings use this exact definition target and override-only write path. */
 export function useMCPOverrideEditor(enabled = true) {
+  const locale = useLocale();
+
   const store = useStore(overrideLogic);
   const state = useSelector(store, snapshot => snapshot.context);
   const put = usePutSettingsMCPServer();
   const remove = useDeleteSettingsMCPServer();
   const editor = state.editor;
   const filter = editor ? deriveMCPManagementFilter(editor.entry) : null;
-  const validation = editor ? validateMCPOverride(editor.draft, editor.entry.transport) : null;
+  const validation = editor
+    ? validateMCPOverride(editor.draft, editor.entry.transport, locale)
+    : null;
   const openEdit = (entry: SettingsMCPServerEntry) => {
     const target = deriveMCPManagementFilter(entry);
     if (enabled && target?.owner?.startsWith("extension:")) store.trigger.opened({ entry });
@@ -93,7 +97,11 @@ export function useMCPOverrideEditor(enabled = true) {
             errors: validation?.errors ?? {},
             isValid: validation?.valid ?? false,
             isSaving: state.pending,
-            saveError: state.error,
+            saveError:
+              state.error === null
+                ? null
+                : (state.error.message ??
+                  m.settings_mcp_could_not_save_the_override({}, { locale })),
             onChange: (draft: MCPOverrideDraft) => store.trigger.changed({ draft }),
             onClose: () => store.trigger.dismissed(),
             onSave: save,

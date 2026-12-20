@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,9 +26,9 @@ func newAccountEmailCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				if result.MarketingOptIn {
-					return "Product news and offers: on", nil
+					return humanLabel("Product news and offers: on"), nil
 				}
-				return "Product news and offers: off", nil
+				return humanLabel("Product news and offers: off"), nil
 			}})
 		},
 	)
@@ -53,9 +54,9 @@ func newAccountTokenCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result.Tokens, human: func() (string, error) {
 				lines := make([]string, 0, len(result.Tokens))
 				for _, token := range result.Tokens {
-					used := "never used"
+					used := humanLabel("never used")
 					if token.LastUsedAt != nil {
-						used = "last used " + accountTokenAge(deps.now().Sub(*token.LastUsedAt))
+						used = humanLabel("last used ") + accountTokenAge(deps.now().Sub(*token.LastUsedAt))
 					}
 					lines = append(lines, fmt.Sprintf("%s  %s  %s", token.ID, token.Name, used))
 				}
@@ -79,8 +80,11 @@ func newAccountTokenCreateCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return fmt.Sprintf("Account token %s (%s). Copy it now; it won't be shown again:\n%s\n"+
-					"Use it with COMPOZY_ACCOUNT_TOKEN. It unlocks local use only.", result.ID, result.Name, result.Token), nil
+				return fmt.Sprintf(
+					humanLabel("Account token %s (%s). Copy it now; it won't be shown again:\n%s\n"+
+						"Use it with COMPOZY_ACCOUNT_TOKEN. It unlocks local use only."),
+					result.ID, result.Name, result.Token,
+				), nil
 			}})
 		},
 	)
@@ -111,13 +115,20 @@ func newAccountTokenRevokeCommand(deps commandDeps) *cobra.Command {
 func accountTokenAge(age time.Duration) string {
 	switch {
 	case age < time.Minute:
-		return "just now"
+		return humanLabel("just now")
 	case age < time.Hour:
-		return fmt.Sprintf("%d min ago", age/time.Minute)
+		return fmt.Sprintf(humanLabel("%s min ago"), humanNumber(int64(age/time.Minute)))
 	case age < 24*time.Hour:
-		return fmt.Sprintf("%d hours ago", age/time.Hour)
+		if usePortuguese() && age/time.Hour == 1 {
+			return humanLabel("1 hour ago")
+		}
+		return fmt.Sprintf(humanLabel("%s hours ago"), humanNumber(int64(age/time.Hour)))
 	default:
-		return fmt.Sprintf("%d days ago", age/(24*time.Hour))
+		days := int64(age / (24 * time.Hour))
+		if usePortuguese() && days == 1 {
+			return humanLabel("1 day ago")
+		}
+		return fmt.Sprintf(humanLabel("%s days ago"), humanNumber(days))
 	}
 }
 
@@ -133,15 +144,7 @@ func newAccountDeleteCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			writer := cmd.ErrOrStderr()
-			if _, err = fmt.Fprintf(
-				writer,
-				"This deletes %s, unlinks %d computers and signs out every installation. Local data stays.\n",
-				status.Email,
-				status.RemoteComputersUsed,
-			); err != nil {
-				return err
-			}
-			if err := announceAccountDeletion(writer, status, deps.now()); err != nil {
+			if err := announceAccountDeletion(cmd, writer, status, deps.now()); err != nil {
 				return err
 			}
 			confirmed := email
@@ -170,35 +173,56 @@ func newAccountDeleteCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func announceAccountDeletion(writer io.Writer, status contract.AccountStatusResponse, now time.Time) error {
+func announceAccountDeletion(
+	cmd *cobra.Command,
+	writer io.Writer,
+	status contract.AccountStatusResponse,
+	now time.Time,
+) error {
+	warning := "This deletes %s, unlinks %s computers and signs out every installation. Local data stays.\n"
+	count := strconv.FormatInt(status.RemoteComputersUsed, 10)
+	dateLayout := time.DateOnly
+	if localizedCommand(cmd) {
+		if status.RemoteComputersUsed == 1 {
+			warning = "This deletes %s, unlinks %s computer and signs out every installation. Local data stays.\n"
+		}
+		count = humanNumber(status.RemoteComputersUsed)
+		dateLayout = "02/01/2006"
+	}
+	if _, err := fmt.Fprintf(writer, commandLabel(cmd, warning), status.Email, count); err != nil {
+		return err
+	}
 	sub := status.Subscription
 	if sub == nil {
 		return nil
 	}
-	lines := []string{"Deleting your account also cancels Pro."}
+	lines := []string{commandLabel(cmd, "Deleting your account also cancels Pro.")}
 	if sub.Source == "complimentary" {
-		_, err := fmt.Fprintln(writer, strings.Join(append(lines, "Your complimentary Pro ends now."), " "))
+		_, err := fmt.Fprintln(
+			writer,
+			strings.Join(append(lines, commandLabel(cmd, "Your complimentary Pro ends now.")), " "),
+		)
 		return err
 	}
 	if sub.CurrentPeriodEnd != nil && sub.Interval != nil {
-		interval := "monthly"
+		interval := commandLabel(cmd, "monthly")
 		if *sub.Interval == "year" {
-			interval = "annual"
+			interval = commandLabel(cmd, "annual")
 		}
-		lines = append(lines, fmt.Sprintf("Pro (%s) is paid until %s and ends now.", interval,
-			sub.CurrentPeriodEnd.Format(time.DateOnly)))
+		lines = append(lines, fmt.Sprintf(commandLabel(cmd, "Pro (%s) is paid until %s and ends now."), interval,
+			sub.CurrentPeriodEnd.Format(dateLayout)))
 	}
-	refund := "Refunds cover 14 days after a payment, so no refund applies."
+	refund := commandLabel(cmd, "Refunds cover 14 days after a payment, so no refund applies.")
 	if eligible := sub.RefundEligibleUntil; eligible != nil && !now.After(*eligible) {
-		refund = fmt.Sprintf("Your last payment was on %s, so it is refunded in full.",
-			eligible.Add(-14*24*time.Hour).Format(time.DateOnly))
+		refund = fmt.Sprintf(commandLabel(cmd, "Your last payment was on %s, so it is refunded in full."),
+			eligible.Add(-14*24*time.Hour).Format(dateLayout))
 	}
 	_, err := fmt.Fprintln(writer, strings.Join(lines, " ")+"\n"+refund)
 	return err
 }
 
 func readAccountDeletionConfirmation(cmd *cobra.Command, writer io.Writer) (string, error) {
-	if _, err := fmt.Fprint(writer, "Type your email to confirm: "); err != nil {
+	if _, err := fmt.Fprint(writer, commandLabel(cmd, "Type your email to confirm: ")); err != nil {
 		return "", err
 	}
 	email, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -211,10 +235,12 @@ func readAccountDeletionConfirmation(cmd *cobra.Command, writer io.Writer) (stri
 func accountDeletionResult(result contract.AccountDeleteResponse) string {
 	switch {
 	case result.SubscriptionCancelled && result.Refund == "full":
-		return "Account deleted. Pro was cancelled and your last payment will be refunded." //nolint:misspell // CLI contract.
+		return humanLabel(
+			"Account deleted. Pro was cancelled and your last payment will be refunded.", //nolint:misspell // CLI contract.
+		)
 	case result.SubscriptionCancelled:
-		return "Account deleted. Pro was cancelled." //nolint:misspell // CLI contract.
+		return humanLabel("Account deleted. Pro was cancelled.") //nolint:misspell // CLI contract.
 	default:
-		return "Account deleted."
+		return humanLabel("Account deleted.")
 	}
 }

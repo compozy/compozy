@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { memo } from "react";
 
 import { TreeBranch, TreeBranchNode } from "@compozy/ui";
@@ -74,8 +76,11 @@ export interface SessionListThreadProps {
 }
 
 /** A folded annotated branch lifts only what must not hide: a row that needs you, then a failure. */
-function branchEscalation(rows: readonly SessionPayload[]): SessionDescendantsEscalation | null {
-  const signal = childSessionSignalState(rows);
+function branchEscalation(
+  rows: readonly SessionPayload[],
+  locale: Locale
+): SessionDescendantsEscalation | null {
+  const signal = childSessionSignalState(rows, locale);
   return signal === "attention" || signal === "failed" ? signal : null;
 }
 
@@ -119,6 +124,8 @@ function SessionListThreadView({
   testIdPrefix,
   layoutFor,
 }: SessionListThreadProps) {
+  const locale = useLocale();
+
   // A revealed subagent session is not a plain child: it adds no toggle count and sits outside
   // the fold, by the same rule the visible order and the keyboard read.
   const folds = threadFolds ?? NO_FOLDS;
@@ -216,7 +223,7 @@ function SessionListThreadView({
                 childRowView(child, controls, group, {
                   descendantsRunning: hasRunningDescendant(child, below),
                   descendantsEscalation: nestedCollapsed(child, below)
-                    ? branchEscalation(below)
+                    ? branchEscalation(below, locale)
                     : null,
                 })
               }
@@ -393,6 +400,8 @@ function SessionListBranchRow({
   shownRowKeys,
   nested = false,
 }: BranchRowProps) {
+  const locale = useLocale();
+
   const summary = useAnnotatedGroupSummary(session);
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
@@ -452,8 +461,8 @@ function SessionListBranchRow({
       <SessionListBranchToggle
         session={session}
         childCount={childSessions.length}
-        childSignal={segment !== "children" ? childSessionSignalState(childSessions) : null}
-        childSummary={summary || nested ? null : childSessionSummary(childSessions)}
+        childSignal={segment !== "children" ? childSessionSignalState(childSessions, locale) : null}
+        childSummary={summary || nested ? null : childSessionSummary(childSessions, locale)}
         subagentCounts={subagentCounts}
         summary={summary}
         nested={nested && childSessions.length > 0}

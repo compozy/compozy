@@ -1,0 +1,64 @@
+---
+title: "compozy session reorder"
+description: "Fixar uma ordem manual das sessões em uma pasta ou na raiz do workspace"
+---
+
+## compozy session reorder
+
+Fixar uma ordem manual das sessões em uma pasta ou na raiz do workspace
+
+### Sinopse
+
+Fixe as sessões listadas, na ordem indicada, no topo de uma pasta ou da raiz do workspace. As outras sessões do local mantêm sua ordem depois delas. Use --sort manual para ver essa ordem. Com --pinned, ordene a seção de itens fixados. As sessões fixadas listadas ocupam suas posições atuais na ordem indicada. As demais mantêm suas posições.
+
+```
+compozy session reorder <id>... [flags]
+```
+
+### Exemplos
+
+```
+  # Ordenar duas sessões no início da raiz do workspace
+  compozy session reorder sess_b sess_a
+
+  # Ordenar sessões dentro de uma pasta
+  compozy session reorder sess_c sess_a --folder sfold-1234
+
+  # Colocar uma sessão fixada acima de outra na seção de itens fixados
+  compozy session reorder sess_b sess_a --pinned
+```
+
+### Opções
+
+```
+      --folder string      ID da pasta (omita para usar a raiz do workspace)
+  -h, --help               ajuda para reorder
+      --pinned             Ordenar a seção de itens fixados em vez de uma pasta ou da raiz
+      --workspace string   ID, nome ou caminho do workspace (padrão: diretório atual)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session reorder <id>... -o json
+```

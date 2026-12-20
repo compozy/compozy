@@ -4,9 +4,9 @@ if (copy && diagnostic) {
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(diagnostic.textContent || "");
-      copy.textContent = "Copied";
+      copy.textContent = copy.getAttribute("data-success");
     } catch {
-      copy.textContent = "Couldn’t copy";
+      copy.textContent = copy.getAttribute("data-error");
     }
   });
 }

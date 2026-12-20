@@ -2,9 +2,7 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -152,10 +150,10 @@ func runLoopNodeSimpleCommand(
 	nodeID := strings.TrimSpace(opts.nodeID)
 	reason := strings.TrimSpace(opts.reason)
 	if nodeID == "" && reason == "" {
-		return errors.New("cli: --node or --reason is required")
+		return cliErrorf("cli: --node or --reason is required")
 	}
 	if opts.limit < 0 {
-		return errors.New("cli: --limit must be nonnegative")
+		return cliErrorf("cli: --limit must be nonnegative")
 	}
 	client, workspaceID, err := loopClientAndWorkspace(cmd, deps, opts.workspaceRef)
 	if err != nil {
@@ -165,7 +163,7 @@ func runLoopNodeSimpleCommand(
 	credentials := agentCredentialsFromEnv(deps)
 	if nodeID == "" {
 		if cmd.Flags().Changed(loopItemKey) {
-			return errors.New("cli: --item requires --node")
+			return cliErrorf("cli: --item requires --node")
 		}
 		return runLoopNodeBulkSimpleAction(cmd, client, verb, workspaceID, runID, contract.LoopBulkNodeReasonRequest{
 			Reason: reason,
@@ -204,7 +202,7 @@ func runLoopNodeBulkSimpleAction(
 ) error {
 	bulkClient, ok := client.(loopBulkNodeClient)
 	if !ok {
-		return errors.New("cli: daemon client does not support bulk Loop node actions")
+		return cliErrorf("cli: daemon client does not support bulk Loop node actions")
 	}
 	var (
 		response contract.LoopBulkNodeResponse
@@ -216,7 +214,7 @@ func runLoopNodeBulkSimpleAction(
 	case loopCancelKey:
 		response, err = bulkClient.BulkCancelLoopNodes(cmd.Context(), workspaceID, runID, request, credentials)
 	default:
-		return fmt.Errorf("cli: unsupported bulk Loop node action %q", verb)
+		return cliErrorf("cli: unsupported bulk Loop node action %q", verb)
 	}
 	if err != nil {
 		return err
@@ -240,7 +238,7 @@ func executeLoopNodeSimpleAction(
 	case loopRequeueKey:
 		return client.RequeueLoopNode(cmd.Context(), workspaceID, runID, nodeID, request, credentials)
 	default:
-		return contract.LoopMutationResponse{}, fmt.Errorf("cli: unsupported Loop node action %q", verb)
+		return contract.LoopMutationResponse{}, cliErrorf("cli: unsupported Loop node action %q", verb)
 	}
 }
 
@@ -276,7 +274,7 @@ func loopNodeResumeRequest(
 	trimmedPayload := strings.TrimSpace(payload)
 	if trimmedPayload != "" {
 		if !json.Valid([]byte(trimmedPayload)) {
-			return contract.LoopNodeResumeRequest{}, errors.New("cli: --payload must be valid JSON")
+			return contract.LoopNodeResumeRequest{}, cliErrorf("cli: --payload must be valid JSON")
 		}
 		request.Payload = json.RawMessage(trimmedPayload)
 	}
@@ -293,17 +291,17 @@ func optionalLoopNodeItem(cmd *cobra.Command, itemIndex int) (*int, error) {
 		return nil, nil
 	}
 	if itemIndex < 0 {
-		return nil, errors.New("cli: --item must be nonnegative")
+		return nil, cliErrorf("cli: --item must be nonnegative")
 	}
 	return &itemIndex, nil
 }
 
 func loopBulkNodeOutputBundle(response contract.LoopBulkNodeResponse) outputBundle {
 	summary := fmt.Sprintf(
-		"%d succeeded, %d skipped, %d failed.",
-		response.Succeeded,
-		response.Skipped,
-		response.Failed,
+		humanLabel("%s succeeded, %s skipped, %s failed."),
+		OutputHuman.count(response.Succeeded),
+		OutputHuman.count(response.Skipped),
+		OutputHuman.count(response.Failed),
 	)
 	bundle := loopOutputBundle(response, summary)
 	bundle.jsonl = func(cmd *cobra.Command) error {
@@ -315,8 +313,8 @@ func loopBulkNodeOutputBundle(response contract.LoopBulkNodeResponse) outputBund
 			item := &response.Results[idx]
 			rows = append(rows, []string{
 				item.NodeID,
-				strconv.Itoa(item.ItemIndex),
-				item.Outcome,
+				OutputHuman.count(item.ItemIndex),
+				OutputHuman.domainLabel(loopNodeStateDomain, item.Outcome),
 				stringOrDash(item.Code),
 				stringOrDash(item.Message),
 			})

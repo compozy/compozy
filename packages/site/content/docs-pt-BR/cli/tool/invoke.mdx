@@ -1,0 +1,67 @@
+---
+title: "compozy tool invoke"
+description: "Executar uma ferramenta do registro conforme a política do daemon"
+---
+
+## compozy tool invoke
+
+Executar uma ferramenta do registro conforme a política do daemon
+
+```
+compozy tool invoke <tool_id> [flags]
+```
+
+### Exemplos
+
+```
+  # Executar uma ferramenta com entrada JSON direta
+  compozy tool invoke compozy__tool_info --input '{"tool_id":"compozy__skill_view"}' -o json
+
+  # Executar uma ferramenta com JSON lido de um arquivo
+  compozy tool invoke compozy__tool_info --input-file ./input.json -o json
+
+  # Executar uma ferramenta com JSON lido de stdin
+  echo '{"tool_id":"compozy__skill_view"}' | compozy tool invoke compozy__tool_info -o json
+```
+
+### Opções
+
+```
+      --agent string                        Nome do agente para diagnóstico por escopo
+      --approval-token string               Token de aprovação de uso único para ferramentas que exigem aprovação
+      --correlation-id string               ID de correlação opcional
+  -h, --help                                ajuda para invoke
+      --input string                        Entrada JSON direta
+      --input-file string                   Caminho do arquivo JSON de entrada ou '-' para stdin
+      --sensitive-input-field stringArray   Caminho do campo de entrada a ocultar nos eventos
+      --session string                      ID da sessão para diagnóstico por escopo
+      --tool-call-id string                 ID opcional da chamada de ferramenta de origem
+      --turn-id string                      ID opcional do turno de origem
+      --workspace string                    Substituir workspace de diagnóstico (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy tool invoke <tool_id> -o json
+```

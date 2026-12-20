@@ -1,0 +1,497 @@
+---
+title: "DSL compozy.loop/v1"
+description: "Consulte o esquema de uma definição de Loop, com entradas declaradas, contrato, classes e tipos de nós, contrato das etapas de decisão e vínculos de início."
+---
+
+Uma definição de Loop é um **documento de dados serializável**. No disco, ela usa YAML `compozy.loop/v1` e não contém um programa de funções embutidas. O daemon a compila em uma forma resolvida para o coordenador e os executores. Autores e agentes leem e escrevem o YAML. Esta página descreve o esquema. Para a sintaxe de `{{ }}` e CEL nos campos, consulte a [gramática de referências](/docs/loops/reference-grammar).
+
+## Estrutura de nível superior
+
+```yaml
+apiVersion: compozy.loop/v1 # required — the only accepted value
+kind: Loop # required
+meta: { name, description, version, catalog }
+concurrency: forbid # forbid (default) | allow | queue
+inputs: {} # declared typed inputs
+contract: {} # goal, verification, stop model, terminal outcomes
+graph: { nodes: [], edges: [] } # the body DAG
+start: [] # how a run may be started
+```
+
+| Campo         | Obrigatório | Observações                                                                                                                                                                                  |
+| ------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`  | Sim         | Deve ser `compozy.loop/v1`.                                                                                                                                                                  |
+| `kind`        | Sim         | Deve ser `Loop`.                                                                                                                                                                             |
+| `meta`        | Sim         | `name`, `description`, `catalog`. O daemon controla `version`, que só aumenta.                                                                                                               |
+| `concurrency` | Não         | A opção `forbid` (padrão) rejeita outro início do mesmo Loop. A opção `allow` permite execuções em paralelo. A opção `queue` adia o início, com estado `queued`, em ordem de chegada (FIFO). |
+| `inputs`      | Não         | Mapa de entradas declaradas.                                                                                                                                                                 |
+| `contract`    | Sim         | O contrato de meta → verificação → parada.                                                                                                                                                   |
+| `graph`       | Sim         | `nodes` + `edges`.                                                                                                                                                                           |
+| `start`       | Não         | Vínculos de início. Por padrão, apenas início manual.                                                                                                                                        |
+
+O campo `meta.catalog` reúne os metadados disponíveis para consulta — `use_when`, `keywords` e `category`.
+
+## Entradas declaradas
+
+Cada entrada declara um tipo. Quem inicia a execução fornece os valores.
+
+```yaml
+inputs:
+  slug: { type: string, required: true }
+  implementer: { type: agent, default: code_implementer }
+  reviewer: { type: agent, default: code_reviewer }
+  worker_runtime:
+    {
+      type: runtime,
+      default:
+        {
+          provider: codex,
+          model: gpt-5.5-codex,
+          reasoning: high,
+          speed: fast,
+          acp_options: [{ id: thinking, bool_value: true }],
+        },
+    }
+  verify_command: { type: string, default: "" }
+  auto_commit: { type: boolean, default: false }
+  spec: { type: ref, ref: { kind: skill } }
+  release_token: { type: ref, ref: { kind: secret } }
+```
+
+| Tipo      | Aceita                                                    | Observações                                                                                                                                                   |
+| --------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `string`  | texto                                                     |                                                                                                                                                               |
+| `number`  | inteiro ou ponto flutuante                                |                                                                                                                                                               |
+| `boolean` | booleano                                                  |                                                                                                                                                               |
+| `file`    | texto                                                     | O sistema não oferece um seletor de arquivos nem verifica se o caminho existe.                                                                                |
+| `agent`   | nome exato de um agente                                   | O daemon consulta o catálogo de agentes do workspace.                                                                                                         |
+| `ref`     | nome exato de um recurso                                  | O campo `ref.kind` seleciona o catálogo para validação.                                                                                                       |
+| `runtime` | `{ provider?, model?, reasoning?, speed?, acp_options? }` | Um objeto parcial que pode ser vinculado diretamente ao runtime de uma ação. Cada opção ACP exige `id` e exatamente um dos campos `value_id` ou `bool_value`. |
+
+Os campos de cada entrada são `type` (obrigatório), `required` (padrão `false`), `description`, `default` e `ref` (para `type: ref`). Entradas de texto e tipos semelhantes também podem declarar `enum`. Essas opções têm precedência sobre o seletor do catálogo. O campo `ref.kind` aceita apenas `skill`, `loop`, `worktree`, `session`, `workspace` ou `secret`.
+
+O sistema resolve o valor efetivo de cada campo nesta ordem — entrada da execução, configuração do workspace, configuração global e valor padrão da definição. Logo antes de iniciar a simulação ou a execução, o daemon valida o valor selecionado. Ele verifica também a existência da entidade e a compatibilidade do runtime. Se houver falha, nenhuma execução começa e o daemon retorna `input_validation` com `{ loop, field, kind?, value?, origin, reason }`. Entradas de segredos expõem apenas nomes de referência e metadados do Vault. Os valores dos segredos nunca entram no catálogo nem no payload de erro.
+
+## O contrato
+
+```yaml
+contract:
+  goal: "Ship the tasks under {{ .inputs.slug }} and verify them."
+  definition_of_done: "All tasks pass their gates and the project's checks are green."
+  constraints: [] # optional guardrail statements
+  boundaries: [] # optional scope statements
+  stop_when: # optional CEL terminal condition; a scalar expression is also valid
+    expr: "generation >= 4"
+    on_eval_error: exit # fail | exit
+  verification: # gate criteria that decide "done"
+    - {
+        id: checks,
+        type: command,
+        check: "test -d artifacts/{{ .inputs.slug | shellQuote }}",
+        expect: exit_zero,
+      }
+  terminal_states: [done, no-op, blocked, failed, exhausted, stalled, canceled]
+  iteration_cap: 50 # A positive value sets the cap. Zero uses the configured default.
+  no_progress: { window: 3 }
+  budget: { tokens: 0, wall_clock_sec: 0, on_exceeded: halt } # 0 = off
+  runtime_defaults:
+    worker:
+      {
+        provider: codex,
+        model: gpt-5.4,
+        reasoning: high,
+        speed: fast,
+        acp_options: [{ id: thinking, bool_value: true }],
+      }
+    judge: { provider: claude, model: opus, speed: normal }
+  runtime_rules:
+    - match: { type: frontend, complexity: high }
+      runtime:
+        { model: gpt-5.5-codex, speed: normal, acp_options: [{ id: context, value_id: large }] }
+```
+
+O campo `verification` usa o mesmo formato de [critérios de decisão](#the-gate-contract) de um nó `gate`. O campo `stop_when` aceita uma string CEL ou o objeto estrito `{ expr, on_eval_error }`. Por padrão, um erro no predicado de continuação encerra a execução para que ela não permaneça ativa por engano. Defina `on_eval_error: fail` para encerrar a execução em `failed` nesse caso. A página de [proteções](/docs/loops/guardrails) descreve todas as regras de parada, incluindo `iteration_cap`, `no_progress` e `budget`. O campo `terminal_states` lista os sete resultados fixos. O campo opcional `contract.on_result` direciona o veredito do critério de conclusão com a mesma gramática de [`on_result`](#terminal-status-overrides) de uma etapa de decisão. Sem ele, uma rejeição do critério de conclusão agenda a próxima geração. O campo `runtime_defaults.worker` inicializa os campos do runtime do worker e `runtime_defaults.judge` inicializa os do avaliador. Cada item de `runtime_rules` corresponde a um `id` exato de tarefa, um `type`, uma `complexity` ou a combinação `type + complexity`. A combinação usa AND. Você não pode combinar `id` com outro seletor. A ordem de especificidade é `id > type + complexity > type > complexity`. As regras correspondentes combinam os campos do runtime e os IDs de opções ACP de forma independente. Entre regras de mesma especificidade, a mais recente prevalece apenas para os campos não vazios e os IDs de opções que define.
+
+Uma verificação `command` contém código de shell escrito pelo autor. Todo valor de runtime inserido em `check` deve terminar com `| shellQuote`, como no exemplo acima. A publicação e a simulação rejeitam substituições sem aspas para impedir que uma entrada, um payload de gatilho ou uma saída de nó introduza sintaxe de shell. Mantenha a ação do template fora de aspas simples, aspas duplas e escapes com barra invertida. A função `shellQuote` já fornece todas as aspas necessárias. Templates de comandos dinâmicos também rejeitam ações em comentários de shell e em construções `<<`, como heredocs e here-strings.
+
+O contrato pode reagir ao resultado final com `on_done`, `on_noop`, `on_blocked`, `on_failed`, `on_exhausted`, `on_stalled` e `on_canceled`. Cada lista contém [efeitos](/docs/loops/failure-handling#effects-observe-committed-truth). Os efeitos finais observam o resultado e nunca o alteram.
+
+## O grafo do corpo
+
+O campo `graph.nodes` contém uma lista de nós tipados. O campo `graph.edges` contém as arestas de dependência no formato `{ from, to }`. As arestas devem formar um grafo acíclico. O linter rejeita ciclos. Os IDs de nós seguem `^[a-z][a-z0-9_]*$`, em minúsculas e snake_case. Assim, o mesmo ID funciona em `{{ }}` e CEL sem escapes.
+
+Todos os nós compartilham os campos `id`, `class` e `kind`. Também aceitam os campos opcionais `session`, `timeout`, `deadline`, `retry`, `result_contract`, `on_error`, efeitos de ciclo de vida, `on_parent_close`, `harvest` e `produces`. Este último é um esquema JSON que declara a saída do nó para validar referências `nodes.<id>.output.*` nos nós seguintes.
+
+### Classes de nós
+
+| Classe    | Extensibilidade | Tipos                                                                      |
+| --------- | --------------- | -------------------------------------------------------------------------- |
+| `action`  | **aberta**      | `run-agent`, `run-loop`, `transform`, `goal` ou qualquer ID de ferramenta  |
+| `control` | fechada         | `fan-out`, `collect`, `branch`, `route`, `gate`, `wait`, `ask`, `sub-loop` |
+| `source`  | fechada         | `input`, `file-import`, `watch-source`, `watch-events`                     |
+
+### Nós de ação
+
+Quatro tipos de ação são reservados. Em todas as outras ações, `kind` é um **ID de ferramenta** literal (`compozy__*`, `ext__*` ou `mcp__*`), resolvido pelo registro de ferramentas do runtime. Assim, toda ferramenta nativa, de extensão ou MCP já pode ser usada como ação de Loop.
+
+| Tipo                      | Parâmetros                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `run-agent`               | `agent` (obrigatório), `prompt` (obrigatório), `output_schema?`, `cwd?`, `runtime?`, `allowed_tools?`, `max_turns?`, `await_subagents?`, `await_timeout_ms?` |
+| `run-loop`                | `loop` (nome), `inputs?`, `config_overrides?`, `mode: await` (padrão, aguarda em `awaiting_child`) ou `detach` (retorna `{loop_run_id}`)                     |
+| `transform`               | `map` — cada item usa `{from: <ns path>}`, `{value: <literal>}` ou `{template: "{{ }}"}`                                                                     |
+| `goal`                    | `agent`, `objective`, `judge`, `max_turns`, `on_exhausted?`, `output_schema`, `runtime?`. Consulte a [referência do nó de meta](/docs/loops/goal-node)       |
+| qualquer ID de ferramenta | `params` usa o esquema de entrada da própria ferramenta, com interpolação de templates. O campo `harvest` é opcional                                         |
+
+Um `run-loop` desvinculado retorna `{loop_run_id}`. Um `run-loop` com espera e sem `produces` mantém a saída final escalar existente (`child_loop_status:done` ou `child_loop_status:no-op`). Para usar a identidade do filho em um nó posterior, declare o resultado final completo.
+
+```yaml
+produces:
+  loop_run_id: string
+  status: string
+```
+
+Quando o filho termina com sucesso, `nodes.<id>.output.loop_run_id` contém o ID exato da execução filha e `nodes.<id>.output.status` contém `done` ou `no-op`. Um nó desvinculado só pode declarar `loop_run_id: string`. A validação rejeita outras declarações de saída de `run-loop` antes da execução. Execuções existentes mantêm as definições fixadas e os resultados armazenados.
+
+Defina `await_subagents: true` para manter o nó em execução até o fim dos subagentes mediados pelo host. O padrão é `false`. Isso exclui os subagentes nativos do provedor. O padrão de `await_timeout_ms` é `0`, que usa o tempo limite do nó ou da execução. Um valor positivo define uma espera menor, sujeita a esse limite. Valores negativos são inválidos. Se não houver nenhum dos dois limites, a espera máxima é de 30 minutos.
+
+Quando você ativa a opção, o resultado ganha `subagents` (um array de objetos que contêm apenas `id`, `status` e `tokens_used`), `subagents_complete` e `await_timed_out`. Essas chaves de resultado são reservadas e `output_schema` não pode declará-las. A falha de um filho torna `subagents_complete` falso sem causar falha no nó. Se o tempo se esgotar, o sistema retorna os estados atuais. Quando o nó termina, a sessão pai vinculada para junto com os filhos que ela gerencia. Se não houver subagentes, o resultado inclui um array vazio e `subagents_complete: true`. A saída estruturada mantém seus campos junto às chaves de agregação.
+
+Um nó `run-agent` com `output_schema` publica uma saída tipada. Assim, o nó seguinte pode referenciar `nodes.<id>.output.<field>` e encadear ações com segurança de tipos. O daemon valida o resultado estruturado exato do agente conforme esse esquema antes de concluir a execução. Ele repete a validação antes de publicar o sucesso do nó. Uma divergência gera `invalid_output`. Resultados grandes armazenados por referência ao conteúdo mantêm o mesmo valor estruturado. O daemon controla os sinais periódicos das concessões. Apenas o daemon responsável pode concluir uma execução ou registrar sua falha. Resultados de ações de Loop de até 16 KiB ficam no próprio payload. Para valores maiores aceitos, o sistema armazena uma referência ao conteúdo e expõe `result_ref` e `result_bytes` no payload da execução. Leia os bytes exatos com `compozy loop execution result`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result` ou `compozy__loop_execution_result`.
+
+O campo `tools.default_max_result_bytes` define o limite externo dos resultados de ações. Para ações com um ID de ferramenta literal, um limite menor no descritor tem precedência. O padrão configurado como zero aplica o teto de 16 MiB da plataforma. Resultados acima do limite efetivo ou resultados de ferramenta já marcados como truncados fazem o nó falhar com `action_result_too_large`. O diagnóstico indica o nó, a ferramenta, o total real de bytes, o limite efetivo e a próxima ação segura. Cada célula gerenciada de `run-agent` tem uma sessão do sistema. Um Loop iniciado por uma sessão registra a sessão de origem mais próxima como pai para fins de histórico, sem tomá-la emprestada. Quando a célula atinge um estado final, o sistema fecha o vínculo e enfileira uma parada persistente. Uma falha com nova tentativa agendada mantém o vínculo ativo até a célula atingir um estado final. Referências entre gerações mantêm a mesma estrutura declarada em todas as passagens. Na geração 1, `previous.generation` vale `0`. Antes de existir uma melhor candidata, `best.generation` vale `0`. As saídas dos nós usam os valores zero dos esquemas declarados e as listas de vereditos ficam vazias. Assim, o sistema pode renderizar um caminho de histórico válido tanto na geração inicial quanto nas correções com poucos nós. Use o número da geração para omitir texto que dependa de histórico. O campo `params.runtime` aceita um objeto literal `{ provider, model, reasoning, speed, acp_options }` ou uma única referência exata a uma entrada de runtime declarada. Cada item de `acp_options` exige `id` e exatamente um dos campos `value_id` ou `bool_value`.
+
+```yaml
+params:
+  runtime: "{{ .inputs.worker_runtime }}"
+```
+
+A interpolação de campos dentro de um objeto de runtime é inválida. Os campos do worker são resolvidos separadamente, da maior para a menor precedência. A ordem é regra da execução, frontmatter da tarefa importada, entrada de runtime referenciada, regra configurada, `params.runtime` literal, `runtime_defaults.worker` e, por fim, a definição do agente para os campos ainda vazios. O campo `resolved_runtime.source` identifica um valor referenciado como `input`. A especificidade das regras segue `id > type + complexity > type > complexity`. As regras correspondentes combinam campos escalares e IDs das opções ACP de forma independente. Uma regra posterior com a mesma especificidade só prevalece para os valores que define. Um filho `run-loop` resolve as próprias regras e nunca herda regras específicas da execução do pai.
+
+Use `run-loop.params.config_overrides` para aplicar uma camada de configuração de execução direta a um único filho. Ela aceita `await` e `detach`, tem precedência de configuração por execução e nunca altera a configuração armazenada do filho. Omitir o campo preserva os padrões atuais do filho e o repasse do ambiente do pai.
+
+O campo aceita apenas as mesmas chaves de `RunLoopRequest.config_overrides` — `human_gate_enabled`, `reattempt_strategy`, `enabled_checks_json`, `iteration_cap`, `budget_tokens`, `budget_wall_sec`, `budget_on_exceeded`, `no_progress_window`, `fan_out_width`, `gate_max_revisions`, `runtime_defaults`, `runtime_rules` e `environment`. Você não pode definir aqui as políticas `lifecycle` e `request_expire_after`, que cabem ao operador. Chaves desconhecidas e literais de tipos incorretos falham na validação antes do início do filho.
+
+```yaml
+- id: implement
+  class: action
+  kind: run-loop
+  params:
+    loop: build-feature
+    mode: await
+    config_overrides:
+      iteration_cap: 4
+      budget_tokens: "{{ .nodes.routing.output.remaining_tokens }}"
+      budget_wall_sec: 7200
+      budget_on_exceeded: halt
+      reattempt_strategy: halt
+      environment: { mode: worktree, worktree_ref: "{{ .inputs.worktree_ref }}" }
+      runtime_rules: "{{ .nodes.routing.output.runtime_rules }}"
+      enabled_checks_json:
+        quality: { enabled: true }
+```
+
+Uma referência exata mantém o tipo JSON de origem. O orçamento de tokens continua como número e as regras de runtime continuam como array. Consulte a [Gramática de referências](/docs/loops/reference-grammar#typed-direct-references). Nós de ferramentas de extensão resolvem caminhos relativos a partir da worktree ou do diretório selecionado. O ID do workspace permanece o mesmo. Uma sessão vinculada a uma worktree também a usa em chamadas de extensões hospedadas. Informe caminhos relativos a essa raiz.
+
+As sessões `run-agent` usam a definição do agente de destino e os padrões do workspace para determinar a política de permissões. O campo `allowed_tools` só pode restringir o acesso. Cada valor da lista deve ser um ID de ferramenta canônico já permitido pelo perfil resolvido do agente. Uma ferramenta desconhecida ou que amplie as permissões faz o sistema rejeitar a execução do nó de forma determinística antes que uma sessão sem essas restrições possa iniciar. O sistema fixa a restrição no perfil de criação da sessão gerenciada. Reutilizar um vínculo com uma lista explícita diferente de ferramentas gera um erro de incompatibilidade de vínculo. Uma lista equivalente reutiliza a sessão. Quando a política recusa uma ferramenta, a falha da ação do Loop inclui `allowed_tools_policy_violation`, a ferramenta recusada e orientações de recuperação.
+
+### Nós de controle
+
+| Tipo       | Finalidade                                                  | Campos principais                                                                                                                |
+| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `fan-out`  | Executa um lote de ramificações sobre uma coleção           | `collection`, `filter?`, `batch_size` (padrão 1), `max_parallel`, `max_fan_out` positivo                                         |
+| `collect`  | Barreira de junção que aguarda as ramificações distribuídas | —                                                                                                                                |
+| `branch`   | Escolhe uma rota com base em uma condição CEL               | `condition` (arestas para verdadeiro e falso), `on_eval_error: fail \| exit` opcional                                            |
+| `route`    | Seleciona exatamente um caminho adiante                     | `routes: [{when, to}]` em ordem e `default` obrigatório                                                                          |
+| `gate`     | Verifica critérios e escolhe uma rota                       | `criteria`, `verdict_policy`, `on_result`, `max_revisions`                                                                       |
+| `sub-loop` | Um Loop aninhado no próprio corpo                           | `body` (grafo) + `contract`                                                                                                      |
+| `wait`     | Aguarda um prazo ou um evento persistente                   | `params` exige exatamente um dos campos `for`, `until` ou `event`. Os campos `expect`, `ahead_arrival` e `expires` são opcionais |
+
+O nó `fan-out` expõe `item` e `index` no escopo da ramificação. Com `batch_size: 1`, a unidade é um único elemento. Acima desse valor, é uma fatia do array. Use `bind_as` e `index_as` para dar nomes distintos a distribuições aninhadas. Se houver um `filter`, o Loop o avalia uma vez por elemento de origem com `item`, o `index` de origem e os aliases da própria distribuição. Apenas os elementos que correspondem ao filtro entram nos lotes e na contagem de `max_fan_out`. Por padrão, erros de avaliação fazem a distribuição falhar. Defina `on_eval_error: exit` para encerrar o Loop nesse caso.
+
+A estratégia padrão é `wait_all`. A estratégia `fail_fast` termina na primeira falha definitiva e `race` aceita a linha bem-sucedida de menor índice. A estratégia `best_effort` exige um valor mínimo e uma declaração explícita de que resultados ausentes são aceitáveis.
+
+```yaml
+- id: inspect_files
+  class: control
+  kind: fan-out
+  collection: "{{ .nodes.changed.output.files }}"
+  bind_as: file
+  index_as: file_index
+  strategy:
+    kind: best_effort
+    threshold: 66%
+    missing: acceptable
+```
+
+Os valores mínimos usam um percentual como `66%` ou uma quantidade como `{ count: 2 }`. Uma coleta pode resultar em `succeeded`, `partial` ou `failed`. A saída contém `total`, `succeeded`, `failed`, `canceled`, `coverage_rate` e `partial`. Leia as contagens em tempo real por `nodes.<fan-out-id>.progress.*`. Dentro do corpo dessa distribuição, use a forma curta `progress.*`. Os campos disponíveis são `total`, `succeeded`, `failed`, `canceled`, `running`, `pending`, `settled`, `success_rate` e `failure_rate`. Em uma coleção vazia, as taxas valem `0`.
+
+Por padrão, os predicados de roteamento fazem o nó falhar se a avaliação CEL falhar. Um nó `branch` ou um nó `watch-events` com filtro pode definir `on_eval_error: exit` para encerrar o Loop com sucesso nesse caso. Predicados com custo a partir de 80% do limite CEL configurado geram um aviso persistente. Exceder o limite é um erro de definição tratado pela mesma política.
+
+### Junção de ramificações e condições obrigatórias
+
+Um nó com várias arestas de entrada aguarda **a conclusão bem-sucedida de todos os predecessores**. Caminhos ignorados satisfazem essa barreira de dependências. Quando a condição de `branch` é falsa, o nó marca seus descendentes exclusivos como `branch_skipped`. Um nó `route` marca os caminhos que não selecionou como `route_not_taken`. A marca se propaga apenas enquanto todos os caminhos de entrada forem ignorados. Uma junção compartilhada continua apta a executar se outro caminho estiver ativo. A junção combina caminhos alternativos. Ela **não** exige que as condições de todas as ramificações sejam verdadeiras e aguarda os demais predecessores quando o primeiro termina.
+
+Por exemplo, se `true_path` tiver sucesso e `false_path` ficar em `branch_skipped`, a junção compartilhada `join` executa depois que ambos terminam. Um nó ignorado pode ter `status: succeeded` com uma marca em `output_ref` que indica que foi ignorado. O status por si só não comprova que a ação executou. Falhas sem tratamento ainda bloqueiam as dependências normais de sucesso. Apenas uma rota explícita de erro ou `allow_fail` absorve essas falhas.
+
+Para exigir várias condições antes de uma gravação ou aprovação, combine-as em um único `branch` e torne-o o **único predecessor** do nó protegido. Neste exemplo completo, o sistema ignora `publish` a menos que as duas entradas sejam verdadeiras.
+
+```yaml
+apiVersion: compozy.loop/v1
+kind: Loop
+meta: { name: guarded-delivery }
+start: [{ kind: cli }, { kind: uds }]
+inputs:
+  security_ok: { type: boolean, required: true }
+  approval_ok: { type: boolean, required: true }
+contract:
+  goal: Publish only after both checks pass
+  definition_of_done: Delivery decision settled
+  iteration_cap: 1
+  stop_when: "generation >= 1"
+graph:
+  nodes:
+    - id: all_required
+      class: control
+      kind: branch
+      condition: "inputs.security_ok && inputs.approval_ok"
+    - id: publish
+      class: action
+      kind: transform
+      params: { map: { published: { value: true } } }
+      produces: { published: boolean }
+  edges:
+    - { from: all_required, to: publish }
+```
+
+Execute com `--input security_ok=true --input approval_ok=false` para ver o sistema ignorar `publish`. Defina ambas as entradas como `true` para executá-lo. Substitua a transformação do exemplo pela sua ação de gravação ou etapa de decisão. Mantenha as verificações obrigatórias no caminho protegido. Uma aresta de entrada adicional pode reativar o nó protegido. Para condições que dependem de trabalho anterior, use campos explícitos e tipados do resultado no predicado AND. Verificar apenas `nodes.<id>.status` é insuficiente.
+
+Um nó `route` avalia as condições CEL na ordem de declaração e segue a primeira que corresponder. Se nenhuma corresponder, segue a opção obrigatória `default`. Cada destino deve ser uma aresta direta e exclusiva para um nó adiante. Uma condição inválida gera `predicate_evaluation_failed` e impede o avanço, sem acionar a rota padrão. Nós exclusivos de um caminho não selecionado registram `route_not_taken` como evidência persistente. O sistema não os avalia nem agenda. Isso inclui as etapas de decisão. As junções compartilhadas posteriores permanecem ativas. Inspecione a decisão no status do Loop, na lista de nós e em `route_causes`.
+
+```yaml
+- id: classify
+  class: control
+  kind: route
+  routes:
+    - when: nodes.score.output.value >= 0.8
+      to: publish
+    - when: nodes.score.output.value >= 0.5
+      to: revise
+  default: reject
+```
+
+### Campos de confiabilidade dos nós
+
+| Campo                                            | Contrato                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `timeout`                                        | Limite opcional para uma tentativa.                                                                          |
+| `deadline`                                       | Limite total opcional para as tentativas e os intervalos entre elas. Deve ser igual ou superior a `timeout`. |
+| `retry.max_attempts`                             | Total de tentativas, inclusive a primeira. O valor `0` desativa novas tentativas automáticas.                |
+| `retry.on_failure`                               | Comportamento de novas tentativas da família do nó, quando disponível.                                       |
+| `retry.backoff.{base,max}`                       | Intervalo limitado antes de tentar de novo.                                                                  |
+| `retry.non_retryable`                            | Classes de falha para as quais o nó não deve tentar de novo.                                                 |
+| `result_contract.{failure_field,message_field?}` | Lê uma falha no nível da aplicação em um payload que, fora isso, indica sucesso.                             |
+| `on_error`                                       | Exatamente uma das opções `route` ou `allow_fail`. O campo opcional `effects` permite observar a decisão.    |
+| `on_retry`, `on_success`, `on_pause`             | Efeitos dessas transições de nó já registradas.                                                              |
+| `on_timeout`, `on_cancel`, `on_quarantine`       | Efeitos dessas transições de nó já registradas.                                                              |
+| `on_parent_close`                                | Política de `run-loop` com espera — `terminate` ou `abandon`.                                                |
+
+Apenas as classes `transport` e `attempt_timeout` permitem novas tentativas automáticas. Ações mecânicas herdam os padrões da família. Os nós `run-agent` e `run-loop` exigem um `retry` explícito no nó. O nó `goal` não usa a política genérica de novas tentativas. Consulte a precedência, a classificação e as garantias de entrega em [Tratamento de falhas](/docs/loops/failure-handling).
+
+### Controle de espera persistente
+
+```yaml
+- id: wait_for_completion
+  class: control
+  kind: wait
+  params:
+    event: { kind: loop.execution.completed }
+    ahead_arrival: consume_on_entry
+```
+
+Os tipos de evento devem constar no [catálogo de eventos de hooks](/docs/hooks/event-catalog). Execute `compozy hooks events` para consultar o catálogo ativo do daemon antes de criar uma assinatura.
+
+Escolha exatamente uma origem da espera — `for` (duração), `until` (data e hora) ou `event` (assinatura). O campo `expect` contém o esquema JSON do payload de retomada manual ou por evento. O campo `ahead_arrival` aceita `consume_on_entry` ou `reject`. O campo `expires.after` é opcional. Quando o prazo expira, o sistema pode enfileirar efeitos `escalate`, seguir para um nó da definição ou fazer ambos. Sem `expires`, a espera continua por tempo indeterminado.
+
+### Nós de origem
+
+| Tipo           | Finalidade                                                                    | Campos principais                            |
+| -------------- | ----------------------------------------------------------------------------- | -------------------------------------------- |
+| `input`        | Expõe ao grafo uma entrada declarada                                          | `input_ref`                                  |
+| `file-import`  | Cria uma coleção finita a partir de arquivos                                  | `pattern`, `parse: json \| text`, `produces` |
+| `watch-source` | Aguarda um sinal externo e inicia um ciclo                                    | `watch` (spec)                               |
+| `watch-events` | Reativa o Loop em resposta a um evento interno do CompozyOS e inicia um ciclo | `events` (lista de assinaturas)              |
+
+Uma definição com um nó `watch-source` é um **Loop de monitoramento**. O padrão é `iteration_cap: 0` e o estado entre ciclos é `watching`. Consulte [Como estender Loops](/docs/loops/extensions#watch-sources).
+
+### Fonte watch-events
+
+Um nó `watch-events` coloca o Loop em espera sem custo e o reativa quando o sistema registra um **evento interno do CompozyOS**. Pode ser um resultado de execução de Loop, a conclusão de um nó, o fim de um Loop ou uma execução de automação. É a variante de `watch-source` orientada a eventos. A fonte `watch-source` consulta um sinal _externo_ por meio de uma extensão. A fonte `watch-events` observa os registros persistentes do próprio CompozyOS. O despacho do hook serve apenas como aviso. Na reativação, o sistema sempre recompõe o lote correspondente a partir do registro que só aceita acréscimos. Assim, a assinatura resiste a períodos de indisponibilidade do daemon e à perda de hooks.
+
+O nó contém uma lista tipada `events`. Cada assinatura informa um `kind` de hook compatível e um `filter` opcional. Esse filtro é uma expressão [CEL](/docs/loops/reference-grammar) sobre `event`, `inputs` e `nodes`. O sistema combina várias assinaturas com OR. Um `filter` vazio aceita todos os eventos desse tipo no workspace do Loop.
+
+```yaml
+graph:
+  nodes:
+    - id: on_execution_done
+      class: source
+      kind: watch-events
+      events:
+        - kind: loop.execution.completed
+          filter: "event.execution_id == inputs.execution_id"
+        - kind: loop.terminal
+    - id: react
+      class: action
+      kind: run-agent
+      params:
+        { agent: "{{ .inputs.responder }}", prompt: "Handle {{ .nodes.on_execution_done.output }}" }
+  edges:
+    - { from: on_execution_done, to: react }
+```
+
+O lote correspondente fica disponível em `nodes.<id>.output` para os nós seguintes. Aplique uma distribuição ao lote para processar cada evento. Um Loop com um nó `watch-events` mantém o estado `watching` entre reativações e, ao contrário de `watch-source`, **nunca fica estagnado por silêncio**. Sua configuração padrão ainda usa o perfil de entrega, com o valor de reserva original `iteration_cap: 50`. Defina `iteration_cap: 0` na configuração específica do Loop quando ele precisar executar sem limite de iterações. O Loop aguarda até que um evento corresponda ao filtro.
+
+**Tipos compatíveis.** Na publicação, o sistema valida `events[].kind` conforme o registro de watch-events. Um tipo removido de Task ou Coordinator gera o erro de lint `watch_event_retired`. Qualquer outro tipo incompatível gera `watch_events_kind_unsupported`. Filtros CEL que leem campos removidos (`event.task_id`, `event.payload.task_id` ou `event.payload.task_run_id`) falham no lint com `watch_field_retired`. Use `event.execution_id`. Só é possível assinar hooks de **observação após a mudança de estado**. O sistema rejeita hooks `pre_*` que admitem execução síncrona. O monitoramento observa o estado já registrado sem interceptar a mudança.
+
+| Família      | Tipos                                                                                      | Registro de reprodução        |
+| ------------ | ------------------------------------------------------------------------------------------ | ----------------------------- |
+| `loop`       | `loop.terminal`, `loop.node.terminal`, `loop.execution.completed`, `loop.execution.failed` | `loop_run_events`             |
+| `automation` | `automation.run.completed`, `automation.run.failed`                                        | `automation_runs`             |
+| `event`      | `event.post_record`                                                                        | `session_events:<session_id>` |
+
+Assinaturas de `event.post_record` devem restringir `event.session_id` por igualdade. Caso contrário, o lint retorna `watch_events_filter_too_broad`. A saída inclui metadados como `record_type`, `sequence`, `turn_id`, `agent_name` e `session_id`. O sistema nunca copia o conteúdo do registro para o lote de watch-events. O seletor de tipo e o texto do erro de lint sempre indicam o conjunto de tipos aceitos conforme o registro. Assim, a gramática permanece a mesma quando entram novas famílias.
+
+O modelo de leitura da espera mostra as assinaturas ativas, os cursores por stream e a última reativação. Ele aparece nos detalhes da execução (`compozy loop status --run-id <run-id> -o json`, HTTP/UDS e página da execução na Web) apenas enquanto o Loop aguarda eventos.
+
+## O contrato das etapas de decisão
+
+Um nó `gate` e o campo `verification` do contrato contêm uma lista de **critérios** tipados. Cada critério deve ser um objeto tipado. Uma string simples não basta. Sempre que possível, substitua verificações vagas por um `command`.
+
+| `type` do critério | Campos                                                                    | Emite veredito? |
+| ------------------ | ------------------------------------------------------------------------- | --------------- |
+| `command`          | `check` (comando), `expect` (por exemplo, `exit_zero`), `metric` opcional | Não             |
+| `agent-judge`      | `agent`, `rubric` (template `{{ }}`), `runtime` e `metric` opcionais      | Sim             |
+| `human`            | `prompt`. O campo `metric` não é permitido                                | Sim             |
+| `extension`        | `tool` (ID da ferramenta), `inputs`, `metric` opcional                    | Não             |
+
+O campo `verdict_policy` define como a etapa toma a decisão.
+
+- `revise_until_clean` — repete até os critérios passarem. **Exige pelo menos um critério `agent-judge` ou `human`** como fonte de veredito. Caso contrário, o linter rejeita a política com `verdict_policy_requires_judge`.
+- `fixed_passes` — exige um número fixo de execuções bem-sucedidas para etapas que usam apenas comandos.
+
+Um veredito de `agent-judge` emite **impedimentos** como objetos `{ id, note }`. O conjunto de `id` é essencial. A [assinatura de estagnação](/docs/loops/guardrails#the-two-no-progress-axes) compara as repetições desse conjunto ao longo da janela sem progresso. Uma resposta malformada do avaliador exige revisão e nunca gera aprovação silenciosa. O campo `on_result` associa um veredito (`pass`, `fail`, `blocked`, `approval`, `error`, `timeout`, `invalid_output`) a `continue`, `revise`, `next_generation`, `escalate`, `halt`, a um destino direto adiante no corpo indicado por `{ route: node_id }` ou a uma substituição de estado final indicada por `{ action: halt, terminal_status: <state> }`. O sistema rejeita a ação removida `branch`. O veredito `approval` aceita apenas `escalate` ou `halt`. Não é possível usar uma rota em formato de objeto para ignorar uma aprovação pendente. O campo `max_revisions` limita as revisões antes de a etapa falhar. Um valor em `agent-judge.runtime` substitui `runtime_defaults.judge` campo a campo apenas para esse critério. As regras de runtime das tarefas nunca se aplicam aos avaliadores.
+
+### Substituições de status final
+
+Uma ação `halt` simples encerra a execução em `failed`. Use o formato de objeto para escolher o status final. Por exemplo, encerre uma execução em `blocked` quando uma etapa de decisão encontrar trabalho que ela não consegue realizar.
+
+```yaml
+on_result:
+  fail: { action: halt, terminal_status: blocked }
+  error: { action: halt, terminal_status: failed }
+```
+
+- O campo `terminal_status` só é válido com `action: halt`.
+- O valor deve ser um dos sete resultados finais (`done`, `no-op`, `blocked`, `failed`, `exhausted`, `stalled`, `canceled`). Se a definição declarar `contract.terminal_states`, o valor também deve aparecer nessa lista. O linter informa o resultado das duas verificações.
+- Omitir a chave mantém os padrões. A ação `halt` termina em `failed` e um veredito `blocked` termina em `blocked`.
+
+A etapa de verificação do critério de conclusão do contrato aceita a mesma gramática em `contract.on_result`. Como ela não tem destinos adiante, o sistema rejeita `{ route: node_id }` nesse campo. É necessário pelo menos um critério em `contract.verification` porque o sistema ignora a etapa de conclusão se não houver critérios.
+
+```yaml
+contract:
+  terminal_states: [done, blocked, failed]
+  verification:
+    - { id: checks, type: command, check: "make check", expect: exit_zero }
+  on_result:
+    fail: { action: halt, terminal_status: blocked }
+    error: { action: halt, terminal_status: failed }
+```
+
+Os comandos `loop status` e `loop runs` informam a causa final em `run.terminal` (`status`, `cause`, `reason_code`, `gate_id`, `node_id`, `message`, `at`).
+
+### Critérios de métrica
+
+Adicione `metric` a um critério automático quando um Loop precisar melhorar uma única pontuação escalar sem aceitar regressões. O bloco exige `direction`. O campo `min_delta` é opcional e tem valor padrão `0`, que ainda exige uma melhora estrita.
+
+```yaml
+- id: quality
+  class: control
+  kind: gate
+  criteria:
+    - id: acceptance_score
+      type: agent-judge
+      agent: reviewer
+      rubric: >
+        Score the candidate from 0 to 1 against the definition of done. Approve only when the
+        cited evidence supports every required outcome.
+      metric:
+        direction: maximize
+        min_delta: 0.05
+  verdict_policy: revise_until_clean
+  on_result:
+    fail: revise
+  max_revisions: 8
+```
+
+A gramática admite apenas as opções a seguir.
+
+- O campo `direction` aceita `maximize` ou `minimize`.
+- O valor de `min_delta` deve ser finito e não negativo.
+- Uma definição aceita no máximo um critério de métrica. Ratchets com vários objetivos não fazem parte de `compozy.loop/v1`.
+- Critérios `command`, `agent-judge` e `extension` podem declarar uma métrica. Critérios `human` não podem.
+- Uma pontuação obrigatória ausente ou não finita gera `invalid_output`. Ela nunca passa na verificação nem substitui a melhor geração.
+
+Cada avaliador tem um contrato de resposta tipado.
+
+| Critério      | Contrato de pontuação                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`     | A saída padrão deve conter exatamente um objeto JSON sem campos extras, por exemplo `{"score":0.72}`. A condição de sucesso configurada para o comando ainda determina a aprovação ou a falha. |
+| `agent-judge` | O objeto de veredito obrigatório ganha o campo numérico `score`. Ele continua a incluir `verdict`, `blocking_issues` e, em caso de aprovação, `evidence` com conteúdo.                         |
+| `extension`   | A saída estruturada da ferramenta ganha o campo numérico `score` ao lado de `verdict`. Os campos `blocking_issues` e `evidence` continuam disponíveis.                                         |
+
+A pontuação participa do [ratchet](/docs/loops/ratchet). Uma candidata só passa a ser a melhor quando o veredito agregado da etapa indica aprovação e a pontuação é finita. A melhora em relação à referência atual deve ser de pelo menos `min_delta` na direção declarada.
+
+## Validação e procedência do runtime
+
+O comando `compozy loop validate --workspace <ref> --file <path>` valida os valores de runtime da definição. O comando `compozy loop run --dry-run` e o envio normal validam o runtime efetivo após resolver as camadas do workspace, dos valores salvos e da execução. O daemon repete a verificação imediatamente antes de criar o vínculo. Em caso de falha, o sistema retorna itens estruturados de `runtime_validation` e não inicia nenhum processo ACP.
+
+Repita a opção `--runtime` para definir padrões e regras por execução. A expressão é `provider/model@reasoning:speed=normal|fast`. Use `-` para deixar o provedor ou o modelo sem valor e `-/-:speed=fast` para definir apenas a velocidade. IDs de modelos podem conter barras adicionais. O campo `speed` independe do provedor. Não codifique o modo rápido no ID do modelo. Os detalhes da execução mostram o `resolved_runtime` final aplicado na vinculação, a origem de cada campo e o resultado da seleção de velocidade (`applied`, `unsupported` ou `rejected`). Esses dados estão disponíveis pela CLI, por HTTP/UDS, nas ferramentas nativas, por SSE e no inspetor de execução da Web em modo somente leitura.
+
+## Vínculos de início
+
+O campo `start` lista os tipos que podem iniciar uma execução. Os tipos declarados formam uma lista de permissões somente leitura. O [catálogo](/docs/loops/catalog) e as telas de detalhes mostram cada tipo como uma etiqueta.
+
+```yaml
+start:
+  - { kind: manual }
+  - { kind: cli }
+  - { kind: http }
+  - { kind: uds }
+  - { kind: native_tool }
+  - { kind: schedule } # hands-free starts via automation
+```
+
+Os tipos disponíveis são `manual`, `cli`, `http`, `uds`, `native_tool`, `schedule`, `trigger`, `webhook` e `extension`. Os inícios automáticos (`schedule`, `trigger`, `webhook`) usam os recursos existentes de [automação](/docs/automation) do CompozyOS. Um `Trigger` ou `Job` aponta para o Loop com entradas tipadas. Uma fonte watch-source é um nó do corpo e **nunca** um vínculo de início.
+
+## Padrões de configuração
+
+A seção `[loops.defaults.<kind>]` de `config.toml` inicializa novos Loops do tipo correspondente (`delivery` ou `watch`). Esses padrões pertencem à camada de configuração `RestartRequired`, separada do armazenamento de [configuração](/docs/loops/configure) por Loop.
+
+| Chave                   | `delivery` | `watch` |
+| ----------------------- | ---------- | ------- |
+| `iteration_cap`         | 50         | 0       |
+| `no_progress.window`    | 3          | 2       |
+| `gates.max_revisions`   | 10         | —       |
+| `budget.tokens`         | 0          | 0       |
+| `budget.wall_clock_sec` | 0          | 0       |
+| `budget.on_exceeded`    | `halt`     | `halt`  |
+| `fan_out_width`         | 4          | 2       |
+
+A validação na gravação rejeita valores negativos de `fan_out_width`. Valores positivos não têm um teto global no daemon. O sistema resolve a configuração efetiva campo a campo a partir dos valores internos, da definição, da família `[loops.defaults.*]` correspondente, do ambiente herdado do pai, da configuração salva do Loop e das substituições da execução. Um valor positivo de `contract.iteration_cap` tem precedência sobre `[loops.defaults.*]`. O campo `effective_config.sources` identifica a origem lógica que prevaleceu para cada JSON Pointer. Campos com limite ficam restritos aos tetos documentados. Consulte [Configurar](/docs/loops/configure).
+
+Para um filho de revisão cujo resultado possa ser reaproveitado após a recuperação, reserve uma entrada opcional `reviewed_worktree` do tipo string JSON. Ela deve conter um objeto JSON com exatamente `worktree_id`, `include_paths` e `fingerprint`. Antes da revisão original, obtenha o ID canônico, a lista completa de arquivos selecionados e a impressão digital SHA-256 de um plano `compozy worktree exit --include` com escopo definido. Passe a string JSON por `run-loop.params.inputs.reviewed_worktree`. Uma referência exata no template preserva seu valor. A definição do filho deve declarar essa entrada opcional do tipo string JSON.
+
+Para reaproveitar o resultado, as entradas originais salvas do filho devem ser iguais às entradas recompostas do pai. Depois, o sistema verifica de forma independente o repositório, a branch, o HEAD, os bytes selecionados e o índice da worktree registrada. Um slug de tarefa ou caminho mutável não basta. Sem a comprovação original ou com uma comprovação desatualizada, a revisão ocorre normalmente. A recuperação nunca substitui a impressão digital revisada por outra recém-calculada. A comprovação aceita de 1 a 4.096 caminhos exatos de arquivos selecionados e rejeita campos desconhecidos no objeto.
+
+## Visualizações de resultados de ferramentas nativas
+
+Um nó de ação nativa seleciona `compact` (padrão) ou `full` com um valor literal de `params.result_view`. Templates falham com `result_view_not_literal`. A visualização selecionada determina o lint de referências, as correções de saída, os esquemas de resposta da revisão e o contrato fixado. Edições durante a revisão não podem alterá-la. Se um hook tentar mudá-la, a chamada falha com `tool_denied` e o motivo `result_view_pinned`. Consulte [Visualizações de resultados](/docs/tools/result-views#loops).

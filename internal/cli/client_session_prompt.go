@@ -23,9 +23,9 @@ const (
 	promptFinishEventName  = "finish"
 )
 
-var errSessionPromptBodyTooLarge = errors.New("session prompt response exceeds size limit")
+var errSessionPromptBodyTooLarge = cliErrorf("session prompt response exceeds size limit")
 
-var errSessionPromptStreamIncomplete = errors.New("session prompt stream ended before a terminal event")
+var errSessionPromptStreamIncomplete = cliErrorf("session prompt stream ended before a terminal event")
 
 type sessionPromptStreamState struct {
 	terminal bool
@@ -90,7 +90,7 @@ func (c *daemonClient) doSessionPromptAs(
 			var payload AgentEventRecord
 			if len(event.Data) > 0 {
 				if err := json.Unmarshal(event.Data, &payload); err != nil {
-					return fmt.Errorf("cli: decode prompt event: %w", err)
+					return wrapCLIError("cli: decode prompt event", err)
 				}
 			}
 			if payload.Type == "" {
@@ -115,7 +115,7 @@ func (c *daemonClient) doSessionPromptAs(
 	}
 	var responseBody contract.SendPromptResultResponse
 	if err := json.Unmarshal(body, &responseBody); err != nil {
-		return SessionPromptRecord{}, fmt.Errorf("cli: decode %s %s response: %w", method, path, err)
+		return SessionPromptRecord{}, wrapCLIError("cli: decode %s %s response", err, method, path)
 	}
 	return SessionPromptRecord{Prompt: responseBody.Prompt, Goal: responseBody.Prompt.Goal}, nil
 }
@@ -182,7 +182,7 @@ func (c *daemonClient) StreamPromptSessionAs(
 		return err
 	}
 	if !json.Valid(body) {
-		return fmt.Errorf("cli: decode POST %s response: invalid JSON", path)
+		return cliErrorf("cli: decode POST %s response: invalid JSON", path)
 	}
 	if handler == nil {
 		return nil
@@ -214,7 +214,7 @@ func (s *sessionPromptStreamState) observe(event SSEEvent) error {
 	}
 	if len(event.Data) > 0 {
 		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			return fmt.Errorf("cli: decode prompt stream event: %w", err)
+			return wrapCLIError("cli: decode prompt stream event", err)
 		}
 	}
 	eventType := cmp.Or(strings.TrimSpace(payload.Type), strings.TrimSpace(event.Event))
@@ -225,10 +225,12 @@ func (s *sessionPromptStreamState) observe(event SSEEvent) error {
 		if message == "" && payload.Failure != nil {
 			message = strings.TrimSpace(payload.Failure.Summary)
 		}
+		var failureErr error
 		if message == "" {
-			message = "daemon reported a terminal prompt failure"
+			failureErr = cliErrorf("cli: session prompt stream failed: daemon reported a terminal prompt failure")
+		} else {
+			failureErr = cliErrorf("cli: session prompt stream failed: %s", message)
 		}
-		failureErr := fmt.Errorf("cli: session prompt stream failed: %s", message)
 		if payload.Failure != nil && payload.Failure.ReasonCode == store.FailureReasonPromptStreamIncomplete {
 			failureErr = errors.Join(errSessionPromptStreamIncomplete, failureErr)
 		}
@@ -265,17 +267,17 @@ func readSessionPromptBody(body io.Reader) ([]byte, error) {
 	payload, readErr := io.ReadAll(io.LimitReader(body, sessionPromptBodyLimit+1))
 	drainErr := discardResponseBodyBounded(body)
 	if drainErr != nil {
-		drainErr = fmt.Errorf("cli: drain session prompt response: %w", drainErr)
+		drainErr = wrapCLIError("cli: drain session prompt response", drainErr)
 	}
 	if readErr != nil {
-		return nil, errors.Join(fmt.Errorf("cli: read session prompt response: %w", readErr), drainErr)
+		return nil, errors.Join(wrapCLIError("cli: read session prompt response", readErr), drainErr)
 	}
 	if len(payload) > sessionPromptBodyLimit {
 		return nil, errors.Join(
-			fmt.Errorf(
-				"cli: session prompt response exceeds %d bytes: %w",
-				sessionPromptBodyLimit,
+			wrapCLIError(
+				"cli: session prompt response exceeds %d bytes",
 				errSessionPromptBodyTooLarge,
+				sessionPromptBodyLimit,
 			),
 			drainErr,
 		)

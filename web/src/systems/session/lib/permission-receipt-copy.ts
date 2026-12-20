@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 /**
  * One-line decision copy for a permission receipt.
  *
@@ -68,47 +70,52 @@ function isAlwaysDecision(decision: PermissionDecision): boolean {
  * by nobody in particular stays the bare "Allowed" the board authored; a refusal
  * names you only when the daemon says an operator answered.
  */
-function decisionLead(decision: PermissionDecision, actor: PermissionDecisionActor): string {
+function decisionLead(
+  decision: PermissionDecision,
+  actor: PermissionDecisionActor,
+  locale: Locale
+): string {
   if (isAllowDecision(decision)) {
     switch (actor) {
       case "agent":
-        return "Allowed by another agent";
+        return m.transcript_status_allowed_by_another_agent({}, { locale });
       case "runtime":
-        return "Allowed by the runtime";
+        return m.transcript_status_allowed_by_the_runtime({}, { locale });
       case "rule":
-        return "Allowed by an exception";
+        return m.transcript_status_allowed_by_an_exception({}, { locale });
       case "policy":
-        return "Allowed by the permission level";
+        return m.transcript_status_allowed_by_the_permission_level({}, { locale });
       default:
-        return "Allowed";
+        return m.transcript_status_allowed({}, { locale });
     }
   }
   switch (actor) {
     case "you":
-      return "Not allowed by you";
+      return m.transcript_status_not_allowed_by_you({}, { locale });
     case "agent":
-      return "Not allowed by another agent";
+      return m.transcript_status_not_allowed_by_another_agent({}, { locale });
     case "runtime":
-      return "Not allowed by the runtime";
+      return m.transcript_status_not_allowed_by_the_runtime({}, { locale });
     case "timeout":
-      return "Timed out before anyone answered";
+      return m.transcript_status_timed_out_before_anyone_answered({}, { locale });
     case "repeat":
-      return "Not allowed again: the same request was already refused";
+      return m.transcript_status_not_allowed_again_the_same_request_was_already({}, { locale });
     case "rule":
-      return "Not allowed by an exception";
+      return m.transcript_status_not_allowed_by_an_exception({}, { locale });
     case "policy":
-      return "Not allowed by the permission level";
+      return m.transcript_status_not_allowed_by_the_permission_level({}, { locale });
     default:
-      return "Not allowed";
+      return m.transcript_status_not_allowed({}, { locale });
   }
 }
 
-const ALWAYS_SCOPE = " for this project and this agent";
+const getAlwaysScope = m.transcript_status_for_this_project_and_this_agent;
 
 export function permissionReceiptCopy(
   permission: PermissionRequest,
   decision: PermissionDecision,
-  actor: PermissionDecisionActor = "unknown"
+  actor: PermissionDecisionActor = "unknown",
+  locale: Locale
 ): PermissionReceiptCopy {
   switch (decision) {
     case "allow-once":
@@ -120,52 +127,66 @@ export function permissionReceiptCopy(
       return unsupportedDecision(decision);
   }
   const tone: PermissionReceiptTone = isAllowDecision(decision) ? "allowed" : "rejected";
-  const lead = decisionLead(decision, actor);
+  const lead = decisionLead(decision, actor, locale);
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {
-    return { tone, ...execReceipt(terminal.subject, decision, lead) };
+    return { tone, ...execReceipt(terminal.subject, decision, lead, locale) };
   }
   if (terminal?.kind === "open") {
-    return { tone, ...openReceipt(terminal.subject, decision, lead) };
+    return { tone, ...openReceipt(terminal.subject, decision, lead, locale) };
   }
-  return { tone, ...genericReceipt(permission, decision, lead) };
+  return { tone, ...genericReceipt(permission, decision, lead, locale) };
 }
 
 type ReceiptSentence = Omit<PermissionReceiptCopy, "tone">;
 
 /** Allowed: `<lead> <cmd> once` — a bare "Allowed" keeps the board's shape without a separator. */
-function allowedPrefix(lead: string): string {
-  return lead === "Allowed" ? "Allowed " : `${lead} · `;
+function allowedPrefix(lead: string, locale: Locale): string {
+  return lead === m.transcript_status_allowed({}, { locale })
+    ? m.transcript_status_allowed_2({}, { locale })
+    : `${lead} · `;
 }
 
-function execReceipt(command: string, decision: PermissionDecision, lead: string): ReceiptSentence {
+function execReceipt(
+  command: string,
+  decision: PermissionDecision,
+  lead: string,
+  locale: Locale
+): ReceiptSentence {
   if (isAllowDecision(decision)) {
     return {
-      prefix: allowedPrefix(lead),
+      prefix: allowedPrefix(lead, locale),
       join: "",
       subject: command,
-      suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : " once",
+      suffix: isAlwaysDecision(decision)
+        ? getAlwaysScope({}, { locale })
+        : m.transcript_status_once({}, { locale }),
     };
   }
   return {
     prefix: `${lead} · `,
     join: "",
     subject: command,
-    suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : " did not run",
+    suffix: isAlwaysDecision(decision)
+      ? getAlwaysScope({}, { locale })
+      : m.transcript_status_did_not_run({}, { locale }),
   };
 }
 
 function openReceipt(
   title: string | null,
   decision: PermissionDecision,
-  lead: string
+  lead: string,
+  locale: Locale
 ): ReceiptSentence {
   if (isAllowDecision(decision)) {
     return {
-      prefix: `${allowedPrefix(lead)}opening `,
+      prefix: `${allowedPrefix(lead, locale)}${m.transcript_status_opening({}, { locale })}`,
       join: "",
       subject: title,
-      suffix: isAlwaysDecision(decision) ? ALWAYS_SCOPE : " once",
+      suffix: isAlwaysDecision(decision)
+        ? getAlwaysScope({}, { locale })
+        : m.transcript_status_once({}, { locale }),
     };
   }
   return {
@@ -173,24 +194,25 @@ function openReceipt(
     join: "",
     subject: title,
     suffix: isAlwaysDecision(decision)
-      ? ALWAYS_SCOPE
+      ? getAlwaysScope({}, { locale })
       : title
-        ? " did not open"
-        : "the terminal did not open",
+        ? m.transcript_status_did_not_open({}, { locale })
+        : m.transcript_status_the_terminal_did_not_open({}, { locale }),
   };
 }
 
 function genericReceipt(
   permission: PermissionRequest,
   decision: PermissionDecision,
-  lead: string
+  lead: string,
+  locale: Locale
 ): ReceiptSentence {
   const subject = primaryPermissionSubject(permission);
   const join = subject ? " — " : "";
-  const scope = isAlwaysDecision(decision) ? ALWAYS_SCOPE : "";
+  const scope = isAlwaysDecision(decision) ? getAlwaysScope({}, { locale }) : "";
   if (isAllowDecision(decision)) {
     return {
-      prefix: `${allowedPrefix(lead)}${permission.toolName}${scope || " once"}`,
+      prefix: `${allowedPrefix(lead, locale)}${permission.toolName}${scope || m.transcript_status_once({}, { locale })}`,
       join,
       subject,
       suffix: "",
@@ -225,11 +247,17 @@ export interface PermissionExpiredReceiptCopy {
  */
 export type PermissionExpiredCause = "restart" | "canceled" | "expired";
 
-const EXPIRED_LEAD: Record<PermissionExpiredCause, string> = {
-  expired: "Not decided · the request expired before you answered",
-  restart: "Not decided · CompozyOS restarted before you answered",
-  canceled: "Not decided · the request was canceled before you answered",
-};
+const EXPIRED_LEAD = (locale: Locale): Record<PermissionExpiredCause, string> => ({
+  get expired() {
+    return m.transcript_status_not_decided_the_request_expired_before_you_answered({}, { locale });
+  },
+  get restart() {
+    return m.transcript_status_not_decided_compozy_os_restarted_before_you_answered({}, { locale });
+  },
+  get canceled() {
+    return m.transcript_status_not_decided_the_request_was_canceled_before_you({}, { locale });
+  },
+});
 
 /**
  * Copy for a permission ask nobody answered. Names the restart only when the daemon's
@@ -239,18 +267,25 @@ const EXPIRED_LEAD: Record<PermissionExpiredCause, string> = {
  */
 export function permissionExpiredReceiptCopy(
   permission: PermissionRequest,
-  cause: PermissionExpiredCause
+  cause: PermissionExpiredCause,
+  locale: Locale
 ): PermissionExpiredReceiptCopy {
-  const lead = EXPIRED_LEAD[cause];
+  const lead = EXPIRED_LEAD(locale)[cause];
   const terminal = terminalPermissionDescriptor(permission);
   if (terminal?.kind === "exec" && terminal.subject) {
-    return { prefix: `${lead} — `, subject: terminal.subject, suffix: " did not run" };
+    return {
+      prefix: `${lead} — `,
+      subject: terminal.subject,
+      suffix: m.transcript_status_did_not_run({}, { locale }),
+    };
   }
   if (terminal?.kind === "open") {
     return {
       prefix: `${lead} — `,
       subject: terminal.subject,
-      suffix: terminal.subject ? " did not open" : "the terminal did not open",
+      suffix: terminal.subject
+        ? m.transcript_status_did_not_open({}, { locale })
+        : m.transcript_status_the_terminal_did_not_open({}, { locale }),
     };
   }
   const subject = primaryPermissionSubject(permission);

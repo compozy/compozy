@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Download, Maximize2, Scissors } from "@compozy/ui/icons";
 import { type ComponentProps, useState } from "react";
 
@@ -47,6 +49,8 @@ export function DetailPayload({
   className,
   ...props
 }: DetailPayloadProps) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(defaultExpanded);
   const model = truncatePayload(text, { maxLines, expanded });
   const overflowed = model.totalLines > maxLines;
@@ -72,12 +76,15 @@ export function DetailPayload({
             data-testid="detail-payload-note"
           >
             {expanded
-              ? `All ${model.totalLines.toLocaleString("en-US")} lines`
-              : payloadTruncationNote(model)}
+              ? m.transcript_cards_all_value_lines(
+                  { value: model.totalLines.toLocaleString(locale) },
+                  { locale }
+                )
+              : payloadTruncationNote(model, locale)}
             <span aria-hidden="true" className="px-1.5 text-faint">
               ·
             </span>
-            {formatPayloadSize(model.bytes)}
+            {formatPayloadSize(model.bytes, locale)}
           </span>
 
           <Button
@@ -89,7 +96,9 @@ export function DetailPayload({
             variant="ghost"
           >
             <Maximize2 aria-hidden="true" className="size-3" />
-            {expanded ? "Show less" : "Show all"}
+            {expanded
+              ? m.transcript_cards_show_less({}, { locale })
+              : m.transcript_cards_show_all({}, { locale })}
           </Button>
           <Button
             data-testid="detail-payload-download"
@@ -99,7 +108,7 @@ export function DetailPayload({
             variant="ghost"
           >
             <Download aria-hidden="true" className="size-3" />
-            Download
+            {m.transcript_cards_download({}, { locale })}
           </Button>
         </div>
       ) : null}

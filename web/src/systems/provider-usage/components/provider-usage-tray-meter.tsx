@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Gauge } from "@compozy/ui/icons";
 
 import {
@@ -51,8 +52,10 @@ export function ProviderUsageTrayMeter({
   ref,
   ...props
 }: ProviderUsageTrayMeterProps) {
+  const locale = useLocale();
+
   const now = useUsageClock();
-  const label = formatTrayLabel(tray, measuredAt, now);
+  const label = formatTrayLabel(tray, measuredAt, now, locale);
   return (
     <Tooltip>
       <TooltipTrigger

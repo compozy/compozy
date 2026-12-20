@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { KeyRound, ShieldOff, TerminalSquare } from "@compozy/ui/icons";
 
@@ -18,31 +21,48 @@ interface ProviderAuthFieldsProps {
   onChange: ProviderDraftChange;
 }
 
-const AUTH_CARDS: ReadonlyArray<{
+const AUTH_CARDS = (
+  locale: Locale
+): ReadonlyArray<{
   value: ProviderAuthMode;
   title: string;
   description: string;
   icon: typeof KeyRound;
   testId: string;
-}> = [
+}> => [
   {
     value: "native_cli",
-    title: "Provider's own sign-in",
-    description: "You sign in with the provider's app. CompozyOS never asks for keys.",
+    get title() {
+      return m.settings_providers_providers_own_sign_in({}, { locale });
+    },
+    get description() {
+      return m.settings_providers_you_sign_in_with_the_providers_app_compozyos({}, { locale });
+    },
     icon: TerminalSquare,
     testId: "settings-providers-editor-auth-mode-native_cli",
   },
   {
     value: "bound_secret",
-    title: "Key saved in CompozyOS",
-    description: "CompozyOS passes your saved key to the provider when it starts.",
+    get title() {
+      return m.settings_providers_key_saved_in_compozyos({}, { locale });
+    },
+    get description() {
+      return m.settings_providers_compozyos_passes_your_saved_key_to_the_provider({}, { locale });
+    },
     icon: KeyRound,
     testId: "settings-providers-editor-auth-mode-bound_secret",
   },
   {
     value: "none",
-    title: "No sign-in",
-    description: "The provider starts without any keys from CompozyOS.",
+    get title() {
+      return m.settings_providers_no_sign_in({}, { locale });
+    },
+    get description() {
+      return m.settings_providers_the_provider_starts_without_any_keys_from_compozyos(
+        {},
+        { locale }
+      );
+    },
     icon: ShieldOff,
     testId: "settings-providers-editor-auth-mode-none",
   },
@@ -58,22 +78,27 @@ const AUTH_CARDS: ReadonlyArray<{
  * disabled fields — a disabled credential input still says CompozyOS wants the key.
  */
 export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAuthFieldsProps) {
+  const locale = useLocale();
+
   const warningId = useId();
-  const warning = authChangeWarning(draft);
+  const warning = authChangeWarning(draft, locale);
 
   return (
     <FormSection
       data-testid="settings-providers-editor-auth"
-      description="CompozyOS asks for keys only when it manages them for you."
-      title="Who owns authentication?"
+      description={m.settings_providers_compozyos_asks_for_keys_only_when_it_manages(
+        {},
+        { locale }
+      )}
+      title={m.settings_providers_who_owns_authentication({}, { locale })}
     >
       <div
-        aria-label="Authentication ownership"
+        aria-label={m.settings_providers_authentication_ownership({}, { locale })}
         className="grid gap-2 @xl/provider:grid-cols-3"
         data-testid="settings-providers-editor-auth-mode"
         role="radiogroup"
       >
-        {AUTH_CARDS.map(card => (
+        {AUTH_CARDS(locale).map(card => (
           <RadioCard
             data-testid={card.testId}
             aria-describedby={warning && draft.auth_mode !== card.value ? warningId : undefined}
@@ -109,12 +134,12 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
   );
 }
 
-function authChangeWarning(draft: ProviderDraft) {
+function authChangeWarning(draft: ProviderDraft, locale: Locale = getLocale()) {
   if (draft.auth_mode === "bound_secret" && draft.credential_slots.length > 0) {
-    return "Switching sign-in modes clears credential slots and unsaved keys from this draft.";
+    return m.settings_providers_switching_sign_in_modes_clears_credential_slots_and({}, { locale });
   }
   if (draft.auth_mode === "native_cli" && draft.auth_acp_method.trim()) {
-    return "Switching sign-in modes clears the sign-in method from this draft.";
+    return m.settings_providers_switching_sign_in_modes_clears_the_sign_in({}, { locale });
   }
   return null;
 }
@@ -131,9 +156,11 @@ interface ProviderNativeAuthFieldsProps {
  * descriptor for the write-only login command.
  */
 function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuthFieldsProps) {
+  const locale = useLocale();
+
   const authStatus = entry?.auth_status ?? null;
   const supportsProtocolMethod = draft.harness === "acp";
-  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state) : null;
+  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state, locale) : null;
   const message = authStatus?.message?.trim();
 
   return (
@@ -141,7 +168,10 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
       {statusLabel ? (
         <Alert data-testid="settings-providers-editor-auth-status" variant="info" role="status">
           <AlertDescription className="flex flex-col gap-1 text-form-hint">
-            <span>Sign-in status: {statusLabel}</span>
+            <span>
+              {m.settings_providers_sign_in_status({}, { locale })}
+              {statusLabel}
+            </span>
             {message && message !== statusLabel ? (
               <span className="wrap-anywhere text-muted-foreground">{message}</span>
             ) : null}
@@ -163,11 +193,16 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
             />
           }
           data-testid="settings-providers-editor-auth-status-command"
-          description="Command CompozyOS runs to check whether you're signed in."
+          description={m.settings_providers_command_compozyos_runs_to_check_whether_youre_signed(
+            {},
+            { locale }
+          )}
           label={
             <>
-              Status command
-              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              {m.settings_providers_status_command({}, { locale })}
+              <Eyebrow className="ms-1.5 text-subtle">
+                {m.settings_providers_optional({}, { locale })}
+              </Eyebrow>
             </>
           }
         />
@@ -186,13 +221,18 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
               />
             }
             data-testid="settings-providers-editor-auth-acp-method"
-            description="Leave empty to use the built-in default."
-            help="Use a sign-in method advertised by the provider through ACP."
-            helpLabel="About sign-in method"
+            description={m.settings_providers_leave_empty_to_use_the_built_in_default(
+              {},
+              { locale }
+            )}
+            help={m.settings_providers_use_a_sign_in_method_advertised_by_the({}, { locale })}
+            helpLabel={m.settings_providers_about_sign_in_method({}, { locale })}
             label={
               <>
-                Sign-in method
-                <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+                {m.settings_providers_sign_in_method({}, { locale })}
+                <Eyebrow className="ms-1.5 text-subtle">
+                  {m.settings_providers_optional({}, { locale })}
+                </Eyebrow>
               </>
             }
           />
@@ -206,8 +246,8 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
           />
         }
         data-testid="settings-providers-editor-auth-login"
-        help="Only the app name and whether it's installed are shown here."
-        label="Sign-in app"
+        help={m.settings_providers_only_the_app_name_and_whether_its_installed({}, { locale })}
+        label={m.settings_providers_sign_in_app({}, { locale })}
       />
     </>
   );

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { toast, type ToastId } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import type { BrowserScope, BrowserTab } from "@/systems/browser";
@@ -43,32 +45,42 @@ function browserPage(window: OsWindow, context: CloseContext): Page | undefined 
   };
 }
 
-function keepOpenReason(tab: BrowserTab) {
-  if (tab.state === "dormant") return "This background tab is dormant.";
-  if (tab.control.login_req_id) return "A sign-in is pending.";
-  if (tab.control.owner.startsWith("agent:")) return "An agent is driving this tab.";
-  if (tab.origin?.background) return "This tab is running in the background.";
+function keepOpenReason(tab: BrowserTab, locale: Locale = getLocale()) {
+  if (tab.state === "dormant") return m.shell_apps_this_background_tab_is_dormant({}, { locale });
+  if (tab.control.login_req_id) return m.shell_apps_a_sign_in_is_pending({}, { locale });
+  if (tab.control.owner.startsWith("agent:"))
+    return m.shell_apps_an_agent_is_driving_this_tab({}, { locale });
+  if (tab.origin?.background)
+    return m.shell_apps_this_tab_is_running_in_the_background({}, { locale });
   if (!tab.viewer?.driving && tab.control.owner !== "unclaimed")
-    return "Another person is driving this tab.";
+    return m.shell_apps_another_person_is_driving_this_tab({}, { locale });
 }
 
 function closeFailure(error: unknown) {
-  toast.error("Could not close the browser tab", {
-    description: error instanceof Error ? error.message : "Try again.",
+  const locale = getLocale();
+  toast.error(m.shell_apps_could_not_close_the_browser_tab({}, { locale }), {
+    description:
+      error instanceof Error ? error.message : m.shell_apps_try_again_label({}, { locale }),
   });
 }
 
-function offerViewClose(context: CloseContext, page: Page, current: () => boolean) {
-  toast.error("Could not close the browser tab", {
-    description: "The page may still be open. Retry or close only this window.",
+function offerViewClose(
+  context: CloseContext,
+  page: Page,
+  current: () => boolean,
+  locale: Locale = getLocale()
+) {
+  toast.error(m.shell_apps_could_not_close_the_browser_tab({}, { locale }), {
+    description: m.shell_apps_the_page_may_still_be_open_retry_or({}, { locale }),
     action: {
-      label: "Close window only",
+      label: m.shell_apps_close_window_only({}, { locale }),
       onClick: () => {
         if (!context.active() || !current()) return;
         void context
           .closeViewOnly(page.windowId)
           .then(closed => {
-            if (!closed) toast.error("Could not close the window. Try again.");
+            if (!closed)
+              toast.error(m.shell_apps_could_not_close_the_window_try_again({}, { locale }));
           })
           .catch(closeFailure);
       },
@@ -106,19 +118,21 @@ async function closePage(
     // A transition temporarily clears all viewer permissions, including can_close.
     if (tab.state === "switching" || tab.state === "attaching") {
       refresh();
-      closeFailure(new Error("The tab is not ready. Try again when it finishes moving."));
+      closeFailure(
+        new Error(m.shell_apps_the_tab_is_not_ready_try_again_when({}, { locale: getLocale() }))
+      );
       return false;
     }
     if (!tab.viewer?.can_close || tab.state === "closing") return true;
-    const reason = keepOpenReason(tab);
+    const reason = keepOpenReason(tab, getLocale());
     if (reason && !override) {
       const stillHidden = () =>
         context.active() &&
         !context.windows().some(win => browserPage(win, context)?.key === page.key);
-      toast.info("Tab kept open", {
+      toast.info(m.shell_apps_tab_kept_open({}, { locale: getLocale() }), {
         description: [tab.title, reason].filter(Boolean).join(" · "),
         action: {
-          label: "Close anyway",
+          label: m.shell_apps_close_anyway({}, { locale: getLocale() }),
           onClick: () => {
             if (!stillHidden()) return;
             void closePage(context, page, stillHidden, true).catch(closeFailure);
@@ -130,7 +144,9 @@ async function closePage(
     try {
       const result = await browserApi.close(scope, id, AbortSignal.timeout(15000));
       if (!result.closed || result.tab_id !== id)
-        throw new Error("The browser did not confirm closure. Try again.");
+        throw new Error(
+          m.shell_apps_the_browser_did_not_confirm_closure_try_again({}, { locale: getLocale() })
+        );
     } catch (error) {
       if (!(error instanceof BrowserApiError) || error.status !== 404 || tab.state === "dormant")
         throw error;
@@ -139,7 +155,9 @@ async function closePage(
       await browserApi.get(scope, id, AbortSignal.timeout(15000));
       if (!current()) return false;
       refresh();
-      closeFailure(new Error("The tab is still open. Try again."));
+      closeFailure(
+        new Error(m.shell_apps_the_tab_is_still_open_try_again({}, { locale: getLocale() }))
+      );
       return false;
     }
     refresh();
@@ -155,7 +173,7 @@ async function closePage(
       refresh();
       throw error;
     }
-    offerViewClose(context, page, current);
+    offerViewClose(context, page, current, getLocale());
     return false;
   }
 }
@@ -193,8 +211,11 @@ export function browserCloseGuard(context: CloseContext): WindowCloseGuard {
 
     let progress: ToastId | undefined;
     const delay = setTimeout(() => {
+      const locale = getLocale();
       progress = toast.message(
-        pages.size === 1 ? "Closing browser tab…" : "Closing browser tabs…",
+        pages.size === 1
+          ? m.shell_apps_closing_browser_tab({}, { locale })
+          : m.shell_apps_closing_browser_tabs({}, { locale }),
         {
           duration: Infinity,
           dismissible: false,

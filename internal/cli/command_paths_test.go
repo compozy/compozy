@@ -431,6 +431,44 @@ func TestCommandPathsAndHelpers(t *testing.T) {
 	}
 }
 
+func TestLogsLanguage(t *testing.T) {
+	t.Run("Should format dates for list and follow without rewriting logged data", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		event := LogEventRecord{
+			ID:        "log-1",
+			Type:      "done",
+			Outcome:   "failed",
+			Summary:   "pending",
+			Timestamp: fixedTestNow,
+		}
+		bundle := logsBundle([]LogEventRecord{event})
+		list, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			streamLogsFn: func(_ context.Context, _ LogsListQuery, _ string, handler SSEHandler) error {
+				return handler(SSEEvent{Event: event.Type, Data: mustJSON(t, event)})
+			},
+		})
+		follow, _, err := executeRootCommand(t, deps, "logs", "--follow", "--workspace", "workspace-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, output := range []string{list, follow} {
+			for _, want := range []string{"03/04/2026 12:00:00 +00:00", "done", "failed", "pending"} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("missing %q in %q", want, output)
+				}
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "2026-04-03T12:00:00Z") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestLogsFollowIncludesWorkspaceResolution(t *testing.T) {
 	t.Parallel()
 

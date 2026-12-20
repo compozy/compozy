@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Ellipsis, Info, Workflow } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -15,11 +17,13 @@ interface LoopRunOverflowMenuProps {
 }
 
 export function LoopRunOverflowMenu({ loopName }: LoopRunOverflowMenuProps) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="More"
+        aria-label={m.loops_more({}, { locale })}
         data-testid="loop-run-more"
         render={<Button type="button" variant="ghost" size="icon-sm" />}
       >
@@ -33,14 +37,14 @@ export function LoopRunOverflowMenu({ loopName }: LoopRunOverflowMenuProps) {
           }
         >
           <Workflow aria-hidden="true" className="size-3.5" />
-          Open in builder
+          {m.loops_open_in_builder({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuItem
           data-testid="loop-run-view-definition"
           render={<Link params={{ name: loopName }} search={bindingSearch} to="/loops/$name" />}
         >
           <Info aria-hidden="true" className="size-3.5" />
-          Loop details
+          {m.loops_loop_details({}, { locale })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

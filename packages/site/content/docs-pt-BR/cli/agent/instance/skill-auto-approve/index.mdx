@@ -1,0 +1,41 @@
+---
+title: "compozy agent instance skill-auto-approve"
+description: "Ativar a aprovação automática de skills (somente operador) ou desativá-la (experimental)"
+---
+
+## compozy agent instance skill-auto-approve
+
+Ativar a aprovação automática de skills (somente operador) ou desativá-la (experimental)
+
+### Opções
+
+```
+  -h, --help   ajuda para skill-auto-approve
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                                          | Descrição                                                                  |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| [compozy agent instance skill-auto-approve off](/docs/cli/agent/instance/skill-auto-approve/off) | Desativar a aprovação automática de skills para uma instância sempre ativa |
+| [compozy agent instance skill-auto-approve on](/docs/cli/agent/instance/skill-auto-approve/on)   | Ativar a aprovação automática de skills para uma instância sempre ativa    |

@@ -2,8 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -256,18 +254,18 @@ func newAgentHeartbeatRollbackCommand(deps commandDeps) *cobra.Command {
 			revisionChanged := cmd.Flags().Changed("revision-id")
 			targetChanged := cmd.Flags().Changed("target-digest")
 			if revisionChanged == targetChanged {
-				return errors.New("cli: exactly one of --revision-id or --target-digest is required")
+				return cliErrorf("cli: exactly one of --revision-id or --target-digest is required")
 			}
 			revision := strings.TrimSpace(revisionID)
 			target := strings.TrimSpace(targetDigest)
 			if revisionChanged {
 				if revision == "" {
-					return errors.New("cli: --revision-id cannot be empty")
+					return cliErrorf("cli: --revision-id cannot be empty")
 				}
 			}
 			if targetChanged {
 				if target == "" {
-					return errors.New("cli: --target-digest cannot be empty")
+					return cliErrorf("cli: --target-digest cannot be empty")
 				}
 			}
 			digest, err := changedExpectedDigestFlag(cmd, expectedDigest, ifMatchDigest)

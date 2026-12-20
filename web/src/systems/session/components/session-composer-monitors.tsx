@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/composer";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -7,8 +9,8 @@ import { sessionActiveMonitors } from "../lib/session-monitor-summary";
 import type { SessionPayload } from "../types";
 import { MonitorComposerControl } from "./monitor-composer-control";
 
-const MONITOR_CANCEL_FAILED = "Could not cancel the monitor.";
-const MONITOR_NO_LONGER_ACTIVE = "This monitor is no longer active.";
+const getMonitorCancelFailed = m.composer_could_not_cancel_the_monitor;
+const getMonitorNoLongerActive = m.composer_this_monitor_is_no_longer_active;
 
 export interface SessionComposerMonitorsProps {
   session: SessionPayload;
@@ -19,6 +21,8 @@ export interface SessionComposerMonitorsProps {
  * trigger at no cost; the list route is read only while the popover is open.
  */
 export function SessionComposerMonitors({ session }: SessionComposerMonitorsProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const active = sessionActiveMonitors(session);
   // The control unmounts at zero without reporting a close, so the read follows the count too.
@@ -41,11 +45,11 @@ export function SessionComposerMonitors({ session }: SessionComposerMonitorsProp
         model.cancel(monitorId).catch(error => {
           // A 404 means the monitor settled, or its session is gone; either way nothing waits.
           if (error instanceof SessionApiError && error.status === 404) {
-            toast.info(MONITOR_NO_LONGER_ACTIVE);
+            toast.info(getMonitorNoLongerActive({}, { locale }));
             return;
           }
-          console.error(MONITOR_CANCEL_FAILED, error);
-          toast.error(MONITOR_CANCEL_FAILED);
+          console.error(getMonitorCancelFailed({}, { locale }), error);
+          toast.error(getMonitorCancelFailed({}, { locale }));
         });
       }}
       onOpenChange={setOpen}

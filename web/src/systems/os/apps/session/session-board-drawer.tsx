@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { shallowEqual } from "@xstate/store";
 import {
@@ -96,6 +98,7 @@ export function SessionBoardDrawer({
   actions,
   children,
 }: SessionBoardDrawerProps) {
+  const locale = useLocale();
   const [slotStore] = useState(createTopbarSlotStore);
   const effectiveShortcuts = useDesktop(state => state.windowManagerConfig?.effectiveShortcuts);
   // The dialog keeps arrow keys from leaving it, so the shell never sees the Previous/Next
@@ -133,7 +136,7 @@ export function SessionBoardDrawer({
           <div className="contents" onKeyDown={onKeyDown}>
             <Topbar
               data-testid="session-board-drawer-head"
-              title="Session"
+              title={m.shell_apps_session({}, { locale })}
               leading={
                 sessionId ? (
                   <SessionBoardDrawerParentCrumb
@@ -203,8 +206,9 @@ function SessionBoardDrawerTitle({ store }: { store: TopbarSlotStore }) {
 }
 
 function SessionBoardDrawerTitleText() {
+  const locale = useLocale();
   const crumb = useTopbarSlotValue()?.crumb;
-  return typeof crumb === "string" && crumb !== "" ? crumb : "Session";
+  return typeof crumb === "string" && crumb !== "" ? crumb : m.shell_apps_session({}, { locale });
 }
 
 function SessionBoardDrawerControls({
@@ -222,6 +226,7 @@ function SessionBoardDrawerControls({
   onExpand: () => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
   const shortcuts = useDesktop(state => {
     const effective = state.windowManagerConfig?.effectiveShortcuts;
     const platform = typeof navigator === "undefined" ? "" : navigator.platform;
@@ -234,21 +239,21 @@ function SessionBoardDrawerControls({
     <div className="flex items-center gap-0.5" data-testid="session-board-drawer-controls">
       <SessionBoardDrawerButton
         icon={ChevronUp}
-        label="Previous session"
+        label={m.shell_apps_previous_session({}, { locale })}
         shortcut={shortcuts.previous}
         testId="session-board-drawer-previous"
         onClick={() => onStep("previous")}
       />
       <SessionBoardDrawerButton
         icon={ChevronDown}
-        label="Next session"
+        label={m.shell_apps_next_session({}, { locale })}
         shortcut={shortcuts.next}
         testId="session-board-drawer-next"
         onClick={() => onStep("next")}
       />
       <SessionBoardDrawerButton
         icon={Maximize2}
-        label="Open full session"
+        label={m.shell_apps_open_full_session({}, { locale })}
         testId="session-board-drawer-expand"
         onClick={onExpand}
       />
@@ -257,7 +262,7 @@ function SessionBoardDrawerControls({
       ) : null}
       <SessionBoardDrawerButton
         icon={XIcon}
-        label="Close session drawer"
+        label={m.shell_apps_close_session_drawer({}, { locale })}
         testId="session-board-drawer-close"
         onClick={onClose}
       />
@@ -279,6 +284,7 @@ function SessionBoardDrawerParentCrumb({
   computerId: ComputerId;
   onOpen: (target: SessionWindowSidebarTarget) => void;
 }) {
+  const locale = useLocale();
   const { params } = useProfileReadScope();
   const session = useQuery(boardDrawerSessionOptions(sessionId, computerId, params)).data;
   const parentId = session ? sessionListParentId(session) : "";
@@ -294,7 +300,7 @@ function SessionBoardDrawerParentCrumb({
   return (
     <span className="flex min-w-0 items-center gap-1" data-testid="session-board-drawer-parent">
       <button
-        aria-label={`Open parent session ${title}`}
+        aria-label={m.shell_apps_open_parent_session({ title }, { locale })}
         title={title}
         className="min-w-0 truncate rounded-xs text-small-body text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
         onClick={() =>

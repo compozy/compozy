@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -23,11 +25,21 @@ export function SettingsTaglistField({
   value,
   onChange,
   label,
-  placeholder = "Add entry…",
-  emptyLabel = "Nothing allowed yet",
+  placeholder: providedPlaceholder,
+  emptyLabel: providedEmptyLabel,
   disabled = false,
   "data-testid": testId,
 }: SettingsTaglistFieldProps) {
+  const locale = useLocale();
+  const placeholder =
+    providedPlaceholder === undefined
+      ? m.settings_forms_add_entry({}, { locale })
+      : providedPlaceholder;
+  const emptyLabel =
+    providedEmptyLabel === undefined
+      ? m.settings_forms_nothing_allowed_yet({}, { locale })
+      : providedEmptyLabel;
+
   const [draft, setDraft] = useState("");
 
   const commitDraft = () => {
@@ -54,7 +66,7 @@ export function SettingsTaglistField({
             <Pill className="h-auto max-w-full whitespace-normal" key={entry} mono tone="neutral">
               <bdi className="min-w-0 wrap-anywhere">{entry}</bdi>
               <Button
-                aria-label={`Remove ${entry}`}
+                aria-label={m.settings_forms_remove_entry({ entry }, { locale })}
                 disabled={disabled}
                 onClick={() => removeEntry(entry)}
                 size="icon-xs"
@@ -88,7 +100,7 @@ export function SettingsTaglistField({
           type="button"
           variant="neutral"
         >
-          Add
+          {m.settings_forms_add({}, { locale })}
         </Button>
       </div>
     </div>

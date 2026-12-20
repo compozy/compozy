@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Truthful Daily Budget meter for the Always-On Companion Panel.
  * Distinguishes estimated USD subtotals, unpriced model usage, $0 spend, and Unlimited caps,
@@ -36,7 +38,9 @@ export function CompanionBudgetSection({
   canOpenSettings,
   onEditBudget,
 }: CompanionBudgetSectionProps) {
-  const { primary, secondary, ratio, tone } = formatCompanionBudgetHeadline(budget);
+  const locale = useLocale();
+
+  const { primary, secondary, ratio, tone } = formatCompanionBudgetHeadline(budget, locale);
   const fillPct = ratio === null ? 0 : Math.min(100, Math.round(ratio * 100));
   const showUnpricedAlert = budget.hasUnpricedUsage && !budgetAlertShownInHeader;
 
@@ -44,14 +48,17 @@ export function CompanionBudgetSection({
     <div className="flex flex-col gap-2.5" data-testid="companion-budget-section">
       <div className="flex items-center justify-between gap-2">
         <FieldHeader>
-          <Eyebrow className="text-fg">Daily budget</Eyebrow>
-          <HelpTip label="About daily budget">
-            Spend estimates follow provider pricing. In-flight turns finish before checks pause.
+          <Eyebrow className="text-fg">{m.session_background_daily_budget({}, { locale })}</Eyebrow>
+          <HelpTip label={m.session_background_about_daily_budget({}, { locale })}>
+            {m.session_background_spend_estimates_follow_provider_pricing_in_flight_turns(
+              {},
+              { locale }
+            )}
           </HelpTip>
         </FieldHeader>
         {canOpenSettings && onEditBudget ? (
           <Button onClick={onEditBudget} size="xs" type="button" variant="quiet">
-            Edit caps
+            {m.session_background_edit_caps({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -61,18 +68,21 @@ export function CompanionBudgetSection({
           <span className="text-small-body font-medium text-fg tabular-nums">{primary}</span>
           {budget.pausedForBudget ? (
             <Pill size="xs" tone="warning">
-              Paused
+              {m.session_background_paused({}, { locale })}
             </Pill>
           ) : budget.hasUnpricedUsage ? (
             <Pill size="xs" tone="warning">
-              Unpriced usage
+              {m.session_background_unpriced_usage({}, { locale })}
             </Pill>
           ) : null}
         </div>
 
         {ratio !== null ? (
           <div
-            aria-label={`Daily budget usage ${fillPct}%`}
+            aria-label={m.session_background_daily_budget_usage_fill_pct(
+              { fill_pct: fillPct },
+              { locale }
+            )}
             aria-valuemax={100}
             aria-valuemin={0}
             aria-valuenow={fillPct}
@@ -92,7 +102,7 @@ export function CompanionBudgetSection({
         <div className="flex flex-wrap items-center justify-between gap-2 text-eyebrow text-subtle tabular-nums">
           <span>{secondary}</span>
           {budget.capUsd !== null || budget.capTokens !== null ? (
-            <span>Resets 00:00 UTC</span>
+            <span>{m.session_background_resets_00_00_utc({}, { locale })}</span>
           ) : null}
         </div>
       </div>
@@ -100,10 +110,9 @@ export function CompanionBudgetSection({
       {showUnpricedAlert ? (
         <Alert data-testid="companion-budget-unpriced-alert" variant="warning">
           <TriangleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>Includes unpriced usage</AlertTitle>
+          <AlertTitle>{m.session_background_includes_unpriced_usage({}, { locale })}</AlertTitle>
           <AlertDescription>
-            One or more calls today used a model without pricing data, so actual spend may exceed
-            the estimated subtotal shown.
+            {m.session_background_one_or_more_calls_today_used_a_model({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}

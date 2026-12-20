@@ -5,6 +5,7 @@
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
@@ -131,6 +132,38 @@ describe("provider usage hooks", () => {
     expect(result.current.loading).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.viewModel?.rows).toHaveLength(2);
+  });
+
+  it("Should translate a cached unavailable response without treating HTTP 503 as a network failure", async () => {
+    const { queryClient, wrapper } = setup();
+    const queryKey = providerUsageKeys.envelope("default");
+    // Keep the query's two retries, but remove the delay and return a fresh body for each read.
+    queryClient.setQueryDefaults(queryKey, { retryDelay: 0 });
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      jsonResponse({ code: "provider_usage_unavailable", error: "Internal service detail" }, 503)
+    );
+    const { result } = renderHook(() => useProviderUsage("default"), { wrapper });
+    await waitFor(() => expect(result.current.errorMessage).toBe("provider usage is unavailable"));
+    expect(queryClient.getQueryState(queryKey)?.error).toMatchObject({
+      code: "provider_usage_unavailable",
+      status: 503,
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(result.current.errorMessage).toBe(
+        "Os dados de uso dos provedores estão indisponíveis."
+      );
+      expect(result.current.daemonUnavailable).toBe(false);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should keep cached rows and flag the daemon unavailable after a network error (UT-062)", async () => {

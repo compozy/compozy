@@ -1,0 +1,129 @@
+---
+title: Integridade da sessão
+description: Entenda como os metadados indicam a presença da sessão, a disponibilidade para conexão e a elegibilidade para reativação. Veja como isso se relaciona com a política de HEARTBEAT.md e as concessões de tarefas.
+---
+
+O CompozyOS acompanha a integridade de cada sessão ativa apenas com metadados do runtime. Com esses dados, ele responde a quatro perguntas sem chamar o modelo.
+
+1. Qual é o estado desta sessão?
+2. A sessão está saudável ou degradada?
+3. O runtime pode entregar um prompt a ela agora?
+4. A política de `HEARTBEAT.md` permite uma reativação sintética da sessão?
+
+<OperatorNote>
+  O daemon mantém a integridade da sessão em uma tabela de metadados. O autor não define esses
+  dados. Eles são independentes da política de reativação de `HEARTBEAT.md` e do heartbeat da
+  concessão de execução de tarefas. A tabela serve às decisões de reativação, aos comandos `compozy
+  session health|status|inspect` e à rota `GET
+  /api/workspaces/:workspace_id/sessions/:session_id/health|status|inspect`.
+</OperatorNote>
+
+## Recupere trabalho supervisionado
+
+A supervisão da sessão emite um aviso após `session.supervision.quiet_after` (30 minutos por padrão) quando um turno aguarda o agente e já não há evidências recentes de trabalho. Depois disso, um valor positivo de `stop_grace` (10 minutos por padrão) permite interromper a árvore de processos após verificação. Sinais válidos de trabalho, fontes de sinal desconhecidas e pedidos pendentes de permissão ou esclarecimento impedem essa interrupção. A inatividade nunca interrompe uma sessão sem turno em andamento. O sistema pode liberar o processo do agente após `session.supervision.idle_release_after` e manter a sessão ativa. Consulte [Liberação do runtime ocioso](/docs/sessions/lifecycle#idle-runtime-release).
+
+Após uma interrupção verificada, o vínculo responsável pela tarefa pode recuperar o trabalho por meio de uma tentativa vinculada na fila. O orçamento existente de `max_attempts` inclui as recuperações de concessão anteriores. Definir o valor como `1` desativa novas tentativas automáticas. Quando as tentativas se esgotam, o trabalho permanece visível em `needs_attention` com `supervised_silence_exhausted`. Um cancelamento explícito ou uma sessão sem responsabilidade pela tarefa nunca gera outra tentativa. O histórico de recuperação registra `task.run_recovered` com o motivo `supervised_silence` e a ação `requeue`. O total de itens reenfileirados já inclui essa recuperação.
+
+A tentativa substituta mantém a tarefa, o perfil, o workspace e a worktree. Para um trabalho `run-agent` gerenciado por um Loop, o sistema avança a época do nó. Vínculos pausados, em quarentena e vínculos de meta emprestados mantêm os requisitos de controle existentes. Os arquivos com commit continuam disponíveis. Antes de repetir uma ação externa, os workers devem examinar os efeitos parciais e usar o mecanismo de idempotência do destino quando disponível. A recuperação automática não garante que os efeitos externos ocorram uma única vez.
+
+## O que a integridade descreve
+
+O daemon armazena os dados de integridade junto à sessão e os mantém atualizados. O serviço de reativação lê esses dados. A CLI e as interfaces HTTP e UDS os expõem. A política de `HEARTBEAT.md` usa os dados sem implementar o mecanismo de integridade.
+
+| Campo                  | Significado                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `state`                | `idle`, `prompting`, `stopped`, `detached`.                                                          |
+| `health`               | `healthy`, `degraded`, `stale`, `dead`, `unknown`.                                                   |
+| `active_prompt`        | Há um prompt do usuário ou do ACP em andamento.                                                      |
+| `attachable`           | O runtime pode entregar um prompt à sessão agora.                                                    |
+| `eligible_for_wake`    | O serviço de reativação pode selecionar a sessão.                                                    |
+| `ineligibility_reason` | Motivo de uma enumeração fechada de estados de reativação. Não aceita texto livre.                   |
+| `last_activity_at`     | Última atualização de atividade real de prompts ativos, por eventos ACP ou heartbeats de supervisão. |
+| `last_presence_at`     | Último registro de presença apenas nos metadados.                                                    |
+| `last_error`           | Último erro com dados sensíveis ocultos, se houver.                                                  |
+| `updated_at`           | Última gravação dos dados de integridade.                                                            |
+
+Atualizações de integridade nunca inserem prompts, renovam concessões de tarefas, chamam o modelo nem transferem a responsabilidade por uma tarefa. Editar ou excluir `HEARTBEAT.md` não altera a integridade.
+
+## Origem dos dados de integridade
+
+| Gatilho                                                                   | O que muda                                                                                      |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Início, retomada ou interrupção da sessão                                 | `state` e `attachable`.                                                                         |
+| Atividade de um prompt ativo (eventos ACP ou heartbeats de supervisão)    | Atualiza `active_prompt` e `last_activity_at`. O campo `health` volta gradualmente a `healthy`. |
+| Registro de presença durante a ociosidade                                 | `last_presence_at`.                                                                             |
+| Período ocioso superior a `[agents.heartbeat].session_health_stale_after` | O campo `health` passa a indicar `stale` e `eligible_for_wake` pode mudar para falso.           |
+| Reinicialização do daemon                                                 | O sistema recalcula a integridade antes de executar qualquer consumidor de reativação.          |
+
+A seção `[session.supervision]` continua responsável pelos temporizadores de atividade do prompt ativo, pelos eventos de progresso do runtime, pelo aviso de turno em andamento, pela interrupção por inatividade e pela liberação do runtime ocioso. Ela não grava em `session_health`.
+
+## Consulte a integridade
+
+A CLI, HTTP e UDS usam os mesmos DTOs. As opções `--json` e `-o json` retornam uma saída estruturada e determinística adequada para agentes.
+
+```bash
+compozy session health sess_123 --json
+compozy session status sess_123 --json
+compozy session inspect sess_123 --json
+```
+
+```bash
+curl -s http://localhost:2123/api/workspaces/ws_alpha/sessions/sess_123/health
+curl -s http://localhost:2123/api/workspaces/ws_alpha/sessions/sess_123/status
+curl -s http://localhost:2123/api/workspaces/ws_alpha/sessions/sess_123/inspect
+```
+
+Para listar sessões com o resumo de integridade, use o comando a seguir.
+
+```bash
+curl -s "http://localhost:2123/api/sessions?include_health=true"
+```
+
+O comando `compozy session inspect` inclui a correlação com a política de heartbeat (ID do snapshot, digest, estado de reativação e última auditoria). Para diagnóstico, também inclui o contexto do último erro com dados sensíveis ocultos, se houver.
+
+## Elegibilidade para reativação
+
+O daemon calcula `eligible_for_wake` com base na integridade, na disponibilidade para conexão, no estado da supervisão e na configuração. Antes de iniciar qualquer trabalho, o serviço de reativação rejeita sessões inelegíveis e retorna um motivo determinístico do conjunto a seguir.
+
+| Motivo                       | Quando o CompozyOS o retorna                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `session_not_found`          | O sistema não encontrou o ID da sessão de destino.                                                                             |
+| `session_unhealthy`          | O estado `degraded`, `stale`, `dead` ou `unknown` torna a reativação insegura.                                                 |
+| `session_not_attachable`     | O runtime não pode entregar um prompt agora. A sessão está parando, parada ou desconectada, ou a supervisão está indisponível. |
+| `session_prompt_active`      | Já há um prompt ativo em andamento.                                                                                            |
+| `session_prompt_active_race` | Um prompt começou durante a decisão de reativação. O sistema pula a reativação para não interferir no prompt.                  |
+| `cooldown_active`            | O intervalo `wake_cooldown` da reativação anterior ainda não terminou.                                                         |
+| `quiet_window`               | O horário atual está dentro de uma janela de silêncio definida pelo autor.                                                     |
+| `heartbeat_disabled`         | A configuração define `[agents.heartbeat].enabled=false` ou o arquivo desativa a política localmente.                          |
+| `heartbeat_invalid`          | O snapshot mais recente é inválido. A reativação fica suspensa até a correção do arquivo.                                      |
+| `heartbeat_no_policy`        | O agente não tem um snapshot válido.                                                                                           |
+| `heartbeat_rate_limited`     | O daemon atingiu `max_wakes_per_cycle` neste ciclo do agendador.                                                               |
+| `wake_coalesced`             | Uma tentativa de reativação anterior ainda está em andamento. O sistema agrupou esta tentativa com a anterior.                 |
+| `synthetic_prompt_failed`    | O sistema não conseguiu enfileirar o prompt sintético.                                                                         |
+
+Esses motivos aparecem nas respostas de `compozy agent heartbeat status`, `compozy agent heartbeat wake` e `/api/agents/{name}/heartbeat/status|wake`.
+
+## Limites de responsabilidade
+
+- A integridade da sessão **não** renova a concessão de execução de uma tarefa. Apenas `task_runs`, `ClaimNextRun` e `HeartbeatRunLease` determinam quem controla a execução.
+- A integridade da sessão **não** substitui `[session.supervision]`. A supervisão controla os temporizadores persistentes de atividade e os eventos de progresso do runtime. A integridade fornece metadados para consulta.
+- A integridade da sessão **não** depende de `HEARTBEAT.md`. O autor usa esse arquivo para indicar preferências de reativação e reentrada dentro dos limites da configuração. A integridade está sempre presente e `HEARTBEAT.md` é opcional.
+
+- A integridade da sessão **não** é um barramento de eventos. O evento `session.health.update.after` só dispara em transições. O campo `[agents.heartbeat].session_health_hook_min_interval` limita sua frequência.
+
+## Reparo e solução de problemas
+
+Se a sessão indicar problemas de integridade inesperados, siga estas etapas.
+
+1. Inspecione a sessão com `compozy session inspect <session-id> -o json`.
+2. Consulte a supervisão em `compozy session status`. Prompts longos podem mostrar temporizadores de inatividade.
+3. Confira se `[agents.heartbeat].session_health_stale_after` é curto demais para os períodos ociosos habituais.
+4. Se o daemon reiniciou, aguarde o recálculo da integridade antes de tentar outra reativação.
+5. Use [`compozy session repair`](/docs/cli/session/repair) para corrigir metadados `active`, `stopping` ou `starting` desatualizados após um encerramento anormal. O reparo nunca altera o estado de reativação.
+
+## Páginas relacionadas
+
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) descreve as transições de estado e os motivos de parada.
+- [Heartbeat do agente](/docs/agents/heartbeat) descreve a política de reativação definida pelo autor e as interfaces da CLI e da API.
+- [`config.toml` → `[agents.heartbeat]`](/docs/configuration/config-toml) descreve a frequência, os limites de taxa, a retenção e os limites de desatualização.
+- Consulte as referências geradas da CLI para [`compozy session health`](/docs/cli/session/health), [`compozy session status`](/docs/cli/session/status) e [`compozy session inspect`](/docs/cli/session/inspect).

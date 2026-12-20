@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -40,7 +41,7 @@ export async function preloadSessionEntry(queryClient: QueryClient, target: Sess
       return;
     }
     await queryClient.infiniteQuery({
-      ...sessionTranscriptOptions(session.workspace_id ?? "", session.id, computerId),
+      ...sessionTranscriptOptions(session.workspace_id ?? "", session.id, computerId, getLocale()),
       staleTime: "static",
       gcTime: SPECULATIVE_TRANSCRIPT_GC_TIME_MS,
     });
@@ -61,7 +62,7 @@ export async function preloadSessionEntry(queryClient: QueryClient, target: Sess
     return;
   }
   await queryClient.infiniteQuery({
-    ...sessionTranscriptOptions(session.workspace_id ?? "", session.id),
+    ...sessionTranscriptOptions(session.workspace_id ?? "", session.id, undefined, getLocale()),
     // A populated transcript belongs to its stream/mounted observer. Hover only fills a cold head,
     // never re-fetches every older page retained from a previous visit.
     staleTime: "static",

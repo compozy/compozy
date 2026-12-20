@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -14,6 +16,8 @@ import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { computerFilterParams, effectiveSessionListFilters } from "../lib/session-list-filter";
 
 export function useSessionWindowComputerControls() {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const { dataScope } = useActiveWorkspace();
@@ -43,7 +47,11 @@ export function useSessionWindowComputerControls() {
     void patchComputer(computerId, { enabled: true })
       .then(() => queryClient?.invalidateQueries({ queryKey: computerRegistryKeys.all }))
       .catch(err => {
-        toast.error(err instanceof Error ? err.message : "Failed to reconnect computer.");
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : m.session_actions_failed_to_reconnect_computer({}, { locale })
+        );
       })
       .finally(() => {
         setReconnectingIds(prev => prev.filter(id => id !== computerId));

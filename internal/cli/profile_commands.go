@@ -104,7 +104,7 @@ func newProfileCreateCommand(deps commandDeps) *cobra.Command {
 			})
 			return writeCommandOutput(
 				cmd,
-				profileMutationBundle(created, "Created profile "+created.Name+" — now active."),
+				profileMessageBundle(created, "Created profile %s — now active.", created.Name),
 			)
 		},
 	}
@@ -121,7 +121,7 @@ func newProfileUpdateCommand(deps commandDeps) *cobra.Command {
 		Use: cliNamedUpdateUse, Short: "Update profile identity", Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("color") && !cmd.Flags().Changed("icon") && !cmd.Flags().Changed("emoji") {
-				return errors.New("cli: profile update requires --color, --icon, or --emoji")
+				return errors.New(commandLabel(cmd, "cli: profile update requires --color, --icon, or --emoji"))
 			}
 			profiles, _, err := profileClientFromDeps(deps)
 			if err != nil {
@@ -141,7 +141,7 @@ func newProfileUpdateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, profileMutationBundle(updated, "Updated "+updated.Name+"."))
+			return writeCommandOutput(cmd, profileMessageBundle(updated, "Updated %s.", updated.Name))
 		},
 	}
 	cmd.Flags().StringVar(&color, "color", "", "Profile color as #rrggbb")

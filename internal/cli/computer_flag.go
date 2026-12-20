@@ -42,7 +42,9 @@ func validateComputerFlag(cmd *cobra.Command) error {
 	case "daemon", "service", accountCommandName, computerFlagName, remoteCommandName,
 		"update", "install", "uninstall", tasksArchiveCommandKey:
 		verb := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-		return &computerFlagError{message: fmt.Sprintf("--computer doesn't apply to compozy %s.", verb)}
+		return &computerFlagError{
+			message: fmt.Sprintf(commandLabel(cmd, "--computer doesn't apply to compozy %s."), verb),
+		}
 	}
 	if value, err := cmd.Flags().GetString(computerFlagName); err == nil && strings.TrimSpace(value) == "" {
 		return &computerFlagError{message: "--computer requires a name or ID."}
@@ -72,7 +74,7 @@ func bridgeClientTarget(ctx context.Context, deps commandDeps, socketPath, selec
 	}
 	registry, ok := client.(computerListClient)
 	if !ok {
-		return ClientTarget{}, errors.New("daemon client does not support selecting a computer")
+		return ClientTarget{}, cliErrorf("daemon client does not support selecting a computer")
 	}
 	item, err := resolveComputer(ctx, registry, selection)
 	if err != nil {
@@ -110,4 +112,25 @@ func resolveComputer(ctx context.Context, client computerListClient, selection s
 	return contract.Computer{}, &daemonAPIError{statusCode: http.StatusNotFound, payload: contract.ErrorPayload{
 		Code: "computer_not_found", Error: "Computer not found.",
 	}}
+}
+
+func renderComputerExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	if flag, ok := errors.AsType[*computerFlagError](err); ok {
+		return humanLabel(humanErrorPrefix) + humanLabel(flag.message), true
+	}
+	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
+		switch failure.payload.Code {
+		case "computer_ambiguous", "computer_not_found", "computer_route_not_found", "computer_offline",
+			"computer_response_timeout", "computer_request_failed", "hosted_route_tls_failed", "remote_session_expired",
+			"computer_disabled", "plan_required", "route_identity_mismatch", "tls_pin_mismatch", "computer_incompatible",
+			"claim_token_not_remote", "route_not_remote":
+			if message, found := portugueseOutput()[failure.payload.Error]; found {
+				return humanLabel(humanErrorPrefix) + message, true
+			}
+		}
+	}
+	return "", false
 }

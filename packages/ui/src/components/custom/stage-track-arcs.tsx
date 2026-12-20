@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw, X } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
@@ -20,8 +23,10 @@ function keyedReasons(loopId: string, reasons: readonly string[]): { key: string
   });
 }
 
-function fixCountLabel(count: number): string {
-  return count === 1 ? "1 fix" : `${count} fixes`;
+function fixCountLabel(count: number, locale: Locale): string {
+  return count === 1
+    ? m.ui_controls_1_fix({}, { locale })
+    : m.ui_controls_fixes({ count: count.toLocaleString(locale) }, { locale });
 }
 
 export interface StageArcStripProps {
@@ -46,6 +51,7 @@ export function StageArcStrip({
   onSelectLoop,
   onHoverLoop,
 }: StageArcStripProps) {
+  const locale = useLocale();
   if (arcs.length === 0) return null;
 
   return (
@@ -98,11 +104,19 @@ export function StageArcStrip({
             arc.foldedLoops.some(item => item.from === activeStageId || item.to === activeStageId));
         const fromName = stageLabelById.get(arc.loop.from) ?? arc.loop.from;
         const toName = stageLabelById.get(arc.loop.to) ?? arc.loop.to;
-        const countLabel = fixCountLabel(arc.totalCount);
+        const countLabel = fixCountLabel(arc.totalCount, locale);
         const ariaText =
           arc.foldedLoops.length > 1
-            ? `${countLabel} across ${arc.foldedLoops.length} stages, latest from ${fromName} to ${toName}`
-            : `Sent back from ${fromName} to ${toName}, ${countLabel}`;
+            ? m.ui_controls_fix_history(
+                {
+                  countLabel,
+                  count: arc.foldedLoops.length.toLocaleString(locale),
+                  fromName,
+                  toName,
+                },
+                { locale }
+              )
+            : m.ui_controls_sent_back_from_to({ fromName, toName, countLabel }, { locale });
 
         return (
           <button
@@ -152,6 +166,7 @@ export function StageTrackDetail({
   stageLabelById: ReadonlyMap<string, string>;
   onClose: () => void;
 }) {
+  const locale = useLocale();
   if (loops && loops.length > 0) {
     return (
       <div
@@ -171,10 +186,11 @@ export function StageTrackDetail({
                     className="size-3.5 shrink-0 text-muted-foreground"
                   />
                   <span className="font-medium text-fg-strong">
-                    Sent back from {fromName} to {toName}
+                    {m.ui_controls_sent_back_from({}, { locale })} {fromName}{" "}
+                    {m.ui_controls_to({}, { locale })} {toName}
                   </span>
                   <span className="text-meta text-subtle tabular-nums">
-                    · {fixCountLabel(loop.count)}
+                    · {fixCountLabel(loop.count, locale)}
                   </span>
                 </div>
                 {loop.reasons && loop.reasons.length > 0 ? (
@@ -191,7 +207,7 @@ export function StageTrackDetail({
           })}
         </div>
         <Button
-          aria-label="Close fix history"
+          aria-label={m.ui_controls_close_fix_history({}, { locale })}
           className="shrink-0"
           onClick={onClose}
           size="icon-xs"
@@ -216,7 +232,7 @@ export function StageTrackDetail({
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="font-medium text-fg-strong">{stage.label}</span>
           <span className="text-meta text-muted-foreground">
-            {STAGE_STATUS_LABEL[stage.status]}
+            {STAGE_STATUS_LABEL[stage.status]({}, { locale })}
           </span>
           {stage.duration ? (
             <span className="text-meta text-subtle tabular-nums">· {stage.duration}</span>
@@ -229,7 +245,7 @@ export function StageTrackDetail({
         ) : null}
       </div>
       <Button
-        aria-label="Close stage detail"
+        aria-label={m.ui_controls_close_stage_detail({}, { locale })}
         className="shrink-0"
         onClick={onClose}
         size="icon-xs"

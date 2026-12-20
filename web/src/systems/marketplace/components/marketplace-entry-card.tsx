@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { useId, type ReactNode } from "react";
 
@@ -53,6 +55,8 @@ function MarketplaceEntryLink({
   pending,
   compact,
 }: MarketplaceEntryLinkProps) {
+  const locale = useLocale();
+
   const metadataId = useId();
   const descriptionId = useId();
   const hasMetadata = Boolean(contents || words.length || unverified);
@@ -62,7 +66,7 @@ function MarketplaceEntryLink({
   return (
     <Link
       {...link}
-      aria-label={`View ${name} details`}
+      aria-label={m.marketplace_view_name_details({ name }, { locale })}
       aria-describedby={describedBy || undefined}
       disabled={pending}
       tabIndex={pending ? -1 : undefined}
@@ -91,7 +95,7 @@ function MarketplaceEntryLink({
               ))}
               {unverified ? (
                 <Pill form="hollow" size="xs" tone="warning">
-                  unverified
+                  {m.marketplace_unverified({}, { locale })}
                 </Pill>
               ) : null}
             </CatalogCard.Meta>

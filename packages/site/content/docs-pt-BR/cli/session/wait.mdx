@@ -1,0 +1,57 @@
+---
+title: "compozy session wait"
+description: "Aguardar um estado da sessão"
+---
+
+## compozy session wait
+
+Aguardar um estado da sessão
+
+```
+compozy session wait <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Aguardar até a sessão precisar de entrada ou ficar ociosa
+  compozy session wait sess_1234 --until waiting-for-input,idle --timeout 120s
+
+  # Continuar aguardando com solicitações consecutivas de duração limitada ao servidor
+  compozy session wait sess_1234 --unbounded
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para wait
+      --timeout duration   Tempo máximo de espera (padrão 5m0s)
+      --unbounded          Continuar aguardando com solicitações de duração limitada ao servidor
+      --until strings      Estados de sessão a aguardar
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session wait <id> -o json
+```

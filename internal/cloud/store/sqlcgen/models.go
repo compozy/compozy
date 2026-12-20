@@ -29,6 +29,7 @@ type Account struct {
 	ContactRetryAt         pgtype.Timestamptz
 	ActivatedAt            pgtype.Timestamptz
 	ProEndedAt             pgtype.Timestamptz
+	Locale                 pgtype.Text
 }
 
 type AccountContactAddress struct {
@@ -46,6 +47,7 @@ type AccountDeletionJob struct {
 	RequestedAt pgtype.Timestamptz
 	Step        int16
 	RetryAt     pgtype.Timestamptz
+	Locale      pgtype.Text
 }
 
 type AccountEmailOutbox struct {

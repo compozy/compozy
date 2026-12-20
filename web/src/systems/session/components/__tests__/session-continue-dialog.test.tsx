@@ -32,7 +32,7 @@ import { createMswFetch } from "@/test/msw-fetch";
 
 import type { ContinueSessionRequest } from "../../adapters/session-derive-api";
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
-import { SESSION_DERIVE_TIMED_OUT } from "../../hooks/use-session-derive";
+import { sessionDeriveTimedOut } from "../../hooks/use-session-derive";
 import {
   resolveSessionContinueRuntime,
   SESSION_CONTINUE_DEFAULT_ROUTE,
@@ -486,7 +486,7 @@ describe("SessionContinueDialog", () => {
     await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
     await user.click(screen.getByTestId("session-continue-submit"));
     expect(await screen.findByTestId("session-continue-submit-error")).toHaveTextContent(
-      SESSION_DERIVE_TIMED_OUT
+      sessionDeriveTimedOut()
     );
     await user.click(screen.getByTestId("session-continue-submit"));
 

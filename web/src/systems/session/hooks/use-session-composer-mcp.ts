@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useNavigate } from "@tanstack/react-router";
@@ -11,6 +12,8 @@ import type { SessionPayload } from "../types";
 const MCP_SETTINGS_PATH = "/settings/mcp";
 
 export function useSessionComposerMCP(session: SessionPayload) {
+  const locale = useLocale();
+
   const remote = isRemoteComputerId(useCurrentComputerId(session.computerId));
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -29,8 +32,9 @@ export function useSessionComposerMCP(session: SessionPayload) {
   };
   // Sign in resolves its Settings definition; Review and Not working act on the row itself.
   const hasSignIn =
-    model.data?.compozy_servers.some(row => sessionMCPStateView(row.state).action === "sign_in") ??
-    false;
+    model.data?.compozy_servers.some(
+      row => sessionMCPStateView(row.state, locale).action === "sign_in"
+    ) ?? false;
   const actions = useSessionMCPActions({
     workspaceId,
     sessionId: session.id,

@@ -4,7 +4,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { VaultSecret } from "../../types";
@@ -32,6 +33,25 @@ const secrets: VaultSecret[] = [
 ];
 
 describe("VaultSecretsList", () => {
+  it("Should switch languages without exposing a value or changing the selected reference", () => {
+    const previous = getLocalePreference();
+    const onSelect = vi.fn();
+    try {
+      render(<VaultSecretsList onSelect={onSelect} secrets={secrets} />);
+      const row = screen.getByTestId("vault-secrets-select-" + secrets[0].ref);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(row).toHaveAttribute("title", secrets[0].ref);
+      expect(screen.getByTestId("vault-secrets-select-" + secrets[0].ref)).toBe(row);
+      fireEvent.click(row);
+      expect(onSelect).toHaveBeenCalledOnce();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
   it("Should link the browser filter to origin policy settings even without secrets", async () => {
     const router = createRouter({
       history: createMemoryHistory({ initialEntries: ["/"] }),

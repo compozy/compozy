@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { SessionPanelsMenu } from "../components/session-panels-menu";
 // Suite: panel block registry and panel list (US-029, US-032, UT-044), graph and media blocks
 // (US-023, US-034, UT-049)
@@ -51,7 +52,7 @@ import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
-import { UNHEALTHY_PANEL_REASON, useSessionPanelsHost } from "../hooks/use-session-panels-host";
+import { unhealthyPanelReason, useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
   FIXTURE_PANEL,
@@ -789,6 +790,43 @@ describe("panel list [UT-044]", () => {
     );
   });
 
+  it("Should translate the open menu and keep the extension title and panel ID", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      render(
+        <UIProvider>
+          <SessionPanelsMenu
+            items={[
+              { id: "ext.team", title: "Team tools", icon: "check", count: 0, attention: true },
+            ]}
+            openId="ext.team"
+            onToggle={onToggle}
+          />
+        </UIProvider>
+      );
+      await user.click(screen.getByRole("button", { name: "Extension panels" }));
+      const item = await screen.findByRole("menuitemcheckbox", { name: /Team tools, needs you/ });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(
+        await screen.findByRole("menuitemcheckbox", { name: /Team tools, requer atenção/ })
+      ).toBe(item);
+      expect(item).toHaveAttribute("aria-checked", "true");
+      await user.click(item);
+      expect(onToggle).toHaveBeenCalledWith("ext.team");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should still close a selected panel after its extension goes offline", async () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();
@@ -800,7 +838,7 @@ describe("panel list [UT-044]", () => {
               id: "checks",
               title: "Checks",
               icon: "check",
-              unhealthyReason: UNHEALTHY_PANEL_REASON,
+              unhealthyReason: unhealthyPanelReason(),
               count: 0,
               attention: false,
             },
@@ -845,7 +883,7 @@ describe("panel list [UT-044]", () => {
 
     await user.click(trigger);
     const unavailable = await screen.findByRole("menuitemcheckbox", {
-      name: `Spec, unavailable: ${UNHEALTHY_PANEL_REASON}`,
+      name: `Spec, unavailable: ${unhealthyPanelReason()}`,
     });
     expect(unavailable).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitemcheckbox", { name: "Swarm, 2, needs you" })).toHaveAttribute(
@@ -1243,6 +1281,37 @@ describe("panel assignment overview", () => {
 });
 
 describe("panel presentation hints [UT-044]", () => {
+  it("Should advertise the locale on open and retain a mounted view across language changes", async () => {
+    const previous = getLocalePreference();
+    const open = vi.mocked(openSessionPanel);
+    const close = vi.mocked(closePanelViewSession);
+    open.mockClear();
+    close.mockClear();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const host = renderHost(hintedTree(false), "people");
+      const row = await screen.findByTestId("panel-list-row-alpha");
+      expect(open.mock.calls[0]?.[2].capabilities).toContain("locale:pt-BR");
+
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(screen.getByTestId("panel-list-row-alpha")).toBe(row);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(close).not.toHaveBeenCalled();
+
+      host.replaceAttachment({ current: { token: "new-proof", workspace: "global" } });
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+      expect(open.mock.calls[1]?.[2].capabilities).not.toContain("locale:pt-BR");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
     const close = vi.mocked(closePanelViewSession);
     close.mockClear();

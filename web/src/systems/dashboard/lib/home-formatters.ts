@@ -1,11 +1,18 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
 /** Compact token counts for KPI and chart figures: 1.4M, 2M, 320K, 950. */
-export function formatHomeTokens(total: number): string {
+export function formatHomeTokens(total: number, locale: Locale): string {
   if (total >= 1_000_000) {
     const millions = total / 1_000_000;
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
+    return m.dashboard_value_m(
+      {
+        value: millions.toLocaleString(locale, { maximumFractionDigits: 1, useGrouping: false }),
+      },
+      { locale }
+    );
   }
   if (total >= 1_000) {
-    return `${Math.round(total / 1_000)}K`;
+    return m.dashboard_value_k({ value: String(Math.round(total / 1_000)) }, { locale });
   }
   return String(total);
 }
@@ -17,16 +24,25 @@ export function formatHomeTokens(total: number): string {
  */
 export function formatHomeDurationSeconds(
   totalSeconds: number,
-  style: "compact" | "clock"
+  style: "compact" | "clock",
+  locale: Locale = getLocale()
 ): string {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   if (style === "compact") {
-    return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+    return hours > 0
+      ? m.dashboard_hours_h_minutes_m({ hours, minutes }, { locale })
+      : m.dashboard_minutes_m({ minutes }, { locale });
   }
   if (totalSeconds >= 3600) {
-    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+    return m.dashboard_hours_h_value_m(
+      { hours, value: String(minutes).padStart(2, "0") },
+      { locale }
+    );
   }
   const seconds = totalSeconds % 60;
-  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  return m.dashboard_minutes_m_value_s(
+    { minutes, value: String(seconds).padStart(2, "0") },
+    { locale }
+  );
 }

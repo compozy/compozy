@@ -1,4 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,6 @@ import { toast } from "@compozy/ui";
 import {
   extensionTrustFacts,
   extensionUpdateScope,
-  extensionsListOptions,
   previewExtensionInstall,
   useExtensionInstanceScope,
   type InstalledExtensionView,
@@ -25,7 +25,6 @@ import type {
   MarketplaceEnableFailure,
   MarketplaceEnableTarget,
 } from "../types";
-import { marketplaceCatalogEntryOptions } from "../lib/query-options";
 import { marketplaceOriginKey } from "../lib/marketplace-installed-view";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 import {
@@ -37,12 +36,12 @@ import {
 import { MarketplaceActionDialogs } from "./marketplace-action-dialogs";
 import {
   catalogInstallRequest,
-  installedName,
   installRequestScope,
   reportFailure,
   updatedToast,
 } from "./marketplace-action-requests";
 import { marketplaceErrorMessage, marketplaceErrorCode } from "./marketplace-ui";
+import { useMarketplaceCatalogRequests } from "./use-marketplace-catalog-requests";
 import { useMarketplaceUpdateRecovery } from "./use-marketplace-update-recovery";
 import {
   createExtensionInputDraft,
@@ -110,13 +109,16 @@ interface MarketplaceActionController {
 function useMarketplaceActionController(
   scope: ExtensionInstanceScope = {}
 ): MarketplaceActionController {
+  const locale = useLocale();
+
   const activeScope = useExtensionInstanceScope();
   const destination = {
     profileName: scope.profileName ?? activeScope.profileName,
     workspaceId: scope.workspaceId === undefined ? activeScope.workspaceId : scope.workspaceId,
   };
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { catalogUpdateRequest, refreshInstallableEntry } =
+    useMarketplaceCatalogRequests(destination);
   const entryActions = useRef(new Set<string>());
   const installExtension = useInstallMarketplaceExtension();
   const updateExtension = useUpdateMarketplaceExtension();
@@ -150,9 +152,11 @@ function useMarketplaceActionController(
   const viewInstalledToast = (message: string, needsAuthorization: boolean) => {
     // The row itself now reads Set up or Ready; the toast only links the Installed view.
     toast.success(message, {
-      ...(needsAuthorization ? { description: "Needs authorization before it can run" } : {}),
+      ...(needsAuthorization
+        ? { description: m.marketplace_needs_authorization_before_it_can_run({}, { locale }) }
+        : {}),
       action: {
-        label: "View installed →",
+        label: m.marketplace_view_installed({}, { locale }),
         onClick: () => void navigate({ search: {}, to: "/marketplace/installed" }),
       },
     });
@@ -167,7 +171,13 @@ function useMarketplaceActionController(
     entryActions.current.add(key);
     await pending
       .trackEntry(entry, action)
-      .catch(error => reportFailure(error, `Failed to update ${entry.name}`))
+      .catch(error =>
+        reportFailure(
+          error,
+          m.marketplace_failed_to_update_name({ name: entry.name }, { locale }),
+          locale
+        )
+      )
       .finally(() => entryActions.current.delete(key));
   };
 
@@ -175,7 +185,12 @@ function useMarketplaceActionController(
     try {
       await pending.trackItem(item, action);
     } catch (error) {
-      toast.error(marketplaceErrorMessage(error, `Failed to update ${item.extension.name}`));
+      toast.error(
+        marketplaceErrorMessage(
+          error,
+          m.marketplace_failed_to_update_name({ name: item.extension.name }, { locale })
+        )
+      );
     }
   };
 
@@ -184,7 +199,7 @@ function useMarketplaceActionController(
     const preview = await previewExtensionInstall(request);
     if (liveDestination.current !== destinationKey) return;
     const selected = { entry, preview, request };
-    if (marketplaceInstallNeedsReview(preview)) {
+    if (marketplaceInstallNeedsReview(preview, locale)) {
       acquisition.preview.trigger.previewLoaded({ selected });
       return;
     }
@@ -192,13 +207,18 @@ function useMarketplaceActionController(
   };
 
   const previewInstall = async (entry: MarketplaceCatalogListing, allowUnverified: boolean) => {
-    if (!entry.update_available) setAnnouncement(`Adding ${entry.name}…`);
+    if (!entry.update_available)
+      setAnnouncement(m.marketplace_adding_name({ name: entry.name }, { locale }));
     try {
       await loadInstallPreview(entry, allowUnverified);
     } catch (error) {
       if (marketplaceErrorCode(error) !== "extension_source_changed") throw error;
       acquisition.preview.trigger.previewDismissed();
-      reportFailure(error, "The extension changed. Review the current package before installing.");
+      reportFailure(
+        error,
+        m.marketplace_the_extension_changed_review_the_current_package_before({}, { locale }),
+        locale
+      );
       await reopenCurrentInstall(entry);
     }
   };
@@ -211,27 +231,6 @@ function useMarketplaceActionController(
       return;
     }
     void withPendingEntry(entry, () => previewInstall(entry, false));
-  };
-
-  const catalogUpdateRequest = async (
-    entry: MarketplaceCatalogListing,
-    allowUnverified: boolean
-  ) => {
-    const name = installedName(entry);
-    const inventory = await queryClient.fetchQuery({
-      ...extensionsListOptions(destination),
-      staleTime: 0,
-    });
-    const extension = inventory.find(item => item.name === name);
-    if (!extension) throw new Error(`Installed identity is unavailable for ${entry.name}`);
-    return {
-      name,
-      body: {
-        ...extensionUpdateScope(extension),
-        allow_unverified: allowUnverified,
-        version: entry.version,
-      },
-    };
   };
 
   const update = (entry: MarketplaceCatalogListing) => {
@@ -292,7 +291,11 @@ function useMarketplaceActionController(
 
   const confirmTrust = () => {
     store.trigger.extensionTrustConfirmed({
-      describeFailure: error => marketplaceErrorMessage(error, "Failed to install the extension"),
+      describeFailure: error =>
+        marketplaceErrorMessage(
+          error,
+          m.marketplace_failed_to_install_the_extension({}, { locale })
+        ),
       notifySuccess: entry => {
         if (entry.update_available) updatedToast(entry.name, entry.version);
       },
@@ -310,22 +313,7 @@ function useMarketplaceActionController(
   };
 
   const reopenCurrentInstall = async (previous: MarketplaceCatalogListing) => {
-    const options = marketplaceCatalogEntryOptions({
-      entryId: previous.entry_id,
-      source: previous.source,
-      profileName: destination.profileName,
-      workspaceId: destination.workspaceId,
-    });
-    await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
-    const { entry } = await queryClient.fetchQuery({ ...options, staleTime: 0 });
-    if (marketplaceOriginKey(entry) !== marketplaceOriginKey(previous)) {
-      throw new Error(
-        "The catalog entry now belongs to another origin. Review it before installing."
-      );
-    }
-    if (entry.name_conflict || entry.trust?.decision === "blocked" || entry.installable === false) {
-      throw new Error(entry.install_blocker || "This extension can no longer be installed.");
-    }
+    const entry = await refreshInstallableEntry(previous);
     if (entry.trust?.decision === "allowed_unverified") {
       store.trigger.extensionTrustRequested({ entry });
       return;
@@ -335,11 +323,16 @@ function useMarketplaceActionController(
 
   /** Install + enable one previewed selection; a changed package reopens review. */
   const submitInstall = async (selected: MarketplaceInstallPreview, draft: ExtensionInputDraft) => {
-    const prepared = prepareExtensionInputs(selected.preview.inputs, draft);
+    const prepared = prepareExtensionInputs(selected.preview.inputs, draft, locale);
     if (!prepared.valid) {
       // Never drop an Add silently: the review step shows which inputs still need a value.
       acquisition.preview.trigger.previewLoaded({ selected });
-      setAnnouncement(`${selected.entry.name} needs setup before it can be added`);
+      setAnnouncement(
+        m.marketplace_name_needs_setup_before_it_can_be_added(
+          { name: selected.entry.name },
+          { locale }
+        )
+      );
       return;
     }
     try {
@@ -360,12 +353,21 @@ function useMarketplaceActionController(
           profileName: extension.profile,
           workspaceId: extension.workspace_id ?? null,
         });
-        toast.error(`Added ${selected.entry.name} but couldn't turn it on`, {
-          description: enableError.error,
-          duration: ENABLE_FAILURE_TOAST_MS,
-        });
+        toast.error(
+          m.marketplace_added_name_but_couldnt_turn_it_on(
+            { name: selected.entry.name },
+            { locale }
+          ),
+          {
+            description: enableError.error,
+            duration: ENABLE_FAILURE_TOAST_MS,
+          }
+        );
         setAnnouncement(
-          `Added ${selected.entry.name} but couldn't turn it on: ${enableError.error}`
+          m.marketplace_added_name_but_couldnt_turn_it_on_error(
+            { name: selected.entry.name, error: enableError.error },
+            { locale }
+          )
         );
         return;
       }
@@ -375,17 +377,32 @@ function useMarketplaceActionController(
       const alsoInstalled = result.dependencies_installed ?? [];
       viewInstalledToast(
         alsoInstalled.length > 0
-          ? `${selected.entry.name} added with ${alsoInstalled.join(", ")}`
-          : `${selected.entry.name} added`,
+          ? m.marketplace_name_added_with_value(
+              { name: selected.entry.name, value: alsoInstalled.join(", ") },
+              { locale }
+            )
+          : m.marketplace_name_added({ name: selected.entry.name }, { locale }),
         needsAuthorization
       );
       setAnnouncement(
-        `${selected.entry.name} added · ${needsAuthorization ? "Set up to finish" : "Ready"}`
+        m.marketplace_name_added_value(
+          {
+            name: selected.entry.name,
+            value: needsAuthorization
+              ? m.marketplace_set_up_to_finish({}, { locale })
+              : m.marketplace_ready({}, { locale }),
+          },
+          { locale }
+        )
       );
     } catch (error) {
       acquisition.preview.trigger.previewDismissed();
       if (marketplaceErrorCode(error) !== "extension_source_changed") throw error;
-      reportFailure(error, "The extension changed. Review the current package before installing.");
+      reportFailure(
+        error,
+        m.marketplace_the_extension_changed_review_the_current_package_before({}, { locale }),
+        locale
+      );
       await reopenCurrentInstall(selected.entry);
     }
   };
@@ -393,7 +410,7 @@ function useMarketplaceActionController(
   const confirmInstall = (draft: ExtensionInputDraft = {}) => {
     const selected = installPreview;
     if (!selected) return;
-    if (!prepareExtensionInputs(selected.preview.inputs, draft).valid) return;
+    if (!prepareExtensionInputs(selected.preview.inputs, draft, locale).valid) return;
     if (blockedExtensionDependencies(selected.preview).length > 0) return;
     const gates = extensionDependencyGates(selected.preview);
     if (gates.length === 0) {

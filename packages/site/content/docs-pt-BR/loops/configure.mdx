@@ -1,0 +1,125 @@
+---
+title: "Configurar"
+description: "Ajuste as verificações, a aprovação humana, a estratégia de novas tentativas e os limites de parada de um Loop sem alterar a estrutura."
+---
+
+**Configurar** permite mudar a execução de um Loop sem fazer um fork. A opção abre um painel sobre a visualização de [detalhes](/docs/loops/catalog#loop-detail) e grava uma camada de configuração específica do Loop. A estrutura permanece intacta.
+
+## O que você pode ajustar
+
+O painel tem quatro grupos que se aplicam às verificações e aos limites já declarados pelo Loop.
+
+- **Verificações** — ative ou desative cada verificação declarada. Para uma verificação genérica do tipo `command`, defina o comando do projeto a executar, como uma suíte de testes ou um linter. Desativar essa verificação desativa também o campo de comando. Uma etapa de avaliação de aceite por `agent-judge` faz parte da estrutura e não pode ser removida aqui.
+- **Aprovação humana** — um único controle define se a conclusão do Loop exige aprovação de uma pessoa.
+- **Estratégia de novas tentativas** — `failed-only` (padrão, repete apenas o que falhou), `full-body` (repete todo o corpo) ou `halt` (encerra na primeira falha de nó, sem iniciar outra geração). Escolha aqui como tratar falhas. O formulário de execução não oferece essa opção.
+- **Limites de parada** — os mesmos seis limites numéricos do painel recolhido Limites no formulário de execução. Cada valor respeita o máximo do daemon. Configurar define o **padrão** do Loop. O formulário ainda permite substituir o valor de uma execução específica.
+
+**Restaurar padrões** recupera os valores padrão da definição e a estratégia `failed-only`. **Salvar** grava a camada de configuração.
+
+## O que exige um fork
+
+Configurar nunca muda a estrutura. Para fazer as alterações a seguir, use o [editor visual](/docs/loops/visual-editor) ou edite a definição.
+
+- Ordem dos nós ou estrutura do DAG.
+- Tipos de nós.
+- Declarações de entradas.
+- Estados finais ou estrutura do contrato.
+- Meta ou critério de conclusão.
+
+## Como o sistema armazena e combina as configurações
+
+Configurar grava os ajustes de cada Loop em um armazenamento separado, com a chave `(workspace_id, loop_name)`. O sistema de arquivos continua a ser a fonte da definição. Para ler e gravar os ajustes, use `GET`/`PUT /loops/:name/config`, `compozy loop configure` ou `compozy__loop_configure`.
+
+O sistema calcula a configuração efetiva campo a campo e respeita os limites definidos na compilação. As fontes lógicas aparecem a seguir em ordem crescente de precedência.
+
+1. Padrões internos (`builtin`).
+2. Definição (`definition`).
+3. `[loops.defaults.delivery]` ou `[loops.defaults.watch]`.
+4. Ambiente de um Loop pai (`inherited_environment`).
+5. Camada de configuração específica deste Loop (`loop_config`).
+6. Substituições por execução (`per_run`).
+
+O limite de iterações tem sua própria ordem de precedência. Do maior para o menor, valem o `config_overrides.iteration_cap` da execução, o `iteration_cap` armazenado para o Loop (definido com `compozy loop configure --name <name> --set iteration_cap=<n>`), um `contract.iteration_cap` positivo e o valor correspondente de `[loops.defaults.*]`. Se o contrato omitir o limite ou usar zero, vale o padrão configurado. Nas camadas de configuração ou substituição, zero indica ausência de limite.
+
+O campo `effective_config.sources` associa o JSON Pointer de cada campo efetivo, como `/iteration_cap` ou `/runtime_defaults/worker/model`, à fonte que prevaleceu. Valores explícitos `0` e `false` preservam a origem e contam como substituições. Regras ordenadas de runtime usam ponteiros indexados como `/runtime_rules/0`. Regras por execução usam `/run_runtime_rules/0`.
+
+A confiabilidade dos nós segue uma ordem mais específica. Campos declarados no nó prevalecem sobre a camada de ciclo de vida salva para o Loop. Essa camada prevalece sobre o padrão de entrega ou monitoramento correspondente. O sistema fixa os valores na admissão do trabalho. Recarregar a configuração nunca reescreve uma tentativa em curso. O comando `compozy loop inspect -o json` mostra os valores efetivos e as fontes atuais para uma nova execução. A simulação também aplica as substituições fornecidas para a execução. O status mostra os valores fixados na admissão, inclusive o limite efetivo de iterações em `run.iteration_cap`. Alterações posteriores podem afetar execuções futuras.
+
+A chamada `GET /loops/:name/config` retorna a substituição salva do Loop em `config` e as três primeiras camadas resolvidas pelo daemon em `effective_config`. Se não houver substituição, a resposta traz `config: null`. O Loop continua disponível e o cliente pode consultar os valores efetivos. Ler ou gravar a configuração de um Loop inexistente retorna `404` e não cria uma substituição sem vínculo.
+
+Os workers `run-agent` dos Loops usam `runtime_defaults` e `runtime_rules` do próprio Loop. Eles não leem `[[tasks.run.task_runtime_rules]]`. Cada campo de runtime é resolvido de forma independente. Em cada saída de geração, o daemon registra o provedor, o modelo, o raciocínio, a velocidade, o resultado da seleção de velocidade e a procedência após aplicar os vínculos. O painel da web permite editar verificações, etapas de decisão, estratégia de novas tentativas e limites de parada. Para gravar padrões ou regras de runtime, use as interfaces estruturadas de configuração da CLI, HTTP ou ferramentas nativas.
+
+## Use um arquivo de configuração
+
+As duas formas de gravação pela CLI aceitam o mesmo objeto de configuração de Loop em YAML ou JSON, com validação estrita. Os nomes dos campos seguem `snake_case` nos dois formatos.
+
+```yaml title="loop-config.yaml"
+iteration_cap: 3
+no_progress_window: 10
+gate_max_revisions: 10
+```
+
+Use `--file` para salvar o arquivo como padrão do Loop no workspace. Para aplicá-lo a uma única execução, use `--config-file`.
+
+```bash
+compozy loop configure --name reviews-watch --file loop-config.yaml --workspace .
+compozy loop run --name reviews-watch --config-file loop-config.yaml --workspace .
+```
+
+A CLI recusa campos desconhecidos antes de chamar o daemon. Assim, um erro de digitação em uma chave não cria uma substituição parcial. Arquivos JSON usam os mesmos nomes de campo.
+
+## Padrões do ciclo de vida
+
+Os campos `max_active_executions_per_workspace` e `reconcile_interval` ficam na tabela de nível superior `[loops]`, acima das tabelas `[loops.defaults.*]` descritas a seguir.
+
+```toml
+[loops]
+# Maximum active Loop executions per project workspace (0 disables the cap).
+max_active_executions_per_workspace = 16
+reconcile_interval = "1m"
+```
+
+O padrão de `max_active_executions_per_workspace` é `16`. O valor `0` desativa o limite. O limite abrange os perfis de um mesmo workspace de projeto e não se aplica ao escopo do usuário (`@user`). O padrão de `reconcile_interval` é `1m`. O valor deve ser uma duração positiva e a mudança exige reiniciar o daemon. O daemon também faz a mesma correção uma vez na inicialização, antes de começar a recuperar as concessões.
+
+O painel Configurar ainda não edita a política de ciclo de vida. Defina estes padrões do operador em `[loops.defaults.delivery]` e `[loops.defaults.watch]` no arquivo `config.toml`.
+
+| Grupo        | Chaves                                           | Valores padrão                               |
+| ------------ | ------------------------------------------------ | -------------------------------------------- |
+| `retry`      | `max_attempts`, `backoff_base`, `backoff_max`    | `3`, `1s`, `30s`                             |
+| `liveness`   | `silence_window`                                 | `30m`. Use `0` para desativar os indicadores |
+| `resume`     | `death_streak_limit`                             | `3`                                          |
+| `predicates` | `cost_limit`                                     | `10000`                                      |
+| `waits`      | `admission_attempts`, `admission_retry_interval` | `3`, `60s`                                   |
+| `requests`   | `expire_after`                                   | Vazio. O autor deve definir a expiração      |
+| `admission`  | `tombstone_horizon`                              | `168h`                                       |
+| `autopause`  | Regras `{ match, action = "pause" }` em ordem    | Nenhuma                                      |
+
+A seção `[loops.breaker]` é global porque a integridade de um destino é compartilhada em todo o workspace, independentemente do tipo de Loop. Os padrões são `threshold = 5` falhas consecutivas de transporte e `probe_interval = "60s"`. Consulte o TOML completo na [referência de config.toml](/docs/configuration/config-toml).
+
+Os caminhos escalares do ciclo de vida e os dois caminhos do disjuntor estão disponíveis nas operações estruturadas de consulta, definição e remoção de configurações. Veja o exemplo.
+
+```bash
+compozy config set loops.defaults.delivery.retry.max_attempts 4
+compozy config set loops.reconcile_interval 45s
+compozy config set loops.defaults.delivery.requests.expire_after 72h
+compozy config set loops.breaker.probe_interval 90s
+```
+
+O controle de `autopause` fica no arquivo. As regras têm ordem definida, a mesclagem acrescenta regras ao fim da lista e a primeira correspondência prevalece. Por isso, os agentes não podem alterar um valor escalar por vez. Os campos de DSL dos nós, como `retry` e `deadline`, continuam sob controle do autor da estrutura.
+
+<OperatorNote label="Sem limite de custo">
+  Configurar não tem campo em USD. O custo é [apenas
+  informativo](/docs/loops/guardrails#cost-is-a-meter-not-a-cap). O orçamento de tokens e o limite
+  de iterações controlam o consumo, sem um teto em dólares.
+</OperatorNote>
+
+## Por meio de um agente
+
+Agentes podem gerenciar todos os ajustes de Configurar. As interfaces estruturadas gravam a mesma camada de configuração.
+
+| Ação                | CLI                                | HTTP                      | Ferramenta nativa                   |
+| ------------------- | ---------------------------------- | ------------------------- | ----------------------------------- |
+| Ler configuração    | —                                  | `GET /loops/:name/config` | `compozy__loop_inspect` (definição) |
+| Gravar configuração | `compozy loop configure --set k=v` | `PUT /loops/:name/config` | `compozy__loop_configure`           |
+
+Consulte a CLI [`compozy loop`](/docs/cli/loop) e a [API de Loops](/docs/api/loops).

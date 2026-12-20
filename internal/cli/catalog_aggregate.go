@@ -2,12 +2,17 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
+)
+
+const (
+	aggregateTerminals   = "terminals"
+	aggregateWorktrees   = "worktrees"
+	aggregateSuggestions = "suggestions"
 )
 
 type aggregateCatalogClient interface {
@@ -26,7 +31,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 	}
 	reader, ok := client.(aggregateCatalogClient)
 	if !ok {
-		return fmt.Errorf("cli: aggregate catalog client unavailable")
+		return cliErrorf("cli: aggregate catalog client unavailable")
 	}
 	labels, err := aggregateProjectLabels(cmd, client)
 	if err != nil {
@@ -36,9 +41,9 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 	values := url.Values{}
 	var bundle outputBundle
 	rows := [][]string{}
-	headers := []string{cliProjectHeader, "NAME", cliStateHeader}
+	headers := []string{cliProjectHeader, cliNameHeader, cliStateHeader}
 	switch kind {
-	case "terminals":
+	case aggregateTerminals:
 		var response contract.TerminalListResponse
 		if err := reader.ReadAggregateCatalog(cmd.Context(), "/api/terminals", values, &response); err != nil {
 			return err
@@ -47,7 +52,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 		for _, item := range response.Terminals {
 			rows = append(rows, []string{label(item.WorkspaceID), item.Title, string(item.State)})
 		}
-	case "worktrees":
+	case aggregateWorktrees:
 		includeRemoved, err := cmd.Flags().GetBool("include-removed")
 		if err != nil {
 			return err
@@ -63,7 +68,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 		for _, item := range response.Worktrees {
 			rows = append(rows, []string{label(item.WorkspaceID), item.Name, item.State})
 		}
-	case "agents":
+	case cliAgentsKey:
 		items, agentRows, err := readAggregateAgents(cmd, reader, label)
 		if err != nil {
 			return err
@@ -71,7 +76,7 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 		rows = agentRows
 		headers[2] = "PROVIDER"
 		bundle = agentListBundle(items)
-	case "suggestions":
+	case aggregateSuggestions:
 		status, err := cmd.Flags().GetString("status")
 		if err != nil {
 			return err
@@ -92,10 +97,31 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 			rows = append(rows, []string{label(item.WorkspaceID), item.Payload.Name, string(item.Status)})
 		}
 	default:
-		return fmt.Errorf("cli: unsupported aggregate %q", kind)
+		return cliErrorf("cli: unsupported aggregate %q", kind)
 	}
-	bundle.human = func() (string, error) { return renderHumanTable(kind, headers, rows), nil }
+	bundle.human = func() (string, error) { return renderAggregateTable(kind, headers, rows), nil }
 	return writeCommandOutput(cmd, bundle)
+}
+
+func renderAggregateTable(kind string, headers []string, rows [][]string) string {
+	if usePortuguese() {
+		// The third column holds a provider ID for agents and a state for other catalogs.
+		var stateLabel func(string) string
+		switch kind {
+		case aggregateTerminals:
+			stateLabel = humanLabel
+		case aggregateWorktrees:
+			stateLabel = humanWorktreeState
+		case aggregateSuggestions:
+			stateLabel = humanAutomationValue
+		}
+		if stateLabel != nil {
+			for _, row := range rows {
+				row[2] = stateLabel(row[2])
+			}
+		}
+	}
+	return renderHumanTable(OutputHuman.domainLabel("aggregate.", kind), headers, rows)
 }
 
 // readAggregateAgents pages through every aggregate agent row.
@@ -156,7 +182,7 @@ func writeProjectLabeledOutput(
 }
 
 func aggregateProjectLabels(cmd *cobra.Command, client workspaceLister) (map[string]string, error) {
-	labels := map[string]string{"": cliUserScopeLabel}
+	labels := map[string]string{"": humanLabel(cliUserScopeLabel)}
 	items, err := client.ListWorkspaces(cmd.Context())
 	if err != nil {
 		return nil, err

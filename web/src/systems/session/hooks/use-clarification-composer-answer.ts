@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { SessionApiError } from "@/systems/session/adapters/session-api";
@@ -79,6 +81,8 @@ export function useClarificationComposerAnswer({
   sessionId,
   workspaceId = "",
 }: UseClarificationComposerAnswerOptions) {
+  const locale = useLocale();
+
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: enabled && !readOnly,
   });
@@ -119,7 +123,7 @@ export function useClarificationComposerAnswer({
   ): Promise<boolean> => {
     if (isSending(requestId)) {
       throw refusal(
-        "a response to this question is already being sent. Try again when it finishes.",
+        m.session_actions_a_response_to_this_question_is_already_being({}, { locale }),
         draft
       );
     }
@@ -134,18 +138,24 @@ export function useClarificationComposerAnswer({
       }
       if (isAbortError(error)) throw error;
       if (error instanceof SessionApiError && error.status === 400) {
-        throw refusal("the agent's question only accepts a listed choice. Pick one above.", draft);
+        throw refusal(
+          m.session_actions_the_agents_question_only_accepts_a_listed_choice({}, { locale }),
+          draft
+        );
       }
       // Admission is unknown (transport, 5xx): the live projection says whether it landed.
       // A question still waiting proves the answer missed it; a gone one may have taken it or
       // settled another way, so the draft stays and a resend replays this answer.
       const live = await rereadPending().catch(() => undefined);
       if (live?.request_id === requestId) {
-        throw refusal("couldn't send your answer to the agent's question. Try again.", draft);
+        throw refusal(
+          m.session_actions_couldnt_send_your_answer_to_the_agents_question({}, { locale }),
+          draft
+        );
       }
       recordUnconfirmed(requestId, text);
       throw refusal(
-        "couldn't confirm your answer reached the agent's question. Send it again; it never answers twice.",
+        m.session_actions_couldnt_confirm_your_answer_reached_the_agents_question({}, { locale }),
         draft
       );
     }
@@ -163,7 +173,7 @@ export function useClarificationComposerAnswer({
       if (!pending) return handler(draft);
       if (draft.attachments.length > 0) {
         throw refusal(
-          "an answer to the agent's question can't carry files. Remove them to answer.",
+          m.session_actions_an_answer_to_the_agents_question_cant_carry({}, { locale }),
           draft
         );
       }
@@ -176,25 +186,36 @@ export function useClarificationComposerAnswer({
       let settled = pending.request_id;
       for (let attempt = 0; attempt < NEXT_QUESTION_ATTEMPTS; attempt += 1) {
         const next = await rereadPending().catch(() => {
-          throw refusal("couldn't check the agent's question. Try again.", draft);
+          throw refusal(
+            m.session_actions_couldnt_check_the_agents_question_try_again({}, { locale }),
+            draft
+          );
         });
         if (!next) return handler(draft);
         if (next.multiple === true && next.choices_only === true) {
           throw refusal(
-            "the agent's question only accepts listed choices. Answer it above.",
+            m.session_actions_the_agents_question_only_accepts_listed_choices_answer(
+              {},
+              { locale }
+            ),
             draft
           );
         }
         if (next.request_id !== settled && (await answer(next.request_id, text, draft))) return;
         settled = next.request_id;
       }
-      throw refusal("the agent's questions kept changing. Try again.", draft);
+      throw refusal(
+        m.session_actions_the_agents_questions_kept_changing_try_again({}, { locale }),
+        draft
+      );
     };
   };
 
   return {
     pending,
     answering,
-    placeholder: pending ? "Type here to answer the agent's question" : undefined,
+    placeholder: pending
+      ? m.session_actions_type_here_to_answer_the_agents_question({}, { locale })
+      : undefined,
   };
 }

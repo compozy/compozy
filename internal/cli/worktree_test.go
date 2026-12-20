@@ -695,3 +695,125 @@ func TestWorktreeExitCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestWorktreeInventoryLanguage(t *testing.T) {
+	t.Run("Should keep names and branches while translating state, activity and divergence", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		item := WorktreeRecord{ID: "wt-1", Name: "failed", Branch: "active", State: "ready", Origin: "per_run",
+			Dirty: new(true), Ahead: new(1234), AgentActivity: "idle",
+		}
+		list := worktreeListBundle([]WorktreeRecord{item})
+		got, err := list.human()
+		if err != nil || !strings.Contains(got, "pronta") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "ocioso") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "failed") || !strings.Contains(got, "sim") {
+			t.Fatalf("worktrees = %q, %v", got, err)
+		}
+		toon, err := list.toon()
+		if err != nil || !strings.Contains(toon, "ready,per_run,true,1234,-,idle") {
+			t.Fatalf("worktrees TOON = %q, %v", toon, err)
+		}
+		item.PendingPhase = "copy"
+		item.CreateError = "running"
+		inspect := worktreeInspectBundle(WorktreeInspectRecord{Worktree: item})
+		got, err = inspect.human()
+		if err != nil || !strings.Contains(got, "por execução") || !strings.Contains(got, "cópia") ||
+			!strings.Contains(got, "running") {
+			t.Fatalf("inspection = %q, %v", got, err)
+		}
+	})
+	t.Run("Should preserve unavailable counters and external Git diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := worktreeStatusBundle(WorktreeStatusRecord{
+			WorktreeID: "wt-1", Status: contract.WorktreeStatusPayload{DirtyFiles: new(2345), ReadError: "active"},
+		})
+		got, err := status.human()
+		if err != nil || !strings.Contains(got, "2.345") || !strings.Contains(got, "active") ||
+			OutputHuman.optionalCount(nil) != "-" {
+			t.Fatalf("status = %q, %v", got, err)
+		}
+		toon, err := status.toon()
+		if err != nil || !strings.Contains(toon, "2345,-,-,active") {
+			t.Fatalf("status TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestWorktreeRemovalLanguage(t *testing.T) {
+	t.Run(
+		"Should describe lost changes in both single and batch refusals without mutating the error",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			const message = "The worktree has uncommitted changes. Force removal discards them."
+			const code = "worktree_dirty_requires_force"
+			refusal := &worktreeRemovalAPIError{
+				payload: contract.WorktreeRemovalRefusalPayload{Code: code, Error: message},
+			}
+			got, ok := renderHumanExecutionError(refusal)
+			if !ok || !strings.Contains(got, code) || !strings.Contains(got, "remoção forçada descarta") ||
+				refusal.Error() != code+": "+message {
+				t.Fatalf("refusal = %q, %v", got, refusal)
+			}
+			bundle := worktreeRemovalBatchBundle(
+				contract.RemoveWorktreesResponse{Results: []contract.WorktreeRemovalResult{{
+					Target: contract.WorktreeRemovalTarget{Ref: "active"}, State: "refused", Code: code, Error: message,
+					Risk: &contract.WorktreeRemovalRiskPayload{ChangedFiles: 1234},
+				}}},
+			)
+			got, err := bundle.human()
+			if err != nil || !strings.Contains(got, "recusada") || !strings.Contains(got, "1.234") ||
+				!strings.Contains(got, "alterações sem commit") {
+				t.Fatalf("removal = %q, %v", got, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "active,refused,1234") || !strings.Contains(toon, message) {
+				t.Fatalf("removal TOON = %q, %v", toon, err)
+			}
+		},
+	)
+	t.Run("Should preserve branch names and Git details when a branch stays", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		branch := &contract.WorktreeBranchOutcomePayload{Name: "active", Reason: "default_branch", Detail: "running"}
+		bundle := worktreeMutationBundle("removed", WorktreeRecord{State: "removed"}, branch)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "active mantida (branch padrão): running") ||
+			!strings.Contains(got, "removida") {
+			t.Fatalf("branch outcome = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "active kept (default_branch): running") {
+			t.Fatalf("branch TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestWorktreeExitLanguage(t *testing.T) {
+	t.Run("Should translate the action and pause reason without changing the base branch", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const reason = "Git actions are paused while a bound session is running."
+		bundle := worktreeExitPlanBundle(WorktreeExitPlanRecord{
+			WorktreeID: "wt-1", Primary: "open_pr", Base: "active", GlobalPauseCause: reason,
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "abrir PR") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "uma sessão vinculada") {
+			t.Fatalf("exit plan = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "open_pr,active") || !strings.Contains(toon, reason) {
+			t.Fatalf("exit TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should translate only the cancellation status for humans", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := worktreeExitCancelBundle("wt-1", "running")
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "cancelamento solicitado") || !strings.Contains(got, "running") {
+			t.Fatalf("exit cancellation = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "wt-1,running,cancel_requested") {
+			t.Fatalf("cancellation TOON = %q, %v", toon, err)
+		}
+	})
+}

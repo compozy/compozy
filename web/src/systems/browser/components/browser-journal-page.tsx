@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useLoadOlderEntries } from "../hooks/use-load-older-entries";
 import { useJournalRows, useJournalSelection } from "../hooks/use-browser-journal-view";
@@ -33,6 +35,8 @@ export interface JournalProps extends ToolbarProps, JournalActions {
 }
 
 export function BrowserJournalPage(props: JournalProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
       <JournalToolbar {...props} />
@@ -41,8 +45,8 @@ export function BrowserJournalPage(props: JournalProps) {
           <AlertCircle />
           <AlertTitle>
             {props.unsupported
-              ? "This computer does not support the selected filters."
-              : "The journal could not load."}
+              ? m.browser_this_computer_does_not_support_the_selected_filters({}, { locale })
+              : m.browser_the_journal_could_not_load({}, { locale })}
           </AlertTitle>
           {!props.unsupported && (
             <Button
@@ -51,13 +55,13 @@ export function BrowserJournalPage(props: JournalProps) {
               variant="secondary"
               onClick={props.onRetry}
             >
-              Retry
+              {m.browser_retry({}, { locale })}
             </Button>
           )}
         </Alert>
       )}
       {props.loading ? (
-        <Timeline ariaLabel="Loading Journal" className="mx-6">
+        <Timeline ariaLabel={m.browser_loading_journal({}, { locale })} className="mx-6">
           <li>
             <ListingRowSkeleton count={8} />
           </li>
@@ -72,15 +76,17 @@ export function BrowserJournalPage(props: JournalProps) {
 }
 
 function JournalEmpty({ filters, onChange, onStart }: JournalProps) {
+  const locale = useLocale();
+
   const filtered = Object.values(filters).some(Boolean);
   if (filtered)
     return (
       <Empty
         icon={SearchX}
-        title="No matching entries"
+        title={m.browser_no_matching_entries({}, { locale })}
         action={
           <Button size="sm" variant="secondary" onClick={() => onChange({})}>
-            Clear filters
+            {m.browser_clear_filters({}, { locale })}
           </Button>
         }
       />
@@ -88,12 +94,12 @@ function JournalEmpty({ filters, onChange, onStart }: JournalProps) {
   return (
     <Empty
       icon={History}
-      title="No journal entries yet"
-      description="The journal records what agents and you do in tabs."
+      title={m.browser_no_journal_entries_yet({}, { locale })}
+      description={m.browser_the_journal_records_what_agents_and_you_do({}, { locale })}
       action={
         onStart && (
           <Button size="sm" onClick={onStart}>
-            Open Browser
+            {m.browser_open_browser({}, { locale })}
           </Button>
         )
       }
@@ -102,13 +108,15 @@ function JournalEmpty({ filters, onChange, onStart }: JournalProps) {
 }
 
 function JournalContent(props: JournalProps) {
+  const locale = useLocale();
+
   const { items, filters, tabs, onChange } = props;
   const timeline = useJournalRows(items);
   const visible = timeline.rows.flatMap(row => (row.run ? [] : [row.item]));
   const { item, setSelected, width, setWidth, bindDrawer } = useJournalSelection(visible);
   const title = filters.tab_id
     ? (tabs.find(t => t.value === filters.tab_id)?.label ?? items[0]?.tab)
-    : "All tabs";
+    : m.browser_all_tabs({}, { locale });
   const total = props.total ?? items.length;
   const actions: JournalActions = {
     ...props,
@@ -124,16 +132,19 @@ function JournalContent(props: JournalProps) {
       onWidthChange={setWidth}
       inlineBreakpoint={840}
       breakpointBasis="container"
-      title="Entry details"
+      title={m.browser_entry_details({}, { locale })}
       content={item && <JournalDetails ref={bindDrawer} item={item} actions={actions} />}
     >
       <div className="flex min-w-0 flex-1 flex-col px-5 pb-2">
         <div className="flex items-center justify-between gap-3 py-3">
           <h2 className="truncate text-body font-medium">{title}</h2>
           <Eyebrow className="shrink-0">
-            {total.toLocaleString()}
+            {total.toLocaleString(locale)}
             {props.more && props.total == null ? "+" : ""}{" "}
-            {total === 1 && !props.more ? "entry" : "entries"} · {items[0]?.day}
+            {total === 1 && !props.more
+              ? m.browser_entry({}, { locale })
+              : m.browser_entries({}, { locale })}{" "}
+            · {items[0]?.day}
           </Eyebrow>
         </div>
         <JournalTimeline
@@ -170,6 +181,8 @@ function JournalTimeline({
   actions: JournalActions;
   onSelect: (id: string) => void;
 }) {
+  const locale = useLocale();
+
   const { rows, offset, toggle, setAnchor } = timeline;
   const list = useVirtualList<TimelineRow>({
     items: [{ id: "start" }, ...rows, { id: "footer" }],
@@ -203,13 +216,15 @@ function JournalTimeline({
             list.scrollToKey("start", "start");
           }}
         >
-          {offset} new {offset === 1 ? "entry" : "entries"}
+          {offset === 1
+            ? m.browser_count_new_entry({ count: offset }, { locale })
+            : m.browser_count_new_entries({ count: offset }, { locale })}
         </Button>
       )}
       <VirtualList
         list={list}
         listElement={Timeline}
-        aria-label="Journal"
+        aria-label={m.browser_journal({}, { locale })}
         className="min-h-0 flex-1"
         onScrollCapture={scroll}
         header={
@@ -235,7 +250,11 @@ function JournalTimeline({
             </div>
           ) : (
             <p className="px-6 py-2 text-meta text-muted-foreground" role="status">
-              {more ? (failed ? "" : "Loading older entries…") : "Start of the journal"}
+              {more
+                ? failed
+                  ? ""
+                  : m.browser_loading_older_entries({}, { locale })
+                : m.browser_start_of_the_journal({}, { locale })}
             </p>
           )
         }

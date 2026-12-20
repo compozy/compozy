@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
@@ -94,6 +96,8 @@ export function LoopEditorCanvas({
   readOnly,
   loopDefaultEnvironment,
 }: LoopEditorCanvasProps) {
+  const locale = useLocale();
+
   const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
   const { resolvedTheme } = useThemePreference();
   const displayNodes = nodes.map(node => ({
@@ -101,10 +105,15 @@ export function LoopEditorCanvas({
     data: { ...node.data, loopDefaultEnvironment, readOnly, focused: node.id === selectedNodeId },
   }));
 
-  const displayEdges = buildDisplayEdges(edges, nodes, {
-    readOnly,
-    onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
-  });
+  const displayEdges = buildDisplayEdges(
+    edges,
+    nodes,
+    {
+      readOnly,
+      onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
+    },
+    locale
+  );
 
   const handleConnectEnd: OnConnectEnd = (event, connectionState) => {
     if (readOnly || !onConnectDropped) return;
@@ -141,7 +150,7 @@ export function LoopEditorCanvas({
       isValidConnection={isValidConnection}
       nodesConnectable={!readOnly}
       edgesReconnectable={!readOnly}
-      deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+      deleteKeyCode={readOnly ? null : ["Backspace", m.loops_delete({}, { locale })]}
       onNodeClick={(_event, node) => onSelectNode(node.id)}
       onPaneClick={() => onSelectNode(null)}
 

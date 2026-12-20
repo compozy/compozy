@@ -1,0 +1,206 @@
+---
+title: "Lista de verificação para produção"
+description: "Prepare o CompozyOS para operar de forma contínua e sem supervisão, com critérios claros de aprovação e falha."
+---
+
+Use esta lista antes de atribuir trabalho sem supervisão a uma instância persistente do daemon do CompozyOS. Ela se aplica a ambientes locais ou autogerenciados semelhantes ao de produção, com um `COMPOZY_HOME` por usuário de serviço.
+
+<OperatorNote>
+  Execute o CompozyOS com um gerenciador de serviços e `compozy daemon start --foreground`. O
+  comando padrão em segundo plano é conveniente para uso interativo. O modo em primeiro plano
+  permite que o systemd ou o launchd controle o processo do daemon diretamente.
+</OperatorNote>
+
+Antes de programar trabalho sem supervisão em uma versão oficial, use `compozy account login` para entrar na conta pelo `COMPOZY_HOME` do usuário de serviço. Verifique `compozy account status` nesse mesmo diretório. Para runners de curta duração que só executam tarefas locais, use um [token da conta](/docs/account/tokens).
+
+## 1. Fixe a identidade e o diretório do daemon
+
+| Verificação            | Critério de aprovação                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Usuário de serviço     | Uma conta exclusiva do sistema operacional executa o processo do daemon.                                                  |
+| Diretório de dados     | `COMPOZY_HOME` tem um caminho explícito e estável e pertence ao usuário de serviço.                                       |
+| Operações da CLI       | Os operadores usam o mesmo `COMPOZY_HOME` para executar `compozy status`, `compozy session list` e comandos relacionados. |
+| Permissões de arquivos | O diretório de dados impede gravações pelo público em geral. Apenas o usuário do daemon tem acesso ao socket.             |
+
+Exemplo
+
+```bash
+sudo install -d -o compozy -g compozy -m 0750 /var/lib/compozy
+```
+
+O CompozyOS cria os subdiretórios padrão com permissões normais de diretório e define as permissões do socket UDS ativo como `0600`.
+
+## 2. Reforce a segurança da configuração
+
+Revise o arquivo de configuração que o daemon carrega do diretório de dados.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+sed -n '1,220p' "$COMPOZY_HOME/config.toml"
+```
+
+Após a alteração, execute `compozy daemon start --foreground` em uma janela de manutenção ou em um `COMPOZY_HOME` de homologação. Assim, você vê os erros de validação diretamente.
+
+Defina explicitamente as configurações do daemon e do HTTP.
+
+```toml
+[daemon]
+socket = "/var/lib/compozy/daemon.sock"
+
+[http]
+host = "localhost"
+port = 2123
+
+[log]
+level = "info"
+max_size_mb = 10
+max_backups = 5
+max_age_days = 30
+compress_backups = false
+
+[limits]
+max_concurrent_agents = 20
+```
+
+| Verificação                 | Critério de aprovação                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Endereço de escuta HTTP     | `[http].host` usa `localhost`, salvo quando um proxy reverso ou o firewall da máquina protege o CompozyOS de forma intencional.                         |
+| Caminho do UDS              | `[daemon].socket` fica em um diretório que pertence ao usuário do daemon.                                                                               |
+| Nível de log                | `[log].level` usa `info` ou `warn` para operação sem supervisão. Reserve `debug` para investigações curtas.                                             |
+| Limites                     | Os limites de concorrência dos agentes e os requisitos de recursos são compatíveis com a capacidade da máquina.                                         |
+| Autenticação dos provedores | O usuário de serviço está autenticado nos provedores de CLI nativos. Os provedores `bound_secret` conseguem obter as credenciais de `env:` ou `vault:`. |
+
+## 3. Use um gerenciador de serviços
+
+Configure o gerenciador de serviços para executar as ações a seguir.
+
+- Iniciar `compozy daemon start --foreground`.
+- Enviar `SIGTERM` durante o encerramento.
+- Reiniciar o processo em caso de falha inesperada.
+- Fornecer o ambiente necessário aos provedores `bound_secret` e executar o serviço com a conta que tem acesso aos provedores nativos.
+- Gravar stdout e stderr em um local conhecido.
+
+Consulte [Operações do daemon](/docs/operations/daemon) para ver exemplos de arquivos de serviço.
+
+## 4. Configure a retenção de logs
+
+O CompozyOS grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. Na inicialização em segundo plano, também acrescenta stdout e stderr do processo filho a esse arquivo. O daemon faz a rotação pelo LogSink configurado em `[log]`. O arquivo padrão dispensa uma regra externa de `logrotate`.
+
+```toml
+[log]
+level = "info"
+max_size_mb = 10
+max_backups = 5
+max_age_days = 30
+compress_backups = false
+```
+
+| Verificação      | Critério de aprovação                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Retenção         | `max_size_mb * (max_backups + 1)` respeita o espaço disponível no sistema de arquivos para o diretório do CompozyOS.  |
+| Acesso           | Somente operadores que precisam dos logs do runtime podem ler `$COMPOZY_HOME/logs/` e os pacotes de suporte baixados. |
+| Análise de erros | A equipe analisa as linhas recentes de `error` durante a resposta a incidentes e antes das atualizações.              |
+
+## 5. Monitore o daemon e o runtime
+
+Consulte o status do runtime e os diagnósticos do doctor.
+
+```bash
+compozy status --output json
+compozy doctor --output json
+```
+
+Se o HTTP estiver disponível localmente, use o comando a seguir.
+
+```bash
+curl -fsS http://localhost:2123/api/status >/dev/null
+curl -fsS http://localhost:2123/api/doctor >/dev/null
+```
+
+Configure alertas para as condições a seguir.
+
+| Sinal                       | Condição de falha                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| Status do daemon            | O status é diferente de `running` ou falta o PID.                                    |
+| Status do HTTP              | A máquina não consegue acessar `/api/status` ou `/api/doctor`.                       |
+| Sessões ativas              | A contagem excede a faixa de operação prevista.                                      |
+| Tamanho dos bancos de dados | `global_db_size_bytes` ou `session_db_size_bytes` cresce mais rápido que o previsto. |
+| Logs                        | Erros recorrentes na inicialização, no socket, no banco ou ao iniciar processos ACP. |
+
+## 6. Faça backup do estado
+
+Inclua pelo menos os itens a seguir no backup.
+
+- `$COMPOZY_HOME/compozy.db` e os arquivos auxiliares do SQLite
+- `$COMPOZY_HOME/sessions/`
+- `$COMPOZY_HOME/config.toml`
+- `$COMPOZY_HOME/agents/`
+- `$COMPOZY_HOME/skills/`
+
+Use um dos métodos de backup descritos em [Operações de banco de dados](/docs/operations/database). Em máquinas sem supervisão, prefira um backup programado com o daemon parado, se possível. Se o daemon precisar permanecer ativo, use `.backup` do SQLite. Copiar apenas os arquivos principais dos bancos é insuficiente.
+
+| Verificação           | Critério de aprovação                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| Frequência            | O intervalo entre backups corresponde à quantidade de histórico que você pode perder.             |
+| Cobertura             | Os backups incluem os bancos globais e de cada sessão e os diretórios de configuração e conteúdo. |
+| Ensaio de restauração | A equipe testou a restauração em um `COMPOZY_HOME` separado.                                      |
+| Retenção              | Os backups antigos expiram conforme os requisitos de armazenamento e conformidade.                |
+
+## 7. Reserve recursos da máquina
+
+O CompozyOS inicia as CLIs dos agentes compatíveis com ACP como processos filhos. Ao dimensionar a máquina, considere os binários dos agentes e o daemon.
+
+| Verificação             | Critério de aprovação                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Disco                   | Há espaço para o crescimento de `COMPOZY_HOME`, dos logs e dos bancos de eventos das sessões.                                  |
+| Descritores de arquivos | O limite do serviço comporta sessões simultâneas, sockets, logs e conexões do SQLite.                                          |
+| Quantidade de processos | O usuário de serviço pode executar o daemon e os processos filhos previstos para os agentes.                                   |
+| PATH                    | O ambiente do serviço tem acesso aos comandos dos provedores, como `npx`, `codex` ou `gemini`.                                 |
+| Encerramento            | O gerenciador de serviços dá ao CompozyOS tempo para parar as sessões e fechar os bancos antes de encerrar o processo à força. |
+
+Se necessário, defina limites de recursos no arquivo de serviço do systemd.
+
+```ini
+[Service]
+LimitNOFILE=8192
+TimeoutStopSec=30
+Restart=on-failure
+```
+
+## 8. Planeje as atualizações
+
+Siga esta sequência ao atualizar o binário.
+
+```bash
+export COMPOZY_HOME=/var/lib/compozy
+
+compozy status
+compozy daemon stop
+
+# Back up COMPOZY_HOME here.
+# Install the new compozy binary here.
+
+compozy daemon start
+compozy status
+compozy doctor
+```
+
+Depois de substituir o binário, verifique novamente o estado do daemon. Pare o daemon, faça o backup, substitua o binário e inicie o serviço. Em seguida, confirme o status e o funcionamento.
+
+## Verificação final para produção
+
+| Área                    | Critério de prontidão                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ciclo de vida do daemon | `compozy daemon start`, `compozy status` e `compozy daemon stop` funcionam sob o controle do gerenciador de serviços.                        |
+| Socket                  | A CLI consegue acessar o socket UDS configurado com a conta do operador indicado.                                                            |
+| HTTP                    | O HTTP escuta apenas nos endereços previstos e os endpoints de integridade estão acessíveis.                                                 |
+| Logs                    | A rotação dos logs funciona e os erros recentes fornecem informações para a correção.                                                        |
+| Bancos de dados         | Os backups incluem `compozy.db`, os arquivos `events.db` de cada sessão, metadados e arquivos auxiliares.                                    |
+| Sessões                 | Crie uma sessão de teste, conecte-se a ela enquanto estiver ativa e interrompa-a. Confirme que o status e o histórico continuam disponíveis. |
+| Recuperação             | Os operadores sabem restaurar um backup em um `COMPOZY_HOME` separado antes de alterar os dados de produção.                                 |
+
+## Páginas relacionadas
+
+- [Operações do daemon](/docs/operations/daemon) mostra como configurar o gerenciador de serviços.
+- [Operações de banco de dados](/docs/operations/database) apresenta os comandos de backup e inspeção.
+- [Solução de problemas](/docs/operations/troubleshooting) relaciona falhas comuns às respectivas soluções.

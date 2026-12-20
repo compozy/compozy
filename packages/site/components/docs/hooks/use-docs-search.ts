@@ -1,5 +1,7 @@
 "use client";
 
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
+import { basePath } from "@/lib/site-locale";
 import { useEffect, useState } from "react";
 
 /** One entry of the `/api/search` response (fumadocs advanced search). */
@@ -36,7 +38,7 @@ export function groupHits(hits: readonly SearchHit[]): SearchPageHit[] {
   const pages = new Map<string, SearchPageHit>();
   for (const hit of hits) {
     const url = hit.url.split("#", 1)[0] ?? hit.url;
-    if (!url.startsWith("/docs")) continue;
+    if (!/^\/docs(?:\/|$)/.test(basePath(url))) continue;
     let page = pages.get(url);
     if (!page) {
       page = { url, title: "", excerpt: null, breadcrumbs: hit.breadcrumbs ?? [] };
@@ -63,8 +65,9 @@ interface SearchState {
  * are cached; a failed request shows as `failed` and `retry` asks again.
  */
 export function useDocsSearch(query: string, tag: string | null) {
+  const locale = useSiteLocale();
   const needle = query.trim();
-  const key = `${needle}\n${tag ?? ""}`;
+  const key = `${locale}\n${needle}\n${tag ?? ""}`;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SearchState>({
     key: "",
@@ -79,6 +82,7 @@ export function useDocsSearch(query: string, tag: string | null) {
     const timer = window.setTimeout(() => {
       const url = new URL(SEARCH_PATH, window.location.origin);
       url.searchParams.set("query", needle);
+      if (locale !== "en") url.searchParams.set("locale", locale);
       if (tag) url.searchParams.set("tag", tag);
       fetch(url, { signal: controller.signal })
         .then(response => {
@@ -98,12 +102,17 @@ export function useDocsSearch(query: string, tag: string | null) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [key, needle, tag, attempt]);
+  }, [locale, key, needle, tag, attempt]);
   const retry = () => setAttempt(current => current + 1);
   const cached = cache.get(key);
   if (!needle) return { hits: [], loading: false, failed: false, retry };
   if (cached) return { hits: cached, loading: false, failed: false, retry };
   const settled = state.key === key && state.attempt === attempt;
   // While a new query is in flight the previous results stay up, so the list does not flash empty.
-  return { hits: state.hits, loading: !settled, failed: settled && state.failed, retry };
+  return {
+    hits: state.key.startsWith(locale + "\n") ? state.hits : [],
+    loading: !settled,
+    failed: settled && state.failed,
+    retry,
+  };
 }

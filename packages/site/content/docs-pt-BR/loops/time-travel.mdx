@@ -1,0 +1,54 @@
+---
+title: "Volte a uma execução anterior"
+description: "Compare o histórico de Loops, execute novamente a partir de um nó concluído ou ramifique uma execução a partir de uma geração anterior."
+---
+
+Operadores e agentes têm três controles sobre o histórico persistente de Loops. Use `diff` para consultar as diferenças, `rerun` para abrir outra geração na mesma execução e `fork` para criar uma execução vinculada sem alterar a original.
+
+## Compare o histórico
+
+Compare duas gerações da mesma execução.
+
+```bash
+compozy loop diff --run-id <run-id> --generation 1 --against-generation 2
+```
+
+Use `--against-run` para comparar execuções do mesmo Loop. A comparação inclui alterações nas entradas e destaca diferenças entre definições fixadas. Se uma execução ainda estiver em andamento, o rótulo indica a geração já concluída usada na comparação. Para valores grandes, a resposta inclui o tamanho em bytes e o hash SHA-256 do conteúdo em vez do payload inteiro.
+
+O diff é uma leitura no escopo do workspace e não exige outra capacidade do agente.
+
+Na interface web, abra **Inspecionar** em uma execução e use **Comparar…** na linha de qualquer geração. A comparação tem uma página própria com link direto. Ela agrupa os nós por tipo de alteração com o mesmo vocabulário da CLI (`changed / rerun / skipped / carried / verdict`). Para valores resumidos pelo daemon, mostra o tamanho e o hash com um link para o conteúdo completo. Comparações de execuções incluem um bloco de entradas. Uma faixa avisa se as execuções usam versões fixadas diferentes da definição. Uma execução em andamento recebe um rótulo correspondente. Para gerações idênticas, a página informa que nada mudou. Os seletores só oferecem opções do mesmo Loop, pois o daemon recusa comparações entre Loops.
+
+## Execute novamente a partir de um nó
+
+```bash
+compozy loop rerun --run-id <run-id> --from-node verify --reason "retry verification"
+```
+
+A nova execução abre uma geração com origem `operator_rerun`. O nó selecionado e todos os seus dependentes diretos e indiretos são executados de novo. Células concluídas sem relação com eles mantêm seus resultados. Adicione `--item <index>` para selecionar uma ramificação específica de um fan-out.
+
+A execução de origem precisa estar em um estado final. A célula de destino não pode estar pendente nem em espera. Células dependentes pendentes que nunca iniciaram são executadas com o nó selecionado. Isso inclui dependentes após um corpo de fan-out ainda não materializado. Células pendentes fora da cadeia e células ativas continuam impedindo a repetição. Agentes precisam de `loops.timetravel`. Um agente pode repetir uma execução própria encerrada, mas não uma que ainda esteja em andamento.
+
+## Crie uma ramificação vinculada
+
+Na interface web, escolha **Ramificar a partir daqui** na linha de uma geração em Inspecionar. A caixa de diálogo seleciona essa geração e preenche as entradas declaradas da execução original. Ao confirmar, você inicia a ramificação e abre a nova execução. Erros de entrada aparecem como no formulário de execução. Depois, o painel Inspecionar de cada execução contém um link para a outra. A original lista suas ramificações e cada ramificação identifica sua origem.
+
+```bash
+compozy loop fork --run-id <run-id> --generation 2 --input service=payments
+```
+
+As substituições seguem as mesmas conversões de tipos declarados de `compozy loop run --input`, com base na definição executada na origem. Uma entrada `string` mantém `false` como texto. Passar o valor entre aspas como JSON (`--input 'gate_command="false"'`) força o uso do escalar JSON.
+
+A ramificação cria uma execução que fixa a definição usada na execução original. A geração 1 é uma referência inicial já concluída, do tipo `fork_seed`. A geração 2 executa o corpo inteiro com as entradas originais e as substituições validadas. A origem permanece inalterada. O status mostra `forked_from` na execução filha e `forks` na original.
+
+A ramificação segue a política normal de concorrência do Loop. Agentes precisam de `loops.timetravel` e seguem a mesma restrição para operações sobre a própria execução em andamento.
+
+## Novas tentativas seguras
+
+Ao repetir uma solicitação de nova execução ou ramificação após falha de transporte, passe `--request-id`. Reutilizar a mesma chave com entradas idênticas retorna o resultado já confirmado. Mudar a solicitação com a mesma chave retorna `timetravel_key_reuse`. Sem a chave, cada chamada aceita cria uma operação.
+
+| Ação               | CLI                  | HTTP / UDS                  | Ferramenta nativa     |
+| ------------------ | -------------------- | --------------------------- | --------------------- |
+| Comparar           | `compozy loop diff`  | `GET /loop-runs/:id/diff`   | `compozy__loop_diff`  |
+| Executar novamente | `compozy loop rerun` | `POST /loop-runs/:id/rerun` | `compozy__loop_rerun` |
+| Ramificar          | `compozy loop fork`  | `POST /loop-runs/:id/fork`  | `compozy__loop_fork`  |

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Schedule builder model for the editor: quick picks, days plus a time, and the
  * readout under the builder. Cron stays one level deeper ("Edit expression");
@@ -27,19 +29,20 @@ export interface ScheduleQuickPick {
   expr: string;
 }
 
-export const SCHEDULE_QUICK_PICKS: readonly ScheduleQuickPick[] = [
-  { label: "Weekdays 9am", expr: "0 9 * * 1-5" },
-  { label: "Every day 9am", expr: "0 9 * * *" },
-  { label: "Mondays 8am", expr: "0 8 * * 1" },
-  { label: "Every hour", expr: "0 * * * *" },
-  { label: "Midnight", expr: "0 0 * * *" },
+export const SCHEDULE_QUICK_PICKS = (locale = getLocale()): readonly ScheduleQuickPick[] => [
+  { label: m.automation_weekdays_9am({}, { locale }), expr: "0 9 * * 1-5" },
+  { label: m.automation_every_day_9am({}, { locale }), expr: "0 9 * * *" },
+  { label: m.automation_mondays_8am({}, { locale }), expr: "0 8 * * 1" },
+  { label: m.automation_every_hour({}, { locale }), expr: "0 * * * *" },
+  { label: m.automation_midnight_2({}, { locale }), expr: "0 0 * * *" },
 ];
 
 export const SCHEDULE_EVERY_PICKS = ["5m", "15m", "30m", "1h", "4h", "24h"] as const;
 
-export const CRON_PARTS_HINT = "min · hour · day · month · weekday";
+export const CRON_PARTS_HINT = (locale = getLocale()) =>
+  m.automation_min_hour_day_month_weekday({}, { locale });
 
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 const DEFAULT_TIME = { hour: 9, minute: 0 };
 
 /** Days (0 = Sunday) and a clock the simple builder can show, or `null` for other shapes. */
@@ -115,19 +118,39 @@ export interface ScheduleReadout {
   text: string;
 }
 
-function cronReadout(expr: string, now: number, timeZone?: string): ScheduleReadout {
+function cronReadout(
+  expr: string,
+  now: number,
+  timeZone?: string,
+  locale = getLocale()
+): ScheduleReadout {
   const parts = expr.trim().split(/\s+/).filter(Boolean);
   if (parts.length !== 5) {
-    return { valid: false, text: `Needs 5 parts: ${CRON_PARTS_HINT}.` };
+    return {
+      valid: false,
+      text: m.automation_needs_5_parts_value({ value: CRON_PARTS_HINT(locale) }, { locale }),
+    };
   }
   if (!parseCron(expr)) {
-    return { valid: false, text: `One of the parts is out of range: ${CRON_PARTS_HINT}.` };
+    return {
+      valid: false,
+      text: m.automation_one_of_the_parts_is_out_of_range(
+        { value: CRON_PARTS_HINT(locale) },
+        { locale }
+      ),
+    };
   }
-  const phrase = describeSchedule({ mode: "cron", expr }, { timeZone });
+  const phrase = describeSchedule({ mode: "cron", expr }, { timeZone }, locale);
   const next = cronNext(expr, 1, now)?.[0];
   return {
     valid: true,
-    text: [phrase, ...(next ? [`next ${formatRelative(next, now)}`] : []), expr.trim()].join(" · "),
+    text: [
+      phrase,
+      ...(next
+        ? [m.automation_next_value({ value: formatRelative(next, now, locale) }, { locale })]
+        : []),
+      expr.trim(),
+    ].join(" · "),
   };
 }
 
@@ -135,29 +158,41 @@ function cronReadout(expr: string, now: number, timeZone?: string): ScheduleRead
 export function scheduleReadout(
   schedule: JobSchedule,
   now: number,
-  { daysCleared = false, timeZone }: { daysCleared?: boolean; timeZone?: string } = {}
+  { daysCleared = false, timeZone }: { daysCleared?: boolean; timeZone?: string } = {},
+  locale = getLocale()
 ): ScheduleReadout {
   if (schedule.mode === "cron") {
-    if (daysCleared) return { valid: false, text: "Pick at least one day." };
-    return cronReadout(schedule.expr ?? "", now, timeZone);
+    if (daysCleared)
+      return { valid: false, text: m.automation_pick_at_least_one_day({}, { locale }) };
+    return cronReadout(schedule.expr ?? "", now, timeZone, locale);
   }
   if (schedule.mode === "every") {
     const interval = schedule.interval?.trim() ?? "";
     return parseDuration(interval)
       ? {
           valid: true,
-          text: `Runs every ${humanizeFireWindow(interval)}, starting right after you save.`,
+          text: m.automation_runs_every_value_starting_right_after_you_save(
+            { value: humanizeFireWindow(interval, locale) },
+            { locale }
+          ),
         }
-      : { valid: false, text: "Use a duration like 30m, 1h or 2h30m." };
+      : { valid: false, text: m.automation_use_a_duration_like_30m_1h_or_2h30m({}, { locale }) };
   }
   const date = localInputToDate(schedule.time ?? "");
-  if (!date) return { valid: false, text: "Pick a date and time." };
+  if (!date) return { valid: false, text: m.automation_pick_a_date_and_time({}, { locale }) };
   if (date.getTime() <= now) {
-    return { valid: false, text: "That time is in the past. It would never run." };
+    return { valid: false, text: m.automation_that_time_is_in_the_past_it_would({}, { locale }) };
   }
   return {
     valid: true,
-    text: `Runs once, ${formatRelative(date, now)} (${formatAbsoluteInZone(date, { timeZone })} ${zoneLabel({ timeZone })}), then stops.`,
+    text: m.automation_runs_once_value_value2_value3_then_stops(
+      {
+        value: formatRelative(date, now, locale),
+        value2: formatAbsoluteInZone(date, { timeZone }, locale),
+        value3: zoneLabel({ timeZone }),
+      },
+      { locale }
+    ),
   };
 }
 
@@ -167,11 +202,16 @@ export interface ScheduleNextRuns {
   emptyReason: string | null;
 }
 
-function toNextRuns(dates: readonly Date[], now: number, oneTime: boolean): AutomationNextRun[] {
+function toNextRuns(
+  dates: readonly Date[],
+  now: number,
+  oneTime: boolean,
+  locale = getLocale()
+): AutomationNextRun[] {
   return dates.map((date, index) => ({
     index: index + 1,
-    relative: formatRelative(date, now),
-    absolute: formatAbsoluteUtc(date),
+    relative: formatRelative(date, now, locale),
+    absolute: formatAbsoluteUtc(date, locale),
     isFirst: index === 0,
     oneTime,
   }));
@@ -181,24 +221,28 @@ function toNextRuns(dates: readonly Date[], now: number, oneTime: boolean): Auto
 export function scheduleNextRuns(
   schedule: JobSchedule,
   now: number,
-  count: number
+  count: number,
+  locale = getLocale()
 ): ScheduleNextRuns {
   if (schedule.mode === "cron") {
     const dates = cronNext(schedule.expr ?? "", count, now);
     if (dates === null) return { runs: null, emptyReason: null };
     return dates.length === 0
-      ? { runs: [], emptyReason: "No upcoming runs in the next year for this expression." }
-      : { runs: toNextRuns(dates, now, false), emptyReason: null };
+      ? {
+          runs: [],
+          emptyReason: m.automation_no_upcoming_runs_in_the_next_year_for({}, { locale }),
+        }
+      : { runs: toNextRuns(dates, now, false, locale), emptyReason: null };
   }
   if (schedule.mode === "every") {
     const interval = parseDuration(schedule.interval ?? "");
     if (interval === null) return { runs: null, emptyReason: null };
     const dates = Array.from({ length: count }, (_, tick) => new Date(now + interval * (tick + 1)));
-    return { runs: toNextRuns(dates, now, false), emptyReason: null };
+    return { runs: toNextRuns(dates, now, false, locale), emptyReason: null };
   }
   const date = localInputToDate(schedule.time ?? "");
   if (!date) return { runs: null, emptyReason: null };
   return date.getTime() <= now
-    ? { runs: [], emptyReason: "That time is in the past. It would never run." }
-    : { runs: toNextRuns([date], now, true), emptyReason: null };
+    ? { runs: [], emptyReason: m.automation_that_time_is_in_the_past_it_would({}, { locale }) }
+    : { runs: toNextRuns([date], now, true, locale), emptyReason: null };
 }

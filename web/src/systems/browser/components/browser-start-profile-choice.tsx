@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import {
   Button,
   DropdownMenu,
@@ -8,11 +10,13 @@ import {
 import { useProfileSwitcher } from "@/systems/profiles";
 
 export function BrowserStartProfileChoice() {
+  const locale = useLocale();
+
   const model = useProfileSwitcher();
   if (model.error)
     return (
       <Button variant="secondary" size="sm" onClick={model.retry}>
-        Retry profiles
+        {m.browser_retry_profiles({}, { locale })}
       </Button>
     );
   return (
@@ -25,7 +29,7 @@ export function BrowserStartProfileChoice() {
             className="justify-self-start"
             disabled={model.isLoading}
           >
-            Choose profile
+            {m.browser_choose_profile({}, { locale })}
           </Button>
         }
       />

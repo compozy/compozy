@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Empty, StackedProgress, type StackedProgressSegment } from "@compozy/ui";
 import { Inbox } from "@compozy/ui/icons";
 import { use } from "react";
@@ -17,6 +19,7 @@ function rowsOf<T>(items: readonly T[], size: number): T[][] {
 
 /** `metric_grid`: two flat columns with one hairline between rows and no box per metric. */
 export function MetricGridBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
   const metrics: readonly PanelMetric[] = block.metrics ?? [];
   return (
     <dl className="@container/metrics m-0 flex flex-col" data-slot="panel-metric-grid-block">
@@ -32,7 +35,7 @@ export function MetricGridBlock({ block }: { block: PanelBlock }) {
             <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere" key={metric.label}>
               <dt className="text-micro text-muted-foreground">{metric.label}</dt>
               <dd className="m-0 text-heading font-semibold text-fg-strong tabular-nums">
-                {panelMetricValue(metric.value)}
+                {panelMetricValue(metric.value, locale)}
               </dd>
               {metric.hint ? (
                 <p className="m-0 text-micro leading-snug text-subtle">{metric.hint}</p>
@@ -64,6 +67,8 @@ function WorkProgress({
   /** Usage has no failure count. A group with no failures reports zero. */
   failed?: number;
 }) {
+  const locale = useLocale();
+
   const assignment = failed !== undefined;
   return (
     <div
@@ -99,7 +104,7 @@ function WorkProgress({
         />
         {assignment && failed > 0 ? (
           <span className="text-meta text-destructive tabular-nums">
-            {failed.toLocaleString()} failed
+            {failed.toLocaleString(locale)} {m.panels_failed({}, { locale })}
           </span>
         ) : null}
       </div>
@@ -109,6 +114,7 @@ function WorkProgress({
 
 /** Work groups already carry the completion label. A failed assignment must not count as finished. */
 export function ProgressBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
   const segments = block.segments ?? [];
   const sum = segments.reduce((total, segment) => total + Math.max(0, segment.value), 0);
   const total = Math.max(block.total ?? 0, sum);
@@ -126,7 +132,7 @@ export function ProgressBlock({ block }: { block: PanelBlock }) {
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
         <span className="wrap-anywhere text-small-body font-medium text-fg-strong">{label}</span>
         <span className="shrink-0 text-micro text-subtle tabular-nums">
-          {sum.toLocaleString()} / {total.toLocaleString()}
+          {sum.toLocaleString(locale)} / {total.toLocaleString(locale)}
         </span>
       </div>
       <StackedProgress
@@ -142,7 +148,7 @@ export function ProgressBlock({ block }: { block: PanelBlock }) {
         {segments.map(segment => (
           <li className="flex items-center gap-1.5 text-micro" key={segment.label}>
             <span className={cn("font-medium tabular-nums", panelToneTextClass(segment.tone))}>
-              {segment.value.toLocaleString()}
+              {segment.value.toLocaleString(locale)}
             </span>
             <span className="text-muted-foreground">{segment.label}</span>
             {total > 0 ? (

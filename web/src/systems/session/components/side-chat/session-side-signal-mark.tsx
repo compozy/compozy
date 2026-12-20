@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph } from "@compozy/ui";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
@@ -16,7 +17,9 @@ export function SessionSideSignalMark({
   seenRevision: number;
   activeVisible: boolean;
 }) {
-  const signal = sideChatSignal(side, seenRevision, activeVisible);
+  const locale = useLocale();
+
+  const signal = sideChatSignal(side, seenRevision, activeVisible, locale);
   if (signal.glyph) return <StateGlyph label={signal.label} size="sm" state={signal.glyph} />;
   if (signal.kind !== "unread") return null;
   return (

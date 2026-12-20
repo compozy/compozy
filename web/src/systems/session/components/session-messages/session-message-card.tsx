@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, Reply, Scissors } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -19,12 +22,34 @@ import {
 /** How the message reached the turn; queue and direct delivery show no chip (Gap 3). */
 export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
-const DELIVERY_CHIP: Record<SessionMessageDelivery, { label: string; icon: ReactNode }> = {
-  pending: { label: "Pending", icon: <CornerDownRight aria-hidden="true" /> },
-  steered: { label: "Steered", icon: <CornerDownRight aria-hidden="true" /> },
-  interrupted: { label: "Interrupted", icon: <Scissors aria-hidden="true" /> },
-  superseded: { label: "Superseded", icon: <CornerDownRight aria-hidden="true" /> },
-};
+const deliveryChips = (
+  locale: Locale
+): Record<SessionMessageDelivery, { label: string; icon: ReactNode }> => ({
+  pending: {
+    get label() {
+      return m.transcript_messages_pending({}, { locale });
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
+  steered: {
+    get label() {
+      return m.transcript_messages_steered({}, { locale });
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
+  interrupted: {
+    get label() {
+      return m.transcript_messages_interrupted({}, { locale });
+    },
+    icon: <Scissors aria-hidden="true" />,
+  },
+  superseded: {
+    get label() {
+      return m.transcript_messages_superseded({}, { locale });
+    },
+    icon: <CornerDownRight aria-hidden="true" />,
+  },
+});
 
 export interface SessionMessageCardProps {
   sender: SessionMessageParty;
@@ -56,12 +81,14 @@ export function SessionMessageCard({
   attachments,
   children,
 }: SessionMessageCardProps) {
-  const chip = delivery ? DELIVERY_CHIP[delivery] : null;
+  const locale = useLocale();
+
+  const chip = delivery ? deliveryChips(locale)[delivery] : null;
   const superseded = delivery === "superseded";
-  const name = sessionPartyPhrase("Message from", sender);
+  const name = sessionPartyPhrase("Message from", sender, locale);
   return (
     <SessionMessageFrame
-      aria-label={superseded ? `${name}, superseded` : name}
+      aria-label={superseded ? m.transcript_messages_name_superseded({ name }, { locale }) : name}
       aria-busy={sender.pending || undefined}
       data-testid="session-message-card"
       data-delivery={delivery ?? undefined}
@@ -85,7 +112,11 @@ export function SessionMessageCard({
       }
       header={
         <>
-          <SessionMessagePartyLabel verb="From" party={sender} onOpen={onOpenSender} />
+          <SessionMessagePartyLabel
+            verb={m.transcript_messages_from({}, { locale })}
+            party={sender}
+            onOpen={onOpenSender}
+          />
           <span className="order-last flex w-full flex-wrap items-center gap-x-1.5 gap-y-1 empty:hidden @min-[18rem]/message-header:contents">
             {chip ? (
               <SessionMessageChip icon={chip.icon} subtle={superseded}>
@@ -95,7 +126,7 @@ export function SessionMessageCard({
             {replyTo}
             {replyRequested ? (
               <SessionMessageChip icon={<Reply aria-hidden="true" />}>
-                Reply requested
+                {m.transcript_messages_reply_requested({}, { locale })}
               </SessionMessageChip>
             ) : null}
           </span>

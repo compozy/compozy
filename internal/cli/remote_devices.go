@@ -39,7 +39,7 @@ func runRemoteDevices(cmd *cobra.Command, client remoteCommandClient, _ []string
 	return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 		var output strings.Builder
 		table := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
-		_, _ = fmt.Fprintln(table, "DEVICE\tID\tSCOPES\tLAST SEEN")
+		_, _ = fmt.Fprintln(table, humanLabel("DEVICE\tID\tSCOPES\tLAST SEEN"))
 		for _, device := range result.Devices {
 			_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\n",
 				device.Name, device.ID, scopeSummary(device), lastSeenSummary(device.LastSeenAt))
@@ -56,7 +56,7 @@ func scopeSummary(device contract.RemoteDeviceResponse) string {
 	if len(device.Scopes) == len(all) && !slices.ContainsFunc(all, func(scope remoteproto.Scope) bool {
 		return !slices.Contains(device.Scopes, scope)
 	}) {
-		return "all"
+		return humanLabel("all")
 	}
 	names := make([]string, 0, len(device.Scopes))
 	for _, scope := range device.Scopes {
@@ -76,13 +76,18 @@ func lastSeenSummary(lastSeen *time.Time) string {
 	elapsed := time.Since(*lastSeen)
 	switch {
 	case elapsed < time.Minute:
-		return "now"
+		return humanLabel("now")
 	case elapsed < time.Hour:
-		return fmt.Sprintf("%dm ago", elapsed/time.Minute)
+		return fmt.Sprintf(humanLabel("%sm ago"), humanNumber(int64(elapsed/time.Minute)))
 	case elapsed < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", elapsed/time.Hour)
+		return fmt.Sprintf(humanLabel("%sh ago"), humanNumber(int64(elapsed/time.Hour)))
 	default:
-		return fmt.Sprintf("%dd ago", elapsed/(24*time.Hour))
+		days := int64(elapsed / (24 * time.Hour))
+		label := "%sd ago"
+		if days == 1 && usePortuguese() {
+			label = "%s day ago"
+		}
+		return fmt.Sprintf(humanLabel(label), humanNumber(days))
 	}
 }
 
@@ -100,7 +105,7 @@ func newRemoteDeviceScopesCommand(deps commandDeps) *cobra.Command {
 					continue
 				}
 				if !scope.Valid() {
-					return newCLIUsageError(fmt.Sprintf("unknown scope %q", scope))
+					return newCLIUsageError(fmt.Sprintf(commandLabel(cmd, "unknown scope %q"), scope))
 				}
 				if !slices.Contains(scopes, scope) {
 					scopes = append(scopes, scope)
@@ -135,7 +140,7 @@ func patchRemoteDevice(
 		return err
 	}
 	return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-		return fmt.Sprintf("Updated %s (%s).", result.Name, result.ID), nil
+		return fmt.Sprintf(humanLabel("Updated %s (%s)."), result.Name, result.ID), nil
 	}})
 }
 
@@ -146,7 +151,7 @@ func runRemoteDeviceRevoke(cmd *cobra.Command, client remoteCommandClient, args 
 	return writeCommandOutput(
 		cmd,
 		outputBundle{jsonValue: map[string]bool{cliRevokedValue: true}, human: func() (string, error) {
-			return "Device revoked.", nil
+			return humanLabel("Device revoked."), nil
 		}},
 	)
 }

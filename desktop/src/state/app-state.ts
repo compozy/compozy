@@ -32,6 +32,7 @@ export interface PublicShellError {
 
 /** What a boot is waiting on right now. The boot window shows it; app.json never records it. */
 export interface BootProgress {
+  readonly failure?: string;
   /** The runtime lifecycle phase the bootstrap observed, such as "starting" or "serving". */
   readonly readiness?: string;
   /** The runtime's own name for its current step, such as "resumeBootInterruptedSessions". */

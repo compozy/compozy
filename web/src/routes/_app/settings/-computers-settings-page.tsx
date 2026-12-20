@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 import { Plus } from "@compozy/ui/icons";
 
@@ -41,6 +44,8 @@ import {
  * - Right-docked Computer details panel
  */
 export function ComputersSettingsPage() {
+  const locale = useLocale();
+
   const shell = use(OsShellContext);
   const view = useComputersSettingsPage({
     openTerminalWindow: spec => shell?.coordinator.userOpen(spec),
@@ -55,7 +60,7 @@ export function ComputersSettingsPage() {
         type="button"
       >
         <Plus aria-hidden="true" />
-        Add computer
+        {m.web_routes_add_computer({}, { locale })}
       </Button>
     ),
   });
@@ -78,7 +83,7 @@ export function ComputersSettingsPage() {
   if (view.isGraceMode) {
     return (
       <SettingsPageFrame
-        description="Run agents on other machines, share this computer with your devices, and see how each connection is routed."
+        description={m.web_routes_run_agents_on_other_machines_share_this_computer({}, { locale })}
         slug="computers"
         width="wide"
       >
@@ -93,8 +98,8 @@ export function ComputersSettingsPage() {
   return (
     <>
       <SettingsPageFrame
-        description="Run agents on other machines, share this computer with your devices, and see how each connection is routed."
-        meta={computersSettingsMeta(view)}
+        description={m.web_routes_run_agents_on_other_machines_share_this_computer({}, { locale })}
+        meta={computersSettingsMeta(view, locale)}
         slug="computers"
         width="wide"
       >
@@ -206,7 +211,7 @@ export function ComputersSettingsPage() {
       ) : null}
 
       <AddComputerDialog
-        accountEmail={view.account.email || "your account"}
+        accountEmail={view.account.email || m.web_routes_your_account({}, { locale })}
         isFreePlan={view.account.plan === "free"}
         live={view.addComputer.controller}
         onClose={() => view.setAddDialogOpen(false)}
@@ -260,7 +265,8 @@ export function ComputersSettingsPage() {
 type ComputersSettingsView = ReturnType<typeof useComputersSettingsPage>;
 
 function computersSettingsMeta(
-  view: Pick<ComputersSettingsView, "account" | "computers" | "local">
+  view: Pick<ComputersSettingsView, "account" | "computers" | "local">,
+  locale: Locale
 ) {
   const connectedCount = view.computers.filter(
     item => item.status === "connected" || item.status === "needs_attention"
@@ -272,8 +278,12 @@ function computersSettingsMeta(
       key: "connected",
       content: (
         <span data-testid="computers-connected-count">
-          <span className="font-medium text-muted-foreground">{connectedCount}</span>{" "}
-          {connectedCount === 1 ? "computer connected" : "computers connected"}
+          <span className="font-medium text-muted-foreground">
+            {connectedCount.toLocaleString(locale)}
+          </span>{" "}
+          {connectedCount === 1
+            ? m.web_routes_computer_connected({}, { locale })
+            : m.web_routes_computers_connected({}, { locale })}
         </span>
       ),
     },
@@ -281,7 +291,12 @@ function computersSettingsMeta(
       ? [
           {
             key: "needs-pro",
-            content: <span data-testid="computers-needs-pro-count">{needsProCount} need Pro</span>,
+            content: (
+              <span data-testid="computers-needs-pro-count">
+                {needsProCount.toLocaleString(locale)}
+                {m.web_routes_need_pro({}, { locale })}
+              </span>
+            ),
           },
         ]
       : []),
@@ -293,8 +308,10 @@ function computersSettingsMeta(
             key: "free-slot",
             content: (
               <span data-testid="computers-free-slot">
-                {view.account.remoteComputersUsed} of {view.account.remoteComputersLimit} remote
-                computers used
+                {view.account.remoteComputersUsed}
+                {m.web_routes_of({}, { locale })}
+                {view.account.remoteComputersLimit}
+                {m.web_routes_remote_computers_used({}, { locale })}
               </span>
             ),
           },
@@ -304,7 +321,11 @@ function computersSettingsMeta(
       ? [
           {
             key: "remote-enabled",
-            content: <span data-testid="computers-remote-on">Remote access on</span>,
+            content: (
+              <span data-testid="computers-remote-on">
+                {m.web_routes_remote_access_on({}, { locale })}
+              </span>
+            ),
           },
         ]
       : []),
@@ -313,14 +334,16 @@ function computersSettingsMeta(
 
 /** Rename dialogs for added computers and for this computer, which both reach CompozyOS Cloud. */
 function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
+  const locale = useLocale();
+
   const renameTarget = view.renameTarget;
   return (
     <>
       <SettingsRenameDialog
-        description="Change the name shown for this computer on all your devices."
-        eyebrow="Computers"
+        description={m.web_routes_change_the_name_shown_for_this_computer_on({}, { locale })}
+        eyebrow={m.web_routes_computers({}, { locale })}
         initialName={renameTarget?.name ?? ""}
-        label="Display name"
+        label={m.web_routes_display_name({}, { locale })}
         onNameChange={view.clearRenameError}
         onOpenChange={open => {
           if (!open) view.setRenameTarget(null);
@@ -332,14 +355,20 @@ function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
         pending={view.isRenaming}
         requestError={view.renameError}
         testId="rename-computer"
-        title={`Rename ${renameTarget?.name ?? "computer"}`}
+        title={m.web_routes_rename_value(
+          { value: String(renameTarget?.name ?? m.web_routes_computer_fallback({}, { locale })) },
+          { locale }
+        )}
       />
 
       <SettingsRenameDialog
-        description="Your other devices, including the hosted browser on your phone, show this name for this computer."
-        eyebrow="This computer"
+        description={m.web_routes_your_other_devices_including_the_hosted_browser_on(
+          {},
+          { locale }
+        )}
+        eyebrow={m.web_routes_this_computer({}, { locale })}
         initialName={view.local.name}
-        label="Computer name"
+        label={m.web_routes_computer_name({}, { locale })}
         onNameChange={view.localRename.clearError}
         onOpenChange={view.localRename.setOpen}
         onSubmit={view.localRename.rename}
@@ -347,7 +376,7 @@ function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
         pending={view.localRename.isPending}
         requestError={view.localRename.error}
         testId="rename-this-computer"
-        title={`Rename ${view.local.name}`}
+        title={m.web_routes_rename_name({ name: view.local.name }, { locale })}
       />
     </>
   );

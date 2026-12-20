@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import {
   isRemoteComputerId,
@@ -73,7 +75,10 @@ export async function fetchVerifiedArchivedLabels(
     const pageRevision = page.revision?.trim() ?? "";
     if (!pageRevision) {
       throw new SessionLabelApiError(
-        "Archived label catalog response omitted revision.",
+        m.session_list_archived_label_catalog_response_omitted_revision(
+          {},
+          { locale: getLocale() }
+        ),
         502,
         undefined,
         { code: "session_labels_unavailable" }
@@ -81,7 +86,10 @@ export async function fetchVerifiedArchivedLabels(
     }
     if (!page.page || typeof page.page.has_more !== "boolean" || !Array.isArray(page.labels)) {
       throw new SessionLabelApiError(
-        "Archived label catalog response omitted paging metadata.",
+        m.session_list_archived_label_catalog_response_omitted_paging_metadata(
+          {},
+          { locale: getLocale() }
+        ),
         502,
         undefined,
         { code: "session_labels_unavailable" }
@@ -91,7 +99,10 @@ export async function fetchVerifiedArchivedLabels(
       confirmedRevision = pageRevision;
     } else if (pageRevision !== confirmedRevision) {
       throw new SessionLabelApiError(
-        "Label catalog changed while verifying archived labels.",
+        m.session_list_label_catalog_changed_while_verifying_archived_labels(
+          {},
+          { locale: getLocale() }
+        ),
         409,
         undefined,
         { code: "session_label_stale", currentRevision: pageRevision }
@@ -101,7 +112,10 @@ export async function fetchVerifiedArchivedLabels(
     for (const label of page.labels) {
       if (label.archived !== true) {
         throw new SessionLabelApiError(
-          "Archived label catalog response contained non-archived entries.",
+          m.session_list_archived_label_catalog_response_contained_non_archived_entries(
+            {},
+            { locale: getLocale() }
+          ),
           502,
           undefined,
           { code: "session_labels_unavailable" }
@@ -120,7 +134,10 @@ export async function fetchVerifiedArchivedLabels(
     const nextCursor = page.page.next_cursor?.trim() ?? "";
     if (!nextCursor || seenCursors.has(nextCursor)) {
       throw new SessionLabelApiError(
-        "Archived label catalog pagination did not advance.",
+        m.session_list_archived_label_catalog_pagination_did_not_advance(
+          {},
+          { locale: getLocale() }
+        ),
         502,
         undefined,
         { code: "session_labels_unavailable" }
@@ -131,7 +148,10 @@ export async function fetchVerifiedArchivedLabels(
   }
 
   throw new SessionLabelApiError(
-    "Archived label catalog exceeded verification page limit.",
+    m.session_list_archived_label_catalog_exceeded_verification_page_limit(
+      {},
+      { locale: getLocale() }
+    ),
     502,
     undefined,
     { code: "session_labels_unavailable" }

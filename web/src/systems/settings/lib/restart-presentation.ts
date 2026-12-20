@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { DaemonStatusPayload } from "@/systems/status";
 
 import type { SettingsRestartStatusName } from "../types";
@@ -37,17 +39,21 @@ export interface SettingsRestartPresentation {
   triggerPending: boolean;
 }
 
-function sessionLabelFor(state: SettingsRestartViewState): string | null {
+function sessionLabelFor(state: SettingsRestartViewState, locale: Locale): string | null {
   if (!state.isRestartRequired || state.activeSessionCount <= 0) {
     return null;
   }
-  const noun = state.activeSessionCount === 1 ? "session" : "sessions";
-  return `${state.activeSessionCount} active ${noun} right now.`;
+  return (
+    state.activeSessionCount === 1
+      ? m.settings_forms_active_session_one
+      : m.settings_forms_active_session_many
+  )({ count: state.activeSessionCount.toLocaleString(locale) }, { locale });
 }
 
 export function settingsRestartPresentation(
   state: SettingsRestartViewState,
-  runtime?: RuntimeRestartNoticeContext
+  runtime?: RuntimeRestartNoticeContext,
+  locale = getLocale()
 ): SettingsRestartPresentation | null {
   if (!state.isVisible) return null;
 
@@ -55,10 +61,10 @@ export function settingsRestartPresentation(
     return {
       phase: "polling",
       tone: "info",
-      title: "Restarting…",
+      title: m.settings_forms_restarting({}, { locale }),
       body: state.isOutageProlonged
-        ? "CompozyOS is taking longer than usual. If it doesn't come back, run compozy daemon start and check its logs."
-        : "CompozyOS comes back in a few seconds. Sessions reconnect on their own.",
+        ? m.settings_forms_compozyos_is_taking_longer_than_usual_if_it({}, { locale })
+        : m.settings_forms_compozyos_comes_back_in_a_few_seconds_sessions({}, { locale }),
       role: "status",
       sessionLabel: null,
       dismissLabel: null,
@@ -66,20 +72,22 @@ export function settingsRestartPresentation(
       triggerPending: false,
     };
   }
-  const sessionLabel = sessionLabelFor(state);
+  const sessionLabel = sessionLabelFor(state, locale);
   if (isFailedRestart(state.status) || (runtime && state.triggerError && !state.isTriggerPending)) {
-    const retryLabel = state.isTriggerPending ? "Retrying…" : "Try again";
+    const retryLabel = state.isTriggerPending
+      ? m.settings_forms_retrying({}, { locale })
+      : m.settings_forms_try_again({}, { locale });
     return {
       phase: "failed",
       tone: "destructive",
-      title: "Restart failed",
+      title: m.settings_forms_restart_failed({}, { locale }),
       body:
         state.failureReason?.trim() ||
         (runtime ? state.triggerError?.message : null) ||
-        "CompozyOS did not come back. Check its logs, then try again.",
+        m.settings_forms_compozyos_did_not_come_back_check_its_logs({}, { locale }),
       role: "alert",
       sessionLabel,
-      dismissLabel: runtime ? null : "Dismiss",
+      dismissLabel: runtime ? null : m.settings_forms_dismiss({}, { locale }),
       triggerLabel: runtime?.replacement_available === false ? null : retryLabel,
       triggerPending: state.isTriggerPending,
     };
@@ -88,26 +96,33 @@ export function settingsRestartPresentation(
     return {
       phase: "successful",
       tone: "success",
-      title: "Restarted",
-      body: "All saved changes are now active.",
+      title: m.settings_forms_restarted({}, { locale }),
+      body: m.settings_forms_all_saved_changes_are_now_active({}, { locale }),
       role: "status",
       sessionLabel: null,
-      dismissLabel: "Dismiss",
+      dismissLabel: m.settings_forms_dismiss({}, { locale }),
       triggerLabel: null,
       triggerPending: false,
     };
   }
   if (runtime) {
     const count = state.activeSessionCount;
-    const session = count === 1 ? "session" : "sessions";
-    const action = state.isTriggerPending ? "Starting…" : "Restart daemon";
+    const action = state.isTriggerPending
+      ? m.settings_forms_starting({}, { locale })
+      : m.settings_forms_restart_daemon({}, { locale });
     return {
       phase: "required",
       tone: "warning",
-      title: "Daemon restart needed",
-      body: runtimeRestartDescription(runtime),
+      title: m.settings_forms_daemon_restart_needed({}, { locale }),
+      body: runtimeRestartDescription(runtime, locale),
       role: "status",
-      sessionLabel: count > 0 ? `Restart may interrupt ${count} active ${session}.` : null,
+      sessionLabel:
+        count > 0
+          ? (count === 1 ? m.settings_forms_interrupt_one : m.settings_forms_interrupt_many)(
+              { count: count.toLocaleString(locale) },
+              { locale }
+            )
+          : null,
       dismissLabel: null,
       triggerLabel: runtime.replacement_available ? action : null,
       triggerPending: state.isTriggerPending,
@@ -116,21 +131,30 @@ export function settingsRestartPresentation(
   return {
     phase: "required",
     tone: "warning",
-    title: "Restart needed",
-    body: "Some saved changes apply after CompozyOS restarts. Running sessions keep their current rules until then.",
+    title: m.settings_forms_restart_needed({}, { locale }),
+    body: m.settings_forms_some_saved_changes_apply_after_compozyos_restarts_running(
+      {},
+      { locale }
+    ),
     role: "status",
     sessionLabel,
-    dismissLabel: state.isTriggerPending ? null : "Not now",
-    triggerLabel: state.isTriggerPending ? "Starting…" : "Restart CompozyOS",
+    dismissLabel: state.isTriggerPending ? null : m.settings_forms_not_now({}, { locale }),
+    triggerLabel: state.isTriggerPending
+      ? m.settings_forms_starting({}, { locale })
+      : m.settings_forms_restart_compozyos_9({}, { locale }),
     triggerPending: state.isTriggerPending,
   };
 }
 
-function runtimeRestartDescription(runtime: RuntimeRestartNoticeContext): string {
-  if (!runtime.replacement_available) return "Reinstall CompozyOS, then restart the daemon.";
+function runtimeRestartDescription(runtime: RuntimeRestartNoticeContext, locale: Locale): string {
+  if (!runtime.replacement_available)
+    return m.settings_forms_reinstall_compozyos_then_restart_the_daemon({}, { locale });
   const { installed_version: installedVersion, runningVersion } = runtime;
   if (installedVersion && runningVersion && installedVersion !== runningVersion) {
-    return `CompozyOS ${installedVersion} is installed. The daemon is running ${runningVersion}.`;
+    return m.settings_forms_compozyos_installed_version_is_installed_the_daemon_is(
+      { installed_version: installedVersion, running_version: runningVersion },
+      { locale }
+    );
   }
-  return "Restart the daemon to use the installed CompozyOS executable.";
+  return m.settings_forms_restart_the_daemon_to_use_the_installed_compozyos({}, { locale });
 }

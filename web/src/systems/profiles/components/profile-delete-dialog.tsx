@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import {
   AppWindow,
   Archive,
@@ -36,22 +38,43 @@ interface RemovalRow {
 
 // Only the rows an operator can act on or recognise; raw counters the daemon
 // keeps for its own bookkeeping stay out of the confirmation.
-const REMOVAL_ROWS: readonly RemovalRow[] = [
-  { key: "agents", label: "Agents", icon: UserRound },
-  { key: "agent_instances", label: "Archived agent instances", icon: UserRound },
-  { key: "agent_memory_files", label: "Agent memory files", icon: Blocks },
-  { key: "skills", label: "Skills", icon: Wrench },
-  { key: "loops", label: "Loops", icon: Blocks },
-  { key: "mcp_servers", label: "MCP servers", icon: Blocks },
-  { key: "config_keys", label: "Config overrides", icon: Wrench },
-  { key: "credential_overrides", label: "Credential overrides", icon: Wrench },
-  { key: "desktop_partitions", label: "Saved desktops", icon: AppWindow },
-  { key: "session_labels", label: "Session labels", icon: Tag },
-  { key: "session_label_groups", label: "Label groups", icon: Tag },
-  { key: "archived_task_records", label: "Archived task records", icon: Archive },
-];
 
 function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {
+  const locale = useLocale();
+  const REMOVAL_ROWS: readonly RemovalRow[] = [
+    { key: "agents", label: m.profiles_agents({}, { locale }), icon: UserRound },
+    {
+      key: "agent_instances",
+      label: m.profiles_archived_agent_instances({}, { locale }),
+      icon: UserRound,
+    },
+    {
+      key: "agent_memory_files",
+      label: m.profiles_agent_memory_files({}, { locale }),
+      icon: Blocks,
+    },
+    { key: "skills", label: m.profiles_skills({}, { locale }), icon: Wrench },
+    { key: "loops", label: m.profiles_loops({}, { locale }), icon: Blocks },
+    { key: "mcp_servers", label: m.profiles_mcp_servers({}, { locale }), icon: Blocks },
+    { key: "config_keys", label: m.profiles_config_overrides({}, { locale }), icon: Wrench },
+    {
+      key: "credential_overrides",
+      label: m.profiles_credential_overrides({}, { locale }),
+      icon: Wrench,
+    },
+    {
+      key: "desktop_partitions",
+      label: m.profiles_saved_desktops({}, { locale }),
+      icon: AppWindow,
+    },
+    { key: "session_labels", label: m.profiles_session_labels({}, { locale }), icon: Tag },
+    { key: "session_label_groups", label: m.profiles_label_groups({}, { locale }), icon: Tag },
+    {
+      key: "archived_task_records",
+      label: m.profiles_archived_task_records({}, { locale }),
+      icon: Archive,
+    },
+  ];
   const rows = REMOVAL_ROWS.filter(row => (removed[row.key] ?? 0) > 0);
   return (
     <div
@@ -60,7 +83,7 @@ function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {
     >
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere px-3 text-small-body text-fg">
         <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        <span>Profile identity and settings</span>
+        <span>{m.profiles_profile_identity_and_settings({}, { locale })}</span>
       </div>
       {rows.map(row => (
         <div
@@ -70,7 +93,7 @@ function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {
           <row.icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span>{row.label}</span>
           <span className="ms-auto shrink-0 font-mono text-mono-id text-subtle">
-            {removed[row.key]}
+            {removed[row.key]?.toLocaleString(locale)}
           </span>
         </div>
       ))}
@@ -117,6 +140,7 @@ export function ProfileDeleteDialog({
   onDelete,
   onArchiveInstead,
 }: ProfileDeleteDialogProps) {
+  const locale = useLocale();
   const ownsWork = workItems > 0;
   const blockers = plan?.approval_blockers ?? [];
 
@@ -125,16 +149,21 @@ export function ProfileDeleteDialog({
       <ConfirmDialog
         open={open}
         onOpenChange={onOpenChange}
-        eyebrow="Profiles"
+        eyebrow={m.profiles_profiles({}, { locale })}
         icon={Trash2}
         iconTone="neutral"
-        title={`Delete ${profile}`}
-        description={`${profile} holds ${workItems} item${
-          workItems === 1 ? "" : "s"
-        }. Archive keeps them; delete is available once the profile is empty.`}
+        title={m.profiles_delete({ profile }, { locale })}
+        description={
+          workItems === 1
+            ? m.profiles_holds_1_item_archive_keeps_them_delete_is({ profile }, { locale })
+            : m.profiles_holds_items_archive_keeps_them_delete_is_available(
+                { profile, workItems: workItems.toLocaleString(locale) },
+                { locale }
+              )
+        }
         tone="neutral"
-        confirmLabel="Archive instead"
-        cancelLabel="Cancel"
+        confirmLabel={m.profiles_archive_instead({}, { locale })}
+        cancelLabel={m.profiles_cancel({}, { locale })}
         isPending={isPending}
         onConfirm={onArchiveInstead}
         contentProps={{ "data-testid": "profile-delete-dialog" }}
@@ -148,15 +177,15 @@ export function ProfileDeleteDialog({
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      eyebrow="Profiles"
+      eyebrow={m.profiles_profiles({}, { locale })}
       icon={Trash2}
       iconTone="destructive"
-      title={`Delete ${profile}`}
+      title={m.profiles_delete({ profile }, { locale })}
       description={
         blockers.length > 0
-          ? `Resolve these approval blockers before deleting ${profile}.`
+          ? m.profiles_resolve_these_approval_blockers_before_deleting({ profile }, { locale })
           : plan !== undefined
-            ? "Profile identity, settings, and the resources listed below will be deleted."
+            ? m.profiles_profile_identity_settings_and_the_resources_listed_below({}, { locale })
             : null
       }
       body={
@@ -166,10 +195,12 @@ export function ProfileDeleteDialog({
           <Enumeration removed={plan.removed} />
         ) : null
       }
-      note="This cannot be undone."
+      note={m.profiles_this_cannot_be_undone({}, { locale })}
       tone="destructive"
-      confirmLabel="Delete profile"
-      cancelLabel={blockers.length > 0 ? "Close" : "Cancel"}
+      confirmLabel={m.profiles_delete_profile({}, { locale })}
+      cancelLabel={
+        blockers.length > 0 ? m.profiles_close({}, { locale }) : m.profiles_cancel({}, { locale })
+      }
       isPending={isPending || planLoading}
       {...(error !== null ? { error } : {})}
       onConfirm={() => {

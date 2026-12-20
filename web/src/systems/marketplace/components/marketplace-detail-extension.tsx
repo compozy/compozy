@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { FileText, Fingerprint } from "@compozy/ui/icons";
 
 import { MonoId, PropertyRow, Time } from "@compozy/ui";
@@ -55,6 +57,8 @@ function MarketplaceDetailExtensionView({
 }
 
 function MarketplaceExtensionArtifactSection({ data }: { data: MarketplaceCatalogEntryResponse }) {
+  const locale = useLocale();
+
   const extension = data.extension;
   if (!extension) return null;
   return (
@@ -62,29 +66,35 @@ function MarketplaceExtensionArtifactSection({ data }: { data: MarketplaceCatalo
       data-testid="marketplace-extension-artifact"
       defaultOpen={false}
       icon={Fingerprint}
-      summary="Where it's downloaded from"
-      title="Source"
+      summary={m.marketplace_where_its_downloaded_from({}, { locale })}
+      title={m.marketplace_source({}, { locale })}
     >
       <div className="px-4 py-2">
         {extension.repository ? (
-          <PropertyRow label="Repository" valueTitle={extension.repository}>
+          <PropertyRow
+            label={m.marketplace_repository({}, { locale })}
+            valueTitle={extension.repository}
+          >
             <MarketplaceExternalLink href={extension.repository} />
           </PropertyRow>
         ) : null}
         {extension.artifact_url ? (
-          <PropertyRow label="Download" valueTitle={extension.artifact_url}>
+          <PropertyRow
+            label={m.marketplace_download({}, { locale })}
+            valueTitle={extension.artifact_url}
+          >
             <MarketplaceExternalLink href={extension.artifact_url} />
           </PropertyRow>
         ) : null}
         {extension.digest_sha256 ? (
           <PropertyRow editor={<MonoId value={extension.digest_sha256} />} label="SHA-256" />
         ) : null}
-        <PropertyRow label="Entry ID" mono>
+        <PropertyRow label={m.marketplace_entry_id({}, { locale })} mono>
           {data.entry.entry_id}
         </PropertyRow>
       </div>
       <p className="border-t border-line-soft px-4 py-2.5 text-form-label leading-relaxed text-subtle">
-        Installing downloads exactly this file and checks it against the SHA-256 above.
+        {m.marketplace_installing_downloads_exactly_this_file_and_checks_it({}, { locale })}
       </p>
     </MarketplaceDetailSection>
   );
@@ -114,39 +124,43 @@ function MarketplaceExtensionAboutCard({
   data: MarketplaceCatalogEntryResponse;
   defaultOpen?: boolean;
 }) {
+  const locale = useLocale();
+
   const entry = data.entry;
   const version = formatMarketplaceVersion(entry.version);
-  const trust = marketplaceTrustSentence(entry);
+  const trust = marketplaceTrustSentence(entry, locale);
   return (
     <MarketplaceDetailRailCard
       data-testid="marketplace-extension-about"
       defaultOpen={defaultOpen}
       icon={FileText}
       summary={version ?? undefined}
-      title="About"
+      title={m.marketplace_about({}, { locale })}
     >
       <div className="px-3.5">
-        <PropertyRow label="Trust" valueTitle={trust}>
+        <PropertyRow label={m.marketplace_trust({}, { locale })} valueTitle={trust}>
           <span data-testid="marketplace-extension-trust">{trust}</span>
         </PropertyRow>
         {version ? (
-          <PropertyRow label="Version" mono>
+          <PropertyRow label={m.marketplace_version({}, { locale })} mono>
             {version}
           </PropertyRow>
         ) : null}
-        {entry.author ? <PropertyRow label="Author">{entry.author}</PropertyRow> : null}
+        {entry.author ? (
+          <PropertyRow label={m.marketplace_author({}, { locale })}>{entry.author}</PropertyRow>
+        ) : null}
         {entry.source !== COMPOZY_CATALOG_SOURCE ? (
-          <PropertyRow label="Marketplace" mono>
+          <PropertyRow label={m.marketplace_marketplace({}, { locale })} mono>
             {entry.source}
           </PropertyRow>
         ) : null}
         {entry.published_at ? (
-          <PropertyRow label="Published">
+          <PropertyRow label={m.marketplace_published({}, { locale })}>
             <Time iso={entry.published_at} />
           </PropertyRow>
         ) : null}
         {entry.updated_at ? (
-          <PropertyRow label="Updated">
+          <PropertyRow label={m.marketplace_updated({}, { locale })}>
             <Time iso={entry.updated_at} />
           </PropertyRow>
         ) : null}

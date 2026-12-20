@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * asciicast v2 parsing and playback.
  *
@@ -53,22 +55,24 @@ export class AsciicastParseError extends Error {
  * Output and daemon-authored redacted-input markers are replayed. Raw input
  * events, where a recorder wrote them, are not the screen and are dropped.
  */
-export function parseAsciicast(source: string): Asciicast {
+export function parseAsciicast(source: string, locale: Locale = getLocale()): Asciicast {
   const lines = source.split("\n").filter(line => line.trim() !== "");
   if (lines.length === 0) {
-    throw new AsciicastParseError("The recording is empty.");
+    throw new AsciicastParseError(m.terminal_the_recording_is_empty({}, { locale }));
   }
-  const header = parseHeader(lines[0]);
+  const header = parseHeader(lines[0], locale);
   const frames: AsciicastFrame[] = [];
   for (const line of lines.slice(1)) {
-    const frame = parseFrame(line);
+    const frame = parseFrame(line, locale);
     if (!frame) continue;
     // Time only moves forward in a recording. A frame that goes backwards would
     // make `seek` replay a different screen than playback drew, so the artifact
     // is unreadable rather than silently reordered into something plausible.
     const previous = frames.at(-1);
     if (previous && frame.atMs < previous.atMs) {
-      throw new AsciicastParseError("The recording's timestamps go backwards.");
+      throw new AsciicastParseError(
+        m.terminal_the_recordings_timestamps_go_backwards({}, { locale })
+      );
     }
     frames.push(frame);
   }
@@ -76,58 +80,69 @@ export function parseAsciicast(source: string): Asciicast {
 }
 
 /** A terminal dimension: a whole number of cells, at least one. */
-function readDimension(value: unknown, fallback: number, field: string): number {
+function readDimension(value: unknown, fallback: number, field: string, locale: Locale): number {
   if (value === undefined || value === null) return fallback;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new AsciicastParseError(`The recording's ${field} is not a usable size.`);
+    throw new AsciicastParseError(
+      m.terminal_the_recordings_field_is_not_a_usable_size({ field }, { locale })
+    );
   }
   return value;
 }
 
-function parseHeader(line: string): AsciicastHeader {
+function parseHeader(line: string, locale: Locale): AsciicastHeader {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
-    throw new AsciicastParseError("The recording header is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recording_header_is_not_readable({}, { locale }));
   }
   if (typeof parsed !== "object" || parsed === null) {
-    throw new AsciicastParseError("The recording header is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recording_header_is_not_readable({}, { locale }));
   }
   const header = parsed as Record<string, unknown>;
   if (header.version !== 2) {
-    throw new AsciicastParseError(`Unsupported recording format: version ${header.version}.`);
+    throw new AsciicastParseError(
+      m.terminal_unsupported_recording_format_version_version(
+        { version: String(header.version) },
+        { locale }
+      )
+    );
   }
   if (header.title !== undefined && typeof header.title !== "string") {
-    throw new AsciicastParseError("The recording's title is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recordings_title_is_not_readable({}, { locale }));
   }
   return {
     version: 2,
-    width: readDimension(header.width, 80, "width"),
-    height: readDimension(header.height, 24, "height"),
+    width: readDimension(header.width, 80, m.terminal_width({}, { locale }), locale),
+    height: readDimension(header.height, 24, m.terminal_height({}, { locale }), locale),
     ...(header.title === undefined ? {} : { title: header.title }),
   };
 }
 
-function parseFrame(line: string): AsciicastFrame | null {
+function parseFrame(line: string, locale: Locale): AsciicastFrame | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
-    throw new AsciicastParseError("A recording event is not readable.");
+    throw new AsciicastParseError(m.terminal_a_recording_event_is_not_readable({}, { locale }));
   }
   if (!Array.isArray(parsed) || parsed.length < 3) {
-    throw new AsciicastParseError("A recording event is not readable.");
+    throw new AsciicastParseError(m.terminal_a_recording_event_is_not_readable({}, { locale }));
   }
   const [at, kind, data] = parsed as [unknown, unknown, unknown];
   if (kind !== "o" && kind !== "m") return null;
   if (typeof at !== "number" || !Number.isFinite(at) || at < 0) {
-    throw new AsciicastParseError("A recording event has an invalid timestamp.");
+    throw new AsciicastParseError(
+      m.terminal_a_recording_event_has_an_invalid_timestamp({}, { locale })
+    );
   }
   const atMs = Math.round(at * 1000);
   if (kind === "o") {
     if (typeof data !== "string") {
-      throw new AsciicastParseError("A recording output event is not readable.");
+      throw new AsciicastParseError(
+        m.terminal_a_recording_output_event_is_not_readable({}, { locale })
+      );
     }
     return { atMs, kind: "output", data };
   }
@@ -140,7 +155,9 @@ function parseFrame(line: string): AsciicastFrame | null {
     !Number.isSafeInteger(record.characters) ||
     record.characters < 0
   ) {
-    throw new AsciicastParseError("A recording redacted-input event is not readable.");
+    throw new AsciicastParseError(
+      m.terminal_a_recording_redacted_input_event_is_not_readable({}, { locale })
+    );
   }
   return {
     atMs,
@@ -149,8 +166,10 @@ function parseFrame(line: string): AsciicastFrame | null {
   };
 }
 
-function renderAsciicastFrame(frame: AsciicastFrame): string {
-  return frame.kind === "output" ? frame.data : renderTerminalRedactedInput(frame.characters);
+function renderAsciicastFrame(frame: AsciicastFrame, locale: Locale): string {
+  return frame.kind === "output"
+    ? frame.data
+    : renderTerminalRedactedInput(frame.characters, locale);
 }
 
 export interface AsciicastPlaybackSink {
@@ -214,7 +233,9 @@ export class AsciicastPlayback {
       this.index < this.options.cast.frames.length &&
       this.options.cast.frames[this.index].atMs <= this.positionMs
     ) {
-      this.options.sink.write(renderAsciicastFrame(this.options.cast.frames[this.index]));
+      this.options.sink.write(
+        renderAsciicastFrame(this.options.cast.frames[this.index], getLocale())
+      );
       this.index += 1;
     }
     this.options.onProgress(this.positionMs);
@@ -237,7 +258,7 @@ export class AsciicastPlayback {
     this.cancel = schedule(() => {
       this.cancel = null;
       if (!this.playing) return;
-      this.options.sink.write(renderAsciicastFrame(frame));
+      this.options.sink.write(renderAsciicastFrame(frame, getLocale()));
       this.index += 1;
       this.positionMs = frame.atMs;
       this.options.onProgress(this.positionMs);

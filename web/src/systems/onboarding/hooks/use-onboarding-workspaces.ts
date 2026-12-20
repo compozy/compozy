@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useSelector } from "@xstate/store-react";
@@ -60,6 +62,7 @@ function registeredWorkspaceIdForDraft(
 }
 
 export function useOnboardingWorkspaces(): OnboardingWorkspacesApi {
+  const locale = useLocale();
   const workspaces = useSelector(onboardingDraftStore, state => state.context.workspaces);
   const createWorkspace = useCreateWorkspace();
   const deleteWorkspace = useDeleteWorkspace();
@@ -132,7 +135,9 @@ export function useOnboardingWorkspaces(): OnboardingWorkspacesApi {
       return true;
     } catch (error) {
       setResolveError(
-        error instanceof Error ? error.message : "Failed to register that folder as a workspace."
+        error instanceof Error
+          ? error.message
+          : m.onboarding_failed_to_register_that_folder_as_a_workspace({}, { locale })
       );
       return false;
     }
@@ -162,7 +167,11 @@ export function useOnboardingWorkspaces(): OnboardingWorkspacesApi {
     try {
       await deleteWorkspace.mutateAsync(workspaceId);
     } catch (error) {
-      setResolveError(error instanceof Error ? error.message : "Failed to remove workspace.");
+      setResolveError(
+        error instanceof Error
+          ? error.message
+          : m.onboarding_failed_to_remove_workspace({}, { locale })
+      );
       return;
     }
     onboardingDraftStore.trigger.workspaceDraftRemoved({ path });
@@ -172,7 +181,7 @@ export function useOnboardingWorkspaces(): OnboardingWorkspacesApi {
   const catalogError = registeredWorkspaces.error
     ? registeredWorkspaces.error instanceof Error
       ? registeredWorkspaces.error.message
-      : "Failed to load registered workspaces."
+      : m.onboarding_failed_to_load_registered_workspaces({}, { locale })
     : null;
 
   return {

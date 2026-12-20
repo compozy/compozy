@@ -1,5 +1,8 @@
 "use client";
 
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { TerminalWriteAbandonedError, type TerminalViewHandle } from "@compozy/ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -35,10 +38,12 @@ export function useTerminalRecordingPlayback({
   schedule,
   autoPlay = false,
 }: UseTerminalRecordingPlaybackOptions): TerminalRecordingPlaybackView {
+  const locale = useLocale();
+
   const handleRef = useRef<TerminalViewHandle>(null);
   const playbackRef = useRef<AsciicastPlayback | null>(null);
   const [state, setState] = useState<{ cast: Asciicast | null; error: string | null }>(() =>
-    readRecording(source)
+    readRecording(source, locale)
   );
   const [positionMs, setPositionMs] = useState(0);
   // Autoplay is the initial state, not something an effect turns on afterwards:
@@ -50,7 +55,7 @@ export function useTerminalRecordingPlayback({
   // an effect that would paint an empty screen first and then correct it.
   if (parsedSource !== source) {
     setParsedSource(source);
-    setState(readRecording(source));
+    setState(readRecording(source, locale));
     setPositionMs(0);
     setPlaying(autoPlay);
   }
@@ -112,13 +117,19 @@ function ignoreAbandonedWrite(cause: unknown): void {
   throw cause;
 }
 
-function readRecording(source: string): { cast: Asciicast | null; error: string | null } {
+function readRecording(
+  source: string,
+  locale = getLocale()
+): { cast: Asciicast | null; error: string | null } {
   try {
-    return { cast: parseAsciicast(source), error: null };
+    return { cast: parseAsciicast(source, locale), error: null };
   } catch (cause) {
     return {
       cast: null,
-      error: cause instanceof Error ? cause.message : "The recording could not be read.",
+      error:
+        cause instanceof Error
+          ? cause.message
+          : m.terminal_the_recording_could_not_be_read({}, { locale }),
     };
   }
 }

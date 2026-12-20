@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Input } from "@compozy/ui";
 import { Plus, Trash2 } from "@compozy/ui/icons";
 
@@ -59,17 +61,21 @@ export function MCPEditorProcessSection({
 }
 
 function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: string[]) => void }) {
+  const locale = useLocale();
+
   const rowKeys = useLocalRowKeys(args, "mcp-arg");
   return (
     <div>
-      <MCPFieldLabel hint="in order">Arguments</MCPFieldLabel>
+      <MCPFieldLabel hint={m.settings_mcp_in_order({}, { locale })}>
+        {m.settings_mcp_arguments({}, { locale })}
+      </MCPFieldLabel>
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-args-list">
         {args.map((arg, index) => (
           <div key={rowKeys.keys[index]} className="flex items-center gap-2">
             <span className="w-5 text-center font-mono text-caption text-subtle">{index + 1}</span>
             <Input
               className="flex-1 font-mono"
-              aria-label={`Argument ${index + 1}`}
+              aria-label={m.settings_mcp_argument_value({ value: String(index + 1) }, { locale })}
               value={arg}
               placeholder={`arg[${index}]`}
               data-testid={`settings-mcp-servers-editor-args-input-${index}`}
@@ -83,7 +89,10 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label={`Remove argument ${index + 1}`}
+              aria-label={m.settings_mcp_remove_argument_value(
+                { value: String(index + 1) },
+                { locale }
+              )}
               data-testid={`settings-mcp-servers-editor-args-remove-${index}`}
               onClick={() => {
                 rowKeys.remove(index);
@@ -106,7 +115,7 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
           }}
         >
           <Plus />
-          Add argument
+          {m.settings_mcp_add_argument({}, { locale })}
         </Button>
       </div>
     </div>
@@ -122,21 +131,25 @@ function EnvEditor({
   errors?: Record<number, string>;
   onChange: (next: MCPEnvPair[]) => void;
 }) {
+  const locale = useLocale();
+
   const rowKeys = useLocalRowKeys(env, "mcp-env");
   return (
     <div>
-      <MCPFieldLabel hint="not secret">Other settings it reads</MCPFieldLabel>
+      <MCPFieldLabel hint={m.settings_mcp_not_secret({}, { locale })}>
+        {m.settings_mcp_other_settings_it_reads({}, { locale })}
+      </MCPFieldLabel>
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-env-list">
         {env.map((pair, index) => (
           <div key={rowKeys.keys[index]} className="@container/pair">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @sm/pair:grid-cols-[10rem_minmax(0,1fr)_auto]">
               <Input
                 className="col-span-2 w-full font-mono @sm/pair:col-span-1"
-                aria-label="Environment key"
+                aria-label={m.settings_mcp_environment_key({}, { locale })}
                 aria-describedby={errors?.[index] ? `${rowKeys.keys[index]}-error` : undefined}
                 aria-invalid={Boolean(errors?.[index])}
                 value={pair.key}
-                placeholder="KEY"
+                placeholder={m.settings_mcp_env_key_placeholder({}, { locale })}
                 data-testid={`settings-mcp-servers-editor-env-key-${index}`}
                 onChange={event => {
                   const next = [...env];
@@ -146,11 +159,15 @@ function EnvEditor({
               />
               <Input
                 className="flex-1 font-mono"
-                aria-label="Environment value"
+                aria-label={m.settings_mcp_environment_value({}, { locale })}
                 aria-describedby={errors?.[index] ? `${rowKeys.keys[index]}-error` : undefined}
                 aria-invalid={Boolean(errors?.[index])}
                 value={pair.value}
-                placeholder={pair.existing && !pair.valueChanged ? "Configured value" : "value"}
+                placeholder={
+                  pair.existing && !pair.valueChanged
+                    ? m.settings_mcp_configured_value({}, { locale })
+                    : m.settings_mcp_pair_value({}, { locale })
+                }
                 data-testid={`settings-mcp-servers-editor-env-value-${index}`}
                 onChange={event => {
                   const next = [...env];
@@ -162,7 +179,7 @@ function EnvEditor({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Remove environment variable"
+                aria-label={m.settings_mcp_remove_environment_variable({}, { locale })}
                 data-testid={`settings-mcp-servers-editor-env-remove-${index}`}
                 onClick={() => {
                   rowKeys.remove(index);
@@ -194,7 +211,7 @@ function EnvEditor({
           }}
         >
           <Plus />
-          Add setting
+          {m.settings_mcp_add_setting({}, { locale })}
         </Button>
       </div>
     </div>
@@ -212,15 +229,19 @@ function SecretKeyNames({
   errors?: Record<number, string>;
   onChange: (next: MCPSecretEnvEntry[]) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div>
-      <MCPFieldLabel hint="values stay hidden">Keys it needs</MCPFieldLabel>
+      <MCPFieldLabel hint={m.settings_mcp_values_stay_hidden({}, { locale })}>
+        {m.settings_mcp_keys_it_needs({}, { locale })}
+      </MCPFieldLabel>
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-secret-list">
         {secretEnv.map((entry, index) => (
           <div key={rowKeys.keys[index]} className="flex items-center gap-2">
             <Input
               className="flex-1 font-mono"
-              aria-label="Key name"
+              aria-label={m.settings_mcp_key_name({}, { locale })}
               aria-invalid={errors?.[index] ? true : undefined}
               value={entry.key}
               placeholder="GITHUB_TOKEN"
@@ -237,7 +258,7 @@ function SecretKeyNames({
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Remove key"
+              aria-label={m.settings_mcp_remove_key({}, { locale })}
               data-testid={`settings-mcp-servers-editor-secret-remove-${index}`}
               onClick={() => {
                 rowKeys.remove(index);
@@ -260,7 +281,7 @@ function SecretKeyNames({
           }}
         >
           <Plus />
-          Add key
+          {m.settings_mcp_add_key({}, { locale })}
         </Button>
       </div>
     </div>

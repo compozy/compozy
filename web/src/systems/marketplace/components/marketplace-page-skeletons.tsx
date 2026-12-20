@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { ListingPage, SkeletonRegion } from "@compozy/ui";
 
 import { MarketplaceGridPlaceholder, MarketplaceGridSkeleton } from "./marketplace-grid";
@@ -12,10 +14,15 @@ import {
 
 /** Browse before its reads answer: the installed shelf's line over the catalog grid. */
 export function MarketplaceBrowseSkeleton() {
+  const locale = useLocale();
+
   return (
     <ListingPage data-testid="marketplace-page">
       <div className={MARKETPLACE_PAGE_BODY_CLASS}>
-        <SkeletonRegion className="flex flex-col gap-3.5" label="Loading marketplace">
+        <SkeletonRegion
+          className="flex flex-col gap-3.5"
+          label={m.marketplace_loading_marketplace({}, { locale })}
+        >
           <MarketplaceInstalledShelfPlaceholder />
           <MarketplaceGridPlaceholder count={8} />
         </SkeletonRegion>

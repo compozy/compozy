@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isInterruptedState,
   type SessionTimelinePart,
@@ -129,7 +130,8 @@ export function isStreamingState(state: string | undefined): boolean {
 
 export function deriveSessionRows(
   parts: readonly SessionTimelinePart[],
-  options: DeriveSessionRowsOptions = {}
+  options: DeriveSessionRowsOptions = {},
+  locale: Locale = getLocale()
 ): SessionRow[] {
   // Child-owned work leaves first, so a send made inside a provider-native subagent stays in its card;
   // the card's own rows derive the "Sent to" row from the nested parts.
@@ -145,14 +147,15 @@ export function deriveSessionRows(
       deriveBaseRows(
         cards.flow,
         { nested: owned.nested, boundaries: separated, sentTools: sent.tools },
-        options
+        options,
+        locale
       ),
       allowed.approvals
     ),
     cards.components
   );
   return options.foldSettledTurns
-    ? foldSettledTurns(rows, options, turnRecordedTimes(parts))
+    ? foldSettledTurns(rows, options, turnRecordedTimes(parts), locale)
     : rows;
 }
 
@@ -214,11 +217,12 @@ interface PartitionedParts {
 function deriveBaseRows(
   parts: readonly SessionTimelinePart[],
   { nested, boundaries, sentTools }: PartitionedParts,
-  options: DeriveSessionRowsOptions
+  options: DeriveSessionRowsOptions,
+  locale: Locale
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
-  const activeTail = activeTurnTail(parts, options.activeTurnId);
+  const activeTail = activeTurnTail(parts, options.activeTurnId, locale);
   let workCluster: SessionWorkEntry[] = [];
   let markerCluster: SessionTimelineDataPart[] = [];
   let markerKey: string | null = null;
@@ -229,7 +233,7 @@ function deriveBaseRows(
   const flushWorkCluster = () => {
     if (workCluster.length === 0) return;
     const atActiveTail = workCluster.at(-1) === activeTail;
-    rows.push(...workRowsFromCluster(workCluster, options, atActiveTail, usedWorkGroupIds));
+    rows.push(...workRowsFromCluster(workCluster, options, atActiveTail, usedWorkGroupIds, locale));
     workCluster = [];
   };
 
@@ -244,7 +248,7 @@ function deriveBaseRows(
   let separated = false;
   for (const part of parts) {
     if (boundaries.has(part)) separated = true;
-    if (part.kind === "data" && isProgressTick(part)) continue;
+    if (part.kind === "data" && isProgressTick(part, locale)) continue;
     const joinsProse = !separated;
     separated = false;
     if (part.kind === "tool" || part.kind === "reasoning" || isGroupReceipt(part)) {
@@ -340,14 +344,14 @@ function deriveBaseRows(
 // is what the reader sees: markers, errors, decision asks and runtime warnings.
 // Goal metadata attributes every event in a Goal turn; it does not make an
 // otherwise hidden receipt visible. The message owns the Goal prompt header.
-function isProgressTick(part: SessionTimelineDataPart): boolean {
+function isProgressTick(part: SessionTimelineDataPart, locale: Locale): boolean {
   if (part.name !== "data-compozy-event") return false;
   const data = part.data;
   if (!isAgentEventPayload(data)) return false;
   if (data.type === "runtime_progress") return true;
   if (data.type === CLARIFY_EVENT_TYPE) return false;
   if (data.type === MCP_RELOADED_EVENT_TYPE) return false;
-  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data);
+  if (isTranscriptMarkerEvent(data)) return isSilentTranscriptMarker(data, locale);
   if (isSessionErrorEvent(data)) return false;
   if (isRuntimeActivityEvent(data)) return false;
   return true;
@@ -395,12 +399,13 @@ export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDat
 /** The last visible part identifies the active cluster even when a receipt ends it. */
 function activeTurnTail(
   parts: readonly SessionTimelinePart[],
-  activeTurnId: string | undefined
+  activeTurnId: string | undefined,
+  locale: Locale
 ): SessionTimelinePart | undefined {
   if (!activeTurnId) return undefined;
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) continue;
+    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part, locale))) continue;
     return part.turnId === activeTurnId ? part : undefined;
   }
   return undefined;

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { cn, ListGroupHeader, Table, TableBody } from "@compozy/ui";
@@ -33,8 +34,10 @@ export function LoopRunsTable({
   className,
   ...props
 }: LoopRunsTableProps) {
+  const locale = useLocale();
+
   const headingId = `loop-runs-group-${group.id}-heading`;
-  const columns = rosterColumns(projectOf !== undefined);
+  const columns = rosterColumns(projectOf !== undefined, locale);
   return (
     <section
       aria-labelledby={headingId}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { useState, type MouseEvent } from "react";
@@ -15,7 +17,6 @@ import {
 import { SubagentBranch, type SubagentOpenOptions } from "./subagent-card";
 import { SubagentElapsed } from "./subagent-elapsed";
 import {
-  SUBAGENT_ROW_STOP_FAILED,
   isSubagentStoppable,
   subagentDisplay,
   subagentElapsedClock,
@@ -72,7 +73,9 @@ function RosterRowLabel({
   stale: boolean;
   settled: boolean;
 }) {
-  const line = subagentLiveLine(subagent, { stale });
+  const locale = useLocale();
+
+  const line = subagentLiveLine(subagent, { stale }, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
     <>
@@ -106,12 +109,18 @@ function RosterRowLabel({
 }
 
 function RosterRowStop({ pending, onStop }: { pending: boolean; onStop: () => void }) {
+  const locale = useLocale();
+
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-xs"
-      aria-label={pending ? "Stopping subagent" : "Stop subagent"}
+      aria-label={
+        pending
+          ? m.session_subagents_stopping_subagent({}, { locale })
+          : m.session_subagents_stop_subagent({}, { locale })
+      }
       disabled={pending}
       onClick={onStop}
       className={cn(
@@ -126,14 +135,16 @@ function RosterRowStop({ pending, onStop }: { pending: boolean; onStop: () => vo
 }
 
 function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
+  const locale = useLocale();
+
   const selected = useSubagentDrawerSelected(subagent.id);
   const stoppable = isSubagentStoppable(subagent) && onStop !== undefined;
   const { pending, stop } = useSubagentStop(
     stoppable ? () => onStop(subagent) : undefined,
-    SUBAGENT_ROW_STOP_FAILED,
+    m.session_subagents_could_not_stop_subagent({}, { locale }),
     [subagent]
   );
-  const display = subagentDisplay(subagent, { stale });
+  const display = subagentDisplay(subagent, { stale }, locale);
   const clock = subagentElapsedClock(subagent, { stale });
   const pullRequest = subagentPullRequest(subagent);
   const label = <RosterRowLabel settled={display.settled} stale={stale} subagent={subagent} />;
@@ -157,7 +168,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
       {onOpen ? (
         <button
           type="button"
-          aria-label={`Open ${subagent.title}`}
+          aria-label={m.session_subagents_open_title({ title: subagent.title }, { locale })}
           aria-description={display.word}
           aria-current={selected ? "true" : undefined}
           className={SUBAGENT_ROSTER_MAIN_FRAME}
@@ -215,6 +226,8 @@ export function SubagentRoster({
   stale = false,
   className,
 }: SubagentRosterProps) {
+  const locale = useLocale();
+
   const [ownView, setOwnView] = useState<SubagentRosterView>({
     limit: SUBAGENT_ROSTER_FIRST_PAGE,
     previousOpen: defaultPreviousOpen,
@@ -225,7 +238,7 @@ export function SubagentRoster({
     onViewChange?.(next);
   };
 
-  const groups = subagentRosterGroups(subagents);
+  const groups = subagentRosterGroups(subagents, locale);
   const pinned = [...groups.failed, ...groups.live];
   const visible = previousOpen ? [...pinned, ...groups.previous] : pinned;
   const remaining = Math.max(0, visible.length - limit);
@@ -264,7 +277,8 @@ export function SubagentRoster({
                 aria-hidden="true"
                 className="size-3 shrink-0 text-subtle transition-transform duration-base ease-out group-aria-expanded/previous:rotate-90 motion-reduce:transition-none"
               />
-              Previous subagents ({groups.previous.length})
+              {m.session_subagents_previous_subagents({}, { locale })}
+              {groups.previous.length})
             </CollapsibleTrigger>
             <CollapsibleContent>
               <ul className="flex flex-col gap-px">{shownPrevious.map(row)}</ul>
@@ -280,7 +294,8 @@ export function SubagentRoster({
           className="self-start"
           onClick={() => changeView({ limit: limit + SUBAGENT_ROSTER_PAGE, previousOpen })}
         >
-          Show {Math.min(SUBAGENT_ROSTER_PAGE, remaining)} more
+          {m.session_subagents_show({}, { locale })} {Math.min(SUBAGENT_ROSTER_PAGE, remaining)}{" "}
+          {m.session_subagents_more({}, { locale })}
         </Button>
       ) : null}
     </>

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, type KeyboardEvent } from "react";
 
 import { DiffViewer, type DiffViewerHandle, type DiffViewerItem } from "@compozy/ui";
@@ -46,6 +47,8 @@ export interface SessionChangesTabProps {
  * split/unified.
  */
 export function SessionChangesTab({ workspaceId, sessionId, review }: SessionChangesTabProps) {
+  const locale = useLocale();
+
   const rootRef = useRef<HTMLDivElement>(null);
   const diffRef = useRef<DiffViewerHandle>(null);
   const computerId = useCurrentComputerId();
@@ -87,7 +90,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
       return (
         <ChangesMessageState
           icon={FileDiff}
-          title={noChangesText(view.scope, summary.base.ref)}
+          title={noChangesText(view.scope, summary.base.ref, locale)}
           testId="changes-empty"
         />
       );

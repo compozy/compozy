@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -31,16 +30,22 @@ func newSessionToolGrantCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			row := func(grant store.SessionToolGrant) []string {
-				revoked := ""
-				if grant.RevokedAt != nil {
-					revoked = grant.RevokedAt.Format(time.RFC3339)
-				}
-				return []string{grant.ID, grant.Publisher, grant.Pattern, grant.Source, revoked}
-			}
-			return writeCommandOutput(cmd, listBundle(result, result.Grants, "Session Tool Grants",
-				[]string{"ID", "PUBLISHER", "PATTERN", "SOURCE", "REVOKED AT"}, "grants",
-				[]string{"id", "publisher", "pattern", cliOutputSourceKey, "revoked_at"}, row, row))
+			return writeCommandOutput(cmd, listBundle(
+				result,
+				result.Grants,
+				"Session Tool Grants",
+				[]string{"ID", "PUBLISHER", "PATTERN", "SOURCE", "REVOKED AT"},
+				"grants",
+				[]string{
+					"id",
+					"publisher",
+					"pattern",
+					cliOutputSourceKey,
+					"revoked_at",
+				},
+				OutputHuman.sessionToolGrantRow,
+				OutputToon.sessionToolGrantRow,
+			))
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -52,6 +57,18 @@ func newSessionToolGrantCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+func (format OutputFormat) sessionToolGrantRow(grant store.SessionToolGrant) []string {
+	revoked := ""
+	if grant.RevokedAt != nil {
+		if format == OutputHuman {
+			revoked = humanTimestamp(*grant.RevokedAt)
+		} else {
+			revoked = grant.RevokedAt.Format(time.RFC3339)
+		}
+	}
+	return []string{grant.ID, grant.Publisher, grant.Pattern, grant.Source, revoked}
+}
+
 func sessionToolGrantClientFromDeps(deps commandDeps) (sessionToolGrantClient, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
@@ -59,7 +76,7 @@ func sessionToolGrantClientFromDeps(deps commandDeps) (sessionToolGrantClient, e
 	}
 	service, ok := client.(sessionToolGrantClient)
 	if !ok {
-		return nil, errors.New("cli: session tool grant client is unavailable")
+		return nil, cliErrorf("cli: session tool grant client is unavailable")
 	}
 	return service, nil
 }
@@ -73,20 +90,27 @@ func revokeSessionToolGrantCommand(cmd *cobra.Command, deps commandDeps, session
 	if err != nil {
 		return err
 	}
-	message := func() string {
+	message := func(format OutputFormat) string {
 		subject := result.ID
 		// Enrich human output with the immutable metadata on the revoked row.
 		if list, err := client.ListSessionToolGrants(cmd.Context(), sessionID); err == nil {
 			for _, grant := range list.Grants {
 				if grant.ID == result.ID {
-					subject = fmt.Sprintf("%s (%s from %s)", result.ID, grant.Pattern, grant.Publisher)
+					subject = fmt.Sprintf(format.label("%s (%s from %s)"), result.ID, grant.Pattern, grant.Publisher)
 					break
 				}
 			}
 		}
-		return fmt.Sprintf("Revoked %s. It applies from the next tool resolution.", subject)
+		return fmt.Sprintf(format.label("Revoked %s. It applies from the next tool resolution."), subject)
 	}
-	return writeCommandOutput(cmd, simpleAppTokenOutput(result, message, message))
+	return writeCommandOutput(
+		cmd,
+		simpleAppTokenOutput(
+			result,
+			func() string { return message(OutputHuman) },
+			func() string { return message(OutputToon) },
+		),
+	)
 }
 
 func (c *daemonClient) ListSessionToolGrants(

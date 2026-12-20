@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_landing_examples";
+import type { Locale } from "@compozy/i18n";
 /** Proof: the jobs it takes over, the people running it, how you supervise, how agents hand off. */
 import { cn } from "@compozy/ui";
 import {
@@ -37,78 +39,80 @@ import {
   type Icon,
 } from "@/components/site/primitives";
 
-const USE_CASES: ReadonlyArray<{
+const examplesFor = (
+  locale: Locale
+): ReadonlyArray<{
   lane: string;
   icon: Icon;
   title: string;
   body: string;
   art: string;
   span: string;
-}> = [
+}> => [
   {
     lane: "Dev",
     icon: CircleDot,
-    title: "Triage new issues as they land",
-    body: "An always-on agent watches new GitHub issues. It proposes what to do; you pick.",
+    title: m.site_landing_examples_triage({}, { locale }),
+    body: m.site_landing_examples_triage_body({}, { locale }),
     art: ASSET.ucTriage,
     span: "lg:col-span-7",
   },
   {
     lane: "Dev",
     icon: GitBranch,
-    title: "Deliver a spec while you are away",
-    body: "A conductor splits the work into slices. Each slice runs in its own worktree.",
+    title: m.site_landing_examples_spec({}, { locale }),
+    body: m.site_landing_examples_spec_body({}, { locale }),
     art: ASSET.ucSpec,
     span: "lg:col-span-5",
   },
   {
     lane: "Dev",
     icon: Search,
-    title: "Review a change until the round is clean",
-    body: "A reviewer finds, an implementer fixes. Findings land in a file you can open.",
+    title: m.site_landing_examples_review({}, { locale }),
+    body: m.site_landing_examples_review_body({}, { locale }),
     art: ASSET.ucReview,
     span: "lg:col-span-5",
   },
   {
     lane: "Ops",
     icon: CalendarClock,
-    title: "Leave a briefing waiting every weekday",
-    body: "A schedule starts an agent with nobody watching. Every run is recorded, with retry on failure.",
+    title: m.site_landing_examples_summary({}, { locale }),
+    body: m.site_landing_examples_summary_body({}, { locale }),
     art: ASSET.ucBrief,
     span: "lg:col-span-7",
   },
   {
     lane: "Ops",
     icon: ListChecks,
-    title: "Run release checks on a verified Loop",
-    body: "Each check runs as a leased Loop execution and settles with evidence.",
+    title: m.site_landing_examples_release({}, { locale }),
+    body: m.site_landing_examples_release_body({}, { locale }),
     art: ASSET.ucClaims,
     span: "lg:col-span-7",
   },
   {
     lane: "Ops",
     icon: Hand,
-    title: "Wait for a person before a sensitive action",
-    body: "A tool call can require approval before it runs. Waiting work rises to Needs you.",
+    title: m.site_landing_examples_sensitive({}, { locale }),
+    body: m.site_landing_examples_sensitive_body({}, { locale }),
     art: ASSET.ucGate,
     span: "lg:col-span-5",
   },
 ];
 
-export function UseCases() {
+export function UseCases({ locale = "en" }: { locale?: Locale }) {
   return (
     <section id="use-cases" className="relative py-24 md:py-40">
       <div className={CONTAINER}>
         <div className="mx-auto max-w-[920px] text-center">
           <Reveal>
-            <LandingEyebrow>Use cases</LandingEyebrow>
+            <LandingEyebrow>{m.site_landing_examples_use_cases({}, { locale })}</LandingEyebrow>
           </Reveal>
           <H2>
-            <ScrollWords text="CompozyOS takes the jobs you keep doing by hand." />
+            <ScrollWords text={m.site_landing_examples_work({}, { locale })} />
           </H2>
         </div>
         <div className="mt-16 grid gap-4 md:mt-24 lg:grid-cols-12">
-          {USE_CASES.map((item, index) => (
+          {examplesFor(locale).map((item, index) => (
             <Reveal key={item.title} delay={index * 0.05} className={item.span}>
               <article className="group relative h-[420px] overflow-hidden rounded-[22px] border border-site-light-090 bg-black">
                 <Image
@@ -149,26 +153,36 @@ const QUOTE_STYLE = [
   "lg:col-span-12 border border-site-light-100 bg-[#111] text-fg",
 ];
 
-const STATS: ReadonlyArray<{ icon: Icon; value: ReactNode; label: string }> = [
-  { icon: Star, value: <LiveStars />, label: "on GitHub" },
-  { icon: Scale, value: "MIT", label: "license" },
-  { icon: Package, value: null, label: "releases" },
+const statsFor = (
+  locale: Locale
+): ReadonlyArray<{ icon: Icon; value: ReactNode; label: string }> => [
+  { icon: Star, value: <LiveStars />, label: m.site_landing_examples_github({}, { locale }) },
+  { icon: Scale, value: "MIT", label: m.site_landing_examples_license({}, { locale }) },
+  { icon: Package, value: null, label: m.site_landing_examples_releases({}, { locale }) },
   { icon: Monitor, value: "Local-first", label: "" },
 ];
 
 /** `releases` is the count of published releases, `null` when GitHub is unavailable. */
-export function Community({ releases }: { releases: number | null }) {
+export function Community({
+  releases,
+  locale = "en",
+}: {
+  releases: number | null;
+  locale?: Locale;
+}) {
   return (
     <section id="community" className={cn("relative border-t py-24 md:py-40", HAIRLINE)}>
       <div className={CONTAINER}>
         <div className="text-center">
           <Reveal>
-            <LandingEyebrow icon={Users}>Community</LandingEyebrow>
+            <LandingEyebrow icon={Users}>
+              {m.site_landing_examples_community({}, { locale })}
+            </LandingEyebrow>
           </Reveal>
           <H2>
-            <ScrollWords text="Developers have been running it for months." />
+            <ScrollWords text={m.site_landing_examples_developers({}, { locale })} />
           </H2>
-          <Small className="mt-5">From the beta program · Dec 2025 – Feb 2026</Small>
+          <Small className="mt-5">{m.site_landing_examples_beta({}, { locale })}</Small>
         </div>
         <div className="mt-16 grid gap-4 md:mt-20 lg:grid-cols-12">
           {QUOTES.map(([quote, author], index) => (
@@ -193,14 +207,14 @@ export function Community({ releases }: { releases: number | null }) {
             HAIRLINE
           )}
         >
-          {STATS.map(stat => (
+          {statsFor(locale).map(stat => (
             <li
               key={stat.label || String(stat.value)}
               className="flex flex-col gap-4 border-site-light-080 px-7 py-8 not-last:border-r"
             >
               <stat.icon className="size-6 text-brand-strong" aria-hidden />
               <p className="m-0 font-display text-[40px]/[1] tracking-[-0.03em] text-fg md:text-[52px]/[1]">
-                {stat.label === "releases" ? <LiveCount value={releases} /> : stat.value}
+                {stat.value === null ? <LiveCount value={releases} /> : stat.value}
                 {stat.label ? (
                   <span className="ml-2.5 align-baseline font-sans text-[18px] tracking-normal text-muted-foreground md:text-[20px]">
                     {stat.label}
@@ -215,21 +229,20 @@ export function Community({ releases }: { releases: number | null }) {
   );
 }
 
-export function Supervise() {
+export function Supervise({ locale = "en" }: { locale?: Locale }) {
   return (
     <section id="supervise" className={cn("relative border-t py-24 md:py-44", HAIRLINE)}>
       <div className={CONTAINER}>
         <div className="mx-auto max-w-[900px] text-center">
           <Reveal>
-            <LandingEyebrow>Supervise</LandingEyebrow>
+            <LandingEyebrow>{m.site_landing_examples_supervise({}, { locale })}</LandingEyebrow>
           </Reveal>
           <H2 size="lg">
-            <ScrollWords text="Details that matter." />
+            <ScrollWords text={m.site_landing_examples_details({}, { locale })} />
           </H2>
           <Reveal>
             <Lead className="mx-auto max-w-[760px]">
-              Every session lands in Needs you, Working, Waiting, In review, or Done. Needs you is
-              the only loud colour on the screen, so you know where to look.
+              {m.site_landing_examples_status({}, { locale })}
             </Lead>
           </Reveal>
         </div>
@@ -241,16 +254,16 @@ export function Supervise() {
   );
 }
 
-const ORCHESTRATE_NOTES: ReadonlyArray<{ icon: Icon; text: string }> = [
-  { icon: GitBranch, text: "Worktrees give parallel agents their own checkout of the same repo." },
+const orchestrationNotes = (locale: Locale): ReadonlyArray<{ icon: Icon; text: string }> => [
+  { icon: GitBranch, text: m.site_landing_examples_worktrees({}, { locale }) },
   {
     icon: GitPullRequest,
-    text: "The branch, the pull request, and its checks sit on the session.",
+    text: m.site_landing_examples_branch({}, { locale }),
   },
-  { icon: Workflow, text: "Continue a session with another agent CLI when one runs out." },
+  { icon: Workflow, text: m.site_landing_examples_handoff({}, { locale }) },
 ];
 
-export function Orchestrate() {
+export function Orchestrate({ locale = "en" }: { locale?: Locale }) {
   return (
     <section
       id="orchestrate"
@@ -263,16 +276,16 @@ export function Orchestrate() {
       <div className={cn(CONTAINER, "relative")}>
         <div className="max-w-[820px]">
           <Reveal>
-            <LandingEyebrow icon={Workflow}>Orchestrate</LandingEyebrow>
+            <LandingEyebrow icon={Workflow}>
+              {m.site_landing_examples_orchestrate({}, { locale })}
+            </LandingEyebrow>
           </Reveal>
           <H2 size="lg">
-            <ScrollWords text="Agents hand work to each other, not to you." />
+            <ScrollWords text={m.site_landing_examples_handoff_title({}, { locale })} />
           </H2>
           <Reveal>
             <Lead className="max-w-[680px]">
-              A session delegates to subagents and watches their progress live. An agent can end its
-              turn and wake when a pull request's checks finish, another session settles, or a
-              command exits.
+              {m.site_landing_examples_subagents({}, { locale })}
             </Lead>
           </Reveal>
         </div>
@@ -280,7 +293,7 @@ export function Orchestrate() {
           <ProductWindow>
             <Image
               src={ASSET.subagents}
-              alt="A session with its three subagents open and running, and nested child sessions in the sidebar"
+              alt={m.site_landing_examples_subagents_alt({}, { locale })}
               fill
               sizes={SHOT_SIZES}
               draggable={false}
@@ -289,7 +302,7 @@ export function Orchestrate() {
           </ProductWindow>
         </Reveal>
         <div className="mt-10 grid gap-8 md:grid-cols-3">
-          {ORCHESTRATE_NOTES.map(note => (
+          {orchestrationNotes(locale).map(note => (
             <Reveal key={note.text}>
               <note.icon className="size-5 text-brand-strong" aria-hidden />
               <p className="m-0 mt-3 text-[17px]/[1.4] text-fg/85">{note.text}</p>

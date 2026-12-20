@@ -39,7 +39,11 @@ classify() {
       echo "desktop"
       return
       ;;
-    packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
+    packages/i18n/*.go | packages/i18n/src/locale-registry.json | packages/i18n/messages/native_*/*.json)
+      echo "backend web desktop"
+      return
+      ;;
+    packages/i18n/* | packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
       # Shared UI tokens, avatar tones, and brand boot assets read by desktop/scripts and window-theme tests.
       echo "web desktop"
       return
@@ -169,6 +173,10 @@ Makefile|backend desktop
 desktop/src/main.ts|desktop
 web/src/app.tsx|web
 packages/site/app/page.tsx|web
+packages/i18n/messages/runtime_language/en.json|web desktop
+packages/i18n/messages/native_panel/pt-BR.json|backend web desktop
+packages/i18n/src/locale-registry.json|backend web desktop
+packages/i18n/native.go|backend web desktop
 packages/ui/src/index.ts|web
 packages/ui/src/tokens.css|web desktop
 packages/ui/src/tokens-light.css|web desktop
@@ -266,6 +274,13 @@ spec = importlib.util.spec_from_file_location("ci_workspaces", "scripts/ci-works
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 assert "compozy-web" in module.select(["packages/ui/src/index.ts"])
+assert {"compozy-web", "@compozy/ui", "@compozy/site", "@compozy/desktop", "@compozy/i18n"}.issubset(
+    module.select(["packages/i18n/messages/runtime_language/en.json"]))
+for path in ("web/src/features/new-feature.tsx", "packages/i18n/messages/runtime_language/pt-BR.json"):
+    selection = module.select([path])
+    assert {"compozy-web", "@compozy/i18n", "@compozy/lint-plugins"} <= set(selection)
+    assert {"lint", "web"} <= {lane["lane"] for lane in module.frontend_lanes(selection)}
+assert "@compozy/site" not in module.select(["web/src/features/new-feature.tsx"])
 assert "@compozy/site" in module.select(["internal/config/config.go"])
 assert "@compozy/lint-plugins" in module.select(["packages/ui/src/primitives.ts"])
 assert module.select(["unknown/input"]) == module.select(["package.json"])
@@ -336,17 +351,20 @@ with tempfile.TemporaryDirectory() as directory:
                 pass
         (root / 'web').mkdir()
         (root / 'web/package.json').write_text('{"name": "compozy-web"}')
-        (root / 'package.json').write_text('{"workspaces": ["web", "lint-plugins"]}')
+        (root / 'packages/i18n').mkdir(parents=True)
+        (root / 'packages/i18n/package.json').write_text('{"name": "@compozy/i18n"}')
+        (root / 'package.json').write_text('{"workspaces": ["web", "lint-plugins", "packages/i18n"]}')
         receipt_number = 0
         def write_fresh_receipt(*args, **kwargs):
             global receipt_number
             receipt_number += 1
             (root / f'.turbo/runs/run-{receipt_number}.json').write_text('{"tasks": []}')
-        with patch.dict(os.environ, CI_WORKSPACES='["compozy-web", "@compozy/lint-plugins"]'):
+        with patch.dict(os.environ, CI_WORKSPACES='["compozy-web", "@compozy/lint-plugins", "@compozy/i18n"]'):
             with patch('sys.argv', [frontend, 'web']), patch('subprocess.run', side_effect=write_fresh_receipt) as common:
                 runpy.run_path(frontend)
                 commands = [call.args[0] for call in common.call_args_list]
                 assert any('test' in command and '--filter=@compozy/lint-plugins' in command for command in commands)
+                assert any('test' in command and 'typecheck' in command and '--filter=@compozy/i18n' in command for command in commands)
                 assert not any('test' in command and '--filter=compozy-web' in command for command in commands)
                 assert any('typecheck' in command and '--filter=compozy-web' in command for command in commands)
                 assert len(json.loads((root / '.turbo/ci-receipts.json').read_text())) == 3

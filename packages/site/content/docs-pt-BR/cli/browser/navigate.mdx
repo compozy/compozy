@@ -1,0 +1,49 @@
+---
+title: "compozy browser navigate"
+description: "Navegar em uma aba, recarregá-la ou percorrer seu histórico."
+---
+
+## compozy browser navigate
+
+Navegar em uma aba, recarregá-la ou percorrer seu histórico.
+
+```
+compozy browser navigate <tab_id> [url] [flags]
+```
+
+### Opções
+
+```
+      --direction string   direção
+  -h, --help               ajuda para navigate
+      --readiness string   prontidão
+      --reload             recarregar
+      --timeout-ms uint    tempo limite em ms
+      --workspace string   ID, nome ou caminho do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy browser navigate <tab_id> [url] -o json
+```

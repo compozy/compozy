@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Radio } from "@compozy/ui/icons";
 
 import { Eyebrow } from "@compozy/ui";
@@ -5,6 +7,8 @@ import { Eyebrow } from "@compozy/ui";
 import type { LoopWatchEventsState } from "../../../types";
 
 export function LoopRunWatch({ watchEvents }: { watchEvents: LoopWatchEventsState }) {
+  const locale = useLocale();
+
   const cursors = Object.entries(watchEvents.cursors ?? {}).sort(([left], [right]) =>
     left.localeCompare(right)
   );
@@ -12,7 +16,7 @@ export function LoopRunWatch({ watchEvents }: { watchEvents: LoopWatchEventsStat
     <section className="border-t border-line-soft p-4" data-testid="loop-run-inspect-watch">
       <div className="mb-2 flex items-center gap-1.5">
         <Radio aria-hidden="true" className="size-3 text-info" />
-        <Eyebrow className="text-subtle">Watch</Eyebrow>
+        <Eyebrow className="text-subtle">{m.loops_watch_2({}, { locale })}</Eyebrow>
       </div>
       <ul className="flex flex-col divide-y divide-line-soft">
         {watchEvents.subscriptions.map(subscription => (

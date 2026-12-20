@@ -1,0 +1,5 @@
+{
+    "title": "Conta",
+    "icon": "Users",
+    "pages": ["sign-in", "billing", "security", "tokens"]
+}

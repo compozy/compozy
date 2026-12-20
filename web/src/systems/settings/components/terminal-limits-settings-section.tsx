@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { SettingRow } from "./setting-row";
 import { SettingsGroup } from "./settings-group";
 import { OptionalLimitInput } from "./terminal-settings-field-helpers";
@@ -9,12 +11,14 @@ export function TerminalLimitsSettingsSection({
   validationErrors,
   onValidationError,
 }: TerminalSettingsSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Limits">
+    <SettingsGroup title={m.settings_forms_limits({}, { locale })}>
       <SettingRow
         control={
           <OptionalLimitInput
-            ariaLabel="Terminals per project"
+            ariaLabel={m.settings_forms_terminals_per_project({}, { locale })}
             testId="settings-terminal-max-per-workspace"
             value={draft.max_per_workspace}
             onValueChange={value => {
@@ -26,12 +30,12 @@ export function TerminalLimitsSettingsSection({
         }
         data-testid="settings-terminal-max-per-workspace-row"
         error={validationErrors.max_per_workspace}
-        label="Terminals per project"
+        label={m.settings_forms_terminals_per_project({}, { locale })}
       />
       <SettingRow
         control={
           <OptionalLimitInput
-            ariaLabel="Terminals per installation"
+            ariaLabel={m.settings_forms_terminals_per_installation({}, { locale })}
             testId="settings-terminal-max-per-daemon"
             value={draft.max_per_daemon}
             onValueChange={value => {
@@ -43,12 +47,12 @@ export function TerminalLimitsSettingsSection({
         }
         data-testid="settings-terminal-max-per-daemon-row"
         error={validationErrors.max_per_daemon}
-        label="Terminals per installation"
+        label={m.settings_forms_terminals_per_installation({}, { locale })}
       />
       <SettingRow
         control={
           <OptionalLimitInput
-            ariaLabel="Viewers per terminal"
+            ariaLabel={m.settings_forms_viewers_per_terminal({}, { locale })}
             testId="settings-terminal-max-subscribers"
             value={draft.max_subscribers}
             onValueChange={value => {
@@ -60,7 +64,7 @@ export function TerminalLimitsSettingsSection({
         }
         data-testid="settings-terminal-max-subscribers-row"
         error={validationErrors.max_subscribers}
-        label="Viewers per terminal"
+        label={m.settings_forms_viewers_per_terminal({}, { locale })}
       />
     </SettingsGroup>
   );

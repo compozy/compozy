@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 import type {
   FileTreeBatchOperation,
   FileTreeRowDecoration,
@@ -186,8 +188,8 @@ export function toGitStatusEntries(decorations: FileTreeDecorations | undefined)
   return entries;
 }
 
-function formatCount(value: number): string {
-  return value.toLocaleString("en-US");
+function formatCount(value: number, locale = getLocale()): string {
+  return value.toLocaleString(locale);
 }
 
 /**
@@ -199,10 +201,14 @@ function formatCount(value: number): string {
 export function buildRowDecoration(
   decoration: FileTreeDecoration | undefined,
   loading: boolean,
-  reducedMotion = false
+  reducedMotion = false,
+  locale = getLocale()
 ): FileTreeRowDecoration | null {
   if (loading) {
-    return { icon: reducedMotion ? TREE_SPINNER_STATIC_ICON : TREE_SPINNER_ICON, title: "Loading" };
+    return {
+      icon: reducedMotion ? TREE_SPINNER_STATIC_ICON : TREE_SPINNER_ICON,
+      title: m.ui_content_loading_3({}, { locale }),
+    };
   }
   if (!decoration) return null;
 
@@ -210,12 +216,12 @@ export function buildRowDecoration(
   const hasCounts = decoration.additions !== undefined || decoration.deletions !== undefined;
   if (hasCounts) {
     parts.push({
-      text: `+${formatCount(decoration.additions ?? 0)}`,
+      text: `+${formatCount(decoration.additions ?? 0, locale)}`,
       color: "var(--color-success)",
     });
     parts.push({ text: " " });
     parts.push({
-      text: `−${formatCount(decoration.deletions ?? 0)}`,
+      text: `−${formatCount(decoration.deletions ?? 0, locale)}`,
       color: "var(--color-destructive)",
     });
   }
@@ -224,10 +230,13 @@ export function buildRowDecoration(
     parts.push({ text: "C", color: "var(--color-destructive)" });
   }
   if (parts.length > 0) {
-    const title = decoration.status === "conflicted" ? "Conflicted" : undefined;
+    const title =
+      decoration.status === "conflicted" ? m.ui_content_conflicted({}, { locale }) : undefined;
     return { text: parts.map(part => part.text).join(""), parts, title };
   }
-  if (decoration.sensitive) return { icon: TREE_LOCK_ICON, title: "Sensitive file" };
-  if (decoration.symlink) return { icon: TREE_SYMLINK_ICON, title: "Symlink" };
+  if (decoration.sensitive)
+    return { icon: TREE_LOCK_ICON, title: m.ui_content_sensitive_file({}, { locale }) };
+  if (decoration.symlink)
+    return { icon: TREE_SYMLINK_ICON, title: m.ui_content_symlink({}, { locale }) };
   return null;
 }

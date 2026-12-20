@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Time } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
@@ -34,8 +35,10 @@ export interface OsPaletteSessionRowProps {
  * stays one step deeper in `data-session-state`.
  */
 export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPaletteSessionRowProps) {
+  const locale = useLocale();
+
   const waitingOn = sessionWaitingOn(session);
-  const signal = sessionBadgeSignal(session.badge, waitingOn);
+  const signal = sessionBadgeSignal(session.badge, waitingOn, locale);
   const agentName = session.agent_name?.trim() ?? "";
   const title = useSessionDisplayTitle(session);
   return (
@@ -47,7 +50,7 @@ export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPalett
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow leading-snug text-subtle">
           <span
-            className={cn("shrink-0", sessionBadgeWordClass(session.badge, waitingOn))}
+            className={cn("shrink-0", sessionBadgeWordClass(session.badge, waitingOn, locale))}
             data-session-state={signal.label}
           >
             {signal.displayLabel}

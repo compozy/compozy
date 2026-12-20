@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -43,6 +46,8 @@ export function useAgentInstanceDayCheckIns(ref: AgentInstanceRef | null) {
 }
 
 export function useSetAgentInstanceChecks() {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ instance, enabled }: { instance: AgentInstanceRef; enabled: boolean }) =>
@@ -51,7 +56,7 @@ export function useSetAgentInstanceChecks() {
     onError: error =>
       notifyUser({
         message: isAgentInstanceRouteMissing(error)
-          ? "Heartbeat can't be changed here yet."
+          ? m.agent_heartbeat_cant_be_changed_here_yet({}, { locale })
           : error.message,
         tone: "error",
       }),
@@ -122,6 +127,8 @@ export function useReadPreview(
   ref: AgentInstanceRef | null,
   computerId: ComputerId = LOCAL_COMPUTER_ID
 ) {
+  const locale = useLocale();
+
   const id = ref?.id ?? null;
   const key = `preview:${computerId}:${ref?.profile_name ?? ""}:${id ?? ""}`;
   const { store } = useStoreBinding(key, createReadPreviewStore);
@@ -153,7 +160,7 @@ export function useReadPreview(
         const gate = response.gate ?? "skipped";
         store.trigger.settled({
           request,
-          state: { phase: "gated", gate, sentence: checkInReason(gate), label },
+          state: { phase: "gated", gate, sentence: checkInReason(gate, locale), label },
         });
       }
     } catch (error) {
@@ -164,7 +171,10 @@ export function useReadPreview(
           : {
               phase: "error",
               label,
-              message: error instanceof Error ? error.message : "Couldn't run read preview.",
+              message:
+                error instanceof Error
+                  ? error.message
+                  : m.agent_couldnt_run_read_preview({}, { locale }),
             },
       });
     }
@@ -182,7 +192,7 @@ export function useReadPreview(
           message:
             occurrence.error instanceof Error
               ? occurrence.error.message
-              : "Couldn't read preview result.",
+              : m.agent_couldnt_read_preview_result({}, { locale }),
         };
   }
 
@@ -210,23 +220,25 @@ export type TryCheck =
   | { phase: "unavailable" };
 
 const IDLE: TryCheck = { phase: "idle" };
-const DONE_TOLD = "Done. It told you in its main chat.";
-const DONE_QUIET = "Done. Nothing worth telling you.";
-const DONE_FAILED = "It couldn't finish. It told you in its main chat.";
 
 /** What the finished run actually did: only some outcomes reached the main chat. */
-function finishedSentence({ result, reason }: AgentInstanceOccurrence) {
-  if (result === "quiet") return DONE_QUIET;
-  if (result === "reported" || result === "sent") return DONE_TOLD;
-  if (result === "failed") return DONE_FAILED;
-  return checkInReason(reason);
+function finishedSentence(
+  { result, reason }: AgentInstanceOccurrence,
+  locale: Locale = getLocale()
+) {
+  if (result === "quiet") return m.agent_done_nothing_worth_telling_you({}, { locale });
+  if (result === "reported" || result === "sent")
+    return m.agent_done_it_told_you_in_its_main_chat({}, { locale });
+  if (result === "failed") return m.agent_it_couldnt_finish_it_told_you_in_its({}, { locale });
+  return checkInReason(reason, locale);
 }
 
-function failedCheck(error: unknown): TryCheck {
+function failedCheck(error: unknown, locale: Locale = getLocale()): TryCheck {
   if (isAgentInstanceRouteMissing(error)) return { phase: "unavailable" };
   return {
     phase: "stopped",
-    sentence: error instanceof Error ? error.message : "It couldn't run this check.",
+    sentence:
+      error instanceof Error ? error.message : m.agent_it_couldnt_run_this_check({}, { locale }),
   };
 }
 
@@ -250,6 +262,8 @@ function createTryCheckStore() {
 
 /** Try it now, then Run it for real: a dry run first, then a real one polled until it finishes. */
 export function useTryCheck(ref: AgentInstanceRef | null) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const id = ref?.id ?? null;
   const key = `${ref?.profile_name ?? ""}:${id ?? ""}`;
@@ -275,11 +289,11 @@ export function useTryCheck(ref: AgentInstanceRef | null) {
       const { gate, digest, sources } = await runAgentInstanceCheck(ref, true);
       put(
         gate && gate !== "would_run"
-          ? { phase: "stopped", sentence: checkInReason(gate), sources: sources ?? [] }
+          ? { phase: "stopped", sentence: checkInReason(gate, locale), sources: sources ?? [] }
           : { phase: "result", digest: digest ?? [], sources: sources ?? [] }
       );
     } catch (error) {
-      put(failedCheck(error));
+      put(failedCheck(error, locale));
     }
   };
 
@@ -289,18 +303,18 @@ export function useTryCheck(ref: AgentInstanceRef | null) {
     try {
       const { gate, occurrence_id: started } = await runAgentInstanceCheck(ref, false);
       if (started) put({ phase: "running" }, started);
-      else put({ phase: "stopped", sentence: checkInReason(gate) });
+      else put({ phase: "stopped", sentence: checkInReason(gate, locale) });
     } catch (error) {
-      put(failedCheck(error));
+      put(failedCheck(error, locale));
     }
     void queryClient.invalidateQueries({ queryKey: agentKeys.instanceCheckIns(ref.id) });
   };
 
   let state = current.state;
   if (finished && occurrence.data) {
-    state = { phase: "sent", sentence: finishedSentence(occurrence.data) };
+    state = { phase: "sent", sentence: finishedSentence(occurrence.data, locale) };
   } else if (current.occurrence && occurrence.error) {
-    state = failedCheck(occurrence.error);
+    state = failedCheck(occurrence.error, locale);
   }
   return { state, tryIt, runForReal, reset: () => store.trigger.reset() };
 }

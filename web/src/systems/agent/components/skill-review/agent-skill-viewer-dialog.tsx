@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S9: read the whole proposed skill, file by file, and decide here. */
 import { Check, FileText } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -32,9 +35,30 @@ import { AgentSkillLesson } from "./agent-skill-lesson";
 
 type ReadMode = "read" | "source" | "diff";
 
-const MODE_LABEL: Record<ReadMode, string> = { read: "Read", source: "Source", diff: "Changes" };
+const MODE_LABEL = (locale: Locale): Record<ReadMode, string> => ({
+  get read() {
+    return m.agent_read({}, { locale });
+  },
+  get source() {
+    return m.agent_source({}, { locale });
+  },
+  get diff() {
+    return m.agent_changes({}, { locale });
+  },
+});
 
-const CHANGE_LABEL = { added: "Added", removed: "Removed", modified: "Modified" } as const;
+const CHANGE_LABEL = (locale: Locale) =>
+  ({
+    get added() {
+      return m.agent_added({}, { locale });
+    },
+    get removed() {
+      return m.agent_removed({}, { locale });
+    },
+    get modified() {
+      return m.agent_modified({}, { locale });
+    },
+  }) as const;
 
 const NO_EVIDENCE_SESSIONS: readonly string[] = [];
 
@@ -47,6 +71,8 @@ function ReadToggle({
   mode: ReadMode;
   onMode: (mode: ReadMode) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="ml-auto flex items-center gap-1">
       {modes.map(value => (
@@ -58,7 +84,7 @@ function ReadToggle({
           type="button"
           variant={mode === value ? "secondary" : "quiet"}
         >
-          {MODE_LABEL[value]}
+          {MODE_LABEL(locale)[value]}
         </Button>
       ))}
     </div>
@@ -67,22 +93,22 @@ function ReadToggle({
 
 /** Source shows every byte, but some of them draw nothing: say so, on any file. */
 function InvisibleCharactersNotice() {
+  const locale = useLocale();
   return (
     <Alert data-testid="skill-review-invisible-characters" variant="warning">
-      <AlertDescription>
-        This file has characters that don't show, such as zero-width or text-direction marks. They
-        can change what it says or does.
-      </AlertDescription>
+      <AlertDescription>{m.agent_invisible_characters({}, { locale })}</AlertDescription>
     </Alert>
   );
 }
 
 /** Approve or Revert refused because the skill changed while it was being replaced: the op to resolve. */
 export function SkillInstallConflictAlert({ op }: { op: string }) {
+  const locale = useLocale();
+
   return (
     <Alert data-testid="skill-review-install-conflict" variant="warning">
       <AlertDescription>
-        This skill changed while it was being replaced. Resolve it with{" "}
+        {m.agent_this_skill_changed_while_it_was_being_replaced({}, { locale })}{" "}
         <code className="font-mono">
           compozy agent skill install-conflict resolve {op || "<op>"}
         </code>
@@ -94,14 +120,20 @@ export function SkillInstallConflictAlert({ op }: { op: string }) {
 
 /** An installed file that isn't text: name and size only. */
 function BinaryFileView({ file }: { file: SkillReviewFile }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="skill-review-binary">
       <span className="min-w-0 truncate font-mono text-small-body text-muted-foreground">
         {file.path}
       </span>
       <p className="text-small-body text-muted-foreground">
-        Not a text file · {file.binarySize ?? 0} bytes
-        {file.change === "removed" ? " · Removed" : " · Kept as it is"}
+        {m.agent_not_a_text_file({}, { locale })}
+        {file.binarySize ?? 0}
+        {m.agent_bytes({}, { locale })}
+        {file.change === "removed"
+          ? m.agent_removed_9({}, { locale })
+          : m.agent_kept_as_it_is({}, { locale })}
       </p>
     </div>
   );
@@ -141,13 +173,16 @@ function fileReadModes(file: SkillReviewFile): ReadMode[] {
 
 /** The file's change and "Runs automatically" pills. */
 function FilePills({ file }: { file: SkillReviewFile }) {
-  const change = file.change && file.change !== "unchanged" ? CHANGE_LABEL[file.change] : null;
+  const locale = useLocale();
+
+  const change =
+    file.change && file.change !== "unchanged" ? CHANGE_LABEL(locale)[file.change] : null;
   return (
     <>
       {change ? <Pill size="sm">{change}</Pill> : null}
       {file.automatic ? (
         <Pill size="sm" tone="warning">
-          Runs automatically
+          {m.agent_runs_automatically({}, { locale })}
         </Pill>
       ) : null}
     </>
@@ -156,24 +191,28 @@ function FilePills({ file }: { file: SkillReviewFile }) {
 
 /** Rendered Markdown hides some of the file's text: point at the source. */
 function HiddenTextNotice({ onReadSource }: { onReadSource: () => void }) {
+  const locale = useLocale();
+
   return (
     <Alert data-testid="skill-review-hidden-text" variant="warning">
       <AlertDescription>
-        This file has text that doesn't show here.{" "}
+        {m.agent_this_file_has_text_that_doesnt_show_here({}, { locale })}{" "}
         <button
           className="rounded-xs underline outline-none focus-visible:shadow-focus-ring"
           onClick={onReadSource}
           type="button"
         >
-          Read the source
+          {m.agent_read_the_source({}, { locale })}
         </button>{" "}
-        before you decide.
+        {m.agent_before_you_decide({}, { locale })}
       </AlertDescription>
     </Alert>
   );
 }
 
 function FileView({ file }: { file: SkillReviewFile }) {
+  const locale = useLocale();
+
   // Only the operator's choice is state; the default mode follows the file (the first one offered).
   const [chosen, setChosen] = useState<ReadMode | null>(null);
   if (file.binarySize !== undefined) return <BinaryFileView file={file} />;
@@ -196,7 +235,7 @@ function FileView({ file }: { file: SkillReviewFile }) {
       {file.baseRedacted ? (
         <Alert variant="warning">
           <AlertDescription>
-            The diff may hide changes to redacted text in the installed file.
+            {m.agent_the_diff_may_hide_changes_to_redacted_text({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -252,14 +291,27 @@ export function AgentSkillViewerDialog({
   onApprove: () => void;
   onReject: () => void;
 }) {
+  const locale = useLocale();
+
   const [selected, setSelected] = useState(initialPath ?? SKILL_DEFINITION_FILE);
   const file = files.find(item => item.path === selected) ?? files[0];
   const count = files.length;
   const changes = skillReviewChangeCounts(files);
   const edit = files.some(item => item.change !== undefined);
   const description = edit
-    ? `${changes.modified} modified, ${changes.added} added, ${changes.removed} removed · Proposed by ${agentLabel}`
-    : `${count} ${count === 1 ? "file" : "files"} · Proposed by ${agentLabel}`;
+    ? m.agent_modified_modified_added_added_removed_removed_proposed_by(
+        {
+          modified: changes.modified,
+          added: changes.added,
+          removed: changes.removed,
+          agent_label: agentLabel,
+        },
+        { locale }
+      )
+    : (count === 1 ? m.agent_proposed_files_one : m.agent_proposed_files_many)(
+        { count: count.toLocaleString(locale), agent: agentLabel },
+        { locale }
+      );
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
@@ -275,7 +327,7 @@ export function AgentSkillViewerDialog({
         />
         <EntityDialogBody className="grid grid-cols-[15rem_minmax(0,1fr)] overflow-hidden p-0 max-[760px]:grid-cols-[minmax(0,1fr)]">
           <nav
-            aria-label="Skill files"
+            aria-label={m.agent_skill_files({}, { locale })}
             className="min-h-0 overflow-y-auto border-r border-line bg-canvas p-2 max-[760px]:max-h-48 max-[760px]:border-r-0 max-[760px]:border-b"
           >
             <AgentSkillFileTree files={files} onSelect={setSelected} selected={file?.path ?? ""} />
@@ -291,14 +343,15 @@ export function AgentSkillViewerDialog({
                 className="text-small-body text-muted-foreground"
                 data-testid="skill-review-automatic-counts"
               >
-                Runs automatically: {automaticComparison.proposed} (installed now:{" "}
-                {automaticComparison.installed})
+                {m.agent_runs_automatically_9({}, { locale })}
+                {automaticComparison.proposed}
+                {m.agent_installed_now({}, { locale })} {automaticComparison.installed})
               </p>
             ) : null}
             {stale ? (
               <Alert data-testid="skill-review-stale" variant="warning">
                 <AlertDescription>
-                  This is the latest version. It changed after you first opened it.
+                  {m.agent_this_is_the_latest_version_it_changed_after({}, { locale })}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -315,14 +368,14 @@ export function AgentSkillViewerDialog({
         </EntityDialogBody>
         {decided ? null : (
           <EntityDialogFooter
-            cancelLabel="Reject"
+            cancelLabel={m.agent_reject({}, { locale })}
             onCancel={onReject}
             onPrimary={onApprove}
             cancelDisabled={deciding}
             primaryDisabled={approveDisabled}
             isSaving={deciding}
             primaryIcon={Check}
-            primaryLabel="Approve"
+            primaryLabel={m.agent_approve({}, { locale })}
           />
         )}
       </DialogContent>

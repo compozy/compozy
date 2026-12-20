@@ -1,0 +1,558 @@
+---
+title: Painéis de sessão
+description: Crie um painel de sessão com o SDK de extensões para Go ou TypeScript.
+---
+
+Um painel de sessão é uma contribuição experimental de uma extensão. O CompozyOS mostra o controle do painel quando a sessão tem uma anotação correspondente. A CLI e as ferramentas nativas também oferecem os dados estruturados do painel. Os provedores em Go e TypeScript enviam uma árvore tipada que o CompozyOS renderiza com seus próprios componentes.
+
+## Crie um painel de atividade
+
+Comece com o template de Go em um workspace registrado. Use uma cópia do SDK de Go que exporte `SessionPanel`, como a da árvore de código do CompozyOS.
+
+```bash
+compozy extension init activity
+cd activity
+go mod edit -replace github.com/compozy/compozy/sdk/go=/path/to/compozy/sdk/go
+```
+
+Substitua `main.go` por este exemplo. A ferramenta de leitura e o programa ao vivo compartilham a função de renderização. A ferramenta de ativação aplica a anotação à sessão que a chamou.
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+    "log"
+    "sync"
+
+    sdk "github.com/compozy/compozy/sdk/go"
+    "github.com/compozy/compozy/sdk/go/contracts"
+    "github.com/compozy/compozy/sdk/go/panel"
+)
+
+func render(sessionID string) sdk.Panel {
+    return panel.New(
+        panel.Header(contracts.PanelBlock{Title: "Activity", Subtitle: sessionID}),
+        panel.Text(contracts.PanelBlock{Text: "Activity tracking is enabled."}),
+    )
+}
+
+func main() {
+    extension := sdk.NewExtension(sdk.ExtensionDefinition{
+        Name: "activity", Version: "0.1.0",
+        Subprocess: sdk.DescribeSubprocess{Command: "./bin"},
+        Permissions: sdk.PermissionsConfig{Requires: []sdk.HostAPIMethod{
+            sdk.HostAPIMethodSessionsAnnotate, "view/patch",
+        }},
+        Resources: sdk.DescribeResources{SessionPanels: []contracts.SessionPanelManifest{{
+            ID: "activity", Title: "Activity", Icon: "activity", Program: true,
+            Activation: &contracts.PanelActivation{Annotation: contracts.PanelAnnotationMatch{
+                Namespace: "activity", Kinds: []string{"tracked"},
+            }},
+            Source: contracts.PanelSource{Tool: "ext__activity__panel_read"},
+        }}},
+    })
+    schema := json.RawMessage(`{"type":"object"}`)
+    check(sdk.Tool[sdk.PanelReadRequest](extension, "panel_read", sdk.ToolOptions{
+        Description: "Read activity panel data", ReadOnly: true, InputSchema: schema,
+    }, func(_ context.Context, req sdk.ToolRequest[sdk.PanelReadRequest]) (sdk.ToolResult, error) {
+        tree := render(req.Input.SessionID)
+        return sdk.StructuredResult(contracts.PanelSourceResult{Tree: &tree})
+    }))
+    check(sdk.Tool[struct{}](extension, "enable", sdk.ToolOptions{
+        Description: "Enable the activity panel for this session", InputSchema: schema,
+    }, func(ctx context.Context, req sdk.ToolRequest[struct{}]) (sdk.ToolResult, error) {
+        _, err := req.Host.AnnotateSession(ctx, contracts.SessionsAnnotateParams{
+            InvocationID: req.InvocationID,
+            Annotation: &contracts.SessionAnnotationPayload{
+                Namespace: "activity", Key: req.SessionID, Kind: "tracked", Name: "activity",
+            },
+        })
+        return sdk.TextResult("Activity panel enabled"), err
+    }))
+    var sessions sync.Map
+    check(extension.SessionPanel("activity", sdk.PanelHandlers{
+        Open: func(_ context.Context, req sdk.PanelOpenRequest) (sdk.Panel, error) {
+            tree := render(req.Session.ID)
+            sessions.Store(req.ViewSession, tree)
+            return tree, nil
+        },
+        Event: func(_ context.Context, ev sdk.PanelEvent) error {
+            if ev.Name == "resync" {
+                if tree, ok := sessions.Load(ev.ViewSession); ok {
+                    return ev.Updates.Reset(tree.(sdk.Panel))
+                }
+            }
+            return nil
+        },
+        Close: func(_ context.Context, viewSession string) error {
+            sessions.Delete(viewSession)
+            return nil
+        },
+    }))
+    check(extension.Run(context.Background()))
+}
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+Na raiz do workspace, execute `compozy extension dev activity --watch`. Aceite as permissões solicitadas da Host API e abra uma sessão nesse workspace. Peça ao agente que chame `ext__activity__enable` com `{}`. Use uma sessão nova para que a operação de comparação e troca da ferramenta de ativação encontre uma anotação vazia. Abra **Atividade** nessa sessão. Também é possível ler o painel sem uma interface gráfica.
+
+```bash
+compozy session panel list "$session_id" -o json
+compozy session panel read "$session_id" ext.activity.activity -o json
+```
+
+Com o painel aberto, edite o texto em `render` e salve. O monitor de desenvolvimento compila e ativa uma nova geração. O fluxo da visualização depende da geração do provedor. Por isso, o host abre outra sessão de visualização quando a geração muda. A próxima abertura exibe o texto novo.
+
+## Publique atualizações e forneça intervalos
+
+A solicitação de abertura inclui a anotação da sessão que o daemon registrou, os blocos e os recursos aceitos pelo host. Retorne a árvore inicial em `Open`. Guarde `req.Updates` para publicar mudanças de outros pontos do provedor e libere esse recurso no handler de `Close`. Em um callback de evento, use `ev.Updates` na resposta para que o host a associe ao evento de origem.
+
+- Use `panel.Diff(previous, next)` com `Updates.Patch(ops...)` para alterar a árvore. Os caminhos dos patches começam na raiz da árvore, como em `/header/state/word`. Se uma atualização mudar os itens e os metadados da janela, inclua ambos no mesmo patch.
+- Em Go, passe `sdk.WithPanelUpdateContext(ctx, updates)` para limitar um patch ou uma redefinição ao prazo da operação atual. Fechar a visualização ainda cancela a publicação.
+- Quando o host anunciar `collection`, use `Append`, `Prepend` ou `ReplaceRange` para atualizar um feed com ID de bloco estável. Os limites do intervalo são inclusivos. `Collection` aceita o corpo de frame gerado para uma operação de lista ou feed. A atualização de lista se aplica a uma lista com um grupo.
+- Use `Reset(tree)` após um evento `resync` ou quando o host precisar da árvore completa.
+- As solicitações de leitura da fonte incluem `session_id`, `tab`, `after` e `limit`. Retorne uma árvore limitada com `more: true` se houver outra página. Em uma visualização aberta, trate o evento `range` do host e envie a janela solicitada. O handler também recebe os eventos `tab.select`, `filter`, `search`, `focus`, `replay`, `visibility` e `resync`.
+- Declare a permissão `view/patch` para atualizações ao vivo. O host valida os frames antes da entrega. Limite cada frame a 256 KiB e cada janela de feed ou lista a 200 itens. Um painel aceita até 1.500 blocos e oito abas. Uma sessão de visualização entrega até dez frames comuns por segundo. Se uma publicação chegar antes da hora, ela aguarda a próxima vaga. Antes da entrega, o host confere a revisão atual da sessão. Uma árvore completa em resposta a `resync` pode chegar imediatamente.
+- Declare `panels/badge` em `permissions.requires` para atualizar o indicador do painel da extensão. Essa permissão aparece em Painéis na tela de consentimento da extensão.
+
+Uma ação de painel identifica uma ferramenta da extensão. Vincule os dados de entrada na árvore e declare quais valores o formulário ou editor pode adicionar. O CompozyOS solicita confirmação e chama a ferramenta na revisão que o operador viu. A ação continua se a conexão cair. Repita a solicitação com a mesma chave de idempotência para recuperar o resultado. Use IDs de recursos registrados nos blocos de mídia.
+
+Na leitura sem interface gráfica, o host preenche os blocos `attention` com resumos das perguntas e aprovações pendentes no escopo. Inclui as opções em `attention.pending` e na versão em texto. Os vínculos a sessões indisponíveis entram apenas na contagem.
+
+## SDKs para TypeScript e React
+
+Em TypeScript, inclua a declaração em `resources.session_panels` na definição da extensão. Registre uma ferramenta somente de leitura que retorne `structured: { tree, more }` no resultado. Use `PanelReadRequest` para a entrada da ferramenta. Registre o programa ao vivo com `extension.sessionPanel`. O pacote de extensões para React reexporta os mesmos construtores e tipos.
+
+```ts
+import { panel, panelBlocks } from "@compozy/extension-sdk";
+
+const render = (sessionID: string) =>
+  panel(
+    panelBlocks.header({ title: "Activity", subtitle: sessionID }),
+    panelBlocks.text({ text: "Activity tracking is enabled." })
+  );
+
+extension.sessionPanel("activity", {
+  open: ({ session }) => render(session.id),
+});
+```
+
+Os identificadores de atualização em TypeScript expõem `patch`, `append`, `prepend`, `replaceRange`, `collection` e `reset`. Aguarde cada chamada para saber se o host aceitou ou rejeitou a atualização.
+
+## Traduza um painel
+
+Leia o idioma sempre que o host abrir uma visualização. Guarde-o com a visualização para os próximos patches e redefinições. Cada visualização pode usar um idioma diferente. O recurso opcional `locale:pt-BR` do host seleciona o português do Brasil. Sem esse recurso, o SDK usa o inglês. Uma solicitação `PanelReadRequest` sem interface gráfica não inclui o idioma do host.
+
+Armazene arquivos JSON sem objetos aninhados em `messages/<domain>/<locale>.json` dentro da extensão. Para uma extensão incluída no produto, o caminho completo é `extensions/<extension>/messages/<domain>/<locale>.json`. Use nomes de domínio em minúsculas. Inicie cada chave com o domínio e um sublinhado. Use as mesmas chaves e os mesmos parâmetros nomeados em cada arquivo.
+
+Por exemplo, adicione esta mensagem a `messages/activity/en.json`.
+
+```json
+{ "activity_session": "Activity for {name}" }
+```
+
+Adicione a tradução a `messages/activity/pt-BR.json`.
+
+```json
+{ "activity_session": "Atividade de {name}" }
+```
+
+Em Go, inclua `embed` nos imports do exemplo de atividade. Incorpore os arquivos ao binário da extensão. Carregue-os uma vez e passe o idioma explicitamente.
+
+```go
+//go:embed messages/activity/*.json
+var files embed.FS
+
+var labels = panel.MustLoadMessages(files)
+
+func activityTitle(req sdk.PanelOpenRequest, name string) string {
+    return labels.Format(req.Locale(), "activity_session", map[string]any{"name": name})
+}
+```
+
+Use `labels.Text(req.Locale(), key)` para um rótulo sem parâmetros. Para arquivos externos, use `panel.LoadMessages(files)` e trate o erro. Use `panel.FormatCount` e `panel.FormatCost` para os valores exibidos. Mantenha as contagens, os valores armazenados e os códigos de moeda originais.
+
+Em TypeScript, inclua os arquivos JSON no pacote da extensão. O SDK de React também exporta `panelLocale`.
+
+```ts
+import { panelLocale, type PanelOpenRequest } from "@compozy/extension-sdk";
+import en from "./messages/activity/en.json" with { type: "json" };
+import ptBR from "./messages/activity/pt-BR.json" with { type: "json" };
+
+const labels = { en, "pt-BR": ptBR };
+
+function activityTitle(request: PanelOpenRequest, name: string) {
+  const locale = panelLocale(request.host);
+  return labels[locale].activity_session.replaceAll("{name}", () => name);
+}
+```
+
+Traduza apenas os rótulos da própria extensão. Preserve nomes de sessões, textos dos provedores, nomes de ferramentas e IDs de blocos e ações. Inclua o idioma em cada chave de cache de uma árvore renderizada.
+
+## Catálogo de blocos
+
+| Bloco         | Uso                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `header`      | Título, subtítulo, estado, métricas e ações principais.                             |
+| `tabs`        | Visualizações nomeadas com ID estável, título e blocos.                             |
+| `section`     | Grupo de blocos com título ou que pode ser recolhido.                               |
+| `banner`      | Aviso com tom e ações opcionais.                                                    |
+| `split`       | Conteúdo principal ao lado do secundário.                                           |
+| `metric_grid` | Valores com rótulos e dicas opcionais.                                              |
+| `progress`    | Progresso segmentado com rótulos e total.                                           |
+| `list`        | Grupos de linhas com vínculo opcional à sessão e detalhes aninhados.                |
+| `feed`        | Janela de itens ordenados com filtros e busca opcionais.                            |
+| `timeline`    | Raias, períodos e marcas de um intervalo.                                           |
+| `graph`       | Nós e arestas com pesos.                                                            |
+| `media_strip` | Série de recursos de mídia registrados.                                             |
+| `compare`     | Par de recursos que mostra o antes e o depois.                                      |
+| `text`        | Texto e trechos para menções, citações, sessões, código e links da mesma origem.    |
+| `form`        | Campos de texto, número, seleção, alternância ou runtime enviados a uma ferramenta. |
+| `action`      | Uma ação de ferramenta vinculada.                                                   |
+| `menu`        | Grupo de ações de ferramentas.                                                      |
+| `composer`    | Entrada de texto com menções e uma ação de envio vinculada.                         |
+| `attention`   | Referências de sessões e itens que requerem atenção.                                |
+| `empty`       | Estado vazio com dica e ação opcionais.                                             |
+
+Cada bloco pode ter um ID e um bloco alternativo. Um painel pode declarar `requires` para os recursos de protocolo ou blocos necessários. Consulte os recursos do host na solicitação de abertura para decidir o que enviar.
+
+Duas indicações opcionais alteram a apresentação do bloco no host web. O host consulta apenas a indicação, sem considerar o nome da extensão. Se não reconhecer a indicação, exibe o bloco como de costume.
+
+| Indicação | Bloco  | Efeito                                                                                                                             |
+| --------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `roster`  | `list` | A aba exibe as listas `roster` como uma relação de membros com modos de lista e grade e um filtro de estado. A lista exige um `id` |
+| `rail`    | `feed` | O feed exibe uma barra de posição com uma marca por item numerado. Cada marca leva ao item correspondente.                         |
+
+O daemon rejeita `roster` em blocos de tipo diferente de `list` e `rail` em blocos de tipo diferente de `feed`.
+
+Um cabeçalho pode usar `filters` para oferecer visualizações alternativas do mesmo assunto. Use o ID da opção selecionada como ID do cabeçalho. Quando o operador seleciona uma opção, o host envia um evento `filter` com `["history", option_id]`. Os blocos filhos ficam abaixo das métricas. Os filhos diretos do tipo `form` aparecem depois das ações do menu do cabeçalho e abrem em caixas de diálogo do host. Os vínculos de envio usam a mesma revisão e os mesmos campos declarados das demais ações de formulário.
+
+Um trecho de texto do tipo `time` exibe a data e a hora ISO do campo `text` no fuso horário de quem visualiza. Um trecho do tipo `tab` usa `id` para criar um link para uma aba raiz, quando disponível.
+
+## Blocos de visualização
+
+Onze blocos de visualização apresentam o progresso, os planos, o histórico e a entrega com mais detalhes. São genéricos e descrevem formas de exibição independentes do produto. O [painel Spec Cycle](/docs/examples/deliver-a-spec#watch-the-spec-cycle-panel) usa todos eles.
+
+| Bloco             | Uso                                                                     | Alternativa sugerida       |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------- |
+| `stage_track`     | Etapas ordenadas com contagem dos ciclos de retorno.                    | `progress`                 |
+| `critical_path`   | Períodos dependentes em raias, com destaque para a cadeia mais longa.   | `list`                     |
+| `budget_meter`    | Uso por segmento em relação a um limite opcional.                       | `metric_grid` ou `section` |
+| `dag`             | Grafo direcionado acíclico dos itens de trabalho.                       | `graph`                    |
+| `activity_log`    | Registro cronológico das ações de cada participante.                    | `list` ou `timeline`       |
+| `lanes`           | Períodos por raia com arcos entre elas e marcos.                        | `timeline`                 |
+| `branch_graph`    | Commits integrados a uma branch, em ordem.                              | `list` ou `timeline`       |
+| `conflict_matrix` | Arquivos editados por várias colunas, com os intervalos de linhas.      | `list`                     |
+| `findings`        | Problemas apontados na revisão, por gravidade, situação e participante. | `list`                     |
+| `checks`          | Resultados das verificações na mesma escala de tempo.                   | `list`                     |
+| `run_transit`     | Progresso entre dois pontos, como uma branch e um merge.                | `progress`                 |
+
+Cada bloco de visualização exige um `fallback` que aponte para um dos 20 blocos do catálogo acima. O daemon rejeita blocos de visualização sem alternativa ou que usem outro bloco de visualização como alternativa. Se o host não puder exibir o bloco, usará a alternativa. Na leitura sem interface gráfica, o host mostra o próprio bloco em texto e ignora a alternativa.
+
+Todo bloco de visualização também aceita `id`, `title`, `subtitle` e `summary`. A renderização em texto começa com `summary`. O daemon aplica as regras a seguir a cada lista do bloco.
+
+- Uma lista aceita até 200 entradas.
+- Cada entrada tem um ID exclusivo e não vazio.
+- Referências a outras entradas, como dependências, raias ou participantes, devem indicar entradas existentes.
+- Os horários usam milissegundos Unix. As durações usam milissegundos e não podem ser negativas.
+- Um valor de `progress` é uma fração de 0 a 1.
+- Um `link` contém um `label` e um caminho da mesma origem ou uma URL HTTPS. Um link serve apenas para navegação. Nunca chama ferramentas.
+
+Os construtores de Go recebem o bloco e sua alternativa em `panel.StageTrack(block, fallback)`. Os construtores de TypeScript recebem um objeto com `fallback` obrigatório, como em `panelBlocks.stageTrack({...})`.
+
+### stage_track
+
+Mostra as etapas em ordem e quantas vezes o trabalho retornou a uma etapa anterior.
+
+- `stages` é obrigatório e exige pelo menos uma entrada. Inclua `id`, `label` e `status` e, opcionalmente, `meta`, `detail`, `duration` e `progress`. O status pode ser `queued`, `running`, `attention`, `done` ou `failed`.
+- `loops` inclui `id` e os IDs de etapa `from` e `to`, `count` de pelo menos 1 e, opcionalmente, `label`, `reasons` e `failed`.
+
+```go
+panel.StageTrack(contracts.PanelBlock{
+    Title: "Progress",
+    Stages: []contracts.PanelStage{
+        {ID: "build", Label: "Build", Status: "done"},
+        {ID: "review", Label: "Review", Status: "running", Progress: new(0.4)},
+    },
+    Loops: []contracts.PanelLoop{{ID: "fixes", From: "review", To: "build", Count: 2, Label: "Fixes"}},
+}, panel.Progress(contracts.PanelBlock{Title: "Progress", Total: 2,
+    Segments: []contracts.PanelSegment{{Label: "Build", Value: 1, Tone: "success"}}}))
+```
+
+### critical_path
+
+Mostra períodos interdependentes agrupados por raia.
+
+- `lanes` é obrigatório e contém `id` e `title`.
+- `spans` é obrigatório. Inclua `id`, `label`, `lane` e `status` e, opcionalmente, `duration_ms`, `deps`, `owner`, `detail` e `rounds`. O status pode ser `queued`, `waiting`, `running`, `attention`, `done` ou `failed`. `deps` indica os IDs de outros períodos. As dependências não podem formar ciclos.
+- `critical_only` pede que o host mostre apenas a cadeia mais longa no início.
+
+```ts
+panelBlocks.criticalPath({
+  title: "Path to finish",
+  lanes: [{ id: "backend", title: "Backend" }],
+  spans: [
+    { id: "api", label: "Export API", lane: "backend", status: "done", duration_ms: 540_000 },
+    { id: "queue", label: "Export queue", lane: "backend", status: "running", deps: ["api"] },
+  ],
+  fallback: panelBlocks.list({ groups: [{ title: "Path", count: 2, rows: [] }] }),
+});
+```
+
+### budget_meter
+
+Mostra o uso por segmento, com um limite opcional.
+
+- `unit` e `complete` são obrigatórios. Defina `complete: false` se uma fonte não informar o uso.
+- `total` deve ser não negativo. Os campos `limit`, com valor maior que 0, `formatted_total` e `formatted_limit` são opcionais.
+- `segments` contém `id`, `label`, `value` não negativo, `tone` e, opcionalmente, `formatted`.
+- `missing_sources` indica os rótulos das fontes sem dados. `live` indica que o valor ainda muda.
+
+```go
+complete := true
+panel.BudgetMeter(contracts.PanelBlock{
+    Title: "Usage", Unit: "tokens", Total: 182000, Complete: &complete,
+    Segments: []contracts.PanelSegment{
+        {ID: "build", Label: "Building", Value: 150000, Tone: "neutral"},
+        {ID: "review", Label: "Reviewing", Value: 32000, Tone: "info"},
+    },
+}, panel.MetricGrid(contracts.PanelBlock{Metrics: []contracts.PanelMetric{
+    {Label: "Total tokens", Value: json.RawMessage(`182000`)},
+}}))
+```
+
+### dag
+
+Mostra itens de trabalho e a ordem entre eles.
+
+- `nodes` é obrigatório. Inclua `id`, `title` e `status` e, opcionalmente, `group`, `owner`, `badge`, `critical`, `meta`, `detail`, `session_id` e `link`. O status usa os valores de `critical_path`.
+- `edges` contém os IDs de nó `from` e `to`, `weight` e, opcionalmente, `critical`. As arestas não podem formar ciclos.
+- `table_fallback` permite que o host ofereça uma visualização em tabela. `table_label` dá nome à tabela. `critical_only` pede que o host mostre apenas a cadeia crítica no início.
+
+```ts
+const nodes = [
+  { id: "S1", title: "Export contract", group: "backend", status: "done" },
+  { id: "S2", title: "Export dialog", group: "frontend", status: "running" },
+];
+const edges = [{ from: "S1", to: "S2", weight: 1, critical: true }];
+panelBlocks.dag({
+  title: "Parts",
+  nodes,
+  edges,
+  table_fallback: true,
+  fallback: panelBlocks.graph({ nodes, edges }),
+});
+```
+
+### activity_log
+
+Emita entradas em ordem cronológica. Para mostrar uma janela recente, selecione as entradas mais novas primeiro. Ordene a janela da mais antiga para a mais nova.
+
+Mostra um registro das ações de cada participante.
+
+- `entries` é obrigatório. Inclua `id` e `action` e, opcionalmente, `actor`, `subject`, `after`, `quote`, `at`, `time_label`, `status`, `group`, `thread`, `merges` e `detail`. O status pode ser `done`, `running`, `attention` ou `failed`.
+
+```go
+panel.ActivityLog(contracts.PanelBlock{
+    Title: "Activity log",
+    Entries: []contracts.PanelLogEntry{
+        {ID: "e1", Actor: "Conductor", Action: "dispatched", Subject: "Export dialog", Status: "done"},
+    },
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 1,
+    Rows: []contracts.PanelRow{{ID: "e1", Title: "Conductor dispatched", Subtitle: "Export dialog"}}}}}))
+```
+
+### lanes
+
+Estende `timeline` com arcos entre raias e marcos nomeados. Usa as mesmas regras de `range`, `replay` e `playhead` que `timeline`.
+
+- `lanes` é obrigatório e contém `id` e `title`.
+- `range` é obrigatório. `from` deve ser menor que `to`, em milissegundos Unix.
+- `spans` e `marks` usam os campos de `timeline`. Cada entrada indica uma raia conhecida. Uma marca tem um `label` ou um `ref`.
+- `arcs` contém `id`, `from_lane`, `to_lane`, `at` e `kind` e, opcionalmente, `label` e `detail`. O tipo pode ser `handoff` ou `return`.
+- `milestones` contém `id`, `lane`, `at` e `label` e, opcionalmente, `code`.
+
+```go
+base := contracts.PanelBlock{
+    Title: "Session activity", Replay: true,
+    Range: &contracts.PanelRange{From: start, To: end},
+    Lanes: []contracts.PanelNode{{ID: "lead", Title: "Conductor"}, {ID: "s1", Title: "Export API"}},
+}
+rich := base
+rich.Arcs = []contracts.PanelLaneArc{{ID: "a1", FromLane: "lead", ToLane: "s1", At: start, Kind: "handoff"}}
+panel.Lanes(rich, panel.Timeline(base))
+```
+
+### branch_graph
+
+Emita primeiro as partes em andamento. Depois, inclua os commits integrados, do mais recente ao mais antigo.
+
+Mostra os commits de uma branch e a origem de cada um.
+
+- `branch` é obrigatório e `head` é opcional.
+- `commits` contém `id`, `title`, `author` e `status` e, opcionalmente, `sha`, `source_sha`, `source_branch`, `base_commit_id`, `conflicts_with_id`, `tag`, `trailer`, `at`, `time_label`, `files`, `added`, `removed`, `conflict_count`, `conflict_summary` e `body`. O status pode ser `landed`, `integrating`, `conflict` ou `failed`.
+
+```ts
+panelBlocks.branchGraph({
+  title: "Integration history",
+  branch: "feat/billing-export",
+  commits: [{ id: "91ab3f2", title: "Export contract", author: "Conductor", status: "landed" }],
+  fallback: panelBlocks.list({
+    groups: [{ title: "Commits", count: 1, rows: [{ id: "91ab3f2", title: "Export contract" }] }],
+  }),
+});
+```
+
+### conflict_matrix
+
+Mostra quais colunas editaram os mesmos arquivos e quais intervalos de linhas foram alterados.
+
+- `columns` é obrigatório e contém `id` e `title` e, opcionalmente, `status`.
+- `files` exige um `path` exclusivo, pelo menos uma entrada em `edits` e, opcionalmente, `resolved_by`.
+- Cada edição tem um `column_id` conhecido, `lines` com `from` de pelo menos 1 e `to` maior ou igual a `from`, além de `summary` opcional. `resolved_by` indica uma coluna que editou o arquivo.
+
+```go
+panel.ConflictMatrix(contracts.PanelBlock{
+    Title:   "Overlapping changes",
+    Columns: []contracts.PanelNode{{ID: "S2", Title: "Export dialog"}, {ID: "S3", Title: "Export history"}},
+    Files: []contracts.PanelFileEdits{{Path: "web/src/export.tsx", Edits: []contracts.PanelFileEdit{
+        {ColumnID: "S2", Lines: contracts.PanelRange{From: 10, To: 24}},
+        {ColumnID: "S3", Lines: contracts.PanelRange{From: 18, To: 30}},
+    }}},
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 1,
+    Rows: []contracts.PanelRow{{ID: "web/src/export.tsx", Title: "export.tsx"}}}}}))
+```
+
+### findings
+
+Mostra os problemas identificados na revisão e o progresso de cada participante que os apontou.
+
+- `actors` contém `id`, `name`, `status`, `done` e `total` e, opcionalmente, `role`, `step` e `session_id`. O status pode ser `running`, `done` ou `failed`. `done` deve ser não negativo e `total` deve ser maior ou igual a `done`.
+- `findings` contém `id`, um `actor_id` conhecido, `severity`, `disposition` e `title` e, opcionalmente, `summary`, `repair_status`, `location`, `overlap_key`, `evidence`, `ref` e `time_label`. A gravidade pode ser `blocker`, `nit` ou `deferred`. A situação pode ser `open`, `sent_back`, `fixed` ou `verified`.
+- Use o mesmo `overlap_key` em dois apontamentos para mostrar que dois participantes concordam.
+
+```ts
+panelBlocks.findings({
+  title: "Findings",
+  actors: [{ id: "r1", name: "Reviewer", status: "done", done: 3, total: 3 }],
+  findings: [
+    {
+      id: "r1/F1",
+      actor_id: "r1",
+      severity: "blocker",
+      disposition: "open",
+      title: "Missing auth check",
+    },
+  ],
+  fallback: panelBlocks.list({
+    groups: [{ title: "Findings", count: 1, rows: [{ id: "r1/F1", title: "Missing auth check" }] }],
+  }),
+});
+```
+
+### checks
+
+Mostra os resultados e os tempos das verificações.
+
+- `items` contém `id`, `label` e `status` e, opcionalmente, `start_ms`, `duration_ms`, `duration`, `detail`, `repair_note` e `excerpt`. O status pode ser `pending`, `running`, `passed`, `failed` ou `skipped`. `start_ms` indica o deslocamento inicial no eixo do tempo.
+- `total_duration_ms` indica o comprimento do eixo do tempo.
+
+```go
+panel.Checks(contracts.PanelBlock{
+    Title: "Checks",
+    Items: []contracts.PanelItem{
+        {ID: "lint", Label: "Lint", Status: "passed", StartMS: new(int64(0)), DurationMS: new(int64(42000))},
+        {ID: "web", Label: "Web type check", Status: "failed", Excerpt: "TS2322 in export.tsx"},
+    },
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 2, Rows: []contracts.PanelRow{
+    {ID: "lint", Title: "Lint", Subtitle: "Passed"}, {ID: "web", Title: "Web type check", Subtitle: "Failed"},
+}}}}))
+```
+
+### run_transit
+
+Mostra o avanço do trabalho entre dois pontos.
+
+- `from` e `to` são obrigatórios. Cada um contém `code` e, opcionalmente, `label`.
+- `progress` é obrigatório e aceita uma fração de 0 a 1.
+- `status` é obrigatório e aceita `waiting`, `running`, `done` ou `failed`.
+- `badge`, `meta` e `link` são opcionais.
+
+```ts
+panelBlocks.runTransit({
+  title: "Delivery",
+  from: { code: "Combined", label: "Integration" },
+  to: { code: "#418", label: "Pull request" },
+  progress: 0.9,
+  status: "waiting",
+  badge: "Ready to merge",
+  link: { label: "Open pull request", url: "https://github.com/acme/app/pull/418" },
+  fallback: panelBlocks.progress({
+    total: 1,
+    segments: [{ label: "Ready", value: 0.9, tone: "neutral" }],
+  }),
+});
+```
+
+## Na janela da sessão
+
+O cabeçalho da sessão mostra um controle por painel após **Conversas paralelas**. Os controles aparecem em ordem de nome da extensão e depois de ID do painel. Cada controle mostra a contagem do indicador. Um indicador de atenção acrescenta uma marca quando a sessão precisa de você. Se a extensão não estiver em execução, o controle aparece esmaecido e a dica informa o motivo. Pressione <kbd>⌘</kbd><kbd>⌥</kbd><kbd>P</kbd> (<kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd> no Linux e no Windows) para abrir ou fechar o último painel usado.
+
+O painel abre à direita da janela, no lugar de Revisão ou da barra lateral de contexto. Usa a largura `default_size` do manifesto ou 45% se o campo estiver ausente. A largura mínima é 420 px. Em janelas com menos de 900 px, o painel desliza sobre a sessão. Para cada janela, a sessão mantém o painel aberto, a largura e a aba. Um indicador com `open_once` abre o painel uma vez por sessão, somente quando a região direita está vazia.
+
+Na solicitação de abertura, o host web envia os tipos de bloco que consegue exibir. Para blocos incompatíveis, mostra o `fallback` ou, na ausência dele, um espaço reservado discreto. Se a renderização de um bloco falhar, o erro aparece no lugar dele. Os outros blocos continuam ativos. Quando a extensão para, o painel mantém a última árvore e tenta se reconectar. Se a extensão não voltar, o painel exibe uma faixa de erro com **Tentar novamente** acima da árvore esmaecida. A sessão continua em execução.
+
+O host exibe a confirmação das ações com `confirm`. Cada clique executa a ação uma vez. Se a ferramenta não tiver permissão, a ação fica indisponível e o motivo aparece. Após `action_stale`, o painel carrega a árvore atual e a ação exibe “O conteúdo mudou. Tente novamente.”
+
+Em um computador remoto, a sessão mostra os painéis das extensões desse computador. A janela lê e abre os painéis pela conexão entre os computadores. A extensão roda no computador remoto. O daemon remoto vincula o painel ao dispositivo que o abriu. Apenas esse dispositivo pode enviar eventos ou fechar o painel. A conexão exige o escopo `sessions:operate`.
+
+### Eventos do feed
+
+O host web exibe `feed` como uma lista virtual, com o item mais antigo primeiro. A lista abre no item indicado por `unread_from`, com um divisor de não lidos acima, ou no item mais recente. Textos longos ficam recolhidos até a seleção de **Mostrar mais**. Se o operador rolar para cima, novos itens não movem a lista. **Ir para as mais recentes** aparece quando há conteúdo fora da área visível e novos itens abaixo dela. Cada janela mantém seus próprios filtros, busca, posição de rolagem e item marcado. O host envia os eventos a seguir com um objeto de argumentos. `block` é o ID do bloco de feed.
+
+| Evento   | Argumento                       | Quando ocorre                                                                  |
+| -------- | ------------------------------- | ------------------------------------------------------------------------------ |
+| `range`  | `{block, first, last}`          | Ao selecionar **Carregar anteriores** ou uma citação de item anterior à janela |
+| `filter` | `{block, filters: [id]}`        | Ao selecionar um filtro. Uma lista vazia limpa o filtro                        |
+| `search` | `{block, query}`                | 250 ms após a última tecla. Uma consulta vazia limpa a busca                   |
+| `focus`  | `{block, read_through: number}` | Ao selecionar **Marcar como lida** ou **Ir para as mais recentes**             |
+
+Os limites do intervalo incluem os números dos itens nas duas extremidades. Responda a `range` com `Prepend` ou `ReplaceRange`. Responda a `filter` e `search` com os itens correspondentes e defina `window.total` como o número de resultados. O host mostra a contagem ao lado do campo de busca e destaca a consulta nos itens. Quando o ID ou rótulo de um filtro identifica o autor de um item, o host mostra um filtro de membro. Os demais filtros aparecem no menu de tipos. A lista `filters` contém o membro e o tipo selecionados. Um trecho `cite` com `ref` numérico leva ao item, destaca-o uma vez e o marca. Se o item estiver fora da janela, o host limpa o filtro e a busca e solicita o intervalo.
+
+### Eventos da linha do tempo, do grafo e da mídia
+
+Os horários nos blocos `timeline` (`spans[].from`, `spans[].to`, `marks[].at` e `range`) usam milissegundos Unix. Um `timeline` com `replay: true` mostra um controle de reprodução. A reprodução só avança quando o operador seleciona Reproduzir. O host organiza os nós de um `graph`. Com mais de 16 nós, usa um layout compacto. Em um painel estreito, mostra apenas os avatares. A visualização **Tabela** lista cada aresta e sua contagem. `table_label` dá nome à tabela. O host envia os eventos abaixo com um objeto de argumentos.
+
+| Evento   | Argumento                   | Quando ocorre                                                   |
+| -------- | --------------------------- | --------------------------------------------------------------- |
+| `replay` | `{block, at, live}`         | A posição de reprodução muda. `at` usa milissegundos Unix       |
+| `focus`  | `{block, node}`             | O operador seleciona um nó do grafo                             |
+| `focus`  | `{block, edge: {from, to}}` | O operador seleciona uma aresta do grafo ou uma linha da tabela |
+| `focus`  | `{block}`                   | A seleção do grafo é removida                                   |
+| `focus`  | `{block, ref}`              | O operador seleciona `ref` de um item de mídia                  |
+| `range`  | `{block, first, last}`      | O operador seleciona **Anterior** ou **Posterior**              |
+
+Um bloco `timeline`, `graph` ou `media_strip` com ID e `window` parcial oferece navegação por intervalo. Use posições inclusivas a partir de 1, na ordem exibida pelo bloco. Responda com um patch da árvore que atualize os dados do bloco e `window`. O eixo de tempo permanece em `range`, em milissegundos Unix.
+
+Responda a `replay` com o estado naquele momento, como as arestas do grafo até `at`. Defina `playhead` da linha do tempo com o instante da pausa em milissegundos Unix. Assim, o host pode restaurar a posição ao montar a visualização novamente. Para responder a uma referência de mídia com um salto até uma mensagem, inclua a mensagem no feed da aba de destino. Defina `focus: {tab, ref}` na raiz da árvore com o ID da aba e o número da mensagem.
+
+`media_strip` e `compare` carregam imagens apenas dos recursos registrados pela sua extensão. Use IDs de miniaturas nos itens de mídia e liste os IDs dos arquivos originais em `series[].originals` na mesma ordem. O visualizador e a comparação usam os originais. Inclua `time` em ISO 8601 no item de mídia para mostrar o horário no idioma e na região do operador. Outras referências a recursos exibem um espaço reservado.
+
+## Tokens de ícones
+
+Use um token do Lucide em minúsculas. O registro inclui `activity`, `arrow-down`, `arrow-left`, `arrow-right`, `arrow-up`, `bell`, `bot`, `boxes`, `brain`, `chevron-left`, `chevron-right`, `clock-3`, `columns-2`, `columns-3`, `combine`, `command`, `cpu`, `folder`, `folder-tree`, `gauge`, `globe`, `history`, `home`, `keyboard`, `key-round`, `layout-grid`, `layout-panel-left`, `list`, `list-checks`, `maximize-2`, `messages-square`, `minus-square`, `monitor`, `network`, `notebook-pen`, `palette`, `panel-left`, `panel-top`, `panels-top-left`, `picture-in-picture`, `pin`, `pin-off`, `plus`, `puzzle`, `radio`, `redo-2`, `repeat-2`, `rotate-ccw`, `route`, `rows-2`, `scale`, `settings`, `sliders-horizontal`, `square-stack`, `square-terminal`, `store`, `text-cursor-input`, `trash-2`, `undo-2`, `waypoints`, `webhook`, `wrench`, `x-square` e `zap`. Um token desconhecido usa `puzzle`.
+
+Consulte os campos da declaração no [Manifesto da extensão](/docs/extensions/manifest#session-panels).
+
+## Imagens do painel
+
+A permissão experimental `assets/register` da Host API permite que a extensão inclua imagens no painel. Coloque um arquivo PNG, JPEG, WebP ou GIF de até 10 MiB no diretório de dados da extensão para o workspace e perfil de destino. Chame `assets/register` com `{ workspace_id, path, thumb_path? }`. O daemon verifica o conteúdo do arquivo e move a imagem e a miniatura opcional para `assets/`. O SDK de Go expõe `host.RegisterAsset`. Use os IDs retornados de `asset` e, opcionalmente, `thumb_asset` nos blocos de mídia e comparação.
+
+O endpoint de imagens é `GET /api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}` por HTTP ou UDS. Ele consulta o perfil selecionado e exige o escopo remoto `sessions:operate`. IDs de outro workspace, perfil ou extensão retornam `404 asset_not_found`. O endpoint recusa solicitações do navegador entre origens diferentes. Retorna `415 asset_type_not_allowed` para conteúdo de imagem não permitido.

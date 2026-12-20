@@ -1,0 +1,107 @@
+---
+title: Erros
+description: Erros dos clientes quando o daemon está indisponível, tem uma configuração inválida ou retorna um erro.
+---
+
+<SdkLangBar />
+
+## Erros da API
+
+O daemon retornou um erro HTTP. Os clientes nunca armazenam segredos ou cabeçalhos de solicitação.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+class CompozyApiError extends Error
+```
+
+<SdkFields title="Opções">
+<SdkField name="status" type="number" />
+<SdkField name="code" type="string">O `code` do daemon ou `http_<status>` se ele não enviar um código.</SdkField>
+<SdkField name="details" type="unknown" />
+<SdkField name="currentTurnId" type="string | undefined">O `current_turn_id` do daemon, quando disponível.</SdkField>
+</SdkFields>
+
+O campo `message` contém `error` ou `message` do daemon ou o texto do status HTTP.
+
+```ts title="Exemplo"
+import { CompozyApiError } from "@compozy/client";
+
+try {
+  await compozy.tasks.listTasks({ query: { status: "in_progress" } });
+} catch (error) {
+  if (error instanceof CompozyApiError) {
+    console.error(error.status, error.code, error.message, error.details);
+  } else {
+    throw error;
+  }
+}
+```
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+type APIError struct
+```
+
+<SdkFields title="Campos">
+  <SdkField name="Status" type="int" />
+  <SdkField name="Code" type="string" />
+  <SdkField name="Message" type="string">
+    O valor de `error` ou `message` do daemon ou o texto do status HTTP.
+  </SdkField>
+  <SdkField name="Details" type="map[string]any" />
+  <SdkField name="CurrentTurnID" type="string" />
+  <SdkField name="ConfigPath" type="string" />
+  <SdkField name="UnknownKeys" type="[]string" />
+</SdkFields>
+
+```go title="Exemplo"
+var apiErr *client.APIError
+if errors.As(err, &apiErr) {
+    fmt.Println(apiErr.Status, apiErr.Code, apiErr.Message)
+}
+```
+
+</SdkSymbol>
+
+## Erros de conexão e de stream
+
+Cada cliente usa erros específicos para daemon inacessível, configuração inválida e interrupção do stream.
+
+<SdkSymbol lang="ts">
+
+```ts title="Assinatura"
+class CompozyUnavailableError extends Error
+class CompozyConfigError extends Error
+class CompozyStreamError extends Error
+class CompozyBinaryNotFoundError extends Error
+```
+
+Falhas de conexão geram `CompozyUnavailableError`. Uma configuração de descoberta inválida gera `CompozyConfigError`.
+Eventos com dados malformados e interrupções do stream de prompts geram `CompozyStreamError`.
+O método `Compozy.start()` gera `CompozyBinaryNotFoundError` quando não encontra o binário `compozy`.
+
+</SdkSymbol>
+
+<SdkSymbol lang="go">
+
+```go title="Assinatura"
+var ErrUnavailable error
+type StreamError struct
+```
+
+Quando nenhum daemon responde, `New` encapsula `ErrUnavailable`. Use `errors.Is` para verificar esse erro.
+
+<SdkFields title="Campos">
+  <SdkField name="Op" type="string">
+    A operação cujo stream falhou.
+  </SdkField>
+  <SdkField name="Err" type="error">
+    O erro original de decodificação, transporte ou contexto.
+  </SdkField>
+</SdkFields>
+
+</SdkSymbol>

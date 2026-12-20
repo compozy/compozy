@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { AlarmClock } from "@compozy/ui/icons";
 
@@ -119,6 +122,8 @@ export function SessionAutomatedMessage({ source }: { source: string | null }) {
 
 /** A child status names its source without replaying the provider-facing wake instructions. */
 export function SessionChildWakeMessage({ child }: { child: SessionChildWake }) {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const message = useAuiState(state => state.message);
   const party = useSessionLabel({
@@ -131,7 +136,11 @@ export function SessionChildWakeMessage({ child }: { child: SessionChildWake }) 
       className="flex w-full max-w-140 min-w-0 flex-wrap items-center gap-2 py-2"
       data-testid="session-child-wake"
     >
-      <SessionMessagePartyLabel verb="Child session" party={party} onOpen={onOpen} />
+      <SessionMessagePartyLabel
+        verb={m.web_chat_child_session({}, { locale })}
+        party={party}
+        onOpen={onOpen}
+      />
       <span className="text-transcript-caption text-muted-foreground">{child.outcome}</span>
       <SessionMessageTime timestampMs={messageTimestampMs(message)} />
     </MessagePrimitive.Root>
@@ -140,9 +149,14 @@ export function SessionChildWakeMessage({ child }: { child: SessionChildWake }) 
 
 /** Several delegated subagents can settle together. Their individual cards own the outcomes. */
 export function SessionSubagentWakeMessage() {
+  const locale = useLocale();
+
   return (
     <MessagePrimitive.Root className="w-full min-w-0 py-2">
-      <Separator label="Subagent update" data-testid="session-subagent-wake" />
+      <Separator
+        label={m.web_chat_subagent_update({}, { locale })}
+        data-testid="session-subagent-wake"
+      />
     </MessagePrimitive.Root>
   );
 }
@@ -175,21 +189,47 @@ export function SessionReplyMessage({ reply }: { reply: SessionReplyMeta }) {
   );
 }
 
-const MONITOR_WAKE_OUTCOME: Record<SessionMonitorWakeReason, string> = {
-  exit: "Process exited",
-  match: "Output matched",
-  timeout: "Timed out",
-  stalled: "Output ended",
-  timer_elapsed: "Timer elapsed",
-  terminal_unavailable: "Terminal unavailable",
-  pull_request_changed: "Pull request changed",
-  pull_request_merged: "Pull request merged",
-  pull_request_closed: "Pull request closed",
-  forge_unavailable: "Pull request unavailable",
-  fire_cap_reached: "Wake limit reached",
-  condition_met: "Sessions settled",
-  unknown: "Fired",
-};
+const MONITOR_WAKE_OUTCOME = (locale: Locale): Record<SessionMonitorWakeReason, string> => ({
+  get exit() {
+    return m.web_chat_process_exited({}, { locale });
+  },
+  get match() {
+    return m.web_chat_output_matched({}, { locale });
+  },
+  get timeout() {
+    return m.web_chat_timed_out({}, { locale });
+  },
+  get stalled() {
+    return m.web_chat_output_ended({}, { locale });
+  },
+  get timer_elapsed() {
+    return m.web_chat_timer_elapsed({}, { locale });
+  },
+  get terminal_unavailable() {
+    return m.web_chat_terminal_unavailable({}, { locale });
+  },
+  get pull_request_changed() {
+    return m.web_chat_pull_request_changed({}, { locale });
+  },
+  get pull_request_merged() {
+    return m.web_chat_pull_request_merged({}, { locale });
+  },
+  get pull_request_closed() {
+    return m.web_chat_pull_request_closed({}, { locale });
+  },
+  get forge_unavailable() {
+    return m.web_chat_pull_request_unavailable({}, { locale });
+  },
+  get fire_cap_reached() {
+    return m.web_chat_wake_limit_reached({}, { locale });
+  },
+  get condition_met() {
+    return m.web_chat_sessions_settled({}, { locale });
+  },
+  get unknown() {
+    return m.web_chat_fired({}, { locale });
+  },
+});
 
 /**
  * A monitor the agent registered fired and woke this session: a hairline in the
@@ -197,18 +237,23 @@ const MONITOR_WAKE_OUTCOME: Record<SessionMonitorWakeReason, string> = {
  * The wake text is daemon-authored and never parsed.
  */
 export function SessionMonitorWakeMessage({ wake }: { wake: SessionMonitorWakeMeta }) {
-  const outcome = MONITOR_WAKE_OUTCOME[wake.reason];
+  const locale = useLocale();
+
+  const outcome = MONITOR_WAKE_OUTCOME(locale)[wake.reason];
   const description = wake.description || wake.monitorId;
   return (
     <MessagePrimitive.Root className="w-full min-w-0" data-synthetic="monitor">
       <Separator
-        aria-label={`Monitor fired: ${description}. ${outcome}`}
+        aria-label={m.web_chat_monitor_fired_description_outcome(
+          { description, outcome },
+          { locale }
+        )}
         className="pt-2 pb-3.5"
         data-testid="session-monitor-wake"
         label={
           <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
             <AlarmClock aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-            <span className="shrink-0">Monitor fired</span>
+            <span className="shrink-0">{m.web_chat_monitor_fired({}, { locale })}</span>
             <span className="max-w-[36ch] truncate text-fg-2" title={description}>
               {description}
             </span>

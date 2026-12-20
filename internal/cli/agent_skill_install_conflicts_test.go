@@ -97,3 +97,40 @@ func TestAgentSkillInstallConflictCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestAgentSkillInstallConflictLanguage(t *testing.T) {
+	t.Run("Should localize the conflict and keep all copy paths and the recorded flag value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		table := agentSkillInstallConflictTable([]contract.AgentSkillInstallConflictPayload{
+			{
+				OpID:         "pending",
+				Skill:        "current",
+				Action:       "install",
+				State:        "resolving",
+				Since:        new(fixedTestNow),
+				RetainedCopy: "/tmp/previous",
+			},
+		})
+		for _, want := range []string{
+			"OPERAÇÃO", "pending", "current", "instalação", "em resolução",
+			"03/04/2026 12:00:00 +00:00", "preservada em /tmp/previous/.",
+		} {
+			if !strings.Contains(table, want) {
+				t.Fatalf("missing %q in %q", want, table)
+			}
+		}
+		result := contract.AgentSkillInstallConflictResolveResponse{
+			OpID: "pending", Skill: "current", Keep: "previous", KeptCopy: "/tmp/edited", RetainedCopy: "/tmp/previous",
+		}
+		got := agentSkillInstallConflictResolvedText(result)
+		if !strings.Contains(got, "A cópia editada está em /tmp/edited/.") ||
+			!strings.Contains(got, "preservada em /tmp/previous/.") {
+			t.Fatalf("retained copies = %q", got)
+		}
+		result.AlreadyResolved = true
+		got = agentSkillInstallConflictResolvedText(result)
+		if got != "O conflito pending já foi resolvido com --keep previous.\n" {
+			t.Fatalf("previous resolution = %q", got)
+		}
+	})
+}

@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { TerminalView, type TerminalEngineLoader } from "@compozy/ui";
 import { useState } from "react";
 
@@ -80,6 +82,8 @@ function SessionTerminalBlockBody({
   engineLoader,
   isHostShortcut,
 }: SessionTerminalBlockProps) {
+  const locale = useLocale();
+
   // Scoped as fully as the caller can name it: the block, the workspace and
   // profile when known, and the terminal. Length-prefixed so no id containing a
   // separator can collide with another.
@@ -135,7 +139,11 @@ function SessionTerminalBlockBody({
       data-testid={`session-terminal-block-${terminalId}`}
     >
       <TerminalView
-        aria-label={live ? `${title} — watching` : `${title} — final screen`}
+        aria-label={
+          live
+            ? m.terminal_title_watching({ title }, { locale })
+            : m.terminal_title_final_screen({ title }, { locale })
+        }
         className="px-2.5 py-2 font-mono text-terminal-preview tracking-mono"
         {...(engineLoader ? { engineLoader } : {})}
         handleRef={replay.handleRef}
@@ -153,7 +161,7 @@ function SessionTerminalBlockBody({
           className="border-line-soft border-t px-2.5 py-1 font-mono text-eyebrow text-subtle"
           role="status"
         >
-          {terminalReplayFailedCopy()}
+          {terminalReplayFailedCopy(locale)}
         </p>
       ) : null}
     </div>

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/onboarding";
 import type { ReasoningEffort, RuntimeSpeed } from "@/lib/api-contract";
 
 import type { OnboardingAuthMode } from "../stores/use-onboarding-draft-store";
@@ -40,7 +42,8 @@ function buildProviderModels(current: ProviderSettings, model: string): Provider
 // existing provider config. The API key (if any) is only ever sent as a vault-backed secret.
 export function buildOnboardingProviderRequest(
   current: ProviderSettings,
-  inputs: ProviderRequestInputs
+  inputs: ProviderRequestInputs,
+  locale: Locale = getLocale()
 ): SettingsProviderRequest {
   const settings: ProviderSettings = {
     ...current,
@@ -63,7 +66,9 @@ export function buildOnboardingProviderRequest(
 
   const targetEnv = inputs.envVar.trim() || existingApiKeyTargetEnv(current);
   if (targetEnv.length === 0) {
-    throw new Error("Enter the environment variable the provider expects.");
+    throw new Error(
+      m.onboarding_enter_the_environment_variable_the_provider_expects({}, { locale })
+    );
   }
   const hasKey = inputs.apiKey.trim().length > 0;
   const secretRef = hasKey ? `vault:providers/${inputs.provider}/api_key` : `env:${targetEnv}`;

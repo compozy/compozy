@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, PAGE_CONTENT_GUTTER, SkeletonRegion } from "@compozy/ui";
 
 import { HomeDashboardSkeleton } from "./home-dashboard-skeleton";
@@ -12,10 +14,15 @@ import { HOME_BODY_CLASS, HOME_ZONE_STACK_CLASS } from "./home-zone-shape";
  * its live zones.
  */
 export function DashboardWindowSkeleton() {
+  const locale = useLocale();
+
   return (
     <div className={cn(PAGE_CONTENT_GUTTER, HOME_BODY_CLASS)} data-testid="home-window-loading">
       <HomePageMeta workspaceName={null} />
-      <SkeletonRegion className={HOME_ZONE_STACK_CLASS} label="Loading home dashboard">
+      <SkeletonRegion
+        className={HOME_ZONE_STACK_CLASS}
+        label={m.dashboard_loading_home_dashboard({}, { locale })}
+      >
         <HomeDashboardSkeleton usageWindow={30} />
       </SkeletonRegion>
     </div>

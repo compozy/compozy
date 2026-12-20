@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** S5: who the agent is, edited where it's shown. The avatar opens its picker, the words edit in place. */
 import { Dices, Pencil } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent } from "react";
@@ -22,6 +25,7 @@ import {
 import {
   PROFILE_EMOJIBASE_URL,
   PROFILE_IDENTITY_SWATCHES,
+  profileIdentitySwatches,
   PROFILE_SPRITE_URL,
   useProfileIconCatalog,
 } from "@/systems/profiles";
@@ -38,9 +42,19 @@ import { AgentMark } from "../agent-mark";
 
 type AvatarMode = "generated" | "symbol";
 
-const MODE_ITEMS = [
-  { value: "generated" as const, label: "Generated" },
-  { value: "symbol" as const, label: "Icon or emoji" },
+const MODE_ITEMS = (locale: Locale) => [
+  {
+    value: "generated" as const,
+    get label() {
+      return m.agent_generated({}, { locale });
+    },
+  },
+  {
+    value: "symbol" as const,
+    get label() {
+      return m.agent_icon_or_emoji({}, { locale });
+    },
+  },
 ];
 
 const SYMBOL_COLOR = "#2aa8a8";
@@ -76,6 +90,8 @@ function GeneratedPane({
   onPick,
   pending,
 }: PaneProps & { pending: boolean }) {
+  const locale = useLocale();
+
   const seed = appearance.avatar === "generated" ? appearance.seed : name;
   const { color } = appearance;
   return (
@@ -95,11 +111,11 @@ function GeneratedPane({
           variant="secondary"
         >
           <Dices aria-hidden="true" />
-          Shuffle
+          {m.agent_shuffle({}, { locale })}
         </Button>
       </div>
       <fieldset className="flex flex-wrap items-center gap-1.5">
-        <legend className="sr-only">Color</legend>
+        <legend className="sr-only">{m.agent_color({}, { locale })}</legend>
         <Button
           aria-pressed={color === undefined}
           onClick={() => onPick(generated(seed, undefined))}
@@ -107,9 +123,9 @@ function GeneratedPane({
           type="button"
           variant={color === undefined ? "secondary" : "ghost"}
         >
-          Auto
+          {m.agent_auto({}, { locale })}
         </Button>
-        {PROFILE_IDENTITY_SWATCHES.map(swatch => (
+        {profileIdentitySwatches(locale).map(swatch => (
           <button
             aria-label={swatch.label}
             aria-pressed={color === swatch.value}
@@ -129,6 +145,7 @@ function GeneratedPane({
 }
 
 function SymbolPane({ appearance, onPick }: Pick<PaneProps, "appearance" | "onPick">) {
+  const locale = useLocale();
   const { resolvedTheme } = useThemePreference();
   const catalog = useProfileIconCatalog();
   const color = appearance.color ?? SYMBOL_COLOR;
@@ -148,7 +165,7 @@ function SymbolPane({ appearance, onPick }: Pick<PaneProps, "appearance" | "onPi
       onSymbolChange={next => commit(next, color)}
       spriteUrl={PROFILE_SPRITE_URL}
       surface={identitySurfaceFor(resolvedTheme)}
-      swatches={PROFILE_IDENTITY_SWATCHES}
+      swatches={profileIdentitySwatches(locale)}
       symbol={symbol}
     />
   );
@@ -173,6 +190,8 @@ export function AgentAvatarEditor({
   readOnly: boolean;
   onSave: (next: AgentAvatarAppearance) => void;
 }) {
+  const locale = useLocale();
+
   const [picked, setPicked] = useState<AgentAvatarAppearance | null>(null);
   const [mode, setMode] = useState<AvatarMode>(
     appearance.avatar === "generated" ? "generated" : "symbol"
@@ -198,7 +217,7 @@ export function AgentAvatarEditor({
       }}
     >
       <PopoverTrigger
-        aria-label="Change picture"
+        aria-label={m.agent_change_picture({}, { locale })}
         className="group/avatar relative shrink-0 rounded-full outline-none focus-visible:shadow-focus-ring"
         data-testid="agent-profile-avatar"
       >
@@ -211,7 +230,7 @@ export function AgentAvatarEditor({
         </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="flex w-96 max-w-(--available-width) flex-col gap-3">
-        <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
+        <PillGroup items={MODE_ITEMS(locale)} onChange={setMode} size="md" value={mode} />
         {mode === "generated" ? (
           <GeneratedPane
             appearance={current}
@@ -228,9 +247,16 @@ export function AgentAvatarEditor({
   );
 }
 
-function problemWith(text: string, label: string, max: number, required: boolean) {
-  if (required && text.trim() === "") return `${label} can't be empty.`;
-  if (text.length > max) return `${label} can have up to ${max} characters.`;
+function problemWith(
+  text: string,
+  label: string,
+  max: number,
+  required: boolean,
+  locale: Locale = getLocale()
+) {
+  if (required && text.trim() === "") return m.agent_label_cant_be_empty({ label }, { locale });
+  if (text.length > max)
+    return m.agent_label_can_have_up_to_max_characters({ label, max }, { locale });
   return null;
 }
 
@@ -260,12 +286,17 @@ export function AgentInlineText({
   textClassName,
   onSave,
 }: AgentInlineTextProps) {
+  const locale = useLocale();
+
   const [draft, setDraft] = useState<string | null>(null);
   if (readOnly) return <p className={cn("min-w-0 wrap-anywhere", textClassName)}>{value}</p>;
   if (draft === null) {
     return (
       <button
-        aria-label={`Edit ${label.toLowerCase()}: ${value || "empty"}`}
+        aria-label={m.agent_edit_value_value_1(
+          { value: String(label.toLowerCase()), value_1: value || "empty" },
+          { locale }
+        )}
         className={cn(
           "group/edit relative isolate flex max-w-full min-w-0 items-center gap-2 self-start text-start outline-none",
           "before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-10 before:rounded-sm before:transition-colors before:duration-base hover:before:bg-hover focus-visible:before:shadow-focus-ring motion-reduce:before:transition-none",
@@ -283,7 +314,7 @@ export function AgentInlineText({
       </button>
     );
   }
-  const problem = problemWith(draft, label, max, required);
+  const problem = problemWith(draft, label, max, required, locale);
   const commit = () => {
     if (problem) return;
     const next = draft.trim();

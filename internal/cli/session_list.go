@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -256,50 +254,50 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 		if _, err := session.ParseBoardColumns([]string{column}); err != nil {
 			return nil, withCommandExitCode(
 				2,
-				fmt.Errorf("invalid --column %q (allowed: needs_you, working, waiting, in_review, done)", column),
+				cliErrorf("invalid --column %q (allowed: needs_you, working, waiting, in_review, done)", column),
 			)
 		}
 	}
 	switch flags.subagents {
 	case "", sessionSubagentsInclude, "exclude", "only":
 	default:
-		return nil, errors.New("cli: --subagents must be include, exclude, or only")
+		return nil, cliErrorf("cli: --subagents must be include, exclude, or only")
 	}
 	if err := validateSessionListShelfFlags(&flags); err != nil {
 		return nil, err
 	}
 	if flags.allWorkspaces && cmd.Flags().Changed(workspaceSkillSource) {
-		return nil, errors.New("cli: --all-workspaces and --workspace are mutually exclusive")
+		return nil, cliErrorf("cli: --all-workspaces and --workspace are mutually exclusive")
 	}
 	badges, err := session.ParseBadgeFilters(flags.badgeFilters)
 	if err != nil {
 		return nil, withCommandExitCode(65, err)
 	}
 	if flags.attention && len(badges) > 0 {
-		return nil, errors.New("cli: --attention and --badge are mutually exclusive")
+		return nil, cliErrorf("cli: --attention and --badge are mutually exclusive")
 	}
 	if (flags.attention || len(badges) > 0) && flags.sortKey != "" && flags.sortKey != session.ListSortAttention &&
 		flags.sortKey != store.LabelSort {
-		return nil, errors.New("cli: attention filters require --sort attention")
+		return nil, cliErrorf("cli: attention filters require --sort attention")
 	}
 	if flags.summary && sessionListHasRowFilters(flags) {
-		return nil, errors.New("cli: --summary cannot be combined with session row filters")
+		return nil, cliErrorf("cli: --summary cannot be combined with session row filters")
 	}
 	return badges, nil
 }
 
 func validateSessionListShelfFlags(flags *sessionListFlags) error {
 	if flags.archived && flags.includeArchived {
-		return errors.New("cli: --archived and --include-archived are mutually exclusive")
+		return cliErrorf("cli: --archived and --include-archived are mutually exclusive")
 	}
 	if flags.later && flags.includeLater {
-		return errors.New("cli: --later and --include-later are mutually exclusive")
+		return cliErrorf("cli: --later and --include-later are mutually exclusive")
 	}
 	switch strings.TrimSpace(flags.pinned) {
 	case "", string(session.PinnedOnly), string(session.PinnedExclude), string(session.PinnedInclude):
 		return nil
 	default:
-		return errors.New("cli: --pinned must be only, exclude, or include")
+		return cliErrorf("cli: --pinned must be only, exclude, or include")
 	}
 }
 
@@ -411,19 +409,19 @@ func sessionListHumanRow(now func() time.Time) func(SessionRecord) []string {
 			stringOrDash(item.AgentName),
 			stringOrDash(sessionParentID(&item)),
 			stringOrDash(sessionRuntimeProvider(&item)),
-			stringOrDash(string(item.State)),
-			stringOrDash(string(item.Badge)),
-			stringOrDash(sessionFailureKind(&item)),
+			stringOrDash(humanSessionState(string(item.State))),
+			stringOrDash(humanSessionState(string(item.Badge))),
+			stringOrDash(humanLabel(sessionFailureKind(&item))),
 			stringOrDash(displaySessionWorkspace(&item)),
-			stringOrDash(sessionHealthState(&item)),
-			stringOrDash(sessionHealthStatus(&item)),
+			stringOrDash(humanSessionState(sessionHealthState(&item))),
+			stringOrDash(humanSessionState(sessionHealthStatus(&item))),
 			stringOrDash(formatAge(now, item.UpdatedAt)),
 			stringOrDash(
 				item.Branch,
 			),
 			stringOrDash(sessionPRNumber(&item)),
-			stringOrDash(sessionPRChecks(&item)),
-			stringOrDash(sessionPRReview(&item)),
+			stringOrDash(humanLabel(sessionPRChecks(&item))),
+			stringOrDash(humanLabel(sessionPRReview(&item))),
 		}
 	}
 }
@@ -462,9 +460,9 @@ func sessionHealthStatus(item *SessionRecord) string {
 
 func sessionPageHuman(page contract.CountedCursorPagePayload) string {
 	return renderHumanSection("Page", []keyValue{
-		{Label: "Total", Value: strconv.Itoa(page.Total)},
-		{Label: "Limit", Value: strconv.Itoa(page.Limit)},
-		{Label: "Has More", Value: strconv.FormatBool(page.HasMore)},
+		{Label: "Total", Value: OutputHuman.count(page.Total)},
+		{Label: "Limit", Value: OutputHuman.count(page.Limit)},
+		{Label: "Has More", Value: humanBool(page.HasMore)},
 		{Label: "Next Cursor", Value: stringOrDash(page.NextCursor)},
 	})
 }

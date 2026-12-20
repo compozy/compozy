@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { createElement } from "react";
 
 import type { SteerMarkerKind } from "@/systems/session";
@@ -19,6 +20,8 @@ export function SessionUserSteerMeta({
   kind: SteerMarkerKind;
   meta?: string | null;
 }) {
+  const locale = useLocale();
+
   const glyph = createElement(steerMetaGlyph(kind), {
     "aria-hidden": true,
     className: "size-3 shrink-0 text-faint",
@@ -33,7 +36,7 @@ export function SessionUserSteerMeta({
       data-testid="user-message-steer-meta"
     >
       {glyph}
-      <span>{steerMetaText(kind)}</span>
+      <span>{steerMetaText(kind, locale)}</span>
       {meta ? (
         <>
           <span aria-hidden="true" className="text-faint">

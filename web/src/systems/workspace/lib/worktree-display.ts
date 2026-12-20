@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
 import type {
   DiscoveredWorktreePayload,
   WorktreeDisplayState,
@@ -97,16 +99,24 @@ export function toWorktreeDisplayState(
   }
 }
 
-const INERT_REASONS: Partial<Record<WorktreeDisplayState, string>> = {
-  pending: "materializing",
-  missing: "directory missing",
-  failed: "creation failed",
-  error: "status read failed",
-};
+const INERT_REASONS = (locale: Locale): Partial<Record<WorktreeDisplayState, string>> => ({
+  get pending() {
+    return m.workspace_materializing_9({}, { locale });
+  },
+  get missing() {
+    return m.workspace_directory_missing({}, { locale });
+  },
+  get failed() {
+    return m.workspace_creation_failed({}, { locale });
+  },
+  get error() {
+    return m.workspace_status_read_failed({}, { locale });
+  },
+});
 
-function worktreeEntry(worktree: WorktreePayload): WorktreeNestEntry {
+function worktreeEntry(worktree: WorktreePayload, locale: Locale = getLocale()): WorktreeNestEntry {
   const displayState = toWorktreeDisplayState(worktree);
-  const inertReason = INERT_REASONS[displayState] ?? null;
+  const inertReason = INERT_REASONS(locale)[displayState] ?? null;
   return {
     key: worktree.id,
     kind: "worktree",
@@ -144,13 +154,14 @@ function discoveredEntry(discovered: DiscoveredWorktreePayload): WorktreeNestEnt
 }
 
 export function toWorktreeNestEntries(
-  listing: Pick<WorktreesResponse, "worktrees" | "discovered"> | undefined
+  listing: Pick<WorktreesResponse, "worktrees" | "discovered"> | undefined,
+  locale: Locale = getLocale()
 ): WorktreeNestEntry[] {
   if (!listing) return [];
   const entries: WorktreeNestEntry[] = [];
   for (const worktree of listing.worktrees) {
     if (HIDDEN_STATES.has(worktree.state)) continue;
-    entries.push(worktreeEntry(worktree));
+    entries.push(worktreeEntry(worktree, locale));
   }
   for (const discovered of listing.discovered) {
     entries.push(discoveredEntry(discovered));

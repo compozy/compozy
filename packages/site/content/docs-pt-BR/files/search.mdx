@@ -1,0 +1,60 @@
+---
+title: "Buscar arquivos"
+description: "Localize um arquivo pelo nome, busque texto em todo o projeto e encontre texto no arquivo aberto."
+---
+
+O [app Arquivos](/docs/files/files-app) oferece três formas de busca.
+
+| Atalho                                                       | O que abre           | O que localiza             |
+| ------------------------------------------------------------ | -------------------- | -------------------------- |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd>                  | **Ir para arquivo**  | Arquivo ou pasta pelo nome |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Painel **Buscar**    | Texto em toda a raiz       |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd>                  | Localizar no arquivo | Texto no arquivo aberto    |
+
+Os atalhos só funcionam com o foco no explorador. Para Localizar no arquivo, o foco deve estar no visualizador. Em outros lugares, os atalhos mantêm a função habitual. Nenhum atalho do CompozyOS muda. Sem o teclado, use o controle Arquivos ↔ Buscar acima da árvore e o botão **Ir para arquivo**.
+
+## Ir para arquivo
+
+Digite qualquer parte de um caminho. A busca aproximada aceita intervalos entre caracteres. Por exemplo, `sesrev` encontra `session-review-panel.tsx`. A lista ordena os resultados por relevância e destaca os caracteres encontrados. Ela mostra até 50 resultados por vez.
+
+- Com a consulta vazia, a caixa lista até 10 arquivos **Recentes** abertos nessa raiz.
+- Acrescente `:42` à consulta, como em `handler.go:42`, para abrir o arquivo na linha 42. O rodapé mostra **Abre na linha 42**.
+- Escolher uma pasta expande a árvore e mostra a pasta.
+- Arquivos confidenciais exibem um cadeado. Ao abrir um deles, o visualizador pede a confirmação **Mostrar conteúdo**.
+- Pressione <kbd>Esc</kbd> para fechar a caixa e devolver o foco ao local anterior.
+
+Ir para arquivo busca arquivos rastreados e não rastreados, exceto os ignorados pelo Git. O rodapé mostra o número de arquivos indexados. O índice é atualizado a cada poucos segundos conforme os arquivos mudam. Ele comporta até 200.000 arquivos. Acima desse limite, o rodapé acrescenta “alguns arquivos não podem ser buscados pelo nome”.
+
+## Buscar
+
+Digite pelo menos dois caracteres. Os resultados mudam enquanto você digita. Pressione <kbd>Enter</kbd> para executar a busca imediatamente. A lista agrupa as ocorrências por arquivo. Clique em uma ocorrência ou percorra a lista. Use <kbd>↑</kbd> para voltar.
+
+Use <kbd>↓</kbd> para avançar. O arquivo abre na linha correspondente com Localizar no arquivo já configurado para a ocorrência.
+
+| Opção                                   | Efeito                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| **Diferenciar maiúsculas e minúsculas** | Considera a capitalização do texto.                                       |
+| **Buscar palavra inteira**              | Encontra apenas palavras inteiras.                                        |
+| **Usar expressão regular**              | Trata a consulta como uma expressão regular estendida POSIX.              |
+| **arquivos a incluir**                  | Padrões glob relativos à raiz, separados por vírgula, como `web/**/*.ts`. |
+| **arquivos a excluir**                  | Padrões glob para exclusão, separados por vírgula, como `**/*.test.ts`.   |
+
+Abra os campos de inclusão e exclusão com **Alternar detalhes da busca**. Cada campo aceita até dez padrões glob. Eles não podem começar com `/` ou `:` nem conter `..`. Se a expressão regular for inválida, o erro aparecerá abaixo da consulta.
+
+No campo de consulta, use <kbd>↑</kbd> e <kbd>↓</kbd> para percorrer as dez últimas buscas nessa raiz. O app salva as opções e o histórico por raiz.
+
+### Abrangência da busca
+
+A busca usa `git grep` para ler arquivos rastreados e não rastreados e pula os ignorados pelo Git. Fora de um repositório Git, ela lê os arquivos em disco e informa **Não é um repositório Git · busca feita nos arquivos em disco**. Ela ignora arquivos binários, arquivos acima de 1 MB, links simbólicos e a pasta `.git`.
+
+| Aviso abaixo do resumo                                              | Significado                                                                      |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **A busca ignorou 2 arquivos confidenciais**                        | A busca nunca lê arquivos confidenciais. O aviso mostra quantos foram ignorados. |
+| **Mostrando os primeiros 2.000 resultados · refine a busca**        | A busca para em 2.000 linhas com ocorrências, com limite de 100 por arquivo.     |
+| **A busca parou após 10 s · os resultados podem estar incompletos** | A busca retorna o que encontrou em dez segundos.                                 |
+
+Quando não há ocorrências, o painel mostra **Nenhum resultado para** seguido da consulta e indica as opções ativas.
+
+## Localizar no arquivo
+
+No visualizador, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> busca texto literal no arquivo aberto. Consulte [Visualizador de arquivos › Localizar no arquivo](/docs/files/file-viewer#find-in-file).

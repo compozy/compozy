@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,7 +11,35 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/cli/docpost"
+	"github.com/spf13/cobra"
 )
+
+func TestLocalizedCommandHelp(t *testing.T) {
+	t.Run("Should translate help while preserving commands, flag names and examples", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		root := newRootCommand(commandDeps{})
+		var output strings.Builder
+		root.SetOut(&output)
+		root.SetErr(&output)
+		root.SetArgs([]string{"session", "new", "--help"})
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"Criar uma nova sessão", "Opções globais:", "compozy session new --agent reviewer", "--workspace", "Substituir workspace", "Gerar saída JSON"} {
+			if !strings.Contains(output.String(), part) {
+				t.Errorf("help lacks %q: %s", part, output.String())
+			}
+		}
+	})
+	t.Run("Should preserve English when the caller only sets the OS language", func(t *testing.T) {
+		t.Setenv("LANG", "pt_BR.UTF-8")
+		t.Setenv("COMPOZY_LANG", "")
+		root := newRootCommand(commandDeps{})
+		if !strings.Contains(root.UsageString(), "Available Commands:") {
+			t.Fatal("expected English help")
+		}
+	})
+}
 
 func TestNewDocCommand_Hidden(t *testing.T) {
 	t.Parallel()
@@ -426,4 +455,110 @@ func sortedKeys(m map[string]bool) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+func TestLocalizedDocDestination(t *testing.T) {
+	// The default paths are relative to the caller's working directory.
+	t.Chdir(t.TempDir())
+	generate := func(args ...string) {
+		t.Helper()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.CompletionOptions.DisableDefaultCmd = true
+		root.AddCommand(newDocCommand())
+		root.SetArgs(append([]string{"doc"}, args...))
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	description := func(dir, want string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "compozy.mdx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("generated page in %s lacks %q", dir, want)
+		}
+	}
+
+	generate()
+	generate("--language", cliPortuguese)
+	description(defaultCLIDocsDir, "Create a new session")
+	description(portugueseCLIDocsDir, "Criar uma nova sessão")
+	explicit := t.TempDir()
+	generate("--language", cliPortuguese, "--output-dir", explicit)
+	description(explicit, "Criar uma nova sessão")
+	description(defaultCLIDocsDir, "Create a new session")
+}
+
+func TestCommandTranslations(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject untranslated descriptions and flags before changing the tree", func(t *testing.T) {
+		t.Parallel()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.PersistentFlags().Bool("shared", false, "New inherited flag")
+		child := &cobra.Command{
+			Use: "example", Short: "New command", Long: "New synopsis",
+			Example: "# New example\ncompozy example", Run: func(*cobra.Command, []string) {},
+		}
+		child.Flags().String("detail", "", "New local flag")
+		root.AddCommand(child)
+		err := translateCommandTree(root)
+		for _, want := range []string{"New command", "New synopsis", "New example", "--shared", "--detail"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("translation error = %v, want %q", err, want)
+			}
+		}
+		if root.Short != "Create a new session" {
+			t.Fatal("rejected tree was partially translated")
+		}
+	})
+
+	t.Run("Should translate inherited flags and keep shell examples and hidden inputs intact", func(t *testing.T) {
+		t.Parallel()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.PersistentFlags().Bool("json", false, "Emit JSON output")
+		child := &cobra.Command{
+			Use: "example", Example: "compozy example --json", Run: func(*cobra.Command, []string) {},
+		}
+		child.Flags().String("private", "", "Hidden input")
+		if err := child.Flags().MarkHidden("private"); err != nil {
+			t.Fatal(err)
+		}
+		root.AddCommand(child)
+		if err := translateCommandTree(root); err != nil {
+			t.Fatal(err)
+		}
+		if got := child.InheritedFlags().Lookup("json"); got == nil || got.Usage != "Gerar saída JSON" {
+			t.Fatalf("inherited flag = %v", got)
+		}
+		if child.Example != "compozy example --json" || child.Flags().Lookup("private").Usage != "Hidden input" {
+			t.Fatal("executable example or hidden input changed")
+		}
+	})
+}
+
+func TestDocCommandLanguage(t *testing.T) {
+	t.Setenv("COMPOZY_LANG", cliPortuguese)
+	t.Run("Should keep the requested language separate from the CLI language", func(t *testing.T) {
+		var stderr strings.Builder
+		args := []string{docDocKey, "--language", "unsupported"}
+		code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), args, io.Discard, &stderr)
+		if code == 0 || !strings.Contains(stderr.String(), `idioma não disponível: "unsupported"`) {
+			t.Fatalf("doc error = %q, exit = %d", stderr.String(), code)
+		}
+	})
+	t.Run("Should retain source text, command names and flags across all missing fields", func(t *testing.T) {
+		root := &cobra.Command{Use: rootCompozyKey, Short: "Missing description"}
+		root.Flags().String("detail", "", "Missing flag")
+		err := requireCommandTranslations(root)
+		if err == nil || !strings.Contains(err.Error(), "missing pt-BR translation") {
+			t.Fatalf("expected a missing translation, got %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, `compozy (descrição): "Missing description"`) ||
+			!strings.Contains(text, `compozy (--detail): "Missing flag"`) {
+			t.Fatalf("translation errors = %q", text)
+		}
+	})
 }

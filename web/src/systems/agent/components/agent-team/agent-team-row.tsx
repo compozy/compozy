@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 /** The dense reading of the team, for scanning 100 agents. */
 import { ListingRow, Sparkline } from "@compozy/ui";
@@ -12,12 +14,17 @@ import { AgentAddPlaceButton, AgentFlags, AgentNowLine, AgentPlaceChips } from "
 
 /** Fixed width, so a column of them lines up however many chips sit beside each. */
 function RowPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?: AgentPulseRead }) {
+  const locale = useLocale();
+
   const pulse = pulseRead?.pulse;
   return (
     <span className="w-20 shrink-0 @max-2xl/listing-row:empty:hidden">
       {pulse?.values.some(value => value > 0) ? (
         <Sparkline
-          ariaLabel={`${member.label}'s activity over the last 2 weeks`}
+          ariaLabel={m.agent_label_s_activity_over_the_last_2_weeks_9(
+            { label: member.label },
+            { locale }
+          )}
           className="gap-0.5"
           height={20}
           values={pulse.values}
@@ -36,6 +43,8 @@ export function AgentTeamRow({
   actions: AgentTeamActions;
   pulseRead?: AgentPulseRead;
 }) {
+  const locale = useLocale();
+
   const alwaysOn = member.kind === "always_on";
   const preload = useIntentPreload(() => actions.onPreload?.(member), Boolean(actions.onPreload));
   return (
@@ -46,7 +55,7 @@ export function AgentTeamRow({
           <button
             {...preload}
             aria-description={member.origin}
-            aria-label={`Open ${member.label}`}
+            aria-label={m.agent_open_label({ label: member.label }, { locale })}
             data-testid={`agent-fleet-row-link-${member.name}`}
             onClick={() => actions.onOpen(member)}
             type="button"
@@ -71,7 +80,10 @@ export function AgentTeamRow({
           </ListingRow.Name>
           <ListingRow.Meta>
             {alwaysOn ? (
-              <AgentNowLine lastCheckIn={agentLastCheckIn(member.places)} member={member} />
+              <AgentNowLine
+                lastCheckIn={agentLastCheckIn(member.places, undefined, locale)}
+                member={member}
+              />
             ) : (
               <span className="min-w-0 truncate text-small-body text-muted-foreground">
                 {member.description}
@@ -92,7 +104,7 @@ export function AgentTeamRow({
         ) : (
           <>
             <span className="min-w-0 text-end text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
-              {agentUsageLine(member)}
+              {agentUsageLine(member, undefined, locale)}
             </span>
             <AgentFleetNewSessionButton
               agentName={member.name}

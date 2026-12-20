@@ -26,14 +26,14 @@ func parseConfigSetValue(kind configSetValueKind, raw string) (any, error) {
 	case configSetBool:
 		value, err := strconv.ParseBool(trimmed)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse bool value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse bool value %q", err, raw)
 		}
 		return value, nil
 	case configSetInt, configSetInt64, configSetUint64, configSetFloat:
 		return parseConfigNumericValue(kind, raw, trimmed)
 	case configSetDuration:
 		if _, err := time.ParseDuration(trimmed); err != nil {
-			return nil, fmt.Errorf("cli: parse duration value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse duration value %q", err, raw)
 		}
 		return trimmed, nil
 	case configSetStringSlice:
@@ -48,7 +48,7 @@ func parseConfigSetValue(kind configSetValueKind, raw string) (any, error) {
 		if strings.HasPrefix(trimmed, "[") {
 			var values []string
 			if err := json.Unmarshal([]byte(trimmed), &values); err != nil {
-				return nil, fmt.Errorf("cli: parse string-or-array value %q: %w", raw, err)
+				return nil, wrapCLIError("cli: parse string-or-array value %q", err, raw)
 			}
 			return values, nil
 		}
@@ -56,7 +56,7 @@ func parseConfigSetValue(kind configSetValueKind, raw string) (any, error) {
 	case configSetACPOptions:
 		return parseConfigSetACPOptions(raw, trimmed)
 	default:
-		return nil, fmt.Errorf("cli: unsupported config value kind %d", kind)
+		return nil, cliErrorf("cli: unsupported config value kind %d", kind)
 	}
 }
 
@@ -64,7 +64,7 @@ func parseConfigScalarValue(kind configSetValueKind, raw string) (any, error) {
 	value := parseLoopValue(raw)
 	normalized, err := normalizeConfigSetJSONValue(value)
 	if err != nil {
-		return nil, fmt.Errorf("cli: parse scalar value %q: %w", raw, err)
+		return nil, wrapCLIError("cli: parse scalar value %q", err, raw)
 	}
 	switch normalized.(type) {
 	case string, bool, int64, float64:
@@ -78,7 +78,9 @@ func parseConfigScalarValue(kind configSetValueKind, raw string) (any, error) {
 	if kind == configSetLoopInput {
 		expected += ", or object"
 	}
-	return nil, fmt.Errorf("cli: loop input default %q must be %s", raw, expected)
+	return nil, &cliContextError{render: func(format OutputFormat) string {
+		return fmt.Sprintf(format.label("cli: loop input default %q must be %s"), raw, format.label(expected))
+	}}
 }
 
 func parseConfigSetACPOptions(raw string, trimmed string) (any, error) {
@@ -86,11 +88,11 @@ func parseConfigSetACPOptions(raw string, trimmed string) (any, error) {
 	decoder := json.NewDecoder(strings.NewReader(trimmed))
 	decoder.UseNumber()
 	if err := decoder.Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("cli: parse ACP options %q: %w", raw, err)
+		return nil, wrapCLIError("cli: parse ACP options %q", err, raw)
 	}
 	normalized, err := normalizeConfigSetJSONValue(decoded)
 	if err != nil {
-		return nil, fmt.Errorf("cli: normalize ACP options %q: %w", raw, err)
+		return nil, wrapCLIError("cli: normalize ACP options %q", err, raw)
 	}
 	return compozyconfig.NormalizeToolConfigValue(compozyconfig.ConfigValueACPOptions, normalized)
 }
@@ -100,29 +102,29 @@ func parseConfigNumericValue(kind configSetValueKind, raw string, trimmed string
 	case configSetInt:
 		value, err := strconv.Atoi(trimmed)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse integer value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse integer value %q", err, raw)
 		}
 		return value, nil
 	case configSetInt64:
 		value, err := strconv.ParseInt(trimmed, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse integer value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse integer value %q", err, raw)
 		}
 		return value, nil
 	case configSetUint64:
 		value, err := strconv.ParseUint(trimmed, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse unsigned integer value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse unsigned integer value %q", err, raw)
 		}
 		return value, nil
 	case configSetFloat:
 		value, err := strconv.ParseFloat(trimmed, 64)
 		if err != nil {
-			return nil, fmt.Errorf("cli: parse float value %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse float value %q", err, raw)
 		}
 		return value, nil
 	default:
-		return nil, fmt.Errorf("cli: unsupported numeric config value kind %d", kind)
+		return nil, cliErrorf("cli: unsupported numeric config value kind %d", kind)
 	}
 }
 
@@ -132,26 +134,26 @@ func parseConfigSetTableValue(raw string, trimmed string) (map[string]any, error
 
 	var value map[string]any
 	if err := decoder.Decode(&value); err != nil {
-		return nil, fmt.Errorf("cli: parse object %q: %w", raw, err)
+		return nil, wrapCLIError("cli: parse object %q", err, raw)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return nil, fmt.Errorf("cli: parse object %q: multiple JSON values", raw)
+			return nil, cliErrorf("cli: parse object %q: multiple JSON values", raw)
 		}
-		return nil, fmt.Errorf("cli: parse object %q: %w", raw, err)
+		return nil, wrapCLIError("cli: parse object %q", err, raw)
 	}
 	if value == nil {
-		return nil, errors.New("cli: config object must not be null")
+		return nil, cliErrorf("cli: config object must not be null")
 	}
 
 	normalized, err := normalizeConfigSetJSONValue(value)
 	if err != nil {
-		return nil, fmt.Errorf("cli: normalize object %q: %w", raw, err)
+		return nil, wrapCLIError("cli: normalize object %q", err, raw)
 	}
 	table, ok := normalized.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("cli: normalize object %q: expected object, got %T", raw, normalized)
+		return nil, cliErrorf("cli: normalize object %q: expected object, got %T", raw, normalized)
 	}
 	return table, nil
 }
@@ -165,7 +167,7 @@ func normalizeConfigSetJSONValue(value any) (any, error) {
 		}
 		floating, floatErr := typed.Float64()
 		if floatErr != nil {
-			return nil, fmt.Errorf("parse JSON number %q: %w", typed, floatErr)
+			return nil, wrapCLIError("parse JSON number %q", floatErr, typed)
 		}
 		return floating, nil
 	case map[string]any:
@@ -173,7 +175,7 @@ func normalizeConfigSetJSONValue(value any) (any, error) {
 		for key, child := range typed {
 			value, err := normalizeConfigSetJSONValue(child)
 			if err != nil {
-				return nil, fmt.Errorf("normalize key %q: %w", key, err)
+				return nil, wrapCLIError("normalize key %q", err, key)
 			}
 			normalized[key] = value
 		}
@@ -183,7 +185,7 @@ func normalizeConfigSetJSONValue(value any) (any, error) {
 		for index, child := range typed {
 			value, err := normalizeConfigSetJSONValue(child)
 			if err != nil {
-				return nil, fmt.Errorf("normalize item %d: %w", index, err)
+				return nil, wrapCLIError("normalize item %d", err, index)
 			}
 			normalized[index] = value
 		}
@@ -200,7 +202,7 @@ func parseStringSliceValue(raw string) ([]string, error) {
 	if strings.HasPrefix(strings.TrimSpace(raw), "[") {
 		var values []string
 		if err := json.Unmarshal([]byte(raw), &values); err != nil {
-			return nil, fmt.Errorf("cli: parse string array %q: %w", raw, err)
+			return nil, wrapCLIError("cli: parse string array %q", err, raw)
 		}
 		return values, nil
 	}
@@ -217,7 +219,7 @@ func parseStringSliceValue(raw string) ([]string, error) {
 func parseFloatSliceValue(raw string) ([]float64, error) {
 	var values []float64
 	if err := json.Unmarshal([]byte(raw), &values); err != nil {
-		return nil, fmt.Errorf("cli: parse float array %q: %w", raw, err)
+		return nil, wrapCLIError("cli: parse float array %q", err, raw)
 	}
 	return values, nil
 }
@@ -228,14 +230,14 @@ func runConfigEditor(cmd *cobra.Command, deps commandDeps, path string) error {
 		editor = strings.TrimSpace(deps.getenv("EDITOR"))
 	}
 	if editor == "" {
-		return errors.New("cli: config edit requires VISUAL or EDITOR")
+		return cliErrorf("cli: config edit requires VISUAL or EDITOR")
 	}
 	parts, err := shellquote.Split(editor)
 	if err != nil {
-		return fmt.Errorf("cli: parse config editor command: %w", err)
+		return wrapCLIError("cli: parse config editor command", err)
 	}
 	if len(parts) == 0 {
-		return errors.New("cli: config editor command is empty")
+		return cliErrorf("cli: config editor command is empty")
 	}
 	//nolint:gosec // VISUAL/EDITOR intentionally selects the local editor for config edit.
 	editorCmd := exec.CommandContext(cmd.Context(), parts[0], append(parts[1:], path)...)
@@ -243,7 +245,7 @@ func runConfigEditor(cmd *cobra.Command, deps commandDeps, path string) error {
 	editorCmd.Stdout = cmd.OutOrStdout()
 	editorCmd.Stderr = cmd.ErrOrStderr()
 	if err := editorCmd.Run(); err != nil {
-		return fmt.Errorf("cli: run config editor %q: %w", parts[0], err)
+		return wrapCLIError("cli: run config editor %q", err, parts[0])
 	}
 	return nil
 }

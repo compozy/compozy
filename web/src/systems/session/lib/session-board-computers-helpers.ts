@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -243,12 +244,15 @@ export function resolveBoardComputersFailures(input: {
   });
 }
 
-export function resolveBoardMultiGatedViews(input: {
-  mode: ReturnType<typeof deriveBoardMultiReadMode>;
-  multiArchiveRaw: SessionsBoardShelf | undefined;
-  multiLaterRaw: SessionsBoardShelf | undefined;
-  togetherBoardColumns: SessionsBoardColumnView[] | null;
-}) {
+export function resolveBoardMultiGatedViews(
+  input: {
+    mode: ReturnType<typeof deriveBoardMultiReadMode>;
+    multiArchiveRaw: SessionsBoardShelf | undefined;
+    multiLaterRaw: SessionsBoardShelf | undefined;
+    togetherBoardColumns: SessionsBoardColumnView[] | null;
+  },
+  locale: Locale
+) {
   const { mode, multiArchiveRaw, multiLaterRaw, togetherBoardColumns } = input;
   const multiArchive = mode.multiShelfEnabled
     ? mode.multiGateAllowsRead
@@ -263,7 +267,7 @@ export function resolveBoardMultiGatedViews(input: {
   const togetherColumns = mode.multiColumnsActive
     ? mode.multiGateAllowsRead
       ? togetherBoardColumns
-      : gatedBoardColumns(mode.multiLabelGate, [])
+      : gatedBoardColumns(mode.multiLabelGate, [], locale)
     : null;
   return { multiArchive, multiLater, togetherColumns };
 }

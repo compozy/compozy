@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -18,10 +20,13 @@ import { useSessionTitleOf } from "./use-session-display-title";
 
 type MenuBatchAction = "mark-seen" | "make-top-level" | "move-under";
 
-const SKIP_REASON: Record<MenuBatchAction, string> = {
-  "mark-seen": "attention needs an answer or is already seen",
-  "make-top-level": "not a nested user session",
-  "move-under": "can't move under it",
+const SKIP_REASON: Record<
+  MenuBatchAction,
+  typeof m.session_actions_attention_needs_an_answer_or_is_already_seen
+> = {
+  "mark-seen": m.session_actions_attention_needs_an_answer_or_is_already_seen,
+  "make-top-level": m.session_actions_not_a_nested_user_session,
+  "move-under": m.session_actions_cant_move_under_it,
 };
 
 /**
@@ -39,6 +44,8 @@ export function useSessionBatchMenuActions(
   computerOf?: (session: SessionPayload) => ComputerId | undefined,
   computerNameOf?: (computerId: ComputerId) => string | undefined
 ) {
+  const locale = useLocale();
+
   const resolveComputer = (session: SessionPayload): ComputerId | undefined => {
     const resolved = computerOf?.(session) ?? sessionComputerOf(session);
     return isRemoteComputerId(resolved) ? resolved : undefined;
@@ -62,14 +69,20 @@ export function useSessionBatchMenuActions(
       action === "move-under"
         ? parent !== undefined &&
           sessionComputerOf(session) === parentComputer &&
-          sessionAdoptRefusal(session, parent) === null
-        : sessionBatchAction(action).eligible(session)
+          sessionAdoptRefusal(session, parent, locale) === null
+        : sessionBatchAction(action, undefined, locale).eligible(session)
     );
     const skipped = new Map<string, number>();
     const skippedCount = sessions.length - eligible.length;
-    if (skippedCount) skipped.set(SKIP_REASON[action], skippedCount);
+    if (skippedCount) skipped.set(SKIP_REASON[action]({}, { locale }), skippedCount);
     if (!eligible.length) {
-      toast.info(`No sessions ${batchVerbPast(action)}`, { description: batchSkipNote(skipped) });
+      toast.info(
+        m.session_actions_no_sessions_value(
+          { value: batchVerbPast(action, undefined, locale) },
+          { locale }
+        ),
+        { description: batchSkipNote(skipped, locale) }
+      );
       return;
     }
     running.hold();
@@ -96,7 +109,7 @@ export function useSessionBatchMenuActions(
             : reparent.detachAsync(session, targetComputer);
         },
       });
-      reportBatch(action, results, sessions, skipped, computerNameOf, titleOf);
+      reportBatch(action, results, sessions, skipped, computerNameOf, titleOf, locale);
     } finally {
       running.release();
       detaching.current = false;

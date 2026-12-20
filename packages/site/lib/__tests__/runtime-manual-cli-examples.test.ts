@@ -22,7 +22,7 @@ function listManualDocs(dir: string): ManualDoc[] {
   for (const entry of readdirSync(dir)) {
     const fullPath = resolve(dir, entry);
     const relPath = relative(contentRoot, fullPath);
-    if (relPath === "docs/cli" || relPath.startsWith("docs/cli/")) {
+    if (/^docs(?:-pt-BR)?\/cli(?:\/|$)/.test(relPath)) {
       continue;
     }
 
@@ -176,8 +176,9 @@ describe("manual site CLI examples", () => {
   // Invariant: copyable current-product examples never invoke a retired capability.
   // Owner: public documentation contract. Canonical suite: runtime-manual-cli-examples.
   it("does not publish retired product commands in active documentation", () => {
-    const violations = listManualDocs(resolve(contentRoot, "docs"))
-      .filter(doc => !doc.path.startsWith("docs/migration/"))
+    const violations = ["docs", "docs-pt-BR"]
+      .flatMap(root => listManualDocs(resolve(contentRoot, root)))
+      .filter(doc => !/^docs(?:-pt-BR)?\/migration\//.test(doc.path))
       .flatMap(doc =>
         extractCodeBlocks(doc).flatMap(block =>
           [

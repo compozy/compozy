@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, ChevronRight } from "@compozy/ui/icons";
 import { useId, useState, type ReactNode } from "react";
 
@@ -43,6 +45,8 @@ function RuntimeGroupIdentity({
   headingId: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <ProviderLogo provider={snapshot.runtime} />
@@ -54,7 +58,7 @@ function RuntimeGroupIdentity({
           {isRuntimeUnreadable(snapshot) ? null : <Pill mono>{snapshot.servers.length}</Pill>}
         </span>
         <span className="text-form-hint wrap-anywhere text-subtle" data-testid={`${testId}-phrase`}>
-          {runtimeHeaderPhrase(snapshot)}
+          {runtimeHeaderPhrase(snapshot, locale)}
           {snapshot.config_files.length > 0 ? ` · ${snapshot.config_files.join(", ")}` : ""}
         </span>
       </div>
@@ -63,15 +67,20 @@ function RuntimeGroupIdentity({
 }
 
 function RuntimeGroupUnreadable({ snapshot }: { snapshot: RuntimeMCPSnapshot }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-start gap-2.5 px-4 py-3.5 text-small-body" role="alert">
       <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="flex min-w-0 flex-col">
-        <span className="text-fg">Couldn't read {unreadableFileLabel(snapshot)}</span>
+        <span className="text-fg">
+          {m.settings_mcp_couldnt_read({}, { locale })}
+          {unreadableFileLabel(snapshot, locale)}
+        </span>
         <span className="text-form-hint wrap-anywhere text-subtle">
           {snapshot.read_error ? `${snapshot.read_error}. ` : ""}
-          {snapshot.display_name} may not load these servers either. Fix the file and this list
-          updates.
+          {snapshot.display_name}
+          {m.settings_mcp_may_not_load_these_servers_either_fix_the({}, { locale })}
         </span>
       </div>
     </div>
@@ -89,13 +98,16 @@ function RuntimeGroupFooter({
   total: number;
   onShowAll: () => void;
 }) {
+  const locale = useLocale();
+
   if (hidden <= 0 && notes.length === 0) return null;
   return (
     <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-4 py-2">
       <span className="text-form-hint wrap-anywhere text-subtle">{notes.join(" ")}</span>
       {hidden > 0 ? (
         <Button onClick={onShowAll} size="sm" type="button" variant="quiet">
-          Show all {total}
+          {m.settings_mcp_show_all({}, { locale })}
+          {total}
         </Button>
       ) : null}
     </footer>
@@ -116,6 +128,8 @@ export function MCPRuntimeGroup({
   defaultExpanded = false,
   collapsible = false,
 }: MCPRuntimeGroupProps) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [open, setOpen] = useState(true);
   const unreadable = isRuntimeUnreadable(snapshot);
@@ -158,7 +172,10 @@ export function MCPRuntimeGroup({
   const modeSwitch =
     renderModeSwitch && runtimeSwitchAvailable(snapshot) ? renderModeSwitch(snapshot) : null;
   const sectionProps = {
-    "aria-label": `${snapshot.display_name} MCP servers`,
+    "aria-label": m.settings_mcp_display_name_mcp_servers(
+      { display_name: snapshot.display_name },
+      { locale }
+    ),
     className: "overflow-hidden rounded-lg bg-card shadow-card",
     "data-runtime": snapshot.runtime,
     "data-testid": testId,

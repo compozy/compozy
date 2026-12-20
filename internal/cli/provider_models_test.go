@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -450,6 +451,159 @@ func TestProviderUsageRendering(t *testing.T) {
 		); err == nil ||
 			err.Error() != "--wait must be between 0s and 30s (invalid_request)" {
 			t.Fatalf("invalid wait: %v", err)
+		}
+	})
+}
+
+func TestProviderModelsLanguage(t *testing.T) {
+	t.Run("Should distinguish model and source IDs from availability and effort", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		model := ProviderModelRecord{
+			ProviderID: "active", ModelID: "low", DefaultReasoningEffort: new(contract.ReasoningEffort("high")),
+			Sources:           []contract.ModelCatalogSourceRefPayload{{SourceID: "running"}},
+			AvailabilityState: "available_live", RefreshedAt: "2026-04-03T12:00:00Z",
+		}
+		bundle := providerModelListBundle(ProviderModelListRecord{Models: []ProviderModelRecord{model}})
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"active", "low", "alto", "disponível (consulta atual)", "running", "03/04/2026"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("model list = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "available_live") || !strings.Contains(toon, model.RefreshedAt) {
+			t.Fatalf("model list TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize refresh guidance and leave provider diagnostics in machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		source := ProviderModelSourceStatusRecord{
+			SourceID: "config", ProviderID: "active", SourceKind: "config", RefreshState: "failed",
+			RowCount: 1234, FailureReason: "auth_required", LastError: "exit status 1",
+		}
+		bundle := providerModelStatusBundle(
+			ProviderModelStatusRecord{Sources: []ProviderModelSourceStatusRecord{source}},
+		)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Faça login para atualizar a lista de modelos.") ||
+			!strings.Contains(got, "1.234") || strings.Contains(got, source.LastError) {
+			t.Fatalf("human model status = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, source.LastError) || !strings.Contains(toon, "1234") {
+			t.Fatalf("status TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve the applied generation and lifecycle in machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerModelCurationBundle(&ProviderModelCurationRecord{
+			Apply: contract.SettingsApplyResponse{
+				Applied: true, Lifecycle: contract.SettingsApplyLifecycleLive, ActiveGeneration: 1234,
+			},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "aplicação imediata") || !strings.Contains(got, "1234") {
+			t.Fatalf("model change = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "live") || !strings.Contains(toon, "1234") {
+			t.Fatalf("model change TOON = %q, %v", toon, err)
+		}
+	})
+}
+
+func TestProviderModelRefreshErrorLanguage(t *testing.T) {
+	t.Run("Should localize only the guidance in human refresh failures", func(t *testing.T) {
+		failure := &providerModelRefreshAPIError{payload: ProviderModelRefreshRecord{
+			Error: "discovery command failed",
+			Sources: []ProviderModelSourceStatusRecord{
+				{ProviderID: "active", RefreshState: "failed", FailureReason: "auth_required"},
+				{ProviderID: "local", RefreshState: "failed", FailureReason: "timeout"},
+				{ProviderID: "other", RefreshState: "failed", LastError: "provider detail"},
+				{ProviderID: "ready", RefreshState: "succeeded"},
+			},
+		}}
+		args := []string{"provider", "models", "refresh"}
+		t.Setenv("COMPOZY_LANG", "")
+		english := failure.Error()
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, args, failure)
+		const want = "erro: Não foi possível atualizar a lista de modelos. " +
+			"active (auth_required): Faça login para atualizar a lista de modelos. " +
+			"local (timeout): A atualização da lista de modelos demorou demais. Tente novamente. " +
+			"other (refresh_failed): Não foi possível atualizar a lista de modelos. Tente novamente.\n"
+		if code == 0 || stderr.String() != want || failure.Error() != english {
+			t.Fatalf("refresh error = %q, exit = %d, cause = %v", stderr.String(), code, failure)
+		}
+		for _, mode := range []string{"json", "jsonl", "toon"} {
+			flags := []string{"provider", "models", "refresh", "-o", mode}
+			t.Setenv("COMPOZY_LANG", "")
+			var original bytes.Buffer
+			originalCode := writeExecutionError(&original, flags, failure)
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			stderr.Reset()
+			got := writeExecutionError(&stderr, flags, failure)
+			if got != originalCode || got != code || stderr.String() != original.String() {
+				t.Fatalf("%s refresh error = %q, exit = %d", mode, stderr.String(), got)
+			}
+		}
+	})
+}
+
+func TestProviderUsageLanguage(t *testing.T) {
+	t.Run("Should format percentages, time and collector periods without translating model names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		now := time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC)
+		usage := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
+			{ProviderID: "codex", ProviderName: "running", Status: "ok", MeasuredAt: new(now.Add(-time.Minute)),
+				Windows: []contract.ProviderUsageWindow{{
+					Kind: "model", ID: "model:active:weekly", Label: "Weekly · active",
+					UsedPercent: new(72.5), ResetsAt: new(now.Add(50 * time.Hour)),
+				}}},
+			{ProviderID: "gemini", ProviderName: "Gemini", Status: "stale",
+				Windows: []contract.ProviderUsageWindow{{
+					Kind: "model", ID: "model:weekly", Label: "Weekly", UsedPercent: new(30.5),
+				}}},
+		}}
+		got := renderProviderUsage(usage, now)
+		for _, want := range []string{
+			"running", "em dia", "72,5%", "2 d 2 h", "há 1 min", "Semanal · active", "Weekly", "desatualizado",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("usage = %q, want %q", got, want)
+			}
+		}
+		if *usage.Targets[0].Windows[0].UsedPercent != 72.5 || usage.Targets[0].Windows[0].Label != "Weekly · active" {
+			t.Fatalf("changed usage data = %#v", usage)
+		}
+	})
+	t.Run("Should preserve the consent command and its provider key", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		usage := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
+			{ProviderID: "agy", ProviderName: "Antigravity", Status: "needs_consent",
+				Error: &contract.ProviderUsageError{Action: "allow_keychain", Message: "Needs credential access"}},
+		}}
+		got := renderProviderUsage(usage, time.Time{})
+		if !strings.Contains(got, "É preciso permitir o acesso às credenciais") ||
+			!strings.Contains(got, "compozy config set provider_usage.providers.agy.keychain_access true") {
+			t.Fatalf("usage consent = %q", got)
+		}
+	})
+	t.Run("Should retain the usage error code and original machine payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newProviderUsageAction(commandDeps{}, true)
+		if err := cmd.Flags().Set("wait", "90s"); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--wait deve estar entre 0s e 30s (invalid_request)") ||
+			err.Error() != "--wait must be between 0s and 30s (invalid_request)" {
+			t.Fatalf("usage error = %q, machine = %v", got, err)
 		}
 	})
 }

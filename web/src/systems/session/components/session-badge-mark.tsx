@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { StateGlyph, type StateGlyphState } from "@compozy/ui";
@@ -54,17 +57,30 @@ interface DescendantOverlay {
 function descendantOverlay(
   ownState: StateGlyphState,
   descendantsRunning: boolean,
-  descendantsEscalation: SessionDescendantsEscalation | null
+  descendantsEscalation: SessionDescendantsEscalation | null,
+  locale: Locale
 ): DescendantOverlay {
   const own = ESCALATION_STATES.has(ownState);
   if (descendantsEscalation === "attention" && ownState !== "attention") {
-    return { glyph: "attention", below: ", needs you below", descendants: "attention" };
+    return {
+      glyph: "attention",
+      below: m.transcript_needs_you_below({}, { locale }),
+      descendants: "attention",
+    };
   }
   if (descendantsEscalation === "failed" && !own) {
-    return { glyph: "failed", below: ", failed below", descendants: "failed" };
+    return {
+      glyph: "failed",
+      below: m.transcript_failed_below({}, { locale }),
+      descendants: "failed",
+    };
   }
   if (descendantsRunning && ownState !== "running" && !own) {
-    return { glyph: "running", below: ", working below", descendants: "running" };
+    return {
+      glyph: "running",
+      below: m.transcript_working_below({}, { locale }),
+      descendants: "running",
+    };
   }
   return { glyph: ownState, below: "", descendants: undefined };
 }
@@ -82,12 +98,22 @@ export function SessionBadgeMark({
   className,
   ...props
 }: SessionBadgeMarkProps) {
-  const signal = sessionBadgeSignal(badge, waitingOn);
-  const overlay = descendantOverlay(signal.state, descendantsRunning, descendantsEscalation);
+  const locale = useLocale();
+
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
+  const overlay = descendantOverlay(
+    signal.state,
+    descendantsRunning,
+    descendantsEscalation,
+    locale
+  );
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}${overlay.below}`}
+      aria-label={m.transcript_session_badge_with_overlay(
+        { label: signal.label, below: overlay.below },
+        { locale }
+      )}
       data-badge={signal.label}
       data-waiting-on={signal.label === "waiting" ? (waitingOn ?? "sessions") : undefined}
       data-descendants={overlay.descendants}
@@ -111,11 +137,13 @@ export function SessionBadgeGlyph({
   className,
   ...props
 }: SessionBadgeGlyphProps) {
-  const signal = sessionBadgeSignal(badge, waitingOn);
+  const locale = useLocale();
+
+  const signal = sessionBadgeSignal(badge, waitingOn, locale);
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}`}
+      aria-label={m.transcript_session_badge_label({ label: signal.label }, { locale })}
       data-badge={signal.label}
       className={cn("grid size-4.5 shrink-0 place-items-center", className)}
       {...props}

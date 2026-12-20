@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Download, Upload } from "@compozy/ui/icons";
 import { useRef, type ReactNode } from "react";
 
@@ -38,6 +40,8 @@ function LayoutSections({
   profiles: readonly WindowManagerLayoutResourceRecord[];
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const fileInput = useRef<HTMLInputElement>(null);
   const editor = useWindowManagerLayoutEditor(workspaceId, profileName, initial);
   const savedLayouts = useWindowManagerLayoutProfiles({
@@ -88,7 +92,7 @@ function LayoutSections({
               onClick={() => fileInput.current?.click()}
             >
               <Upload aria-hidden="true" className="size-3.5" />
-              Import layout file
+              {m.web_routes_import_layout_file({}, { locale })}
             </Button>
             <Button
               data-testid="layout-export"
@@ -98,22 +102,25 @@ function LayoutSections({
               onClick={exportDocument}
             >
               <Download aria-hidden="true" className="size-3.5" />
-              Export layout file
+              {m.web_routes_export_layout_file({}, { locale })}
             </Button>
           </>
         }
         bare
-        help="Pick a desktop and a tab, then rearrange its windows. Files from earlier versions open as tabs."
-        description="CompozyOS checks the result before anything is applied."
-        title="Project layout"
+        help={m.web_routes_pick_a_desktop_and_a_tab_then_rearrange({}, { locale })}
+        description={m.web_routes_compozyos_checks_the_result_before_anything_is_applied(
+          {},
+          { locale }
+        )}
+        title={m.web_routes_project_layout({}, { locale })}
       >
         <LayoutStage editor={editor} />
       </SettingsGroup>
 
       <SettingsGroup
         bare
-        help="Load one into the editor, then review and apply it like any other edit."
-        title="Saved layouts"
+        help={m.web_routes_load_one_into_the_editor_then_review_and({}, { locale })}
+        title={m.web_routes_saved_layouts({}, { locale })}
       >
         <LayoutProfileGrid document={editor.draft} editor={savedLayouts} />
       </SettingsGroup>
@@ -145,6 +152,8 @@ function LayoutsSettingsView({
   profiles: readonly WindowManagerLayoutResourceRecord[];
   workspaceId: string;
 }) {
+  const locale = useLocale();
+
   const configEditor = useWindowManagerConfigEditor(config, revision, refetchConfigRevision);
   const saveBarState = useSettingsSaveBarState({
     isDirty: configEditor.dirty || configEditor.error !== null,
@@ -158,17 +167,17 @@ function LayoutsSettingsView({
       ...(configEditor.result &&
       (configEditor.result.apply.next_action !== "none" ||
         (!configEditor.result.apply.applied && !configEditor.result.apply.skipped))
-        ? [windowManagerApplyMessage(configEditor.result.apply)]
+        ? [windowManagerApplyMessage(configEditor.result.apply, locale)]
         : []),
     ],
     lastAppliedLabel: configEditor.result
-      ? windowManagerApplyMessage(configEditor.result.apply)
+      ? windowManagerApplyMessage(configEditor.result.apply, locale)
       : null,
   });
 
   return (
     <SettingsPageFrame
-      description="The layout applies from its own Apply button, and window settings wait for Save."
+      description={m.web_routes_the_layout_applies_from_its_own_apply_button({}, { locale })}
       meta={meta}
       saveBar={
         <SettingsSaveBar
@@ -184,9 +193,9 @@ function LayoutsSettingsView({
       width="canvas"
     >
       {workspaceId === "" || layout === null ? (
-        <SettingsGroup title="Project layout">
+        <SettingsGroup title={m.web_routes_project_layout({}, { locale })}>
           <p className="px-4 py-5 text-form-label text-subtle">
-            Open a project to see and change its layout.
+            {m.web_routes_open_a_project_to_see_and_change_its({}, { locale })}
           </p>
         </SettingsGroup>
       ) : (
@@ -205,6 +214,8 @@ function LayoutsSettingsView({
 
 /** Global window-manager defaults plus the active workspace's authoritative layout. */
 export function LayoutsSettingsPage() {
+  const locale = useLocale();
+
   useSettingsTopbar();
   const data = useLayoutsSettingsData();
 
@@ -222,7 +233,12 @@ export function LayoutsSettingsPage() {
       key: "profiles",
       content: (
         <span>
-          {data.profiles.length} saved layout{data.profiles.length === 1 ? "" : "s"}
+          {(data.profiles.length === 1
+            ? m.web_routes_saved_layout_one
+            : m.web_routes_saved_layout_many)(
+            { count: data.profiles.length.toLocaleString(locale) },
+            { locale }
+          )}
         </span>
       ),
     },

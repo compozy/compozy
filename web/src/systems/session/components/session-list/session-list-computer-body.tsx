@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { use } from "react";
 import { cn } from "@compozy/ui";
@@ -122,6 +124,8 @@ function SessionListComputerLiveBody({
   worktreeId,
   labelSources,
 }: SessionListComputerBodyProps) {
+  const locale = useLocale();
+
   const { offline, readOnly, computerView, bodyView, listedSessions, dialogState } =
     useSessionListComputerView({ source, search, scoped, worktreeId, labelSources });
   const parentGroupSelection = use(SessionListGroupSelectionContext);
@@ -177,7 +181,8 @@ function SessionListComputerLiveBody({
     >
       {empty ? (
         <SessionListComputerNote testId={`${testIdPrefix}-computer-${source.key}-empty`}>
-          No sessions on {source.name} yet.
+          {m.session_sidebar_no_sessions_on({}, { locale })} {source.name}{" "}
+          {m.session_sidebar_yet({}, { locale })}
         </SessionListComputerNote>
       ) : (
         <SessionListSingleBody

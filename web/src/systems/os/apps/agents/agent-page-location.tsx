@@ -18,16 +18,9 @@ import {
 import { AgentDetailLoading, AgentNotFound } from "./agent-detail-location";
 import { AGENT_PAGE_SCROLL_CLASS } from "./agent-page-frame";
 import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
+import { useAgentPageTitle } from "../../hooks/use-agent-page-title";
 import { useOpenFileInEditor } from "../../hooks/use-open-file-in-editor";
 import { useAgentDetailTopbar } from "./use-agent-detail-topbar";
-
-const PAGE_TITLES: Record<AgentEditorPage, string> = {
-  "what-it-does": "Instructions",
-  "check-ins": "Heartbeat",
-  memory: "Memory",
-  where: "Where it works",
-  permissions: "Permissions",
-};
 
 function noPanel() {
   return undefined;
@@ -59,7 +52,7 @@ function PageBody({
     state: profile.state,
     workspace,
   };
-  useAgentDetailTopbar(detail, agent.name, PAGE_TITLES[page], {
+  useAgentDetailTopbar(detail, agent.name, useAgentPageTitle(page), {
     actions:
       page === "where" ? (
         <AgentAddPlace
@@ -103,7 +96,7 @@ function PageBody({
 /** A focused page of the agent, with the crumb back to its home. */
 export function AgentPageLocation({ name, page }: { name: string; page: AgentEditorPage }) {
   const detail = useAgentDetail(name);
-  useAgentDetailTopbar(detail, name, PAGE_TITLES[page], { publish: !detail.agent });
+  useAgentDetailTopbar(detail, name, useAgentPageTitle(page), { publish: !detail.agent });
   if (detail.agentLoading) return <AgentDetailLoading />;
   if (detail.agentError || !detail.agent) {
     return <AgentNotFound error={detail.agentError} name={name} onBack={detail.onBackToAgents} />;

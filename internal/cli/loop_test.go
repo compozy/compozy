@@ -18,6 +18,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 
 	"github.com/compozy/compozy/internal/session"
@@ -2309,6 +2310,451 @@ func TestLoopNodeBulkQuarantineAndWatchAmendCommands(t *testing.T) {
 				!strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("args %v error = %v, want %q", tc.args, err, tc.want)
 			}
+		}
+	})
+}
+
+func TestLoopCatalogLanguage(t *testing.T) {
+	t.Run("Should localize scores, counts and status but keep catalog data and TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopListBundle(contract.LoopsResponse{
+			Loops: []contract.LoopCatalogEntryPayload{
+				{
+					Name:    "paused",
+					Source:  contract.LoopSourceUser,
+					Catalog: contract.LoopCatalogResourceSpec{Category: "active"},
+					LastRun: &contract.LoopCatalogLastRunPayload{
+						Status:    contract.LoopRunStatusRunning,
+						BestScore: new(0.75),
+					},
+					Aggregate30d:  contract.LoopCatalogAggregatePayload{Runs: 1234},
+					SuccessRate30: 0.5,
+				},
+			},
+			Page: contract.CountedCursorPagePayload{Total: 1234, Limit: 1, HasMore: true, NextCursor: "blocked"},
+		})
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"paused", "active", "em execução", "0,75", "1.234", "50,0%", "blocked"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("catalog = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "paused,read_only,active,running,--,0.75,1234,0.5") {
+			t.Fatalf("catalog TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve config paths while translating the effective strategy and sources", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := testLoopResponse(t, testLoopDefinition("running", 1))
+		response.Loop.EffectiveConfig = &contract.LoopEffectiveConfig{
+			IterationCap: 1234, ReattemptStrategy: contract.LoopReattemptFailedOnly,
+			Sources: map[string]string{"/iteration_cap": "per_run"},
+		}
+		got, err := loopInspectOutputBundle(&response).human()
+		if err != nil || !strings.Contains(got, "running") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "apenas os nós com falha") || !strings.Contains(got, "/iteration_cap=por execução") {
+			t.Fatalf("inspection = %q, %v", got, err)
+		}
+	})
+}
+
+func TestLoopNodeLanguage(t *testing.T) {
+	t.Run("Should preserve node IDs and machine timestamps in the inventory", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopNodesOutputBundle(contract.LoopNodeInventoryResponse{
+			Items: []contract.LoopNodeInventoryItem{{
+				State: "quarantined", LoopRunID: "run", LoopName: "paused", Generation: 1234,
+				NodeID: "running", ItemIndex: 0, StateAt: fixedTestNow,
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "em quarentena") || !strings.Contains(got, "running") ||
+			!strings.Contains(got, "1.234") || !strings.Contains(got, "03/04/2026 12:00:00") {
+			t.Fatalf("inventory = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "quarantined,run,paused,1234,running,0,2026-04-03T12:00:00Z") {
+			t.Fatalf("inventory TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the code and message when translating a bulk result", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopBulkNodeOutputBundle(contract.LoopBulkNodeResponse{
+			Skipped: 1,
+			Results: []contract.LoopBulkNodeResultItem{{
+				NodeID: "gate", Outcome: "skipped", Code: "already_terminal", Message: "running",
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "ignorado") || !strings.Contains(got, "already_terminal") ||
+			!strings.Contains(got, "running") || !strings.Contains(got, "Ignorados: 1") {
+			t.Fatalf("bulk output = %q, %v", got, err)
+		}
+	})
+}
+
+func TestLoopInputLanguage(t *testing.T) {
+	t.Run("Should translate the prompt and keep the field and selected value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		answer, err := promptLoopInputValue(
+			&output, bufio.NewReader(strings.NewReader("1\n")), "active",
+			dsl.Input{Type: dsl.InputTypeString}, []string{"running"},
+		)
+		if err != nil || answer != "running" || output.String() != "active (texto)\n  1) running\nValor: " {
+			t.Fatalf("prompt = %q, answer = %q, err = %v", output.String(), answer, err)
+		}
+	})
+
+	t.Run("Should keep the original prompt validation error and identify the Loop", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := &loop.InputValidationError{
+			Loop: "running", Field: "active", Kind: "number",
+			Origin: loop.InputOriginRun, Reason: loop.InputValidationReasonTypeMismatch, Value: "paused",
+		}
+		err := loopPromptValidationError(cause)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, cause) || err.Error() != cause.Error() ||
+			!strings.Contains(got, `Loop running: entrada "active" (número) em execução`) ||
+			!strings.Contains(got, `tipo incompatível para o valor "paused"`) {
+			t.Fatalf("human error = %q, cause = %v", got, err)
+		}
+	})
+
+	t.Run("Should keep the daemon error and the shell example in a localized diagnosis", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		body := []byte(`{"valid":false,"input_validation":{"loop":"deliver-phases",` +
+			`"field":"gate_command","kind":"string","origin":"run","reason":"type_mismatch"}}`)
+		err := readAPIErrorBody(http.StatusUnprocessableEntity, "422 Unprocessable Entity", body)
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if !ok || apiErr.statusCode != http.StatusUnprocessableEntity ||
+			!strings.Contains(err.Error(), "type mismatch") {
+			t.Fatalf("daemon error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `entrada "gate_command" (texto) em execução: tipo incompatível`) ||
+			!strings.Contains(got, `--input 'gate_command="false"'`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
+func TestLoopRequestLanguage(t *testing.T) {
+	t.Run("Should pluralize request counts and keep the machine state", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			listLoopRequestsFn: func(
+				context.Context, string, LoopRequestListQuery,
+			) (contract.LoopRequestsResponse, error) {
+				return contract.LoopRequestsResponse{
+					Items:      []contract.LoopRequestPayload{{NodeID: "running", State: "pending"}},
+					Aggregates: contract.LoopRequestAggregates{Pending: 1234},
+				}, nil
+			},
+		})
+		args := []string{"loop", "requests", "--workspace", "alpha"}
+		out, _, err := executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(out) != "1 solicitação · 1.234 pendentes" {
+			t.Fatalf("requests = %q, err = %v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
+		var response contract.LoopRequestsResponse
+		if err != nil || json.Unmarshal([]byte(out), &response) != nil || len(response.Items) != 1 ||
+			response.Items[0].State != "pending" || response.Items[0].NodeID != "running" {
+			t.Fatalf("requests JSON = %q, err = %v", out, err)
+		}
+	})
+
+	t.Run("Should preserve the response payload and the node and run IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const payload = `{"answer":"pending"}`
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			respondLoopRequestFn: func(
+				_ context.Context, _, _, _ string, request contract.RespondLoopRequest, _ agentidentity.Credentials,
+			) (contract.RespondLoopRequestResponse, error) {
+				if string(request.Payload) != payload {
+					t.Fatalf("payload = %s", request.Payload)
+				}
+				return contract.RespondLoopRequestResponse{OK: true, RunID: "running", NodeID: "active"}, nil
+			},
+		})
+		out, prompt, err := executeRootCommandWithInput(t, deps, payload+"\n", "loop", "respond",
+			"--workspace", "alpha", "--run-id", "running", "--generation", "7",
+			"--node", "active", "--decision", "respond", "--payload-stdin")
+		if err != nil || !strings.Contains(prompt, "Resposta em JSON: ") ||
+			strings.TrimSpace(out) != "respondida · active · execução running retomada" {
+			t.Fatalf("response = %q, prompt = %q, err = %v", out, prompt, err)
+		}
+	})
+}
+
+func TestLoopProjectLanguage(t *testing.T) {
+	t.Run("Should translate the source layer and limits but keep project and Loop names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopCatalogBatchBundle(contract.LoopCatalogBatchResponse{
+			Entries: []contract.LoopCatalogAggregateEntryPayload{
+				{
+					WorkspaceID: "ws",
+					Name:        "running",
+					Source:      contract.LoopCatalogSourcePayload{Layer: "workspace_profile"},
+				},
+			},
+			Truncated: true,
+		}, map[string]string{"ws": "User"})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "User") || !strings.Contains(got, "running") ||
+			!strings.Contains(got, "perfil do workspace") || !strings.Contains(got, "2.000 no total") {
+			t.Fatalf("human catalog = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "workspace_profile") || strings.Contains(toon, "perfil do workspace") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should show the user scope and keep the daemon code and workspace ID", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopCatalogBatchBundle(contract.LoopCatalogBatchResponse{
+			Errors: []contract.LoopCatalogWorkspaceError{
+				{Code: "loop_config_invalid", Message: "running"},
+				{WorkspaceID: "active", Code: "loop_config_invalid", Message: "paused"},
+			},
+		}, nil)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Usuário: loop_config_invalid: running") ||
+			!strings.Contains(got, "active: loop_config_invalid: paused") {
+			t.Fatalf("human catalog errors = %q, err = %v", got, err)
+		}
+	})
+}
+
+func TestLoopTimeTravelLanguage(t *testing.T) {
+	t.Run("Should distinguish generations and runs without changing the diff payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			kind  string
+			nodes int
+			want  string
+		}{
+			{"generation", 1, "Diferenças entre gerações · 1 alteração de nó"},
+			{"run", 2, "Diferenças entre execuções · 2 alterações de nós"},
+		} {
+			bundle := loopDiffOutputBundle(contract.LoopDiffResponse{
+				Kind: tc.kind, Nodes: make([]contract.LoopDiffNodeRow, tc.nodes),
+			})
+			got, err := bundle.human()
+			if err != nil || got != tc.want {
+				t.Fatalf("diff = %q, err = %v", got, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, tc.kind) || strings.Contains(toon, "Diferenças") {
+				t.Fatalf("TOON = %q, err = %v", toon, err)
+			}
+		}
+	})
+
+	t.Run("Should format the generation and keep both run IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			forkLoopRunFn: func(
+				_ context.Context, _, source string, request contract.ForkLoopRequest, _ agentidentity.Credentials,
+			) (contract.ForkLoopResponse, error) {
+				if source != "active" || request.Generation != 1234 {
+					t.Fatalf("source = %q, generation = %d", source, request.Generation)
+				}
+				return contract.ForkLoopResponse{Run: contract.LoopRunPayload{ID: "running"}}, nil
+			},
+		})
+		got, _, err := executeRootCommand(t, deps, "loop", "fork", "--workspace", "alpha",
+			"--run-id", "active", "--generation", "1234")
+		if err != nil || strings.TrimSpace(got) != "bifurcação · running · origem: active, geração 1.234" {
+			t.Fatalf("fork = %q, err = %v", got, err)
+		}
+	})
+}
+
+func TestLoopTurnsLanguage(t *testing.T) {
+	t.Run("Should count Goal turns without translating the node IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopTurnsOutputBundle(contract.GoalTurnPage{Turns: []contract.GoalTurn{{NodeID: "running"}}})
+		got, err := bundle.human()
+		if err != nil || got != "1 turno da Meta" {
+			t.Fatalf("human turn count = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "running") || strings.Contains(toon, "turno da Meta") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should explain the required node and keep the flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{getWorkspaceFn: resolveTestLoopWorkspace(t)})
+		_, _, err := executeRootCommand(t, deps, "loop", "turns", "--workspace", "alpha",
+			"--run", "run-goal", "--item", "1")
+		assertErrorContains(t, err, "--item requires --node")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--item exige --node") {
+			t.Fatalf("human item error = %q", got)
+		}
+	})
+}
+
+func TestLoopDefinitionLanguage(t *testing.T) {
+	t.Run("Should report whether the daemon accepted the definition", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := writeTestLoopDefinition(t, testLoopDefinition("release", 1))
+		valid := false
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			validateLoopFn: func(
+				context.Context, string, string, contract.ValidateLoopRequest,
+			) (contract.LoopValidationResponse, error) {
+				return contract.LoopValidationResponse{Valid: valid}, nil
+			},
+		})
+		args := []string{"loop", "validate", "--workspace", "alpha", "--file", path}
+		got, _, err := executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(got) != "Falha na validação do Loop" {
+			t.Fatalf("invalid definition = %q, err = %v", got, err)
+		}
+		valid = true
+		got, _, err = executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(got) != "Loop validado com sucesso" {
+			t.Fatalf("valid definition = %q, err = %v", got, err)
+		}
+	})
+
+	t.Run("Should keep the editor name and the original lookup failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		_, err := loopEditorCommand(commandDeps{
+			getenv:   func(string) string { return "active" },
+			lookPath: func(string) (string, error) { return "", cause },
+		}, "")
+		if !errors.Is(err, cause) || err.Error() != `cli: resolve editor "active": running` {
+			t.Fatalf("editor error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `falha ao localizar o editor "active": running`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
+func TestLoopConfigLanguage(t *testing.T) {
+	t.Run("Should keep the Loop name and send the original numeric value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			putLoopConfigFn: func(
+				_ context.Context, _, name string, request contract.PutLoopConfigRequest, _ agentidentity.Credentials,
+			) (contract.LoopConfigResponse, error) {
+				if name != "active" || request.Config.IterationCap == nil || *request.Config.IterationCap != 9 {
+					t.Fatalf("name = %q, request = %#v", name, request)
+				}
+				return contract.LoopConfigResponse{Config: &request.Config}, nil
+			},
+		})
+		out, _, err := executeRootCommand(t, deps, "loop", "configure", "--workspace", "alpha",
+			"--name", "active", "--set", "iteration_cap=9")
+		if err != nil || strings.TrimSpace(out) != "Loop active configurado" {
+			t.Fatalf("config = %q, err = %v", out, err)
+		}
+	})
+
+	t.Run("Should explain repeated keys without translating them", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopConfigSetFlags([]string{"running=true", "running=false"})
+		assertErrorContains(t, err, `duplicate --set key "running"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `chave "running" repetida em --set`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
+func TestLoopDryRunLanguage(t *testing.T) {
+	t.Run("Should format limits and origins but leave input JSON and the Web URL intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const link = "https://example.com/loop-runs/running"
+		response := contract.RunLoopResponse{
+			WebURL: link,
+			DryRun: &contract.LoopPlanPayload{
+				ResolvedInputs: map[string]any{"active": "running"},
+				InputOrigins:   map[string]contract.LoopInputOrigin{"active": contract.LoopInputOriginRun},
+				EffectiveConfig: contract.LoopEffectiveConfig{
+					IterationCap: 1234, Sources: map[string]string{"/iteration_cap": "per_run"},
+				},
+			},
+		}
+		bundle := loopRunOutputBundle(response, "Loop")
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, `Entrada active="running" (origem: execução)`) ||
+			!strings.Contains(got, "Limite efetivo de iterações=1.234 (origem: por execução)") ||
+			!strings.HasSuffix(got, link) {
+			t.Fatalf("human plan = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "per_run") || !strings.Contains(toon, "1234") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should keep the repeated input name and the original error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopInputFlagText([]string{"pending=1", "pending=2"})
+		assertErrorContains(t, err, `duplicate --input key "pending"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `chave "pending" repetida em --input`) {
+			t.Fatalf("human input error = %q", got)
+		}
+	})
+}
+
+func TestLoopDecisionLanguage(t *testing.T) {
+	t.Run("Should name the gate decision in Portuguese and keep the submitted value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var decision contract.LoopGateDecision
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			approveLoopRunFn: func(
+				_ context.Context, _, _ string, request contract.ApproveLoopRunRequest, _ agentidentity.Credentials,
+			) error {
+				decision = request.Decision
+				return nil
+			},
+		})
+		for _, tc := range []struct {
+			value contract.LoopGateDecision
+			want  string
+		}{
+			{contract.LoopGateDecisionApprove, "Loop active aprovado"},
+			{contract.LoopGateDecisionReject, "Loop active rejeitado"},
+			{contract.LoopGateDecisionRequestChanges, "Loop active com alterações solicitadas"},
+		} {
+			got, _, err := executeRootCommand(t, deps, "loop", "approve", "active", "--workspace", "alpha",
+				"--gate", "human-review", "--decision", string(tc.value))
+			if err != nil || strings.TrimSpace(got) != tc.want || decision != tc.value {
+				t.Fatalf("decision = %q, report = %q, err = %v", decision, got, err)
+			}
+		}
+	})
+
+	t.Run("Should keep the accepted decision tokens in the diagnostic", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopGateDecision("unknown")
+		assertErrorContains(t, err, "--decision must be approve, request_changes, or reject")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "use approve, request_changes ou reject em --decision") {
+			t.Fatalf("human error = %q", got)
 		}
 	})
 }

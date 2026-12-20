@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell";
 import { useState } from "react";
 
 import { isSessionRunning, useSessions } from "@/systems/session";
@@ -87,6 +90,8 @@ export function WorktreeRemoveDialogBoundary({
   worktree: WorktreePayload;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const remove = useRemoveWorktree(workspaceId, worktree.profile_name);
   const [forceRequested, setForceRequested] = useState(false);
   const [deleteBranch, setDeleteBranch] = useState(false);
@@ -103,7 +108,7 @@ export function WorktreeRemoveDialogBoundary({
         if (!open) onClose();
       }}
       worktree={worktree}
-      refusal={decodeWorktreeRefusal(remove.error)}
+      refusal={decodeWorktreeRefusal(remove.error, locale)}
       forceRequested={forceRequested}
       onRequestForce={() => setForceRequested(true)}
       boundSessions={{ running, idle: boundSessions.length - running }}
@@ -190,6 +195,8 @@ export function WorktreeMissingDialogBoundary({
   worktree: WorktreePayload;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const dismiss = useDismissWorktree(workspaceId, worktree.profile_name);
   const restore = useAdoptWorktree(workspaceId, worktree.profile_name);
   const [deleteBranch, setDeleteBranch] = useState(false);
@@ -204,11 +211,11 @@ export function WorktreeMissingDialogBoundary({
       outcome={
         dismiss.isSuccess
           ? dismiss.data
-            ? `${WORKTREE_DISMISS_RECORD_OUTCOME} ${describeBranchOutcome(dismiss.data)}`
-            : WORKTREE_DISMISS_OUTCOME
+            ? `${WORKTREE_DISMISS_RECORD_OUTCOME(locale)} ${describeBranchOutcome(dismiss.data, locale)}`
+            : WORKTREE_DISMISS_OUTCOME(locale)
           : null
       }
-      refusal={decodeWorktreeRefusal(dismiss.error ?? restore.error)}
+      refusal={decodeWorktreeRefusal(dismiss.error ?? restore.error, locale)}
       error={(dismiss.error ?? restore.error)?.message}
       isPending={dismiss.isPending || restore.isPending}
       deleteBranch={deleteBranch}
@@ -221,11 +228,11 @@ export function WorktreeMissingDialogBoundary({
   );
 }
 
-const WORKTREE_DISMISS_OUTCOME =
-  "Record dismissed. Files, branches, sessions and run history are preserved.";
+const WORKTREE_DISMISS_OUTCOME = (locale: Locale) =>
+  m.shell_record_dismissed_files_branches_sessions_and_run_history({}, { locale });
 
-const WORKTREE_DISMISS_RECORD_OUTCOME =
-  "Record dismissed. Files, sessions and run history are preserved.";
+const WORKTREE_DISMISS_RECORD_OUTCOME = (locale: Locale) =>
+  m.shell_record_dismissed_files_sessions_and_run_history_are({}, { locale });
 
 /** Adoption confirm/refusal for a selected discovered row (ADR-002). */
 export function WorktreeAdoptDialogBoundary({
@@ -239,6 +246,8 @@ export function WorktreeAdoptDialogBoundary({
   scopeId: string;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const adopt = useAdoptWorktree(workspaceId);
   return (
     <WorktreeAdoptDialog
@@ -247,7 +256,7 @@ export function WorktreeAdoptDialogBoundary({
         if (!open) onClose();
       }}
       discovered={discovered}
-      refusal={decodeWorktreeRefusal(adopt.error)}
+      refusal={decodeWorktreeRefusal(adopt.error, locale)}
       isAdopting={adopt.isPending}
       onConfirm={() =>
         adopt.mutate(

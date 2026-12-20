@@ -1,0 +1,47 @@
+---
+title: "compozy session label reorder"
+description: "Reordenar uma etiqueta de sessão"
+---
+
+## compozy session label reorder
+
+Reordenar uma etiqueta de sessão
+
+```
+compozy session label reorder <id>... [flags]
+```
+
+### Opções
+
+```
+      --group string         ID do grupo de destino
+  -h, --help                 ajuda para reorder
+      --if-revision string   Revisão esperada do catálogo (padrão: mais recente)
+      --ungrouped            Ordenar etiquetas avulsas
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session label reorder <id>... -o json
+```

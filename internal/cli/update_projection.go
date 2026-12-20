@@ -30,7 +30,7 @@ func completedUpdateRecord(
 		record.Runtime.Recommendation = ""
 		record.Runtime.DaemonRestarted = true
 		record.Runtime.LastError = ""
-		record.Runtime.Message = "Updated CompozyOS runtime to " + request.Runtime.ToVersion + " and restarted the daemon."
+		record.Runtime.Message = fmt.Sprintf(updatedRuntimeMessage, request.Runtime.ToVersion)
 	}
 	if request.App != nil && record.App != nil {
 		record.App.Status = compozyupdate.StatusStaged
@@ -142,7 +142,7 @@ func blockedUpdateRecord(
 			)
 		} else {
 			message = fmt.Sprintf(
-				"A runtime update is already in progress (holder pid %d). Retry after it completes.",
+				blockedRuntimeMessage,
 				operation.Holder.PID,
 			)
 		}

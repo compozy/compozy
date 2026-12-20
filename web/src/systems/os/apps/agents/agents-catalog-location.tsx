@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, RefreshCw } from "@compozy/ui/icons";
 
 import { Button, Empty, ListingPage } from "@compozy/ui";
@@ -8,6 +10,7 @@ import { useAgentsCatalogTopbar } from "./use-agents-catalog-topbar";
 import { AgentTeamPage, type AgentsFleetSearch } from "@/systems/agent";
 
 function AgentFleetErrorState({ onRetry }: { onRetry: () => void }) {
+  const locale = useLocale();
   return (
     <div
       className="flex min-h-0 flex-1 items-center justify-center py-10"
@@ -23,12 +26,12 @@ function AgentFleetErrorState({ onRetry }: { onRetry: () => void }) {
             variant="secondary"
           >
             <RefreshCw aria-hidden="true" />
-            Retry
+            {m.shell_apps_retry({}, { locale })}
           </Button>
         }
-        description="Couldn't load your agents. Check that CompozyOS is running, then try again."
+        description={m.shell_apps_couldnt_load_your_agents_check_that_compozy_os({}, { locale })}
         icon={AlertCircle}
-        title="Couldn't load agents"
+        title={m.shell_apps_couldnt_load_agents({}, { locale })}
       />
     </div>
   );

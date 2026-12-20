@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -61,11 +63,15 @@ export interface ToolCallRowProps extends Omit<React.ComponentProps<"div">, "tit
 }
 
 function ToolCallRowInput(props: ToolCallRowSectionProps) {
-  return <ToolCallRowSection slot="input" label="Input" {...props} />;
+  const locale = useLocale();
+  return <ToolCallRowSection slot="input" label={m.ui_controls_input({}, { locale })} {...props} />;
 }
 
 function ToolCallRowOutput(props: ToolCallRowSectionProps) {
-  return <ToolCallRowSection slot="output" label="Output" {...props} />;
+  const locale = useLocale();
+  return (
+    <ToolCallRowSection slot="output" label={m.ui_controls_output({}, { locale })} {...props} />
+  );
 }
 
 /**

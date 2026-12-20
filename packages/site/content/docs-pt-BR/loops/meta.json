@@ -1,0 +1,27 @@
+{
+    "title": "Loops",
+    "icon": "Repeat",
+    "pages": [
+        "index",
+        "---Uso---",
+        "catalog",
+        "running",
+        "executions",
+        "time-travel",
+        "human-requests",
+        "failure-handling",
+        "ratchet",
+        "goals",
+        "configure",
+        "---Criação---",
+        "authoring",
+        "visual-editor",
+        "---Referência---",
+        "dsl-reference",
+        "goal-node",
+        "reference-grammar",
+        "guardrails",
+        "hooks",
+        "extensions"
+    ]
+}

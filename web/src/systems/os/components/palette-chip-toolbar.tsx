@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 
 export interface PaletteChipToolbarItem {
@@ -19,6 +20,7 @@ export function PaletteChipToolbar({
   onSelect: (id: string) => void;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
   return (
     <div
       aria-label={label}
@@ -26,7 +28,7 @@ export function PaletteChipToolbar({
       role="toolbar"
     >
       {chips.map(chip => {
-        const countLabel = chip.count == null ? null : String(chip.count);
+        const countLabel = chip.count == null ? null : chip.count.toLocaleString(locale);
         return (
           <Pill
             key={chip.id}

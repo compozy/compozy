@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { getLocale, type Locale } from "@compozy/i18n";
+import { localeFormatter } from "./locale-formatter";
 /**
  * Time formatters consumed by the `<Time>` primitive. Lives inside `@compozy/ui`
  * because the primitive must respect the package boundary (no `web/` imports).
@@ -13,7 +16,7 @@ const RELATIVE_THRESHOLDS = [
   { limit: 604_800_000, divisor: 86_400_000, unit: "d" }, // < 1 week → days
 ] as const;
 
-const ABSOLUTE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+const absoluteFormatter = localeFormatter(Intl.DateTimeFormat, {
   year: "numeric",
   month: "short",
   day: "numeric",
@@ -35,7 +38,11 @@ function parseIso(iso: string): number | null {
  * render as `"in 5m"`. Invalid ISO strings render the `—` sentinel so callers
  * never see a thrown exception in render.
  */
-export function formatRelativeTime(iso: string, now: number = Date.now()): string {
+export function formatRelativeTime(
+  iso: string,
+  now: number = Date.now(),
+  locale = getLocale()
+): string {
   const target = parseIso(iso);
   if (target === null) return FALLBACK;
 
@@ -43,18 +50,32 @@ export function formatRelativeTime(iso: string, now: number = Date.now()): strin
   const absMs = Math.abs(deltaMs);
   const future = deltaMs < 0;
 
-  if (absMs < 30_000) return "just now";
+  if (absMs < 30_000) return m.ui_just_now({}, { locale });
 
   for (const { limit, divisor, unit } of RELATIVE_THRESHOLDS) {
     if (absMs < limit) {
       const value = Math.max(1, Math.floor(absMs / divisor));
-      return future ? `in ${value}${unit}` : `${value}${unit} ago`;
+      const suffix = unit === "m" ? m.ui_unit_minute({}, { locale }) : unit;
+      return future
+        ? m.ui_relative_future({ value, suffix }, { locale })
+        : m.ui_relative_past({ value, suffix }, { locale });
     }
   }
 
   const weeks = Math.floor(absMs / 604_800_000);
-  if (weeks < 5) return future ? `in ${weeks}w` : `${weeks}w ago`;
-  return formatAbsoluteTime(iso);
+  if (weeks < 5)
+    return future
+      ? m.ui_future_weeks({ weeks }, { locale })
+      : m.ui_past_weeks({ weeks }, { locale });
+  return formatAbsoluteTime(iso, locale);
+}
+
+function shortUnit(unit: string, value: number, locale: Locale) {
+  if (unit === "m") return m.ui_unit_minute({}, { locale });
+  if (unit === "w") return m.ui_unit_week({}, { locale });
+  if (unit === "mo")
+    return value === 1 ? m.ui_unit_month({}, { locale }) : m.ui_unit_months({}, { locale });
+  return unit;
 }
 
 const COMPACT_THRESHOLDS = [
@@ -70,31 +91,38 @@ const COMPACT_THRESHOLDS = [
  * then `"5m"`, `"2h"`, `"3d"`, `"2w"`, `"4mo"`, `"1y"`. No `"ago"` suffix; a
  * future timestamp reads `"in 5m"`. Invalid ISO strings render the `—` sentinel.
  */
-export function formatCompactRelativeTime(iso: string, now: number = Date.now()): string {
+export function formatCompactRelativeTime(
+  iso: string,
+  now: number = Date.now(),
+  locale = getLocale()
+): string {
   const target = parseIso(iso);
   if (target === null) return FALLBACK;
 
   const deltaMs = now - target;
   const absMs = Math.abs(deltaMs);
-  if (absMs < 60_000) return "now";
+  if (absMs < 60_000) return m.ui_now({}, { locale });
 
   const unitFor = (): string => {
     for (const { limit, divisor, unit } of COMPACT_THRESHOLDS) {
-      if (absMs < limit) return `${Math.max(1, Math.floor(absMs / divisor))}${unit}`;
+      if (absMs < limit) {
+        const count = Math.max(1, Math.floor(absMs / divisor));
+        return `${count}${shortUnit(unit, count, locale)}`;
+      }
     }
-    return `${Math.floor(absMs / 31_536_000_000)}y`;
+    return `${Math.floor(absMs / 31_536_000_000)}${m.ui_unit_year({}, { locale })}`;
   };
-  return deltaMs < 0 ? `in ${unitFor()}` : unitFor();
+  return deltaMs < 0 ? m.ui_compact_future({ unitFor: unitFor() }, { locale }) : unitFor();
 }
 
 /**
- * Renders an absolute timestamp using the runtime's default locale settings.
+ * Renders an absolute timestamp using the selected locale.
  * Invalid ISO strings render the `—` sentinel.
  */
-export function formatAbsoluteTime(iso: string): string {
+export function formatAbsoluteTime(iso: string, locale = getLocale()): string {
   const target = parseIso(iso);
   if (target === null) return FALLBACK;
-  return ABSOLUTE_FORMATTER.format(new Date(target));
+  return absoluteFormatter(locale).format(new Date(target));
 }
 
 export interface FormatDurationOptions {
@@ -103,6 +131,7 @@ export interface FormatDurationOptions {
    * ("12m 05s", "1h 00m"), so a ticking value keeps its width.
    */
   padded?: boolean;
+  locale?: Locale;
 }
 
 /**
@@ -112,6 +141,7 @@ export interface FormatDurationOptions {
  */
 export function formatDuration(ms: number, options: FormatDurationOptions = {}): string {
   if (!Number.isFinite(ms) || ms <= 0) return "0s";
+  const locale = options.locale ?? getLocale();
   const total = Math.floor(ms / 1_000);
   const days = Math.floor(total / 86_400);
   const hours = Math.floor((total % 86_400) / 3_600);
@@ -122,7 +152,7 @@ export function formatDuration(ms: number, options: FormatDurationOptions = {}):
   const units = [
     { value: days, suffix: "d" },
     { value: hours, suffix: "h" },
-    { value: minutes, suffix: "m" },
+    { value: minutes, suffix: m.ui_unit_minute({}, { locale }) },
     { value: seconds, suffix: "s" },
   ];
   if (options.padded) {
@@ -131,13 +161,13 @@ export function formatDuration(ms: number, options: FormatDurationOptions = {}):
     const head = units[lead]!;
     const next = units[lead + 1];
     return next
-      ? `${head.value}${head.suffix} ${String(next.value).padStart(2, "0")}${next.suffix}`
-      : `${head.value}${head.suffix}`;
+      ? `${head.value.toLocaleString(locale)}${head.suffix} ${String(next.value).padStart(2, "0")}${next.suffix}`
+      : `${head.value.toLocaleString(locale)}${head.suffix}`;
   }
   const formatted = units
     .filter(unit => unit.value > 0)
     .slice(0, 2)
-    .map(unit => `${unit.value}${unit.suffix}`);
+    .map(unit => `${unit.value.toLocaleString(locale)}${unit.suffix}`);
   return formatted.join(" ") || "0s";
 }
 

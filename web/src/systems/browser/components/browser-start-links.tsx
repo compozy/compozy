@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { Button, ListGroup, ListingRow } from "@compozy/ui";
 import { browserLocation } from "../lib/browser-address";
 import type { StartLink } from "./browser-start-page";
@@ -14,6 +16,8 @@ export function QuickLinks({
   onOpen: (url: string) => void;
   onJournal?: () => void;
 }) {
+  const locale = useLocale();
+
   if (!links.length) return null;
   return (
     <ListGroup label={title}>
@@ -41,7 +45,7 @@ export function QuickLinks({
       ))}
       {onJournal && (
         <Button variant="ghost" size="sm" className="mt-2 self-start" onClick={onJournal}>
-          Show all in Journal
+          {m.browser_show_all_in_journal({}, { locale })}
         </Button>
       )}
     </ListGroup>

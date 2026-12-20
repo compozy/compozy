@@ -112,7 +112,7 @@ func prepareExtensionCLIInputs(
 			catalogInstall := request.Source == contract.InstallExtensionSourceCurated ||
 				request.Source == contract.InstallExtensionSourceMarketplace
 			if catalogInstall && request.ExpectedDigest == "" {
-				return InstallExtensionRequest{}, errors.New("cli: current extension listing has no acquisition digest")
+				return InstallExtensionRequest{}, cliErrorf("cli: current extension listing has no acquisition digest")
 			}
 			request.Inputs, err = mergeExtensionInputFlags(values, flags.values, types)
 			if err != nil {
@@ -165,6 +165,22 @@ func extensionCLIInputMetadata(
 	return &preview, types, nil
 }
 
+func renderExtensionInputExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	input, ok := errors.AsType[*extensionpkg.InputValidationError](err)
+	if !ok || input == nil || input.Error() != err.Error() {
+		return "", false
+	}
+	reason := input.Reason
+	if text, found := portugueseOutput()["extension_input."+reason]; found {
+		reason = text
+	}
+	message := fmt.Sprintf(humanLabel("extension: input %q: %s"), input.InputID, reason)
+	return humanLabel(humanErrorPrefix) + message, true
+}
+
 func mergeExtensionInputFlags(
 	values map[string]extensioninput.Value, flags []string, types map[string]string,
 ) (map[string]extensioninput.Value, error) {
@@ -172,7 +188,7 @@ func mergeExtensionInputFlags(
 		id, value, found := strings.Cut(flag, "=")
 		id = strings.TrimSpace(id)
 		if !found || id == "" {
-			return nil, errors.New("cli: --input requires id=value")
+			return nil, cliErrorf("cli: --input requires id=value")
 		}
 		inputType, known := types[id]
 		if !known {
@@ -180,7 +196,7 @@ func mergeExtensionInputFlags(
 		}
 		raw, err := json.Marshal(value)
 		if err != nil {
-			return nil, fmt.Errorf("cli: encode input %q", id)
+			return nil, cliErrorf("cli: encode input %q", id)
 		}
 		if inputType == "boolean" {
 			raw = json.RawMessage(value)
@@ -206,22 +222,22 @@ func readExtensionInputFile(path string) (map[string]extensioninput.Value, error
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("cli: open input file: %w", err)
+		return nil, wrapCLIError("cli: open input file", err)
 	}
 	defer file.Close()
 	const maxInputFileBytes = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(file, maxInputFileBytes+1))
 	if err != nil || len(data) > maxInputFileBytes {
-		return nil, errors.New("cli: input file could not be read within the 1 MB limit")
+		return nil, cliErrorf("cli: input file could not be read within the 1 MB limit")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var values map[string]extensioninput.Value
 	if decoder.Decode(&values) != nil || values == nil {
-		return nil, errors.New("cli: input file must be a JSON object of {value} or {vault_ref} envelopes")
+		return nil, cliErrorf("cli: input file must be a JSON object of {value} or {vault_ref} envelopes")
 	}
 	if decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("cli: input file must contain exactly one JSON object")
+		return nil, cliErrorf("cli: input file must contain exactly one JSON object")
 	}
 	for id, value := range values {
 		if strings.TrimSpace(id) == "" || (len(value.Value) > 0) == (value.VaultRef != nil) {

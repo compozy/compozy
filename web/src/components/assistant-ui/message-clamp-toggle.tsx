@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 
 /** The quiet "Show more" / "Show less" under a clamped body; absent when nothing is clamped. */
@@ -14,6 +16,8 @@ export function MessageClampToggle({
   className?: string;
   testId: string;
 }) {
+  const locale = useLocale();
+
   if (!clampable) return null;
   return (
     <Button
@@ -28,7 +32,7 @@ export function MessageClampToggle({
         className
       )}
     >
-      {expanded ? "Show less" : "Show more"}
+      {expanded ? m.web_chat_show_less({}, { locale }) : m.web_chat_show_more({}, { locale })}
     </Button>
   );
 }

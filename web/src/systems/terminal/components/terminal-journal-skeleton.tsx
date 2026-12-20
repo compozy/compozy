@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Skeleton, SkeletonRegion, SkeletonText, TableCell, TableRow } from "@compozy/ui";
 
 import { TerminalJournalTableFrame } from "./terminal-journal-columns";
@@ -18,8 +20,13 @@ const JOURNAL_ROWS = [
  * outcome over code). One busy status for the table; the toolbar above it stays live.
  */
 export function TerminalJournalTableSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion className="flex min-h-0 min-w-0 flex-1" label="Loading the journal">
+    <SkeletonRegion
+      className="flex min-h-0 min-w-0 flex-1"
+      label={m.terminal_loading_the_journal({}, { locale })}
+    >
       <TerminalJournalTableFrame loading>
         {JOURNAL_ROWS.map(row => (
           <TableRow className="hover:bg-transparent" key={row.id}>

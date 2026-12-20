@@ -18,13 +18,13 @@ var (
 )
 
 type AuthAccount struct {
-	ID, Email, Name, State string
-	MarketingOptIn         bool
-	CloudRoutesMax         int32
+	ID, Email, Name, State, Locale string
+	MarketingOptIn                 bool
+	CloudRoutesMax                 int32
 }
 
 func mapAuthAccount(a sqlcgen.Account) AuthAccount {
-	return AuthAccount{ID: a.ID, Email: a.Email, Name: a.Name, State: a.State,
+	return AuthAccount{ID: a.ID, Email: a.Email, Name: a.Name, State: a.State, Locale: a.Locale.String,
 		MarketingOptIn: a.MarketingOptIn, CloudRoutesMax: a.CloudRoutesMax}
 }
 
@@ -39,6 +39,7 @@ func (q *Queries) AuthAccountDeleted(ctx context.Context, id string) (bool, erro
 
 type VerifiedIdentity struct {
 	Provider, Subject, Email, Name string
+	Locale                         string // The Cloud sign-in page supplies the language, independent of provider claims.
 }
 
 // LockIdentityAccount resolves the provider subject before considering an email match.
@@ -90,10 +91,10 @@ func (q *Queries) SaveIdentity(
 	if errors.Is(authLookupError(err), ErrAuthNotFound) {
 		return ErrIdentityRace
 	}
-	if err != nil || account.Email == identity.Email {
+	if err != nil || (account.Email == identity.Email && account.Locale == identity.Locale) {
 		return err
 	}
-	if account.MarketingOptIn {
+	if account.MarketingOptIn && account.Email != identity.Email {
 		for _, address := range []string{account.Email, identity.Email} {
 			if err := q.generated.TrackMarketingAddress(ctx, sqlcgen.TrackMarketingAddressParams{
 				AccountID: account.ID, Email: address,
@@ -102,9 +103,11 @@ func (q *Queries) SaveIdentity(
 			}
 		}
 	}
-	err = q.generated.UpdateAuthAccountEmail(
+	err = q.generated.UpdateAuthAccountProfile(
 		ctx,
-		sqlcgen.UpdateAuthAccountEmailParams{ID: account.ID, Email: identity.Email, AsOf: timestamp(now)},
+		sqlcgen.UpdateAuthAccountProfileParams{
+			ID: account.ID, Email: identity.Email, Locale: authText(identity.Locale), AsOf: timestamp(now),
+		},
 	)
 	if constraint, ok := errors.AsType[*pgconn.PgError](err); ok && constraint.Code == "23505" {
 		return ErrIdentityConflict

@@ -1,0 +1,53 @@
+---
+title: "compozy skill"
+description: "Gerenciar AgentSkills locais"
+---
+
+## compozy skill
+
+Gerenciar AgentSkills locais
+
+```
+compozy skill [flags]
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para skill
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                            | Descrição                                                                   |
+| -------------------------------------------------- | --------------------------------------------------------------------------- |
+| [compozy skill create](/docs/cli/skill/create)     | Criar a estrutura de uma nova skill do workspace                            |
+| [compozy skill disable](/docs/cli/skill/disable)   | Desativar uma skill gerenciada pelo daemon                                  |
+| [compozy skill enable](/docs/cli/skill/enable)     | Ativar uma skill gerenciada pelo daemon                                     |
+| [compozy skill expose](/docs/cli/skill/expose)     | Disponibilizar uma skill nos diretórios raiz dos providers                  |
+| [compozy skill info](/docs/cli/skill/info)         | Inspecionar metadados e recursos de uma skill instalada                     |
+| [compozy skill list](/docs/cli/skill/list)         | Listar skills disponíveis localmente                                        |
+| [compozy skill sources](/docs/cli/skill/sources)   | Mostrar origens configuradas de skills e diagnóstico de descoberta          |
+| [compozy skill unexpose](/docs/cli/skill/unexpose) | Remover os links gerenciados de uma skill nos diretórios raiz dos providers |
+| [compozy skill view](/docs/cli/skill/view)         | Ler uma skill ou um de seus arquivos de recursos                            |
+| [compozy skill where](/docs/cli/skill/where)       | Mostrar todos os caminhos usados na resolução de skills                     |

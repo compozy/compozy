@@ -166,7 +166,36 @@ func (s *Service) fillRows(ctx context.Context, scope Scope, tree *extensionprot
 	})
 }
 
+// TextFormat localizes host labels and numbers without rewriting extension content.
+// Its zero value produces the English text used by the read protocol.
+type TextFormat struct {
+	Label        func(string) string
+	Number       func(string) string
+	SessionState func(string) string
+	Quantity     func(int64, string, string) string
+}
+
+func (f TextFormat) label(source string) string {
+	if f.Label != nil {
+		return f.Label(source)
+	}
+	return source
+}
+
+func (f TextFormat) number(value any) string {
+	text := fmt.Sprint(value)
+	if f.Number != nil {
+		return f.Number(text)
+	}
+	return text
+}
+
 func renderText(tree *extensionprotocol.Panel) string {
+	return TextFormat{}.Render(tree)
+}
+
+// Render walks the same blocks as the daemon, without touching the wire tree.
+func (f TextFormat) Render(tree *extensionprotocol.Panel) string {
 	var text strings.Builder
 	line := func(value string) {
 		if value != "" {
@@ -180,8 +209,8 @@ func renderText(tree *extensionprotocol.Panel) string {
 			line(block.State.Word)
 		}
 		line(block.Text)
-		renderBlockLabels(block, line)
-		renderAttention(block.Attention, line)
+		f.renderBlockLabels(block, line)
+		f.renderAttention(block.Attention, line)
 
 		for _, group := range block.Groups {
 			line(group.Title)
@@ -189,10 +218,13 @@ func renderText(tree *extensionprotocol.Panel) string {
 				line(row.Title)
 				line(row.Subtitle)
 				if row.Session != nil {
-					if row.Session.Available {
+					switch {
+					case !row.Session.Available:
+						line(f.label("Session unavailable"))
+					case f.SessionState != nil:
+						line(f.SessionState(row.Session.State))
+					default:
 						line(row.Session.State)
-					} else {
-						line("Session unavailable")
 					}
 				}
 			})
@@ -206,17 +238,17 @@ func renderText(tree *extensionprotocol.Panel) string {
 				}
 			}
 		}
-		renderUnavailableAttention(block.Attention, line)
+		f.renderUnavailableAttention(block.Attention, line)
 		return true
 	}}
 	walker.walk(tree)
 	return strings.TrimSpace(text.String())
 }
 
-func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
+func (f TextFormat) renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 	line(block.Hint)
 	line(block.Label)
-	if renderVisualization(block, line) {
+	if f.renderVisualization(block, line) {
 		return
 	}
 	line(renderSpans(block.Spans))
@@ -224,11 +256,14 @@ func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 		var value string
 		if err := json.Unmarshal(metric.Value, &value); err != nil {
 			value = string(metric.Value)
+			if value != "" && (value[0] == '-' || value[0] >= '0' && value[0] <= '9') {
+				value = f.number(value)
+			}
 		}
 		line(metric.Label + ": " + value)
 	}
 	for _, segment := range block.Segments {
-		line(fmt.Sprintf("%s: %g", segment.Label, segment.Value))
+		line(segment.Label + ": " + f.number(segment.Value))
 	}
 	for _, field := range block.Fields {
 		line(field.Label)

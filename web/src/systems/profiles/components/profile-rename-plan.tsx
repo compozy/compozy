@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, CircleSlash, HardDrive, Moon } from "@compozy/ui/icons";
 
 import { Checkbox, cn, Skeleton, SkeletonText } from "@compozy/ui";
@@ -43,6 +45,7 @@ export function ProfileRenamePlan({
   acceptedRepos,
   onToggleRepo,
 }: ProfileRenamePlanProps) {
+  const locale = useLocale();
   const target = newName.trim();
   const accepted = new Set(acceptedRepos);
   return (
@@ -51,7 +54,10 @@ export function ProfileRenamePlan({
       data-testid="profile-rename-plan"
     >
       {plan.machine_folders.length > 0 ? (
-        <Tier title="Machine folders" tag="automatic">
+        <Tier
+          title={m.profiles_machine_folders({}, { locale })}
+          tag={m.profiles_automatic({}, { locale })}
+        >
           {plan.machine_folders.map(folder => (
             <div key={folder} className={ROW_CLASS}>
               <HardDrive aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
@@ -63,7 +69,10 @@ export function ProfileRenamePlan({
         </Tier>
       ) : null}
       {plan.repo_candidates.length > 0 ? (
-        <Tier title="Repo folders" tag="your choice — pending changes to commit">
+        <Tier
+          title={m.profiles_repo_folders({}, { locale })}
+          tag={m.profiles_your_choice_pending_changes_to_commit({}, { locale })}
+        >
           {plan.repo_candidates.map(candidate => (
             <label
               key={candidate.workspace_id}
@@ -73,7 +82,10 @@ export function ProfileRenamePlan({
               <Checkbox
                 checked={accepted.has(candidate.workspace_id)}
                 onCheckedChange={() => onToggleRepo(candidate.workspace_id)}
-                aria-label={`Rename the folder in ${candidate.workspace}`}
+                aria-label={m.profiles_rename_the_folder_in(
+                  { workspace: candidate.workspace },
+                  { locale }
+                )}
               />
               <span>{candidate.workspace}</span>
               <span aria-hidden="true">·</span>
@@ -83,7 +95,10 @@ export function ProfileRenamePlan({
         </Tier>
       ) : null}
       {plan.dormant_placements.length > 0 ? (
-        <Tier title="Extension placements" tag="informational">
+        <Tier
+          title={m.profiles_extension_placements({}, { locale })}
+          tag={m.profiles_informational({}, { locale })}
+        >
           {plan.dormant_placements.map(placement => (
             <div
               key={`${placement.extension}-${placement.resource}`}
@@ -92,20 +107,29 @@ export function ProfileRenamePlan({
             >
               <Moon aria-hidden="true" className="size-3.5 shrink-0" />
               <span>
-                {placement.extension} content for {placement.profile} will sleep until a profile
-                uses that name again
+                {m.profiles_content_for_will_sleep_until_a_profile_uses(
+                  { extension: placement.extension, profile: placement.profile },
+                  { locale }
+                )}
               </span>
             </div>
           ))}
         </Tier>
       ) : null}
       {plan.vault_ref_rewrites > 0 ? (
-        <Tier title="Stored references" tag="automatic">
+        <Tier
+          title={m.profiles_stored_references({}, { locale })}
+          tag={m.profiles_automatic({}, { locale })}
+        >
           <div className={ROW_CLASS}>
             <CircleSlash aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
             <span>
-              {plan.vault_ref_rewrites} credential reference
-              {plan.vault_ref_rewrites === 1 ? "" : "s"} repointed
+              {plan.vault_ref_rewrites === 1
+                ? m.profiles_1_credential_reference_repointed({}, { locale })
+                : m.profiles_credential_references_repointed(
+                    { vault_ref_rewrites: plan.vault_ref_rewrites.toLocaleString(locale) },
+                    { locale }
+                  )}
             </span>
           </div>
         </Tier>

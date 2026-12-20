@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -83,23 +84,26 @@ export class LabeledCatalogGateStore {
       if (event.type === "removed" || event.type === "observerRemoved") {
         this.checkResetTimersAfterRemoval();
       }
-      const shouldEmit = dispatchLabeledCatalogCacheEvent({
-        event,
-        queryClient: this.queryClient,
-        state: this.state,
-        headDenials: this.headDenials,
-        computerDenials: this.computerDenials,
-        nextEventEpoch: () => {
-          this.eventEpoch += 1;
-          return this.eventEpoch;
+      const shouldEmit = dispatchLabeledCatalogCacheEvent(
+        {
+          event,
+          queryClient: this.queryClient,
+          state: this.state,
+          headDenials: this.headDenials,
+          computerDenials: this.computerDenials,
+          nextEventEpoch: () => {
+            this.eventEpoch += 1;
+            return this.eventEpoch;
+          },
+          recordAndPurgeFamily: (targetInfo, targetErr) =>
+            this.recordAndPurgeFamily(targetInfo, targetErr),
+          recordSelectorDenial: (cid, selectorHash, targetErr) =>
+            this.recordSelectorDenial(cid, selectorHash, targetErr),
+          recordHeadDenialIfHead: (targetInfo, targetQuery) =>
+            this.recordHeadDenialIfHead(targetInfo, targetQuery),
         },
-        recordAndPurgeFamily: (targetInfo, targetErr) =>
-          this.recordAndPurgeFamily(targetInfo, targetErr),
-        recordSelectorDenial: (cid, selectorHash, targetErr) =>
-          this.recordSelectorDenial(cid, selectorHash, targetErr),
-        recordHeadDenialIfHead: (targetInfo, targetQuery) =>
-          this.recordHeadDenialIfHead(targetInfo, targetQuery),
-      });
+        getLocale()
+      );
       if (shouldEmit) this.emit();
     });
     seedPreexistingDeniedHeads(queryClient, (computerId, profileId) => {
@@ -307,18 +311,21 @@ export class LabeledCatalogGateStore {
     error?: unknown,
     queryKey?: readonly unknown[]
   ): void {
-    const changed = applyLabeledCatalogSet({
-      queryClient: this.queryClient,
-      state: this.state,
-      computerDenials: this.computerDenials,
-      gateHash,
-      entry,
-      error,
-      queryKey,
-      purgeFamily: (hash, family, err) => this.purgeFamily(hash, family, err),
-      recordSelectorDenial: (cid, selectorHash, err) =>
-        this.recordSelectorDenial(cid, selectorHash, err),
-    });
+    const changed = applyLabeledCatalogSet(
+      {
+        queryClient: this.queryClient,
+        state: this.state,
+        computerDenials: this.computerDenials,
+        gateHash,
+        entry,
+        error,
+        queryKey,
+        purgeFamily: (hash, family, err) => this.purgeFamily(hash, family, err),
+        recordSelectorDenial: (cid, selectorHash, err) =>
+          this.recordSelectorDenial(cid, selectorHash, err),
+      },
+      getLocale()
+    );
     if (changed) this.emit();
   }
 
@@ -345,7 +352,8 @@ export class LabeledCatalogGateStore {
       filters,
       currentEntry,
       this.state,
-      this.computerDenials
+      this.computerDenials,
+      getLocale()
     );
     if (
       action.kind === "link_denied" &&
@@ -387,20 +395,23 @@ export class LabeledCatalogGateStore {
     );
     if (transitioned) {
       this.profileResetCount += 1;
-      resetProfileLabeledQueries({
-        queryClient: this.queryClient,
-        computerId: info.computerId,
-        profileId: info.filters.profile,
-        triggeringQueryHash: query.queryHash,
-        deniedSelectors: this.state.deniedSelectors,
-        pendingTimers: this.pendingResetTimers,
-        onResetQuery: resetInfo => {
-          const entry = this.state.entries.get(resetInfo.gateHash);
-          if (entry && entry.kind !== "denied") {
-            deleteLabeledGateState(this.state, resetInfo.gateHash);
-          }
+      resetProfileLabeledQueries(
+        {
+          queryClient: this.queryClient,
+          computerId: info.computerId,
+          profileId: info.filters.profile,
+          triggeringQueryHash: query.queryHash,
+          deniedSelectors: this.state.deniedSelectors,
+          pendingTimers: this.pendingResetTimers,
+          onResetQuery: resetInfo => {
+            const entry = this.state.entries.get(resetInfo.gateHash);
+            if (entry && entry.kind !== "denied") {
+              deleteLabeledGateState(this.state, resetInfo.gateHash);
+            }
+          },
         },
-      });
+        getLocale()
+      );
     }
     return transitioned;
   }
@@ -423,7 +434,8 @@ export class LabeledCatalogGateStore {
       gateHash,
       meta.prefix,
       meta.isMultiPage,
-      err
+      err,
+      getLocale()
     );
   }
 
@@ -435,7 +447,8 @@ export class LabeledCatalogGateStore {
       cid,
       selectorHash,
       error,
-      this.eventEpoch
+      this.eventEpoch,
+      getLocale()
     );
   }
 

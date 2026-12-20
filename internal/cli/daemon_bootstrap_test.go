@@ -2279,3 +2279,209 @@ func TestDaemonBootstrapDesktopHandoff(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapEventLanguage(t *testing.T) {
+	t.Run("Should translate migration progress only for human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		progress := contract.RestartProgress{Stage: "active", Completed: 1, Total: 4}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "Preparação: Atualizando os dados do CompozyOS (25%).\n" {
+			t.Fatalf("human progress = %q", got)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSONL)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeBootstrapMigrationProgress(cmd, progress); err != nil {
+			t.Fatal(err)
+		}
+		var event bootstrapEvent
+		if err := json.Unmarshal(out.Bytes(), &event); err != nil || event.Phase != bootstrapPhaseProvision ||
+			event.Message != "Upgrading CompozyOS data (25%)." || event.Migration != "active" {
+			t.Fatalf("JSONL = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should preserve details that match a product progress message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		cause := errors.New(bootstrapUpgradeMessage)
+		err := writeBootstrapFailure(cmd, bootstrapPhaseStart, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || out.String() != "Inicialização: "+cause.Error()+"\n" {
+			t.Fatalf("event = %q, err = %v", out.String(), err)
+		}
+	})
+}
+
+func TestBootstrapProvisionLanguage(t *testing.T) {
+	t.Run("Should show the missing bundle path and keep the original event message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "running")
+		cause := provisionBundledRuntime(path, filepath.Join(dir, "target"))
+		assertErrorContains(t, cause, "is missing or is not a regular file")
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		err := writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || !strings.Contains(out.String(), "o runtime incluído em") ||
+			!strings.Contains(out.String(), path) {
+			t.Fatalf("human event = %q, err = %v", out.String(), err)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSON)); err != nil {
+			t.Fatal(err)
+		}
+		err = writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		var event bootstrapEvent
+		if !errors.Is(err, cause) || json.Unmarshal(out.Bytes(), &event) != nil || event.Message != cause.Error() {
+			t.Fatalf("JSON event = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should identify the path that blocks a recovery copy", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active")
+		writeFile(t, path, "running")
+		_, err := bootstrapReplacementBackupPath(filepath.Join(path, "binary"))
+		assertErrorContains(t, err, "is not a directory")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, path) || !strings.Contains(got, "não é uma pasta") {
+			t.Fatalf("human backup error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapCompatibilityLanguage(t *testing.T) {
+	t.Run("Should keep the required version and structured compatibility reason", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateBootstrapCompatibility(DaemonStatus{Version: "1.0.0"}, ">=2.0.0", "")
+		failure, ok := errors.AsType[*bootstrapCompatibilityFailure](err)
+		if !ok || failure.Reason != "runtime_below_minimum" || failure.Needed != ">=2.0.0" {
+			t.Fatalf("compatibility error = %v", err)
+		}
+		assertErrorContains(t, err, "runtime 1.0.0 does not satisfy >=2.0.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 1.0.0 não atende ao requisito >=2.0.0") {
+			t.Fatalf("human requirement = %q", got)
+		}
+	})
+
+	t.Run("Should retain the installed and minimum desktop versions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := DaemonStatus{Version: "2.2.0", MinAppVersion: "2.1.0"}
+		err := validateBootstrapCompatibility(status, ">=1.0.0", "1.9.0")
+		assertErrorContains(t, err, "installed app is 1.9.0")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o runtime 2.2.0 exige o app CompozyOS 2.1.0") ||
+			!strings.Contains(got, "A versão instalada é 1.9.0") {
+			t.Fatalf("human version error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapServiceLanguage(t *testing.T) {
+	t.Run("Should preserve the ownership exit code and recovery command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := withCommandExitCode(service.ConflictExitCode, service.ErrDaemonConflict)
+		var stderr bytes.Buffer
+		code := writeExecutionError(&stderr, []string{"service", "install"}, err)
+		if code != service.ConflictExitCode || !strings.Contains(stderr.String(), "um daemon fora do serviço") ||
+			!strings.Contains(
+				stderr.String(),
+				"compozy daemon stop",
+			) || !strings.Contains(err.Error(), service.ConflictMessage) {
+			t.Fatalf("conflict = %d, %q, %v", code, stderr.String(), err)
+		}
+	})
+	t.Run("Should retain a quoted path and the system error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("active")
+		original := fmt.Errorf("service: write %q: %w", "/tmp/with: space", cause)
+		err := serviceOperationError(original)
+		if err.Error() != original.Error() || !errors.Is(err, original) || !errors.Is(err, cause) {
+			t.Fatalf("service error = %v", err)
+		}
+		if got := humanCLIErrorText(err); got != "service: falha ao gravar \"/tmp/with: space\": active" {
+			t.Fatalf("service message = %q", got)
+		}
+	})
+	t.Run("Should retain the systemd failure on the PID lookup path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		manager := &testUserService{queryPID: func(context.Context) (int, error) {
+			return 0, fmt.Errorf("service: read systemd main PID: %w", os.ErrNotExist)
+		}}
+		_, err := checkedServicePID(t.Context(), commandDeps{}, compozyconfig.HomePaths{}, manager)
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(humanCLIErrorText(err), "PID principal do systemd") {
+			t.Fatalf("service PID error = %v", err)
+		}
+	})
+	t.Run("Should preserve the service timeout sentinel", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		wait := serviceBootWait{}
+		err := wait.observe(0)
+		if !errors.Is(err, errServiceDidNotStart) || !strings.Contains(err.Error(), "user service did not start") {
+			t.Fatalf("service timeout = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "o serviço de usuário não iniciou um daemon") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+
+	t.Run("Should keep the lock owner PID and localize the nested failure", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &bootstrapLockOwnerBusy{pid: 1234, cause: errLocalDaemonAlreadyRunning}
+		if !errors.Is(err, errLocalDaemonAlreadyRunning) || !strings.Contains(err.Error(), "daemon already running") {
+			t.Fatalf("lock error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "pid=1234 mantém o bloqueio do runtime") ||
+			!strings.Contains(got, "o daemon já está em execução") {
+			t.Fatalf("human lock error = %q", got)
+		}
+	})
+}
+
+func TestBootstrapReadinessLanguage(t *testing.T) {
+	t.Run("Should keep the accepted readiness values in the localized error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseBootstrapReadyPhase("active")
+		assertErrorContains(t, err, `--ready-phase "active" is invalid; use "ready" or "serving"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `valor inválido para --ready-phase: "active". Use "ready" ou "serving"`) {
+			t.Fatalf("human phase = %q", got)
+		}
+	})
+
+	t.Run("Should preserve the runtime path and cause for a single attempt", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := enrichBootstrapStartFailure(mustTestHomePaths(t), "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, `runtime "active" did not become ready after 1 attempts: context deadline exceeded`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(got, `o runtime "active" não ficou pronto após 1 tentativa: tempo limite excedido`) {
+			t.Fatalf("human attempts = %q", got)
+		}
+	})
+
+	t.Run("Should format fractional seconds only for human timeouts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := bootstrapMutationTimeout(1500*time.Millisecond, errors.New("active"))
+		assertErrorContains(t, err, "did not finish within 1.5s; inspect the runtime log before retrying: active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não terminou em 1,5s.") || !strings.HasSuffix(got, ": active") {
+			t.Fatalf("human timeout = %q", got)
+		}
+	})
+}

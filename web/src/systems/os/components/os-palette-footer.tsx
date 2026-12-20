@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Kbd } from "@compozy/ui";
@@ -54,6 +56,7 @@ export function OsPaletteFooter({
   actionsChord,
   className,
 }: OsPaletteFooterProps) {
+  const locale = useLocale();
   return (
     <div
       data-testid="os-palette-footer"
@@ -62,17 +65,17 @@ export function OsPaletteFooter({
         className
       )}
     >
-      <Hint keys="↑↓">move</Hint>
+      <Hint keys="↑↓">{m.shell_move({}, { locale })}</Hint>
       <Hint keys="⏎">{enterHint}</Hint>
       {actionsChord === undefined ? null : (
         <Hint chords keys={actionsChord}>
-          actions
+          {m.shell_actions({}, { locale })}
         </Hint>
       )}
-      {hasFilters === true ? <Hint keys="⇥">filters</Hint> : null}
+      {hasFilters === true ? <Hint keys="⇥">{m.shell_filters({}, { locale })}</Hint> : null}
       {backHint === undefined ? null : <Hint keys="⌫">{backHint}</Hint>}
       <Hint keys="esc" className="ms-auto">
-        close
+        {m.shell_close_3({}, { locale })}
       </Hint>
     </div>
   );

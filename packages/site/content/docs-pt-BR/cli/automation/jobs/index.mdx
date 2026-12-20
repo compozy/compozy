@@ -1,0 +1,68 @@
+---
+title: "compozy automation jobs"
+description: "Gerenciar tarefas de automação"
+---
+
+## compozy automation jobs
+
+Gerenciar tarefas de automação
+
+```
+compozy automation jobs [flags]
+```
+
+### Opções
+
+```
+      --agent string       Filtrar pelo nome exato do agente
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar todos os projetos e o escopo do usuário
+      --cursor string      Continuar após este cursor de tarefas de automação
+      --enabled            Filtrar por ativação. Use --enabled=false para tarefas desativadas
+  -h, --help               ajuda para jobs
+      --limit int          Máximo de tarefas por página (padrão 50)
+      --loop string        Filtrar por nome do Loop de destino
+      --query string       Buscar tarefas por nome, agente, prompt, escopo, origem ou agendamento
+      --scope string       Filtrar por escopo: user (aliases: @user, global) ou workspace
+      --source string      Filtrar por origem da definição: config, package ou dynamic
+      --target string      Filtrar por destino (agent, agent_instance, loop ou task)
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation jobs -o json
+```
+
+## Subcomandos
+
+| Comando                                                              | Descrição                                                   |
+| -------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [compozy automation jobs create](/docs/cli/automation/jobs/create)   | Criar uma tarefa de automação                               |
+| [compozy automation jobs delete](/docs/cli/automation/jobs/delete)   | Excluir uma tarefa de automação                             |
+| [compozy automation jobs get](/docs/cli/automation/jobs/get)         | Mostrar uma tarefa de automação                             |
+| [compozy automation jobs history](/docs/cli/automation/jobs/history) | Mostrar o histórico de execuções de uma tarefa de automação |
+| [compozy automation jobs list](/docs/cli/automation/jobs/list)       | Listar tarefas de automação                                 |
+| [compozy automation jobs trigger](/docs/cli/automation/jobs/trigger) | Forçar a execução imediata de uma tarefa de automação       |
+| [compozy automation jobs update](/docs/cli/automation/jobs/update)   | Atualizar uma tarefa de automação                           |

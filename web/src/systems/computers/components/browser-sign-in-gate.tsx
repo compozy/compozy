@@ -1,3 +1,6 @@
+import { computerInlineMessage } from "./computer-inline-message";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ClockAlert,
   ExternalLink,
@@ -115,7 +118,7 @@ export function BrowserSignInGate({
   platform,
   iconKind = "desktop",
   browserFingerprint,
-  deviceName = "This browser",
+  deviceName: deviceNameProp,
   trustedAdminDeviceName = "MacBook Pro",
   signedInEmail,
   graceDaysLeft,
@@ -125,6 +128,10 @@ export function BrowserSignInGate({
   onSecondaryAction,
   className,
 }: BrowserSignInGateProps) {
+  const locale = useLocale();
+  const deviceName =
+    deviceNameProp === undefined ? m.computers_this_browser({}, { locale }) : deviceNameProp;
+
   const iconVisual = renderGateIcon(kind);
 
   return (
@@ -132,7 +139,7 @@ export function BrowserSignInGate({
       className={className}
       data-gate-kind={kind}
       dataSlot="browser-sign-in-gate"
-      statement="Your computers, reachable from anywhere."
+      statement={m.computers_your_computers_reachable_from_anywhere({}, { locale })}
       visual="swarm"
     >
       <div className="flex min-w-0 w-full max-w-[420px] flex-col items-center gap-5 wrap-anywhere">
@@ -178,28 +185,31 @@ export function BrowserSignInGate({
             <div className="flex flex-col gap-2">
               <KeyFingerprint
                 columns={3}
-                label={`${deviceName} fingerprint`}
+                label={m.computers_device_name_fingerprint({ device_name: deviceName }, { locale })}
                 layout="grid"
                 value={browserFingerprint}
               />
               <p className="text-center text-eyebrow text-subtle">
-                This page signs in on its own once approved.
+                {m.computers_this_page_signs_in_on_its_own_once({}, { locale })}
               </p>
             </div>
           ) : null}
 
           {kind === "another_account" && signedInEmail ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-small-body">
-              <span className="text-subtle">Signed in as</span>
+              <span className="text-subtle">{m.computers_signed_in_as({}, { locale })}</span>
               <span className="min-w-0 wrap-anywhere font-medium text-fg">{signedInEmail}</span>
             </div>
           ) : null}
 
           {kind === "needs_pro" && graceDaysLeft != null ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-eyebrow text-muted-foreground">
-              <span>Hosted address reserved</span>
+              <span>{m.computers_hosted_address_reserved({}, { locale })}</span>
               <span className="font-medium text-fg tabular-nums">
-                {graceDaysLeft} {graceDaysLeft === 1 ? "day" : "days"} left
+                {(graceDaysLeft === 1 ? m.computers_day_one : m.computers_day_many)(
+                  { count: graceDaysLeft.toLocaleString(locale) },
+                  { locale }
+                )}
               </span>
             </div>
           ) : null}
@@ -224,7 +234,10 @@ export function BrowserSignInGate({
         {kind === "sign_in" ? (
           <div className="flex items-center gap-1.5 text-eyebrow text-faint">
             <Lock aria-hidden="true" className="size-3 shrink-0" />
-            <span>Connected directly to {computerName}</span>
+            <span>
+              {m.computers_connected_directly_to({}, { locale })}
+              {computerName}
+            </span>
           </div>
         ) : null}
       </div>
@@ -241,6 +254,8 @@ function BrowserGateActions({
   BrowserSignInGateProps,
   "kind" | "onSignInProvider" | "onPrimaryAction" | "onSecondaryAction"
 >) {
+  const locale = useLocale();
+
   const signIn = (provider: AccountProvider) => {
     if (onSignInProvider) {
       onSignInProvider(provider);
@@ -260,7 +275,7 @@ function BrowserGateActions({
             variant="secondary"
           >
             <GoogleLogo aria-hidden="true" className="size-4 shrink-0" />
-            Continue with Google
+            {m.computers_continue_with_google({}, { locale })}
           </Button>
           <Button
             className="w-full"
@@ -269,14 +284,14 @@ function BrowserGateActions({
             variant="secondary"
           >
             <GithubLogo className="size-4 shrink-0" />
-            Continue with GitHub
+            {m.computers_continue_with_github({}, { locale })}
           </Button>
         </>
       ) : null}
 
       {kind === "waiting_approval" ? (
         <Button className="w-full" onClick={onSecondaryAction} size="lg" variant="ghost">
-          Cancel and switch account
+          {m.computers_cancel_and_switch_account({}, { locale })}
         </Button>
       ) : null}
 
@@ -284,10 +299,10 @@ function BrowserGateActions({
         <>
           <Button className="w-full" onClick={onPrimaryAction} size="cta-lg">
             <RefreshCw className="size-4" />
-            Request approval again
+            {m.computers_request_approval_again({}, { locale })}
           </Button>
           <Button className="w-full" onClick={onSecondaryAction} size="lg" variant="ghost">
-            Sign in with another account
+            {m.computers_sign_in_with_another_account({}, { locale })}
           </Button>
         </>
       ) : null}
@@ -295,35 +310,35 @@ function BrowserGateActions({
       {kind === "not_approved" ? (
         <>
           <Button className="w-full" onClick={onPrimaryAction} size="cta-lg">
-            Try again
+            {m.computers_try_again({}, { locale })}
           </Button>
           <Button className="w-full" onClick={onSecondaryAction} size="lg" variant="ghost">
-            Switch account
+            {m.computers_switch_account({}, { locale })}
           </Button>
         </>
       ) : null}
 
       {kind === "another_account" ? (
         <Button className="w-full" onClick={onPrimaryAction} size="cta-lg">
-          Sign out and switch account
+          {m.computers_sign_out_and_switch_account({}, { locale })}
         </Button>
       ) : null}
 
       {kind === "needs_pro" ? (
         <>
           <Button className="w-full" onClick={onPrimaryAction} size="cta-lg">
-            Upgrade to Pro
+            {m.computers_upgrade_to_pro({}, { locale })}
             <ExternalLink className="size-3.5" />
           </Button>
           <Button className="w-full" onClick={onSecondaryAction} size="lg" variant="ghost">
-            Learn more
+            {m.computers_learn_more({}, { locale })}
           </Button>
         </>
       ) : null}
 
       {kind === "device_removed" ? (
         <Button className="w-full" onClick={onPrimaryAction} size="cta-lg">
-          Sign in again
+          {m.computers_sign_in_again({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -339,15 +354,17 @@ function BrowserGateMessage({
   deviceName: string;
   trustedAdminDeviceName: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {kind === "sign_in" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            Sign in to CompozyOS
+            {m.computers_sign_in_to_compozyos({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            Sign in with your CompozyOS account to open sessions and terminals on{" "}
+            {m.computers_sign_in_with_your_compozyos_account_to_open({}, { locale })}{" "}
             <span className="font-medium text-fg">{computerName}</span>.
           </p>
         </>
@@ -357,14 +374,27 @@ function BrowserGateMessage({
         <>
           <h1 className="inline-flex items-center justify-center gap-2 text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
             <Spinner aria-hidden="true" className="size-4 shrink-0 text-warning" />
-            <span>Waiting for approval on {computerName}</span>
+            <span>
+              {m.computers_waiting_for_approval_on({}, { locale })}
+              {computerName}
+            </span>
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            Approve <span className="font-medium text-fg">{deviceName}</span> on{" "}
-            <span className="font-medium text-fg">{computerName}</span> in{" "}
-            <span className="font-medium text-fg">Settings → Computers</span>, or on a trusted admin
-            device such as <span className="font-medium text-fg">{trustedAdminDeviceName}</span> in{" "}
-            <span className="font-medium text-fg">Settings → Account</span>.
+            {m.computers_approve({}, { locale })}
+            <span className="font-medium text-fg">{deviceName}</span>
+            {m.computers_on({}, { locale })}{" "}
+            <span className="font-medium text-fg">{computerName}</span>
+            {m.computers_in({}, { locale })}{" "}
+            <span className="font-medium text-fg">
+              {m.computers_settings_computers({}, { locale })}
+            </span>
+            {m.computers_or_on_a_trusted_admin_device_such_as({}, { locale })}
+            <span className="font-medium text-fg">{trustedAdminDeviceName}</span>
+            {m.computers_in({}, { locale })}{" "}
+            <span className="font-medium text-fg">
+              {m.computers_settings_account({}, { locale })}
+            </span>
+            .
           </p>
         </>
       ) : null}
@@ -372,11 +402,11 @@ function BrowserGateMessage({
       {kind === "approval_expired" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            Approval request expired
+            {m.computers_approval_request_expired({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            Approval request expired. Try again. Requests time out after 10 minutes if nobody
-            decides on <span className="font-medium text-fg">{computerName}</span>.
+            {m.computers_approval_request_expired_try_again_requests_time_out({}, { locale })}
+            <span className="font-medium text-fg">{computerName}</span>.
           </p>
         </>
       ) : null}
@@ -384,12 +414,14 @@ function BrowserGateMessage({
       {kind === "not_approved" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            {computerName} didn&apos;t approve this device
+            {computerName}
+            {m.computers_didnt_approve_this_device({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            This browser was not approved to connect to{" "}
-            <span className="font-medium text-fg">{computerName}</span>. Request approval again if
-            that was a mistake, or switch accounts.
+            {computerInlineMessage(
+              computer => m.computers_approval_refused({ computer }, { locale }),
+              <span className="font-medium text-fg">{computerName}</span>
+            )}
           </p>
         </>
       ) : null}
@@ -397,11 +429,11 @@ function BrowserGateMessage({
       {kind === "another_account" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            This computer belongs to another account
+            {m.computers_this_computer_belongs_to_another_account({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            <span className="font-medium text-fg">{computerName}</span> is linked to a different
-            CompozyOS account. Sign out to switch to the account that owns it.
+            <span className="font-medium text-fg">{computerName}</span>
+            {m.computers_is_linked_to_a_different_compozyos_account_sign({}, { locale })}
           </p>
         </>
       ) : null}
@@ -409,13 +441,14 @@ function BrowserGateMessage({
       {kind === "needs_pro" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            This computer&apos;s hosted route needs Pro
+            {m.computers_this_computers_hosted_route_needs_pro({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            Your Pro plan ended, so browser access to{" "}
-            <span className="font-medium text-fg">{computerName}</span> is paused. Agents on{" "}
-            <span className="font-medium text-fg">{computerName}</span> keep running, and local or
-            SSH access is unaffected.
+            {m.computers_your_pro_plan_ended_so_browser_access_to({}, { locale })}{" "}
+            <span className="font-medium text-fg">{computerName}</span>
+            {m.computers_is_paused_agents_on({}, { locale })}{" "}
+            <span className="font-medium text-fg">{computerName}</span>
+            {m.computers_keep_running_and_local_or_ssh_access_is({}, { locale })}
           </p>
         </>
       ) : null}
@@ -423,11 +456,11 @@ function BrowserGateMessage({
       {kind === "device_removed" ? (
         <>
           <h1 className="text-empty-h1 font-medium tracking-empty-h1 text-fg-strong">
-            This device was removed from your account
+            {m.computers_this_device_was_removed_from_your_account({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            Open streams on this browser were closed. Sign in again to register this device and
-            reconnect to <span className="font-medium text-fg">{computerName}</span>.
+            {m.computers_open_streams_on_this_browser_were_closed_sign({}, { locale })}
+            <span className="font-medium text-fg">{computerName}</span>.
           </p>
         </>
       ) : null}

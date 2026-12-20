@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
 import type { ComponentProps } from "react";
 import { ChevronRight } from "@compozy/ui/icons";
@@ -49,17 +51,19 @@ function LoopRunChildRunStep({
   isError,
   rosterTruncated,
 }: LoopChildRunReadState) {
+  const locale = useLocale();
+
   const step = summary?.currentStep;
-  if (!step && isError) return "Couldn't read this child run. Open it to see where it is.";
+  if (!step && isError) return m.loops_couldnt_read_this_child_run_open_it_to({}, { locale });
   if (!step && rosterTruncated) {
-    return "This round has more steps than a row reads. Open the run to see where it is.";
+    return m.loops_this_round_has_more_steps_than_a_row({}, { locale });
   }
   if (step) {
     return (
       <>
         <StateGlyph className="shrink-0" size="sm" state={step.chip.glyph} />
         <span className="min-w-0 wrap-anywhere">
-          At <span className="text-fg-2">{step.name}</span>
+          {m.loops_at({}, { locale })} <span className="text-fg-2">{step.name}</span>
           {step.detail}
           {summary.onStepLabel ? (
             <span
@@ -157,6 +161,8 @@ interface LoopRunChildRunListProps {
 
 /** The opened list: reads the visible children's inputs together to tell them apart. */
 function LoopRunChildRunList({ childRuns, depth, id }: LoopRunChildRunListProps) {
+  const locale = useLocale();
+
   const { workspaceId } = useLoopRunChildRead();
   const [showAll, setShowAll] = useState(false);
   const visible = showAll ? childRuns : childRuns.slice(0, CHILD_RUNS_VISIBLE_LIMIT);
@@ -195,7 +201,7 @@ function LoopRunChildRunList({ childRuns, depth, id }: LoopRunChildRunListProps)
           type="button"
           variant="ghost"
         >
-          {`Show ${hidden} more`}
+          {m.loops_show_hidden_more({ hidden }, { locale })}
         </Button>
       ) : null}
     </div>
@@ -227,6 +233,8 @@ export function LoopRunChildRuns({
   className,
   ...props
 }: LoopRunChildRunsProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const listId = useId();
   if (childRuns.length === 0) return null;
@@ -250,7 +258,7 @@ export function LoopRunChildRuns({
             open && "rotate-90"
           )}
         />
-        {childRunsToggleLabel(childRuns.length)}
+        {childRunsToggleLabel(childRuns.length, locale)}
       </Button>
       {open ? <LoopRunChildRunList childRuns={childRuns} depth={depth} id={listId} /> : null}
     </div>

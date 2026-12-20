@@ -14,7 +14,7 @@ Real users run every release. Preserve the three regimes from SD-013 and L-040:
 ## Working Rules
 
 - Preserve unrelated work. Destructive Git (`restore`, `checkout`, `reset`, `clean`, `rm`, `stash`) requires explicit user permission.
-- Conversation in Brazilian Portuguese; code, docs, specs, commits, GitHub issues, and memory artifacts in English.
+- Use Brazilian Portuguese in conversation. Write code, docs, specs, commits, GitHub issues and memory artifacts in English. Write each translated public page and message catalog in its target language.
 - All file changes happen in a worktree and the root checkout stays clean. Gitignored runtime files such as spec directories under `.compozy/tasks` and `.compozy/work-log.md` live in the workspace root.
 - Use `go get` for Go dependencies and `bun add` for JS dependencies; generated files change through their owning generator.
 - Keep production source files cohesive and at most 500 lines; extract before growing an oversized file.
@@ -65,6 +65,7 @@ For release/scenario labs, use `eng-qa-bootstrap` and the applicable `qa-report`
 
 ## Design, Copy, and Memory
 
+- Localize new and changed human-facing text in every configured locale in the same change. Follow [the catalog guide](packages/i18n/README.md). Include accessible names, errors, plurals, dates and numbers. Preserve user content, provider output, agent instructions and machine contracts. Exercise language changes in the owning suite. Review the CI evidence specified in `eng-delivery`.
 - **Compose `@compozy/ui` before writing a component.** The inventory is `packages/ui/src/index.ts` plus the `primitives.ts` and `exports/*.ts` files it re-exports. Decide in order: compose an existing primitive; a domain-prefixed variant only for behavior the primitive cannot express, since a prefixed or restyled copy is still a duplicate; a new generic primitive lands in `packages/ui` with story and test, migrating every callsite in the same change. `compozy-ui-reuse/no-shadow-ui-primitive` catches same-name shadows only. Rationale: L-031 in `docs/_memory/lessons/`.
 - `packages/ui/src/tokens.css` and generated `DESIGN.md` own visual values; regenerate tokens with `make codegen`, never edit generated regions. Runtime truth owns content and controls; named references own visual language.
 - Read `COPY.md` for product-facing text and `docs/_memory/glossary.md` for domain naming. Add supporting UI copy only when requested or needed to prevent error.

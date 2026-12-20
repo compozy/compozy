@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * S11: what an agent leaves in its conversation while you're away. Nothing here starts a turn.
  * Two weights: a proposal taps you on the shoulder and asks; a notice says what happened and what
@@ -73,6 +75,8 @@ function ChoiceText({ choice }: { choice: ProposalChoice }) {
 
 /** A choice the agent already ran as a declared action: a record, not a button. */
 function AutoAcceptedChoice({ choice, index }: { choice: ProposalChoice; index: number }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex min-h-0 flex-wrap items-start gap-3 rounded-lg bg-card px-3.5 py-3 shadow-card"
@@ -82,7 +86,7 @@ function AutoAcceptedChoice({ choice, index }: { choice: ProposalChoice; index: 
       <ChoiceText choice={choice} />
       <span className="ms-auto flex min-w-0 max-w-full flex-col items-end gap-1 wrap-anywhere">
         <Pill size="sm" tone="success">
-          Auto-accepted
+          {m.session_background_auto_accepted({}, { locale })}
         </Pill>
         <span className="text-meta text-subtle">{choice.autoAccepted?.action}</span>
       </span>
@@ -102,9 +106,11 @@ function SnoozedChoice({
   busy: boolean;
   onUnsnooze?: () => void;
 }) {
+  const locale = useLocale();
+
   const untilLabel =
     choice.disposition?.state === "snoozed"
-      ? formatSnoozedUntilLabel(choice.disposition.snoozedUntil, now)
+      ? formatSnoozedUntilLabel(choice.disposition.snoozedUntil, now, locale)
       : "";
   return (
     <div
@@ -115,12 +121,17 @@ function SnoozedChoice({
         <Clock3 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span className="min-w-0 wrap-anywhere">
           <span className="font-medium text-fg">{choice.title}</span>
-          {untilLabel ? ` · Snoozed until ${untilLabel}` : " · Snoozed"}
+          {untilLabel
+            ? m.session_background_snoozed_until_until_label(
+                { until_label: untilLabel },
+                { locale }
+              )
+            : m.session_background_snoozed({}, { locale })}
         </span>
       </div>
       {onUnsnooze ? (
         <Button
-          aria-label={`Unsnooze ${choice.title}`}
+          aria-label={m.session_background_unsnooze_title({ title: choice.title }, { locale })}
           disabled={busy}
           onClick={onUnsnooze}
           size="xs"
@@ -128,7 +139,7 @@ function SnoozedChoice({
           variant="secondary"
         >
           <RotateCcw aria-hidden="true" className="size-3" />
-          Unsnooze
+          {m.session_background_unsnooze({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -182,11 +193,13 @@ export function ShoulderTap({
   /** What the check-in did with its tools, under the ask or the record. */
   footer?: ReactNode;
 }) {
+  const locale = useLocale();
+
   if (chosen) {
     return (
       <div className="flex flex-col gap-2">
         <Receipt icon={<Check aria-hidden="true" />} tone="allowed">
-          You picked <b>{chosen}</b>
+          {m.session_background_you_picked({}, { locale })} <b>{chosen}</b>
         </Receipt>
         {footer}
       </div>
@@ -196,7 +209,10 @@ export function ShoulderTap({
   const hasPending = choices.some(choice => !choice.autoAccepted && !choice.disposition);
   const showDispositions = Boolean(onSnooze || onDismiss);
   return (
-    <article aria-label={`${agent.label} asks`} className="flex gap-4 py-1">
+    <article
+      aria-label={m.session_background_label_asks({ label: agent.label }, { locale })}
+      className="flex gap-4 py-1"
+    >
       <Face agent={agent} size={48} state={hasPending ? "needs-you" : "idle"} />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-col gap-1">
@@ -220,7 +236,7 @@ export function ShoulderTap({
                   key={choice.title}
                   tone="neutral"
                 >
-                  Dismissed <b>{choice.title}</b>
+                  {m.session_background_dismissed({}, { locale })} <b>{choice.title}</b>
                 </Receipt>
               );
             }
@@ -263,14 +279,17 @@ export function ShoulderTap({
                     ) : null}
                     {onDismiss ? (
                       <Button
-                        aria-label={`Dismiss ${choice.title}`}
+                        aria-label={m.session_background_dismiss_title(
+                          { title: choice.title },
+                          { locale }
+                        )}
                         disabled={busy}
                         onClick={() => onDismiss(index)}
                         size="xs"
                         type="button"
                         variant="ghost"
                       >
-                        Dismiss
+                        {m.session_background_dismiss({}, { locale })}
                       </Button>
                     ) : null}
                   </div>
@@ -287,8 +306,8 @@ export function ShoulderTap({
         <p className="text-small-body text-subtle">
           {footnote ??
             (hasPending
-              ? "Nothing happens until you pick one. You can also just reply below."
-              : "All proposals here are settled.")}
+              ? m.session_background_nothing_happens_until_you_pick_one_you_can({}, { locale })
+              : m.session_background_all_proposals_here_are_settled({}, { locale }))}
         </p>
         {footer}
       </div>
@@ -397,6 +416,8 @@ export function SettledAsk({
   subject?: string;
   actions?: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <Dock aria-label={title} role="article">
       <Dock.Head className="flex-nowrap">
@@ -412,7 +433,7 @@ export function SettledAsk({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Dock.Title>{title}</Dock.Title>
           <span className="wrap-anywhere text-small-body text-muted-foreground">
-            In {session} · {when}
+            {m.session_background_in({}, { locale })} {session} · {when}
           </span>
         </span>
         <Pill size="sm">{outcome}</Pill>
@@ -421,7 +442,7 @@ export function SettledAsk({
         <CodeBlock
           caption=""
           code={subject}
-          copyLabel="Copy command"
+          copyLabel={m.session_background_copy_command({}, { locale })}
           density="compact"
           language="bash"
           showPrompt

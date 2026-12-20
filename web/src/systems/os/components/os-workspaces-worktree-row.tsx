@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Copy, EllipsisVertical, Eraser, Trash2 } from "@compozy/ui/icons";
 
@@ -58,6 +60,7 @@ export function OsWorkspacesWorktreeRow({
   registerRow,
   onSelect,
 }: OsWorkspacesWorktreeRowProps) {
+  const locale = useLocale();
   const inert = !entry.selectable;
   const descriptionId = useId();
   const openActionsFromKeyboard = (event: React.KeyboardEvent) => {
@@ -102,7 +105,7 @@ export function OsWorkspacesWorktreeRow({
       <DropdownMenu open={actionsOpen} onOpenChange={onActionsOpenChange}>
         <DropdownMenuTrigger
           role="menuitem"
-          aria-label={`Actions for ${entry.name}`}
+          aria-label={m.shell_actions_for({ title: entry.name }, { locale })}
           data-testid={`os-workspaces-worktree-actions-${entry.key}`}
           className={cn(
             "me-1 grid size-button-icon-xs flex-none place-items-center rounded-sm text-muted-foreground opacity-0 pointer-coarse:opacity-100",
@@ -118,10 +121,10 @@ export function OsWorkspacesWorktreeRow({
         <DropdownMenuContent align="end" side="bottom" className="min-w-42">
           <DropdownMenuItem
             data-testid={`os-workspaces-worktree-copy-${entry.key}`}
-            onClick={() => copyWorktreePath(entry.path)}
+            onClick={() => copyWorktreePath(entry.path, locale)}
           >
             <Copy className="size-deck-glyph text-subtle" />
-            Copy path
+            {m.shell_copy_path({}, { locale })}
           </DropdownMenuItem>
           {onResolveMissing ? (
             <DropdownMenuItem
@@ -130,7 +133,9 @@ export function OsWorkspacesWorktreeRow({
               onClick={onResolveMissing}
             >
               <Eraser className="size-deck-glyph text-subtle" />
-              <RefusalLabel reason={cleanupReason}>Clean up missing record…</RefusalLabel>
+              <RefusalLabel reason={cleanupReason}>
+                {m.shell_clean_up_missing_record({}, { locale })}
+              </RefusalLabel>
             </DropdownMenuItem>
           ) : null}
           {onDelete ? (
@@ -143,8 +148,8 @@ export function OsWorkspacesWorktreeRow({
               <Trash2 className="size-deck-glyph" />
               <RefusalLabel reason={cleanupReason}>
                 {entry.discovered && isStaleDiscovered(entry.discovered)
-                  ? "Remove stale entry…"
-                  : "Delete worktree…"}
+                  ? m.shell_remove_stale_entry({}, { locale })
+                  : m.shell_delete_worktree({}, { locale })}
               </RefusalLabel>
             </DropdownMenuItem>
           ) : null}

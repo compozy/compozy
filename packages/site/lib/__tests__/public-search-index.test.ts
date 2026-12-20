@@ -124,6 +124,26 @@ vi.mock("@/lib/changelog/github-client", () => ({
 }));
 
 vi.mock("@/lib/source", () => ({
+  portugueseSource: {
+    getPages: () => [
+      {
+        url: "/docs/sessions",
+        data: {
+          title: "Sessões",
+          description: "Inicie uma sessão",
+          structuredData: { headings: [], contents: [] },
+        },
+      },
+    ],
+    getPage: () => undefined,
+    pageTree: {
+      name: "Documentação",
+      children: [
+        { type: "separator", name: "Conceitos fundamentais" },
+        { type: "page", name: "Sessões", url: "/docs/sessions" },
+      ],
+    },
+  },
   docsSource: {
     getPages: () => [...mockedContent.runtimePages, ...mockedContent.loopPages],
   },
@@ -335,6 +355,23 @@ describe("public search index", () => {
     }
   });
 
+  it("isolates translated docs, section filters and public URLs", async () => {
+    const { buildPublicSearchIndexes } = await import("@/lib/public-search-index");
+    const translated = await buildPublicSearchIndexes("pt-BR");
+    expect(translated.filter(item => item.url.includes("/docs/"))).toEqual([
+      expect.objectContaining({
+        title: "Sessões",
+        url: "/pt-BR/docs/sessions",
+        tag: "Conceitos fundamentais",
+        breadcrumbs: ["Conceitos fundamentais"],
+      }),
+    ]);
+    expect(translated.every(item => item.url.startsWith("/pt-BR/"))).toBe(true);
+    expect((await buildPublicSearchIndexes("en")).some(item => item.title === "Sessões")).toBe(
+      false
+    );
+  });
+
   it("wires the live GET handler instead of the static export handler", async () => {
     const route = await import("@/app/api/search/route");
     expect(searchApi.calls).toHaveLength(1);
@@ -347,5 +384,12 @@ describe("public search index", () => {
       query: "search",
     });
     expect(searchApi.calls[0]?.requests).toEqual(["https://compozy.com/api/search?query=search"]);
+    await route.GET(new Request("https://compozy.com/api/search?query=sessao&locale=pt-BR"));
+    const localizedIndex = await searchApi.calls[1]?.options.indexes();
+    expect(localizedIndex?.find(item => item.title === "Sessões")?.url).toBe(
+      "/pt-BR/docs/sessions"
+    );
+    await route.GET(new Request("https://compozy.com/api/search?query=outro&locale=pt-BR"));
+    expect(searchApi.calls).toHaveLength(2);
   });
 });

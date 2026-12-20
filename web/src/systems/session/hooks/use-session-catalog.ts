@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import {
   hashKey,
   QueryClientContext,
@@ -53,6 +54,8 @@ function useSessionCatalogAutoFill(input: {
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>;
   sessions: readonly SessionCatalogPageResponse["sessions"][number][];
 }) {
+  const locale = useLocale();
+
   const { active, minThreads, queryKeySignature, page, sessions } = input;
   const {
     data,
@@ -66,7 +69,8 @@ function useSessionCatalogAutoFill(input: {
   const autoFillRef = useRef<CatalogAutoFillState | null>(null);
   const loadedPageCount = data?.pages.length ?? 0;
   const nextCursor = data?.pages.at(-1)?.page.next_cursor ?? undefined;
-  const threadCount = minThreads > 0 ? buildSessionListThreads(sessions, "").length : 0;
+  const threadCount =
+    minThreads > 0 ? buildSessionListThreads(sessions, "", undefined, locale).length : 0;
   const rowCount = sessions.length;
   const hasError = isError || isFetchNextPageError;
 

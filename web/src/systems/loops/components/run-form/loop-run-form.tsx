@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { TextCursorInput } from "@compozy/ui/icons";
 
 import { PageContent } from "@compozy/ui";
@@ -32,29 +35,36 @@ interface LoopRunFormProps {
   onRunStarted?: (runId: string) => void;
 }
 
-function actionBarNote(form: {
-  missing: Set<string>;
-  schema: LoopDetail["definition"]["inputs"] | null | undefined;
-  plan: unknown;
-  submitAttempted: boolean;
-  valid: boolean;
-}): { kind: "plan" | "missing" | "idle"; text: string } {
-  if (form.plan) return { kind: "plan", text: "Plan rendered" };
+function actionBarNote(
+  form: {
+    missing: Set<string>;
+    schema: LoopDetail["definition"]["inputs"] | null | undefined;
+    plan: unknown;
+    submitAttempted: boolean;
+    valid: boolean;
+  },
+  locale = getLocale()
+): { kind: "plan" | "missing" | "idle"; text: string } {
+  if (form.plan) return { kind: "plan", text: m.loops_plan_rendered({}, { locale }) };
   if (form.submitAttempted && !form.valid) {
     if (form.missing.size === 1) {
       const [name] = form.missing;
-      return { kind: "missing", text: requiredMessage(name, form.schema?.[name]) };
+      return { kind: "missing", text: requiredMessage(name, form.schema?.[name], locale) };
     }
-    return { kind: "missing", text: "Fill the required inputs, then run." };
+    return { kind: "missing", text: m.loops_fill_the_required_inputs_then_run({}, { locale }) };
   }
-  return IDLE_ACTION_NOTE;
+  return IDLE_ACTION_NOTE(locale);
 }
 
 function requiredMessage(
   name: string,
-  field: NonNullable<LoopDetail["definition"]["inputs"]>[string] | undefined
+  field: NonNullable<LoopDetail["definition"]["inputs"]>[string] | undefined,
+  locale = getLocale()
 ): string {
-  return `${loopInputLabel(name, field)} is required to run this Loop.`;
+  return m.loops_value_is_required_to_run_this_loop(
+    { value: loopInputLabel(name, field) },
+    { locale }
+  );
 }
 
 export function LoopRunForm({
@@ -64,6 +74,8 @@ export function LoopRunForm({
   activeRun,
   onRunStarted,
 }: LoopRunFormProps) {
+  const locale = useLocale();
+
   const worktrees = useWorktrees(workspaceId);
   const gitBacked = Boolean(worktrees.data?.repo.git_backed);
   const form = useLoopRunForm({
@@ -74,7 +86,7 @@ export function LoopRunForm({
     onRunStarted,
   });
   const inputNames = form.schema ? Object.keys(form.schema) : [];
-  const note = actionBarNote(form);
+  const note = actionBarNote(form, locale);
   const inputCatalogNeeds = loopInputCatalogNeeds(form.schema);
 
   return (
@@ -91,8 +103,8 @@ export function LoopRunForm({
             lede={form.contract.goal}
             meta={[]}
             name={loop.name}
-            prefix="Run"
-            tags={[loopSourceLabel(loop), `v${loop.version}`]}
+            prefix={m.loops_run_2({}, { locale })}
+            tags={[loopSourceLabel(loop, locale), `v${loop.version}`]}
             testId="loop-run-form-lede"
           />
 
@@ -102,13 +114,15 @@ export function LoopRunForm({
 
           <LoopRailSection
             defaultOpen
-            gist={declaredInputCountsGist(form.schema)}
+            gist={declaredInputCountsGist(form.schema, locale)}
             icon={<TextCursorInput aria-hidden="true" className="size-3.5" />}
-            title="Inputs"
+            title={m.loops_inputs({}, { locale })}
           >
             <LoopInputCatalogBoundary workspaceId={workspaceId} needs={inputCatalogNeeds}>
               {inputNames.length === 0 ? (
-                <p className="px-4 py-3 text-form-hint text-subtle">No inputs needed.</p>
+                <p className="px-4 py-3 text-form-hint text-subtle">
+                  {m.loops_no_inputs_needed({}, { locale })}
+                </p>
               ) : (
                 <div className="flex flex-col gap-4 px-4 py-3">
                   {inputNames.map(name => (
@@ -121,7 +135,7 @@ export function LoopRunForm({
                       error={
                         form.fieldErrors[name] ??
                         (form.submitAttempted && form.missing.has(name)
-                          ? requiredMessage(name, form.schema?.[name])
+                          ? requiredMessage(name, form.schema?.[name], locale)
                           : undefined)
                       }
                       onChange={value => form.setInput(name, value)}

@@ -13,8 +13,25 @@ const config = {
   reactCompiler: true,
   reactStrictMode: true,
   trailingSlash: true,
+  // The unprefixed English URLs remain public. Only page and feed requests reach this rewrite.
+  rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/", destination: "/en/" },
+        {
+          source:
+            "/:page(docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx)/:path*/",
+          destination: "/en/:page/:path*/",
+        },
+        { source: "/:page(blog|changelog)/feed.xml", destination: "/en/:page/feed.xml" },
+        { source: "/og/:path*", destination: "/en/og/:path*" },
+        { source: "/llms.txt", destination: "/en/llms.txt" },
+        { source: "/llms-full.txt", destination: "/en/llms-full.txt" },
+      ],
+    };
+  },
   redirects() {
-    return [
+    const redirects = [
       {
         source: "/docs/gateway/webhooks/",
         destination: "/docs/computers/remote-host/#webhook-ingress",
@@ -111,12 +128,21 @@ const config = {
         permanent: true,
       },
     ];
+    return [
+      ...redirects,
+      ...redirects.map(({ source, destination, permanent }) => ({
+        source: `/pt-BR${source}`,
+        destination: `/pt-BR${destination}`,
+        permanent,
+      })),
+    ];
   },
   turbopack: {
     root: repoRoot,
   },
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
+    "/*/og/**": ["./lib/og/fonts/*"],
     "/api/search": [
       "../../extensions/spec-cycle/extension.json",
       "../../extensions/spec-cycle/agents/*/AGENT.md",

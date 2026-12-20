@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site";
+import { sitePath } from "@/lib/site-locale";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
 
 interface JsonLdScriptProps {
@@ -65,20 +68,27 @@ export function BreadcrumbListJsonLd({ items }: { items: BreadcrumbItem[] }) {
 }
 
 export interface TechArticleJsonLdProps {
+  locale?: Locale;
   title: string;
   description?: string;
   path: string;
   imageUrl?: string;
 }
 
-export function TechArticleJsonLd({ title, description, path, imageUrl }: TechArticleJsonLdProps) {
+export function TechArticleJsonLd({
+  locale = "en",
+  title,
+  description,
+  path,
+  imageUrl,
+}: TechArticleJsonLdProps) {
   const data: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: title,
     name: title,
     url: absoluteUrl(path),
-    inLanguage: "en",
+    inLanguage: locale,
     isPartOf: {
       "@type": "WebSite",
       name: siteConfig.name,
@@ -96,6 +106,7 @@ export function TechArticleJsonLd({ title, description, path, imageUrl }: TechAr
 }
 
 export interface ArticleJsonLdProps {
+  locale?: Locale;
   title: string;
   description?: string;
   path: string;
@@ -108,6 +119,7 @@ export interface ArticleJsonLdProps {
 }
 
 export function ArticleJsonLd({
+  locale = "en",
   title,
   description,
   path,
@@ -125,7 +137,7 @@ export function ArticleJsonLd({
     headline: title,
     name: title,
     url,
-    inLanguage: "en",
+    inLanguage: locale,
     datePublished,
     dateModified: dateModified ?? datePublished,
     mainEntityOfPage: {
@@ -151,6 +163,15 @@ export function ArticleJsonLd({
   return <JsonLdScript data={data} />;
 }
 
-export function WebSiteJsonLd() {
-  return <JsonLdScript data={WEBSITE_JSON_LD_DATA} />;
+export function WebSiteJsonLd({ locale = "en" }: { locale?: Locale } = {}) {
+  return (
+    <JsonLdScript
+      data={{
+        ...WEBSITE_JSON_LD_DATA,
+        inLanguage: locale,
+        description: m.site_description({}, { locale }),
+        url: locale === "en" ? siteConfig.url : absoluteUrl(sitePath("/", locale)),
+      }}
+    />
+  );
 }

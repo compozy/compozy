@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Empty, MediaStrip, type MediaStripItem } from "@compozy/ui";
 import { ChevronLeft, ChevronRight, Columns2, ImageIcon, Maximize2 } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -28,12 +31,14 @@ function CaptureMeta({ media }: { media: PanelMedia }) {
 }
 
 function RefButton({ blockId, refValue }: { blockId?: string; refValue: string }) {
+  const locale = useLocale();
+
   const { sendEvent } = usePanelBlockHost();
   if (!sendEvent)
     return <span className="shrink-0 font-mono text-mono-id">{panelRefLabel(refValue)}</span>;
   return (
     <button
-      aria-label={`Go to ${panelRefLabel(refValue)}`}
+      aria-label={m.panels_go_to_value({ value: panelRefLabel(refValue) }, { locale })}
       className="shrink-0 rounded-xs font-mono text-mono-id text-brand-strong outline-none hover:underline focus-visible:shadow-focus-ring"
       onClick={() => sendEvent(PANEL_FOCUS_HANDLER, panelFocusArgs(blockId, { ref: refValue }))}
       type="button"
@@ -53,6 +58,8 @@ function CapturePreview({
   onOpen: () => void;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   const [failed, setFailed] = useState(false);
   return (
     <div className="relative grid aspect-[16/10] w-full min-w-0 place-items-center overflow-hidden rounded-md border border-line bg-sunken">
@@ -67,21 +74,24 @@ function CapturePreview({
             src={image.src}
           />
           <Button
-            aria-label="Full size"
+            aria-label={m.panels_full_size({}, { locale })}
             className="absolute inset-0 h-full w-full items-end justify-end rounded-md p-2 focus-visible:shadow-focus-inset hover:bg-transparent"
             onClick={onOpen}
             type="button"
             variant="quiet"
           >
             <span className="inline-flex items-center gap-1 rounded-sm bg-canvas/90 px-2 py-1 text-micro text-fg">
-              <Maximize2 aria-hidden="true" className="size-3" /> Full size
+              <Maximize2 aria-hidden="true" className="size-3" />{" "}
+              {m.panels_full_size({}, { locale })}
             </span>
           </Button>
         </>
       ) : (
         <div className="flex flex-col items-center gap-2 text-meta text-muted-foreground">
           <ImageIcon aria-hidden="true" className="size-5" />
-          {image.src ? "Failed to load" : "Unavailable"}
+          {image.src
+            ? m.panels_failed_to_load({}, { locale })
+            : m.panels_unavailable({}, { locale })}
           {image.src ? (
             <Button
               onClick={() => {
@@ -92,12 +102,12 @@ function CapturePreview({
               type="button"
               variant="secondary"
             >
-              Retry preview
+              {m.panels_retry_preview({}, { locale })}
             </Button>
           ) : null}
           {image.originalSrc ? (
             <Button onClick={onOpen} size="xs" type="button" variant="quiet">
-              Full size
+              {m.panels_full_size({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -119,12 +129,14 @@ function CaptureNavigation({
   onSelect: (index: number) => void;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex shrink-0 items-center gap-1">
       <Button
         variant="quiet"
         size="icon-xs"
-        aria-label="Previous capture"
+        aria-label={m.panels_previous_capture({}, { locale })}
         disabled={selected === 0}
         onClick={() => onSelect(selected - 1)}
       >
@@ -136,7 +148,7 @@ function CaptureNavigation({
       <Button
         variant="quiet"
         size="icon-xs"
-        aria-label="Next capture"
+        aria-label={m.panels_next_capture({}, { locale })}
         disabled={selected === total - 1}
         onClick={() => onSelect(selected + 1)}
       >
@@ -150,7 +162,7 @@ function CaptureNavigation({
         variant={isComparing ? "secondary" : "quiet"}
       >
         <Columns2 aria-hidden="true" className="size-3" />
-        {isComparing ? "Comparing" : "Compare"}
+        {isComparing ? m.panels_comparing({}, { locale }) : m.panels_compare({}, { locale })}
       </Button>
     </div>
   );
@@ -167,6 +179,8 @@ function CaptureInfo({
   isComparing: boolean;
   onOpen: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {!isComparing ? (
@@ -182,7 +196,7 @@ function CaptureInfo({
         {current.media.ref ? <RefButton blockId={blockId} refValue={current.media.ref} /> : null}
         {isComparing ? (
           <Button className="ms-auto" onClick={onOpen} size="xs" type="button" variant="quiet">
-            <Maximize2 aria-hidden="true" className="size-3" /> Full size
+            <Maximize2 aria-hidden="true" className="size-3" /> {m.panels_full_size({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -193,7 +207,8 @@ function CaptureInfo({
 function stripItems(
   images: readonly StripImage[],
   before: number,
-  after: number
+  after: number,
+  locale: Locale
 ): MediaStripItem[] {
   return images.map((image, index) => ({
     id: image.id,
@@ -203,7 +218,12 @@ function stripItems(
     timestamp: image.media.time,
     caption: image.caption,
     state: image.src === null ? "unavailable" : "ready",
-    tag: index === before ? "Before" : index === after ? "After" : undefined,
+    tag:
+      index === before
+        ? m.panels_before({}, { locale })
+        : index === after
+          ? m.panels_after({}, { locale })
+          : undefined,
   }));
 }
 
@@ -251,6 +271,8 @@ function SeriesRail({
   images: readonly StripImage[];
   onRetry: (image: StripImage) => void;
 }) {
+  const locale = useLocale();
+
   const {
     viewer,
     selected,
@@ -265,7 +287,8 @@ function SeriesRail({
   } = usePanelMediaStrip(images);
   const current = images[selected];
   const canCompare = images.length >= 2;
-  const countWord = images.length === 1 ? "image" : "images";
+  const countWord =
+    images.length === 1 ? m.panels_image({}, { locale }) : m.panels_images({}, { locale });
 
   return (
     <section
@@ -322,8 +345,8 @@ function SeriesRail({
           ) : null}
           {canCompare ? (
             <MediaStrip
-              ariaLabel={`${series.title} images`}
-              items={stripItems(images, beforeIndex, afterIndex)}
+              ariaLabel={m.panels_title_images({ title: series.title }, { locale })}
+              items={stripItems(images, beforeIndex, afterIndex, locale)}
               onActivateItem={viewer.select}
               onRetryItem={item => {
                 const image = images.find(entry => entry.id === item.id);
@@ -364,6 +387,8 @@ function SeriesRail({
  * through the host's asset route; any other reference shows a placeholder.
  */
 export function MediaStripBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { assetUrl } = usePanelBlockHost();
   const [attempts, setAttempts] = useState<Readonly<Record<string, number>>>({});
   const series = (block.series ?? []).filter(entry => entry.items.length > 0);
@@ -389,7 +414,8 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
       return {
         id,
         media,
-        caption: media.caption || media.meta || `Image ${index + 1}`,
+        caption:
+          media.caption || media.meta || m.panels_image_value({ value: index + 1 }, { locale }),
         src: assetUrl?.(media.asset, attempts[id] ?? 0) ?? null,
         originalSrc: assetUrl?.(original, attempts[id] ?? 0) ?? null,
       };
@@ -405,7 +431,7 @@ export function MediaStripBlock({ block }: { block: PanelBlock }) {
           description={block.text}
           icon={ImageIcon}
           size="compact"
-          title={block.title || "No images yet."}
+          title={block.title || m.panels_no_images_yet({}, { locale })}
         />
       </div>
     );

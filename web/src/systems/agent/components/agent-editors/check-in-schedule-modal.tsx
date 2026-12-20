@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Add / Edit Scheduled Responsibility modal (`S5`) composing `@compozy/ui` `SchedulePicker`,
  * `DateTimePicker` (via `SchedulePicker` `showExpiresAt`), `TimePicker`, `ActiveDaysPicker`,
@@ -29,9 +32,19 @@ import type { AgentToolChoice } from "../../adapters/agent-heartbeat-api";
 import { validateScheduleDraft, type AgentScheduleDraft } from "../../lib/agent-schedule-draft";
 import { ScheduleRequiredReadsList } from "./check-in-schedule-required-reads";
 
-const DELIVERY_OPTIONS = [
-  { value: "check", label: "Quiet check" },
-  { value: "report_always", label: "Always brief" },
+const DELIVERY_OPTIONS = (locale: Locale) => [
+  {
+    value: "check",
+    get label() {
+      return m.agent_editors_quiet_check({}, { locale });
+    },
+  },
+  {
+    value: "report_always",
+    get label() {
+      return m.agent_editors_always_brief({}, { locale });
+    },
+  },
 ];
 
 export interface CheckInScheduleModalProps {
@@ -54,11 +67,13 @@ function ScheduleModalBody({
   onClose,
   onSubmit,
 }: Omit<CheckInScheduleModalProps, "open" | "onOpenChange"> & { onClose: () => void }) {
+  const locale = useLocale();
+
   const [draft, setDraft] = useState<AgentScheduleDraft>(initialDraft);
   const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
-    const validation = validateScheduleDraft(draft);
+    const validation = validateScheduleDraft(draft, locale);
     if (validation) {
       setError(validation);
       return;
@@ -68,7 +83,11 @@ function ScheduleModalBody({
       await onSubmit(draft);
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn't save this schedule.");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : m.agent_editors_couldnt_save_this_schedule({}, { locale })
+      );
     }
   };
 
@@ -77,7 +96,11 @@ function ScheduleModalBody({
       <EntityDialogHeader
         icon={CalendarClock}
         onClose={onClose}
-        title={mode === "edit" ? "Edit schedule" : "Add schedule"}
+        title={
+          mode === "edit"
+            ? m.agent_editors_edit_schedule({}, { locale })
+            : m.agent_editors_add_schedule({}, { locale })
+        }
       />
 
       <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-6 py-5">
@@ -90,13 +113,15 @@ function ScheduleModalBody({
 
         <Field>
           <FieldHeader>
-            <FieldLabel htmlFor="check-in-schedule-name">Name</FieldLabel>
+            <FieldLabel htmlFor="check-in-schedule-name">
+              {m.agent_editors_name({}, { locale })}
+            </FieldLabel>
           </FieldHeader>
           <Input
             disabled={readOnly || saving}
             id="check-in-schedule-name"
             onChange={event => setDraft(prev => ({ ...prev, name: event.target.value }))}
-            placeholder="Morning calendar brief"
+            placeholder={m.agent_editors_morning_calendar_brief({}, { locale })}
             value={draft.name}
           />
         </Field>
@@ -112,15 +137,14 @@ function ScheduleModalBody({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
           <div className="flex flex-col gap-1.5">
             <FieldHeader>
-              <FieldLabel>Delivery</FieldLabel>
-              <HelpTip label="About delivery modes">
-                Quiet check speaks only when something needs you. Always brief posts a summary on
-                every run.
+              <FieldLabel>{m.agent_editors_delivery({}, { locale })}</FieldLabel>
+              <HelpTip label={m.agent_editors_about_delivery_modes({}, { locale })}>
+                {m.agent_editors_quiet_check_speaks_only_when_something_needs_you({}, { locale })}
               </HelpTip>
             </FieldHeader>
             <PillGroup
-              aria-label="Delivery mode"
-              items={DELIVERY_OPTIONS}
+              aria-label={m.agent_editors_delivery_mode({}, { locale })}
+              items={DELIVERY_OPTIONS(locale)}
               onChange={value =>
                 setDraft(prev => ({ ...prev, deliveryMode: value as "check" | "report_always" }))
               }
@@ -131,9 +155,11 @@ function ScheduleModalBody({
 
           <div className="flex items-center gap-2.5 rounded-md bg-sunken px-3 py-2 text-small-body text-fg">
             <FieldHeader>
-              <FieldLabel htmlFor="check-in-schedule-quiet">Respect quiet hours</FieldLabel>
-              <HelpTip label="About quiet hours">
-                Leave off for hard deadlines that must run even outside active hours or days.
+              <FieldLabel htmlFor="check-in-schedule-quiet">
+                {m.agent_editors_respect_quiet_hours({}, { locale })}
+              </FieldLabel>
+              <HelpTip label={m.agent_editors_about_quiet_hours({}, { locale })}>
+                {m.agent_editors_leave_off_for_hard_deadlines_that_must_run({}, { locale })}
               </HelpTip>
             </FieldHeader>
             <Switch
@@ -157,13 +183,18 @@ function ScheduleModalBody({
 
         <Field>
           <FieldHeader>
-            <FieldLabel htmlFor="check-in-schedule-prompt">What to look for (optional)</FieldLabel>
+            <FieldLabel htmlFor="check-in-schedule-prompt">
+              {m.agent_editors_what_to_look_for_optional({}, { locale })}
+            </FieldLabel>
           </FieldHeader>
           <Textarea
             disabled={readOnly || saving}
             id="check-in-schedule-prompt"
             onChange={event => setDraft(prev => ({ ...prev, prompt: event.target.value }))}
-            placeholder="Summarize today's calendar events and highlight conflicts."
+            placeholder={m.agent_editors_summarize_todays_calendar_events_and_highlight_conflicts(
+              {},
+              { locale }
+            )}
             rows={2}
             value={draft.prompt}
           />
@@ -171,11 +202,17 @@ function ScheduleModalBody({
       </div>
 
       <EntityDialogFooter
-        cancelLabel="Cancel"
+        cancelLabel={m.agent_editors_cancel({}, { locale })}
         onCancel={onClose}
         onPrimary={() => void handleSave()}
         primaryDisabled={readOnly || saving}
-        primaryLabel={saving ? "Saving…" : mode === "edit" ? "Save changes" : "Save schedule"}
+        primaryLabel={
+          saving
+            ? m.agent_editors_saving({}, { locale })
+            : mode === "edit"
+              ? m.agent_editors_save_changes({}, { locale })
+              : m.agent_editors_save_schedule({}, { locale })
+        }
       />
     </>
   );

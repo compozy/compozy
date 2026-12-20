@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_TriggerItem } from "@assistant-ui/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
@@ -238,9 +240,9 @@ export function commandIcon(token: string, lane: SessionCommandLane): LucideIcon
   return COMMAND_ICONS[name] ?? LANE_ICONS[lane];
 }
 
-export function formatScopeLabel(scope: string | undefined): string {
+export function formatScopeLabel(scope: string | undefined, locale: Locale): string {
   const normalized = scope?.trim() ?? "";
-  if (normalized.length === 0) return "Skill";
+  if (normalized.length === 0) return m.web_chat_skill({}, { locale });
   const words = normalized.replace(/[_-]+/gu, " ");
   return words.charAt(0).toLocaleUpperCase() + words.slice(1);
 }
@@ -257,11 +259,12 @@ export interface SessionCommandTrailing {
 
 /** Built-in/agent rows show the canonical token; skill rows show their daemon scope. */
 export function commandTrailing(
-  presentation: SessionCommandItemPresentation
+  presentation: SessionCommandItemPresentation,
+  locale: Locale
 ): SessionCommandTrailing {
   if (presentation.lane === "skill") {
     return {
-      text: formatScopeLabel(presentation.scope),
+      text: formatScopeLabel(presentation.scope, locale),
       mono: false,
       ...(presentation.origin ? { origin: presentation.origin } : {}),
     };

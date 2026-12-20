@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert, KeyRound, RotateCw, Settings2, Terminal } from "@compozy/ui/icons";
 import type { ComponentType, ReactNode } from "react";
 
@@ -44,28 +47,48 @@ function Suggestion({
   );
 }
 
-function issueSuggestion(failureClass: string | undefined, local: boolean) {
+function issueSuggestion(
+  failureClass: string | undefined,
+  local: boolean,
+  locale: Locale = getLocale()
+) {
   switch (failureClass) {
     case "auth":
-      return <Suggestion icon={KeyRound}>Check that its key is set and still valid.</Suggestion>;
+      return (
+        <Suggestion icon={KeyRound}>
+          {m.settings_mcp_check_that_its_key_is_set_and_still({}, { locale })}
+        </Suggestion>
+      );
     case "response_too_large":
       return (
         <Suggestion icon={Settings2}>
-          Reduce the number of tools the server returns per page.
+          {m.settings_mcp_reduce_the_number_of_tools_the_server_returns({}, { locale })}
         </Suggestion>
       );
     case "schema":
-      return <Suggestion icon={Settings2}>Check the tool schemas on the server.</Suggestion>;
+      return (
+        <Suggestion icon={Settings2}>
+          {m.settings_mcp_check_the_tool_schemas_on_the_server({}, { locale })}
+        </Suggestion>
+      );
     case "timeout":
-      return <Suggestion icon={RotateCw}>Check that the server responds in time.</Suggestion>;
+      return (
+        <Suggestion icon={RotateCw}>
+          {m.settings_mcp_check_that_the_server_responds_in_time({}, { locale })}
+        </Suggestion>
+      );
     case "transport":
       return (
-        <Suggestion icon={Settings2}>Check the server address and network connection.</Suggestion>
+        <Suggestion icon={Settings2}>
+          {m.settings_mcp_check_the_server_address_and_network_connection({}, { locale })}
+        </Suggestion>
       );
     case "command":
     case undefined:
       return local ? (
-        <Suggestion icon={Terminal}>Make sure its command runs on this computer.</Suggestion>
+        <Suggestion icon={Terminal}>
+          {m.settings_mcp_make_sure_its_command_runs_on_this_computer({}, { locale })}
+        </Suggestion>
       ) : null;
     default:
       return null;
@@ -85,13 +108,15 @@ export function MCPIssuePanel({
   onOpenSettings,
   onClose,
 }: MCPIssuePanelProps) {
-  const suggestion = issueSuggestion(failureClass, local);
+  const locale = useLocale();
+
+  const suggestion = issueSuggestion(failureClass, local, locale);
   return (
     <PopoverPanel
       data-testid="mcp-issue-panel"
       icon={CircleAlert}
       tone="destructive"
-      title={`${server} isn't working`}
+      title={m.settings_mcp_server_isnt_working({ server }, { locale })}
       subtitle={summary}
       onClose={onClose}
       footer={
@@ -105,7 +130,7 @@ export function MCPIssuePanel({
               onClick={onOpenSettings}
             >
               <Settings2 data-icon="inline-start" />
-              Open in Settings
+              {m.settings_mcp_open_in_settings({}, { locale })}
             </Button>
           ) : null}
           <Button
@@ -117,7 +142,9 @@ export function MCPIssuePanel({
             data-testid="mcp-issue-panel-check"
           >
             {checking ? <Spinner className="size-3.5" /> : <RotateCw data-icon="inline-start" />}
-            {checking ? "Checking…" : "Check again"}
+            {checking
+              ? m.settings_mcp_checking({}, { locale })
+              : m.settings_mcp_check_again({}, { locale })}
           </Button>
         </>
       }
@@ -128,12 +155,12 @@ export function MCPIssuePanel({
           className="text-small-body text-destructive"
           data-testid="mcp-issue-panel-still"
         >
-          Still not working after the check.
+          {m.settings_mcp_still_not_working_after_the_check({}, { locale })}
         </p>
       ) : null}
       {suggestion ? <ul className="flex flex-col gap-2">{suggestion}</ul> : null}
       {reason ? (
-        <Disclosure label="What the server said">
+        <Disclosure label={m.settings_mcp_what_the_server_said({}, { locale })}>
           <MCPCommandBlock>{reason}</MCPCommandBlock>
         </Disclosure>
       ) : null}

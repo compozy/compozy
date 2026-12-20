@@ -1,0 +1,58 @@
+---
+title: "compozy completion fish"
+description: "Gerar o script de preenchimento automático para fish"
+---
+
+## compozy completion fish
+
+Gerar o script de preenchimento automático para fish
+
+### Sinopse
+
+Gere o script de preenchimento automático para o shell fish.
+
+Para carregar as sugestões na sessão atual do shell:
+
+```
+compozy completion fish | source
+
+```
+
+Para carregar as sugestões em cada nova sessão, execute uma vez:
+
+```
+compozy completion fish > ~/.config/fish/completions/compozy.fish
+
+```
+
+Abra um novo shell para aplicar a configuração.
+
+```
+compozy completion fish [flags]
+```
+
+### Opções
+
+```
+  -h, --help              ajuda para fish
+      --no-descriptions   desativar descrições no preenchimento automático
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+Este comando grava o script de preenchimento automático do shell diretamente na saída padrão. As flags herdadas `-o, --output` e `--json` não convertem o script em resultado de comando.
+
+| Formato | Saída                                       |
+| ------- | ------------------------------------------- |
+| `human` | Script de preenchimento automático do shell |
+| `json`  | Não renderiza resultados de comandos        |
+| `jsonl` | Não renderiza resultados de comandos        |
+| `toon`  | Não renderiza resultados de comandos        |

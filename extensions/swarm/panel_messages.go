@@ -16,28 +16,30 @@ const (
 	panelFeedLimit   = 200
 )
 
-var messageKindFilters = []contracts.PanelFilter{
-	{ID: "kind:brief", Label: "Briefs"},
-	{ID: "kind:note", Label: "Notes"},
-	{ID: "kind:blocked", Label: "Blocked"},
-	{ID: "kind:done", Label: "Done"},
-	{ID: "kind:error", Label: "Errors"},
-	{ID: "kind:system", Label: "System"},
-	{ID: mentionsOperator, Label: "Mentions me"},
+func kindFilters(locale panelLanguage) []contracts.PanelFilter {
+	return []contracts.PanelFilter{
+		{ID: "kind:brief", Label: locale.text("swarm_briefs")},
+		{ID: "kind:note", Label: locale.text("swarm_notes")},
+		{ID: "kind:blocked", Label: locale.text("swarm_blocked")},
+		{ID: "kind:done", Label: locale.text("swarm_done")},
+		{ID: "kind:error", Label: locale.text("swarm_errors")},
+		{ID: "kind:system", Label: locale.text("swarm_system")},
+		{ID: mentionsOperator, Label: locale.text("swarm_mentions_me")},
+	}
 }
 
-func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
+func panelMessages(r *statusResult, page panelMessagePage) contracts.PanelTab {
 	feed := panel.Feed(messagesFeed, page.window, page.items...)
 	feed.Search = true
 	feed.Rail = true
-	feed.Text = "No messages yet"
-	feed.Hint = "Members post here once they start."
+	feed.Text = r.locale.text("swarm_messages_empty")
+	feed.Hint = r.locale.text("swarm_messages_hint")
 	if page.more {
-		feed.Label = "Go to newest"
+		feed.Label = r.locale.text("swarm_newest")
 	}
 	feed.Filters = messageFilters(r)
 	feed.UnreadFrom = page.unreadFrom
-	tab := panel.Tab(messagesTab, "Messages", feed)
+	tab := panel.Tab(messagesTab, r.locale.text("swarm_messages"), feed)
 	if page.unread > 0 {
 		tab.Badge = new(page.unread)
 	}
@@ -56,7 +58,8 @@ func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
 	return tab
 }
 
-func messageFilters(r statusResult) []contracts.PanelFilter {
+func messageFilters(r *statusResult) []contracts.PanelFilter {
+	messageKindFilters := kindFilters(r.locale)
 	filters := make([]contracts.PanelFilter, 0, len(r.Members)+len(messageKindFilters)+1)
 	for _, member := range r.Members {
 		if member.State != stateAdding && member.State != stateAddFailed {
@@ -67,21 +70,21 @@ func messageFilters(r statusResult) []contracts.PanelFilter {
 	return append(filters, messageKindFilters...)
 }
 
-func messageComposer(r statusResult, target string, mentions []string) contracts.PanelBlock {
-	action := swarmAction(r, "post", "Send")
+func messageComposer(r *statusResult, target string, mentions []string) contracts.PanelBlock {
+	action := swarmAction(r, "post", r.locale.text("swarm_send"))
 	action.Fields = []string{fieldText}
 	block := contracts.PanelBlock{
-		ID: action.ID, Placeholder: "Write a message", Mentions: mentions,
+		ID: action.ID, Placeholder: r.locale.text("swarm_composer"), Mentions: mentions,
 		Submit: &contracts.PanelSubmit{Action: action, Field: fieldText},
 	}
 	if target != "" {
 		block.ID += "-" + target
 		block.Submit.Action.ID = block.ID
 		block.Text = "@" + target + " "
-		block.Title = "Message " + target
+		block.Title = r.locale.format("swarm_message_target", map[string]any{paramMember: target})
 	}
 	if r.State == statePaused {
-		block.Hint = "The swarm is paused. Wakes are held until you resume."
+		block.Hint = r.locale.text("swarm_paused_wakes")
 	}
 	return panel.Composer(block)
 }

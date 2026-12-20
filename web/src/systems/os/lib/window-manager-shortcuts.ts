@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Chord grammar: parsing, labelling, matching and conflict detection.
  *
@@ -92,7 +94,13 @@ const MODIFIER_KEYS = new Set(["Meta", "Control", "Alt", "Shift"]);
 const KEY_CODE_PATTERN =
   /^(?:Key[A-Z]|Digit[0-9]|Arrow(?:Left|Right|Up|Down)|Bracket(?:Left|Right)|Comma|Period|Slash|Semicolon|Quote|Backquote|Minus|Equal|Backslash|Enter|Space|Tab|Escape|Backspace|Delete|Home|End|PageUp|PageDown|F(?:[1-9]|1[0-2]))$/;
 export const SURFACE_LOCAL_CHORDS = new Map([
-  ["meta+KeyB", { label: "Bold", surface: "composer" }],
+  [
+    "meta+KeyB",
+    {
+      label: (locale: Locale) => m.shell_commands_bold({}, { locale }),
+      surface: "composer",
+    },
+  ],
 ]);
 
 /** Punctuation codes print as the character they type, in labels and in `aria-keyshortcuts`. */
@@ -232,28 +240,43 @@ export function isShortcutOverrideActionId(value: string, knownIds: ReadonlySet<
  * the bindable id space is open (core plus `ext.*`), so only a caller holding
  * the registry can judge it — see `isShortcutOverrideActionId`.
  */
-export function shortcutBindingProblem(actionId: string, binding: ShortcutBinding): string | null {
+export function shortcutBindingProblem(
+  actionId: string,
+  binding: ShortcutBinding,
+  locale: Locale = getLocale()
+): string | null {
   if (binding.length === 0 || (binding.length === 1 && binding[0]?.trim() === "")) return null;
   const family = SHORTCUT_RANGE_FAMILIES.find(candidate => candidate.action === actionId);
   for (const member of binding) {
-    if (member.trim() === "") return "Empty array members are not shortcuts; use an empty array.";
+    if (member.trim() === "")
+      return m.shell_commands_empty_array_members_are_not_shortcuts_use_an({}, { locale });
     const range = parseShortcutRange(member);
     if (family) {
       if (range === null || range.start < 1 || range.end > family.max || range.start > range.end) {
-        return `${actionId} requires matching Digit ranges from 1 through ${family.max}.`;
+        return m.shell_commands_requires_matching_digit_ranges_from_1_through(
+          {
+            actionId,
+            max: family.max,
+          },
+          { locale }
+        );
       }
       continue;
     }
-    if (range !== null) return "Range bindings are valid only for indexed shortcut families.";
+    if (range !== null)
+      return m.shell_commands_range_bindings_are_valid_only_for_indexed_shortcut({}, { locale });
     if (parseShortcutChord(member) === null) {
-      return "Shortcut must contain modifiers plus one KeyboardEvent.code.";
+      return m.shell_commands_shortcut_must_contain_modifiers_plus_one_keyboard_event(
+        {},
+        { locale }
+      );
     }
   }
   if (family) {
     const ranges = binding.map(member => parseShortcutRange(member));
     const first = ranges[0];
     if (first && ranges.some(range => range?.start !== first.start || range.end !== first.end)) {
-      return "Range alternates must cover the same members.";
+      return m.shell_commands_range_alternates_must_cover_the_same_members({}, { locale });
     }
   }
   return null;
@@ -312,7 +335,8 @@ export function shortcutActionLabel(
 export function deriveShortcutCheatsheet(
   effective: ShortcutMap,
   overrides: ShortcutMap,
-  actionDefinitions: readonly ShortcutActionDefinition[]
+  actionDefinitions: readonly ShortcutActionDefinition[],
+  locale: Locale = getLocale()
 ): readonly ShortcutCheatsheetRow[] {
   const actions = resolveWindowManagerActions(effective, actionDefinitions);
   const indexedFamilies = new Set<string>(
@@ -336,7 +360,10 @@ export function deriveShortcutCheatsheet(
       rows.push({
         id: family.action,
         actionIds,
-        label: family.action === "window.tab.jump" ? "Jump to tab" : "Switch to desktop",
+        label:
+          family.action === "window.tab.jump"
+            ? m.shell_commands_jump_to_tab({}, { locale })
+            : m.shell_commands_switch_to_desktop({}, { locale }),
         section: action.section,
         source: action.source,
         alias: null,

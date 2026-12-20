@@ -2,13 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -63,7 +61,7 @@ func newAgentActivityCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&days, "days", 30, "Number of days (1-365)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if days < 1 || days > 365 {
-			return errors.New("cli: --days must be from 1 to 365")
+			return cliErrorf("cli: --days must be from 1 to 365")
 		}
 		base, err := clientFromDeps(deps)
 		if err != nil {
@@ -71,17 +69,19 @@ func newAgentActivityCommand(deps commandDeps) *cobra.Command {
 		}
 		client, ok := base.(agentReadModelsClient)
 		if !ok {
-			return errors.New("cli: agent activity unavailable")
+			return cliErrorf("cli: agent activity unavailable")
 		}
 		result, err := client.AgentActivity(cmd.Context(), args[0], days)
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(
-			cmd,
-			result,
-			fmt.Sprintf("Projects: %d\nReport days: %d\n", len(result.CostByProject), len(result.ReportsByDay)),
-		)
+		return writeInstanceResult(cmd, result, func() string {
+			return fmt.Sprintf(
+				humanLabel("Projects: %s\nReport days: %s\n"),
+				OutputHuman.count(len(result.CostByProject)),
+				OutputHuman.count(len(result.ReportsByDay)),
+			)
+		})
 	}
 	return cmd
 }
@@ -89,7 +89,7 @@ func newAgentActivityCommand(deps commandDeps) *cobra.Command {
 func writeInstanceRead(cmd *cobra.Command, base any, action, id string, query url.Values) error {
 	client, ok := base.(agentReadModelsClient)
 	if !ok {
-		return errors.New("cli: instance reads unavailable")
+		return cliErrorf("cli: instance reads unavailable")
 	}
 	switch action {
 	case agentInstanceAwayAction:
@@ -97,35 +97,33 @@ func writeInstanceRead(cmd *cobra.Command, base any, action, id string, query ur
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(
-			cmd,
-			result,
-			fmt.Sprintf("Quiet check-ins: %d\nReports: %d\n", result.QuietCheckIns, len(result.Reports)),
-		)
+		return writeInstanceResult(cmd, result, func() string {
+			return fmt.Sprintf(
+				humanLabel("Quiet check-ins: %s\nReports: %s\n"),
+				OutputHuman.count(result.QuietCheckIns),
+				OutputHuman.count(len(result.Reports)),
+			)
+		})
 	case agentInstanceMarkSeenAction:
 		result, err := client.InstanceSeen(cmd.Context(), id)
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(cmd, result, "Instance marked as seen.\n")
+		return writeInstanceOutput(cmd, result, humanLabel("Instance marked as seen.\n"))
 	default:
 		result, err := client.InstanceCheckIns(cmd.Context(), id, query)
 		if err != nil {
 			return err
 		}
-		return writeInstanceOutput(
-			cmd,
-			result,
-			instanceCheckInsText(result),
-		)
+		return writeInstanceResult(cmd, result, func() string { return instanceCheckInsText(result) })
 	}
 }
 
 func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string {
 	var text strings.Builder
-	fmt.Fprintln(&text, "WHEN\tOUTCOME\tTOOLS\tPROPOSALS")
+	fmt.Fprintln(&text, humanLabel("WHEN\tOUTCOME\tTOOLS\tPROPOSALS"))
 	for _, check := range result.CheckIns {
-		writes, denied, failures := 0, 0, 0
+		var writes, denied, failures int64
 		for _, call := range check.ToolCalls {
 			if call.Access == "write" && call.Decision == "allowed" {
 				writes++
@@ -139,17 +137,24 @@ func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string 
 		}
 		fmt.Fprintf(
 			&text,
-			"%s\t%s\t%d (%d writes, %d denied)\t%d auto-accepted, %d waiting\n",
-			check.CreatedAt.Format(time.RFC3339),
-			check.Result,
-			len(check.ToolCalls),
-			writes,
-			denied, check.Proposals.AutoAccepted, check.Proposals.Waiting,
+			"%s\t%s\t%s (%s, %s)\t%s, %s\n",
+			humanTimestamp(check.CreatedAt),
+			humanCheckResult(check.Result),
+			OutputHuman.count(len(check.ToolCalls)),
+			humanQuantity(writes, "1 write", "%s writes"),
+			humanQuantity(denied, "1 denied", "%s denied"),
+			humanQuantity(check.Proposals.AutoAccepted, "1 auto-accepted", "%s auto-accepted"),
+			fmt.Sprintf(humanLabel("%s waiting"), humanNumber(check.Proposals.Waiting)),
 		)
 		for _, d := range check.Proposals.Dispositions {
-			fmt.Fprintf(&text, "  Proposal %d %s\n", d.ProposalIndex+1, proposalDispositionText(d))
+			fmt.Fprintf(
+				&text,
+				humanLabel("  Proposal %s %s\n"),
+				OutputHuman.count(d.ProposalIndex+1),
+				proposalDispositionText(d),
+			)
 		}
-		fmt.Fprintf(&text, "  %d errors\n", failures)
+		fmt.Fprintf(&text, "  %s\n", humanQuantity(failures, "1 error", "%s errors"))
 		text.WriteString(readAuditText(check.ReadAudit, check.ToolCalls))
 	}
 	return text.String()

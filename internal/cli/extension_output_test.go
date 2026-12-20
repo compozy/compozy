@@ -20,8 +20,99 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/transcriptblock"
 	"github.com/spf13/cobra"
 )
+
+func TestExtensionInstallResultLanguage(t *testing.T) {
+	item := &ExtensionRecord{
+		Name: "active", Version: "1.2.3", Enabled: true, Format: string(extensionpkg.FormatAgentPlugin),
+		InstallDependenciesInstalled: []string{"config", "running"},
+	}
+	for _, mode := range []OutputFormat{OutputHuman, OutputJSON, OutputJSONL, OutputToon} {
+		t.Run("Should retain plugin data in "+string(mode)+" output", func(t *testing.T) {
+			run := func(locale string) string {
+				t.Helper()
+				t.Setenv("COMPOZY_LANG", locale)
+				got, err := renderExtensionOutput(t, extensionInstallResultBundle(item, nil, true), mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			english, portuguese := run(""), run(cliPortuguese)
+			if mode != OutputHuman {
+				if english != portuguese {
+					t.Fatalf("%s changed from %q to %q", mode, english, portuguese)
+				}
+				return
+			}
+			const original = "Installed dependencies first: config, running.\nInstalled active 1.2.3 and turned it on.\n"
+			const translated = "Dependências instaladas primeiro: config, running.\n" +
+				"A extensão active 1.2.3 foi instalada e ativada.\n"
+			if !strings.HasPrefix(english, original) || !strings.HasPrefix(portuguese, translated) {
+				t.Fatalf("install confirmation = %q / %q", english, portuguese)
+			}
+		})
+	}
+}
+
+func TestExtensionOutputLanguage(t *testing.T) {
+	t.Run("Should localize the wait in both the detail and summary without changing TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		item := &ExtensionRecord{Name: "active", ConsecutiveFailures: 1, RestartBackoffMS: 1250,
+			UptimeSeconds: 1234*3600 + 60}
+		human, err := renderExtensionOutput(t, extensionBundle(item), OutputHuman)
+		if err != nil || strings.Count(human, "1,25s") != 2 || !strings.Contains(human, "1.234h 1m") {
+			t.Fatalf("extension output = %q, error = %v", human, err)
+		}
+		toon, err := renderExtensionOutput(t, extensionBundle(item), OutputToon)
+		if err != nil || !strings.Contains(toon, "backoff 1.25s") || strings.Contains(toon, "1,25s") {
+			t.Fatalf("extension TOON = %q, error = %v", toon, err)
+		}
+	})
+	t.Run("Should preserve all milliseconds beyond the duration limit", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := OutputHuman.extensionBackoff(math.MaxInt64); got != "9.223.372.036.854.775.807ms" {
+			t.Fatalf("human backoff = %q", got)
+		}
+		if got := OutputToon.extensionBackoff(math.MaxInt64); got != "9223372036854775807ms" {
+			t.Fatalf("TOON backoff = %q", got)
+		}
+	})
+	t.Run("Should localize runtime status only for humans and preserve provider messages", func(t *testing.T) {
+		item := ExtensionRecord{
+			Name: "disabled", State: "running", Health: "healthy", HealthMessage: "running and healthy",
+			Enabled: true, DaemonRunning: true, ConsecutiveFailures: 1234, RestartBackoffMS: 3000,
+		}
+		output := func(format OutputFormat) string {
+			t.Helper()
+			rendered, err := renderExtensionOutput(t, extensionBundle(&item), format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rendered
+		}
+		t.Setenv("COMPOZY_LANG", "")
+		formats := []OutputFormat{OutputJSON, OutputJSONL, OutputToon}
+		original := make(map[OutputFormat]string, len(formats))
+		for _, format := range formats {
+			original[format] = output(format)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		human := output(OutputHuman)
+		for _, want := range []string{"1.234 falhas", "nova tentativa em 3s", "disabled", "normal (running and healthy)"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("human output = %q, want %q", human, want)
+			}
+		}
+		for _, format := range formats {
+			if output(format) != original[format] {
+				t.Fatalf("language changed %s output", format)
+			}
+		}
+	})
+}
 
 func TestExtensionDurationFormatting(t *testing.T) {
 	t.Parallel()
@@ -40,8 +131,8 @@ func TestExtensionDurationFormatting(t *testing.T) {
 		if got := formatExtensionUptime(-1); got != "" {
 			t.Fatalf("formatExtensionUptime(-1) = %q, want empty", got)
 		}
-		if got, want := formatExtensionBackoff(-1), "0s"; got != want {
-			t.Fatalf("formatExtensionBackoff(-1) = %q, want %q", got, want)
+		if got, want := OutputHuman.extensionBackoff(-1), "0s"; got != want {
+			t.Fatalf("OutputHuman.extensionBackoff(-1) = %q, want %q", got, want)
 		}
 	})
 
@@ -50,20 +141,20 @@ func TestExtensionDurationFormatting(t *testing.T) {
 
 		maximum := int64(math.MaxInt64) / int64(time.Millisecond)
 		wantMaximum := (time.Duration(maximum) * time.Millisecond).String()
-		if got := formatExtensionBackoff(maximum); got != wantMaximum {
-			t.Fatalf("formatExtensionBackoff(maximum) = %q, want %q", got, wantMaximum)
+		if got := OutputHuman.extensionBackoff(maximum); got != wantMaximum {
+			t.Fatalf("OutputHuman.extensionBackoff(maximum) = %q, want %q", got, wantMaximum)
 		}
 		wantOverflow := fmt.Sprintf("%dms", maximum+1)
-		if got := formatExtensionBackoff(maximum + 1); got != wantOverflow {
-			t.Fatalf("formatExtensionBackoff(maximum+1) = %q, want %q", got, wantOverflow)
+		if got := OutputHuman.extensionBackoff(maximum + 1); got != wantOverflow {
+			t.Fatalf("OutputHuman.extensionBackoff(maximum+1) = %q, want %q", got, wantOverflow)
 		}
 	})
 
 	t.Run("Should keep oversized backoff truthful", func(t *testing.T) {
 		t.Parallel()
 
-		if got, want := formatExtensionBackoff(math.MaxInt64), "9223372036854775807ms"; got != want {
-			t.Fatalf("formatExtensionBackoff(MaxInt64) = %q, want %q", got, want)
+		if got, want := OutputHuman.extensionBackoff(math.MaxInt64), "9223372036854775807ms"; got != want {
+			t.Fatalf("OutputHuman.extensionBackoff(MaxInt64) = %q, want %q", got, want)
 		}
 	})
 }
@@ -608,7 +699,7 @@ func TestExtensionAgentPluginOutputContract(t *testing.T) {
 		degraded.Enabled = true
 		degraded.DaemonRunning = true
 		degraded.Health = "healthy"
-		if got, want := extensionRuntimeSummary(&degraded), "running (1 component skipped)"; got != want {
+		if got, want := extensionRuntimeSummary(&degraded, OutputHuman), "running (1 component skipped)"; got != want {
 			t.Fatalf("extensionRuntimeSummary() = %q, want %q", got, want)
 		}
 	})
@@ -927,6 +1018,116 @@ func TestExtensionInstallEnableFailureOutput(t *testing.T) {
 		if payload.Extension.Enabled || payload.EnableError == nil ||
 			payload.EnableError.Code != "manifest_permission_denied" {
 			t.Fatalf("json = %s", data)
+		}
+	})
+}
+
+func TestExtensionDevLanguage(t *testing.T) {
+	t.Run("Should preserve log messages, cursor and event names across a reset", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		snapshot := ExtensionLogsRecord{
+			StreamEpoch: "active",
+			Logs: []ExtensionLogRecord{
+				{StreamEpoch: "active", Sequence: 7, Timestamp: fixedTestNow, Message: "deleted"},
+			},
+		}
+		bundle := extensionLogResetBundle(snapshot)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Fluxo de logs da extensão reiniciado · active") ||
+			!strings.Contains(got, "12:00:00 #7") || !strings.Contains(got, "deleted") {
+			t.Fatalf("human log reset = %q, %v", got, err)
+		}
+		raw, err := json.Marshal(bundle.jsonValue)
+		if err != nil || !strings.Contains(string(raw), "extension_log_reset") ||
+			!strings.Contains(string(raw), "active") {
+			t.Fatalf("machine log reset = %s, %v", raw, err)
+		}
+	})
+	t.Run("Should name both cursor flags before opening a log stream", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "extension", "logs", "active", "--after", "1")
+		assertErrorContains(t, err, "--stream-epoch is required with --after")
+		if got, ok := renderHumanExecutionError(
+			err,
+		); !ok ||
+			!strings.Contains(got, "informe --stream-epoch ao usar --after") {
+			t.Fatalf("cursor refusal = %q", got)
+		}
+	})
+}
+
+func TestExtensionManifestLanguage(t *testing.T) {
+	t.Run("Should preserve quoted values and field names in typed and reported manifest failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		invalid := &extensionpkg.ManifestValidationError{
+			Field: "resources.tools.active", Value: "active\") queued", Message: "unknown field",
+		}
+		report := &extensionpkg.ValidationReport{Issues: []extensionpkg.ValidationIssue{{
+			Path: "extension.toml", Line: 15, Column: 4, Field: invalid.Field, Message: invalid.Error(),
+			Severity: extensionpkg.IssueSeverityError,
+		}}}
+		bundle := extensionValidationBundle(report)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "extension.toml:15:4") {
+			t.Fatalf("human manifest report = %q, %v", got, err)
+		}
+		failure, ok := renderHumanExecutionError(invalid)
+		if !ok || report.Issues[0].Message != invalid.Error() {
+			t.Fatalf("manifest failure = %q, machine report = %#v", failure, report.Issues)
+		}
+		for _, text := range []string{got, failure} {
+			if !strings.Contains(text, "resources.tools.active") || !strings.Contains(text, "campo desconhecido") ||
+				!strings.Contains(text, fmt.Sprintf("%q", invalid.Value)) {
+				t.Fatalf("localized manifest issue = %q", text)
+			}
+		}
+	})
+	t.Run("Should keep third-party validation details intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := &extensionpkg.ValidationReport{Format: string(extensionpkg.FormatAgentPlugin),
+			Issues: []extensionpkg.ValidationIssue{
+				{
+					Path:     "plugin.json",
+					Message:  "plugin.json must be a regular file",
+					Severity: extensionpkg.IssueSeverityError,
+				},
+				{Path: "third-party", Message: "active", Severity: extensionpkg.IssueSeverityError},
+			},
+		}
+		got, err := extensionValidationBundle(report).human()
+		if err != nil || !strings.Contains(got, "plugin.json deve ser um arquivo regular") ||
+			!strings.Contains(got, "third-party:  active") {
+			t.Fatalf("portable report = %q, %v", got, err)
+		}
+	})
+}
+
+func TestTranscriptComponentLanguage(t *testing.T) {
+	t.Run("Should render node counts and sizes without rewriting component data", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		preview := contract.RenderExtensionComponentResponse{Component: "ext.active", Nodes: 1, Bytes: 1536}
+		preview.Block.Root.Type = transcriptblock.NodeText
+		preview.Block.Root.Props = json.RawMessage("{\"text\":\"active\"}")
+		bundle := extensionComponentRenderBundle(preview)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "ext.active  ok  1 nó  1,5 KiB") ||
+			!strings.Contains(got, "text {\"text\":\"active\"}") {
+			t.Fatalf("human preview = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "1536") || !strings.Contains(toon, "ext.active") {
+			t.Fatalf("TOON preview = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the props error code and pointer without printing the input", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := readExtensionComponentProps("private-marker")
+		assertErrorContains(t, err, "component_props_invalid: /: expected valid JSON")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "component_props_invalid") ||
+			!strings.Contains(got, "/: informe um JSON válido") ||
+			strings.Contains(got, "private-marker") {
+			t.Fatal("expected a localized component error without the supplied input")
 		}
 	})
 }

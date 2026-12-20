@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -47,7 +46,7 @@ func processClient(deps commandDeps) (sessionProcessesClient, error) {
 	}
 	process, ok := client.(sessionProcessesClient)
 	if !ok {
-		return nil, errors.New("cli: session processes unavailable")
+		return nil, cliErrorf("cli: session processes unavailable")
 	}
 	return process, nil
 }
@@ -83,16 +82,16 @@ func newSessionProcessesStopCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request := contract.TerminateSessionProcessesRequest{All: all, IncludeTools: includeTools}
 			if includeTools && !all {
-				return errors.New("cli: --include-tools requires --all")
+				return cliErrorf("cli: --include-tools requires --all")
 			}
 			if !all {
 				stamp, err := time.Parse(time.RFC3339Nano, started)
 				if err != nil || pid <= 1 {
-					return errors.New("cli: provide --all or --pid > 1 with --started-at from the list")
+					return cliErrorf("cli: provide --all or --pid > 1 with --started-at from the list")
 				}
 				request.Targets = []contract.SessionProcessTarget{{PID: pid, StartedAt: stamp}}
 			} else if pid != 0 || started != "" {
-				return errors.New("cli: --all cannot be combined with --pid or --started-at")
+				return cliErrorf("cli: --all cannot be combined with --pid or --started-at")
 			}
 			client, err := processClient(deps)
 			if err != nil {
@@ -110,7 +109,7 @@ func newSessionProcessesStopCommand(deps commandDeps) *cobra.Command {
 				"results",
 				[]string{"pid", cliOutcomeKey, automationErrorKey},
 				func(r contract.SessionProcessResult) []string {
-					return []string{strconv.Itoa(r.PID), string(r.Outcome), r.Error}
+					return []string{strconv.Itoa(r.PID), humanLabel(string(r.Outcome)), r.Error}
 				},
 				func(r contract.SessionProcessResult) []string {
 					return []string{strconv.Itoa(r.PID), string(r.Outcome), r.Error}
@@ -120,11 +119,15 @@ func newSessionProcessesStopCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !result.Supported {
-				return errors.New("cli: process termination unsupported on this host")
+				return cliErrorf("cli: process termination unsupported on this host")
 			}
 			for _, r := range result.Results {
 				if r.Outcome != "terminated" && r.Outcome != "already_exited" {
-					return fmt.Errorf("cli: process %d is %s", r.PID, r.Outcome)
+					return fmt.Errorf(
+						commandLabel(cmd, "cli: process %d is %s"),
+						r.PID,
+						commandLabel(cmd, string(r.Outcome)),
+					)
 				}
 			}
 			return nil
@@ -173,8 +176,8 @@ func newProcessCommand(deps commandDeps) *cobra.Command {
 				[]string{strings.ToUpper("session"), "PROFILE", strings.ToUpper("workspace"), "PROCESSES"},
 				"groups",
 				[]string{automationSessionIDKey, "profile", "workspace_id", "processes"},
-				processGroupRow,
-				processGroupRow,
+				OutputHuman.processGroupRow,
+				OutputToon.processGroupRow,
 			)
 			return writeCommandOutput(cmd, output)
 		},
@@ -188,24 +191,28 @@ func newProcessCommand(deps commandDeps) *cobra.Command {
 	root.AddCommand(list)
 	return root
 }
-func processGroupRow(g contract.SessionProcessGroupPayload) []string {
-	return []string{g.SessionID, g.Profile, g.WorkspaceID, strconv.Itoa(len(g.Items))}
+
+func (format OutputFormat) processGroupRow(g contract.SessionProcessGroupPayload) []string {
+	return []string{g.SessionID, g.Profile, g.WorkspaceID, format.count(len(g.Items))}
 }
-func processListBundle(result contract.SessionProcessesResponse, items []contract.SessionProcessPayload) outputBundle {
-	row := func(p contract.SessionProcessPayload) []string {
-		ports := make([]string, len(p.Ports))
-		for i, v := range p.Ports {
-			ports[i] = strconv.Itoa(v)
-		}
-		return []string{
-			strconv.Itoa(p.PID),
-			string(p.Kind),
-			p.Command,
-			strings.Join(ports, ","),
-			p.StartedAt.Format(time.RFC3339Nano),
-			p.TreeID,
-		}
+
+func (format OutputFormat) sessionProcessRow(p contract.SessionProcessPayload) []string {
+	ports := make([]string, len(p.Ports))
+	for i, v := range p.Ports {
+		ports[i] = strconv.Itoa(v)
 	}
+	return []string{
+		strconv.Itoa(p.PID),
+		format.label(string(p.Kind)),
+		p.Command,
+		strings.Join(ports, ","),
+		// The stop command requires the exact timestamp from this column.
+		p.StartedAt.Format(time.RFC3339Nano),
+		p.TreeID,
+	}
+}
+
+func processListBundle(result contract.SessionProcessesResponse, items []contract.SessionProcessPayload) outputBundle {
 	return listBundle(
 		result,
 		items,
@@ -213,7 +220,7 @@ func processListBundle(result contract.SessionProcessesResponse, items []contrac
 		[]string{"PID", "KIND", "COMMAND", "PORTS", "STARTED AT", "TREE"},
 		"items",
 		[]string{"pid", cliKindKey, "command", "ports", "started_at", "tree_id"},
-		row,
-		row,
+		OutputHuman.sessionProcessRow,
+		OutputToon.sessionProcessRow,
 	)
 }

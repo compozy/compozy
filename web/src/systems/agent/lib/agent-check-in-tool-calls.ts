@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { PillTone } from "@compozy/ui";
 
 import type { AgentInstanceCheckIn, AgentInstanceReadStatus } from "../types";
@@ -15,53 +17,110 @@ export interface CheckInToolSummary {
 }
 
 /** Plain words for each closed deny code; anything else reads as blocked. */
-const BLOCKED_REASON: Record<string, string> = {
-  check_in_write_not_allowed: "Not allowed in check-ins",
-  check_in_write_needs_approval: "Would need your approval",
-  check_in_tool_not_writable: "Not available in check-ins",
-  check_in_tool_budget_exhausted: "Tool limit reached",
-};
+const BLOCKED_REASON = (locale: Locale): Record<string, string> => ({
+  get check_in_write_not_allowed() {
+    return m.agent_editors_not_allowed_in_check_ins({}, { locale });
+  },
+  get check_in_write_needs_approval() {
+    return m.agent_editors_would_need_your_approval({}, { locale });
+  },
+  get check_in_tool_not_writable() {
+    return m.agent_editors_not_available_in_check_ins({}, { locale });
+  },
+  get check_in_tool_budget_exhausted() {
+    return m.agent_editors_tool_limit_reached({}, { locale });
+  },
+});
 
-const UNSATISFIED_READ_REASON: Record<string, string> = {
-  expected_args_mismatch: "Read did not match the expected arguments",
-  coverage_incomplete: "Read returned partial or incomplete results",
-  read_access_required: "Call was a change, not a read",
-  missing_call: "Required read tool was not called",
-  not_called: "Required read tool was not called",
-  tool_error: "Tool call returned an error",
-  call_failed: "Tool call returned an error",
-  call_denied: "Tool call was blocked by permissions",
-  permission_denied: "Tool call was blocked by permissions",
-};
+const UNSATISFIED_READ_REASON = (locale: Locale): Record<string, string> => ({
+  get expected_args_mismatch() {
+    return m.agent_editors_read_did_not_match_the_expected_arguments({}, { locale });
+  },
+  get coverage_incomplete() {
+    return m.agent_editors_read_returned_partial_or_incomplete_results({}, { locale });
+  },
+  get read_access_required() {
+    return m.agent_editors_call_was_a_change_not_a_read({}, { locale });
+  },
+  get missing_call() {
+    return m.agent_editors_required_read_tool_was_not_called({}, { locale });
+  },
+  get not_called() {
+    return m.agent_editors_required_read_tool_was_not_called({}, { locale });
+  },
+  get tool_error() {
+    return m.agent_editors_tool_call_returned_an_error({}, { locale });
+  },
+  get call_failed() {
+    return m.agent_editors_tool_call_returned_an_error({}, { locale });
+  },
+  get call_denied() {
+    return m.agent_editors_tool_call_was_blocked_by_permissions({}, { locale });
+  },
+  get permission_denied() {
+    return m.agent_editors_tool_call_was_blocked_by_permissions({}, { locale });
+  },
+});
 
 export type ReadStatusDisplayKind = AgentInstanceReadStatus | "briefing";
 
-const READ_STATUS_META: Record<ReadStatusDisplayKind, { label: string; tone: PillTone }> = {
-  ok: { label: "Verified clean", tone: "success" },
-  briefing: { label: "Briefing sent", tone: "info" },
-  incomplete_read: { label: "Incomplete read", tone: "warning" },
-  failed: { label: "Tool error", tone: "destructive" },
-  skipped: { label: "Skipped", tone: "neutral" },
-};
+const READ_STATUS_META = (
+  locale: Locale
+): Record<ReadStatusDisplayKind, { label: string; tone: PillTone }> => ({
+  ok: {
+    get label() {
+      return m.agent_editors_verified_clean({}, { locale });
+    },
+    tone: "success",
+  },
+  briefing: {
+    get label() {
+      return m.agent_editors_briefing_sent({}, { locale });
+    },
+    tone: "info",
+  },
+  incomplete_read: {
+    get label() {
+      return m.agent_editors_incomplete_read({}, { locale });
+    },
+    tone: "warning",
+  },
+  failed: {
+    get label() {
+      return m.agent_editors_tool_error({}, { locale });
+    },
+    tone: "destructive",
+  },
+  skipped: {
+    get label() {
+      return m.agent_editors_skipped({}, { locale });
+    },
+    tone: "neutral",
+  },
+});
 
-export function blockedReason(code: string | undefined) {
-  return BLOCKED_REASON[code ?? ""] ?? "Blocked";
+export function blockedReason(code: string | undefined, locale: Locale = getLocale()) {
+  return BLOCKED_REASON(locale)[code ?? ""] ?? m.agent_editors_blocked({}, { locale });
 }
 
 export function readStatusMeta(
-  status: string | null | undefined
+  status: string | null | undefined,
+  locale: Locale = getLocale()
 ): { label: string; tone: PillTone } | null {
   if (!status) return null;
-  return Object.hasOwn(READ_STATUS_META, status)
-    ? READ_STATUS_META[status as ReadStatusDisplayKind]
+  return Object.hasOwn(READ_STATUS_META(locale), status)
+    ? READ_STATUS_META(locale)[status as ReadStatusDisplayKind]
     : null;
 }
 
-export function unsatisfiedReadReasonLabel(reason: string | undefined): string {
+export function unsatisfiedReadReasonLabel(
+  reason: string | undefined,
+  locale: Locale = getLocale()
+): string {
   const code = reason?.trim() ?? "";
-  if (!code) return "Read could not be verified";
-  if (Object.hasOwn(UNSATISFIED_READ_REASON, code)) {
-    return UNSATISFIED_READ_REASON[code]!;
+  if (!code) return m.agent_editors_read_could_not_be_verified({}, { locale });
+  if (Object.hasOwn(UNSATISFIED_READ_REASON(locale), code)) {
+    return UNSATISFIED_READ_REASON(locale)[code]!;
   }
   return code.replace(/_/g, " ");
 }
@@ -70,23 +129,36 @@ export function toolCallSummaryHasErrors(summary: CheckInToolSummary | null | un
   return (summary?.errors ?? 0) > 0;
 }
 
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /**
  * "Check-in used N tools · M changes · E failed · K blocked"; `null` when it used none, so the line hides.
  * Changes count writes that may have changed something too.
  */
-export function toolCallLine(summary: CheckInToolSummary | null | undefined) {
+export function toolCallLine(
+  summary: CheckInToolSummary | null | undefined,
+  locale: Locale = getLocale()
+) {
   if (!summary || summary.total <= 0) return null;
   const changes = summary.writes_done + summary.writes_maybe;
   const errors = summary.errors ?? 0;
   return [
-    `Check-in used ${plural(summary.total, "tool", "tools")}`,
-    changes > 0 ? plural(changes, "change", "changes") : "",
-    errors > 0 ? `${errors} failed` : "",
-    summary.denied > 0 ? `${summary.denied} blocked` : "",
+    (summary.total === 1 ? m.agent_editors_used_tools_one : m.agent_editors_used_tools_many)(
+      {
+        count: summary.total.toLocaleString(locale),
+      },
+      { locale }
+    ),
+    changes > 0
+      ? (changes === 1 ? m.agent_editors_tools_changes_one : m.agent_editors_tools_changes_many)(
+          {
+            count: changes.toLocaleString(locale),
+          },
+          { locale }
+        )
+      : "",
+    errors > 0 ? m.agent_editors_errors_failed({ errors }, { locale }) : "",
+    summary.denied > 0
+      ? m.agent_editors_denied_blocked({ denied: summary.denied }, { locale })
+      : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -131,12 +203,17 @@ function toolTitle(id: string) {
   return name.replace(/_/g, " ");
 }
 
-function durationLabel(ms: number) {
+export function checkInDurationLabel(ms: number) {
   if (!ms || ms < 0) return undefined;
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms < 1000
+    ? `${ms} ms`
+    : `${(ms / 1000).toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} s`;
 }
 
-export function toolCallRows(calls: readonly CheckInToolCall[]): ToolCallRowView[] {
+export function toolCallRows(
+  calls: readonly CheckInToolCall[],
+  locale: Locale = getLocale()
+): ToolCallRowView[] {
   return calls.map(call => {
     const allowed = call.decision !== "denied";
     const outcome = call.outcome || (allowed ? "ok" : "denied");
@@ -147,20 +224,23 @@ export function toolCallRows(calls: readonly CheckInToolCall[]): ToolCallRowView
       server: call.mcp_server || undefined,
       access: call.access === "write" ? "Change" : "Read",
       allowed,
-      decision: allowed ? "Allowed" : blockedReason(call.deny_reason),
+      decision: allowed
+        ? m.agent_editors_allowed({}, { locale })
+        : blockedReason(call.deny_reason, locale),
       outcome,
       failed,
       errorCode: call.error_code?.trim() || undefined,
       matchedReadIds: Array.isArray(call.matched_read_ids) ? call.matched_read_ids : [],
-      effect: call.effect === "maybe" ? "May have changed" : undefined,
-      duration: durationLabel(call.duration_ms),
+      effect:
+        call.effect === "maybe" ? m.agent_editors_may_have_changed({}, { locale }) : undefined,
+      duration: checkInDurationLabel(call.duration_ms),
     };
   });
 }
 
 /** `tools_status` an occurrence ran with, in words; tools that ran normally say nothing. */
-export function toolsStatusLabel(status: string | null | undefined) {
-  if (status === "disabled") return "Tools off";
-  if (status === "unavailable") return "Tools unavailable";
+export function toolsStatusLabel(status: string | null | undefined, locale: Locale = getLocale()) {
+  if (status === "disabled") return m.agent_editors_tools_off({}, { locale });
+  if (status === "unavailable") return m.agent_editors_tools_unavailable({}, { locale });
   return null;
 }

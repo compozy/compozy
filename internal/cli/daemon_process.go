@@ -3,8 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +22,7 @@ func spawnDetachedDaemonProcess(
 	executable func() (string, error),
 ) (daemonProcess, error) {
 	if ctx == nil {
-		return nil, errors.New("cli: daemon process context is required")
+		return nil, cliErrorf("cli: daemon process context is required")
 	}
 	if err := compozyconfig.EnsureHomeLayout(homePaths); err != nil {
 		return nil, err
@@ -32,7 +30,7 @@ func spawnDetachedDaemonProcess(
 
 	binary, err := executable()
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve executable: %w", err)
+		return nil, wrapCLIError("cli: resolve executable", err)
 	}
 
 	sandbox := compozylogger.WithMirrorToStderrEnv(procutil.WithoutInternalHandoffEnv(os.Environ()), false)
@@ -49,7 +47,7 @@ func spawnDetachedDaemonProcess(
 		LogPath: daemonStdioLogPath(homePaths),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cli: spawn detached daemon: %w", err)
+		return nil, wrapCLIError("cli: spawn detached daemon", err)
 	}
 
 	return child, nil

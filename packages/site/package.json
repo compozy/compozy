@@ -9,17 +9,20 @@
         "generate:install": "bun run scripts/generate-install-template.ts",
         "generate:marketplace-plugins": "bun run scripts/generate-marketplace-plugins.ts",
         "generate:content": "bun --bun velite build",
-        "generate": "bun run generate:openapi && bun run generate:sdk && bun run generate:install && bun run generate:content",
+        "generate": "bun ../i18n/scripts/generate.ts --ensure && bun run generate:openapi && bun run generate:sdk && bun run generate:install && bun run generate:content",
         "predev": "bun run generate",
         "prebuild": "bun run generate",
-        "dev": "next dev",
+        "dev": "bun run --parallel dev:messages dev:next",
+        "dev:messages": "bun ../i18n/scripts/generate.ts --watch",
+        "dev:next": "next dev",
         "build": "next build",
         "start": "next start",
         "lint": "bunx oxfmt --check && bunx oxlint --deny-warnings",
         "test": "vitest run",
-        "typecheck": "tsrs --noEmit"
+        "typecheck": "bun ../i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },
     "dependencies": {
+        "@compozy/i18n": "workspace:*",
         "@compozy/ui": "workspace:*",
         "@fontsource-variable/instrument-sans": "5.3.1",
         "@mdx-js/mdx": "3.1.1",
@@ -56,6 +59,7 @@
         "@vitejs/plugin-react": "6.3.1",
         "babel-plugin-react-compiler": "1.0.0",
         "jsdom": "31.0.1",
+        "playwright": "1.65.2",
         "sharp": "0.35.6",
         "tailwindcss": "4.3.5",
         "vitest": "5.1.2"

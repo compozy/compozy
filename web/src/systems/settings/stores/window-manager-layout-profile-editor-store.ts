@@ -1,3 +1,4 @@
+import { LayoutEditorError } from "../lib/window-manager-layout-errors";
 import { createStoreLogic } from "@xstate/store";
 
 import { layoutProfileResourceKey } from "../lib/window-manager-layout-profile-key";
@@ -138,8 +139,7 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
           trigger.deleteSucceeded({ operation, record, revision });
         } catch (cause) {
           trigger.deleteFailed({
-            error:
-              cause instanceof Error ? cause : new Error("Unable to delete the layout profile."),
+            error: cause instanceof Error ? cause : new LayoutEditorError("deleteProfile"),
             operation,
             revision,
           });
@@ -268,7 +268,7 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
           trigger.saveSucceeded({ operation, previous, record, revision });
         } catch (cause) {
           trigger.saveFailed({
-            error: cause instanceof Error ? cause : new Error("Unable to save the layout profile."),
+            error: cause instanceof Error ? cause : new LayoutEditorError("saveProfile"),
             operation,
             revision,
           });

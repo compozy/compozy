@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -70,6 +72,8 @@ export function useWorkspaceLayout(options: {
   enabled: boolean;
   computerId?: ComputerId;
 }): WorkspaceLayoutState {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const computerId = normalizeComputerId(options.computerId);
   const remote = isRemoteComputerId(computerId);
@@ -108,7 +112,7 @@ export function useWorkspaceLayout(options: {
   }
   const { folders, placements } = query.data;
   const folderOrderWrite = (folderIds: readonly string[]): LayoutWrite => ({
-    failure: "Couldn't reorder the folders.",
+    failure: m.session_actions_couldnt_reorder_the_folders({}, { locale }),
     request: () =>
       targetComputer
         ? reorderWorkspaceFolders(requestProfile, folderIds, undefined, targetComputer)
@@ -138,7 +142,7 @@ export function useWorkspaceLayout(options: {
       },
       renameFolder: (folderId, name) =>
         write({
-          failure: "Couldn't rename the folder.",
+          failure: m.session_actions_couldnt_rename_the_folder({}, { locale }),
           request: () =>
             targetComputer
               ? renameWorkspaceFolder(requestProfile, folderId, name, undefined, targetComputer)
@@ -152,7 +156,7 @@ export function useWorkspaceLayout(options: {
         }),
       deleteFolder: folderId =>
         write({
-          failure: "Couldn't delete the folder.",
+          failure: m.session_actions_couldnt_delete_the_folder({}, { locale }),
           request: () =>
             targetComputer
               ? deleteWorkspaceFolder(requestProfile, folderId, undefined, targetComputer)
@@ -171,7 +175,7 @@ export function useWorkspaceLayout(options: {
       reorderFolders: folderIds => fireAndForget(folderOrderWrite(folderIds)),
       moveWorkspace: (workspaceId, folderId) =>
         fireAndForget({
-          failure: "Couldn't move the project.",
+          failure: m.session_actions_couldnt_move_the_project({}, { locale }),
           request: () =>
             targetComputer
               ? moveWorkspace(requestProfile, workspaceId, folderId, undefined, targetComputer)
@@ -180,7 +184,7 @@ export function useWorkspaceLayout(options: {
         }),
       reorderWorkspaces: (folderId, workspaceIds) =>
         fireAndForget({
-          failure: "Couldn't reorder the projects.",
+          failure: m.session_actions_couldnt_reorder_the_projects({}, { locale }),
           request: () =>
             targetComputer
               ? reorderWorkspaces(requestProfile, folderId, workspaceIds, undefined, targetComputer)
@@ -212,6 +216,7 @@ export function useProjectFolderGroups(options: {
   projectFolders?: { layout: WorkspaceLayout; tree: ProjectGroupTree };
   loadError?: { retry: () => void };
 } {
+  const locale = useLocale();
   const { groupBy, breadth, lens, showEmptyProjects: showEmpty } = options;
   const projectGrouping = groupBy === "project" && breadth.allProjects;
   // Project folders belong to one profile and arrange the project groups of All projects.
@@ -224,13 +229,17 @@ export function useProjectFolderGroups(options: {
   });
   const visible = (placements?: WorkspaceLayout["placements"]) =>
     projectGrouping
-      ? projectGroupsForView(options.groups, {
-          showEmpty,
-          workspaces: options.workspaces,
-          computerId: options.computerId,
-          lens,
-          placements,
-        })
+      ? projectGroupsForView(
+          options.groups,
+          {
+            showEmpty,
+            workspaces: options.workspaces,
+            computerId: options.computerId,
+            lens,
+            placements,
+          },
+          locale
+        )
       : options.groups;
   if (!layout) return { groups: visible(), loadError };
   const tree = buildProjectGroupTree(visible(layout.placements), layout, {

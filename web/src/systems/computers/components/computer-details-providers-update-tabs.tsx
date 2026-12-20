@@ -1,3 +1,7 @@
+import { type Locale } from "@compozy/i18n";
+import { computerInlineMessage } from "./computer-inline-message";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { CheckCircle2, ExternalLink, RefreshCw, Terminal, TriangleAlert } from "@compozy/ui/icons";
 
@@ -23,20 +27,35 @@ import type {
   ComputerFixture,
   ComputerProviderAuthFixture,
 } from "../mocks/remote-computers-fixtures";
-import {
-  buildSshUpdateSteps,
-  type UpdateRunState,
-} from "../mocks/remote-computers-fixtures-lane-b";
+import { buildSshUpdateSteps } from "../lib/computer-setup-steps";
+import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
-const PROVIDER_STATUS_VIEW: Record<
+const PROVIDER_STATUS_VIEW = (
+  locale: Locale
+): Record<
   ComputerProviderAuthFixture["status"],
   { label: string; tone: "success" | "warning" | "neutral" }
-> = {
-  ready: { label: "Ready", tone: "success" },
-  signed_out: { label: "Signed out", tone: "warning" },
-  not_installed: { label: "Not installed", tone: "neutral" },
-};
+> => ({
+  ready: {
+    get label() {
+      return m.computers_ready({}, { locale });
+    },
+    tone: "success",
+  },
+  signed_out: {
+    get label() {
+      return m.computers_signed_out({}, { locale });
+    },
+    tone: "warning",
+  },
+  not_installed: {
+    get label() {
+      return m.computers_not_installed({}, { locale });
+    },
+    tone: "neutral",
+  },
+});
 
 export interface ComputerDetailsProvidersTabProps {
   computerName: string;
@@ -65,6 +84,8 @@ export function ComputerDetailsProvidersTab({
   signingInProviderId = null,
   onSignInProvider,
 }: ComputerDetailsProvidersTabProps) {
+  const locale = useLocale();
+
   const [activeSignInId, setActiveSignInId] = useState<ComputerProviderAuthFixture["id"] | null>(
     initialSignInProviderId
   );
@@ -83,8 +104,9 @@ export function ComputerDetailsProvidersTab({
   return (
     <div className="flex flex-col gap-4" data-slot="computer-details-providers-tab">
       <p className="text-small-body text-muted-foreground">
-        Provider logins stay on <span className="font-medium text-fg">{computerName}</span> and are
-        never copied to this computer.
+        {m.computers_provider_logins_stay_on({}, { locale })}
+        <span className="font-medium text-fg">{computerName}</span>
+        {m.computers_and_are_never_copied_to_this_computer({}, { locale })}
       </p>
 
       {providersLoading && providers.length === 0 ? (
@@ -98,14 +120,17 @@ export function ComputerDetailsProvidersTab({
       ) : providersError && providers.length === 0 ? (
         <Alert data-testid="computer-providers-error" variant="default">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>Couldn&apos;t load providers on {computerName}</AlertTitle>
+          <AlertTitle>
+            {m.computers_couldnt_load_providers_on({}, { locale })}
+            {computerName}
+          </AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>{providersError.message}</span>
             {onRetryProviders ? (
               <div>
                 <Button onClick={onRetryProviders} size="xs" type="button" variant="secondary">
                   <RefreshCw aria-hidden="true" />
-                  Retry
+                  {m.computers_retry({}, { locale })}
                 </Button>
               </div>
             ) : null}
@@ -113,13 +138,14 @@ export function ComputerDetailsProvidersTab({
         </Alert>
       ) : providers.length === 0 ? (
         <div className="rounded-lg border border-line bg-card px-4 py-4 text-small-body text-muted-foreground">
-          Provider sign-in status on <span className="font-medium text-fg">{computerName}</span> is
-          managed on that computer.
+          {m.computers_provider_sign_in_status_on({}, { locale })}
+          <span className="font-medium text-fg">{computerName}</span>
+          {m.computers_is_managed_on_that_computer({}, { locale })}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-card">
           {providers.map(provider => {
-            const view = PROVIDER_STATUS_VIEW[provider.status];
+            const view = PROVIDER_STATUS_VIEW(locale)[provider.status];
             const isSigningIn = signingInProviderId === provider.id;
             return (
               <ListingRow
@@ -138,15 +164,27 @@ export function ComputerDetailsProvidersTab({
                   </ListingRow.Name>
                   <ListingRow.Meta className="mt-1">
                     {provider.status === "ready" ? (
-                      <span>Signed in as {provider.accountLabel ?? "your account"}</span>
+                      <span>
+                        {m.computers_signed_in_as_9({}, { locale })}
+                        {provider.accountLabel ?? m.computers_your_account({}, { locale })}
+                      </span>
                     ) : provider.status === "signed_out" ? (
                       <span className="text-warning">
                         {canOperateTerminal
-                          ? `Sessions using ${provider.name} fail until signed in on ${computerName}`
-                          : `Turn on Terminals permission on ${computerName} to sign in remotely.`}
+                          ? m.computers_sessions_using_name_fail_until_signed_in_on(
+                              { name: provider.name, computer_name: computerName },
+                              { locale }
+                            )
+                          : m.computers_turn_on_terminals_permission_on_computer_name_to(
+                              { computer_name: computerName },
+                              { locale }
+                            )}
                       </span>
                     ) : (
-                      <span>CLI not found on {computerName}</span>
+                      <span>
+                        {m.computers_cli_not_found_on({}, { locale })}
+                        {computerName}
+                      </span>
                     )}
                   </ListingRow.Meta>
                 </ListingRow.Main>
@@ -160,7 +198,8 @@ export function ComputerDetailsProvidersTab({
                       variant="secondary"
                     >
                       <Terminal aria-hidden="true" />
-                      Sign in on {computerName}
+                      {m.computers_sign_in_on({}, { locale })}
+                      {computerName}
                     </Button>
                   ) : provider.status === "ready" && canOperateTerminal ? (
                     <Button
@@ -170,7 +209,7 @@ export function ComputerDetailsProvidersTab({
                       type="button"
                       variant="ghost"
                     >
-                      Reconnect
+                      {m.computers_reconnect({}, { locale })}
                     </Button>
                   ) : null}
                 </ListingRow.Trail>
@@ -186,7 +225,12 @@ export function ComputerDetailsProvidersTab({
           data-slot="remote-provider-signin-terminal"
           tone="neutral"
         >
-          <StatusCard.Header label={`Remote terminal on ${computerName}`}>
+          <StatusCard.Header
+            label={m.computers_remote_terminal_on_computer_name(
+              { computer_name: computerName },
+              { locale }
+            )}
+          >
             <Button
               className="ml-auto"
               onClick={() => setActiveSignInId(null)}
@@ -194,29 +238,38 @@ export function ComputerDetailsProvidersTab({
               type="button"
               variant="ghost"
             >
-              Close
+              {m.computers_close({}, { locale })}
             </Button>
           </StatusCard.Header>
           <StatusCard.Body className="flex flex-col gap-2.5">
             <CodeBlock
-              code={`$ ${providerLoginCommand(activeProvider)}\nOpen https://auth.openai.com/device?code=K7M2-9QP4 to finish signing in on ${computerName}\nWaiting for browser sign-in…`}
+              code={m.computers_sign_in_example(
+                {
+                  command: providerLoginCommand(activeProvider),
+                  url: "https://auth.openai.com/device?code=K7M2-9QP4",
+                  computer: computerName,
+                },
+                { locale }
+              )}
               copyable={false}
               density="compact"
             />
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => toast.message("Opened sign-in link in your browser.")}
+                onClick={() =>
+                  toast.message(m.computers_opened_sign_in_link_in_your_browser({}, { locale }))
+                }
                 size="xs"
                 type="button"
                 variant="secondary"
               >
                 <ExternalLink aria-hidden="true" />
-                Open browser
+                {m.computers_open_browser({}, { locale })}
               </Button>
               <CopyIconButton
-                copiedLabel="Sign-in link copied"
-                copiedToastLabel="Sign-in link copied"
-                copyLabel="Copy sign-in link"
+                copiedLabel={m.computers_sign_in_link_copied({}, { locale })}
+                copiedToastLabel={m.computers_sign_in_link_copied({}, { locale })}
+                copyLabel={m.computers_copy_sign_in_link({}, { locale })}
                 value="https://auth.openai.com/device?code=K7M2-9QP4"
               />
             </div>
@@ -249,19 +302,26 @@ export function ComputerDetailsUpdateTab({
   onStartUpdate,
   onCheckVersion,
 }: ComputerDetailsUpdateTabProps) {
+  const locale = useLocale();
+
   const [localUpdateState, setLocalUpdateState] = useState<UpdateRunState>(initialUpdateState);
   const updateState = liveUpdateState ?? localUpdateState;
-  const steps = liveUpdateSteps ?? buildSshUpdateSteps(updateState, computer.name);
+  const steps = liveUpdateSteps ?? buildSshUpdateSteps(updateState, computer.name, locale);
 
   if (computer.originKind !== "ssh") {
     return (
       <div className="flex flex-col gap-4" data-slot="computer-details-update-tab">
         <StatusCard className="border border-line bg-sunken/70 p-3.5 shadow-none" tone="warning">
-          <StatusCard.Header label={`${computer.name} runs CompozyOS ${computer.version}`} />
+          <StatusCard.Header
+            label={m.computers_name_runs_compozyos_version(
+              { name: computer.name, version: computer.version },
+              { locale }
+            )}
+          />
           <StatusCard.Body>
-            This app requires a compatible CompozyOS version. One-click updates are available for
-            computers added over SSH — run this command directly on{" "}
-            <span className="font-medium text-fg">{computer.name}</span> instead:
+            {m.computers_this_app_requires_a_compatible_compozyos_version_one({}, { locale })}{" "}
+            <span className="font-medium text-fg">{computer.name}</span>
+            {m.computers_instead_9({}, { locale })}
           </StatusCard.Body>
         </StatusCard>
 
@@ -271,14 +331,16 @@ export function ComputerDetailsUpdateTab({
           <Button
             onClick={() => {
               onCheckVersion?.();
-              toast.message(`Checking version on ${computer.name}…`);
+              toast.message(
+                m.computers_checking_version_on_name({ name: computer.name }, { locale })
+              );
             }}
             size="sm"
             type="button"
             variant="secondary"
           >
             <RefreshCw aria-hidden="true" />
-            Check version again
+            {m.computers_check_version_again({}, { locale })}
           </Button>
         </div>
       </div>
@@ -294,14 +356,17 @@ export function ComputerDetailsUpdateTab({
         <StatusCard.Header
           label={
             updateState === "done"
-              ? `${computer.name} updated`
-              : `${computer.name} runs CompozyOS ${computer.version}`
+              ? m.computers_name_updated({ name: computer.name }, { locale })
+              : m.computers_name_runs_compozyos_version(
+                  { name: computer.name, version: computer.version },
+                  { locale }
+                )
           }
         />
         <StatusCard.Body>
           {updateState === "done"
-            ? "Service restarted and reconnected. Your running work stays available."
-            : "CompozyOS verifies the release signature on this computer before installing anything remotely."}
+            ? m.computers_service_restarted_and_reconnected_your_running_work_stays({}, { locale })
+            : m.computers_compozyos_verifies_the_release_signature_on_this_computer({}, { locale })}
         </StatusCard.Body>
         {updateState === "idle" || updateState === "provenance_failed" ? (
           <StatusCard.Footer>
@@ -311,14 +376,15 @@ export function ComputerDetailsUpdateTab({
                   onStartUpdate();
                 } else {
                   setLocalUpdateState("running");
-                  toast.message(`Updating ${computer.name}…`);
+                  toast.message(m.computers_updating_name({ name: computer.name }, { locale }));
                 }
               }}
               size="sm"
               type="button"
             >
               <RefreshCw aria-hidden="true" />
-              Update {computer.name}
+              {m.computers_update_9({}, { locale })}
+              {computer.name}
             </Button>
           </StatusCard.Footer>
         ) : null}
@@ -328,9 +394,9 @@ export function ComputerDetailsUpdateTab({
 
       {updateState === "done" ? (
         <ActionResultBanner
-          description={`${computer.name} is now connected.`}
+          description={m.computers_name_is_now_connected({ name: computer.name }, { locale })}
           icon={CheckCircle2}
-          title="Update complete"
+          title={m.computers_update_complete({}, { locale })}
           tone="success"
         />
       ) : null}
@@ -338,18 +404,22 @@ export function ComputerDetailsUpdateTab({
       {updateState === "provenance_failed" ? (
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>Couldn&apos;t verify this CompozyOS release</AlertTitle>
+          <AlertTitle>
+            {m.computers_couldnt_verify_this_compozyos_release({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            Nothing was installed on {computer.name}. Check that this CompozyOS app can reach{" "}
-            <a
-              className="font-medium underline underline-offset-3"
-              href="https://github.com/compozy/compozy/releases"
-              rel="noreferrer"
-              target="_blank"
-            >
-              CompozyOS releases on GitHub
-            </a>{" "}
-            and try again.
+            {m.computers_provenance_unverified({ computer: computer.name }, { locale })}{" "}
+            {computerInlineMessage(
+              releases => m.computers_check_releases({ releases }, { locale }),
+              <a
+                className="font-medium underline underline-offset-3"
+                href="https://github.com/compozy/compozy/releases"
+                rel="noreferrer"
+                target="_blank"
+              >
+                {m.computers_compozyos_releases_on_github({}, { locale })}
+              </a>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}

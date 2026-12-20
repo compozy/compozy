@@ -175,7 +175,7 @@ describe("os-palette-domain-search helpers", () => {
       },
     ];
 
-    const rows = projectAutomationRows(views, { kind: "all" }, new Map([["ws-a", "Alpha"]]));
+    const rows = projectAutomationRows(views, { kind: "all" }, new Map([["ws-a", "Alpha"]]), "en");
 
     expect(rows).toEqual([
       {
@@ -215,10 +215,13 @@ describe("os-palette-domain-search helpers", () => {
 
   it("Should label rows only under All projects, naming project-less rows User", () => {
     const names = new Map([["ws-a", "Alpha"]]);
-    expect(workspaceLabel({ kind: "project", workspaceId: "ws-a" }, "ws-a", names)).toBeUndefined();
-    expect(workspaceLabel({ kind: "user" }, undefined, names)).toBeUndefined();
-    expect(workspaceLabel({ kind: "all" }, "ws-a", names)).toBe("Alpha");
-    expect(workspaceLabel({ kind: "all" }, undefined, names)).toBe("User");
+    expect(
+      workspaceLabel({ kind: "project", workspaceId: "ws-a" }, "ws-a", names, "en")
+    ).toBeUndefined();
+    expect(workspaceLabel({ kind: "user" }, undefined, names, "en")).toBeUndefined();
+    expect(workspaceLabel({ kind: "all" }, "ws-a", names, "en")).toBe("Alpha");
+    expect(workspaceLabel({ kind: "all" }, undefined, names, "en")).toBe("User");
+    expect(workspaceLabel({ kind: "all" }, undefined, names, "pt-BR")).toBe("Usuário");
   });
 
   it("Should keep the server catalog total when the visible list is capped", () => {
@@ -260,12 +263,31 @@ describe("paletteAutomationViews", () => {
     const rows = projectAutomationRows(
       views,
       { kind: "project", workspaceId: storyWorkspaceIds.hq },
-      new Map()
+      new Map(),
+      "en"
     );
     const rerun = rows.find(row => row.label === "rerun-delivery");
     expect(rerun?.detail).toBe(
       "When a session stops in checkout-api with an error, start the Loop software-delivery."
     );
+    const localized = paletteAutomationViews(
+      automationStoryJobs,
+      automationStoryTriggers,
+      {
+        names: new Map(),
+        projects: [{ id: storyWorkspaceIds.hq, name: "checkout-api" }],
+      },
+      "pt-BR"
+    );
+    const translated = projectAutomationRows(
+      localized,
+      { kind: "project", workspaceId: storyWorkspaceIds.hq },
+      new Map(),
+      "pt-BR"
+    ).find(row => row.key === rerun?.key);
+    expect(translated?.detail).toContain("uma sessão termina");
+    expect(translated?.detail).toContain("checkout-api");
+    expect(translated?.route).toEqual(rerun?.route);
     expect(rerun?.workspaceLabel).toBeUndefined();
     expect(rows.map(row => row.label)).toEqual(views.map(view => view.name));
   });

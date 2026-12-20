@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { OperationResponse } from "@/lib/api-contract";
 
 /**
@@ -46,21 +48,29 @@ export interface CostDisplay {
 const NO_AMOUNT = "—";
 const APPROX_PREFIX = "≈ ";
 
-const COST_SOURCE_LABELS: Record<CostSource, string | null> = {
-  agent_reported: "Reported by agent",
-  catalog_config: "Catalog rate",
-  models_dev: "models.dev rate",
-  builtin: "Built-in rate",
+const COST_SOURCE_LABELS = (locale: Locale): Record<CostSource, string | null> => ({
+  get agent_reported() {
+    return m.web_core_reported_by_agent({}, { locale });
+  },
+  get catalog_config() {
+    return m.web_core_catalog_rate({}, { locale });
+  },
+  get models_dev() {
+    return m.web_core_models_dev_rate({}, { locale });
+  },
+  get builtin() {
+    return m.web_core_built_in_rate({}, { locale });
+  },
   none: null,
-};
+});
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
-function currencyFormatter(currency: string, digits: number): Intl.NumberFormat {
-  const key = `${currency}:${digits}`;
+function currencyFormatter(currency: string, digits: number, locale: Locale): Intl.NumberFormat {
+  const key = `${locale}:${currency}:${digits}`;
   const cached = currencyFormatters.get(key);
   if (cached) return cached;
-  const formatter = Intl.NumberFormat(undefined, {
+  const formatter = Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     minimumFractionDigits: digits,
@@ -76,14 +86,17 @@ function normalizedCurrencyCode(currency?: string | null): string {
 }
 
 /** Formats a finite amount; sub-$1 values keep 3 fraction digits so cents stay legible. */
-function formatAmount(amount: number, currency?: string | null): string {
+function formatAmount(amount: number, locale: Locale, currency?: string | null): string {
   const digits = Math.abs(amount) < 1 ? 3 : 2;
-  return currencyFormatter(normalizedCurrencyCode(currency), digits).format(amount);
+  return currencyFormatter(normalizedCurrencyCode(currency), digits, locale).format(amount);
 }
 
-function resolveSourceLabel(source?: CostSource | null): string | null {
+function resolveSourceLabel(
+  source?: CostSource | null,
+  locale: Locale = getLocale()
+): string | null {
   if (!source) return null;
-  return COST_SOURCE_LABELS[source] ?? null;
+  return COST_SOURCE_LABELS(locale)[source] ?? null;
 }
 
 /**
@@ -91,21 +104,21 @@ function resolveSourceLabel(source?: CostSource | null): string | null {
  * carry no monetary amount; `estimated` is always marked with the `≈` glyph; an
  * absent status renders nothing even when an amount is present.
  */
-export function describeCost(input: CostInput): CostDisplay {
+export function describeCost(input: CostInput, locale: Locale = getLocale()): CostDisplay {
   const rawStatus = input.status ?? undefined;
   const amount =
     typeof input.amount === "number" && Number.isFinite(input.amount) ? input.amount : null;
-  const formatted = amount !== null ? formatAmount(amount, input.currency) : null;
-  const sourceLabel = resolveSourceLabel(input.source);
+  const formatted = amount !== null ? formatAmount(amount, locale, input.currency) : null;
+  const sourceLabel = resolveSourceLabel(input.source, locale);
 
   if (rawStatus === "included") {
     return {
       status: "included",
-      value: "Included",
+      value: m.web_core_included({}, { locale }),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: "Subscription",
+      note: m.web_core_subscription({}, { locale }),
       hasCost: true,
     };
   }
@@ -113,18 +126,20 @@ export function describeCost(input: CostInput): CostDisplay {
   if (rawStatus === "unknown") {
     return {
       status: "unknown",
-      value: "Unavailable",
+      value: m.web_core_unavailable({}, { locale }),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: "Cost unavailable",
+      note: m.web_core_cost_unavailable({}, { locale }),
       hasCost: true,
     };
   }
 
   if (rawStatus === "estimated") {
     const isEstimated = formatted !== null;
-    const estimatedNote = sourceLabel ? `Estimated · ${sourceLabel}` : "Estimated";
+    const estimatedNote = sourceLabel
+      ? m.web_core_estimated_source_label({ source_label: sourceLabel }, { locale })
+      : m.web_core_estimated({}, { locale });
     return {
       status: "estimated",
       value: isEstimated ? `${APPROX_PREFIX}${formatted}` : NO_AMOUNT,

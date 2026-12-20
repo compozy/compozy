@@ -1,0 +1,46 @@
+---
+title: "compozy terminal quote"
+description: "Imprimir um trecho do terminal para uma conversa"
+---
+
+## compozy terminal quote
+
+Imprimir um trecho do terminal para uma conversa
+
+```
+compozy terminal quote <id> [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para quote
+      --lines string       Intervalo do histórico de rolagem, como 120-124
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando exibe um trecho limitado do terminal como bloco de citação com caracteres de escape ou registro JSON. Não há suporte a JSONL ou TOON.
+
+| Formato | Resultado do comando                                           |
+| ------- | -------------------------------------------------------------- |
+| `human` | Bloco de citação `<terminal_context>` com caracteres de escape |
+| `json`  | Registro de citação do terminal                                |
+| `jsonl` | Sem suporte                                                    |
+| `toon`  | Sem suporte                                                    |
+
+Exemplo:
+
+```bash
+compozy terminal quote <id> --lines 1-5 -o json
+```

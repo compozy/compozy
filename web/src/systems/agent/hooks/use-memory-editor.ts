@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -30,8 +32,6 @@ import {
 import { useEditorDocument } from "./use-editor-document";
 import { useMinuteClock } from "./use-minute-clock";
 
-const SAVED_COPY = "Saved. It takes effect from the next session.";
-
 function snapshotOf(document: AgentMemoryDocument) {
   return {
     digest: document.digest,
@@ -51,6 +51,8 @@ export function useMemoryEditor(
   workspace: string | null,
   payload: AgentMemoryDocument
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const put = usePutAgentMemory();
@@ -64,10 +66,12 @@ export function useMemoryEditor(
     snapshot: snapshotOf(payload),
     compose: composeMemoryFile,
     countChanges,
-    savedCopy: SAVED_COPY,
+    savedCopy: m.agent_editors_saved_it_takes_effect_from_the_next_session({}, { locale }),
     validate: async content => {
       const result = await validate.mutateAsync({ ...scope, params: { content } });
-      return result.valid ? undefined : (result.diagnostics[0] ?? "Fix the file to save.");
+      return result.valid
+        ? undefined
+        : (result.diagnostics[0] ?? m.agent_editors_fix_the_file_to_save({}, { locale }));
     },
     write: async (content, expected_digest) =>
       snapshotOf(await put.mutateAsync({ ...scope, params: { content, expected_digest } })),
@@ -111,7 +115,10 @@ export function useMemoryEditor(
     shown: notes.filter(note => memoryNoteMatches(note, filter, search)),
     revisions: newestFirst.map((revision, index) => ({
       id: revision.id,
-      name: `Version ${newestFirst.length - index}`,
+      name: m.agent_editors_version_value(
+        { value: String(newestFirst.length - index) },
+        { locale }
+      ),
     })),
     restoring: rollback.isPending,
     setSearch,
@@ -142,7 +149,7 @@ export function useMemoryEditor(
     restore: (revision: string) =>
       rollback.mutate(
         { ...scope, params: { revision } },
-        { onSuccess: () => toast.message("Back to that version") }
+        { onSuccess: () => toast.message(m.agent_editors_back_to_that_version({}, { locale })) }
       ),
   };
 }

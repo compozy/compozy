@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Checkbox,
@@ -11,7 +13,6 @@ import {
   cn,
 } from "@compozy/ui";
 import { Check, Plus, Settings2 } from "@compozy/ui/icons";
-
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useLivePopoverAnchor } from "../../hooks/use-live-popover-anchor";
 import { useSessionLabelPicker } from "../../hooks/use-session-label-picker";
@@ -20,6 +21,10 @@ import { LABEL_OPTION_ROW_CLASS } from "../../lib/session-label-ui";
 import { UNGROUPED_LABEL_GROUP_ID } from "../../lib/session-labels-model";
 import type { SessionPayload } from "../../types";
 import { SessionLabelFields } from "./session-label-fields";
+import {
+  type SessionLabelPickerModel,
+  SessionLabelPickerAlerts,
+} from "./session-label-picker-alerts";
 
 export interface SessionLabelPickerProps {
   /** Explicitly selected eligible root sessions (1 for single picker, >1 for bulk). */
@@ -53,7 +58,7 @@ function SessionLabelPickerBody({
   targets,
   skippedCount = 0,
   computerId = LOCAL_COMPUTER_ID,
-  computerName = "This computer",
+  computerName: providedComputerName,
   profileName,
   anchorElement,
   fallbackAnchorElement,
@@ -63,6 +68,9 @@ function SessionLabelPickerBody({
   onManageLabels,
   onApplied,
 }: SessionLabelPickerProps) {
+  const locale = useLocale();
+  const computerName = providedComputerName ?? m.session_labels_this_computer({}, { locale });
+
   const picker = useSessionLabelPicker({
     targets,
     computerId,
@@ -100,20 +108,22 @@ function SessionLabelPickerBody({
         align={align}
         sideOffset={8}
         className="flex max-h-[min(35rem,90dvh,var(--available-height))] w-[min(21rem,calc(100vw-1rem))] flex-col gap-0 overflow-hidden p-0"
-        aria-label="Labels"
+        aria-label={m.session_labels_labels_2({}, { locale })}
         data-testid="session-label-picker"
       >
         <div className="flex min-w-0 items-center justify-between gap-3 px-3 pt-3 pb-2 text-small-body">
           <div className="flex min-w-0 items-center gap-1">
             <strong className="truncate font-medium">
               {picker.bulk
-                ? `${targets.length} top-level sessions`
-                : getSessionDisplayTitle(picker.first)}
+                ? m.session_labels_length_top_level_sessions({ length: targets.length }, { locale })
+                : getSessionDisplayTitle(picker.first, undefined, locale)}
             </strong>
             {picker.bulk ? (
-              <HelpTip label="About bulk label changes" side="bottom">
-                In a single-selection group, your choice replaces the current label on each session.
-                Other groups keep their labels.
+              <HelpTip
+                label={m.session_labels_about_bulk_label_changes({}, { locale })}
+                side="bottom"
+              >
+                {m.session_labels_in_a_single_selection_group_your_choice_replaces({}, { locale })}
               </HelpTip>
             ) : null}
           </div>
@@ -127,13 +137,16 @@ function SessionLabelPickerBody({
             className="px-3 pb-2 text-eyebrow text-subtle"
             data-testid="session-label-picker-skipped"
           >
-            {skippedCount} {skippedCount === 1 ? "child skipped" : "children skipped"}
+            {skippedCount}{" "}
+            {skippedCount === 1
+              ? m.session_labels_child_skipped({}, { locale })
+              : m.session_labels_children_skipped({}, { locale })}
           </p>
         ) : null}
 
         {picker.mixedOwners ? (
           <div className="p-3 text-small-body text-subtle" role="alert">
-            Select sessions from one computer and profile to edit labels together.
+            {m.session_labels_select_sessions_from_one_computer_and_profile_to({}, { locale })}
           </div>
         ) : picker.draft ? (
           <form
@@ -164,10 +177,10 @@ function SessionLabelPickerBody({
                 disabled={picker.mutations.isPending}
                 onClick={() => picker.setDraft(null)}
               >
-                Cancel
+                {m.session_labels_cancel({}, { locale })}
               </Button>
               <Button type="submit" disabled={picker.mutations.isPending}>
-                Create and apply
+                {m.session_labels_create_and_apply({}, { locale })}
               </Button>
             </div>
           </form>
@@ -187,8 +200,6 @@ function SessionLabelPickerBody({
   );
 }
 
-type SessionLabelPickerModel = ReturnType<typeof useSessionLabelPicker>;
-
 function handlePickerSearchEnter(event: React.KeyboardEvent, picker: SessionLabelPickerModel) {
   if (event.key !== "Enter") return;
   const top = picker.visibleLabels[0];
@@ -201,73 +212,6 @@ function handlePickerSearchEnter(event: React.KeyboardEvent, picker: SessionLabe
   }
 }
 
-function SessionLabelPickerAlerts({ picker }: { picker: SessionLabelPickerModel }) {
-  return (
-    <>
-      {picker.applyFailure ? (
-        <div
-          role="alert"
-          data-testid="session-label-picker-failure"
-          className="mx-2 mb-2 flex items-center gap-2 rounded-md bg-surface-2 p-2 text-eyebrow"
-        >
-          <span className="min-w-0 flex-1">{picker.applyFailure.message}</span>
-          {picker.applyFailure.retryPatch ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={picker.mutations.isPending}
-              onClick={() =>
-                void picker.applySingleChange(
-                  picker.applyFailure!.retryPatch!,
-                  picker.applyFailure!.retryCatalogRevision,
-                  { refetchBeforeApply: true }
-                )
-              }
-            >
-              Retry
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {picker.bulkFailures.length > 0 ? (
-        <div
-          role="alert"
-          data-testid="session-label-picker-bulk-failures"
-          className="mx-2 mb-2 flex flex-col gap-2 rounded-md bg-surface-2 p-2.5 text-eyebrow"
-        >
-          <p className="font-medium text-fg">
-            Couldn’t update {picker.bulkFailures.length}{" "}
-            {picker.bulkFailures.length === 1 ? "session" : "sessions"}:
-          </p>
-          <ul className="space-y-1 text-subtle">
-            {picker.bulkFailures.map(failure => (
-              <li key={failure.sessionId} className="truncate">
-                {failure.sessionTitle}: {failure.message}
-              </li>
-            ))}
-          </ul>
-          <div className="flex justify-end">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={picker.mutations.isPending}
-              onClick={() =>
-                void picker.handleApplyBulk(
-                  picker.bulkFailures.map(f => f.sessionId),
-                  picker.bulkRetryChanges
-                )
-              }
-            >
-              Retry failed ({picker.bulkFailures.length})
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 function SessionLabelPickerGroupSection({
   picker,
   section,
@@ -275,6 +219,8 @@ function SessionLabelPickerGroupSection({
   picker: SessionLabelPickerModel;
   section: SessionLabelPickerModel["groupedSections"][number];
 }) {
+  const locale = useLocale();
+
   const items = picker.visibleLabels.filter(
     label => (label.group_id ?? UNGROUPED_LABEL_GROUP_ID) === section.id
   );
@@ -312,9 +258,13 @@ function SessionLabelPickerGroupSection({
       <Pill.Dot color={label.color} />
       <span className="min-w-0 flex-1 truncate">{label.name}</span>
       {picker.someSelected(label.id) ? (
-        <span className="text-eyebrow text-subtle">Some</span>
+        <span className="text-eyebrow text-subtle">{m.session_labels_some({}, { locale })}</span>
       ) : null}
-      {label.archived ? <span className="text-eyebrow text-subtle">Archived</span> : null}
+      {label.archived ? (
+        <span className="text-eyebrow text-subtle">
+          {m.session_labels_archived({}, { locale })}
+        </span>
+      ) : null}
     </label>
   ));
 
@@ -323,19 +273,23 @@ function SessionLabelPickerGroupSection({
       {picker.catalog.groups.length > 0 ? (
         <div className="flex min-h-7 items-center gap-2 px-2 text-eyebrow text-subtle">
           <span className="min-w-0 truncate font-medium text-fg-2">{section.name}</span>
-          {section.isGroup ? (section.mode === "single" ? "Single" : "Multiple") : null}
+          {section.isGroup
+            ? section.mode === "single"
+              ? m.session_labels_single({}, { locale })
+              : m.session_labels_multiple({}, { locale })
+            : null}
           {isSingle && selectedInGroup.length > 0 ? (
             <Button
               size="xs"
               variant="quiet"
               className="ml-auto"
-              aria-label={`Clear ${section.name}`}
+              aria-label={m.session_labels_clear_name({ name: section.name }, { locale })}
               disabled={picker.mutations.isPending}
               onClick={() =>
                 picker.handleToggle(selectedInGroup.map(label => ({ label, add: false })))
               }
             >
-              Clear
+              {m.session_labels_clear({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -370,6 +324,8 @@ function SessionLabelPickerFooter({
   onClose: () => void;
   onManageLabels?: (owner: { computerId: ComputerId; profile: string }) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1 border-t border-line p-1.5">
       {picker.canQuickCreate ? (
@@ -382,7 +338,9 @@ function SessionLabelPickerFooter({
         >
           <Plus />
           <span className="truncate">
-            {picker.query.trim() ? `Create “${picker.query.trim()}”` : "New label"}
+            {picker.query.trim()
+              ? m.session_labels_create_value({ value: picker.query.trim() }, { locale })
+              : m.session_labels_new_label({}, { locale })}
           </span>
         </Button>
       ) : null}
@@ -390,7 +348,7 @@ function SessionLabelPickerFooter({
         <>
           {picker.replacedSingleGroups.length > 0 ? (
             <p role="status" className="px-2 py-1 text-eyebrow text-muted-foreground wrap-anywhere">
-              Replaces current labels in{" "}
+              {m.session_labels_replaces_current_labels_in({}, { locale })}{" "}
               {picker.replacedSingleGroups.map(group => group.name).join(", ")}.
             </p>
           ) : null}
@@ -403,7 +361,8 @@ function SessionLabelPickerFooter({
             onClick={() => void picker.handleApplyBulk()}
           >
             <Check />
-            Apply to {targetCount} sessions
+            {m.session_labels_apply_to({}, { locale })} {targetCount}{" "}
+            {m.session_labels_sessions({}, { locale })}
           </Button>
         </>
       ) : onManageLabels ? (
@@ -420,7 +379,7 @@ function SessionLabelPickerFooter({
           }}
         >
           <Settings2 />
-          Manage labels
+          {m.session_labels_manage_labels({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -438,14 +397,16 @@ function SessionLabelPickerList({
   onClose: () => void;
   onManageLabels?: (owner: { computerId: ComputerId; profile: string }) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <div className="px-2 pb-2">
         <SearchInput
           ref={picker.searchRef}
           containerClassName="w-full"
-          aria-label="Search labels"
-          placeholder="Search labels…"
+          aria-label={m.session_labels_search_labels_2({}, { locale })}
+          placeholder={m.session_labels_search_labels({}, { locale })}
           value={picker.query}
           onChange={picker.setQuery}
           onKeyDown={event => handlePickerSearchEnter(event, picker)}
@@ -456,9 +417,9 @@ function SessionLabelPickerList({
 
       {picker.catalog.error && !picker.catalog.unsupported ? (
         <div className="flex flex-col items-start gap-2 px-3 py-3 text-small-body text-destructive">
-          <p role="alert">Couldn’t load labels.</p>
+          <p role="alert">{m.session_labels_couldnt_load_labels({}, { locale })}</p>
           <Button size="sm" variant="outline" onClick={() => void picker.catalog.refetch()}>
-            Retry
+            {m.session_labels_retry({}, { locale })}
           </Button>
         </div>
       ) : (
@@ -474,7 +435,9 @@ function SessionLabelPickerList({
           ))}
           {!picker.catalog.isLoading && picker.visibleLabels.length === 0 ? (
             <p className="px-2 py-4 text-small-body text-subtle">
-              {picker.query ? "No labels found." : "No labels yet."}
+              {picker.query
+                ? m.session_labels_no_labels_found({}, { locale })
+                : m.session_labels_no_labels_yet({}, { locale })}
             </p>
           ) : null}
         </div>

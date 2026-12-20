@@ -1,10 +1,12 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment, useId, type ReactNode } from "react";
 import { Square } from "@compozy/ui/icons";
 import { useReducedMotionConfig } from "motion/react";
 
 import { Button, StateGlyph, cn } from "@compozy/ui";
 
-import { SUBAGENT_BANNER_STOP_FAILED } from "./subagent-format";
+import { getSubagentBannerStopFailed } from "./subagent-format";
 import type { SubagentView } from "./types";
 import { useSubagentStop } from "./use-subagent-stop";
 
@@ -35,10 +37,12 @@ function SubagentName({
   subagent: SubagentView;
   onOpen?: (subagent: SubagentView) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <button
       type="button"
-      aria-label={`Open subagent ${subagent.title}`}
+      aria-label={m.session_subagents_open_subagent_title({ title: subagent.title }, { locale })}
       className={NAME_CLASS}
       onClick={() => onOpen?.(subagent)}
     >
@@ -61,9 +65,15 @@ export function SubagentWaitingBanner({
   stopping = false,
   className,
 }: SubagentWaitingBannerProps) {
+  const locale = useLocale();
+
   const reduced = useReducedMotionConfig();
   const titleId = useId();
-  const { pending, stop } = useSubagentStop(onStop, SUBAGENT_BANNER_STOP_FAILED, subagents);
+  const { pending, stop } = useSubagentStop(
+    onStop,
+    getSubagentBannerStopFailed({}, { locale }),
+    subagents
+  );
   if (subagents.length === 0) return null;
 
   const busy = stopping || pending;
@@ -83,9 +93,9 @@ export function SubagentWaitingBanner({
         ))}
         {more > 0 ? (
           <>
-            {" and "}
+            {m.session_subagents_and_2({}, { locale })}
             <button type="button" className={NAME_CLASS} onClick={onShowAll}>
-              {more} more
+              {more} {m.session_subagents_more({}, { locale })}
             </button>
           </>
         ) : null}
@@ -94,8 +104,8 @@ export function SubagentWaitingBanner({
   }
 
   const title = single
-    ? `Waiting on subagent ${single.title}`
-    : `Waiting on ${subagents.length} subagents`;
+    ? m.session_subagents_waiting_on_subagent_title({ title: single.title }, { locale })
+    : m.session_subagents_waiting_on_length_subagents({ length: subagents.length }, { locale });
   // A labeled region holds the controls; only the title is announced, so no
   // live region wraps interactive content (n6).
   return (
@@ -116,17 +126,23 @@ export function SubagentWaitingBanner({
         <span id={titleId} className="truncate text-transcript-meta font-medium text-fg-strong">
           {single ? (
             <>
-              Waiting on subagent <SubagentName subagent={single} onOpen={onOpen} />
+              {m.session_subagents_waiting_on_subagent({}, { locale })}{" "}
+              <SubagentName subagent={single} onOpen={onOpen} />
             </>
           ) : (
-            `Waiting on ${subagents.length} subagents`
+            m.session_subagents_waiting_on_length_subagents(
+              { length: subagents.length },
+              { locale }
+            )
           )}
         </span>
         {names}
       </span>
       <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={stop}>
         {busy ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
-        {busy ? "Stopping…" : "Stop"}
+        {busy
+          ? m.session_subagents_stopping({}, { locale })
+          : m.session_subagents_stop({}, { locale })}
       </Button>
     </section>
   );

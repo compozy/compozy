@@ -3,12 +3,14 @@ import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop
 import { browserFrameRect } from "./browser-input";
 import { subscribeDesktopDownloads } from "./desktop-downloads";
 
+export type DesktopGuestFailure = "reconnecting" | "unresponsive" | "attach";
+
 interface Slot {
   element: HTMLElement;
   ready: boolean;
   preview: { width: number; height: number } | undefined;
   zoom: number;
-  failure: (message: string) => void;
+  failure: (failure: DesktopGuestFailure | undefined) => void;
 }
 
 function guestLayout({ element, preview }: Slot) {
@@ -38,7 +40,7 @@ class DesktopGuest {
   #agentActive = false;
   #fill: boolean | undefined;
   #zoom: number | undefined;
-  #failure = "";
+  #failure: DesktopGuestFailure | undefined;
   #frame = 0;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #observer = new ResizeObserver(() => this.present());
@@ -79,7 +81,7 @@ class DesktopGuest {
         this.#retryAt = 0;
         clearTimeout(this.#retry);
         this.#stage.replaceChildren();
-        this.fail("Reconnecting…");
+        this.fail("reconnecting");
       }),
       subscribeToBrowser(bridge, id, "open_tab", () => {
         clearTimeout(this.#retry);
@@ -90,15 +92,15 @@ class DesktopGuest {
       }),
       subscribeToBrowser(bridge, id, "crash", data => {
         clearTimeout(this.#retry);
-        this.fail(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
+        this.fail(data.exhausted ? "unresponsive" : "reconnecting");
         this.#retryAt = data.exhausted ? Infinity : Date.now() + Number(data.delay);
       }),
     ];
   }
 
-  fail(message: string) {
-    this.#failure = message;
-    for (const slot of this.slots) slot.failure(message);
+  fail(failure: DesktopGuestFailure | undefined) {
+    this.#failure = failure;
+    for (const slot of this.slots) slot.failure(failure);
     this.present();
   }
 
@@ -110,7 +112,7 @@ class DesktopGuest {
     this.#agentActive = false;
     this.#fill = undefined;
     this.#stage.replaceChildren();
-    this.fail("");
+    this.fail(undefined);
     void this.#bridge
       .authorize(this.#id)
       .then(({ src, partition }) => {
@@ -127,7 +129,7 @@ class DesktopGuest {
         this.#stage.append(guest);
       })
       .catch(() => {
-        if (this.#attempt === attempt) this.fail("Could not attach the desktop tab.");
+        if (this.#attempt === attempt) this.fail("attach");
       });
   }
 

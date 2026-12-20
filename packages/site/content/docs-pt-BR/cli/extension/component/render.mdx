@@ -1,0 +1,52 @@
+---
+title: "compozy extension component render"
+description: "Visualizar um componente da transcrição"
+---
+
+## compozy extension component render
+
+Visualizar um componente da transcrição
+
+### Sinopse
+
+Experimental. Nomes e saída podem mudar na próxima versão.
+
+Renderize e valide a prévia de um componente da transcrição.
+
+```
+compozy extension component render <component-id> [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para render
+      --props string       Propriedades do componente como JSON ou @file
+      --workspace string   Selecionar o contexto de extensões do workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy extension component render <component-id> -o json
+```

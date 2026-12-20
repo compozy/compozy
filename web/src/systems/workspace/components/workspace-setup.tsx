@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -32,6 +34,8 @@ interface WorkspaceSetupDialogProps {
 }
 
 function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialogProps) {
+  const locale = useLocale();
+
   const { setup, defaults } = model;
   const isSubmitting = setup.submissionMode !== null;
   // Every default is optional, so Simple is one pane: pick the folder, then Add.
@@ -58,11 +62,11 @@ function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialo
         unframed
       >
         <EntityDialogHeader
-          description={WORKSPACE_SETUP_COPY.dialog.description}
-          eyebrow="Projects"
+          description={WORKSPACE_SETUP_COPY.dialog.description({}, { locale })}
+          eyebrow={m.workspace_projects({}, { locale })}
           icon={Layers}
           onClose={isSubmitting ? undefined : () => onOpenChange(false)}
-          title={WORKSPACE_SETUP_COPY.dialog.title}
+          title={WORKSPACE_SETUP_COPY.dialog.title({}, { locale })}
         />
 
         <EntityModeToolbar mode={mode} onModeChange={setMode} testIdPrefix="workspace-setup" />
@@ -86,7 +90,7 @@ function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialo
             isSaving={setup.submissionMode === "create"}
             onCancel={() => onOpenChange(false)}
             primaryDisabled={!setup.canSubmit}
-            primaryLabel={WORKSPACE_SETUP_COPY.dialog.action}
+            primaryLabel={WORKSPACE_SETUP_COPY.dialog.action({}, { locale })}
             primaryTestId="workspace-setup-submit"
             primaryType="submit"
           />

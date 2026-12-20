@@ -1,4 +1,7 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_landing_examples";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { List, ListFilter, SquareKanban, Tag } from "@compozy/ui/icons";
@@ -10,35 +13,37 @@ import { CONTAINER, HAIRLINE } from "@/components/site/layout";
 import { Entrance, Reveal, ScrollWords } from "@/components/site/motion";
 import { H2, LandingEyebrow, Lead, Plate, ProductWindow } from "@/components/site/primitives";
 
-const VIEWS = [
-  {
-    id: "label",
-    title: "List",
-    icon: List,
-    copy: "Label a session by priority and area. Its child sessions inherit both.",
-  },
-  {
-    id: "filter",
-    title: "Filter",
-    icon: ListFilter,
-    copy: "Filter by Urgent to see just the sign-in fix and the payment retry.",
-  },
-  {
-    id: "kanban",
-    title: "Kanban",
-    icon: SquareKanban,
-    copy: "Turn labels into columns. Moving a card changes only its priority.",
-  },
-] as const;
+const viewsFor = (locale: Locale) =>
+  [
+    {
+      id: "label",
+      title: m.site_landing_examples_list({}, { locale }),
+      icon: List,
+      copy: m.site_landing_examples_list_body({}, { locale }),
+    },
+    {
+      id: "filter",
+      title: m.site_landing_examples_filter({}, { locale }),
+      icon: ListFilter,
+      copy: m.site_landing_examples_filter_body({}, { locale }),
+    },
+    {
+      id: "kanban",
+      title: "Kanban",
+      icon: SquareKanban,
+      copy: m.site_landing_examples_kanban({}, { locale }),
+    },
+  ] as const;
 
 // Keep the small label text sharp. Each lossless 2× WebP is under 27 KB.
-function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
+function LabelCapture({ view }: { view: ReturnType<typeof viewsFor>[number]["id"] }) {
+  const locale = useSiteLocale();
   if (view === "kanban") {
     return (
       <ProductWindow aspect="aspect-auto">
         <div
           role="region"
-          aria-label="Kanban by priority"
+          aria-label={m.site_landing_examples_by_priority({}, { locale })}
           tabIndex={0}
           className="overflow-x-auto rounded-[inherit] focus-visible:shadow-focus-inset"
         >
@@ -62,7 +67,7 @@ function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
         <Image
           unoptimized
           src={ASSET.labelsFilter}
-          alt="Priority is Urgent narrows the list to the sign-in redirect and failed payments."
+          alt={m.site_landing_examples_filter_alt({}, { locale })}
           width={712}
           height={412}
           className="block h-auto w-full"
@@ -78,7 +83,7 @@ function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
         <Image
           unoptimized
           src={ASSET.labelsList}
-          alt="The session list shows priority and area labels for each thread."
+          alt={m.site_landing_examples_list_alt({}, { locale })}
           width={712}
           height={664}
           className="block h-auto w-full"
@@ -88,7 +93,7 @@ function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
       <Image
         unoptimized
         src={ASSET.labelsPicker}
-        alt="The sign-in session has Urgent in Priority and Web in Area."
+        alt={m.site_landing_examples_urgent_alt({}, { locale })}
         width={672}
         height={876}
         className="hidden h-auto w-full rounded-[14px] border border-site-light-150 shadow-[0_30px_80px_-10px_#000] sm:block"
@@ -99,12 +104,14 @@ function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
 }
 
 export function SessionLabels() {
+  const locale = useSiteLocale();
   const [active, setActive] = useState("kanban");
+  const VIEWS = viewsFor(locale);
   const selected = VIEWS.find(view => view.id === active) ?? VIEWS[0];
   return (
     <section
       id="session-labels"
-      aria-label="Session labels"
+      aria-label={m.site_landing_examples_labels({}, { locale })}
       className={cn("relative isolate overflow-clip border-t py-24 md:py-36 lg:py-44", HAIRLINE)}
     >
       <Plate
@@ -121,14 +128,16 @@ export function SessionLabels() {
       >
         <div>
           <Reveal>
-            <LandingEyebrow icon={Tag}>Session labels</LandingEyebrow>
+            <LandingEyebrow icon={Tag}>
+              {m.site_landing_examples_labels({}, { locale })}
+            </LandingEyebrow>
           </Reveal>
           <H2 className="max-w-[520px] md:text-[52px] lg:text-[56px] xl:text-[60px]">
-            <ScrollWords text="See urgent work across projects." />
+            <ScrollWords text={m.site_landing_examples_urgent({}, { locale })} />
           </H2>
           <Lead className="max-w-[460px] min-h-[3lh] xl:min-h-[2lh]">{selected.copy}</Lead>
           <TabsList
-            aria-label="Session label examples"
+            aria-label={m.site_landing_examples_examples({}, { locale })}
             className="mt-6 w-full max-w-[350px] gap-1 rounded-[14px] border border-site-light-120 bg-site-light-040 p-1 backdrop-blur-md sm:w-fit"
           >
             {VIEWS.map(view => (

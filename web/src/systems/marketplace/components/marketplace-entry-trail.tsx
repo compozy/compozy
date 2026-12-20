@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Check } from "@compozy/ui/icons";
 import { useId, type ReactNode } from "react";
 
@@ -21,8 +24,8 @@ import {
 } from "./marketplace-installed-trail-controls";
 import { formatMarketplaceVersion } from "./marketplace-ui";
 
-const DEFAULT_INSTALL_BLOCKER =
-  "Your install policy blocks unverified extensions. Change it under Settings › Extensions.";
+const defaultInstallBlockerForLocale = (locale = getLocale()) =>
+  m.marketplace_your_install_policy_blocks_unverified_extensions_change_it({}, { locale });
 
 /** Installed-row state a Browse row carries; the detail head reads only `installed`. */
 interface MarketplaceCatalogTrailSetup {
@@ -63,6 +66,8 @@ function MarketplaceCatalogTrail({
   onUpdate,
   setup,
 }: MarketplaceCatalogTrailProps) {
+  const locale = useLocale();
+
   if (pending) return <MarketplacePendingAction entry={entry} />;
   if (entry.name_conflict) {
     return <MarketplaceNameConflict entry={entry} origin={entry.name_conflict} />;
@@ -93,14 +98,14 @@ function MarketplaceCatalogTrail({
   if (entry.installed) return <MarketplaceInstalledWord entry={entry} />;
   return (
     <Button
-      aria-label={`Add ${entry.name}`}
+      aria-label={m.marketplace_add_name({ name: entry.name }, { locale })}
       data-testid={`marketplace-action-${entry.entry_id}`}
       onClick={() => onInstall(entry)}
       size="sm"
       type="button"
       variant="secondary"
     >
-      Add
+      {m.marketplace_add({}, { locale })}
     </Button>
   );
 }
@@ -136,10 +141,12 @@ function isInstallBlocked(entry: MarketplaceCatalogListing): boolean {
 }
 
 function MarketplacePendingAction({ entry }: { entry: MarketplaceCatalogListing }) {
+  const locale = useLocale();
+
   const updating = Boolean(entry.update_available);
   return (
     <Button
-      aria-label={`${updating ? "Updating" : "Adding"} ${entry.name}`}
+      aria-label={`${updating ? m.marketplace_updating_2({}, { locale }) : m.marketplace_adding_2({}, { locale })} ${entry.name}`}
       data-testid={`marketplace-action-${entry.entry_id}`}
       disabled
       size="sm"
@@ -147,7 +154,7 @@ function MarketplacePendingAction({ entry }: { entry: MarketplaceCatalogListing 
       variant="secondary"
     >
       <Spinner aria-hidden="true" className="size-3.5" />
-      {updating ? "Updating…" : "Adding…"}
+      {updating ? m.marketplace_updating({}, { locale }) : m.marketplace_adding({}, { locale })}
     </Button>
   );
 }
@@ -159,31 +166,38 @@ function MarketplaceNameConflict({
   entry: MarketplaceCatalogListing;
   origin: NonNullable<MarketplaceCatalogListing["name_conflict"]>;
 }) {
+  const locale = useLocale();
+
   return (
     <Pill
       className="cursor-help"
       data-testid={`marketplace-name-conflict-${entry.entry_id}`}
       form="plain"
-      title={`This name is already installed from ${origin.source}/${origin.entry_id} (${origin.source_ref}).`}
+      title={m.marketplace_this_name_is_already_installed_from_source_entry(
+        { source: origin.source, entry_id: origin.entry_id, source_ref: String(origin.source_ref) },
+        { locale }
+      )}
       tone="warning"
     >
       <Pill.Dot />
-      Name in use
+      {m.marketplace_name_in_use({}, { locale })}
     </Pill>
   );
 }
 
 function MarketplaceInstallBlocked({ entry }: { entry: MarketplaceCatalogListing }) {
+  const locale = useLocale();
+
   return (
     <Pill
       className="cursor-help"
       data-testid={`marketplace-blocked-${entry.entry_id}`}
       form="plain"
-      title={entry.install_blocker?.trim() || DEFAULT_INSTALL_BLOCKER}
+      title={entry.install_blocker?.trim() || defaultInstallBlockerForLocale(locale)}
       tone="destructive"
     >
       <Pill.Dot />
-      Blocked
+      {m.marketplace_blocked({}, { locale })}
     </Pill>
   );
 }
@@ -195,6 +209,8 @@ function MarketplaceUpdateAction({
   entry: MarketplaceCatalogListing;
   onUpdate: (entry: MarketplaceCatalogListing) => void;
 }) {
+  const locale = useLocale();
+
   const version = formatMarketplaceVersion(entry.version);
   return (
     <>
@@ -202,27 +218,29 @@ function MarketplaceUpdateAction({
         <span className="font-mono text-mono-id text-faint tabular-nums">{version}</span>
       ) : null}
       <Button
-        aria-label={`Update ${entry.name}`}
+        aria-label={m.marketplace_update_name({ name: entry.name }, { locale })}
         data-testid={`marketplace-action-${entry.entry_id}`}
         onClick={() => onUpdate(entry)}
         size="sm"
         type="button"
         variant="secondary"
       >
-        Update
+        {m.marketplace_update({}, { locale })}
       </Button>
     </>
   );
 }
 
 function MarketplaceInstalledWord({ entry }: { entry: MarketplaceCatalogListing }) {
+  const locale = useLocale();
+
   return (
     <span
       className="inline-flex items-center gap-1.5 text-eyebrow font-medium text-muted-foreground"
       data-testid={`marketplace-installed-${entry.entry_id}`}
     >
       <Check aria-hidden="true" className="size-3" />
-      Installed
+      {m.marketplace_installed_2({}, { locale })}
     </span>
   );
 }
@@ -235,12 +253,14 @@ function MarketplaceSetupWord({
   entry: MarketplaceCatalogListing;
   setup: MarketplaceCatalogTrailSetup;
 }): ReactNode {
+  const locale = useLocale();
+
   switch (setup.state) {
     case "unknown":
       return (
         <SkeletonRegion
           data-testid={`marketplace-setup-unknown-${entry.entry_id}`}
-          label={`Checking ${entry.name}`}
+          label={m.marketplace_checking_name({ name: entry.name }, { locale })}
         >
           <Skeleton className="h-button-sm w-16" />
         </SkeletonRegion>
@@ -254,13 +274,13 @@ function MarketplaceSetupWord({
           data-testid={`marketplace-ready-${entry.entry_id}`}
         >
           <Check aria-hidden="true" className="size-3" />
-          Ready
+          {m.marketplace_ready({}, { locale })}
         </span>
       );
     case "turn-on":
       return (
         <Button
-          aria-label={`Turn on ${entry.name}`}
+          aria-label={m.marketplace_turn_on_name({ name: entry.name }, { locale })}
           data-testid={`marketplace-turn-on-${entry.entry_id}`}
           disabled={setup.enabling}
           onClick={setup.onTurnOn}
@@ -269,7 +289,7 @@ function MarketplaceSetupWord({
           variant="ghost"
         >
           {setup.enabling ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-          Turn on
+          {m.marketplace_turn_on({}, { locale })}
         </Button>
       );
     case "enable-failed":
@@ -284,7 +304,7 @@ function MarketplaceSetupWord({
           tone="destructive"
         >
           <Pill.Dot />
-          Unavailable
+          {m.marketplace_unavailable({}, { locale })}
         </Pill>
       );
     default:
@@ -303,12 +323,19 @@ function MarketplaceEnableFailed({
   entry: MarketplaceCatalogListing;
   setup: MarketplaceCatalogTrailSetup;
 }) {
+  const locale = useLocale();
+
   const causeId = useId();
-  const cause = setup.enableCause ? `Added but couldn't turn on: ${setup.enableCause}` : null;
+  const cause = setup.enableCause
+    ? m.marketplace_added_but_couldnt_turn_on_enablecause(
+        { enableCause: setup.enableCause },
+        { locale }
+      )
+    : null;
   const retry = (
     <Button
       aria-describedby={cause ? causeId : undefined}
-      aria-label={`Retry turning on ${entry.name}`}
+      aria-label={m.marketplace_retry_turning_on_name({ name: entry.name }, { locale })}
       data-testid={`marketplace-enable-retry-${entry.entry_id}`}
       disabled={setup.enabling}
       onClick={setup.onRetry}
@@ -317,7 +344,7 @@ function MarketplaceEnableFailed({
       variant="ghost"
     >
       {setup.enabling ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-      Retry
+      {m.marketplace_retry({}, { locale })}
     </Button>
   );
   return (
@@ -328,7 +355,7 @@ function MarketplaceEnableFailed({
         tone="destructive"
       >
         <Pill.Dot />
-        Couldn't turn on
+        {m.marketplace_couldnt_turn_on({}, { locale })}
       </Pill>
       {cause ? (
         <>

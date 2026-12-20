@@ -1,11 +1,34 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, type StateGlyphState } from "@compozy/ui";
 
 import type { SessionListTotals as Totals } from "../../hooks/use-session-list-view";
 
-const TOTALS: readonly { key: keyof Totals; label: string; glyph: StateGlyphState }[] = [
-  { key: "needsYou", label: "needs you", glyph: "attention" },
-  { key: "working", label: "working", glyph: "running" },
-  { key: "idle", label: "idle", glyph: "idle" },
+const TOTALS = (
+  locale: Locale
+): readonly { key: keyof Totals; label: string; glyph: StateGlyphState }[] => [
+  {
+    key: "needsYou",
+    get label() {
+      return m.session_sidebar_needs_you_2({}, { locale });
+    },
+    glyph: "attention",
+  },
+  {
+    key: "working",
+    get label() {
+      return m.session_sidebar_working({}, { locale });
+    },
+    glyph: "running",
+  },
+  {
+    key: "idle",
+    get label() {
+      return m.session_sidebar_idle({}, { locale });
+    },
+    glyph: "idle",
+  },
 ];
 
 /**
@@ -23,14 +46,16 @@ export function SessionListTotals({
   uncountedNames?: readonly string[];
   testIdPrefix: string;
 }) {
-  const shown = totals ? TOTALS.filter(item => totals[item.key] > 0) : [];
+  const locale = useLocale();
+
+  const shown = totals ? TOTALS(locale).filter(item => totals[item.key] > 0) : [];
   const hasUncounted = (uncountedNames?.length ?? 0) > 0;
   if (shown.length === 0 && !hasUncounted) return null;
   return (
     <>
       {totals && shown.length > 0 ? (
         <footer
-          aria-label="Session totals"
+          aria-label={m.session_sidebar_session_totals({}, { locale })}
           data-testid={`${testIdPrefix}-totals`}
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-micro text-subtle"
         >
@@ -56,7 +81,7 @@ export function SessionListTotals({
           className="m-0 px-4 pb-2 text-micro text-faint"
           data-testid={`${testIdPrefix}-not-counted`}
         >
-          Not counted: {uncountedNames!.join(", ")}
+          {m.session_sidebar_not_counted({}, { locale })} {uncountedNames!.join(", ")}
         </p>
       ) : null}
     </>

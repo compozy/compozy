@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 import type { ReactNode, Ref } from "react";
 
@@ -40,6 +42,8 @@ export function AutomationOptions({
   onOpenChange,
   ref,
 }: AutomationOptionsProps) {
+  const locale = useLocale();
+
   const retry = form.retry;
   const recurring = draft.start === "schedule" && draft.schedule.mode !== "at";
 
@@ -63,7 +67,9 @@ export function AutomationOptions({
             open && "rotate-90"
           )}
         />
-        <span className="text-small-body font-semibold text-fg-strong">Options</span>
+        <span className="text-small-body font-semibold text-fg-strong">
+          {m.automation_options({}, { locale })}
+        </span>
         <span
           className="ms-auto min-w-0 text-end wrap-anywhere font-mono text-form-hint text-subtle"
           data-testid="automation-options-summary"
@@ -75,18 +81,28 @@ export function AutomationOptions({
         <OptionRow
           description={
             retry.strategy === "backoff"
-              ? `Up to ${retry.max_retries} times, first after ${retry.base_delay}, then longer.`
-              : "Try again, waiting longer each time."
+              ? m.automation_up_to_max_retries_times_first_after_base(
+                  { max_retries: retry.max_retries, base_delay: retry.base_delay },
+                  { locale }
+                )
+              : m.automation_try_again_waiting_longer_each_time({}, { locale })
           }
-          label="Retry if it fails"
+          label={m.automation_retry_if_it_fails({}, { locale })}
         >
           <PillGroup
-            aria-label="Retry if it fails"
+            aria-label={m.automation_retry_if_it_fails({}, { locale })}
             items={[
-              { value: "none", label: "No", testId: "automation-retry-none" },
+              {
+                value: "none",
+                label: m.automation_no({}, { locale }),
+                testId: "automation-retry-none",
+              },
               {
                 value: "backoff",
-                label: `Up to ${retryDraftForStrategy("backoff", retry).max_retries} times`,
+                label: m.automation_up_to_max_retries_times(
+                  { max_retries: retryDraftForStrategy("backoff", retry).max_retries },
+                  { locale }
+                ),
                 testId: "automation-retry-backoff",
               },
             ]}
@@ -97,9 +113,12 @@ export function AutomationOptions({
         </OptionRow>
         {retry.strategy === "backoff" ? (
           <>
-            <OptionRow label="Times" description="How many retries before it gives up.">
+            <OptionRow
+              label={m.automation_times({}, { locale })}
+              description={m.automation_how_many_retries_before_it_gives_up({}, { locale })}
+            >
               <Input
-                aria-label="Max retries"
+                aria-label={m.automation_max_retries({}, { locale })}
                 className="w-20 font-mono"
                 data-testid="automation-retry-max"
                 min={1}
@@ -110,9 +129,12 @@ export function AutomationOptions({
                 value={retry.max_retries}
               />
             </OptionRow>
-            <OptionRow label="First wait" description="How long before the first retry.">
+            <OptionRow
+              label={m.automation_first_wait({}, { locale })}
+              description={m.automation_how_long_before_the_first_retry({}, { locale })}
+            >
               <Input
-                aria-label="Base delay"
+                aria-label={m.automation_base_delay({}, { locale })}
                 className="w-20 font-mono"
                 data-testid="automation-retry-delay"
                 onChange={event => form.onRetryChange({ ...retry, base_delay: event.target.value })}
@@ -122,9 +144,12 @@ export function AutomationOptions({
             </OptionRow>
           </>
         ) : null}
-        <OptionRow label="Run limit" description="Stops a runaway automation.">
+        <OptionRow
+          label={m.automation_run_limit({}, { locale })}
+          description={m.automation_stops_a_runaway_automation({}, { locale })}
+        >
           <Input
-            aria-label="Max runs"
+            aria-label={m.automation_max_runs({}, { locale })}
             className="w-20 font-mono"
             data-testid="automation-fire-limit-max"
             min={1}
@@ -137,9 +162,11 @@ export function AutomationOptions({
             type="number"
             value={fireLimit(draft).max}
           />
-          <span className="font-mono text-form-hint text-subtle">per</span>
+          <span className="font-mono text-form-hint text-subtle">
+            {m.automation_per({}, { locale })}
+          </span>
           <Input
-            aria-label="Window"
+            aria-label={m.automation_window({}, { locale })}
             className="w-20 font-mono"
             data-testid="automation-fire-limit-window"
             onChange={event =>
@@ -150,9 +177,12 @@ export function AutomationOptions({
           />
         </OptionRow>
         {recurring ? <MissedRunsRow draft={draft} form={form} /> : null}
-        <OptionRow label="Turn on after saving" description="Off keeps it saved without running.">
+        <OptionRow
+          label={m.automation_turn_on_after_saving({}, { locale })}
+          description={m.automation_off_keeps_it_saved_without_running({}, { locale })}
+        >
           <Switch
-            aria-label="Turn on after saving"
+            aria-label={m.automation_turn_on_after_saving({}, { locale })}
             checked={draft.enabled ?? true}
             data-testid="automation-enabled-toggle"
             onCheckedChange={form.onEnabledChange}
@@ -168,6 +198,8 @@ function fireLimit(draft: AutomationFormDraft) {
 }
 
 function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: AutomationFormModel }) {
+  const locale = useLocale();
+
   const policy = draft.schedule.catch_up_policy;
   const loopTarget = form.does === "loop";
   const value: MissedChoice = policy ?? (loopTarget ? LOOP_DEFAULT : "skip_missed");
@@ -175,11 +207,11 @@ function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: Auto
 
   return (
     <OptionRow
-      description="What to do with runs it missed."
-      label="If CompozyOS was off at the start time"
+      description={m.automation_what_to_do_with_runs_it_missed({}, { locale })}
+      label={m.automation_if_compozyos_was_off_at_the_start_time({}, { locale })}
     >
       <NativeSelect
-        aria-label="Missed runs"
+        aria-label={m.automation_missed_runs({}, { locale })}
         className="w-52"
         data-testid="automation-missed-runs"
         onChange={event => {
@@ -189,22 +221,32 @@ function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: Auto
         value={value}
       >
         {loopTarget ? (
-          <NativeSelectOption value={LOOP_DEFAULT}>Use the Loop&apos;s default</NativeSelectOption>
+          <NativeSelectOption value={LOOP_DEFAULT}>
+            {m.automation_use_the_loops_default({}, { locale })}
+          </NativeSelectOption>
         ) : null}
-        <NativeSelectOption value="skip_missed">Skip them</NativeSelectOption>
-        <NativeSelectOption value="coalesce">Run once to catch up</NativeSelectOption>
-        <NativeSelectOption value="replay">Run every missed time</NativeSelectOption>
+        <NativeSelectOption value="skip_missed">
+          {m.automation_skip_them({}, { locale })}
+        </NativeSelectOption>
+        <NativeSelectOption value="coalesce">
+          {m.automation_run_once_to_catch_up({}, { locale })}
+        </NativeSelectOption>
+        <NativeSelectOption value="replay">
+          {m.automation_run_every_missed_time({}, { locale })}
+        </NativeSelectOption>
         {policy === "run_once_on_catchup" ? (
           <NativeSelectOption value="run_once_on_catchup">
-            Run once, then continue
+            {m.automation_run_once_then_continue({}, { locale })}
           </NativeSelectOption>
         ) : null}
       </NativeSelect>
       {skipping ? (
         <>
-          <span className="font-mono text-form-hint text-subtle">wait up to</span>
+          <span className="font-mono text-form-hint text-subtle">
+            {m.automation_wait_up_to({}, { locale })}
+          </span>
           <Input
-            aria-label="Late start limit, seconds"
+            aria-label={m.automation_late_start_limit_seconds({}, { locale })}
             className="w-16 font-mono"
             data-testid="automation-misfire-grace"
             inputMode="numeric"

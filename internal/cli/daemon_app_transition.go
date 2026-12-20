@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -76,7 +74,7 @@ func runDaemonAppTransition(
 	options daemonAppTransitionOptions,
 ) error {
 	if cmd == nil {
-		return errors.New("cli: app update transition command is required")
+		return cliErrorf("cli: app update transition command is required")
 	}
 	homePaths, err := deps.resolveHome()
 	if err != nil {
@@ -91,7 +89,7 @@ func runDaemonAppTransition(
 		return err
 	}
 	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(operation); err != nil {
-		return fmt.Errorf("cli: encode app update transition: %w", err)
+		return wrapCLIError("cli: encode app update transition", err)
 	}
 	return nil
 }
@@ -104,7 +102,7 @@ func executeDaemonAppTransition(
 	options daemonAppTransitionOptions,
 ) (*compozyupdate.Operation, error) {
 	if store == nil {
-		return nil, errors.New("cli: app update operation store is required")
+		return nil, cliErrorf("cli: app update operation store is required")
 	}
 	operationID := strings.TrimSpace(options.operationID)
 	generation := strings.TrimSpace(options.executorGeneration)
@@ -132,7 +130,7 @@ func executeDaemonAppTransition(
 	case appTransitionActionVerifyArtifact:
 		return execution.verifyArtifact()
 	default:
-		return nil, fmt.Errorf("cli: unsupported app update transition action %q", options.action)
+		return nil, cliErrorf("cli: unsupported app update transition action %q", options.action)
 	}
 }
 
@@ -149,7 +147,7 @@ type daemonAppTransitionExecution struct {
 
 func (e daemonAppTransitionExecution) acquire() (*compozyupdate.Operation, error) {
 	if e.generation == "" {
-		return nil, errors.New("cli: app update executor generation is required")
+		return nil, cliErrorf("cli: app update executor generation is required")
 	}
 	operation, err := e.store.Read(e.ctx)
 	if err != nil {
@@ -170,7 +168,7 @@ func (e daemonAppTransitionExecution) acquire() (*compozyupdate.Operation, error
 
 func (e daemonAppTransitionExecution) recover() (*compozyupdate.Operation, error) {
 	if e.generation == "" {
-		return nil, errors.New("cli: app update executor generation is required")
+		return nil, cliErrorf("cli: app update executor generation is required")
 	}
 	operation, err := e.store.Read(e.ctx)
 	if err != nil {
@@ -209,7 +207,7 @@ func (e daemonAppTransitionExecution) renew() (*compozyupdate.Operation, error) 
 	if e.watchdogDeadline != nil &&
 		(operation.App == nil || operation.App.Phase != compozyupdate.PhaseInstallerHandoff ||
 			!e.watchdogDeadline.After(e.now)) {
-		return nil, errors.New("cli: a new restart deadline requires an installer handoff and a future time")
+		return nil, cliErrorf("cli: a new restart deadline requires an installer handoff and a future time")
 	}
 	holder := *operation.Holder
 	holder.LeaseExpiresAt = e.now.UTC().Add(compozyupdate.DefaultLeaseDuration)
@@ -269,7 +267,7 @@ func parseOptionalAppWatchdog(value string) (*time.Time, error) {
 	}
 	deadline, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return nil, fmt.Errorf("cli: parse app update watchdog deadline: %w", err)
+		return nil, wrapCLIError("cli: parse app update watchdog deadline", err)
 	}
 	deadline = deadline.UTC()
 	return &deadline, nil
@@ -278,7 +276,7 @@ func parseOptionalAppWatchdog(value string) (*time.Time, error) {
 func desktopAppUpdateHolder(parentPID int, generation string, now time.Time) (*compozyupdate.Holder, error) {
 	startedAt, err := procutil.StartedAt(parentPID)
 	if err != nil {
-		return nil, fmt.Errorf("cli: resolve desktop app process identity: %w", err)
+		return nil, wrapCLIError("cli: resolve desktop app process identity", err)
 	}
 	token := procutil.CreationProcessToken(parentPID)
 	return &compozyupdate.Holder{

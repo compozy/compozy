@@ -1,11 +1,24 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 export type LoopBindingKind = "schedule" | "webhook" | "trigger";
 
 /** Plain kind words (board VC-04, COPY.md Automations aliases): schedule · event · link. */
-const BINDING_KIND_LABEL: Record<LoopBindingKind, string> = {
-  schedule: "schedule",
-  webhook: "link",
-  trigger: "event",
-};
+export function loopStartKindLabel(kind: string, locale = getLocale()): string {
+  switch (kind) {
+    case "schedule":
+      return m.loops_binding_schedule({}, { locale });
+    case "event":
+      return m.loops_binding_event({}, { locale });
+    case "trigger":
+      return m.loops_binding_trigger({}, { locale });
+    case "webhook":
+      return m.loops_binding_webhook({}, { locale });
+    case "manual":
+      return m.loops_binding_manual({}, { locale });
+    default:
+      return kind;
+  }
+}
 
 /**
  * One attached loop-target automation row for the detail Start-bindings panel.
@@ -21,8 +34,12 @@ export interface LoopBindingRow {
   meta: string;
 }
 
-export function bindingKindLabel(kind: LoopBindingKind): string {
-  return BINDING_KIND_LABEL[kind];
+export function bindingKindLabel(kind: LoopBindingKind, locale = getLocale()): string {
+  return kind === "webhook"
+    ? m.loops_binding_link({}, { locale })
+    : kind === "trigger"
+      ? m.loops_binding_event({}, { locale })
+      : m.loops_binding_schedule({}, { locale });
 }
 
 /**
@@ -71,9 +88,9 @@ export function countLoopBindings(
 }
 
 /** Rail-section gist: "Manual only" when nothing is attached, else the count. */
-export function bindingsGist(total: number): string {
-  if (total === 0) return "Manual only";
-  return `${total} ${total === 1 ? "automation" : "automations"}`;
+export function bindingsGist(total: number, locale = getLocale()): string {
+  if (total === 0) return m.loops_manual_only({}, { locale });
+  return `${total} ${total === 1 ? m.loops_automation({}, { locale }) : m.loops_automations({}, { locale })}`;
 }
 
 /** How an automation can start this Loop; the editor's Starts preselection. */

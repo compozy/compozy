@@ -1,0 +1,114 @@
+---
+title: Loops
+description: "Unidades de trabalho com nome, meta e autocorreção que o daemon gerencia, executa sem supervisão e encerra com um resultado definido."
+---
+
+Um **Loop** é uma definição reutilizável de trabalho com nome, meta, autocorreção e limites. O daemon gerencia o trabalho, executa-o sem supervisão e sempre o encerra com um único resultado identificado. É o recurso do runtime para pedir “execute até concluir de fato e informe exatamente como terminou”.
+
+Ao contrário de um script ou de uma sessão de conversa, todo Loop tem um **contrato**. Ele define a meta, como verificar se ela foi atingida e quando parar. O contrato vale até para Loops que terminam na primeira passagem.
+
+## O contrato de meta, verificação e parada
+
+Cada Loop responde a quatro perguntas. O daemon exige o cumprimento das quatro respostas.
+
+- **Qual é a meta?** O critério de conclusão.
+- **Como verificar?** Uma etapa de verificação pode usar um comando do projeto, a avaliação de um agente com base em critérios ou a aprovação de uma pessoa. A verificação independe do projeto.
+- **Quando parar?** Os limites estruturais incluem um número máximo de tentativas, uma janela sem progresso, orçamentos opcionais e um limite de amplitude.
+- **Como terminar?** Com exatamente um dos [resultados finais](/docs/loops/guardrails) definidos no contrato.
+
+Quando a verificação indica que o trabalho ainda não terminou, começa uma nova iteração. Mesmo um fluxo linear concluído na primeira passagem é um Loop. Ele mantém o contrato, uma garantia que um grafo simples de tarefas não oferece.
+
+## Apenas dois conceitos
+
+No workspace, **Loops** reúne duas coisas.
+
+- **Loops** — o [catálogo](/docs/loops/catalog) de _definições_, cada uma com entradas declaradas, uma meta e o estado da última execução.
+- **Execuções** — as _execuções_ atuais e anteriores, que você acompanha na [página da execução](/docs/loops/running).
+
+Basta fornecer as entradas declaradas de um Loop para criar uma execução. Você não precisa definir um item de trabalho à parte, consultar uma lista permanente nem gerenciar um estado de prontidão.
+
+## As três partes de um Loop
+
+1. **Contrato** — a meta, a verificação, as condições de parada e o conjunto fixo de resultados finais nomeados.
+2. **Corpo** — um DAG estático de nós tipados que o daemon executa até o fim. As classes de nós são `action`, `control` e `source`. A estrutura varia conforme o Loop. Nem todo Loop tem tarefas.
+3. **Entradas tipadas e declaradas** — os parâmetros fornecidos por quem inicia a execução (`string`, `number`, `boolean`, `file`, `agent`, `ref` ou `runtime`).
+
+Consulte o modelo de dados completo na [referência da DSL](/docs/loops/dsl-reference).
+
+## Loop e capacidade
+
+Um Loop e uma [capacidade](/docs/agents/capabilities) são artefatos diferentes. Os Loops não substituem as capacidades.
+
+- Um **Loop** é um **programa determinístico do runtime** que o daemon gerencia e executa. Ele usa os recursos persistentes do CompozyOS, como fila de trabalho, sessões e [automação](/docs/automation), sem adicionar um segundo mecanismo de execução.
+- Uma **capacidade** descreve um resultado de agente para seleção e inspeção local de tarefas.
+
+## Comece a usar
+
+Uma instalação nova do CompozyOS não traz Loops de entrega padrão. Para entregar uma spec ou uma pequena alteração, você pode usar o agente [`spec_conductor`](/docs/examples/deliver-a-spec) ou [`orchestrator`](/docs/examples/deliver-small-work) da extensão `spec-cycle` incluída, sem precisar de um Loop.
+
+Use um Loop quando precisar de um programa próprio que possa repetir. Escreva um, faça um fork ou execute um Loop fornecido por uma extensão. Depois, informe as entradas.
+
+Criar, configurar e fazer forks são opções avançadas. Você pode começar sem elas.
+
+## Três formas de trabalhar
+
+<RouteList>
+  <RouteRow
+    href="/docs/loops/running"
+    label="Usar"
+    title="Execute um Loop padrão"
+    description="Forneça as entradas declaradas e inicie uma execução sem montar um grafo. Acompanhe o trabalho ao vivo e encerre a execução de forma controlada."
+    meta="Uso"
+  />
+  <RouteRow
+    href="/docs/loops/configure"
+    label="Configurar"
+    title="Ajuste a execução de um Loop"
+    description="Use uma verificação do projeto em uma etapa de decisão, ative ou desative a aprovação humana ou escolha uma estratégia de novas tentativas sem alterar a estrutura."
+    meta="Sem fork"
+  />
+  <RouteRow
+    href="/docs/loops/authoring"
+    label="Criação"
+    title="Faça um fork, crie e publique"
+    description="Adapte a estrutura de um Loop ou crie um por arquivo, agente ou editor visual. Todos usam a mesma definição canônica."
+    meta="Recursos avançados"
+  />
+</RouteList>
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/loops/catalog"
+    label="Uso"
+    title="Catálogo e detalhes"
+    description="Explore Loops padrão e forks, leia o contrato e o corpo de um Loop e inicie uma execução."
+    meta="Navegar"
+  />
+  <RouteRow
+    href="/docs/loops/running"
+    label="Uso"
+    title="Execução e acompanhamento"
+    description="Preencha o formulário de execução, simule o plano, acompanhe as gerações ao vivo e responda às etapas de aprovação."
+    meta="Página da execução"
+  />
+  <RouteRow
+    href="/docs/loops/dsl-reference"
+    label="Referência"
+    title="DSL compozy.loop/v1"
+    description="Consulte o esquema da definição, com entradas, classes e tipos de nós, o contrato das etapas de decisão e os vínculos de início."
+    meta="Esquema"
+  />
+  <RouteRow
+    href="/docs/loops/guardrails"
+    label="Referência"
+    title="Proteções e resultados"
+    description="Consulte as proteções do ciclo de vida, como verificações de falta de progresso, trabalho em espera, orçamentos, limites e os doze estados de execução."
+    meta="Limites"
+  />
+</RouteList>
+
+## Gerencie por qualquer interface
+
+Os agentes podem criar, configurar, executar, acompanhar, aprovar e cancelar Loops por interfaces estruturadas, sem usar a interface gráfica. A CLI [`compozy loop`](/docs/cli/loop), a [API HTTP de Loops](/docs/api/loops) e as ferramentas nativas `compozy__loop_*` usam os mesmos validadores e mecanismos de gravação da interface web. O controle ficaria incompleto se dependesse apenas da interface web.

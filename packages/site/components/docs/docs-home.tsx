@@ -1,7 +1,9 @@
 /** The docs front door: search first, then the three paths in, then the map of every section. */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_ui";
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { DOCS_PROSE, FOCUS, LINE } from "@/components/docs/docs-classes";
@@ -25,7 +27,7 @@ const FIRST_RUN = [
   "compozy session new --workspace current --agent general",
 ];
 
-function FirstRun({ title }: { title: string }) {
+function FirstRun({ title, locale }: { title: string; locale: Locale }) {
   return (
     <div className="w-full max-w-[460px] overflow-hidden rounded-[18px] border border-site-light-100 bg-[#0d0d0d] shadow-[0_30px_80px_var(--site-dark-550)]">
       <div className={cn("flex h-11 items-center justify-between border-b px-4", LINE)}>
@@ -37,7 +39,7 @@ function FirstRun({ title }: { title: string }) {
             FOCUS
           )}
         >
-          Open
+          {m.docs_ui_open({}, { locale })}
           <ArrowRight
             className="size-3.5 transition-transform group-hover:translate-x-0.5"
             aria-hidden
@@ -59,7 +61,7 @@ function FirstRun({ title }: { title: string }) {
   );
 }
 
-function HomeHero({ shell }: { shell: DocsShell }) {
+function HomeHero({ shell, locale }: { shell: DocsShell; locale: Locale }) {
   const home = shell.byUrl.get("/docs");
   const shortcuts = SHORTCUTS.flatMap(url => {
     const place = shell.byUrl.get(url);
@@ -75,7 +77,10 @@ function HomeHero({ shell }: { shell: DocsShell }) {
       >
         <div className="min-w-0">
           <p className="m-0 font-mono text-[13px] text-subtle">
-            {shell.total} pages · {shell.tabs.length} sections
+            {m.docs_ui_summary(
+              { pages: shell.total.toLocaleString(locale), sections: shell.tabs.length },
+              { locale }
+            )}
           </p>
           <h1 className="mt-5 max-w-[900px] font-display text-[44px]/[1.02] font-normal tracking-[-0.035em] text-balance text-fg md:text-[76px]/[1]">
             {home?.title}
@@ -107,7 +112,10 @@ function HomeHero({ shell }: { shell: DocsShell }) {
             ))}
           </ul>
         </div>
-        <FirstRun title={shell.byUrl.get(QUICK_START)?.title ?? "Quick Start"} />
+        <FirstRun
+          locale={locale}
+          title={shell.byUrl.get(QUICK_START)?.title ?? m.docs_ui_quick_start({}, { locale })}
+        />
       </div>
       <span
         aria-hidden
@@ -118,10 +126,18 @@ function HomeHero({ shell }: { shell: DocsShell }) {
 }
 
 /** The docs home: the hero, then the page's own MDX (paths, section map and prose). */
-export function DocsHome({ shell, children }: { shell: DocsShell; children: ReactNode }) {
+export function DocsHome({
+  shell,
+  children,
+  locale = "en",
+}: {
+  shell: DocsShell;
+  children: ReactNode;
+  locale?: Locale;
+}) {
   return (
     <>
-      <HomeHero shell={shell} />
+      <HomeHero shell={shell} locale={locale} />
       <div className={cn(WIDE, "pt-14 pb-24")}>
         <div className={cn(DOCS_PROSE, "docs-home [&>:not(.docs-wide)]:max-w-[780px]")}>
           {children}

@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { ChevronRight, GitBranch, Plus, TerminalSquare } from "@compozy/ui/icons";
 
@@ -63,6 +66,7 @@ export function TerminalLauncher({
   onAttach,
   className,
 }: TerminalLauncherProps) {
+  const locale = useLocale();
   const defaultValue =
     !readOnly && destinations.some(destination => destination.value === defaultDestination)
       ? terminalLauncherNewValue(defaultDestination)
@@ -74,8 +78,8 @@ export function TerminalLauncher({
   const branchIdPrefix = useId();
   const shownRunning = running.filter(terminal =>
     terminalLauncherMatches(query, [
-      terminalDisplayTitle(terminal),
-      workspaceBadgeIdentity(terminal.workspace_id, projectNames).name,
+      terminalDisplayTitle(terminal, locale),
+      workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale).name,
       ...(readOnly ? [terminal.profile_name] : []),
     ])
   );
@@ -90,17 +94,19 @@ export function TerminalLauncher({
       value={tree.selected}
     >
       <CommandInput
-        aria-label="Open a terminal in a project, worktree or running terminal"
+        aria-label={m.shell_open_a_terminal_in_a_project_worktree_or({}, { locale })}
         autoFocus
         onValueChange={tree.search}
-        placeholder="Open a terminal in…"
+        placeholder={m.shell_open_a_terminal_in({}, { locale })}
         value={query}
         variant="quiet"
       />
       <CommandList className="max-h-[min(24rem,50vh)]">
-        <CommandEmpty>No project, worktree, or terminal matches.</CommandEmpty>
+        <CommandEmpty>
+          {m.shell_no_project_worktree_or_terminal_matches({}, { locale })}
+        </CommandEmpty>
         {readOnly || projects.length === 0 ? null : (
-          <CommandGroup heading="New terminal">
+          <CommandGroup heading={m.shell_new_terminal({}, { locale })}>
             {projects.map(project => (
               <TerminalLauncherProjectRows
                 branchId={`${branchIdPrefix}-${project.destination.value}`}
@@ -114,9 +120,9 @@ export function TerminalLauncher({
           </CommandGroup>
         )}
         {shownRunning.length > 0 ? (
-          <CommandGroup heading="Running">
+          <CommandGroup heading={m.shell_running_2({}, { locale })}>
             {shownRunning.map(terminal => {
-              const project = workspaceBadgeIdentity(terminal.workspace_id, projectNames);
+              const project = workspaceBadgeIdentity(terminal.workspace_id, projectNames, locale);
               return (
                 <CommandItem
                   data-testid={`terminal-launcher-running-${terminal.id}`}
@@ -126,7 +132,7 @@ export function TerminalLauncher({
                 >
                   <TerminalSquare aria-hidden="true" className="text-subtle" />
                   <span className="min-w-0 whitespace-normal wrap-anywhere">
-                    {terminalDisplayTitle(terminal)}
+                    {terminalDisplayTitle(terminal, locale)}
                   </span>
                   <span className="ms-auto flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 ps-1.5">
                     {/* All profiles: the owner tells same-titled terminals apart. */}
@@ -150,19 +156,31 @@ export function TerminalLauncher({
       </CommandList>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-2.5 py-2 text-micro text-subtle">
         <span className="flex items-center gap-1.5">
-          <Kbd>↑↓</Kbd>move
+          <Kbd>↑↓</Kbd>
+          {m.shell_move({}, { locale })}
         </span>
         {hasWorktrees ? (
           <span className="flex items-center gap-1.5">
-            <Kbd>←→</Kbd>worktrees
+            <Kbd>←→</Kbd>
+            {m.shell_worktrees_2({}, { locale })}
           </span>
         ) : null}
         <span className="flex items-center gap-1.5">
-          <Kbd>⏎</Kbd>open
+          <Kbd>⏎</Kbd>
+          {m.shell_open({}, { locale })}
         </span>
       </div>
     </Command>
   );
+}
+
+function worktreeToggleLabel(expanded: boolean, count: number, label: string, locale: Locale) {
+  if (count === 1) {
+    const message = expanded ? m.shell_hide_1_worktree_of : m.shell_show_1_worktree_of;
+    return message({ label }, { locale });
+  }
+  const message = expanded ? m.shell_hide_worktrees_of : m.shell_show_worktrees_of;
+  return message({ count: count.toLocaleString(locale), label }, { locale });
 }
 
 /** A project row and, unfolded, its worktrees hanging from the project's rail. */
@@ -179,6 +197,7 @@ function TerminalLauncherProjectRows({
   onOpenNew: (destination: TerminalLauncherDestination) => void;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
   const { destination, expanded, shown, worktrees } = project;
   const count = worktrees.length;
   return (
@@ -205,7 +224,7 @@ function TerminalLauncherProjectRows({
           <button
             aria-expanded={expanded}
             aria-controls={expanded ? branchId : undefined}
-            aria-label={`${expanded ? "Hide" : "Show"} ${count} ${count === 1 ? "worktree" : "worktrees"} of ${destination.label}`}
+            aria-label={worktreeToggleLabel(expanded, count, destination.label, locale)}
             className="pointer-events-auto ms-auto inline-flex min-h-6 pointer-coarse:min-h-9 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
             data-testid={`terminal-launcher-fold-${destination.value}`}
             onClick={event => {
@@ -219,7 +238,7 @@ function TerminalLauncherProjectRows({
             type="button"
           >
             <GitBranch aria-hidden="true" className="size-3" />
-            {count}
+            {count.toLocaleString(locale)}
             <ChevronRight
               aria-hidden="true"
               className={cn(

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive, ChevronRight, CircleSlash, Bookmark, type LucideIcon } from "@compozy/ui/icons";
 import { use, useId, type ReactNode } from "react";
 
@@ -24,20 +27,32 @@ interface ShelfCopy {
   failed: string;
 }
 
-const SHELF_COPY: Record<SessionsBoardShelfId, ShelfCopy> = {
+const SHELF_COPY = (locale: Locale): Record<SessionsBoardShelfId, ShelfCopy> => ({
   archive: {
     icon: Archive,
-    label: "Archive",
-    loading: "Loading archived sessions",
-    failed: "Couldn't load archived sessions.",
+    get label() {
+      return m.session_board_archive({}, { locale });
+    },
+    get loading() {
+      return m.session_board_loading_archived_sessions({}, { locale });
+    },
+    get failed() {
+      return m.session_board_couldnt_load_archived_sessions({}, { locale });
+    },
   },
   later: {
     icon: Bookmark,
-    label: "Later",
-    loading: "Loading sessions in Later",
-    failed: "Couldn't load sessions in Later.",
+    get label() {
+      return m.session_board_later({}, { locale });
+    },
+    get loading() {
+      return m.session_board_loading_sessions_in_later({}, { locale });
+    },
+    get failed() {
+      return m.session_board_couldnt_load_sessions_in_later({}, { locale });
+    },
   },
-};
+});
 
 export interface SessionsBoardShelfBarProps {
   /** Which bar: archived sessions, or the sessions parked in Later. */
@@ -62,9 +77,11 @@ export function SessionsBoardShelfBar({
   onOpen,
   actions,
 }: SessionsBoardShelfBarProps) {
+  const locale = useLocale();
+
   const BoardCard = slottedCard(use(SessionBoardCardSlot));
   const bodyId = useId();
-  const copy = SHELF_COPY[shelf];
+  const copy = SHELF_COPY(locale)[shelf];
   const testId = `sessions-board-${shelf}`;
   const { open, toggle } = useSessionsBoardShelfSelection(
     shelf,
@@ -95,7 +112,7 @@ export function SessionsBoardShelfBar({
             type="button"
             variant="quiet"
           >
-            Retry
+            {m.session_board_retry({}, { locale })}
           </Button>
         ) : null}
       </SessionsBoardShelfStatus>

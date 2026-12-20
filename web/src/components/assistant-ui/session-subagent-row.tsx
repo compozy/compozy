@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { useSubagentRosterContext } from "@/systems/session/hooks/use-subagent-roster-context";
@@ -29,6 +30,8 @@ export function SessionSubagentRowView({
   renderNested,
   onGroupOpenChange,
 }: SessionSubagentRowViewProps) {
+  const locale = useLocale();
+
   const { workspaceId, sessionId, onOpen } = useSubagentRosterContext();
   const navigation = useOptionalSessionNavigationTarget();
   const revealedId = navigation?.reveal?.subagentId;
@@ -43,7 +46,7 @@ export function SessionSubagentRowView({
   );
   // This row's members only: another card's progress never re-renders it.
   const models = useSubagentRosterSelect(workspaceId, sessionId, roster =>
-    row.parts.map(part => subagentCardModel(part, roster))
+    row.parts.map(part => subagentCardModel(part, roster, locale))
   );
   const nested = (subagent: SubagentView) => renderNested(subagent.id);
   if (models.length === 1) {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -15,6 +17,8 @@ export type SessionRowActionsProps = SessionRowMenuProps;
 
 /** The `…` menu of a session row or card: the same tree as its right-click menu. */
 export function SessionRowActions(props: SessionRowActionsProps) {
+  const locale = useLocale();
+
   const { session, actions } = props;
   const pending = actions.pendingSessionIds.includes(sessionRowKeyFor(session))
     ? actions.pendingAction
@@ -25,7 +29,7 @@ export function SessionRowActions(props: SessionRowActionsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`More actions for ${title}`}
+        aria-label={m.transcript_more_actions_for_path({ path: title }, { locale })}
         data-testid={`session-row-actions-${session.id}`}
         render={<Button type="button" variant="ghost" size="icon-sm" disabled={disabled} />}
       >

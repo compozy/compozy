@@ -1,0 +1,288 @@
+---
+title: "Formato do SKILL.md"
+description: "Schema de frontmatter aceito em SKILL.md, regras do corpo em Markdown, arquivos MCP auxiliares, hooks e exemplos completos."
+---
+
+`SKILL.md` define o contrato de criação de skills do CompozyOS. O arquivo começa com um frontmatter YAML seguido de um corpo em Markdown com instruções de procedimento para o agente.
+
+```text
+---
+name: refactor-checklist
+description: Review small refactors for behavior, test coverage, and rollback risk.
+version: "1.0.0"
+---
+
+# Refactor Checklist
+
+Use this skill when you are reviewing or performing a scoped refactor.
+```
+
+Um frontmatter ausente ou sem delimitador de fechamento causa erro de leitura. A ausência de `name` também causa erro. O código aceita skills sem descrição, mas registra um aviso. A falta de uma descrição prejudica a utilidade da entrada no catálogo.
+
+## Campos de nível superior do frontmatter
+
+O CompozyOS usa os campos de nível superior a seguir no modelo de skill do runtime.
+
+| Campo         | Tipo   | Obrigatório                                               | Comportamento atual                                                                                                                                                                                                |
+| ------------- | ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | string | sim                                                       | O sistema remove espaços nas extremidades e usa o valor como identificador único da skill. A falta de um nome causa erro de leitura.                                                                               |
+| `description` | string | opcional no código, necessário para uma documentação útil | O sistema remove espaços nas extremidades e inclui a descrição no catálogo do prompt. Descrições com mais de 200 pontos de código Unicode são truncadas nos prompts. A ausência de descrição gera um aviso no log. |
+| `version`     | string | não                                                       | O sistema armazena o valor como metadado e, quando disponível, usa-o para comparar a procedência e as atualizações do marketplace.                                                                                 |
+| `metadata`    | objeto | não                                                       | Metadados de formato livre. Atualmente, o CompozyOS usa `metadata.compozy.when`, `metadata.compozy.mcp_servers` e `metadata.compozy.hooks`.                                                                        |
+
+O CompozyOS reconhece sem avisos os campos da especificação AgentSkills e das extensões do Claude Code, incluindo `license`, `compatibility`, `disallowed-tools`, `argument-hint`, `arguments`, `when_to_use`, `user-invocable`, `disable-model-invocation`, `model`, `effort`, `context`, `agent`, `background`, `hooks`, `paths`, `shell` e `aliases`. Assim, uma skill criada para outra ferramenta pode ser carregada sem avisos. O CompozyOS não lê esses campos. Eles não controlam as permissões, as chamadas das ferramentas nem o catálogo. Para definir o comportamento que o CompozyOS deve aplicar, use `metadata.compozy.mcp_servers`, `metadata.compozy.hooks` e a configuração normal do CompozyOS.
+
+Uma skill de extensão também pode declarar `allowed-tools` como uma string com itens separados por espaços em branco ou uma lista YAML de IDs canônicos de ferramentas e padrões de prefixo de namespace. Quando um operador envia o comando de barra da skill, o CompozyOS registra uma permissão de sessão para as ferramentas correspondentes publicadas pela extensão. Consulte [Permissões de ferramentas na sessão](/docs/sessions/permissions#session-tool-grants).
+
+Um campo de nível superior ausente das duas listas gera um aviso no log sem interromper a leitura. Evite depender dessa tolerância em skills portáveis.
+
+## Metadados do CompozyOS
+
+O comportamento específico do runtime do CompozyOS fica em `metadata.compozy` para preservar a compatibilidade com leitores padrão de AgentSkills.
+
+| Campo                          | Tipo                             | Obrigatório | Comportamento atual                                                                                                                                                    |
+| ------------------------------ | -------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metadata.compozy.when`        | objeto com critérios de ativação | não         | Controla a inclusão da skill no catálogo atual do prompt. Nomes de critérios desconhecidos e valores inválidos causam erro de leitura.                                 |
+| `metadata.compozy.mcp_servers` | array de objetos de servidor MCP | não         | O sistema interpreta os objetos como declarações MCP da skill e os combina com os servidores MCP do início da sessão. Entradas inválidas geram avisos e são ignoradas. |
+| `metadata.compozy.hooks`       | array de declarações de hooks    | não         | O sistema interpreta as entradas como hooks da skill. Declarações inválidas impedem a leitura da skill.                                                                |
+
+### `metadata.compozy.when`
+
+Os critérios de ativação mantêm a skill fora dos catálogos de prompts de agentes quando os requisitos declarados do runtime não são atendidos. A skill continua habilitada e visível nas interfaces de gerenciamento. `compozy skill list`, `compozy skill info`, a interface de Skills e as respostas HTTP/UDS mantêm a skill com `activation.active: false` e os motivos estruturados em `activation.reasons`. Leituras explícitas com `skill view` também continuam disponíveis.
+
+```yaml
+metadata:
+  compozy:
+    when:
+      platforms: [darwin, linux]
+      requires_tools: [compozy__browser_screenshot]
+      requires_capabilities: [browser.operate]
+```
+
+| Critério                | Regra de correspondência | Entrada do runtime                                                                                                                                         |
+| ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platforms`             | qualquer um              | O sistema operacional atual informado pelo Go (`darwin`, `linux` ou outro valor canônico de `runtime.GOOS`). O CompozyOS não aceita aliases de plataforma. |
+| `environments`          | qualquer um              | Um contexto explícito de ambiente para ativação. O daemon atual não fornece esse contexto. Por segurança, um critério não vazio impede a ativação.         |
+| `requires_tools`        | todos                    | IDs de ferramentas disponíveis para chamada no workspace, agente e sessão atuais. O sistema determina a disponibilidade ao criar o catálogo.               |
+| `requires_capabilities` | todos                    | Recursos declarados na definição efetiva do agente. Esse critério não inclui os recursos de extensões.                                                     |
+
+O sistema combina as famílias de critérios com AND. Todas as famílias declaradas devem ser atendidas. O sistema remove espaços nas extremidades, converte os valores para minúsculas e elimina duplicatas, preservando a ordem original. Cada valor deve ser uma string não vazia. `when` deve ser um mapa. Chaves desconhecidas em `when` causam erro de leitura.
+
+Os códigos atuais de motivo de inatividade são `platform_mismatch`, `environment_context_unavailable`, `environment_mismatch`, `tool_context_unavailable`, `missing_tool`, `capability_context_unavailable` e `missing_capability`. Cada motivo também identifica o critério, os valores ausentes e uma mensagem legível. O sistema determina a disponibilidade das ferramentas no momento de usar o catálogo. Assim que as ferramentas exigidas aceitarem chamadas, a próxima projeção do catálogo oferecerá a skill automaticamente, sem reiniciar o daemon.
+
+### `metadata.compozy.mcp_servers`
+
+Cada objeto de servidor MCP aceita os campos a seguir.
+
+| Campo     | Tipo             | Obrigatório | Comportamento                                                                                                         |
+| --------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| `name`    | string           | sim         | Usado para eliminar duplicatas e substituir definições durante a combinação. Sem o nome, o sistema ignora o servidor. |
+| `command` | string           | sim         | O runtime ACP executa esse comando diretamente. Sem o comando, o sistema ignora o servidor.                           |
+| `args`    | array de strings | não         | Valores enviados como argumentos do processo.                                                                         |
+| `env`     | mapa de strings  | não         | Valores enviados literalmente como variáveis de ambiente. O CompozyOS não aplica expansão de shell aos valores.       |
+
+```yaml
+metadata:
+  compozy:
+    mcp_servers:
+      - name: filesystem
+        command: npx
+        args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+        env:
+          LOG_LEVEL: "info"
+```
+
+### `metadata.compozy.hooks`
+
+Os hooks de skills usam os mesmos nomes de eventos do sistema de hooks do runtime.
+
+| Campo      | Tipo              | Obrigatório | Comportamento                                                                                                                                                     |
+| ---------- | ----------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event`    | string            | sim         | Deve ser um evento atual no formato com pontos, como `session.post_create` ou `tool.pre_call`. O sistema rejeita nomes antigos de RFC, como `on_session_created`. |
+| `command`  | string            | sim         | Comando a executar no subprocesso.                                                                                                                                |
+| `args`     | array de strings  | não         | Argumentos do subprocesso.                                                                                                                                        |
+| `timeout`  | duração           | não         | Tempo limite do hook.                                                                                                                                             |
+| `env`      | mapa de strings   | não         | Valores de ambiente do hook.                                                                                                                                      |
+| `mode`     | `sync` ou `async` | não         | O valor padrão é `async`.                                                                                                                                         |
+| `priority` | inteiro           | não         | Quando definido, determina a ordem dos hooks.                                                                                                                     |
+| `matcher`  | objeto            | não         | Restringe as condições em que o hook pode ser executado.                                                                                                          |
+
+```yaml
+metadata:
+  compozy:
+    hooks:
+      - event: session.post_create
+        command: ./scripts/session-context
+        args: ["--format", "json"]
+        timeout: 5s
+        mode: async
+```
+
+## Corpo em Markdown
+
+O corpo após o delimitador de fechamento `---` contém as instruções. Escreva etapas concretas e evite textos promocionais. Um corpo de skill útil costuma incluir as seções a seguir.
+
+| Seção           | Finalidade                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quando usar     | Condições que ajudam o agente a identificar quando a skill se aplica.                                                                             |
+| Entradas        | Arquivos, comandos, variáveis de ambiente ou premissas que o agente deve examinar.                                                                |
+| Sequência       | Etapas que o agente deve seguir em ordem.                                                                                                         |
+| Verificação     | Como o agente deve demonstrar que o trabalho está correto.                                                                                        |
+| Casos especiais | Erros que a skill deve evitar.                                                                                                                    |
+| Recursos        | Arquivos com caminhos relativos que um agente gerenciado lê com `compozy__skill_view`. Operadores usam `compozy skill view <name> --file <path>`. |
+
+O CompozyOS examina o corpo em busca de padrões críticos de injeção de prompt, comandos destrutivos e extração de credenciais. Problemas críticos bloqueiam o carregamento da skill. O sistema registra os avisos no log e permite o carregamento nesses casos. Conteúdo com mais de 50.000 caracteres gera um aviso informativo.
+
+## Arquivos auxiliares
+
+### Arquivo auxiliar do MCP
+
+Coloque `mcp.json` ao lado de `SKILL.md` se for mais fácil manter a configuração MCP em JSON ou se outra ferramenta precisar gerá-la.
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
+      "env": {
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}
+```
+
+O arquivo também aceita `mcp_servers` como chave de nível superior. Se o mesmo nome de servidor aparecer no frontmatter e no JSON auxiliar, o arquivo auxiliar substitui todo o objeto do servidor.
+
+### Arquivo auxiliar de procedência do marketplace
+
+Instalações pelo marketplace gravam `.compozy-meta.json` ao lado de `SKILL.md`. Em geral, os usuários não criam esse arquivo manualmente.
+
+```json
+{
+  "hash": "sha256-like-hex-value",
+  "registry": "clawhub",
+  "slug": "@author/refactor-checklist",
+  "version": "1.0.0",
+  "installed_at": "2026-04-16T12:00:00Z"
+}
+```
+
+Todos os campos são obrigatórios. Durante o carregamento, o CompozyOS recalcula o hash do diretório instalado e bloqueia a skill do marketplace se o hash divergir do valor armazenado.
+
+## Exemplo completo de uma skill simples
+
+```text
+---
+name: refactor-checklist
+description: Review scoped refactors for behavior preservation, tests, and rollback risk.
+version: "1.0.0"
+---
+
+# Refactor Checklist
+
+Use this skill when a task changes structure without intending to change behavior.
+
+## Sequence
+
+1. Identify the public behavior that must stay the same.
+2. Inspect the smallest call path that proves the behavior.
+3. Make the refactor in small steps.
+4. Run the narrow tests first, then the package or project gate.
+5. Compare the diff for accidental behavior changes.
+
+## Verification
+
+- Prefer tests that exercise the real public surface.
+- Do not weaken assertions to match broken behavior.
+- If behavior changes, document why and add coverage for the new contract.
+```
+
+Crie a skill localmente com o comando a seguir.
+
+```bash
+compozy skill create refactor-checklist
+```
+
+Em seguida, substitua o corpo do arquivo `SKILL.md` gerado pelo conteúdo acima.
+
+Para organizar a skill em um grupo, mantenha o mesmo nome no frontmatter e acrescente `--group`.
+
+```bash
+compozy skill create refactor-checklist --group engineering/reviews
+```
+
+O comando cria `.compozy/skills/engineering/reviews/refactor-checklist/SKILL.md`. O caminho do grupo serve apenas para organização. `name: refactor-checklist` continua sendo o identificador da skill e o nome usado para chamá-la.
+
+## Exemplo completo de uma skill com arquivo MCP auxiliar
+
+```text
+<workspace>/.compozy/skills/workspace-files/
+  SKILL.md
+  mcp.json
+```
+
+`SKILL.md`:
+
+```text
+---
+name: workspace-files
+description: Inspect workspace files through a filesystem MCP server before changing project structure.
+version: "1.0.0"
+---
+
+# Workspace Files
+
+Use this skill when the agent needs a structured file inventory before changing project layout.
+
+## Sequence
+
+1. Use the filesystem MCP server to inspect the target directory.
+2. Compare discovered files with the repository's documented package layout.
+3. Propose the smallest file movement or rename that satisfies the task.
+4. Run the relevant build or test command after the change.
+
+## Rules
+
+- Stay inside the current workspace.
+- Do not move generated files unless the task explicitly requires it.
+- Prefer repository-native commands such as `rg --files` when local shell access is enough.
+```
+
+`mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "workspace-filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/to/workspace"],
+      "env": {
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}
+```
+
+Para skills instaladas pelo Marketplace, o servidor MCP do exemplo acima fica bloqueado. O conteúdo e a procedência da skill continuam disponíveis. A antiga lista de permissões MCP não pode ativar servidores incorporados à skill.
+
+## Falhas de validação
+
+| Falha                                      | Causa                                                                                                                 | Solução                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `missing YAML frontmatter`                 | O arquivo não começa com `---`.                                                                                       | Adicione um bloco de frontmatter.                                          |
+| `unterminated YAML frontmatter`            | Falta o delimitador de fechamento.                                                                                    | Feche o frontmatter antes do corpo em Markdown.                            |
+| `skill name is required`                   | `name` está ausente ou em branco.                                                                                     | Informe um valor não vazio para `name`.                                    |
+| Erro de leitura de `metadata.compozy.when` | `when` contém uma chave desconhecida, um valor que não é um array, um item que não é uma string ou um item em branco. | Use apenas os quatro critérios documentados com strings não vazias.        |
+| Servidor MCP ignorado                      | Uma entrada de `metadata.compozy.mcp_servers` tem formato inválido ou não inclui `name` ou `command`.                 | Corrija a entrada ou mova o servidor para `mcp.json`.                      |
+| Falha na leitura do hook                   | Um hook contém um campo desconhecido, um evento inválido ou nenhum comando.                                           | Use os nomes de eventos atuais com pontos e os campos de hook compatíveis. |
+| Skill bloqueada                            | A verificação detectou conteúdo crítico ou o hash do marketplace não passou na verificação.                           | Restaure o conteúdo confiável da skill ou atualize a extensão responsável. |
+
+## Páginas relacionadas
+
+- A página [Visão geral das skills](/docs/skills) explica como o CompozyOS descobre esse arquivo e inclui o conteúdo no prompt.
+- A página [Procedência das skills instaladas](/docs/skills#installed-skill-provenance) explica `.compozy-meta.json`.
+- A página [Referência da CLI de hooks](/docs/cli/hooks) lista os comandos de consulta de hooks.
+- A página [Referência da CLI de skills](/docs/cli/skill) lista todos os comandos de skills gerados.

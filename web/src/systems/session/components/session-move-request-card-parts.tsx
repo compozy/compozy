@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ArrowRight,
   History,
@@ -30,6 +32,8 @@ export function SettledMoveReceipt({
   error,
   onOpenMoved,
 }: Pick<SessionMoveRequestCardViewProps, "status" | "movedTo" | "error" | "onOpenMoved">) {
+  const locale = useLocale();
+
   if (status === "moved") {
     return (
       <Receipt
@@ -39,12 +43,12 @@ export function SettledMoveReceipt({
         icon={<ArrowRight />}
         tone="allowed"
       >
-        Moved to <b>{movedTo}</b>
+        {m.session_moves_moved_to({}, { locale })} <b>{movedTo}</b>
         {onOpenMoved ? (
           <>
             {" · "}
             <Button className="h-auto px-0" onClick={onOpenMoved} size="xs" variant="link">
-              Open on {movedTo}
+              {m.session_moves_open_on({}, { locale })} {movedTo}
             </Button>
           </>
         ) : null}
@@ -61,7 +65,8 @@ export function SettledMoveReceipt({
         tone="rejected"
         wrap
       >
-        Move to <b>{movedTo}</b> failed: {error}
+        {m.session_moves_move_to({}, { locale })} <b>{movedTo}</b>{" "}
+        {m.session_moves_failed({}, { locale })} {error}
       </Receipt>
     );
   }
@@ -74,18 +79,21 @@ export function SettledMoveReceipt({
         icon={<TimerOff />}
         tone="neutral"
       >
-        Move suggestion expired
+        {m.session_moves_move_suggestion_expired({}, { locale })}
       </Receipt>
     );
   }
   const text =
     status === "dismissed-by-message"
-      ? "Dismissed: you sent a message"
+      ? m.session_moves_dismissed_you_sent_a_message({}, { locale })
       : status === "superseded"
-        ? "A newer move request replaced this one."
+        ? m.session_moves_a_newer_move_request_replaced_this_one({}, { locale })
         : status === "closed"
-          ? `This move request was ${error ?? "closed"}.`
-          : "Move suggestion dismissed";
+          ? m.session_moves_this_move_request_was_value(
+              { value: error ?? m.session_moves_closed({}, { locale }) },
+              { locale }
+            )
+          : m.session_moves_move_suggestion_dismissed({}, { locale });
   return (
     <Receipt
       className={RECEIPT_SURFACE}
@@ -107,16 +115,20 @@ export function MovingRequestLine({
   targetName: string;
   progressLabel?: string | null;
 }) {
+  const locale = useLocale();
+
   return (
     <Dock
-      aria-label="Move request"
+      aria-label={m.session_moves_move_request({}, { locale })}
       data-status="moving"
       data-testid="session-move-request"
       role="region"
     >
       <Dock.Head className="flex-nowrap">
         <KindIcon icon={MonitorUp} tone="well" />
-        <Dock.Title className="min-w-0 flex-1">Moving to {targetName}…</Dock.Title>
+        <Dock.Title className="min-w-0 flex-1">
+          {m.session_moves_moving_to({}, { locale })} {targetName}…
+        </Dock.Title>
         {progressLabel ? (
           <span
             className="inline-flex shrink-0 items-center gap-2 text-form-label text-subtle tabular-nums"
@@ -147,9 +159,11 @@ export function WritersReviewCard({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Dock
-      aria-label="Move request"
+      aria-label={m.session_moves_move_request({}, { locale })}
       className="max-h-[min(50dvh,430px)] overflow-y-auto wrap-anywhere"
       data-status="writers-changed"
       data-testid="session-move-request"
@@ -157,7 +171,10 @@ export function WritersReviewCard({
     >
       <Dock.Head className="flex-nowrap">
         <KindIcon icon={MonitorUp} tone="well" />
-        <Dock.Title className="min-w-0 flex-1">Move to {targetName} needs your review</Dock.Title>
+        <Dock.Title className="min-w-0 flex-1">
+          {m.session_moves_move_to({}, { locale })} {targetName}{" "}
+          {m.session_moves_needs_your_review({}, { locale })}
+        </Dock.Title>
         {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
       </Dock.Head>
       <Dock.Body
@@ -168,11 +185,11 @@ export function WritersReviewCard({
       </Dock.Body>
       <Dock.Actions className="flex-wrap justify-end border-t border-line-soft pt-3">
         <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-          Cancel move
+          {m.session_moves_cancel_move({}, { locale })}
           <Dock.Key>Esc</Dock.Key>
         </Button>
         <Button onClick={onConfirm} size="sm" type="button">
-          Stop and move
+          {m.session_moves_stop_and_move({}, { locale })}
           <Dock.Key>⏎</Dock.Key>
         </Button>
       </Dock.Actions>
@@ -191,6 +208,8 @@ export function ConfirmRouteBar({
   target: SessionMoveTargetRow;
   onBack?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-small-body">
@@ -231,7 +250,7 @@ export function ConfirmRouteBar({
           type="button"
           variant="ghost"
         >
-          Change
+          {m.session_moves_change({}, { locale })}
         </Button>
       ) : null}
     </div>

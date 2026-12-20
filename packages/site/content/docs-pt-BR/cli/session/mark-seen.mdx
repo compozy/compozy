@@ -1,0 +1,55 @@
+---
+title: "compozy session mark-seen"
+description: "Marcar as pendências da sessão como vistas"
+---
+
+## compozy session mark-seen
+
+Marcar as pendências da sessão como vistas
+
+### Sinopse
+
+Marque as pendências da sessão como vistas. Encerramentos antecipados de turno, retornos de Mais tarde e falhas de sessões paradas deixam de exigir atenção até ocorrerem novamente. O comando recusa sessões que aguardam permissões, respostas, login ou parada. Resolva primeiro a pendência. Sessões sem pendências permanecem intactas.
+
+```
+compozy session mark-seen <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Limpar as pendências de uma sessão já vista
+  compozy session mark-seen sess-123
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para mark-seen
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session mark-seen <id> -o json
+```

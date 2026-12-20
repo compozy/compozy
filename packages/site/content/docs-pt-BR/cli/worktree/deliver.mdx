@@ -1,0 +1,60 @@
+---
+title: "compozy worktree deliver"
+description: "Enviar um rascunho de entrega revisado a partir da sessão gerenciada vinculada"
+---
+
+## compozy worktree deliver
+
+Enviar um rascunho de entrega revisado a partir da sessão gerenciada vinculada
+
+```
+compozy worktree deliver <ref> [flags]
+```
+
+### Exemplos
+
+```
+# Exemplo de saída
+compozy worktree deliver <ref> --delivery-id reviewed-delivery --expected-head <reviewed-sha> --include src/change.go --expected-scope <commit_scope.fingerprint> --message "fix: deliver reviewed changes" --base main --title "Reviewed changes" --body "Review and QA complete"
+```
+
+### Opções
+
+```
+      --base string             Branch base da pull request
+      --body string             Corpo do rascunho de pull request
+      --delivery-id string      Identificador estável da entrega reutilizado nas novas tentativas
+      --expected-head string    HEAD da branch revisada
+      --expected-scope string   Impressão digital do plano de saída no escopo indicado
+  -h, --help                    ajuda para deliver
+      --include stringArray     Caminho exato do arquivo revisado relativo à worktree (repetível)
+  -m, --message string          Mensagem de commit
+      --title string            Título do rascunho de pull request
+      --workspace string        Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy worktree deliver <ref> --delivery-id reviewed-delivery --expected-head <reviewed-sha> --include src/change.go --expected-scope <commit_scope.fingerprint> --message "fix: deliver reviewed changes" --base main --title "Reviewed changes" --body "Review and QA complete" -o json
+```

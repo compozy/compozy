@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
@@ -35,6 +36,8 @@ export function useOsPaletteTerminalSection({
   workspaceLabel,
   limit,
 }: UseOsPaletteTerminalSearchOptions): OsPaletteDomainSection {
+  const locale = useLocale();
+
   const catalog = useQuery({
     ...terminalCatalogQuery(terminalScope(workspaceId ?? "", profile)),
     enabled: enabled && workspaceId !== null && workspaceId !== "",
@@ -51,7 +54,8 @@ export function useOsPaletteTerminalSection({
     enabled,
     query,
     signals,
-    { limit, catalogTotal: catalog.data?.length }
+    { limit, catalogTotal: catalog.data?.length },
+    locale
   );
 }
 

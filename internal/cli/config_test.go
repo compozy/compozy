@@ -3398,3 +3398,212 @@ bottom_center = false
 		}
 	})
 }
+
+func TestConfigOutputLanguage(t *testing.T) {
+	t.Run("Should localize override messages and keep user values, paths and warning details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := configSetRecord{
+			Path: "defaults.provider", Value: "active", Target: "/profile/config.toml", Scope: "user",
+			NextAction: "saved but not applied — profile wins", Status: configStatusOverridden, WinningLayer: "profile",
+			Warnings: []string{"providers running enabled change was not applied live: failed", "active"},
+		}
+		bundle := configSetBundle(record)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "A camada perfil tem prioridade") ||
+			!strings.Contains(got, "nos providers running: failed; active") || !strings.Contains(got, record.Target) {
+			t.Fatalf("config set = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, record.NextAction) || !strings.Contains(toon, record.Warnings[0]) {
+			t.Fatalf("config set TOON = %q, %v", toon, err)
+		}
+		list := configListBundle(configListRecord{Entries: []configEntry{{Path: "enabled", Value: false}}})
+		got, err = list.human()
+		if err != nil || !strings.Contains(got, "enabled") || !strings.Contains(got, "false") ||
+			!strings.Contains(got, "não") {
+			t.Fatalf("config value and redaction flag = %q, %v", got, err)
+		}
+	})
+	t.Run("Should localize apply history while preserving actors and generations", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		history := SettingsApplyHistoryRecord{Entries: []contract.ConfigApplyRecordPayload{
+			{
+				ID:         "pending_apply",
+				Generation: 2345,
+				Actor:      "active",
+				Status:     contract.ConfigApplyStatusPendingApply,
+				Lifecycle:  contract.SettingsApplyLifecycleRestartRequired,
+				NextAction: contract.SettingsApplyNextActionRestartDaemon,
+				UpdatedAt:  time.Date(2026, 4, 3, 15, 45, 0, 0, time.UTC),
+			},
+		}}
+		got, err := configApplyHistoryBundle(history).human()
+		if err != nil || !strings.Contains(got, "pending_apply") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "2345") || !strings.Contains(got, "03/04/2026 15:45:00") ||
+			!strings.Contains(got, "aguardando aplicação") || !strings.Contains(got, "reiniciar o daemon") {
+			t.Fatalf("config history = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep env locations and structured diagnostics intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const message = ".env line is not a KEY=VALUE assignment"
+		report := &compozyconfig.DotEnvRepairReport{
+			Status:      compozyconfig.DotEnvStatusUnsupported,
+			Diagnostics: []compozyconfig.DotEnvDiagnostic{{Key: "active", Line: 1987, Message: message}},
+		}
+		got, err := configValidateBundle(configValidateRecord{Status: "invalid", DotEnv: report}).human()
+		if err != nil || !strings.Contains(got, "linha 1987 active: a linha do .env não segue o formato KEY=VALUE") ||
+			report.Diagnostics[0].Message != message {
+			t.Fatalf("env report = %q, %v", got, err)
+		}
+	})
+}
+
+func TestConfigValueLanguage(t *testing.T) {
+	t.Run("Should localize parsed values and preserve quoted input and parse errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetInt, "active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao interpretar o número inteiro \"active\"") ||
+			!strings.Contains(err.Error(), "parse integer value \"active\"") || errors.Unwrap(err) == nil {
+			t.Fatalf("config integer = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should describe valid Loop inputs without changing machine diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetLoopInput, "[1,2]")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "uma string, um booleano, um número ou um objeto") ||
+			!strings.Contains(err.Error(), "a string, boolean, or number, or object") {
+			t.Fatalf("loop input = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should withhold invalid session environment values in both languages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseConfigSetValue(configSetSessionEnv, "{private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "session_env requer um objeto JSON válido") ||
+			strings.Contains(got, "private-value") || strings.Contains(err.Error(), "private-value") {
+			t.Fatalf("session environment = %q, machine = %v", got, err)
+		}
+	})
+}
+
+func TestConfigScopeLanguage(t *testing.T) {
+	t.Run("Should preserve global config paths, command options and the policy error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateConfigMutationScope(compozyconfig.WriteScopeWorkspace, []string{"computers", "active"})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"computers.active\" é exclusivo do escopo global") ||
+			!strings.Contains(got, "--scope user") || !strings.Contains(err.Error(), "is global-only") ||
+			errors.Unwrap(err) == nil {
+			t.Fatalf("scope error = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should preserve quoted source and replacement keys", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseDottedConfigPath("agents.stays_on.active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"agents.stays_on.active\" foi removida. Use \"agents.always_on.active\"") ||
+			!strings.Contains(err.Error(), "removed config key") {
+			t.Fatalf("key migration = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should localize retired key warnings only in human mode", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const key = "raise_on_focus"
+		for _, format := range []string{"human", "json"} {
+			deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+			_, stderr, err := executeRootCommand(t, deps, "config", "set", "window_manager."+key,
+				"true", "--scope", "user", "-o", format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := windowmanager.RetiredConfigWarning(key, false)
+			if format == "human" {
+				want = "o sistema ignora a chave descontinuada window_manager.raise_on_focus"
+			}
+			if !strings.Contains(stderr, want) {
+				t.Fatalf("%s warning = %q, want %q", format, stderr, want)
+			}
+		}
+	})
+}
+
+func TestConfigEditorLanguage(t *testing.T) {
+	t.Run("Should keep environment variable names and the machine error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := commandDeps{getenv: func(string) string { return "" }}
+		err := runConfigEditor(newConfigEditCommand(deps), deps, "config.toml")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "defina VISUAL ou EDITOR para usar config edit") ||
+			err.Error() != "cli: config edit requires VISUAL or EDITOR" {
+			t.Fatalf("editor failure = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep the manager name and its package command", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := commandDeps{getenv: func(string) string { return "homebrew" }}
+		err := requireUnmanagedForMutation(deps, "edit config")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "homebrew gerencia o CompozyOS") ||
+			!strings.Contains(
+				got,
+				"editar a configuração",
+			) || !strings.Contains(got, "brew upgrade compozy/compozy/compozy") ||
+			!strings.Contains(err.Error(), "refusing to edit config") {
+			t.Fatalf("manager error = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should distinguish operation reports from user settings with the same spelling", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		edit := configSetBundle(configSetRecord{Value: "edited", Target: "/config.toml"})
+		got, err := edit.human()
+		if err != nil || !strings.Contains(got, "editada") {
+			t.Fatalf("editor report = %q, %v", got, err)
+		}
+		toon, err := edit.toon()
+		if err != nil || !strings.Contains(toon, "edited") {
+			t.Fatalf("editor TOON = %q, %v", toon, err)
+		}
+		got, err = configSetBundle(configSetRecord{Path: "defaults.model", Value: "edited"}).human()
+		if err != nil || !strings.Contains(got, "edited") {
+			t.Fatalf("config write = %q, %v", got, err)
+		}
+	})
+}
+
+func TestConfigMutationLanguage(t *testing.T) {
+	t.Run("Should keep the dotted key and Go type across languages without disclosing the value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cfg := compozyconfig.AttentionConfig{Sound: true}
+		err := applyAttentionConfigValue(&cfg, []string{"attention", "sound"}, "private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"attention.sound\" requer um valor do tipo booleano") ||
+			!strings.Contains(err.Error(), "expects boolean, got string") || strings.Contains(got, "private-value") ||
+			!cfg.Sound {
+			t.Fatalf("attention write = %q, machine = %v, config = %#v", got, err, cfg)
+		}
+	})
+	t.Run("Should keep duration parse failures available to callers", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := []string{"provider_usage", "refresh_interval"}
+		err := applyProviderUsageConfigValue(&compozyconfig.ProviderUsageConfig{}, path, "active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha em config set \"provider_usage.refresh_interval\"") ||
+			!strings.Contains(got, "active") || errors.Unwrap(err) == nil {
+			t.Fatalf("provider usage interval = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep skill source paths and the requested value unchanged on rejection", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := []string{"skills", "sources"}
+		err := validateSkillSourceConfigValue(compozyconfig.WriteScopeUser, path, "private-value")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "\"skills.sources\" requer uma lista de strings") ||
+			!strings.Contains(err.Error(), "expects a string slice payload, got string") ||
+			strings.Contains(got, "private-value") {
+			t.Fatalf("skill sources = %q, machine = %v", got, err)
+		}
+	})
+}

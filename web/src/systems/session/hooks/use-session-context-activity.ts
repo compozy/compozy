@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { lastSettledTurn } from "@/systems/session/lib/session-thread-status";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
@@ -36,35 +37,44 @@ export function useSessionContextActivity(
   goal: SessionGoalSnapshot | null,
   workTime?: SessionUsagePayload["work_time"]
 ): SessionActivityView {
+  const locale = useLocale();
+
   const messages = useSessionTranscriptThreadMessages();
   const nowMs = useSecondClock(running && live);
-  const lastTurn = running ? null : lastSettledTurn(messages, session);
+  const lastTurn = running ? null : lastSettledTurn(messages, session, locale);
   // The same roster the status line counts from, so both read one agents-running number.
   const roster = useSubagentRoster(session.workspace_id ?? "", session.id);
-  const status = deriveWorkingStatus({
-    session,
-    running,
-    thinking: false,
-    lastTurn,
-    nowMs,
-    subagents: roster.rows,
-  });
+  const status = deriveWorkingStatus(
+    {
+      session,
+      running,
+      thinking: false,
+      lastTurn,
+      nowMs,
+      subagents: roster.rows,
+    },
+    locale
+  );
   // The compiler caches this pure calculation by message identity, outside the leaf clock.
   const summary = activityTranscriptSummary(messages);
   return {
-    ...deriveSessionActivityView({
-      status,
-      lastTurn,
-      ...summary,
-      queued,
-      goal,
-      stopped: session.state === "stopped",
-    }),
+    ...deriveSessionActivityView(
+      {
+        status,
+        lastTurn,
+        ...summary,
+        queued,
+        goal,
+        stopped: session.state === "stopped",
+      },
+      locale
+    ),
     totalWork: describeTotalWork(
       workTime,
       session.activity?.turn_id,
       runningTurnStart(session, running),
-      nowMs
+      nowMs,
+      locale
     ),
   };
 }

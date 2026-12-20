@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import * as React from "react";
 
@@ -34,6 +36,7 @@ function PdfPage({
   width: number;
   aspect: number;
 }) {
+  const locale = useLocale();
   const { frameRef, canvasRef, near, failed, text, height } = usePdfPage(
     pdf,
     pageNumber,
@@ -46,14 +49,14 @@ function PdfPage({
       ref={frameRef}
       data-slot="file-pdf-preview-page"
       data-failed={failed || undefined}
-      aria-label={`Page ${pageNumber}`}
+      aria-label={m.ui_content_page({ pageNumber }, { locale })}
       className="relative shrink-0 bg-white shadow-sm"
       style={{ width, height }}
     >
       {near && !failed ? <canvas ref={canvasRef} aria-hidden className="block size-full" /> : null}
       {failed ? (
         <p className="flex size-full items-center justify-center text-xs text-muted-foreground">
-          {`Page ${pageNumber} couldn't be drawn`}
+          {m.ui_content_page_couldnt_be_drawn({ pageNumber }, { locale })}
         </p>
       ) : null}
       {text ? <p className="sr-only whitespace-pre-line">{text}</p> : null}

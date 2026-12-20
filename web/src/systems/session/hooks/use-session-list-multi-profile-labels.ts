@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQueries } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -98,6 +99,8 @@ export function useMultiProfileLabelCatalog({
   bucketIdBySource,
   skipTotal = true,
 }: MultiProfileLabelCatalogInput): MultiProfileLabelCatalogResult {
+  const locale = useLocale();
+
   const normalizedComputer = normalizeComputerId(computerId);
   const catalogs = computerProfileCatalogs(labelSources, normalizedComputer);
   const { computerFacets, computerSortFacet, useCommonSortOrder } = resolveMultiProfileSortContext(
@@ -132,15 +135,18 @@ export function useMultiProfileLabelCatalog({
     enabled: enabled && scope !== null,
   });
 
-  return aggregateMultiProfileCatalogResult({
-    specs,
-    paged,
-    normalizedComputer,
-    computerSortFacet,
-    labelView,
-    sort,
-    enabled,
-  });
+  return aggregateMultiProfileCatalogResult(
+    {
+      specs,
+      paged,
+      normalizedComputer,
+      computerSortFacet,
+      labelView,
+      sort,
+      enabled,
+    },
+    locale
+  );
 }
 
 /**

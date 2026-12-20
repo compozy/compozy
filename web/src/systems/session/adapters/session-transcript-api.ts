@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -63,10 +65,19 @@ export async function fetchSessionTranscript(
           signal,
         });
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to fetch session transcript "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_fetch_session_transcript_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
 
-  const payload = requireResponseData(data, response, `Failed to fetch session transcript "${id}"`);
+  const payload = requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_fetch_session_transcript_id({ id }, { locale: getLocale() })
+  );
   return { ...payload, entries: await normalizeTranscriptEntries(payload.entries) };
 }
 
@@ -83,7 +94,10 @@ export async function fetchSessionInheritedTranscript(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
-  const fallback = `Failed to fetch the inherited transcript of session "${id}"`;
+  const fallback = m.session_api_failed_to_fetch_the_inherited_transcript_of_session(
+    { id },
+    { locale: getLocale() }
+  );
   const { data, error, response } =
     workspaceId === ""
       ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/inherited", {

@@ -1,0 +1,4 @@
+{
+    "title": "Marketplace",
+    "pages": ["index", "categories", "info", "refresh", "search", "sources"]
+}

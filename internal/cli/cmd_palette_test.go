@@ -144,6 +144,151 @@ func (c *cmdPaletteTestClient) ResolvePendingToolApproval(
 	return c.approvalStatus, nil
 }
 
+func TestPendingApprovalLanguage(t *testing.T) {
+	t.Run(
+		"Should keep decision identifiers in Portuguese validation and preserve the approval status JSON",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(&stubClient{})}
+			deps := newTestDeps(t, client)
+			for _, tc := range []struct {
+				args    []string
+				message string
+			}{
+				{[]string{"show", " "}, "informe o ID da aprovação"},
+				{[]string{"resolve", "approval-1", "--decision", "allow"}, "a decisão deve ser approved ou denied"},
+			} {
+				exit, _, stderr := executeRootCommandWithExit(t, deps, append([]string{"approvals"}, tc.args...)...)
+				if exit != 2 || !strings.Contains(stderr, tc.message) || client.resolvedID != "" {
+					t.Fatalf("approval %q: exit %d, stderr %q, resolved %q", tc.args, exit, stderr, client.resolvedID)
+				}
+			}
+			client.approvalStatus.ApprovalStatus = "approved"
+			stdout, _, err := executeRootCommand(
+				t,
+				deps,
+				"approvals",
+				"resolve",
+				"approval-1",
+				"--decision",
+				"approved",
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status contract.ToolApprovalStatusResponse
+			if err := json.Unmarshal([]byte(stdout), &status); err != nil || status.ApprovalStatus != "approved" {
+				t.Fatalf("approval status = %q, error = %v", stdout, err)
+			}
+		},
+	)
+}
+
+func TestCmdPaletteLanguage(t *testing.T) {
+	t.Run("Should translate only core titles and availability in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		commands := []contract.CmdPaletteCommand{
+			{ID: "session.new", Title: "New session", Source: "core", Available: true},
+			{ID: "ext.demo.new", Title: "New session", Source: "ext.demo"},
+			{ID: "window.tab.jump.3", Title: "Go to tab 3", Source: "core", Reason: "requires an attached shell"},
+		}
+		list := cmdPaletteListOutput("pending", commands)
+		human, err := list.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"COMANDOS (workspace: pending)", //nolint:misspell // pt-BR catalog text
+			"Nova sessão",
+			"New session",
+			"Ir para a aba 3",
+			"não",
+			"sim",
+		} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := list.toon()
+		if err != nil || !strings.Contains(toon, "session.new,New session,core,true") ||
+			!strings.Contains(toon, "window.tab.jump.3,Go to tab 3,core,false") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+		detail, err := cmdPaletteInspectOutput(commands[2]).human()
+		if err != nil || !strings.Contains(detail, "requer um shell conectado") {
+			t.Fatalf("detail = %q, error = %v", detail, err)
+		}
+	})
+	t.Run("Should format attachment dates and personalization counts only in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		clients := cmdPaletteClientsOutput([]contract.CmdPaletteClient{{ClientID: "pending", AttachedAt: fixedTestNow}})
+		human, err := clients.human()
+		if err != nil || !strings.Contains(human, "03/04/2026 12:00:00 +00:00") {
+			t.Fatalf("clients = %q, error = %v", human, err)
+		}
+		prefs := cmdPalettePersonalizationOutput(contract.CmdPalettePersonalizationResponse{Recents: 1234})
+		summary, err := prefs.human()
+		if err != nil || !strings.Contains(summary, "1.234") {
+			t.Fatalf("personalization = %q, error = %v", summary, err)
+		}
+		toon, err := prefs.toon()
+		if err != nil || !strings.Contains(toon, "1234") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
+func TestCmdPaletteInvocationLanguage(t *testing.T) {
+	t.Run("Should translate alias validation and retain retired command IDs in warnings", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(&stubClient{})}
+		client.commands.Commands = []contract.CmdPaletteCommand{{ID: "app.open.automations", Source: "core"}}
+		deps := newTestDeps(t, client)
+		exit, _, stderr := executeRootCommandWithExit(
+			t, deps, "cmd-palette", "alias", "set", "app.open.automations", " bad ", "--workspace", "workspace-1",
+		)
+		if exit != 2 || !strings.Contains(stderr, "de 1 a 32 caracteres sem espaços em branco") {
+			t.Fatalf("alias exit = %d, error = %q", exit, stderr)
+		}
+		for _, tc := range []struct{ format, warning string }{
+			{
+				"human",
+				"aviso: o comando \"app.open.jobs\" está obsoleto", //nolint:misspell // pt-BR catalog text
+			},
+			{"json", "warning: command \"app.open.jobs\" is deprecated"},
+		} {
+			_, stderr, err := executeRootCommand(
+				t, deps, "cmd-palette", "inspect", "app.open.jobs", "--workspace", "workspace-1", "-o", tc.format,
+			)
+			if err != nil || !strings.Contains(stderr, tc.warning) ||
+				!strings.Contains(stderr, "app.open.automations") {
+				t.Fatalf("inspect %s stderr = %q, error = %v", tc.format, stderr, err)
+			}
+		}
+	})
+	t.Run("Should keep field IDs, unknown details and the structured invocation error intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		failure := &cmdPaletteAPIError{
+			statusCode: 422,
+			payload: contract.CmdPaletteError{
+				Error: "invalid_arguments", Fields: map[string]string{"pending": "required", "title": "waiting"},
+			},
+		}
+		err := cmdPaletteInvokeError(failure)
+		got, ok := renderHumanExecutionError(err)
+		const want = "erro: argumentos inválidos — " + //nolint:misspell // pt-BR catalog text
+			"pending: obrigatório, title: waiting"
+		if !ok || got != want || cliExitCodeForError(err) != 2 {
+			t.Fatalf("rendered = %q, exit = %d", got, cliExitCodeForError(err))
+		}
+		payload := failure.errorPayload()
+		if payload.Details["pending"] != "required" ||
+			failure.Error() != "invalid arguments — pending: required, title: waiting" {
+			t.Fatalf("error = %v, payload = %#v", failure, payload)
+		}
+	})
+}
+
 func TestCmdPaletteCommands(t *testing.T) {
 	t.Parallel()
 

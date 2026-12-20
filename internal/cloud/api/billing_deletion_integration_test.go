@@ -310,6 +310,8 @@ func assertDeletedAccount(t *testing.T, f authFixture) {
 
 func TestTransactionalOperationsMail(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send route notices in each recipient language with the UTC deadline", testRouteMailLanguages)
+	t.Run("Should use the account language for security alerts and the final deletion notice", testAccountMailLanguage)
 	t.Run("Should deliver lifecycle notices on schedule without marketing consent (UT-140)", func(t *testing.T) {
 		t.Parallel()
 		resend := remotetest.StartResend(t)
@@ -352,13 +354,13 @@ func TestTransactionalOperationsMail(t *testing.T) {
 		deliverStripeEvent(t, f, "evt_renew_notice", stripeSubUpdated, resubscribed.ID)
 		f.clock.Advance(2 * 24 * time.Hour)
 		runMail()
-		const reminder = "Your Compozy hosted routes will be deleted in 2 days"
+		const reminder = "Your CompozyOS hosted routes will be deleted in 2 days"
 		assertOperationalMessage(t, resend, "pro-ended@example.test", reminder, deadline, 1)
 		assertOperationalMessage(t, resend, "pro-renewed@example.test", reminder, "", 0)
 
 		f.clock.Advance(4 * 24 * time.Hour)
 		runMail()
-		const offlineSubject = "A Compozy computer has been offline for 10 days"
+		const offlineSubject = "A CompozyOS computer has been offline for 10 days"
 		assertOperationalMessage(t, resend, "offline@example.test", offlineSubject, "", 0)
 		f.clock.Advance(24 * time.Hour)
 		runMail()
@@ -368,6 +370,67 @@ func TestTransactionalOperationsMail(t *testing.T) {
 		assertAuthRow(t, f, "SELECT count(*) FROM accounts WHERE marketing_opt_in", 0)
 		assertLifecycleNotices(t, f, resend)
 	})
+}
+
+func testRouteMailLanguages(t *testing.T) {
+	t.Parallel()
+	resend := remotetest.StartResend(t)
+	f, _ := newBillingFixture(t, func(cfg *cloud.Config) { cfg.Email = resend.Client })
+	const localized = "routes-pt@example.test"
+	const legacy = "routes-default@example.test"
+	owner := newBillingDevice(t, f, localized)
+	old := newBillingDevice(t, f, legacy)
+	now := f.clock.Now().UTC()
+	ended := now.AddDate(0, 0, -5)
+	f.db.Exec(t, `UPDATE %s.accounts SET locale = 'pt-BR', pro_ended_at = $2 WHERE id = $1`, owner.account, ended)
+	f.db.Exec(t, `UPDATE %s.accounts SET locale = NULL, pro_ended_at = $2 WHERE id = $1`, old.account, ended)
+	const computer = remoteproto.ComputerID("cmp_offline_localized")
+	offline := now.AddDate(0, 0, -10)
+	f.db.SeedControlComputer(t, owner.account, computer, offline)
+	f.db.Exec(t, `INSERT INTO %s.tunnels (computer_id, hostname, state, created_at)
+		VALUES ($1, 'localized-mail.compozy.run', 'active', $2)`, computer, offline)
+	if err := f.replica.App.RunOperationalMail(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := now.AddDate(0, 0, 2)
+	assertOperationalMessage(t, resend, legacy, "Pro ended", deadline.Format("January 2, 2006"), 1)
+	assertOperationalMessage(t, resend, localized, "Seu plano Pro terminou", deadline.Format("02/01/2006"), 1)
+	assertOperationalMessage(t, resend, localized, "Suas rotas hospedadas no CompozyOS serão excluídas em 2 dias",
+		deadline.Format("02/01/2006")+" (UTC)", 1)
+	assertOperationalMessage(t, resend, localized, "Um computador do CompozyOS está offline há 10 dias",
+		string(computer)+" está offline há 10 dias", 1)
+}
+
+func testAccountMailLanguage(t *testing.T) {
+	t.Parallel()
+	resend := remotetest.StartResend(t)
+	f, _ := newBillingFixture(t, func(cfg *cloud.Config) { cfg.Email = resend.Client })
+	const suspendedAddr, deletedAddr = "suspended-pt@example.test", "deleted-pt@example.test"
+	suspended := newBillingDevice(t, f, suspendedAddr)
+	deleted := newBillingDevice(t, f, deletedAddr)
+	f.db.Exec(t, `UPDATE %s.accounts SET locale = 'pt-BR' WHERE id IN ($1, $2)`, suspended.account, deleted.account)
+	if err := f.replica.App.Accounts.SweepAccountEmail(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOperationalMessage(t, resend, suspendedAddr, "Novo login no CompozyOS em MacBook Pro (Lisbon, PT)",
+		f.replica.App.Issuer+"/account/sign-ins/", 1)
+	if err := f.replica.App.Accounts.SuspendAccount(t.Context(), suspended.account, "admin@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.replica.App.Accounts.SweepAccountEmail(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOperationalMessage(t, resend, suspendedAddr, "Sua conta do CompozyOS foi suspensa", "support@compozy.com", 1)
+	request := remoteproto.AccountDeleteRequest{ConfirmEmail: deletedAddr}
+	remoteCloudRequest(t, f, deleted, http.MethodDelete, cloudAccountPath, request).
+		expect(t, http.StatusAccepted, "deleting")
+	awaitDeletionSweep(t, f, func() bool {
+		exists, err := f.replica.App.Store.AuthAccountDeleted(t.Context(), deleted.account)
+		return err == nil && exists
+	})
+	assertAuthRow(t, f, `SELECT count(*) FROM accounts WHERE email = 'deleted-pt@example.test'`, 0)
+	assertOperationalMessage(t, resend, deletedAddr, "Sua conta do CompozyOS foi excluída",
+		"continuam nos seus computadores", 1)
 }
 
 func assertOperationalMessage(

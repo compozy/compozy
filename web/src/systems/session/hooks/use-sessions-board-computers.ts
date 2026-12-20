@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
@@ -130,6 +131,8 @@ export function useSessionsBoardComputers(options: {
   workspaces?: readonly WorkspacePayload[];
   enabled: boolean;
 }): MultiComputerBoardModel {
+  const locale = useLocale();
+
   const {
     scope,
     shared,
@@ -183,7 +186,8 @@ export function useSessionsBoardComputers(options: {
   });
   const multiLabelSources = applyDeniedLabelFacets(
     rawLabelSources,
-    sourcesResult.deniedLabelFacets
+    sourcesResult.deniedLabelFacets,
+    locale
   );
   const mode = deriveBoardMultiReadMode({
     sourcesResult,
@@ -230,12 +234,15 @@ export function useSessionsBoardComputers(options: {
     labelView,
     labelSources: mode.activeLabelSources,
   });
-  const { multiArchive, multiLater, togetherColumns } = resolveBoardMultiGatedViews({
-    mode,
-    multiArchiveRaw,
-    multiLaterRaw,
-    togetherBoardColumns: togetherBoard.columns,
-  });
+  const { multiArchive, multiLater, togetherColumns } = resolveBoardMultiGatedViews(
+    {
+      mode,
+      multiArchiveRaw,
+      multiLaterRaw,
+      togetherBoardColumns: togetherBoard.columns,
+    },
+    locale
+  );
 
   const computerBySessionId = new Map<string, SessionRowComputerInfo>(
     togetherBoard.computerBySessionId
@@ -245,6 +252,7 @@ export function useSessionsBoardComputers(options: {
 
   const foldLens = sessionGroupFoldLens(scope, profile, mode.effectiveGroupBy);
   const scopedOfflineLanes = offlineBoardLanes(mode.scopedRemoteSource, {
+    locale,
     scope,
     shared,
     sort,
@@ -256,6 +264,7 @@ export function useSessionsBoardComputers(options: {
     labelSources: mode.activeLabelSources,
   });
   const computerBands = buildComputerBands({
+    locale,
     enabled: mode.separate,
     sources: sourcesResult.sources,
     scope,
@@ -270,6 +279,7 @@ export function useSessionsBoardComputers(options: {
     labelSources: mode.activeLabelSources,
   });
   const togetherLanes = buildTogetherLanes({
+    locale,
     enabled: mode.together && !labelColumnsActive && !mode.labelGroupByActive,
     groupBy: mode.effectiveGroupBy,
     sources: sourcesResult.sources,
@@ -313,7 +323,7 @@ export function useSessionsBoardComputers(options: {
     failedComputers,
     multiArchive,
     multiLater,
-    workspaceNameOf: boardWorkspaceNameResolver(sourcesResult.sources, allProjects),
+    workspaceNameOf: boardWorkspaceNameResolver(sourcesResult.sources, allProjects, locale),
     localBoardSource: mode.localBoardSource,
     labelSources: multiLabelSources,
     labelGroupByActive: mode.labelGroupByActive,

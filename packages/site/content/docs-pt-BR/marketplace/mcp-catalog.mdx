@@ -1,0 +1,75 @@
+---
+title: "Servidores MCP empacotados"
+description: "Os 17 servidores MCP distribuídos como extensões, as entradas definidas nos pacotes e a autorização."
+---
+
+O Marketplace publica estas 17 integrações MCP como pacotes de extensão em `v3/extensions.json`. Cada pacote tem um manifesto de extensão, entradas tipadas e um artefato vinculado a um digest fixo. A instalação usa o ciclo de vida das extensões e preserva as configurações e credenciais manuais de MCP em separado.
+
+```bash
+compozy marketplace search context7 -o json
+compozy marketplace info context7 -o json
+compozy extension install compozy/context7
+```
+
+Consulte o catálogo ativo do daemon antes de instalar. Esta página descreve os pacotes versionados no repositório. Um pacote pode exigir configuração ou OAuth após a instalação.
+
+## Entradas empacotadas
+
+| Entrada               | Distribuição                                                      | Escopo e restrições padrão                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Context7              | Pacote npm com versão fixa `@upstash/context7-mcp@3.2.3`          | Escopo global. A chave de API é opcional.                                                                                                            |
+| GitHub                | Imagem Docker oficial `v1.8.0` com digest fixo                    | Escopo do workspace. Usa o modo `--read-only` do GitHub.                                                                                             |
+| Linear                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Notion                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Sentry                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| PostgreSQL (Yaw Labs) | Pacote npm com versão fixa `@yawlabs/postgres-mcp@0.7.0`          | Escopo do workspace. O servidor mantido pela Yaw Labs permite apenas leitura por padrão.                                                             |
+| Supabase              | Streamable HTTP hospedado                                         | Escopo do workspace. Exige uma referência de projeto e fixa `read_only=true`.                                                                        |
+| Brave Search          | Pacote npm com versão fixa `@brave/brave-search-mcp-server@2.1.0` | Escopo do workspace. Exige uma chave da API do Brave.                                                                                                |
+| Playwright            | Pacote npm com versão fixa `@playwright/mcp@0.0.78`               | Escopo do workspace. Inicia com `--headless`.                                                                                                        |
+| Stripe                | Streamable HTTP hospedado                                         | Escopo do workspace. Consulte clientes, pagamentos, faturas e assinaturas. As permissões do provedor continuam a reger as movimentações financeiras. |
+| PostHog               | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Airtable              | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| GitLab                | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Atlassian             | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Grafana               | Pacote uvx com versão fixa `mcp-grafana==1.0.0`                   | Escopo do workspace. Exige uma URL do Grafana e um token de conta de serviço. Inicia com `--disable-write`.                                          |
+| Cal.com               | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+| Cloudflare Code Mode  | Streamable HTTP hospedado                                         | Escopo do workspace. A descoberta e o registro OAuth são automáticos.                                                                                |
+
+As distribuições locais usam versões exatas para impedir que uma atualização do catálogo selecione outro pacote sem aviso. A distribuição Docker também fixa o digest verificado da imagem. Nas integrações hospedadas, a versão do pacote identifica a configuração publicada. O provedor controla a versão do serviço em execução.
+
+## Entradas e autorização
+
+Os manifestos dos pacotes declaram entradas tipadas em vez de mapas arbitrários de variáveis de ambiente. Você pode inserir um segredo com segurança ou vinculá-lo a uma referência existente do Vault. Entradas sem sigilo só podem preencher o ambiente de um servidor local ou um parâmetro de consulta de uma URL hospedada. Parâmetros de consulta nunca aceitam segredos.
+
+Use o escopo padrão do catálogo, salvo se tiver um motivo específico para mudar. Novas entradas de fornecedores usam `workspace` por padrão. O Context7 é a exceção global. Para uma entrada hospedada com OAuth, instale primeiro e use o fluxo de login do daemon. A configuração `registration = "dynamic"` do manifesto não aceita um segredo de cliente copiado nem um template manual de endpoint OAuth.
+
+O GitHub aceita qualquer token válido para a API do GitHub, inclusive um token de acesso pessoal ou o token de uma GitHub CLI autenticada. Armazene um deles no Vault.
+
+```bash
+gh auth token | compozy extension secrets set github --env GITHUB_PERSONAL_ACCESS_TOKEN --value-stdin
+```
+
+Sem um valor armazenado, o daemon usa `GITHUB_PERSONAL_ACCESS_TOKEN` do próprio ambiente. O processo do servidor não executa `gh`. Armazene o token de novo depois que a CLI o substituir.
+
+## Fontes da curadoria
+
+As definições dos pacotes preservam os endpoints selecionados dos provedores e as distribuições com versões fixas. A Linear documenta seu endpoint Streamable HTTP. O Notion recomenda seu endpoint Streamable HTTP hospedado. O Supabase documenta o OAuth hospedado e uma URL por projeto. O Grafana documenta seu servidor de código aberto. [Linear](https://linear.app/docs/mcp), [Notion](https://developers.notion.com/guides/mcp/get-started-with-mcp), [Supabase](https://supabase.com/docs/guides/ai-tools/mcp), [Grafana](https://grafana.com/docs/grafana/latest/developer-resources/mcp/introduction/)
+
+O GitHub documenta a imagem oficial do contêiner e o modo somente leitura. Antes da publicação, o catálogo resolve o índice da imagem `v1.8.0` para várias arquiteturas e obtém o digest imutável. [Servidor MCP do GitHub](https://github.com/github/github-mcp-server)
+
+A entrada PostgreSQL identifica explicitamente a Yaw Labs para evitar confusão com uma distribuição do projeto PostgreSQL. O pacote informa que a Yaw Labs o mantém e que o modo padrão é somente leitura. [PostgreSQL MCP da Yaw Labs](https://www.npmjs.com/package/@yawlabs/postgres-mcp)
+
+O Code Mode da Cloudflare oferece uma interface compacta de descoberta progressiva. As credenciais ficam no callback do host, fora do código gerado. [Cloudflare Code Mode](https://developers.cloudflare.com/agents/model-context-protocol/codemode/)
+
+## Exclusões intencionais
+
+O Figma ficou fora da curadoria por decisão de produto. O Figma limita o servidor remoto aos clientes do próprio catálogo MCP. O conjunto de pacotes não inclui essa integração específica do Figma. [Introdução ao servidor MCP do Figma](https://developers.figma.com/docs/figma-mcp-server/)
+
+A Shopify não tem uma entrada genérica. Ela publica várias interfaces MCP para UCP, com um endpoint global, endpoints por loja, descoberta dinâmica de contas de clientes e solicitações com perfil de agente. Uma única inicialização segura pelo catálogo, sem templates nem cabeçalhos personalizados, não cobre esses requisitos. [Interfaces do catálogo da Shopify](https://shopify.dev/docs/agents/catalog)
+
+O Slack não tem uma entrada genérica. O servidor oficial exige um app Slack registrado com ID fixo e credenciais de cliente. O Slack não oferece registro dinâmico de clientes. As entradas OAuth remotas com curadoria do CompozyOS usam registro automático e não incluem segredos de cliente específicos do provedor. [Visão geral do MCP do Slack](https://docs.slack.dev/ai/slack-mcp-server/)
+
+## Referências relacionadas
+
+- [Marketplace](/docs/marketplace) explica instalação, estado gerenciado e procedência.
+- [Configuração de MCP](/docs/configuration/mcp-json) explica as definições de servidores locais e remotos.

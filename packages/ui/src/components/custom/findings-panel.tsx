@@ -1,5 +1,9 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -40,16 +44,22 @@ export interface FindingsPanelProps {
   className?: string;
 }
 
-const SEVERITY_ITEMS: readonly { value: FindingsSeverityFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "blocker", label: "Must fix" },
-  { value: "nit", label: "Suggestions" },
-  { value: "deferred", label: "Later" },
-];
+function severityItems(
+  locale: Locale
+): readonly { value: FindingsSeverityFilter; label: string }[] {
+  return [
+    { value: "all", label: m.ui_controls_all_2({}, { locale }) },
+    { value: "blocker", label: m.ui_controls_must_fix({}, { locale }) },
+    { value: "nit", label: m.ui_controls_suggestions({}, { locale }) },
+    { value: "deferred", label: m.ui_controls_later({}, { locale }) },
+  ];
+}
 
 /** The disclosure label for findings past the first rows, singular for one. */
-function moreFindingsLabel(count: number): string {
-  return `Show ${count} more ${count === 1 ? "finding" : "findings"}`;
+function moreFindingsLabel(count: number, locale: Locale): string {
+  return count === 1
+    ? m.ui_controls_show_1_more_finding({}, { locale })
+    : m.ui_controls_show_more_findings({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /**
@@ -59,7 +69,7 @@ function moreFindingsLabel(count: number): string {
  * Read-only: controls only filter, expand and collapse.
  */
 export function FindingsPanel({
-  title = "Reviewers & findings",
+  title: providedTitle,
   headerAccessory,
   actors,
   findings,
@@ -67,9 +77,16 @@ export function FindingsPanel({
   defaultExpandedId = null,
   defaultAgreedOnly = false,
   maxVisible = 5,
-  emptyMessage = "No review findings logged yet.",
+  emptyMessage: providedEmptyMessage,
   className,
 }: FindingsPanelProps) {
+  const locale = useLocale();
+  const title = localizedLabel(providedTitle, m.ui_controls_reviewers_findings, locale);
+  const emptyMessage = localizedLabel(
+    providedEmptyMessage,
+    m.ui_controls_no_review_findings_logged_yet,
+    locale
+  );
   const filter = useFindingsFilter({ findings, defaultActorId, defaultAgreedOnly });
   const [expandedId, setExpandedId] = useState<string | null>(defaultExpandedId);
   const visible = filter.visible;
@@ -115,7 +132,7 @@ export function FindingsPanel({
 
   return (
     <section
-      aria-label={title || "Findings"}
+      aria-label={title || m.ui_controls_findings({}, { locale })}
       className={cn("@container/findings flex min-w-0 flex-col gap-4", className)}
       data-slot="findings-panel"
     >
@@ -128,7 +145,10 @@ export function FindingsPanel({
         </div>
         {sharedCount > 0 ? (
           <span className="text-xs text-subtle tabular-nums">
-            {sharedCount} {sharedCount === 1 ? "shared spot" : "shared spots"}
+            {sharedCount.toLocaleString(locale)}{" "}
+            {sharedCount === 1
+              ? m.ui_controls_shared_spot({}, { locale })
+              : m.ui_controls_shared_spots({}, { locale })}
           </span>
         ) : null}
       </div>
@@ -153,8 +173,8 @@ export function FindingsPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PillGroup
-          aria-label="Filter findings"
-          items={SEVERITY_ITEMS}
+          aria-label={m.ui_controls_filter_findings({}, { locale })}
+          items={severityItems(locale)}
           onChange={filter.setSeverity}
           size="sm"
           value={filter.severity}
@@ -174,7 +194,10 @@ export function FindingsPanel({
             onClick={filter.toggleAgreedOnly}
             type="button"
           >
-            {actors.length > 2 ? "Shared spots" : "Both agree"} ({sharedCount})
+            {actors.length > 2
+              ? m.ui_controls_shared_spots_2({}, { locale })
+              : m.ui_controls_both_agree({}, { locale })}{" "}
+            ({sharedCount.toLocaleString(locale)})
           </button>
         ) : null}
       </div>
@@ -191,7 +214,7 @@ export function FindingsPanel({
 
           {visible.length > primaryCount ? (
             <Disclosure
-              label={moreFindingsLabel(visible.length - primaryCount)}
+              label={moreFindingsLabel(visible.length - primaryCount, locale)}
               size="sm"
               variant="inline"
             >

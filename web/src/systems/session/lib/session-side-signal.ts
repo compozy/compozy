@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/composer_states";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { SessionSideItem } from "../adapters/session-side-api";
@@ -64,18 +66,25 @@ export function sideChatUnread(
 export function sideChatSignal(
   side: SignalFields,
   seenRevision: number,
-  activeVisible: boolean
+  activeVisible: boolean,
+  locale: Locale
 ): SideChatSignal {
-  if (sideChatNeedsYou(side)) return { kind: "needs_you", label: "Needs you", glyph: "attention" };
-  if (sideChatRunning(side)) return { kind: "running", label: "Working", glyph: "running" };
+  if (sideChatNeedsYou(side))
+    return {
+      kind: "needs_you",
+      label: m.composer_states_needs_you({}, { locale }),
+      glyph: "attention",
+    };
+  if (sideChatRunning(side))
+    return { kind: "running", label: m.composer_states_working({}, { locale }), glyph: "running" };
   if (side.has_failure || side.badge === "failed") {
-    return { kind: "failed", label: "Failed", glyph: "failed" };
+    return { kind: "failed", label: m.composer_states_failed({}, { locale }), glyph: "failed" };
   }
   if (sideChatUnread(side, seenRevision, activeVisible)) {
-    return { kind: "unread", label: "Unread reply", glyph: null };
+    return { kind: "unread", label: m.composer_states_unread_reply({}, { locale }), glyph: null };
   }
   if (side.state === "stopped" || side.badge === "stopped") {
-    return { kind: "stopped", label: "Stopped", glyph: "stopped" };
+    return { kind: "stopped", label: m.composer_states_stopped({}, { locale }), glyph: "stopped" };
   }
-  return { kind: "idle", label: "Idle", glyph: null };
+  return { kind: "idle", label: m.composer_states_idle({}, { locale }), glyph: null };
 }

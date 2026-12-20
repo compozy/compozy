@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { Button, Pill } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useDesktopPage } from "../hooks/use-desktop-page";
@@ -38,11 +40,13 @@ function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopB
 }
 
 function DesktopPageRecovery({ message, retry }: { message: string; retry: () => void }) {
+  const locale = useLocale();
+
   return (
     <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 bg-canvas">
       <Pill tone="warning">{message}</Pill>
       <Button variant="secondary" onClick={retry}>
-        Retry
+        {m.browser_retry({}, { locale })}
       </Button>
     </div>
   );

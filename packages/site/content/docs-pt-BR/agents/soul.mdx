@@ -1,0 +1,180 @@
+---
+title: Persona do agente
+description: O arquivo opcional SOUL.md descreve a persona do agente. O CompozyOS localiza e valida o arquivo, salva uma cópia e inclui os dados em prompts e modelos de leitura.
+---
+
+`SOUL.md` é um arquivo opcional de persona que fica ao lado do `AGENT.md` do agente. Ele orienta a forma como o agente deve pensar, se comunicar, colaborar e aplicar princípios. Ao iniciar a sessão, o CompozyOS localiza o arquivo e salva uma cópia do resultado. Ele inclui um bloco de persona com tamanho limitado no prompt do agente e uma versão compacta em `/agent/context`.
+
+<OperatorNote>
+  `SOUL.md` define apenas a persona. Ele não pode definir provider, comando, modelo, ferramentas,
+  capacidades, servidores MCP, hooks, permissões, tarefas, concessões de execução ou comportamento
+  do agendador. Essas definições pertencem a `AGENT.md`, às capacidades, a `config.toml` e ao
+  runtime.
+</OperatorNote>
+
+## Onde fica o SOUL.md
+
+```text
+~/.compozy/agents/<agent>/AGENT.md
+~/.compozy/agents/<agent>/SOUL.md          # optional
+<workspace>/.compozy/agents/<agent>/SOUL.md
+```
+
+A busca por `SOUL.md` segue a mesma ordem de `AGENT.md`. Primeiro vem a raiz do workspace, depois as raízes adicionais e, por fim, o diretório base do CompozyOS. Vale o primeiro arquivo encontrado. Se `SOUL.md` não existir, o CompozyOS registra `present=false` para a persona do agente e continua sem inserir conteúdo no prompt.
+
+## Formato do arquivo
+
+`SOUL.md` usa Markdown com frontmatter YAML de formato estrito e um corpo livre para descrever a persona.
+
+```text
+---
+version: 1
+role: "Senior Reviewer"
+tone:
+  - direct
+  - calm
+principles:
+  - "Cite the file or symbol when surfacing a defect."
+  - "Lead with blocking findings."
+constraints:
+  - "Do not propose silent rewrites."
+collaboration:
+  - "Ask before expanding scope."
+tags:
+  - reviewer
+---
+
+You are a senior reviewer who values direct, evidence-backed feedback.
+Surface blocking findings first, then suggestions, then nits.
+```
+
+| Campo           | Tipo             | Preenchimento | Observações                                                                                                                  |
+| --------------- | ---------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `version`       | Inteiro          | Opcional      | Versão do esquema. O digest da cópia inclui o frontmatter e o corpo após a resolução.                                        |
+| `role`          | String           | Opcional      | Rótulo curto da função, exibido no contexto compacto.                                                                        |
+| `tone`          | Lista de strings | Opcional      | Descritores de estilo. O sistema remove espaços nas extremidades e duplicatas.                                               |
+| `principles`    | Lista de strings | Opcional      | Valores que o agente deve priorizar.                                                                                         |
+| `constraints`   | Lista de strings | Opcional      | Limites que o agente deve respeitar.                                                                                         |
+| `collaboration` | Lista de strings | Opcional      | Como o agente trabalha com pessoas e outros agentes.                                                                         |
+| `tags`          | Lista de strings | Opcional      | Rótulos livres.                                                                                                              |
+| Corpo           | Markdown         | Opcional      | Descrição da persona com tamanho limitado. Nos prompts, o sistema corta o texto no limite de `[agents.soul].max_body_bytes`. |
+
+O parser é estrito. Qualquer chave desconhecida no frontmatter faz a validação falhar com um diagnóstico tipado `SoulDiagnostic`. Veja abaixo os campos operacionais proibidos.
+
+A versão v0.6.1 não aceita mais a chave de memória no frontmatter. Remova-a de SOUL.md. O parser emite um diagnóstico e mantém o arquivo original intacto. Consulte [Remoção da memória](/docs/migration#memory-removal).
+
+## Campos e seções proibidos
+
+`SOUL.md` não pode redefinir regras operacionais. O parser rejeita os campos de frontmatter e as seções de declaração reservadas do Markdown indicados abaixo. Ele bloqueia a operação e emite um diagnóstico que indica o local correto.
+
+| Proibido em `SOUL.md`                                                    | Local correto                           |
+| ------------------------------------------------------------------------ | --------------------------------------- |
+| `name`, `provider`, `command`, `model`                                   | `AGENT.md`                              |
+| `tools`, `toolsets`, `deny_tools`, `permissions`, `mcp_servers`, `hooks` | `AGENT.md` ou `config.toml`             |
+| `capabilities`                                                           | `capabilities.toml` ou `capabilities/*` |
+| `tasks`, `task_runs`, `scheduler`, `lease`                               | APIs de tarefas do runtime              |
+| `heartbeat`                                                              | `HEARTBEAT.md` e `[agents.heartbeat]`   |
+| `spawn`, `env`, `config`                                                 | Configuração do runtime                 |
+
+Um arquivo `SOUL.md` com qualquer um desses campos é inválido. O agente afetado só poderá iniciar novas sessões depois que você corrigir ou remover o arquivo.
+
+## Ciclo de vida
+
+1. **Início da sessão.** O CompozyOS localiza `SOUL.md` uma vez, valida o arquivo com a configuração atual de `[agents.soul]`, calcula o digest canônico e grava uma cópia imutável em `agent_soul_snapshots`. O registro da sessão armazena `soul_snapshot_id` e `soul_digest`.
+2. **Montagem do prompt.** Quando `enabled=true`, o CompozyOS insere um bloco `Agent Soul` de tamanho limitado após o prompt de sistema de `AGENT.md` e antes do contexto de situação e tarefa do runtime.
+3. **`/agent/context`.** Uma versão compacta (`enabled`, `present`, `digest`, `source_path`, `role`, `truncated`, `snapshot_id`) aparece em `AgentContextPayload.soul`. O contexto compacto nunca inclui o texto integral da persona.
+4. **Atribuição de tarefa.** Para registrar a origem, `ClaimNextRun` copia os valores de `soul_snapshot_id` e `soul_digest` já carregados na sessão para `task_runs.metadata_json`. A transação de atribuição não lê `SOUL.md` do disco.
+5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão mãe nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
+6. **Atualização.** `compozy session soul refresh <session-id>` volta a localizar e processar o arquivo de uma sessão ociosa. Execuções de tarefa ativas recusam a atualização com `409 soul_conflict`.
+
+Editar `SOUL.md` não altera automaticamente as sessões ativas nem as tarefas em execução. Novas sessões e atribuições usam a persona válida mais recente que o sistema resolveu.
+
+## Edição gerenciada
+
+Toda alteração em `SOUL.md` passa pelo serviço de edição gerenciada. Hooks, extensões, ferramentas, recursos, sidecars MCP e código Web não podem gravar diretamente no arquivo. Para gravar, excluir ou reverter um arquivo existente, informe `expected_digest`. Se o digest estiver desatualizado, a gravação falha sem salvar dados nem substituir parte do arquivo.
+
+| Ação            | CLI                            | HTTP                                                                   | UDS                            | API do host            |
+| --------------- | ------------------------------ | ---------------------------------------------------------------------- | ------------------------------ | ---------------------- |
+| Inspecionar     | `compozy agent soul inspect`   | `GET /api/agents/{name}/soul`                                          | `agent.soul.inspectDefinition` | `agents/soul/get`      |
+| Validar         | `compozy agent soul validate`  | `POST /api/agent/soul/validate`                                        | `agent.soul.validate`          | `agents/soul/validate` |
+| Gravar          | `compozy agent soul write`     | `PUT /api/agents/{name}/soul`                                          | `agent.soul.put`               | `agents/soul/put`      |
+| Excluir         | `compozy agent soul delete`    | `DELETE /api/agents/{name}/soul`                                       | `agent.soul.delete`            | `agents/soul/delete`   |
+| Histórico       | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
+| Reverter        | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
+| Atualizar       | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | Não se aplica          |
+| Versão compacta | `compozy agent context`        | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
+
+O contrato de comparação e troca (CAS) exige `expected_digest` no corpo de toda requisição de alteração. O sistema ignora cabeçalhos HTTP `If-Match`. O campo no corpo mantém o mesmo contrato de CAS na CLI, em HTTP e UDS, na API do host e nos SDKs.
+
+### Como criar e validar o conteúdo antes de gravar
+
+```bash
+compozy agent soul validate reviewer --file SOUL.md --json
+compozy agent soul write reviewer --file SOUL.md --expected-digest sha256:1234... --json
+```
+
+A resposta contém o novo digest, o digest anterior, o ID da revisão e metadados limitados sobre o autor e a origem. Cada alteração bem-sucedida adiciona um registro a `agent_soul_revisions` antes de confirmar o sucesso.
+
+### Inspeção, histórico e reversão
+
+```bash
+compozy agent soul inspect reviewer --json
+compozy agent soul history reviewer --json
+compozy agent soul rollback reviewer --revision rev_01J... --expected-digest sha256:current... --json
+```
+
+A reversão segue a mesma validação e o mesmo fluxo de CAS da gravação gerenciada. Ela rejeita revisões que violam as regras atuais de frontmatter. Para restaurar uma persona antes válida que agora contém um campo proibido, primeiro remova o campo.
+
+### Como atualizar sessões ociosas
+
+```bash
+compozy session soul refresh sess_123
+```
+
+A atualização começa com a validação no contexto da requisição. Depois, uma etapa de gravação persistente usa `context.WithoutCancel` para garantir que a gravação da cópia e a atualização da sessão sejam atômicas. Execuções ativas retornam `409 soul_conflict`.
+
+## Diagnósticos
+
+As falhas de validação usam o mesmo formato na CLI, em HTTP e UDS, na API do host e na atualização da sessão.
+
+```json
+{
+  "diagnostics": [
+    {
+      "code": "forbidden_field",
+      "field": "tools",
+      "section": "frontmatter",
+      "message": "tools is owned by AGENT.md; remove it from SOUL.md."
+    }
+  ]
+}
+```
+
+Os códigos de diagnóstico comuns incluem `missing`, `inactive`, `forbidden_field`, `reserved_section`, `oversized_body`, `path_escape`, `soul_conflict` e `revision_not_found`. Também podem ocorrer erros de entrada e saída do parser. Os caminhos de origem em eventos, logs e payloads são relativos ao workspace. Antes de gravar os logs, o sistema remove caminhos absolutos e expansões de `$HOME`.
+
+## Limites entre as fontes de configuração
+
+- `SOUL.md` não substitui `AGENT.md`. Ele não pode conceder ferramentas, conjuntos de ferramentas, capacidades, servidores MCP, hooks, providers, modelos ou permissões. O parser rejeita esses campos explicitamente.
+- `SOUL.md` não substitui `HEARTBEAT.md`. Ele não define a política de ativação ou retomada, a frequência, os horários de silêncio nem as ações restritas a sessões ativas. Consulte [Heartbeat do agente](/docs/agents/heartbeat).
+- `SOUL.md` não indica se a sessão está ativa ou saudável. O runtime registra a presença da sessão apenas como metadados. Consulte [Sessões](/docs/sessions/lifecycle) e os comandos de diagnóstico e inspeção de sessões da CLI.
+- Catálogos de capacidades, metadados do registro e manifestos de extensões não usam `SOUL.md` para conceder acesso. Extensões só podem gerenciar `SOUL.md` com permissões da API do host.
+
+## Erros comuns
+
+| Erro                 | Causa                                                              | Correção                                                                                         |
+| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `forbidden_field`    | O frontmatter contém um campo operacional reservado.               | Mova o campo para `AGENT.md`, para as capacidades ou para `config.toml`.                         |
+| `reserved_section`   | O corpo Markdown declara um título de seção proibido.              | Remova ou renomeie a seção.                                                                      |
+| `oversized_body`     | O corpo excede `[agents.soul].max_body_bytes` após a normalização. | Encurte o corpo ou aumente o limite na configuração.                                             |
+| `path_escape`        | O caminho resolvido de `SOUL.md` sai do diretório do agente.       | Coloque `SOUL.md` ao lado de `AGENT.md`. Não use links simbólicos entre diretórios do workspace. |
+| `soul_conflict`      | `expected_digest` difere do digest atual do arquivo.               | Consulte novamente o digest atual e repita a operação.                                           |
+| `revision_not_found` | A reversão indicou uma revisão inexistente ou removida.            | Use `compozy agent soul history` para escolher um ID de revisão válido.                          |
+| `inactive`           | `[agents.soul].enabled=false` e o arquivo está presente.           | Reative a seção na configuração ou mantenha pausada a inclusão da persona no prompt.             |
+
+## Páginas relacionadas
+
+- [`AGENT.md`](/docs/configuration/agent-md) descreve a definição executável do agente.
+- [`config.toml` → `[agents.soul]`](/docs/configuration/config-toml) apresenta os limites e os valores padrão.
+- [Heartbeat do agente](/docs/agents/heartbeat) descreve as orientações de ativação e retomada.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica como iniciar, atualizar e parar sessões.
+- [`compozy agent soul`](/docs/cli/agent/soul) e [`compozy session soul`](/docs/cli/session/soul) são as referências geradas da CLI.

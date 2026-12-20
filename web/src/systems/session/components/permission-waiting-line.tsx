@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph, Time } from "@compozy/ui";
 
 import { terminalWaitingLead } from "../lib/permission-receipt-copy";
@@ -14,6 +16,8 @@ export interface PermissionWaitingLineProps {
  * the decision. Elapsed time comes from `<Time>` — never `Date.now()` in render.
  */
 export function PermissionWaitingLine({ permission, askedAt }: PermissionWaitingLineProps) {
+  const locale = useLocale();
+
   const lead = terminalWaitingLead(permission);
   if (!lead) return null;
   return (
@@ -24,7 +28,7 @@ export function PermissionWaitingLine({ permission, askedAt }: PermissionWaiting
     >
       <StateGlyph size="sm" state="attention" />
       <span className="min-w-0 truncate">
-        Waiting for your approval to {lead.verb}
+        {m.transcript_cards_waiting_for_your_approval_to({}, { locale })} {lead.verb}
         {lead.command ? (
           <>
             {" "}
@@ -34,7 +38,8 @@ export function PermissionWaitingLine({ permission, askedAt }: PermissionWaiting
         {askedAt ? (
           <>
             {" "}
-            — asked <Time className="text-subtle" iso={askedAt} />
+            {m.transcript_cards_asked_2({}, { locale })}{" "}
+            <Time className="text-subtle" iso={askedAt} />
           </>
         ) : null}
       </span>

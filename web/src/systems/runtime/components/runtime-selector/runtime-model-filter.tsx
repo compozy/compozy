@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The runtime selector's picker as a multi-select filter: its search, provider chips and model
  * rows choose any number of models. A provider chip also offers "Any <provider> model", so a
@@ -36,6 +38,8 @@ function AnyProviderRow({
   checked: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="shrink-0 border-b border-line-soft px-1 py-1">
       <button
@@ -57,7 +61,7 @@ function AnyProviderRow({
           size="sm"
         />
         <span className="min-w-0 flex-1 truncate text-small-body font-medium text-fg">
-          Any {name} model
+          {m.web_core_any_name_model({ name }, { locale })}
         </span>
         {checked ? <Check aria-hidden="true" className="size-3.5 shrink-0 text-fg" /> : null}
       </button>
@@ -66,6 +70,8 @@ function AnyProviderRow({
 }
 
 export function RuntimeModelFilter(props: RuntimeModelFilterProps) {
+  const locale = useLocale();
+
   const { providers, values, onChange } = props;
   const picker = useRuntimeModelFilter(props);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -126,7 +132,11 @@ export function RuntimeModelFilter(props: RuntimeModelFilterProps) {
       />
       <div className="flex h-8 shrink-0 items-center justify-between border-t border-line-soft pr-1.5 pl-3">
         <span className="text-micro text-subtle tabular-nums">
-          {values.length === 0 ? "None selected" : `${values.length} selected`}
+          {values.length === 0
+            ? m.web_core_none_selected({}, { locale })
+            : values.length === 1
+              ? m.web_core_one_selected({}, { locale })
+              : m.web_core_length_selected({ length: values.length }, { locale })}
         </span>
         <Button
           className="h-5 px-1 text-micro"
@@ -136,7 +146,7 @@ export function RuntimeModelFilter(props: RuntimeModelFilterProps) {
           type="button"
           variant="quiet"
         >
-          Clear
+          {m.web_core_clear({}, { locale })}
         </Button>
       </div>
     </div>

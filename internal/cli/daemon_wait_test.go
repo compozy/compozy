@@ -574,6 +574,46 @@ func TestDaemonStopCommandRejectsReusedPIDFromDaemonInfo(t *testing.T) {
 	})
 }
 
+func TestStatusOutputLanguage(t *testing.T) {
+	t.Run(
+		"Should localize daemon counts, timestamps and telemetry without changing TOON or endpoints",
+		func(t *testing.T) {
+			now := func() time.Time { return time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC) }
+			status := StatusRecord{
+				Daemon:         DaemonStatus{Status: "ready", PID: 1234, StartedAt: now()},
+				Sessions:       contract.SessionAggregatePayload{Active: 1, Total: 1234},
+				LoopExecutions: contract.LoopExecutionHealthPayload{ByStatus: map[string]int{"needs_attention": 1}},
+				OTel: &contract.OTelStatusPayload{
+					State:        "degraded",
+					EndpointHost: "ready.example:4317",
+					Protocol:     "grpc",
+					SampleRatio:  0.25,
+					Metrics: contract.OTelSignalStatusPayload{
+						Enabled:        true,
+						FailedExports:  1,
+						LastErrorClass: "timeout",
+					},
+				},
+			}
+			t.Setenv("COMPOZY_LANG", "")
+			original := renderStatusToon(&status, now)
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			output := renderStatusHuman(&status, now)
+			for _, want := range []string{
+				"pronto", "1234", "19/12/2026", "1 ativa / 1.234 no total", "1 execução de loop",
+				"ready.example:4317", "timeout (1 falha)", "amostragem 0,25",
+			} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("human status = %q, want %q", output, want)
+				}
+			}
+			if got := renderStatusToon(&status, now); got != original {
+				t.Fatalf("TOON status = %q, want %q", got, original)
+			}
+		},
+	)
+}
+
 func TestStatusCommandReturnsDaemonStatus(t *testing.T) {
 	t.Parallel()
 
@@ -1291,6 +1331,75 @@ func TestDaemonProfileCommand(t *testing.T) {
 			if _, _, err := executeRootCommand(t, newTestDeps(t, &profileTestClient{}), full...); err == nil {
 				t.Fatalf("accepted %v", args)
 			}
+		}
+	})
+}
+
+func TestDaemonProfileLanguage(t *testing.T) {
+	t.Run("Should preserve profile bytes and the destination path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		raw := []byte{0x1f, 0x8b, 0x00}
+		client := &profileTestClient{capture: func(_ context.Context, _ string, _ int, dst io.Writer) error {
+			_, err := dst.Write(raw)
+			return err
+		}}
+		path := filepath.Join(t.TempDir(), "running.pprof")
+		got, _, err := executeRootCommand(t, newTestDeps(t, client), "daemon", "profile", "heap", "--file", path)
+		if err != nil || strings.TrimSpace(got) != "Perfil de runtime salvo em "+path {
+			t.Fatalf("capture = %q, err = %v", got, err)
+		}
+		body, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(body, raw) {
+			t.Fatalf("profile = %v, err = %v", body, err)
+		}
+	})
+
+	t.Run("Should retain the invalid kind and the original validation error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &profileTestClient{}),
+			"daemon", "profile", "running", "--file", filepath.Join(t.TempDir(), "capture.pprof"))
+		assertErrorContains(t, err, `unknown profile kind "running"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `tipo de perfil desconhecido "running"`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}
+
+func TestDaemonStartLanguage(t *testing.T) {
+	t.Run("Should preserve the PID and the cancellation chain after startup stops waiting", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		child := &stubDaemonProcess{pid: 1234, done: make(chan struct{})}
+		deps := newTestDeps(t, &stubClient{}).withDefaults()
+		_, err := waitForDaemonStart(ctx, deps, child)
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "stopped waiting for daemon pid=1234") {
+			t.Fatalf("start error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "a espera pelo daemon pid=1234 terminou") ||
+			!strings.Contains(got, "operação cancelada") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+
+	t.Run("Should keep the executable lookup cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		home, err := newTestDeps(t, &stubClient{}).resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cause := errors.New("running")
+		_, err = spawnDetachedDaemonProcess(t.Context(), home, func() (string, error) {
+			return "", cause
+		})
+		if !errors.Is(err, cause) || err.Error() != "cli: resolve executable: running" {
+			t.Fatalf("lookup error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao localizar o executável: running") {
+			t.Fatalf("human lookup error = %q", got)
 		}
 	})
 }

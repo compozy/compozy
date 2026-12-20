@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { browserToolTab } from "../lib/browser-tool-tab";
 import { SessionBrowserToolAction } from "./session-browser-tool-action";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
@@ -90,7 +93,7 @@ function formatToolPayload(message: UIMessage): string {
 // The verb keeps its tense on failure — "Ran", never "Failed to run"; the ×
 // glyph plus the error-first-line preview carry the failure. Only a family whose copy
 // names the attempt ("Tried to …", subagent tools) differs.
-function rowDisplay(message: UIMessage, status: ToolCallStatus): ToolDisplay {
+function rowDisplay(message: UIMessage, status: ToolCallStatus, locale: Locale): ToolDisplay {
   const live = status === "pending" || status === "running";
   const display = resolveToolDisplay(
     {
@@ -98,12 +101,15 @@ function rowDisplay(message: UIMessage, status: ToolCallStatus): ToolDisplay {
       ...(message.toolTitle ? { toolTitle: message.toolTitle } : {}),
       ...(message.toolInput ? { args: message.toolInput } : {}),
     },
-    live ? "active" : "past"
+    live ? "active" : "past",
+    locale
   );
   if (status !== "failed" && status !== "absorbed") return display;
   const registryTool = resolveRegisteredToolName(message.toolName ?? "tool");
-  const tried = getToolSettledLabel(registryTool, true);
-  return tried === getToolLabel(registryTool, "past") ? display : { ...display, verb: tried };
+  const tried = getToolSettledLabel(registryTool, true, locale);
+  return tried === getToolLabel(registryTool, "past", locale)
+    ? display
+    : { ...display, verb: tried };
 }
 
 function firstLine(text: string): string | undefined {
@@ -116,7 +122,7 @@ function firstLine(text: string): string | undefined {
 
 // A failed row's object is the error itself: the × glyph plus the error's
 // first line carry the failure (ADR-009); Bash stderr keeps only its lead line.
-function failurePreview(message: UIMessage, registryTool: string): string {
+function failurePreview(message: UIMessage, registryTool: string, locale: Locale): string {
   const error = message.toolResult?.error;
   if (typeof error === "string" && error.trim().length > 0) {
     return compactSessionSummary(firstLine(error) ?? error);
@@ -125,23 +131,24 @@ function failurePreview(message: UIMessage, registryTool: string): string {
   if (typeof stderr === "string" && stderr.trim().length > 0) {
     return compactSessionSummary(registryTool === "Bash" ? (firstLine(stderr) ?? stderr) : stderr);
   }
-  return "Tool call failed";
+  return m.transcript_cards_tool_call_failed({}, { locale });
 }
 
-function failureText(message: UIMessage): string {
+function failureText(message: UIMessage, locale: Locale): string {
   const error = message.toolResult?.error;
   if (typeof error === "string" && error.trim().length > 0) return error;
   const stderr = message.toolResult?.stderr;
   if (typeof stderr === "string" && stderr.trim().length > 0) return stderr;
-  return "Tool call failed";
+  return m.transcript_cards_tool_call_failed({}, { locale });
 }
 
-function diffStatLabel(additions: number, deletions: number): string {
-  return `${additions} ${additions === 1 ? "addition" : "additions"}, ${deletions} ${deletions === 1 ? "deletion" : "deletions"}`;
+function diffStatLabel(additions: number, deletions: number, locale: Locale): string {
+  return `${additions} ${additions === 1 ? m.transcript_cards_addition({}, { locale }) : m.transcript_cards_additions({}, { locale })}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion({}, { locale }) : m.transcript_cards_deletions({}, { locale })}`;
 }
 
 /** Derives compact row presentation while retaining the complete inspection payload. */
 function toolCallPresentation({
+  locale,
   message,
   turnSettled,
   interrupted,
@@ -154,8 +161,8 @@ function toolCallPresentation({
     "message" | "turnSettled" | "interrupted" | "turnFailed" | "revealOpen"
   >
 > &
-  Pick<SessionToolCallRowProps, "revealField">) {
-  const messaging = messagingToolSummary(message);
+  Pick<SessionToolCallRowProps, "revealField"> & { locale: Locale }) {
+  const messaging = messagingToolSummary(message, locale);
   const derived = deriveToolRowStatus({
     toolError: message.toolError || Boolean(messaging?.failure),
     toolResult: message.toolResult,
@@ -171,7 +178,7 @@ function toolCallPresentation({
         ? "success"
         : derived.status;
   const registryTool = resolveRegisteredToolName(message.toolName ?? "tool");
-  const base = rowDisplay(message, status);
+  const base = rowDisplay(message, status, locale);
   const failed = status === "failed" || status === "absorbed";
   const display: ToolDisplay =
     messaging && !failed
@@ -186,7 +193,7 @@ function toolCallPresentation({
   const preview = failed
     ? messaging?.failure
       ? compactSessionSummary(messaging.failure)
-      : failurePreview(message, registryTool)
+      : failurePreview(message, registryTool, locale)
     : display.target;
   // A compacted object keeps its full text one hover away.
   const previewTitle = failed ? preview : (display.fullTarget ?? display.target);
@@ -197,10 +204,15 @@ function toolCallPresentation({
   const showArtifactResult = message.toolResult?.truncated === true;
   const bodyVariant: "card" | "plain" =
     DIFF_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
-  const errorMessage = failed ? (messaging?.failure ?? failureText(message)) : undefined;
+  const errorMessage = failed ? (messaging?.failure ?? failureText(message, locale)) : undefined;
   // The word that carries a state the glyph does not: "failed" beside the
   // subtle × of an absorbed failure, "stopped" on the call the operator cut.
-  const stateWord = status === "absorbed" ? "failed" : status === "stopped" ? "stopped" : null;
+  const stateWord =
+    status === "absorbed"
+      ? m.transcript_cards_failed_state({}, { locale })
+      : status === "stopped"
+        ? m.transcript_cards_stopped_state({}, { locale })
+        : null;
   const diffStat =
     status === "success" && message.toolInput
       ? fileDiffStatForTool(registryTool, message.toolInput)
@@ -253,10 +265,11 @@ type ToolCallDiffStat = ToolFileDiffStat | null;
 /** Accessible stat text: the state word, else the spelled-out diff stat. */
 function toolCallStatLabel(
   stateWord: string | null,
-  diffStat: ToolCallDiffStat
+  diffStat: ToolCallDiffStat,
+  locale: Locale
 ): string | undefined {
   if (stateWord) return stateWord;
-  return diffStat ? diffStatLabel(diffStat.additions, diffStat.deletions) : undefined;
+  return diffStat ? diffStatLabel(diffStat.additions, diffStat.deletions, locale) : undefined;
 }
 
 /** The row's trailing stat: a state word the glyph cannot carry, else the `+a −d` diff stat. */
@@ -301,11 +314,13 @@ function ToolCallBody({
   matchedField: SessionToolBodyField | null;
   showArtifactResult: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {titleDetail ? (
         <DetailPayload
-          aria-label="Tool title"
+          aria-label={m.transcript_cards_tool_title({}, { locale })}
           text={titleDetail}
           defaultExpanded
           downloadName="tool-title.txt"
@@ -343,6 +358,8 @@ export function SessionToolCallRow({
   turnFailed = false,
   onRail = false,
 }: SessionToolCallRowProps) {
+  const locale = useLocale();
+
   const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
   if (
     isDeliberateTerminalTool(message.toolName) &&
@@ -380,6 +397,7 @@ export function SessionToolCallRow({
     showTitleDetail,
     titleDetail,
   } = toolCallPresentation({
+    locale,
     message,
     turnSettled,
     interrupted,
@@ -387,13 +405,13 @@ export function SessionToolCallRow({
     revealOpen,
     revealField,
   });
-  const statLabel = toolCallStatLabel(stateWord, diffStat);
+  const statLabel = toolCallStatLabel(stateWord, diffStat, locale);
   const copyAction = (
     <CopyIconButton
       value={copyPayload}
-      copyLabel="Copy tool details"
-      copiedLabel="Tool details copied"
-      copyFailedLabel="Couldn't copy tool details"
+      copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
+      copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
+      copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
       className="text-subtle hover:text-fg"
     />
   );

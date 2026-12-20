@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -101,7 +102,15 @@ describe("ComponentBlock", () => {
     const { rerender } = render(view(cardBlock([broken])), { onCaughtError });
 
     expect(onCaughtError).toHaveBeenCalled();
-    expect(screen.getByText("Could not show this component.")).toBeVisible();
+    const failure = screen.getByText("Could not show this component.");
+    expect(failure).toBeVisible();
+    const previous = getLocalePreference();
+    try {
+      act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByText("Não foi possível mostrar este componente.")).toBe(failure);
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
     expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
 
     rerender(view(cardBlock([], "Updated block")));

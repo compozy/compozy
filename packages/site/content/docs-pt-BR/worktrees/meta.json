@@ -1,0 +1,15 @@
+{
+    "title": "Worktrees",
+    "icon": "GitBranch",
+    "pages": [
+        "index",
+        "concepts",
+        "create-and-adopt",
+        "navigation",
+        "loop-environments",
+        "assisted-exit",
+        "removal-and-recovery",
+        "configuration",
+        "agent-surface"
+    ]
+}

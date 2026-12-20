@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
 
 import { Eyebrow, Pill, Spinner, TranscriptDisclosure, type PillTone } from "@compozy/ui";
@@ -15,59 +18,105 @@ export interface SessionGoalStripProps extends SessionGoalControlsProps {
 }
 
 /** Maps durable Goal and run state to the visible status and tone. */
-function goalState(snapshot: SessionGoalSnapshot): {
+function goalState(
+  snapshot: SessionGoalSnapshot,
+  locale: Locale
+): {
   state: string;
   label: string;
   tone: PillTone;
 } {
   if (snapshot.run_status === "canceled")
-    return { state: "stopped", label: "Stopped", tone: "neutral" };
+    return {
+      state: "stopped",
+      label: m.session_inspector_stopped({}, { locale }),
+      tone: "neutral",
+    };
   if (snapshot.run_status === "done" || snapshot.status === "complete")
-    return { state: "done", label: "Complete", tone: "success" };
+    return { state: "done", label: m.session_inspector_complete({}, { locale }), tone: "success" };
   if (snapshot.run_status === "failed")
-    return { state: "blocked", label: "Failed", tone: "destructive" };
+    return {
+      state: "blocked",
+      label: m.session_inspector_failed({}, { locale }),
+      tone: "destructive",
+    };
   if (snapshot.run_status === "needs-approval")
-    return { state: "blocked", label: "Needs approval", tone: "warning" };
+    return {
+      state: "blocked",
+      label: m.session_inspector_needs_approval({}, { locale }),
+      tone: "warning",
+    };
   if (snapshot.run_status === "paused" || snapshot.status === "paused")
-    return { state: "paused", label: "Paused", tone: "warning" };
-  if (snapshot.pause_requested) return { state: "pausing", label: "Pausing…", tone: "warning" };
+    return { state: "paused", label: m.session_inspector_paused({}, { locale }), tone: "warning" };
+  if (snapshot.pause_requested)
+    return {
+      state: "pausing",
+      label: m.session_inspector_pausing({}, { locale }),
+      tone: "warning",
+    };
   if (snapshot.status === "waiting" && snapshot.live)
-    return { state: "waiting", label: "Waiting", tone: "neutral" };
+    return {
+      state: "waiting",
+      label: m.session_inspector_waiting({}, { locale }),
+      tone: "neutral",
+    };
   if (snapshot.status === "active" && snapshot.live)
-    return { state: "active", label: "Active", tone: "brand" };
+    return { state: "active", label: m.session_inspector_active({}, { locale }), tone: "brand" };
   if (snapshot.status === "budget-limited")
-    return { state: "blocked", label: "Budget reached", tone: "warning" };
+    return {
+      state: "blocked",
+      label: m.session_inspector_budget_reached({}, { locale }),
+      tone: "warning",
+    };
   if (snapshot.status === "usage-limited")
-    return { state: "blocked", label: "Usage limit reached", tone: "warning" };
-  return { state: "blocked", label: "Blocked", tone: "warning" };
+    return {
+      state: "blocked",
+      label: m.session_inspector_usage_limit_reached({}, { locale }),
+      tone: "warning",
+    };
+  return { state: "blocked", label: m.session_inspector_blocked({}, { locale }), tone: "warning" };
 }
 
 /** Explains waiting, control transitions, and wait attention causes on the Goal surface. */
-function goalStateGuidance(state: string, cause: SessionGoalSnapshot["cause"]): string | null {
+function goalStateGuidance(
+  state: string,
+  cause: SessionGoalSnapshot["cause"],
+  locale: Locale
+): string | null {
   if (cause === "goal_wait_timeout" || cause === "goal_wait_unavailable") {
-    return describeGoalCommandFailure(cause);
+    return describeGoalCommandFailure(cause, locale);
   }
   switch (state) {
     case "paused":
-      return "Goal paused. Resume it explicitly to continue.";
+      return m.session_inspector_goal_paused_resume_it_explicitly_to_continue({}, { locale });
     case "waiting":
-      return "Waiting for a registered monitor or delegated work. No new Goal turns start.";
+      return m.session_inspector_waiting_for_a_registered_monitor_or_delegated_work({}, { locale });
     case "stopped":
-      return "Goal ended. Your session and run history are kept.";
+      return m.session_inspector_goal_ended_your_session_and_run_history_are({}, { locale });
     case "pausing":
-      return "Interrupting the current goal turn. No further goal turns will start.";
+      return m.session_inspector_interrupting_the_current_goal_turn_no_further_goal({}, { locale });
     default:
       return null;
   }
 }
 
-const PENDING_LABEL = {
-  pause: "Pausing…",
-  resume: "Resuming…",
-  approve: "Approving…",
-  stop: "Stopping…",
-  clear: "Clearing…",
-};
+const PENDING_LABEL = (locale: Locale) => ({
+  get pause() {
+    return m.session_inspector_pausing({}, { locale });
+  },
+  get resume() {
+    return m.session_inspector_resuming({}, { locale });
+  },
+  get approve() {
+    return m.session_inspector_approving({}, { locale });
+  },
+  get stop() {
+    return m.session_inspector_stopping({}, { locale });
+  },
+  get clear() {
+    return m.session_inspector_clearing({}, { locale });
+  },
+});
 
 /** One control surface: explicit state and actions, followed by the objective and its details. */
 export function SessionGoalStrip({
@@ -76,18 +125,25 @@ export function SessionGoalStrip({
   onPrefillComposer,
   ...controls
 }: SessionGoalStripProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const state = goalState(snapshot);
+  const state = goalState(snapshot, locale);
   const moved = snapshot.bound_session_id !== snapshot.origin_session_id;
-  const facts = `Step ${snapshot.turns_used} of ${snapshot.turn_limit}`;
+  const facts = m.session_inspector_step_turns_used_of_turn_limit(
+    { turns_used: snapshot.turns_used, turn_limit: snapshot.turn_limit },
+    { locale }
+  );
   const pending = controls.pendingAction !== undefined || state.state === "pausing";
-  const guidance = goalStateGuidance(state.state, snapshot.cause);
-  const label = controls.pendingAction ? PENDING_LABEL[controls.pendingAction] : state.label;
+  const guidance = goalStateGuidance(state.state, snapshot.cause, locale);
+  const label = controls.pendingAction
+    ? PENDING_LABEL(locale)[controls.pendingAction]
+    : state.label;
 
   return (
     <section
-      aria-label="Goal status"
+      aria-label={m.session_inspector_goal_status({}, { locale })}
       data-testid="session-goal-strip"
       data-state={state.state}
       data-goal-status={snapshot.status}
@@ -99,7 +155,9 @@ export function SessionGoalStrip({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 pb-1">
         <div className="flex min-w-0 items-center gap-3">
-          <Eyebrow className="shrink-0 text-subtle">Goal</Eyebrow>
+          <Eyebrow className="shrink-0 text-subtle">
+            {m.session_inspector_goal({}, { locale })}
+          </Eyebrow>
           <Pill
             form="plain"
             tone={state.tone}
@@ -133,7 +191,7 @@ export function SessionGoalStrip({
             data-testid="goal-strip-facts"
             className="ml-auto shrink-0 text-transcript-meta text-subtle tabular-nums"
           >
-            {moved ? `Moved · ${facts}` : facts}
+            {moved ? m.session_inspector_moved_facts({ facts }, { locale }) : facts}
           </span>
         }
       />
@@ -142,7 +200,10 @@ export function SessionGoalStrip({
       ) : null}
       {snapshot.context.diagnostic ? (
         <p role="status" className="px-1 pt-1 text-transcript-caption text-subtle">
-          Context usage is unavailable. Goal controls remain available.
+          {m.session_inspector_context_usage_is_unavailable_goal_controls_remain_available(
+            {},
+            { locale }
+          )}
         </p>
       ) : null}
       {open ? (

@@ -1,0 +1,47 @@
+---
+title: "compozy completion"
+description: "Gerar o script de preenchimento automático para o shell indicado"
+---
+
+## compozy completion
+
+Gerar o script de preenchimento automático para o shell indicado
+
+### Sinopse
+
+Gere o script de preenchimento automático do compozy para o shell indicado.
+Consulte a ajuda de cada subcomando para saber como usar o script gerado.
+
+### Opções
+
+```
+  -h, --help   ajuda para completion
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                                  |
+| ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| [compozy completion bash](/docs/cli/completion/bash)             | Gerar o script de preenchimento automático para bash       |
+| [compozy completion fish](/docs/cli/completion/fish)             | Gerar o script de preenchimento automático para fish       |
+| [compozy completion powershell](/docs/cli/completion/powershell) | Gerar o script de preenchimento automático para powershell |
+| [compozy completion zsh](/docs/cli/completion/zsh)               | Gerar o script de preenchimento automático para zsh        |

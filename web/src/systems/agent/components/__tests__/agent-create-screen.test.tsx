@@ -197,6 +197,21 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("agent-create-name")).toHaveValue("My Mail Bot");
   });
 
+  it("Should replace an untouched starter description written in another language", async () => {
+    const user = userEvent.setup();
+    renderScreen({
+      draft: {
+        ...createDefaultAgentCreateDraft(true, "ws_alpha"),
+        description: "Acompanha conversas sem resposta e prepara lembretes educados",
+      },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Daily calendar brief" }));
+    expect(screen.getByTestId("agent-create-description")).toHaveValue(
+      "Sends a concise morning agenda and flags conflicts"
+    );
+  });
+
   it("Should derive the Short name from the name and keep it editable under Advanced", async () => {
     const user = userEvent.setup();
     renderScreen();

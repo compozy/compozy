@@ -1,8 +1,10 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 /**
  * Human-readable copy for every remote-scope and remote-boundary rejection
  * returned by the controller bridge or a remote host (`_dx.md`, `_uiux.md`).
  *
- * Every rejection renders plain English rather than raw JSON or machine codes.
+ * Every rejection renders localized text rather than raw JSON or machine codes.
  */
 
 export interface RemoteRejectionCopy {
@@ -10,74 +12,145 @@ export interface RemoteRejectionCopy {
   detail: string;
 }
 
-const REMOTE_SCOPE_LABELS: Readonly<Record<string, string>> = {
-  "sessions:operate": "Operating sessions",
-  "terminal:operate": "Terminals",
-  "files:read": "Reading files",
-  "files:write": "Writing files",
-  "tasks:operate": "Operating tasks",
-  "settings:write": "Changing settings",
-  "remote:admin": "Remote administration",
-};
+const REMOTE_SCOPE_LABELS = (locale: Locale): Readonly<Record<string, string>> => ({
+  get "sessions:operate"() {
+    return m.web_core_operating_sessions({}, { locale });
+  },
+  get "terminal:operate"() {
+    return m.web_core_terminals({}, { locale });
+  },
+  get "files:read"() {
+    return m.web_core_reading_files({}, { locale });
+  },
+  get "files:write"() {
+    return m.web_core_writing_files({}, { locale });
+  },
+  get "tasks:operate"() {
+    return m.web_core_operating_tasks({}, { locale });
+  },
+  get "settings:write"() {
+    return m.web_core_changing_settings({}, { locale });
+  },
+  get "remote:admin"() {
+    return m.web_core_remote_administration({}, { locale });
+  },
+});
 
-const STATIC_REMOTE_REJECTIONS: Readonly<Record<string, RemoteRejectionCopy>> = {
+const STATIC_REMOTE_REJECTIONS = (
+  locale: Locale
+): Readonly<Record<string, RemoteRejectionCopy>> => ({
   remote_entitlement_unavailable: {
-    title: "Remote access paused",
-    detail: "Your Pro plan ended. Running agents keep running — upgrade to Pro to reconnect.",
+    get title() {
+      return m.web_core_remote_access_paused({}, { locale });
+    },
+    get detail() {
+      return m.web_core_your_pro_plan_ended_running_agents_keep_running({}, { locale });
+    },
   },
   plan_required: {
-    title: "Pro plan required",
-    detail: "Upgrade to Pro in Settings → Account to use this feature.",
+    get title() {
+      return m.web_core_pro_plan_required({}, { locale });
+    },
+    get detail() {
+      return m.web_core_upgrade_to_pro_in_settings_account_to_use({}, { locale });
+    },
   },
   device_revoked: {
-    title: "This device was revoked",
-    detail: "Sign in again in Settings → Account to reconnect.",
+    get title() {
+      return m.web_core_this_device_was_revoked({}, { locale });
+    },
+    get detail() {
+      return m.web_core_sign_in_again_in_settings_account_to_reconnect({}, { locale });
+    },
   },
   device_pending_approval: {
-    title: "Waiting for device approval",
-    detail: "Approve this device from an admin device in Settings → Computers.",
+    get title() {
+      return m.web_core_waiting_for_device_approval({}, { locale });
+    },
+    get detail() {
+      return m.web_core_approve_this_device_from_an_admin_device_in({}, { locale });
+    },
   },
   device_not_approved: {
-    title: "This device isn't approved",
-    detail: "Approve this device from an admin device in Settings → Computers.",
+    get title() {
+      return m.web_core_this_device_isnt_approved({}, { locale });
+    },
+    get detail() {
+      return m.web_core_approve_this_device_from_an_admin_device_in({}, { locale });
+    },
   },
   route_not_remote: {
-    title: "Not available remotely",
-    detail: "This action can only run directly on that computer.",
+    get title() {
+      return m.web_core_not_available_remotely({}, { locale });
+    },
+    get detail() {
+      return m.web_core_this_action_can_only_run_directly_on_that({}, { locale });
+    },
   },
   remote_bridge_not_transitive: {
-    title: "Nested remote access isn't allowed",
-    detail: "Connect directly to that computer from your controller instead.",
+    get title() {
+      return m.web_core_nested_remote_access_isnt_allowed({}, { locale });
+    },
+    get detail() {
+      return m.web_core_connect_directly_to_that_computer_from_your_controller({}, { locale });
+    },
   },
   remote_bridge_browser_denied: {
-    title: "Not available from a browser",
-    detail: "Open CompozyOS on a desktop or CLI controller to access other computers.",
+    get title() {
+      return m.web_core_not_available_from_a_browser({}, { locale });
+    },
+    get detail() {
+      return m.web_core_open_compozyos_on_a_desktop_or_cli_controller({}, { locale });
+    },
   },
   claim_token_not_remote: {
-    title: "Sign-in link must run locally",
-    detail: "Complete this sign-in directly on that computer.",
+    get title() {
+      return m.web_core_sign_in_link_must_run_locally({}, { locale });
+    },
+    get detail() {
+      return m.web_core_complete_this_sign_in_directly_on_that_computer({}, { locale });
+    },
   },
   tool_not_forwardable: {
-    title: "Tool can't run remotely",
-    detail: "This tool only runs on the computer hosting the session.",
+    get title() {
+      return m.web_core_tool_cant_run_remotely({}, { locale });
+    },
+    get detail() {
+      return m.web_core_this_tool_only_runs_on_the_computer_hosting({}, { locale });
+    },
   },
   tool_forward_denied: {
-    title: "Remote tool blocked",
-    detail: "This device doesn't have permission to run that tool on the remote computer.",
+    get title() {
+      return m.web_core_remote_tool_blocked({}, { locale });
+    },
+    get detail() {
+      return m.web_core_this_device_doesnt_have_permission_to_run_that({}, { locale });
+    },
   },
   remote_caller_override_forbidden: {
-    title: "Caller identity override rejected",
-    detail: "Remote requests always run under your signed-in device identity.",
+    get title() {
+      return m.web_core_caller_identity_override_rejected({}, { locale });
+    },
+    get detail() {
+      return m.web_core_remote_requests_always_run_under_your_signed_in({}, { locale });
+    },
   },
   computer_not_owned: {
-    title: "Computer doesn't belong to this account",
-    detail: "Check that both computers are signed in to the same CompozyOS account.",
+    get title() {
+      return m.web_core_computer_doesnt_belong_to_this_account({}, { locale });
+    },
+    get detail() {
+      return m.web_core_check_that_both_computers_are_signed_in_to({}, { locale });
+    },
   },
-};
+});
 
-export function isRemoteRejectionCode(code: string | null | undefined): boolean {
+export function isRemoteRejectionCode(
+  code: string | null | undefined,
+  locale: Locale = getLocale()
+): boolean {
   if (!code) return false;
-  return code === "remote_scope_denied" || Object.hasOwn(STATIC_REMOTE_REJECTIONS, code);
+  return code === "remote_scope_denied" || Object.hasOwn(STATIC_REMOTE_REJECTIONS(locale), code);
 }
 
 /** Extracts string `details` fields from a daemon/bridge error body, if present. */
@@ -98,36 +171,44 @@ export function apiErrorDetails(error: unknown): Readonly<Record<string, string>
 
 export function remoteRejectionCopy(
   code: string | null | undefined,
-  details?: Readonly<Record<string, unknown>> | null
+  details?: Readonly<Record<string, unknown>> | null,
+  locale: Locale = getLocale()
 ): RemoteRejectionCopy | null {
   if (!code) return null;
   if (code === "remote_scope_denied") {
     const rawScope = details && typeof details.scope === "string" ? details.scope.trim() : "";
-    const label = rawScope ? REMOTE_SCOPE_LABELS[rawScope] : undefined;
+    const label = rawScope ? REMOTE_SCOPE_LABELS(locale)[rawScope] : undefined;
     if (label) {
       return {
-        title: `${label} ${label === "Terminals" ? "aren't" : "isn't"} allowed from this device`,
-        detail: `Ask an admin device to enable ${rawScope} in Settings → Computers → Permissions.`,
+        title:
+          rawScope === "terminal:operate"
+            ? m.web_core_terminals_denied({}, { locale })
+            : m.web_core_scope_denied({ label }, { locale }),
+        detail: m.web_core_ask_an_admin_device_to_enable_raw_scope(
+          { raw_scope: rawScope },
+          { locale }
+        ),
       };
     }
     return {
-      title: "Permission denied on this computer",
+      title: m.web_core_permission_denied_on_this_computer({}, { locale }),
       detail: rawScope
-        ? `Ask an admin device to enable ${rawScope} in Settings → Computers → Permissions.`
-        : "Ask an admin device to enable this permission in Settings → Computers → Permissions.",
+        ? m.web_core_ask_an_admin_device_to_enable_raw_scope({ raw_scope: rawScope }, { locale })
+        : m.web_core_ask_an_admin_device_to_enable_this_permission({}, { locale }),
     };
   }
-  return Object.hasOwn(STATIC_REMOTE_REJECTIONS, code)
-    ? (STATIC_REMOTE_REJECTIONS[code] ?? null)
+  return Object.hasOwn(STATIC_REMOTE_REJECTIONS(locale), code)
+    ? (STATIC_REMOTE_REJECTIONS(locale)[code] ?? null)
     : null;
 }
 
 export function remoteRejectionMessage(
   code: string | null | undefined,
   fallback: string,
-  details?: Readonly<Record<string, unknown>> | null
+  details?: Readonly<Record<string, unknown>> | null,
+  locale: Locale = getLocale()
 ): string {
-  const copy = remoteRejectionCopy(code, details);
+  const copy = remoteRejectionCopy(code, details, locale);
   if (!copy) return fallback;
   return copy.detail ? `${copy.title}. ${copy.detail}` : copy.title;
 }

@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import type { AgentAvatarAppearance, AgentAvatarState } from "@compozy/ui";
 
 import { formatRelativeClock } from "./agent-time";
@@ -12,20 +14,31 @@ export const GLOBAL_SCOPE = "@user";
 /** What the daemon resolves for an agent that saved no appearance. */
 const DERIVED_APPEARANCE_COLOR = "#7c5cff";
 
-export function agentScopeLabel(scope: string) {
-  return scope === GLOBAL_SCOPE ? "User" : scope;
+export function agentScopeLabel(scope: string, locale: Locale = getLocale()) {
+  return scope === GLOBAL_SCOPE ? m.agent_user({}, { locale }) : scope;
 }
 
 type CountedReason = "" | "fatigue" | "unattended";
 
-const PAUSE_COPY: Record<Exclude<AgentInstancePauseReason, CountedReason>, string> = {
-  manual: "Paused by you.",
-  daily_budget: "Paused by its daily budget. Review today's usage and limits before resuming.",
-  daily_budget_recovery:
-    "Paused because today's usage ledger could not be verified. Review it before resuming.",
-  definition_not_always_on: "Paused because this agent is no longer always-on.",
-  definition_missing: "Paused because this agent's definition is gone. Its memory is kept.",
-};
+const PAUSE_COPY = (
+  locale: Locale
+): Record<Exclude<AgentInstancePauseReason, CountedReason>, string> => ({
+  get manual() {
+    return m.agent_paused_by_you({}, { locale });
+  },
+  get daily_budget() {
+    return m.agent_paused_by_its_daily_budget_review_todays_usage({}, { locale });
+  },
+  get daily_budget_recovery() {
+    return m.agent_paused_because_todays_usage_ledger_could_not_be({}, { locale });
+  },
+  get definition_not_always_on() {
+    return m.agent_paused_because_this_agent_is_no_longer_always({}, { locale });
+  },
+  get definition_missing() {
+    return m.agent_paused_because_this_agents_definition_is_gone_its({}, { locale });
+  },
+});
 
 export type AgentPauseFacts = Pick<
   AgentInstancePayload,
@@ -41,41 +54,66 @@ export function agentUnattendedSteps({
 }
 
 /** Standing check-in consent that waits for the operator; empty once approved or not needed. */
-export function agentAuthorityCopy(instance: { authority_status?: string }) {
-  return instance.authority_status === "unapproved" ? "Check-in changes need your approval" : "";
+export function agentAuthorityCopy(
+  instance: { authority_status?: string },
+  locale: Locale = getLocale()
+) {
+  return instance.authority_status === "unapproved"
+    ? m.agent_check_in_changes_need_your_approval({}, { locale })
+    : "";
 }
 
 /** Why it's paused, with the limit the daemon applied. Empty when it isn't paused. */
-export function agentPauseCopy(instance: AgentPauseFacts) {
+export function agentPauseCopy(instance: AgentPauseFacts, locale: Locale = getLocale()) {
   const reason = instance.pause_reason;
   if (!reason) return "";
-  if (reason === "fatigue") return `Paused after ${instance.fatigue_limit} failed checks in a row.`;
+  if (reason === "fatigue")
+    return m.agent_paused_after_fatigue_limit_failed_checks_in_a(
+      {
+        fatigue_limit: instance.fatigue_limit,
+      },
+      { locale }
+    );
   if (reason === "unattended") {
     const steps = agentUnattendedSteps(instance);
     return steps
-      ? `Paused after ${steps} steps without you.`
-      : "Paused after many steps without you.";
+      ? m.agent_paused_after_steps_steps_without_you({ steps }, { locale })
+      : m.agent_paused_after_many_steps_without_you({}, { locale });
   }
-  return PAUSE_COPY[reason];
+  return PAUSE_COPY(locale)[reason];
 }
 
-const WAKE_KIND: Record<string, string> = {
-  check: "Its next heartbeat",
-  timer: "A timer it set",
-  terminal: "A terminal it's watching",
-  pull_request: "A pull request it's watching",
-  session: "A conversation it's waiting on",
-};
+const WAKE_KIND = (locale: Locale): Record<string, string> => ({
+  get check() {
+    return m.agent_its_next_heartbeat({}, { locale });
+  },
+  get timer() {
+    return m.agent_a_timer_it_set({}, { locale });
+  },
+  get terminal() {
+    return m.agent_a_terminal_its_watching({}, { locale });
+  },
+  get pull_request() {
+    return m.agent_a_pull_request_its_watching({}, { locale });
+  },
+  get session() {
+    return m.agent_a_conversation_its_waiting_on({}, { locale });
+  },
+});
 
 /** What wakes it next and when, as one line; null when nothing is scheduled. */
 export function agentNextWakeLine(
   instance: Pick<AgentInstancePayload, "next_wake">,
-  now = Date.now()
+  now = Date.now(),
+  locale: Locale = getLocale()
 ) {
   const wake = instance.next_wake;
   if (!wake) return null;
-  const what = wake.description.trim() || WAKE_KIND[wake.kind] || "Something it's waiting on";
-  const when = formatRelativeClock(wake.at, now);
+  const what =
+    wake.description.trim() ||
+    WAKE_KIND(locale)[wake.kind] ||
+    m.agent_something_its_waiting_on({}, { locale });
+  const when = formatRelativeClock(wake.at, now, locale);
   return when ? `${what}, ${when}` : what;
 }
 
@@ -180,8 +218,11 @@ export function agentInstanceCapacity(
   return { limit, active, reached: limit > 0 && active >= limit };
 }
 
-export function agentLimitLine({ active, limit }: AgentInstanceCapacity) {
-  return `${active} of ${limit} always-on agents are active`;
+export function agentLimitLine(
+  { active, limit }: AgentInstanceCapacity,
+  locale: Locale = getLocale()
+) {
+  return m.agent_active_of_limit_always_on_agents_are_active({ active, limit }, { locale });
 }
 
 /**

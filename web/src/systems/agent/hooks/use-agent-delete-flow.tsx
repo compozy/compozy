@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -25,6 +27,8 @@ export function useAgentDeleteFlow({
   agent,
   workspaceId,
 }: UseAgentDeleteFlowOptions): UseAgentDeleteFlowResult {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { destination } = useProfileReadScope();
   const deleteAgent = useDeleteAgent();
@@ -52,16 +56,21 @@ export function useAgentDeleteFlow({
           setOpen(false);
           const unshadowed = result.unshadowed_origin;
           if (unshadowed) {
-            toast.success("Agent deleted", {
-              description: `The ${unshadowed} definition is now active.`,
+            toast.success(m.agent_agent_deleted({}, { locale }), {
+              description: m.agent_the_unshadowed_definition_is_now_active(
+                { unshadowed },
+                { locale }
+              ),
             });
           } else {
-            toast.success("Agent deleted");
+            toast.success(m.agent_agent_deleted({}, { locale }));
           }
           void navigate({ to: "/agents" });
         },
         onError: err => {
-          setError(err instanceof Error ? err.message : "Couldn't delete agent");
+          setError(
+            err instanceof Error ? err.message : m.agent_couldnt_delete_agent({}, { locale })
+          );
         },
       }
     );
@@ -69,16 +78,19 @@ export function useAgentDeleteFlow({
 
   const baseDescription = agent ? (
     <>
-      This removes the agent definition for <code className="font-mono text-fg">{agent.name}</code>.
-      Its sessions stay in history.
-      {agent.kind === "always_on" ? " Its memory is put away, not erased." : null}
+      {m.agent_this_removes_the_agent_definition_for({}, { locale })}
+      <code className="font-mono text-fg">{agent.name}</code>
+      {m.agent_sessions_remain({}, { locale })}
+      {agent.kind === "always_on"
+        ? m.agent_its_memory_is_put_away_not_erased({}, { locale })
+        : null}
     </>
   ) : null;
   const description = agent ? (
     agent.origin === "workspace" ? (
       <>
-        {baseDescription} If a global definition with this name exists, it will become active after
-        delete.
+        {baseDescription}
+        {m.agent_if_a_global_definition_with_this_name_exists({}, { locale })}
       </>
     ) : (
       baseDescription
@@ -89,12 +101,16 @@ export function useAgentDeleteFlow({
     <ConfirmDialog
       open={open && Boolean(agent)}
       tone="destructive"
-      title="Delete agent"
+      title={m.agent_delete_agent({}, { locale })}
       description={description}
       error={error}
       isPending={deleteAgent.isPending}
-      confirmLabel={deleteAgent.isPending ? "Deleting…" : "Delete agent"}
-      cancelLabel="Cancel"
+      confirmLabel={
+        deleteAgent.isPending
+          ? m.agent_deleting({}, { locale })
+          : m.agent_delete_agent({}, { locale })
+      }
+      cancelLabel={m.agent_cancel({}, { locale })}
       confirmTyping={agent?.name}
       contentProps={{ "data-testid": "agent-delete-dialog" }}
       descriptionProps={{ "data-testid": "agent-delete-description" }}

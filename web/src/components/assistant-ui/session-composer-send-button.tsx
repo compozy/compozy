@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_attachments";
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 import { SessionMessageEditContext } from "./session-message-edit-context";
@@ -39,12 +41,14 @@ export function SessionComposerSendButton({
   promptEmbeddedContextCapability: SessionPromptCapability;
   promptImageCapability: SessionPromptCapability;
 }) {
+  const locale = useLocale();
   const aui = useAui();
   const sessionKey = sessionRowKey({ sessionId, computerId: useCurrentComputerId() });
   const edit = use(SessionMessageEditContext);
   const attachments = useAuiState(state => state.composer.attachments);
   const text = useAuiState(state => state.composer.text);
   const blocker = sessionComposerSendBlocker({
+    locale,
     attachments,
     promptEmbeddedContextCapability,
     promptImageCapability,
@@ -60,7 +64,7 @@ export function SessionComposerSendButton({
   if (edit?.active) {
     return (
       <InputGroupButton
-        aria-label="Send message"
+        aria-label={m.web_attachments_send({}, { locale })}
         data-testid="composer-send-button"
         disabled={disabled || edit.pending}
         onClick={() => {
@@ -77,7 +81,7 @@ export function SessionComposerSendButton({
   if (onInterceptedSend) {
     return (
       <InputGroupButton
-        aria-label="Send message"
+        aria-label={m.web_attachments_send({}, { locale })}
         data-testid="composer-send-button"
         disabled={disabled}
         onClick={onInterceptedSend}
@@ -93,7 +97,7 @@ export function SessionComposerSendButton({
     // The send button stays a send button (US-018.AC-3): the guard answers the press.
     return (
       <InputGroupButton
-        aria-label="Send message"
+        aria-label={m.web_attachments_send({}, { locale })}
         data-testid="composer-send-button"
         data-transport="disconnected"
         disabled={disabled}
@@ -109,7 +113,7 @@ export function SessionComposerSendButton({
   if (quoteOnly) {
     return (
       <InputGroupButton
-        aria-label="Send message"
+        aria-label={m.web_attachments_send({}, { locale })}
         data-testid="composer-send-button"
         disabled={disabled}
         onClick={() => {
@@ -126,7 +130,7 @@ export function SessionComposerSendButton({
 
   return (
     <ComposerPrimitive.Send
-      aria-label="Send message"
+      aria-label={m.web_attachments_send({}, { locale })}
       disabled={disabled}
       title={blocker ?? undefined}
       data-testid="composer-send-button"

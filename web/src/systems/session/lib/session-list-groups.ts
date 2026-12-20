@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
   ComputerIconKind,
@@ -116,7 +118,8 @@ export function projectSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
@@ -128,7 +131,7 @@ export function projectSessionGroups(
   const rank = (scope: FocusedDataScope) =>
     scope.kind === "user" ? -1 : (order.get(scope.workspaceId) ?? order.size);
   rows.sort((left, right) => rank(left.scope) - rank(right.scope));
-  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input));
+  return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input, locale));
 }
 
 /** One project group: a workspace id (`""` for User) with its served counts. */
@@ -144,7 +147,8 @@ export function projectSessionGroup(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec {
   const names = new Map(input.workspaces.map(workspace => [workspace.id, workspace.name]));
   const scope = ownerDataScope(workspaceId);
@@ -158,8 +162,8 @@ export function projectSessionGroup(
     key,
     kind: "project",
     badge: remote
-      ? computerWorkspaceBadgeIdentity(workspaceId, names, { isRemote: true })
-      : workspaceBadgeIdentity(workspaceId, names),
+      ? computerWorkspaceBadgeIdentity(workspaceId, names, locale, { isRemote: true })
+      : workspaceBadgeIdentity(workspaceId, names, locale),
     ...counts(facets),
     scope,
     lens: input.lens,
@@ -178,13 +182,17 @@ const EMPTY_GROUP_FACETS: GroupFacets = { all: 0, working: 0, needs_you: 0 };
 export function withInstanceProjectGroups(
   groups: SessionListGroupSpec[],
   workspaceIds: readonly string[],
-  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean }
+  input: Parameters<typeof projectSessionGroup>[2] & { ready: boolean },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.ready) return groups;
   const listed = new Set(groups.map(group => group.key));
   const merged = [...groups];
   for (const id of new Set(workspaceIds)) {
-    const group = { ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input), hasResident: true };
+    const group = {
+      ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input, locale),
+      hasResident: true,
+    };
     if (!listed.has(group.key)) {
       if (group.scope.kind === "user") merged.unshift(group);
       else merged.push(group);
@@ -302,10 +310,11 @@ export function sessionListGroupName(group: Pick<SessionListGroupSpec, "badge" |
 
 /** What the collapsed signal says, for a name that replaces the header's content. */
 export function sessionListGroupSignalLabel(
-  group: Pick<SessionListGroupSpec, "needsYou" | "working">
+  group: Pick<SessionListGroupSpec, "needsYou" | "working">,
+  locale: Locale
 ): string | null {
-  if (group.needsYou > 0) return needsYouLabel(group.needsYou);
-  return group.working > 0 ? workspaceWorkingLabel(group.working) : null;
+  if (group.needsYou > 0) return needsYouLabel(group.needsYou, locale);
+  return group.working > 0 ? workspaceWorkingLabel(group.working, locale) : null;
 }
 
 /**
@@ -314,7 +323,14 @@ export function sessionListGroupSignalLabel(
  */
 export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
-  shelf: SessionListShelf
+  shelf: SessionListShelf,
+  locale: Locale
 ): string {
-  return `No ${sessionListShelfNoun(shelf)} in ${sessionListGroupName(group)} yet.`;
+  return m.session_list_no_value_in_detail1_yet(
+    {
+      value: sessionListShelfNoun(shelf, locale),
+      detail1: sessionListGroupName(group),
+    },
+    { locale }
+  );
 }

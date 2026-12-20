@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as work from "@compozy/i18n/messages/session_work";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { WorktreePayload } from "@/systems/workspace";
 
 /**
@@ -22,8 +25,23 @@ export type SessionEnvironmentTarget =
 export const ROOT_ENVIRONMENT_TARGET: SessionEnvironmentTarget = { kind: "root" };
 
 /** Locked mode vocabulary. Never "None", "Unset", "Root", or "Inherit workspace". */
-export const WORKSPACE_ROOT_LABEL = "Workspace root";
-export const NEW_WORKTREE_LABEL = "New worktree…";
+export const getWorkspaceRootLabel = m.session_status_workspace_root;
+export const getNewWorktreeLabel = m.session_status_new_worktree;
+
+export function worktreePhaseLabel(phase: string | undefined, locale: Locale): string | undefined {
+  switch (phase) {
+    case "branch":
+      return work.session_work_phase_branch({}, { locale });
+    case "checkout":
+      return work.session_work_phase_checkout({}, { locale });
+    case "copy":
+      return work.session_work_phase_copy({}, { locale });
+    case "setup":
+      return work.session_work_phase_setup({}, { locale });
+    default:
+      return phase;
+  }
+}
 
 /** Only a ready worktree can host a session; pending and missing rows are not offers. */
 export function selectableWorktrees(
@@ -46,10 +64,12 @@ export function findWorktree(
  */
 export function environmentTargetLabel(
   target: SessionEnvironmentTarget,
-  worktrees: readonly WorktreePayload[] | undefined
+  worktrees: readonly WorktreePayload[] | undefined,
+  locale: Locale = getLocale()
 ): string | undefined {
-  if (target.kind === "root") return WORKSPACE_ROOT_LABEL;
-  if (target.kind === "new") return target.name.trim() === "" ? NEW_WORKTREE_LABEL : target.name;
+  if (target.kind === "root") return getWorkspaceRootLabel({}, { locale });
+  if (target.kind === "new")
+    return target.name.trim() === "" ? getNewWorktreeLabel({}, { locale }) : target.name;
   return findWorktree(worktrees, target.worktreeId)?.name;
 }
 

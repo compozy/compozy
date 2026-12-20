@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import type { ThreadMessage } from "@assistant-ui/react";
 import { SessionSubagentsProvider, type SubagentView } from "@/systems/session";
 import { useEffect } from "react";
@@ -23,6 +25,8 @@ export function SessionNativeSubagentActivity({
   /** Inside the subagent's own panel, the launching call only repeats the panel's header. */
   embedded?: boolean;
 }) {
+  const locale = useLocale();
+
   const transcript = useSessionTranscriptThreadState();
   const store = useStore(timelineRowLogic, undefined);
   const expansion = useSelector(store, snapshot => snapshot.context);
@@ -35,10 +39,14 @@ export function SessionNativeSubagentActivity({
   useEffect(() => {
     if (!hasInvocation && hasOlder && !isFetchingOlder && !isError) void loadOlder();
   }, [hasInvocation, hasOlder, isFetchingOlder, isError, loadOlder]);
-  const rows = deriveSessionRows(activity, {
-    expandedWorkGroupIds: expansion.expandedWorkGroups,
-    expandedChangedFilesIds: expansion.expandedChangedFiles,
-  });
+  const rows = deriveSessionRows(
+    activity,
+    {
+      expandedWorkGroupIds: expansion.expandedWorkGroups,
+      expandedChangedFilesIds: expansion.expandedChangedFiles,
+    },
+    locale
+  );
   return (
     <SessionSubagentsProvider workspaceId={workspaceId} sessionId={subagent.parent_session_id}>
       <SessionThreadReadOnlyProvider readOnly>
@@ -50,7 +58,9 @@ export function SessionNativeSubagentActivity({
           >
             {prompt ? (
               <section className="flex flex-col gap-1.5">
-                <h4 className="text-transcript-meta text-muted-foreground">Asked to</h4>
+                <h4 className="text-transcript-meta text-muted-foreground">
+                  {m.web_chat_asked_to({}, { locale })}
+                </h4>
                 <SessionMessageText text={prompt} authored />
               </section>
             ) : null}
@@ -104,11 +114,15 @@ function descendsFrom(
 }
 
 function NativeOutcome({ subagent, embedded }: { subagent: SubagentView; embedded: boolean }) {
+  const locale = useLocale();
+
   return (
     <>
       {subagent.result ? <SessionMessageText text={subagent.result} /> : null}
       {subagent.result_truncated ? (
-        <p className="text-small-body text-muted-foreground">Result was truncated.</p>
+        <p className="text-small-body text-muted-foreground">
+          {m.web_chat_result_was_truncated({}, { locale })}
+        </p>
       ) : null}
       {subagent.error && !embedded ? (
         <p role="alert" className="text-small-body text-destructive">
@@ -128,12 +142,14 @@ function NativeActivityRows({
   rows: ReturnType<typeof deriveSessionRows>;
   hasResult: boolean;
 }) {
+  const locale = useLocale();
+
   if (transcript.isError)
     return (
       <div role="alert">
-        Couldn't load subagent activity.{" "}
+        {m.web_chat_couldnt_load_subagent_activity({}, { locale })}{" "}
         <Button variant="ghost" onClick={transcript.retry}>
-          Try again
+          {m.web_chat_try_again({}, { locale })}
         </Button>
       </div>
     );
@@ -142,8 +158,8 @@ function NativeActivityRows({
   return (
     <p role="status" className="text-small-body text-muted-foreground">
       {transcript.isPending || transcript.isFetchingOlder
-        ? "Loading activity…"
-        : "No activity has been reported yet."}
+        ? m.web_chat_loading_activity({}, { locale })
+        : m.web_chat_no_activity_has_been_reported_yet({}, { locale })}
     </p>
   );
 }

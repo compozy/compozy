@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { useState, type ComponentProps } from "react";
 
 import { Input } from "@compozy/ui";
@@ -13,23 +16,27 @@ interface SettingsNumberInputProps extends Omit<
   onValidityChange?: (message: string | null) => void;
 }
 
-function validateIntegerInput(rawValue: string, min: number): string | null {
+function validateIntegerInput(
+  rawValue: string,
+  min: number,
+  locale: Locale = getLocale()
+): string | null {
   const trimmed = rawValue.trim();
   if (trimmed === "") {
-    return "Enter a value.";
+    return m.settings_forms_enter_a_value({}, { locale });
   }
 
   const integerPattern = min < 0 ? /^-?\d+$/ : /^\d+$/;
   if (!integerPattern.test(trimmed)) {
-    return "Enter a whole number.";
+    return m.settings_forms_enter_a_whole_number({}, { locale });
   }
 
   const parsed = Number.parseInt(trimmed, 10);
   if (!Number.isSafeInteger(parsed)) {
-    return "Enter a safely representable whole number.";
+    return m.settings_forms_enter_a_safely_representable_whole_number({}, { locale });
   }
   if (parsed < min) {
-    return `Value must be ${min} or greater.`;
+    return m.settings_forms_value_must_be_min_or_greater({ min }, { locale });
   }
 
   return null;
@@ -47,6 +54,8 @@ function SettingsNumberInputControl({
   onValidityChange,
   ...props
 }: SettingsNumberInputProps) {
+  const locale = useLocale();
+
   const [rawValue, setRawValue] = useState(() => String(value));
   const [previous, setPrevious] = useState({ value, resetRevision });
   if (value !== previous.value || resetRevision !== previous.resetRevision) {
@@ -54,7 +63,7 @@ function SettingsNumberInputControl({
     setRawValue(String(value));
   }
 
-  const validationMessage = validateIntegerInput(rawValue, min);
+  const validationMessage = validateIntegerInput(rawValue, min, locale);
 
   return (
     <Input
@@ -68,7 +77,7 @@ function SettingsNumberInputControl({
         const nextRawValue = event.target.value;
         setRawValue(nextRawValue);
 
-        const nextValidationMessage = validateIntegerInput(nextRawValue, min);
+        const nextValidationMessage = validateIntegerInput(nextRawValue, min, locale);
         onValidityChange?.(nextValidationMessage);
         if (nextValidationMessage) {
           return;

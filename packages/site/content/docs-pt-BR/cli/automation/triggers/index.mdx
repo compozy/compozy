@@ -1,0 +1,66 @@
+---
+title: "compozy automation triggers"
+description: "Gerenciar gatilhos de automação"
+---
+
+## compozy automation triggers
+
+Gerenciar gatilhos de automação
+
+```
+compozy automation triggers [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar todos os projetos e o escopo do usuário
+      --cursor string      Continuar após este cursor de gatilhos de automação
+      --enabled            Filtrar por ativação. Use --enabled=false para gatilhos desativados
+      --event string       Filtrar por evento de ativação
+  -h, --help               ajuda para triggers
+      --limit int          Máximo de gatilhos por página (padrão 50)
+      --loop string        Filtrar por nome do Loop de destino
+      --query string       Buscar gatilhos por definição ou campos de filtro
+      --scope string       Filtrar por escopo: user (aliases: @user, global) ou workspace
+      --source string      Filtrar por origem da definição: config, package ou dynamic
+      --target string      Filtrar por destino: agent, loop ou task
+      --workspace string   Substituir filtro de workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation triggers -o json
+```
+
+## Subcomandos
+
+| Comando                                                                      | Descrição                                                   |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [compozy automation triggers create](/docs/cli/automation/triggers/create)   | Criar um gatilho de automação                               |
+| [compozy automation triggers delete](/docs/cli/automation/triggers/delete)   | Excluir um gatilho de automação                             |
+| [compozy automation triggers get](/docs/cli/automation/triggers/get)         | Mostrar um gatilho de automação                             |
+| [compozy automation triggers history](/docs/cli/automation/triggers/history) | Mostrar o histórico de execuções de um gatilho de automação |
+| [compozy automation triggers update](/docs/cli/automation/triggers/update)   | Atualizar um gatilho de automação                           |

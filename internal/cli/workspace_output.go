@@ -16,8 +16,8 @@ func workspaceRecordBundle(item WorkspaceRecord) outputBundle {
 				{Label: "Additional Dirs", Value: stringOrDash(strings.Join(item.AddDirs, ", "))},
 				{Label: "Default Agent", Value: stringOrDash(item.DefaultAgent)},
 
-				{Label: workspaceCreatedValue, Value: stringOrDash(formatTime(item.CreatedAt))},
-				{Label: workspaceUpdatedValue, Value: stringOrDash(formatTime(item.UpdatedAt))},
+				{Label: workspaceCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
+				{Label: workspaceUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -69,9 +69,9 @@ func workspaceListBundle(items []WorkspaceRecord) outputBundle {
 				stringOrDash(item.ID),
 				stringOrDash(item.Name),
 				stringOrDash(item.RootDir),
-				strconv.Itoa(len(item.AddDirs)),
+				OutputHuman.count(len(item.AddDirs)),
 				stringOrDash(item.DefaultAgent),
-				stringOrDash(formatTime(item.UpdatedAt)),
+				stringOrDash(humanTime(item.UpdatedAt)),
 			}
 		},
 		func(item WorkspaceRecord) []string {

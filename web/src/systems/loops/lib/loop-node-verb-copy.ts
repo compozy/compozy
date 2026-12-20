@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { formatRelativeTime } from "@compozy/ui";
 
 import { loopStatusLabel } from "./loop-formatters";
@@ -24,66 +26,108 @@ export interface LoopVerbConfirmCopy {
   micro: string;
 }
 
-function attentionClause(node: LoopNodeLifecycle): string | null {
+function attentionClause(node: LoopNodeLifecycle, locale = getLocale()): string | null {
   if (node.attentionFlag === "") return null;
   const flag = node.attentionReason || node.attentionFlag;
   const evidence =
     node.lastEvidenceAt === null
       ? null
-      : `last evidence ${formatRelativeTime(node.lastEvidenceAt)}`;
-  return [`flagged: ${flag}`, evidence].filter(Boolean).join(" · ");
+      : m.loops_last_evidence_value(
+          { value: formatRelativeTime(node.lastEvidenceAt, undefined, locale) },
+          { locale }
+        );
+  return [m.loops_flagged_flag({ flag }, { locale }), evidence].filter(Boolean).join(" · ");
 }
 
-function withAttention(base: string, node: LoopNodeLifecycle): string {
-  const attention = attentionClause(node);
+function withAttention(base: string, node: LoopNodeLifecycle, locale = getLocale()): string {
+  const attention = attentionClause(node, locale);
   return attention ? `${base} · ${attention}` : base;
 }
 
 /** The one-line current-state strip: what the daemon says right now. */
-export function loopNodeStateStrip(node: LoopNodeLifecycle): string {
+export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()): string {
   switch (node.state) {
     case "quarantined": {
       const attempts = node.quarantineEntry?.attemptCount ?? 0;
       const episodes = node.quarantineEntry?.episodes.length ?? 0;
       return withAttention(
         [
-          `${node.label} needs a decision`,
-          attempts > 0 ? `${attempts} tries` : null,
-          episodes > 1 ? `${episodes} times` : null,
+          m.loops_label_needs_a_decision({ label: node.label }, { locale }),
+          attempts > 0 ? m.loops_attempts_tries({ attempts }, { locale }) : null,
+          episodes > 1 ? m.loops_episodes_times({ episodes }, { locale }) : null,
         ]
           .filter(Boolean)
           .join(" · "),
-        node
+        node,
+        locale
       );
     }
     case "paused":
       return withAttention(
-        `${node.nodeId} is paused${
-          node.pauseProvenance?.actor_id ? ` by ${node.pauseProvenance.actor_id}` : ""
-        }`,
-        node
+        m.loops_nodeid_is_paused_value(
+          {
+            nodeId: node.nodeId,
+            value: node.pauseProvenance?.actor_id
+              ? m.loops_by_actor_id({ actor_id: node.pauseProvenance.actor_id }, { locale })
+              : "",
+          },
+          { locale }
+        ),
+        node,
+        locale
       );
     case "waiting": {
       const wait = node.waits[0];
-      return withAttention(`${node.nodeId} is waiting${wait ? ` · ${wait.kind}` : ""}`, node);
+      return withAttention(
+        m.loops_nodeid_is_waiting_value(
+          { nodeId: node.nodeId, value: wait ? ` · ${wait.kind}` : "" },
+          { locale }
+        ),
+        node,
+        locale
+      );
     }
     case "retrying":
       return withAttention(
         [
-          `${node.nodeId} is retrying`,
-          node.attempt ? `attempt ${node.attempt}` : null,
-          node.nextAttemptAt ? `next ${formatRelativeTime(node.nextAttemptAt)}` : null,
+          m.loops_nodeid_is_retrying({ nodeId: node.nodeId }, { locale }),
+          node.attempt ? m.loops_attempt_attempt({ attempt: node.attempt }, { locale }) : null,
+          node.nextAttemptAt
+            ? m.loops_next_value(
+                { value: formatRelativeTime(node.nextAttemptAt, undefined, locale) },
+                { locale }
+              )
+            : null,
         ]
           .filter(Boolean)
           .join(" · "),
-        node
+        node,
+        locale
       );
     case "canceling":
-      return withAttention(`${node.nodeId} is ${node.cancelState}`, node);
+      return withAttention(
+        m.loops_nodeid_is_cancelstate(
+          { nodeId: node.nodeId, cancelState: node.cancelState },
+          { locale }
+        ),
+        node,
+        locale
+      );
     case "canceled":
-      return withAttention(`${node.nodeId} is canceled`, node);
+      return withAttention(
+        m.loops_nodeid_is_canceled({ nodeId: node.nodeId }, { locale }),
+        node,
+        locale
+      );
     default:
-      return withAttention(`${node.nodeId} is ${node.outputStatus || "running"}`, node);
+      return withAttention(
+        m.loops_nodeid_is_value(
+          { nodeId: node.nodeId, value: node.outputStatus || m.loops_running({}, { locale }) },
+          { locale }
+        ),
+        node,
+        locale
+      );
   }
 }
 
@@ -97,122 +141,139 @@ export interface LoopRunStateStripInput {
 }
 
 /** Run confirm strip: identity + non-zero lane counts + elapsed. */
-export function loopRunStateStrip(input: LoopRunStateStripInput): string {
+export function loopRunStateStrip(input: LoopRunStateStripInput, locale = getLocale()): string {
   const inFlight = input.inFlightCount ?? 0;
   const waiting = input.waitingOnYouCount ?? 0;
   return [
-    `${input.runId} is ${loopStatusLabel(input.status).toLowerCase()}`,
-    inFlight > 0 ? `${inFlight} ${inFlight === 1 ? "lane" : "lanes"} in flight` : null,
-    waiting > 0 ? `${waiting} waiting on you` : null,
-    `round ${input.generation}`,
+    m.loops_runid_is_value(
+      { runId: input.runId, value: loopStatusLabel(input.status, locale).toLowerCase() },
+      { locale }
+    ),
+    inFlight > 0
+      ? m.loops_inflight_value_in_flight(
+          {
+            inFlight,
+            value: inFlight === 1 ? m.loops_lane({}, { locale }) : m.loops_lanes({}, { locale }),
+          },
+          { locale }
+        )
+      : null,
+    waiting > 0 ? m.loops_waiting_waiting_on_you({ waiting }, { locale }) : null,
+    m.loops_round_generation({ generation: input.generation }, { locale }),
     input.elapsedLabel ? input.elapsedLabel : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-const NODE_VERB_COPY: Record<
+const NODE_VERB_COPY = (
+  locale = getLocale()
+): Record<
   Exclude<LoopNodeVerb, "amend" | "open-quarantine" | "rerun">,
   (node: LoopNodeLifecycle, pauseMode: LoopNodePauseMode) => LoopVerbConfirmCopy
-> = {
+> => ({
   pause: (node, pauseMode) => ({
-    eyebrow: "Pause node",
-    title: `Pause ${node.nodeId}?`,
-    body: "The lane stops being scheduled. The rest of the run keeps working. Choose what happens to the attempt already in flight.",
-    confirmLabel: "Pause lane",
-    cancelLabel: "Keep running",
+    eyebrow: m.loops_pause_node({}, { locale }),
+    title: m.loops_pause_nodeid({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_the_lane_stops_being_scheduled_the_rest_of({}, { locale }),
+    confirmLabel: m.loops_pause_lane({}, { locale }),
+    cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "brand",
-    micro: `mode: ${pauseMode}`,
+    micro: m.loops_mode_pausemode({ pauseMode }, { locale }),
   }),
   resume: node => ({
-    eyebrow: "Resume node",
-    title: `Resume ${node.nodeId}?`,
-    body: "The schedule and attempt counter from pause time are restored, and the lane picks up where it left off.",
-    confirmLabel: "Resume lane",
-    cancelLabel: "Keep paused",
+    eyebrow: m.loops_resume_node({}, { locale }),
+    title: m.loops_resume_nodeid({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_the_schedule_and_attempt_counter_from_pause_time({}, { locale }),
+    confirmLabel: m.loops_resume_lane({}, { locale }),
+    cancelLabel: m.loops_keep_paused({}, { locale }),
     tone: "brand",
-    micro: "Picks up where it left off",
+    micro: m.loops_picks_up_where_it_left_off({}, { locale }),
   }),
   "resume-reset-attempts": node => ({
-    eyebrow: "Resume node",
-    title: `Resume ${node.nodeId} with a clean attempt count?`,
-    body: "The retry delay is cleared and the attempt counter restarts at one. Run caps and budgets still apply.",
-    confirmLabel: "Reset and resume",
-    cancelLabel: "Keep paused",
+    eyebrow: m.loops_resume_node({}, { locale }),
+    title: m.loops_resume_nodeid_with_a_clean_attempt_count({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_the_retry_delay_is_cleared_and_the_attempt({}, { locale }),
+    confirmLabel: m.loops_reset_and_resume({}, { locale }),
+    cancelLabel: m.loops_keep_paused({}, { locale }),
     tone: "warning",
-    micro: "Attempt count starts over",
+    micro: m.loops_attempt_count_starts_over({}, { locale }),
   }),
   "resume-immediate": node => ({
-    eyebrow: "Resume node",
-    title: `Resume ${node.nodeId} now?`,
-    body: "The remaining backoff is skipped and the next attempt runs immediately. The attempt counter carries over.",
-    confirmLabel: "Resume now",
-    cancelLabel: "Keep paused",
+    eyebrow: m.loops_resume_node({}, { locale }),
+    title: m.loops_resume_nodeid_now({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_the_remaining_backoff_is_skipped_and_the_next({}, { locale }),
+    confirmLabel: m.loops_resume_now({}, { locale }),
+    cancelLabel: m.loops_keep_paused({}, { locale }),
     tone: "brand",
-    micro: "Skips the wait before the next try",
+    micro: m.loops_skips_the_wait_before_the_next_try({}, { locale }),
   }),
   "resume-wait": node => ({
-    eyebrow: "Resume wait",
-    title: `Resume ${node.nodeId} by hand?`,
-    body: "Resuming by hand stands in for the event this step is waiting for. The data must match what the wait expects.",
-    confirmLabel: "Resume lane",
-    cancelLabel: "Keep waiting",
+    eyebrow: m.loops_resume_wait({}, { locale }),
+    title: m.loops_resume_nodeid_by_hand({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_resuming_by_hand_stands_in_for_the_event({}, { locale }),
+    confirmLabel: m.loops_resume_lane({}, { locale }),
+    cancelLabel: m.loops_keep_waiting({}, { locale }),
     tone: "brand",
-    micro: "Resumed by you",
+    micro: m.loops_resumed_by_you({}, { locale }),
   }),
   cancel: node => ({
-    eyebrow: "Cancel node",
-    title: `Cancel ${node.nodeId}?`,
-    body: "The lane closes immediately. Active work is stopped automatically, and finished work is kept.",
-    confirmLabel: "Cancel lane",
-    cancelLabel: "Keep it",
+    eyebrow: m.loops_cancel_node({}, { locale }),
+    title: m.loops_cancel_nodeid({ nodeId: node.nodeId }, { locale }),
+    body: m.loops_the_lane_closes_immediately_active_work_is_stopped({}, { locale }),
+    confirmLabel: m.loops_cancel_lane({}, { locale }),
+    cancelLabel: m.loops_keep_it({}, { locale }),
     tone: "destructive",
-    micro: "Stops immediately",
+    micro: m.loops_stops_immediately({}, { locale }),
   }),
   requeue: node => {
     const episodes = node.quarantineEntry?.episodes.length;
     const nextEpisode =
-      episodes === undefined ? "" : ` If it fails again, it will need a decision again.`;
+      episodes === undefined ? "" : m.loops_if_it_fails_again_it_will_need_a({}, { locale });
     return {
-      eyebrow: "Retry step",
-      title: `Retry ${node.label}?`,
-      body: `The step leaves its decision queue and runs again, with all limits applying.${nextEpisode}`,
-      confirmLabel: "Retry step",
-      cancelLabel: "Keep waiting",
+      eyebrow: m.loops_retry_step({}, { locale }),
+      title: m.loops_retry_label({ label: node.label }, { locale }),
+      body: m.loops_the_step_leaves_its_decision_queue_and_runs({ nextEpisode }, { locale }),
+      confirmLabel: m.loops_retry_step({}, { locale }),
+      cancelLabel: m.loops_keep_waiting({}, { locale }),
       tone: "brand",
-      micro: "Recorded as retried by you",
+      micro: m.loops_recorded_as_retried_by_you({}, { locale }),
     };
   },
-};
+});
 
 export function loopNodeVerbConfirmCopy(
   verb: LoopNodeVerb,
   node: LoopNodeLifecycle,
-  options?: { pauseMode?: LoopNodePauseMode }
+  options?: { pauseMode?: LoopNodePauseMode },
+  locale = getLocale()
 ): LoopVerbConfirmCopy | null {
   if (verb === "open-quarantine" || verb === "amend" || verb === "rerun") return null;
-  return NODE_VERB_COPY[verb](node, options?.pauseMode ?? "drain");
+  return NODE_VERB_COPY(locale)[verb](node, options?.pauseMode ?? "drain");
 }
 
-const RUN_VERB_COPY: Record<
+const RUN_VERB_COPY = (
+  locale = getLocale()
+): Record<
   Extract<LoopRunVerb, "cancel">,
   (runId: string, status: string) => LoopVerbConfirmCopy
-> = {
+> => ({
   cancel: (runId, status) => ({
-    eyebrow: "Cancel run",
-    title: `Cancel run ${runId}?`,
-    body: "The run closes immediately. Active sessions are stopped automatically, and finished work is kept.",
-    confirmLabel: "Cancel run",
-    cancelLabel: "Keep running",
+    eyebrow: m.loops_cancel_run({}, { locale }),
+    title: m.loops_cancel_run_runid({ runId }, { locale }),
+    body: m.loops_the_run_closes_immediately_active_sessions_are_stopped({}, { locale }),
+    confirmLabel: m.loops_cancel_run({}, { locale }),
+    cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "destructive",
     micro: `status_changed · ${status} → canceled · cause operator_cancel`,
   }),
-};
+});
 
 export function loopRunVerbConfirmCopy(
   verb: "cancel",
   runId: string,
-  status: string
+  status: string,
+  locale = getLocale()
 ): LoopVerbConfirmCopy {
-  return RUN_VERB_COPY[verb](runId, status);
+  return RUN_VERB_COPY(locale)[verb](runId, status);
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Settings } from "@compozy/ui/icons";
 
 import { Icon, ThemeToggle, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -6,6 +8,7 @@ import { useThemePreference } from "@/systems/theme";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 
 import { usePaletteCommand } from "../hooks/use-palette-registry";
+import { OsLanguageMenu } from "./os-language-menu";
 import { OsRailButton } from "./os-dock";
 
 export interface OsRailFootProps {
@@ -18,7 +21,7 @@ export interface OsRailFootProps {
 }
 
 /**
- * The rail foot (shell-rail v2 `.rail-foot`, D6): profile switcher, then the
+ * The rail foot (shell-rail v2 `.rail-foot`, D6): language, profile switcher, then the
  * light/dark toggle, then Settings — each a 40px rail item. Compact renders the
  * same controls at the end of the bottom tab bar.
  */
@@ -28,6 +31,7 @@ export function OsRailFoot({
   onPreloadSettings,
   tipSide = "right",
 }: OsRailFootProps) {
+  const locale = useLocale();
   const theme = useThemePreference();
   const settingsCommand = usePaletteCommand("settings.general");
   const intent = useIntentPreload(
@@ -36,6 +40,7 @@ export function OsRailFoot({
   );
   return (
     <>
+      <OsLanguageMenu side={tipSide} />
       {profileSwitcher}
       <Tooltip>
         <TooltipTrigger
@@ -44,13 +49,15 @@ export function OsRailFoot({
           }
         />
         <TooltipContent side={tipSide} sideOffset={10}>
-          {theme.resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
+          {theme.resolvedTheme === "dark"
+            ? m.shell_light_mode({}, { locale })
+            : m.shell_dark_mode({}, { locale })}
         </TooltipContent>
       </Tooltip>
       <OsRailButton
         {...intent}
         data-slot="os-rail-settings"
-        label="Settings"
+        label={m.shell_settings({}, { locale })}
         tipSide={tipSide}
         disabled={settingsCommand?.available !== true}
         onClick={onOpenSettings}

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 /** The Agents page's view model: one member per definition, each with the places it works. */
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
 
@@ -73,46 +75,84 @@ export const AGENT_STATE_DOT: Partial<Record<AgentAvatarState, StatusDotTone>> =
 /** Why it stopped, the way you'd say it to a colleague. */
 type CountedReason = "" | "fatigue" | "unattended";
 
-const PAUSE_PLAIN: Record<Exclude<AgentInstancePauseReason, CountedReason>, string> = {
-  manual: "You paused it.",
-  daily_budget:
-    "Its daily budget is holding the next automatic turn. Review today's usage and limits.",
-  daily_budget_recovery: "Its daily usage ledger could not be verified. It needs your review.",
-  definition_not_always_on: "It was changed to on-demand, so it can't be always-on here anymore.",
-  definition_missing: "Its setup was deleted, so it can't come back. Its memory is kept.",
-};
+const PAUSE_PLAIN = (
+  locale: Locale
+): Record<Exclude<AgentInstancePauseReason, CountedReason>, string> => ({
+  get manual() {
+    return m.agent_you_paused_it_9({}, { locale });
+  },
+  get daily_budget() {
+    return m.agent_its_daily_budget_is_holding_the_next_automatic({}, { locale });
+  },
+  get daily_budget_recovery() {
+    return m.agent_its_daily_usage_ledger_could_not_be_verified({}, { locale });
+  },
+  get definition_not_always_on() {
+    return m.agent_it_was_changed_to_on_demand_so_it({}, { locale });
+  },
+  get definition_missing() {
+    return m.agent_its_setup_was_deleted_so_it_cant_come({}, { locale });
+  },
+});
 
 /** The same reason, short enough for a card. */
-const PAUSE_SHORT: Record<Exclude<AgentInstancePauseReason, CountedReason>, string> = {
-  manual: "You paused it",
-  daily_budget: "Daily budget needs review",
-  daily_budget_recovery: "Daily spend record needs review",
-  definition_not_always_on: "Now on-demand, so it can't be always-on",
-  definition_missing: "Its setup was deleted",
-};
+const PAUSE_SHORT = (
+  locale: Locale
+): Record<Exclude<AgentInstancePauseReason, CountedReason>, string> => ({
+  get manual() {
+    return m.agent_you_paused_it({}, { locale });
+  },
+  get daily_budget() {
+    return m.agent_daily_budget_needs_review({}, { locale });
+  },
+  get daily_budget_recovery() {
+    return m.agent_daily_spend_record_needs_review({}, { locale });
+  },
+  get definition_not_always_on() {
+    return m.agent_now_on_demand_so_it_cant_be_always({}, { locale });
+  },
+  get definition_missing() {
+    return m.agent_its_setup_was_deleted({}, { locale });
+  },
+});
 
-export function agentPausePlain(instance: AgentPauseFacts) {
+export function agentPausePlain(instance: AgentPauseFacts, locale: Locale = getLocale()) {
   const reason = instance.pause_reason;
   if (!reason) return "";
   if (reason === "fatigue") {
-    return `It stopped itself after ${instance.fatigue_limit} heartbeats in a row went wrong.`;
+    return m.agent_it_stopped_itself_after_fatigue_limit_heartbeats_in(
+      {
+        fatigue_limit: instance.fatigue_limit,
+      },
+      { locale }
+    );
   }
   if (reason === "unattended") {
     const steps = agentUnattendedSteps(instance);
-    return steps ? `It took ${steps} steps without you.` : "It took many steps without you.";
+    return steps
+      ? m.agent_it_took_steps_steps_without_you({ steps }, { locale })
+      : m.agent_it_took_many_steps_without_you({}, { locale });
   }
-  return PAUSE_PLAIN[reason];
+  return PAUSE_PLAIN(locale)[reason];
 }
 
-export function agentPauseShort(instance: AgentPauseFacts) {
+export function agentPauseShort(instance: AgentPauseFacts, locale: Locale = getLocale()) {
   const reason = instance.pause_reason;
   if (!reason) return "";
-  if (reason === "fatigue") return `Stopped after ${instance.fatigue_limit} failed heartbeats`;
+  if (reason === "fatigue")
+    return m.agent_stopped_after_fatigue_limit_failed_heartbeats(
+      {
+        fatigue_limit: instance.fatigue_limit,
+      },
+      { locale }
+    );
   if (reason === "unattended") {
     const steps = agentUnattendedSteps(instance);
-    return steps ? `Took ${steps} steps without you` : "Took many steps without you";
+    return steps
+      ? m.agent_took_steps_steps_without_you({ steps }, { locale })
+      : m.agent_took_many_steps_without_you({}, { locale });
   }
-  return PAUSE_SHORT[reason];
+  return PAUSE_SHORT(locale)[reason];
 }
 
 const STATE_ORDER: readonly AgentAvatarState[] = [
@@ -146,13 +186,17 @@ export function agentOverallState(
 
 export function agentPlaceFromInstance(
   instance: AgentInstancePayload,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale = getLocale()
 ): AgentTeamPlace {
   const scope = instance.workspace_id || GLOBAL_SCOPE;
   return {
     instance,
     scope,
-    label: scope === GLOBAL_SCOPE ? "User" : (names.get(scope) ?? agentScopeLabel(instance.scope)),
+    label:
+      scope === GLOBAL_SCOPE
+        ? m.agent_user({}, { locale })
+        : (names.get(scope) ?? agentScopeLabel(instance.scope, locale)),
     state: agentInstanceAvatarState(instance),
     ...(instance.pause_reason ? { pauseReason: instance.pause_reason } : {}),
     ...(instance.now ? { now: instance.now } : {}),
@@ -163,7 +207,8 @@ function memberFromItem(
   item: AgentTeamItem,
   places: readonly AgentTeamPlace[],
   names: ReadonlyMap<string, string>,
-  shared: boolean
+  shared: boolean,
+  locale: Locale = getLocale()
 ): AgentTeamMember {
   const agent = item.agent;
   const firstScope = item.scopes[0];
@@ -179,9 +224,14 @@ function memberFromItem(
     places,
     scopes: item.scopes,
     ...(shared && firstScope
-      ? { origin: firstScope === GLOBAL_SCOPE ? "User" : (names.get(firstScope) ?? firstScope) }
+      ? {
+          origin:
+            firstScope === GLOBAL_SCOPE
+              ? m.agent_user({}, { locale })
+              : (names.get(firstScope) ?? firstScope),
+        }
       : {}),
-    ...(isAgentReadOnly(agent) ? { owner: formatAgentOwner(agent) } : {}),
+    ...(isAgentReadOnly(agent) ? { owner: formatAgentOwner(agent, locale) } : {}),
     invalid: (agent.diagnostics?.length ?? 0) > 0,
     active: item.active,
     ...(item.sessions
@@ -195,11 +245,14 @@ function memberFromItem(
  * An instance no definition here claims (its setup was deleted, or none resolves where it works) has no page
  * to open, so it stays off the team; the sidebar keeps it reachable to archive.
  */
-export function buildAgentTeam(input: {
-  items: readonly AgentTeamItem[];
-  instances: readonly AgentInstancePayload[];
-  workspaces: readonly { id: string; name: string }[];
-}): AgentTeamMember[] {
+export function buildAgentTeam(
+  input: {
+    items: readonly AgentTeamItem[];
+    instances: readonly AgentInstancePayload[];
+    workspaces: readonly { id: string; name: string }[];
+  },
+  locale: Locale = getLocale()
+): AgentTeamMember[] {
   const names = new Map(input.workspaces.map(workspace => [workspace.id, workspace.name]));
   const definitions = new Map<string, number>();
   for (const item of input.items) {
@@ -217,8 +270,8 @@ export function buildAgentTeam(input: {
       instance =>
         instance.agent_name === item.name && claims(item, instance.workspace_id || GLOBAL_SCOPE)
     );
-    const places = own.map(instance => agentPlaceFromInstance(instance, names));
-    return memberFromItem(item, places, names, shared);
+    const places = own.map(instance => agentPlaceFromInstance(instance, names, locale));
+    return memberFromItem(item, places, names, shared, locale);
   });
 }
 
@@ -281,55 +334,74 @@ export function matchesAgentFilters(
 
 export function buildAgentTeamFilterFields(
   workspaces: readonly { id: string; name: string }[],
-  providers: readonly { id: string; name: string }[]
+  providers: readonly { id: string; name: string }[],
+  locale: Locale = getLocale()
 ): FilterFieldsConfig<string> {
   return [
     {
       key: "project",
-      label: "Where it works",
+      label: m.agent_where_it_works({}, { locale }),
       type: "select",
       options: [
-        { value: GLOBAL_SCOPE, label: "User" },
+        { value: GLOBAL_SCOPE, label: m.agent_user({}, { locale }) },
         ...workspaces.map(workspace => ({ value: workspace.id, label: workspace.name })),
       ],
     },
     {
       key: "model",
-      label: "Model",
+      label: m.agent_model({}, { locale }),
       type: "select",
       options: providers.map(provider => ({ value: provider.id, label: provider.name })),
     },
     {
       key: "owner",
-      label: "Made by",
+      label: m.agent_made_by({}, { locale }),
       type: "select",
       options: [
-        { value: "you", label: "You" },
-        { value: "extension", label: "An extension" },
+        { value: "you", label: m.agent_you({}, { locale }) },
+        { value: "extension", label: m.agent_an_extension({}, { locale }) },
       ],
     },
   ];
 }
 
 /** What an always-on teammate is up to, in one plain sentence, with the tone of its dot. */
-export function agentNowLine(member: AgentTeamMember, lastCheckIn: string | null) {
+export function agentNowLine(
+  member: AgentTeamMember,
+  lastCheckIn: string | null,
+  locale: Locale = getLocale()
+) {
   const running = member.places.filter(place => place.instance.state !== "paused");
   const live = running.find(place => place.state === "needs-you" || place.state === "working");
   if (live) {
-    return { text: `${live.now ?? "Working"} in ${live.label}`, tone: live.state };
+    return {
+      text: m.agent_value_in_label(
+        {
+          value: String(live.now ?? m.agent_working({}, { locale })),
+          label: live.label,
+        },
+        { locale }
+      ),
+      tone: live.state,
+    };
   }
   const paused = member.places.find(place => place.instance.state === "paused");
   if (paused) {
     return {
-      text: agentPauseShort(paused.instance) || "Paused",
+      text: agentPauseShort(paused.instance, locale) || m.agent_paused({}, { locale }),
       tone: "paused" as const,
     };
   }
   if (member.places.length === 0) {
-    return { text: "Waiting to be added to a project", tone: "idle" as const };
+    return {
+      text: m.agent_waiting_to_be_added_to_a_project({}, { locale }),
+      tone: "idle" as const,
+    };
   }
   return {
-    text: lastCheckIn ? `Resting. Last heartbeat ${lastCheckIn}` : "Resting",
+    text: lastCheckIn
+      ? m.agent_resting_last_heartbeat_last_check_in({ last_check_in: lastCheckIn }, { locale })
+      : m.agent_resting({}, { locale }),
     tone: "idle" as const,
   };
 }
@@ -337,19 +409,26 @@ export function agentNowLine(member: AgentTeamMember, lastCheckIn: string | null
 /** An on-demand agent's footer: running now, else when it last ran, then how much it has. */
 export function agentUsageLine(
   member: Pick<AgentTeamMember, "active" | "lastActivityAt" | "sessions">,
-  now = Date.now()
+  now = Date.now(),
+  locale: Locale = getLocale()
 ) {
-  const last = formatRelativeClock(member.lastActivityAt, now);
+  const last = formatRelativeClock(member.lastActivityAt, now, locale);
   const state =
     member.active > 0
-      ? `${member.active} running now`
+      ? m.agent_active_running_now({ active: member.active }, { locale })
       : member.sessions === 0
-        ? "Never used"
+        ? m.agent_never_used({}, { locale })
         : last
-          ? `Last used ${last}`
-          : "Starts when you ask";
+          ? m.agent_last_used_last({ last }, { locale })
+          : m.agent_starts_when_you_ask({}, { locale });
   if (!member.sessions) return state;
-  return `${state} · ${member.sessions} ${member.sessions === 1 ? "session" : "sessions"}`;
+  return (member.sessions === 1 ? m.agent_usage_sessions_one : m.agent_usage_sessions_many)(
+    {
+      count: member.sessions.toLocaleString(locale),
+      state,
+    },
+    { locale }
+  );
 }
 
 export const PULSE_DAYS = 14;

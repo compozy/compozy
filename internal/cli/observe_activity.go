@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -17,7 +15,7 @@ func newObserveActivityCommand(deps commandDeps) *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if query.Days < 1 || query.Days > 90 {
-				return fmt.Errorf("--days must be between 1 and 90")
+				return cliErrorf("--days must be between 1 and 90")
 			}
 			query.Agent = strings.TrimSpace(query.Agent)
 			client, err := clientFromDeps(deps)
@@ -28,9 +26,6 @@ func newObserveActivityCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			row := func(item contract.PermissionDailyRollupPayload) []string {
-				return []string{item.Day, item.AgentName, item.Decision, strconv.FormatInt(item.Count, 10)}
-			}
 			return writeCommandOutput(
 				cmd,
 				listBundle(
@@ -40,8 +35,8 @@ func newObserveActivityCommand(deps commandDeps) *cobra.Command {
 					[]string{"DAY", cliAgentHeader, "DECISION", "COUNT"},
 					"rollups",
 					[]string{"day", "agent_name", loopDecisionKey, marketplaceCategoryCountKey},
-					row,
-					row,
+					OutputHuman.permissionRollupRow,
+					OutputToon.permissionRollupRow,
 				),
 			)
 		},
@@ -52,4 +47,12 @@ func newObserveActivityCommand(deps commandDeps) *cobra.Command {
 		BoolVar(&query.Unattended, "unattended", false, "Include only automation, daemon and extension initiators")
 	configureProfileReadCommand(cmd, deps)
 	return cmd
+}
+
+func (format OutputFormat) permissionRollupRow(item contract.PermissionDailyRollupPayload) []string {
+	day := item.Day
+	if format == OutputHuman {
+		day = humanDateOnly(day)
+	}
+	return []string{day, item.AgentName, format.label(item.Decision), format.number(item.Count)}
 }

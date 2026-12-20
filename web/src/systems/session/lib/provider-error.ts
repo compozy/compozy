@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 import type { AgentEventPayload, ProviderErrorDiagnosticPayload } from "../types";
 
 export type ProviderErrorCode = "provider_auth_required" | "provider_rate_limited";
@@ -35,7 +37,10 @@ function knownDiagnostic(
   return { ...diagnostic, code: diagnostic.code as ProviderErrorCode };
 }
 
-export function providerErrorView(event: AgentEventPayload): ProviderErrorView | null {
+export function providerErrorView(
+  event: AgentEventPayload,
+  locale: Locale
+): ProviderErrorView | null {
   const diagnostic = knownDiagnostic(event);
   if (!diagnostic) {
     return null;
@@ -44,7 +49,7 @@ export function providerErrorView(event: AgentEventPayload): ProviderErrorView |
   const firstSeen = diagnostic.first_seen_at;
   return {
     code: diagnostic.code,
-    provider: diagnostic.provider?.trim() || "The provider",
+    provider: diagnostic.provider?.trim() || m.session_status_the_provider({}, { locale }),
     nextAction: NEXT_ACTIONS.has(diagnostic.next_action)
       ? (diagnostic.next_action as ProviderErrorNextAction)
       : "inspect",

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -33,6 +34,8 @@ export function SessionListDisclosureMark({
   /** The group's own 12 px mark at rest, such as its computer; a collapsed signal outranks it. */
   mark?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const chevron = (
     <Icon
       as={ChevronRight}
@@ -41,7 +44,7 @@ export function SessionListDisclosureMark({
       className={cn("text-faint transition-transform", open && "rotate-90")}
     />
   );
-  const label = open || !signal ? null : sessionListLeadingSignalLabel(signal);
+  const label = open || !signal ? null : sessionListLeadingSignalLabel(signal, locale);
   if (!signal || label === null) {
     if (!mark) return <span className="grid size-3 shrink-0 place-items-center">{chevron}</span>;
     return <RestingMark chevron={chevron}>{mark}</RestingMark>;

@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceBadgeIdentity, type DataScope, type WorkspacePayload } from "@/systems/workspace";
@@ -13,7 +14,7 @@ import type {
   SessionsBoardView,
 } from "../hooks/use-sessions-board";
 import type { MultiComputerBoardModel } from "../hooks/use-sessions-board-computers";
-import { SESSION_BOARD_COLUMNS } from "./session-board-contract";
+import { sessionBoardColumns } from "./session-board-contract";
 import {
   buildBoardLabelLaneRead,
   emptyBoardShelf,
@@ -108,19 +109,28 @@ export function compileBoardLaneFilters(options: {
   return scoped.emptyRemoteMatch ? null : scoped.scoped;
 }
 
-export function resolveBoardColumns(input: {
-  grouped: boolean;
-  banded: boolean;
-  labelCanvasOwned: boolean;
-  multi: MultiComputerBoardModel;
-  singleColumns: SessionsBoardColumnView[];
-  singleGate: BoardLabelStatusGate;
-}): SessionsBoardColumnView[] {
+export function resolveBoardColumns(
+  input: {
+    grouped: boolean;
+    banded: boolean;
+    labelCanvasOwned: boolean;
+    multi: MultiComputerBoardModel;
+    singleColumns: SessionsBoardColumnView[];
+    singleGate: BoardLabelStatusGate;
+  },
+  locale: Locale
+): SessionsBoardColumnView[] {
   if (input.grouped || input.banded || input.labelCanvasOwned) return [];
   if (input.multi.scopedRemoteSource?.workspacesLoading) {
-    return SESSION_BOARD_COLUMNS.map(({ id, label }) => ({ ...loadingBoardShelf(), id, label }));
+    return sessionBoardColumns(locale).map(({ id, label }) => ({
+      ...loadingBoardShelf(),
+      id,
+      label,
+    }));
   }
-  return input.multi.togetherColumns ?? gatedBoardColumns(input.singleGate, input.singleColumns);
+  return (
+    input.multi.togetherColumns ?? gatedBoardColumns(input.singleGate, input.singleColumns, locale)
+  );
 }
 
 export function resolveBoardLanes(input: {
@@ -307,10 +317,11 @@ export function resolveBoardLanesDenied(
 export function boardWorkspaceNames(
   multi: MultiComputerBoardModel,
   workspaces: readonly WorkspacePayload[],
-  allProjects: boolean
+  allProjects: boolean,
+  locale: Locale
 ): SessionsBoardView["workspaceNameOf"] {
   if (multi.hasRemoteComputers) return multi.workspaceNameOf;
   if (!allProjects) return () => null;
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  return session => workspaceBadgeIdentity(session.workspace_id, names).name;
+  return session => workspaceBadgeIdentity(session.workspace_id, names, locale).name;
 }

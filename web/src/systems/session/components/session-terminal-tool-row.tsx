@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, ToolCallRow, formatDuration } from "@compozy/ui";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import { Suspense, lazy, use, useState } from "react";
@@ -110,17 +113,18 @@ function terminalRowPresentation(
   message: UIMessage,
   facts: SessionTerminalFacts,
   catalog: TerminalInfo | undefined,
-  scope: TerminalScope | undefined
+  scope: TerminalScope | undefined,
+  locale: Locale
 ) {
   const run = resolveSessionTerminalRun(facts, catalog);
-  const outcome = sessionTerminalOutcome(run, message.toolError === true);
+  const outcome = sessionTerminalOutcome(run, message.toolError === true, locale);
   const title = readNonEmptyString(catalog?.title) ?? facts.title;
   const registryTool = resolveRegisteredToolName(message.toolName ?? "compozy__terminal_exec");
   // An exec still running reads "Running in terminal"; an open terminal was
   // opened — that it is still alive is the spinner's to say, not the verb's.
   const tense =
     outcome.status === "running" && registryTool !== "compozy__terminal_open" ? "active" : "past";
-  const verb = getToolLabel(registryTool, tense).replace(/…$/u, "");
+  const verb = getToolLabel(registryTool, tense, locale).replace(/…$/u, "");
   const durationMs = run.exit ? runDurationMs(facts, catalog) : null;
   const statText = [outcome.mark, durationMs !== null ? formatDuration(durationMs) : null]
     .filter(Boolean)
@@ -144,6 +148,8 @@ function TerminalToolRowView({
   onRevealRelease,
   onRail = false,
 }: TerminalToolRowViewProps) {
+  const locale = useLocale();
+
   const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
   const isHostShortcut = useTerminalHostShortcut();
   const computerId = useCurrentComputerId(scope?.computerId);
@@ -156,7 +162,8 @@ function TerminalToolRowView({
     message,
     facts,
     catalog,
-    scope
+    scope,
+    locale
   );
   const expanded = ownExpanded || revealOpen;
   // An open screen that streamed stays a screen when the run ends — its bytes
@@ -209,7 +216,7 @@ function TerminalToolRowView({
               isHostShortcut={isHostShortcut}
               preview={facts.preview}
               terminalId={facts.terminalId}
-              title={title ?? "Terminal"}
+              title={title ?? m.transcript_cards_terminal({}, { locale })}
               // Kept while a streamed screen stays open: the scope is part of
               // the emulator's identity, and dropping it would remount it blank.
               {...((live || streamedOpen) && scope ? { scope } : {})}
@@ -220,7 +227,9 @@ function TerminalToolRowView({
             className="font-mono text-transcript-caption text-subtle"
             data-testid="terminal-content-empty"
           >
-            {run.exit ? "No output recorded" : "No output yet"}
+            {run.exit
+              ? m.transcript_cards_no_output_recorded({}, { locale })
+              : m.transcript_cards_no_output_yet({}, { locale })}
           </p>
         )}
       </ToolCallRow>
@@ -240,9 +249,11 @@ function OpenTerminalAction({
   /** The session's project: binds the window so All projects resolves it, live or reaped. */
   workspaceId: string | undefined;
 }) {
+  const locale = useLocale();
+
   return (
     <Button
-      aria-label="Open terminal"
+      aria-label={m.transcript_cards_open_terminal({}, { locale })}
       className="text-subtle hover:text-fg"
       data-testid={`session-terminal-open-${terminalId}`}
       onClick={() => {
@@ -259,7 +270,7 @@ function OpenTerminalAction({
         });
       }}
       size="icon-xs"
-      title="Open terminal"
+      title={m.transcript_cards_open_terminal({}, { locale })}
       type="button"
       variant="ghost"
     >

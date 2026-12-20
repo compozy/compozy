@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, Plus } from "@compozy/ui/icons";
 import { useEffect, useRef, useState } from "react";
 
@@ -95,12 +98,14 @@ function RemoteComputerOptions({
   testId: string;
   onSelect: (computer: RunOnTarget) => void;
 }) {
+  const locale = useLocale();
+
   if (!computers.length) return null;
   const reconnectingSet = new Set(reconnectingIds);
   return (
     <>
       {separate && <CommandSeparator />}
-      <CommandSelectGroup heading="Computers">
+      <CommandSelectGroup heading={m.computers_computers({}, { locale })}>
         {computers.map(computer => (
           <RunOnComputerItem
             computer={computer}
@@ -124,35 +129,54 @@ function triggerLabel(
   localComputer: LocalComputerFixture,
   computers: readonly ComputerFixture[],
   autoResolution: AutoResolutionSummary | null | undefined,
-  autoLoading: boolean
+  autoLoading: boolean,
+  locale: Locale
 ): RunOnTriggerSummary {
   if (value === "auto") {
     if (autoLoading) {
-      return { kind: "auto", name: "Auto", suffix: "Checking…", degraded: "connecting" };
+      return {
+        kind: "auto",
+        name: m.computers_auto({}, { locale }),
+        suffix: m.computers_checking({}, { locale }),
+        degraded: "connecting",
+      };
     }
     if (autoResolution) {
-      return { kind: "auto", name: "Auto", suffix: `→ ${autoResolution.computerName}` };
+      return {
+        kind: "auto",
+        name: m.computers_auto({}, { locale }),
+        suffix: `→ ${autoResolution.computerName}`,
+      };
     }
-    return { kind: "auto", name: "Auto", suffix: "No computer ready", degraded: "warning" };
+    return {
+      kind: "auto",
+      name: m.computers_auto({}, { locale }),
+      suffix: m.computers_no_computer_ready({}, { locale }),
+      degraded: "warning",
+    };
   }
   if (value === "local") {
     return {
       kind: "local",
-      name: localComputer.localRunAgents ? "This computer" : "Choose computer",
+      name: localComputer.localRunAgents
+        ? m.computers_this_computer({}, { locale })
+        : m.computers_choose_computer({}, { locale }),
     };
   }
   const found = computers.find(item => item.id === value);
   if (!found) {
     return {
       kind: "local",
-      name: localComputer.localRunAgents ? "This computer" : "Choose computer",
+      name: localComputer.localRunAgents
+        ? m.computers_this_computer({}, { locale })
+        : m.computers_choose_computer({}, { locale }),
     };
   }
   if (found.status === "offline") {
     return {
       kind: "remote",
       name: found.name,
-      suffix: "Offline",
+      suffix: m.computers_offline({}, { locale }),
       degraded: "offline",
       computer: found,
     };
@@ -161,7 +185,7 @@ function triggerLabel(
     return {
       kind: "remote",
       name: found.name,
-      suffix: "Connecting…",
+      suffix: m.computers_connecting({}, { locale }),
       degraded: "connecting",
       computer: found,
     };
@@ -170,7 +194,7 @@ function triggerLabel(
     return {
       kind: "remote",
       name: found.name,
-      suffix: "Needs Pro",
+      suffix: m.computers_needs_pro({}, { locale }),
       degraded: "pro",
       computer: found,
     };
@@ -210,6 +234,8 @@ export function RunOnPicker({
   triggerId,
   testId = "run-on-picker",
 }: RunOnPickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -230,7 +256,14 @@ export function RunOnPicker({
     return null;
   }
 
-  const current = triggerLabel(value, localComputer, enabledComputers, autoResolution, autoLoading);
+  const current = triggerLabel(
+    value,
+    localComputer,
+    enabledComputers,
+    autoResolution,
+    autoLoading,
+    locale
+  );
   const showRunOnLabel = variant !== "field";
 
   if (locked) {
@@ -270,7 +303,10 @@ export function RunOnPicker({
       <CommandSelectTrigger
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={`Run on: ${current.name}${current.suffix ? ` ${current.suffix}` : ""}`}
+        aria-label={m.computers_run_on_name_value(
+          { name: current.name, value: String(current.suffix ? ` ${current.suffix}` : "") },
+          { locale }
+        )}
         className={cn(TRIGGER_CLASS[variant], className)}
         data-slot="run-on-picker-trigger"
         data-testid={testId}
@@ -303,10 +339,10 @@ export function RunOnPicker({
           defaultOpen && "opacity-100! animate-none! transition-none!"
         )}
         commandProps={{
-          label: "Search computers",
+          label: m.computers_search_computers({}, { locale }),
           className: "flex max-h-full min-h-0 flex-1 flex-col overflow-hidden bg-popover",
         }}
-        inputPlaceholder="Search computers…"
+        inputPlaceholder={m.computers_search_computers_9({}, { locale })}
         inputProps={{
           value: query,
           onValueChange: setQuery,
@@ -319,7 +355,7 @@ export function RunOnPicker({
           className="min-h-0 max-h-[min(22.5rem,calc(var(--available-height,24rem)-5.5rem))] flex-1 overflow-y-auto bg-popover"
           ref={listRef}
         >
-          <CommandEmpty>No matching computer.</CommandEmpty>
+          <CommandEmpty>{m.computers_no_matching_computer({}, { locale })}</CommandEmpty>
 
           <RunOnDefaultGroup
             autoLoading={autoLoading}
@@ -359,7 +395,7 @@ export function RunOnPicker({
               variant="quiet"
             >
               <Plus aria-hidden="true" className="size-3.5 shrink-0" />
-              <span>Add computer…</span>
+              <span>{m.computers_add_computer_9({}, { locale })}</span>
             </Button>
           </div>
         ) : null}

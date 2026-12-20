@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +36,19 @@ describe("remote-error-copy", () => {
     }
     expect(isRemoteRejectionCode("unknown_error")).toBe(false);
     expect(remoteRejectionCopy("unknown_error")).toBeNull();
+  });
+
+  it("Should translate the denial and preserve the permission identifier", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const denial = remoteRejectionCopy("remote_scope_denied", { scope: "terminal:operate" });
+      expect(denial?.title).toBe("Este dispositivo não pode usar terminais");
+      expect(denial?.detail).toContain("terminal:operate");
+      expect(remoteRejectionMessage("external_code", "Custom message")).toBe("Custom message");
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should name the denied scope in remote_scope_denied copy", () => {

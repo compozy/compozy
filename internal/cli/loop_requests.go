@@ -36,7 +36,8 @@ func newLoopRequestsCommand(deps commandDeps) *cobra.Command {
 			}
 			bundle := loopOutputBundle(
 				response,
-				fmt.Sprintf("%d requests · %d pending", len(response.Items), response.Aggregates.Pending),
+				humanQuantity(int64(len(response.Items)), "1 request", "%s requests")+" · "+
+					humanQuantity(int64(response.Aggregates.Pending), "1 pending", "%s pending"),
 			)
 			if allWorkspaces {
 				ids := make([]string, 0, len(response.Items))
@@ -50,7 +51,15 @@ func newLoopRequestsCommand(deps commandDeps) *cobra.Command {
 				bundle.human = func() (string, error) {
 					rows := make([][]string, 0, len(response.Items))
 					for _, item := range response.Items {
-						rows = append(rows, []string{labels[item.WorkspaceID], item.LoopName, item.NodeID, item.State})
+						rows = append(
+							rows,
+							[]string{
+								labels[item.WorkspaceID],
+								item.LoopName,
+								item.NodeID,
+								humanLoopRequestState(item.State),
+							},
+						)
 					}
 					return renderHumanTable(
 						"Requests",
@@ -73,6 +82,10 @@ func newLoopRequestsCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+func humanLoopRequestState(state string) string {
+	return OutputHuman.domainLabel("loop_request.", state)
+}
+
 func newLoopRequestCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef, runID, nodeID string
 	var generation, itemIndex int
@@ -88,8 +101,15 @@ func newLoopRequestCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response,
-				fmt.Sprintf("%s · %s · run %s", response.State, response.NodeID, response.LoopRunID)))
+			return writeCommandOutput(cmd, loopOutputBundle(
+				response,
+				fmt.Sprintf(
+					humanLabel("%s · %s · run %s"),
+					humanLoopRequestState(response.State),
+					response.NodeID,
+					response.LoopRunID,
+				),
+			))
 		},
 	}
 	addLoopRequestFlags(cmd, &workspaceRef, &runID, &generation, &nodeID, &itemIndex)
@@ -121,7 +141,7 @@ func newLoopRespondCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, loopOutputBundle(response,
-				fmt.Sprintf("answered · %s · run %s resumed", response.NodeID, response.RunID)))
+				fmt.Sprintf(humanLabel("answered · %s · run %s resumed"), response.NodeID, response.RunID)))
 		},
 	}
 	addLoopRequestFlags(cmd, &workspaceRef, &runID, &generation, &nodeID, &itemIndex)
@@ -142,12 +162,12 @@ func loopRespondPayloadInput(
 	if !fromStdin {
 		return loopRespondPayload(decision, payload)
 	}
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Response JSON: "); err != nil {
-		return nil, fmt.Errorf("cli: write Loop response prompt: %w", err)
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), commandLabel(cmd, "Response JSON: ")); err != nil {
+		return nil, wrapCLIError("cli: write Loop response prompt", err)
 	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("cli: read Loop response payload from stdin: %w", err)
+		return nil, wrapCLIError("cli: read Loop response payload from stdin", err)
 	}
 	return loopRespondPayload(decision, line)
 }
@@ -158,12 +178,12 @@ func loopRespondPayload(decision string, payload string) (json.RawMessage, error
 	requiresPayload := decision == "" || decision == loopEditKey || decision == loopRespondKey
 	if payload == "" {
 		if requiresPayload {
-			return nil, errors.New("cli: --payload must be valid JSON")
+			return nil, cliErrorf("cli: --payload must be valid JSON")
 		}
 		return json.RawMessage(`null`), nil
 	}
 	if !json.Valid([]byte(payload)) {
-		return nil, errors.New("cli: --payload must be valid JSON")
+		return nil, cliErrorf("cli: --payload must be valid JSON")
 	}
 	return json.RawMessage(payload), nil
 }

@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -28,14 +30,20 @@ export function useCheckInAuthority(
   current: HeartbeatAuthority | undefined,
   enabled: boolean
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const tools = useQuery({ ...agentToolsOptions(name, workspace, profile), enabled });
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const approve = useMutation({
     mutationFn: (sha256: string) =>
       approveAgentHeartbeatAuthority(name, sha256, workspace, profile),
-    onSuccess: () => toast.message("Approved. Check-ins can use these changes now."),
-    onError: error => toast.error(error instanceof Error ? error.message : "Couldn't approve."),
+    onSuccess: () =>
+      toast.message(m.agent_editors_approved_check_ins_can_use_these_changes_now({}, { locale })),
+    onError: error =>
+      toast.error(
+        error instanceof Error ? error.message : m.agent_editors_couldnt_approve({}, { locale })
+      ),
     onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: agentKeys.heartbeat(name, workspace, profile),

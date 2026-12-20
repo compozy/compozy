@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import {
   type AgentPayload,
@@ -134,7 +136,8 @@ function cursorConfigurationError(
   model: RuntimeModelOption,
   effort: RuntimeSelectorValue["reasoning_effort"],
   speed: RuntimeSpeed,
-  selections: readonly RuntimeACPOptionSelection[] | undefined
+  selections: readonly RuntimeACPOptionSelection[] | undefined,
+  locale: Locale
 ): string | null {
   // The daemon matches an omitted effort against the model default; the wire keeps it omitted.
   const resolvedEffort = effort || model.default_effort || "";
@@ -146,12 +149,15 @@ function cursorConfigurationError(
       (configuration.fast === true) === (speed === "fast")
   );
   if (pairs.length === 0) {
-    return "Choose a supported reasoning effort and speed combination before continuing.";
+    return m.session_management_choose_a_supported_reasoning_effort_and_speed_combination(
+      {},
+      { locale }
+    );
   }
   const thinking = cursorThinking(model, selections);
   return pairs.some(pair => pair.thinking == null || pair.thinking === thinking)
     ? null
-    : "Choose a thinking setting supported by this reasoning effort and speed before continuing.";
+    : m.session_management_choose_a_thinking_setting_supported_by_this_reasoning({}, { locale });
 }
 
 /** Validate observed runtime combinations; unknown capability data stays daemon-owned. */
@@ -160,16 +166,17 @@ function runtimeCompatibilityError(
   effort: RuntimeSelectorValue["reasoning_effort"],
   speed: RuntimeSpeed,
   provider: string,
-  selections: readonly RuntimeACPOptionSelection[] | undefined
+  selections: readonly RuntimeACPOptionSelection[] | undefined,
+  locale: Locale
 ): string | null {
   if (!model) return null;
   if (model.efforts.length > 0 && effort !== "" && !modelSupportsReasoningEffort(model, effort)) {
     return model.efforts.some(level => level !== "none")
-      ? "Choose a reasoning effort supported by this model before continuing."
-      : "This model does not support the configured reasoning effort. Choose another model or agent.";
+      ? m.session_management_choose_a_reasoning_effort_supported_by_this_model({}, { locale })
+      : m.session_management_this_model_does_not_support_the_configured_reasoning({}, { locale });
   }
   return provider === "cursor" && model.configurations?.length
-    ? cursorConfigurationError(model, effort, speed, selections)
+    ? cursorConfigurationError(model, effort, speed, selections, locale)
     : null;
 }
 
@@ -183,7 +190,8 @@ function advancedOptionsError(
   requested: RuntimeSelectorValue,
   inherited: RuntimeSelectorValue,
   options: readonly RuntimeACPOption[] | undefined,
-  unknownDefaults: readonly RuntimeACPOption[]
+  unknownDefaults: readonly RuntimeACPOption[],
+  locale: Locale
 ): string | null {
   if (!options) return null;
   const stale = requested.acp_options?.find(
@@ -192,11 +200,21 @@ function advancedOptionsError(
       !sanitizeRuntimeACPSelections([selection], options)
   );
   if (stale) {
-    return `This model no longer offers the "${optionLabel(stale.id, options)}" setting you chose. Reselect the model to continue without it.`;
+    return m.session_management_this_model_no_longer_offers_the_value_setting(
+      {
+        value: optionLabel(stale.id, options),
+      },
+      { locale }
+    );
   }
   const unknown = unknownDefaults[0];
   return unknown
-    ? `This provider doesn't advertise a default for "${optionLabel(unknown.id, options)}". Choose a value before continuing.`
+    ? m.session_management_this_provider_doesnt_advertise_a_default_for_value(
+        {
+          value: optionLabel(unknown.id, options),
+        },
+        { locale }
+      )
     : null;
 }
 
@@ -205,21 +223,24 @@ function advancedOptionsError(
  * `baseline` is the runtime the daemon fills omitted values from: the agent's by default. A value
  * equal to the baseline stays daemon-owned, and a value that differs from it is sent explicitly.
  */
-export function resolveSessionContinueRuntime({
-  agent,
-  override,
-  models,
-  providers,
-  route,
-  baseline,
-}: {
-  agent: AgentPayload | undefined;
-  override: SessionContinueRuntimeOverride | null;
-  models: readonly RuntimeModelOption[];
-  providers: readonly RuntimeProviderOption[];
-  route: number;
-  baseline?: RuntimeSelectorValue;
-}) {
+export function resolveSessionContinueRuntime(
+  {
+    agent,
+    override,
+    models,
+    providers,
+    route,
+    baseline,
+  }: {
+    agent: AgentPayload | undefined;
+    override: SessionContinueRuntimeOverride | null;
+    models: readonly RuntimeModelOption[];
+    providers: readonly RuntimeProviderOption[];
+    route: number;
+    baseline?: RuntimeSelectorValue;
+  },
+  locale: Locale = getLocale()
+) {
   const agentRuntime = resolveAgentSessionRuntimeValue(agent);
   const inherited = baseline ?? agentRuntime;
   const value = override?.value ?? agentRuntime;
@@ -242,8 +263,9 @@ export function resolveSessionContinueRuntime({
       effort,
       speed,
       provider?.runtime_provider ?? value.provider,
-      normalized.acp_options
-    ) ?? advancedOptionsError(value, inherited, options, unknown);
+      normalized.acp_options,
+      locale
+    ) ?? advancedOptionsError(value, inherited, options, unknown, locale);
   // Catalog refreshes cannot erase an explicit choice; ACP validates unknown support.
   const request = runtimeRequest(
     { value: { ...normalized, reasoning_effort: effort }, speed },

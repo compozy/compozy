@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
@@ -66,13 +68,14 @@ function resolveDeniedComputerProbeState(input: {
 
 function buildDeniedComputerSourceResult(
   rawSource: ComputerSessionsSource,
-  storeDenied: boolean
+  storeDenied: boolean,
+  locale: Locale
 ): ComputerSessionsSource {
   if (!storeDenied || rawSource.read === "denied") return rawSource;
   return {
     ...rawSource,
     read: "denied",
-    detail: computerReadDetail(null, "denied", false),
+    detail: computerReadDetail(null, "denied", false, locale),
     canOperate: false,
     canCreate: false,
     facets: undefined,
@@ -107,6 +110,8 @@ export function useDeniedComputerSource(
   probeFilters: SessionListFilters,
   options: DeniedComputerSourceOptions = true
 ): ComputerSessionsSource {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const store = useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
   const { storeDenied, probeQueries } = resolveDeniedComputerProbeState({
@@ -117,7 +122,7 @@ export function useDeniedComputerSource(
     store,
   });
   useQueries({ queries: probeQueries }, queryClient ?? NOOP_QUERY_CLIENT);
-  return buildDeniedComputerSourceResult(rawSource, storeDenied);
+  return buildDeniedComputerSourceResult(rawSource, storeDenied, locale);
 }
 
 /** Clear the denied computer even when the palette is the only mounted reader. */

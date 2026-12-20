@@ -54,7 +54,7 @@ func (e *bootstrapExecution) replaceOutdatedDesktopRuntime(status DaemonStatus, 
 		provenance: provenance, fromVersion: status.Version,
 		restart: restart,
 	}); err != nil {
-		return false, fmt.Errorf("cli: replace outdated desktop runtime: %w", err)
+		return false, wrapCLIError("cli: replace outdated desktop runtime", err)
 	}
 	// A newer runtime that rejects this app would otherwise restart from the same binary and strand the
 	// shell on version skew, so the bundled runtime must replace it.
@@ -66,7 +66,7 @@ func (e *bootstrapExecution) bootstrapUpdateRuntime() *cliUpdateRuntime {
 	runtime := newCLIUpdateRuntime(e.deps, e.homePaths)
 	runtime.restartProgress = func(progress contract.RestartProgress) {
 		if err := writeBootstrapMigrationProgress(e.cmd, progress); err != nil {
-			e.cmd.PrintErrf("cli: report runtime data upgrade progress: %v\n", err)
+			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime data upgrade progress: %v\n"), err)
 		}
 	}
 	return runtime
@@ -178,10 +178,9 @@ func (e *bootstrapExecution) pathRuntimeAcceptable(candidatePath string) bool {
 func (e *bootstrapExecution) validateUnownedInstalledRuntime(installedPath string) error {
 	versionText, err := e.probeRuntimeVersion(installedPath)
 	if err != nil {
-		return fmt.Errorf(
-			"cli: inspect unowned runtime at %q before launch (existing binary preserved): %w",
-			installedPath,
-			err,
+		return wrapCLIError(
+			"cli: inspect unowned runtime at %q before launch (existing binary preserved)",
+			err, installedPath,
 		)
 	}
 	return validateBootstrapCompatibility(
@@ -218,10 +217,10 @@ func probeBootstrapRuntimeVersionWithWaitDelay(
 		}
 		probeErrs = append(
 			probeErrs,
-			fmt.Errorf("%s: output did not contain a valid semantic version", strings.Join(args, " ")),
+			cliErrorf("%s: output did not contain a valid semantic version", strings.Join(args, " ")),
 		)
 	}
-	return "", fmt.Errorf("cli: probe runtime version for %q failed: %w", binaryPath, errors.Join(probeErrs...))
+	return "", wrapCLIError("cli: probe runtime version for %q failed", errors.Join(probeErrs...), binaryPath)
 }
 
 func parseBootstrapProbedVersion(output []byte) string {
@@ -260,15 +259,16 @@ func enrichBootstrapStartFailure(
 ) error {
 	tail := readBootstrapStdioTail(homePaths)
 	if tail != "" {
-		return fmt.Errorf(
-			"cli: runtime %q did not become ready after %d attempts (%s): %w",
-			runtimePath, attempts, tail, cause,
-		)
+		tail = " (" + tail + ")"
 	}
-	return fmt.Errorf(
-		"cli: runtime %q did not become ready after %d attempts: %w",
-		runtimePath, attempts, cause,
-	)
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		count, detail := fmt.Sprintf("%d attempts", attempts), cause.Error()
+		if format == OutputHuman {
+			count, detail = humanQuantity(int64(attempts), "1 attempt", "%s attempts"), humanCLIErrorText(cause)
+		}
+		message := format.label("cli: runtime %q did not become ready after %s")
+		return fmt.Sprintf(message, runtimePath, count) + tail + ": " + detail
+	}}
 }
 
 func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {

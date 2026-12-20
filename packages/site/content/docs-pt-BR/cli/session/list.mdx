@@ -1,0 +1,106 @@
+---
+title: "compozy session list"
+description: "Listar sessões"
+---
+
+## compozy session list
+
+Listar sessões
+
+### Sinopse
+
+Liste sessões. Por padrão, o comando oculta avaliadores do sistema que apenas emitem pareceres. Use --type system para incluí-los na auditoria. Outras sessões do sistema continuam visíveis.
+
+```
+compozy session list [flags]
+```
+
+### Exemplos
+
+```
+  # Listar sessões ativas
+  compozy session list
+
+  # Paginar todas as sessões de um agente no workspace
+  compozy session list --all --workspace checkout-api --agent reviewer --limit 25
+```
+
+### Opções
+
+```
+      --agent string                      Filtrar pelo nome exato da definição do agente
+      --agents stringArray                Filtrar pelo nome exato da definição do agente (repetível)
+      --agents-match string               Modo de correspondência do agente (is|is_not)
+      --all                               Incluir todos os estados de sessão se --state for omitido
+      --all-profiles                      Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces                    Listar sessões de todos os workspaces
+      --ancestor-scope string             Visibilidade dos ancestrais com --include-ancestors (matching|thread)
+      --archived                          Mostrar somente sessões arquivadas
+      --attention                         Mostrar somente sessões que exigem atenção do operador
+      --badge strings                     Filtrar por distintivo exato (repita ou separe por vírgula)
+      --column strings                    Filtrar colunas do quadro (needs_you|working|waiting|in_review|done)
+      --cursor string                     Continuar a partir de um next_cursor opaco
+      --exclude-label stringArray         Excluir este ID de etiqueta (repetível)
+  -h, --help                              ajuda para list
+      --hide-children                     Excluir sessões filhas e manter as derivações e continuações
+      --include-ancestors                 Incluir ancestrais da conversa fora da página
+      --include-archived                  Incluir sessões arquivadas
+      --include-health                    Incluir somente metadados de integridade nas sessões retornadas
+      --include-labels                    Incluir etiquetas da raiz e IDs dos responsáveis
+      --include-later                     Incluir sessões em Mais tarde
+      --kind stringArray                  Filtrar por categoria de sessão (root|child|subagent|always_on), repetível
+      --kind-match string                 Modo de correspondência da categoria da sessão (is|is_not)
+      --label stringArray                 Corresponder a este ID de etiqueta (repita para aceitar qualquer um por grupo)
+      --label-bucket string               Selecionar um ID de etiqueta ou none na visualização agrupada
+      --label-catalog-revision string     Exigir a revisão indicada do catálogo de etiquetas
+      --label-group-by string             Contar conversas por etiqueta neste ID de grupo
+      --label-sort-group string           Escolher um ID de grupo para ordenar por etiqueta
+      --label-sort-order stringArray      Fornecer cada ID ativo na ordem solicitada
+      --label-view string                 Paginar linhas ou conversas
+      --later                             Mostrar somente sessões em Mais tarde
+      --limit int                         Sessões por página (1-100)
+      --model stringArray                 Filtrar por provider/model ou provider/* (repetível)
+      --model-match string                Modo de correspondência do modelo (is|is_not)
+      --parent string                     Filtrar pelo ID exato da sessão pai
+      --pinned string                     Sessões fixadas e suas subárvores: only, exclude ou include (padrão)
+      --query string                      Buscar por ID da sessão, nome, agente ou provider
+      --resumable                         Mostrar somente sessões que permitem reconexão para retomada
+      --root string                       Filtrar pelo ID exato da sessão raiz (inclui a própria raiz)
+      --sort string                       Ordenar por recent, created, name, last_activity, attention, navigator, manual, label ou pinned (somente com --pinned)
+      --state string                      Filtrar por estado (starting|active|stopping|stopped)
+      --subagents string                  Visibilidade de sessões de subagentes (include|exclude|only) (padrão "include")
+      --summary                           Mostrar contagens exatas de pendências nos workspaces
+      --type string                       Filtrar por tipo de sessão (user|system|coordinator|spawned)
+      --unlabeled                         Corresponder a raízes sem etiquetas
+      --without-label-group stringArray   Aceitar apenas itens sem valor neste ID de grupo (repetível)
+      --workspace string                  Substituir filtro de workspace (ID, nome ou caminho)
+      --workspace-ids stringArray         Filtrar por ID do projeto ou @user com --all-workspaces (repetível)
+      --workspace-match string            Modo de correspondência do projeto (is|is_not). Exige --all-workspaces e --workspace-ids
+      --worktree string                   Filtrar pelo ID exato da worktree
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session list -o json
+```

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
 import { OsSplitSeam } from "@/systems/os";
@@ -22,12 +24,17 @@ interface LayoutCanvasSeamProps {
  * shows both shares, brand-coloured when they sit on a detent.
  */
 export function LayoutCanvasSeam({ root, split, index, onChange }: LayoutCanvasSeamProps) {
+  const locale = useLocale();
+
   const model = useLayoutDraftSeam(root, split, index, onChange);
   const row = split.axis === "horizontal";
 
   return (
     <OsSplitSeam
-      aria-valuetext={`${model.leadingLabel} and ${model.trailingLabel}`}
+      aria-valuetext={m.settings_layout_leading_label_and_trailing_label(
+        { leading_label: model.leadingLabel, trailing_label: model.trailingLabel },
+        { locale }
+      )}
       axis={split.axis}
       data-testid={`layout-canvas-seam-${split.id}-${index}`}
       state={model.dragging ? "drag" : undefined}

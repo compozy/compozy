@@ -1,0 +1,55 @@
+---
+title: "compozy session unpin"
+description: "Desafixar uma sessão para que volte à posição original na lista"
+---
+
+## compozy session unpin
+
+Desafixar uma sessão para que volte à posição original na lista
+
+### Sinopse
+
+Desafixe uma sessão. Ela e suas sessões filhas voltam à posição anterior no grupo de projeto ou na pasta. Desafixar uma sessão que já estava solta não altera nada.
+
+```
+compozy session unpin <id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session unpin sess-123
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para unpin
+      --workspace string   ID, nome ou caminho do workspace ou @user. O padrão é o workspace da sessão.
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session unpin <id> -o json
+```

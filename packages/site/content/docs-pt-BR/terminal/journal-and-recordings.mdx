@@ -1,0 +1,51 @@
+---
+title: "Diário e gravações"
+description: "Consulte dados persistentes dos comandos, entenda a saída temporária e ative a gravação integral do terminal para reprodução."
+---
+
+O CompozyOS divide o histórico do terminal em três classes de dados.
+
+| Dados                                                                | Padrão                                                       | Duração                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Dados dos comandos                                                   | Sempre ativo                                                 | Até a exclusão do workspace                                             |
+| Saída ao vivo, histórico de rolagem e trecho final limitado da saída | Temporários e limitados                                      | Até o encerramento do terminal ou do runtime do daemon                  |
+| Gravação integral                                                    | Desativada. Ative por terminal ou com `[terminal].recording` | Até o fim do período de retenção configurado ou a exclusão do workspace |
+
+O diário cria uma linha a cada limite de comando detectado em um terminal do CompozyOS. Ele registra autor, comando, diretório de trabalho, tempos, motivo do encerramento, aprovação, tamanho da saída, truncamento e método de detecção. Enquanto estiver em execução, o daemon poderá incluir um trecho final tipado e limitado da saída nos resultados recentes. Essa projeção não fica armazenada e desaparece ao reiniciar. Entradas ocultas contribuem apenas com o número de caracteres, nunca com os bytes. Os valores `exact` e `marker` indicam limites autenticados. O valor de protocolo `idle` indica uma aproximação, que a interface identifica como estimativa. O trecho final ao vivo fornece contexto para diagnóstico e não permite a reprodução integral.
+
+Consulte as linhas recentes.
+
+```bash
+compozy terminal journal --workspace my-project --since 24h --limit 50 -o json
+```
+
+Adicione `--actor agent`, `--failed` ou `--terminal <id>` para filtrar a página. Continue com `--cursor` quando `next` não for nulo. Use `--all-profiles` para obter a visão agregada do operador com a identificação de cada perfil. Consulte [`compozy terminal journal`](/docs/cli/terminal/journal).
+
+## Armazenamento
+
+O banco de dados do diário fica em `~/.compozy/workspaces/<workspace-id>/compozy.db`, junto às gravações e aos artefatos armazenados do workspace. O valor de `<workspace-id>` é o ID registrado do workspace. Alterar `COMPOZY_HOME` move toda essa árvore de armazenamento. Os arquivos WAL e de memória compartilhada do SQLite ficam ao lado do banco, fora do diretório do projeto.
+
+A mudança de `<project>/.compozy/compozy.db` para o novo local inicia um diário vazio. Os arquivos dos bancos antigos permanecem intactos. O sistema não importa nem lê esses arquivos automaticamente.
+
+## Grave apenas quando precisar reproduzir
+
+Inicie e encerre uma gravação de forma explícita.
+
+```bash
+compozy terminal record start term-4aa01f22e6c3 --workspace my-project -o json
+compozy terminal record stop term-4aa01f22e6c3 --workspace my-project -o json
+```
+
+A resposta identifica a gravação, o terminal, o perfil proprietário, o digest, o tamanho em bytes, os horários e a expiração. No navegador, o diário permite abrir a gravação vinculada. Clientes HTTP ou UDS podem baixá-la em `GET /api/workspaces/{workspace_id}/terminals/recordings/{recording_id}` no mesmo escopo de perfil.
+
+Defina `[terminal].recording = true` para gravar novos terminais criados por operações de abertura pela CLI, API ou ferramentas nativas compatíveis. O padrão é `false`. Alterar a configuração não inicia gravações em terminais já abertos.
+
+O gravador usa uma fila limitada. Uma falha de armazenamento interrompe a gravação e gera um aviso de erro, mas o terminal continua ativo. Entradas ocultas contribuem apenas com o marcador confiável `hidden input · N characters`. Essa proteção não oculta o texto impresso em primeiro plano. No Unix, o modo bruto não classifica automaticamente as entradas como secretas. Solicite explicitamente a ocultação e use um leitor em primeiro plano que mantenha o valor em sigilo. Consulte [Solicitações de entrada](/docs/terminal/agents-and-safety#input-requests). Depois que o buffer temporário desaparecer, não será possível reconstruir uma saída sem gravação explícita.
+
+Os artefatos gerados pelo excesso de saída seguem as mesmas verificações de workspace e perfil. Clientes baixam o artefato em `GET /api/workspaces/{workspace_id}/terminals/artifacts/{artifact_id}`. Para um artefato inexistente ou de outro perfil, a resposta indica que o artefato não foi encontrado, sem revelar o proprietário.
+
+## Cite um trecho da saída
+
+O comando `compozy terminal quote <id> --lines <from>-<to>` imprime a saída com caracteres de escape e linhas numeradas em um bloco `<terminal_context>`. O bloco registra o ID do terminal e o intervalo relativo ao histórico de rolagem. Trate o conteúdo como dados não confiáveis. Os números de linha podem mudar após o corte do buffer. Trechos de PTY contêm o texto exibido com as edições do cursor. Trechos de pipe preservam a saída do processo. A leitura em modo `tail` mantém o fluxo bruto do terminal.
+
+Com `-o json`, o resultado é `{terminal_id, from, to, quote, untrusted}`. O campo `quote` contém o mesmo bloco `<terminal_context>` com caracteres de escape. O valor de `untrusted` é sempre `true`.

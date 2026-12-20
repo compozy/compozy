@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   cn,
   Progress,
@@ -12,9 +15,14 @@ import type { ComputerLoadFixture } from "../mocks/remote-computers-fixtures";
 
 const GB = 1024 * 1024 * 1024;
 
-function formatGb(bytes: number): string {
+function formatGb(bytes: number, locale: Locale): string {
   const gb = bytes / GB;
-  return gb >= 100 ? `${Math.round(gb)}` : gb.toFixed(1);
+  const digits = gb >= 100 ? 0 : 1;
+  return gb.toLocaleString(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
 }
 
 export interface ComputerLoadMeterProps {
@@ -31,6 +39,8 @@ export interface ComputerLoadMeterProps {
  * Unsampled or stale telemetry reads "Unsampled", never "0%".
  */
 export function ComputerLoadMeter({ load, computerName, className }: ComputerLoadMeterProps) {
+  const locale = useLocale();
+
   if (!load || load.stale) {
     return (
       <span
@@ -45,7 +55,7 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
           aria-hidden="true"
           className="inline-block h-1 w-9 shrink-0 rounded-full bg-surface-2"
         />
-        <span>Unsampled</span>
+        <span>{m.computers_unsampled({}, { locale })}</span>
       </span>
     );
   }
@@ -55,14 +65,19 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
   const memUsedRatio = load.memTotalBytes > 0 ? memUsedBytes / load.memTotalBytes : 0;
   const memPct = Math.max(0, Math.min(100, Math.round(memUsedRatio * 100)));
   const peakPct = Math.max(cpuPct, memPct);
-  const subject = computerName ? `${computerName} load` : "Computer load";
+  const subject = computerName
+    ? m.computers_computer_name_load({ computer_name: computerName }, { locale })
+    : m.computers_computer_load({}, { locale });
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <button
-            aria-label={`${subject}: ${peakPct}% load (CPU ${cpuPct}%, memory ${memPct}%)`}
+            aria-label={m.computers_subject_peak_pct_load_cpu_cpu_pct_memory(
+              { subject, peak_pct: peakPct, cpu_pct: cpuPct, mem_pct: memPct },
+              { locale }
+            )}
             className={cn(
               "inline-flex cursor-default items-center gap-1.5 rounded-xs text-eyebrow text-muted-foreground tabular-nums transition-colors duration-base hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none",
               className
@@ -82,7 +97,10 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
             style={{ width: `${Math.max(6, peakPct)}%` }}
           />
         </span>
-        <span>{peakPct}% load</span>
+        <span>
+          {peakPct}
+          {m.computers_load({}, { locale })}
+        </span>
       </TooltipTrigger>
       <TooltipContent
         align="center"
@@ -92,18 +110,36 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
         <Progress tone="brand" value={cpuPct}>
           <ProgressLabel className="text-eyebrow">CPU</ProgressLabel>
           <ProgressValue className="text-eyebrow">
-            {() => `${cpuPct}% · ${load.cpuCount} cores`}
+            {() =>
+              m.computers_cpu_pct_cpu_count_cores(
+                { cpu_pct: cpuPct, cpu_count: load.cpuCount },
+                { locale }
+              )
+            }
           </ProgressValue>
         </Progress>
         <Progress tone="brand" value={memPct}>
-          <ProgressLabel className="text-eyebrow">Memory</ProgressLabel>
+          <ProgressLabel className="text-eyebrow">
+            {m.computers_memory({}, { locale })}
+          </ProgressLabel>
           <ProgressValue className="text-eyebrow">
-            {() => `${formatGb(load.memAvailableBytes)} / ${formatGb(load.memTotalBytes)} GB free`}
+            {() =>
+              m.computers_format_gb_format_gb_1_gb_free(
+                {
+                  format_gb: String(formatGb(load.memAvailableBytes, locale)),
+                  format_gb_1: String(formatGb(load.memTotalBytes, locale)),
+                },
+                { locale }
+              )
+            }
           </ProgressValue>
         </Progress>
         <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line-soft pt-1.5 text-badge text-subtle tabular-nums">
-          <span>Host capacity</span>
-          <span>Sampled {load.sampledAgoLabel}</span>
+          <span>{m.computers_host_capacity({}, { locale })}</span>
+          <span>
+            {m.computers_sampled({}, { locale })}
+            {load.sampledAgoLabel}
+          </span>
         </div>
       </TooltipContent>
     </Tooltip>

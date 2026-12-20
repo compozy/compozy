@@ -1,0 +1,59 @@
+---
+title: "compozy workspace remove"
+description: "Remover o registro do workspace e o histórico de sessões paradas"
+---
+
+## compozy workspace remove
+
+Remover o registro do workspace e o histórico de sessões paradas
+
+### Sinopse
+
+Remova o registro do workspace e o histórico das sessões paradas.
+
+Se não for possível ler um layout de desktop salvo, a remoção fica pendente. O comando imprime o
+perfil e o projeto com falha no layout (HTTP 503, código window_manager_unavailable) e retorna um código
+diferente de zero. Quando o layout voltar a ser legível, execute novamente com o ID do workspace para concluir a remoção.
+
+```
+compozy workspace remove <name-or-id> [flags]
+```
+
+### Exemplos
+
+```
+  # Remover o registro de um workspace pelo nome
+  compozy workspace remove checkout-api
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para remove
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy workspace remove <name-or-id> -o json
+```

@@ -1,0 +1,42 @@
+---
+title: "compozy tool approvals"
+description: "Gerenciar decisões salvas de aprovação de ferramentas nativas"
+---
+
+## compozy tool approvals
+
+Gerenciar decisões salvas de aprovação de ferramentas nativas
+
+### Opções
+
+```
+  -h, --help   ajuda para approvals
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                          | Descrição                                                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [compozy tool approvals list](/docs/cli/tool/approvals/list)     | Listar decisões salvas de aprovação de ferramentas nativas                         |
+| [compozy tool approvals revoke](/docs/cli/tool/approvals/revoke) | Revogar uma decisão salva de aprovação de ferramenta nativa                        |
+| [compozy tool approvals set](/docs/cli/tool/approvals/set)       | Definir uma decisão explícita de aprovação para todo o agente ou toda a ferramenta |

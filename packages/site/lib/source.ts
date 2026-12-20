@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from "react";
 import { loader } from "fumadocs-core/source";
-import { docs } from "@/lib/docs-collection";
+import { docs, portugueseDocs } from "@/lib/docs-collection";
 import { DOCS_ICONS } from "./docs-icons";
 import { assertDocsTreeComplete } from "./docs-navigation";
 import { overviewPageTransformer } from "./docs-overview-tree";
@@ -21,3 +21,11 @@ export const docsSource = loader(docs.toFumadocsSource(), {
 });
 
 assertDocsTreeComplete(docsSource.pageTree);
+
+export const portugueseSource = loader(portugueseDocs.toFumadocsSource(), {
+  baseUrl: "/docs",
+  icon: iconResolver,
+  pageTree: { transformers: [overviewPageTransformer("Visão geral")] },
+});
+
+assertDocsTreeComplete(portugueseSource.pageTree);

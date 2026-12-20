@@ -14,12 +14,12 @@ func automationSuggestionBundle(item *SuggestionRecord) outputBundle {
 				{Label: "ID", Value: stringOrDash(item.ID)},
 				{Label: automationNameValue, Value: stringOrDash(item.Payload.Name)},
 				{Label: automationWorkspaceValue, Value: stringOrDash(item.WorkspaceID)},
-				{Label: automationStatusValue, Value: stringOrDash(string(item.Status))},
-				{Label: automationSourceValue, Value: stringOrDash(string(item.Source))},
-				{Label: automationScheduleValue, Value: stringOrDash(formatAutomationSchedule(item.Payload.Schedule))},
+				{Label: automationStatusValue, Value: stringOrDash(humanAutomationValue(string(item.Status)))},
+				{Label: automationSourceValue, Value: stringOrDash(humanAutomationValue(string(item.Source)))},
+				{Label: automationScheduleValue, Value: stringOrDash(humanAutomationSchedule(item.Payload.Schedule))},
 				{Label: automationAgentValue, Value: stringOrDash(item.Payload.AgentName)},
-				{Label: automationCreatedValue, Value: stringOrDash(formatTime(item.CreatedAt))},
-				{Label: "Resolved", Value: stringOrDash(formatOptionalTime(item.ResolvedAt))},
+				{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
+				{Label: "Resolved", Value: stringOrDash(humanTimePtr(item.ResolvedAt))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -46,8 +46,13 @@ func automationSuggestionListBundle(response AutomationSuggestionListRecord) out
 		[]string{"id", automationNameKey, automationStatusKey, automationScheduleKey, automationAgentNameKey},
 		func(item contract.AutomationSuggestionPayload) []string {
 			return []string{
-				stringOrDash(item.ID), stringOrDash(item.Payload.Name), stringOrDash(string(item.Status)),
-				stringOrDash(formatAutomationSchedule(item.Payload.Schedule)), stringOrDash(item.Payload.AgentName),
+				stringOrDash(
+					item.ID,
+				),
+				stringOrDash(item.Payload.Name),
+				stringOrDash(humanAutomationValue(string(item.Status))),
+				stringOrDash(humanAutomationSchedule(item.Payload.Schedule)),
+				stringOrDash(item.Payload.AgentName),
 			}
 		},
 		func(item contract.AutomationSuggestionPayload) []string {
@@ -67,12 +72,12 @@ func automationSuggestionAcceptanceBundle(response *AutomationSuggestionAcceptan
 				renderHumanSection("Accepted Automation Suggestion", []keyValue{
 					{Label: "ID", Value: response.Suggestion.ID},
 					{Label: automationNameValue, Value: response.Suggestion.Payload.Name},
-					{Label: automationStatusValue, Value: string(response.Suggestion.Status)},
+					{Label: automationStatusValue, Value: humanAutomationValue(string(response.Suggestion.Status))},
 				}),
 				renderHumanSection("Created Job", []keyValue{
 					{Label: "ID", Value: response.Job.ID},
 					{Label: automationNameValue, Value: response.Job.Name},
-					{Label: automationEnabledValue, Value: strconv.FormatBool(response.Job.Enabled)},
+					{Label: automationEnabledValue, Value: humanBool(response.Job.Enabled)},
 				}),
 			), nil
 		},

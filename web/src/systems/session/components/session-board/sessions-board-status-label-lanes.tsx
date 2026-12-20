@@ -1,12 +1,11 @@
-import { Ban, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
+import { ChevronRight } from "@compozy/ui/icons";
 import { use } from "react";
-
 import { Alert, AlertActions, AlertDescription, Button, Icon, Pill, cn } from "@compozy/ui";
-
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
-
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -61,6 +60,7 @@ import {
   StatusLaneDropHint,
   StatusLaneMoveProvider,
 } from "./sessions-board-status-label-lane-moves";
+import { StatusLabelLaneAlerts } from "./sessions-board-status-label-lane-alerts";
 
 const EMPTY_FILTERS: SessionListFilters = {};
 
@@ -139,44 +139,6 @@ function computeStatusLaneShownIds({
   );
 }
 
-function StatusLabelLaneAlerts({
-  testId,
-  deniedNames,
-  uncountedNames,
-  displayCount,
-}: {
-  testId: string;
-  deniedNames: readonly string[];
-  uncountedNames: readonly string[];
-  displayCount: number | undefined;
-}) {
-  return (
-    <>
-      {deniedNames.length > 0 ? (
-        <Alert
-          className="w-auto px-2.5 py-1.5"
-          data-testid={`${testId}-denied`}
-          role="status"
-          variant="warning"
-        >
-          <Ban aria-hidden="true" />
-          <AlertDescription>
-            Access denied for {deniedNames.join(", ")}. Its sessions are hidden from this lane.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
-        <Alert className="w-auto px-2.5 py-1.5" data-testid={`${testId}-uncounted`} role="status">
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription>
-            Partial counts · Not counted: {uncountedNames.join(", ")}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-    </>
-  );
-}
-
 function SessionsBoardStatusLabelLaneRow({
   lane,
   laneIndex,
@@ -222,6 +184,8 @@ function SessionsBoardStatusLabelLaneRow({
   boardPartial: boolean;
   moves: BoardStatusLaneLabelMoves;
 }) {
+  const locale = useLocale();
+
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
   const parentComputerMap = use(SessionListComputerContext);
@@ -253,7 +217,7 @@ function SessionsBoardStatusLabelLaneRow({
     unavailableSpecKeys: unavailableSpecs,
   });
   const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
-  const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial);
+  const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial, locale);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
   const mergedComputerMap = mergeLaneComputerMap(parentComputerMap, computerBySessionId);
   const allLaneSessions = activeColumns.flatMap(col => col.sessions);
@@ -302,7 +266,11 @@ function SessionsBoardStatusLabelLaneRow({
             />
             {lane.color ? <Pill.Dot color={lane.color} /> : null}
             <span className="min-w-0 truncate">{lane.name}</span>
-            {lane.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+            {lane.archived ? (
+              <span className="text-micro text-subtle">
+                {m.session_board_archived({}, { locale })}
+              </span>
+            ) : null}
             {lane.sourceQualification ? (
               <span className="text-micro text-subtle">{lane.sourceQualification}</span>
             ) : null}
@@ -380,6 +348,8 @@ export function SessionsBoardStatusLabelLanes({
   offline = false,
   rankOffset = 0,
 }: SessionsBoardStatusLabelLanesProps) {
+  const locale = useLocale();
+
   const writableComputers = use(SessionWritableComputersContext);
   const parentComputerMap = use(SessionListComputerContext);
   const model = useSessionsBoardStatusLabelLanes({
@@ -416,7 +386,8 @@ export function SessionsBoardStatusLabelLanes({
       <div className="p-4">
         <Alert role="status" variant="warning" data-testid="board-label-lanes-invalid">
           <AlertDescription>
-            {invalidation.reason ?? "This label group is no longer available for grouping."}
+            {invalidation.reason ??
+              m.session_board_this_label_group_is_no_longer_available_for_2({}, { locale })}
           </AlertDescription>
           <AlertActions>
             <Button
@@ -424,7 +395,7 @@ export function SessionsBoardStatusLabelLanes({
               variant="secondary"
               onClick={() => onLabelViewChange({ ...labelView, groupBy: null })}
             >
-              Restore grouping
+              {m.session_board_restore_grouping({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
@@ -441,7 +412,10 @@ export function SessionsBoardStatusLabelLanes({
 
   return (
     <div
-      aria-label={`Sessions grouped by ${model.groupTitle}`}
+      aria-label={m.session_board_sessions_grouped_by_group_title(
+        { group_title: model.groupTitle },
+        { locale }
+      )}
       className={SESSIONS_BOARD_LANES}
       data-group-by={`label:${model.groupNameKey}`}
       data-testid="sessions-board-label-lanes"
@@ -460,8 +434,14 @@ export function SessionsBoardStatusLabelLanes({
             data-testid="sessions-board-lanes-empty"
           >
             {model.offline
-              ? `No cached matching sessions in ${model.groupTitle}.`
-              : `No matching sessions in ${model.groupTitle}.`}
+              ? m.session_board_no_cached_matching_sessions_in_group_title(
+                  { group_title: model.groupTitle },
+                  { locale }
+                )
+              : m.session_board_no_matching_sessions_in_group_title(
+                  { group_title: model.groupTitle },
+                  { locale }
+                )}
           </p>
         )
       ) : (

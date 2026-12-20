@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -44,6 +46,8 @@ function errorText(error: unknown, fallback: string): string {
  * The in-flight state is the mutation cache's, so every menu reading a scope agrees.
  */
 export function useArchiveStopped(profile: string, computerId?: ComputerId): ArchiveStoppedModel {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const resolvedComputer = normalizeComputerId(computerId);
   const keys = sessionKeys.forComputer(resolvedComputer);
@@ -88,7 +92,7 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
       onProgress: () => {},
     }).then(results => {
       refreshLists();
-      const outcome = archiveStoppedUndoOutcome(report, results);
+      const outcome = archiveStoppedUndoOutcome(report, results, locale);
       if (outcome.ok) toast.success(outcome.title);
       else toast.error(outcome.title, { description: outcome.description });
     });
@@ -102,10 +106,15 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
         : archiveStoppedSessions(run.profile, run.scope),
     onSuccess: (report, run) => {
       refreshLists();
-      const outcome = archiveStoppedOutcome(report);
-      const action = { label: "Undo", onClick: () => undo(report, run.profile, run.computerId) };
+      const outcome = archiveStoppedOutcome(report, locale);
+      const action = {
+        label: m.session_actions_undo({}, { locale }),
+        onClick: () => undo(report, run.profile, run.computerId),
+      };
       if (outcome.kind === "empty") {
-        toast.message("No stopped threads to archive", { description: outcome.description });
+        toast.message(m.session_actions_no_stopped_threads_to_archive({}, { locale }), {
+          description: outcome.description,
+        });
       } else if (outcome.kind === "archived") {
         toast.success(outcome.title, { description: outcome.description, action });
       } else {
@@ -115,7 +124,10 @@ export function useArchiveStopped(profile: string, computerId?: ComputerId): Arc
         });
       }
     },
-    onError: error => toast.error(errorText(error, "Couldn't archive stopped threads")),
+    onError: error =>
+      toast.error(
+        errorText(error, m.session_actions_couldnt_archive_stopped_threads({}, { locale }))
+      ),
   });
 
   const running = (scope: ArchiveStoppedScope) => inFlight.includes(archiveStoppedScopeKey(scope));

@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import type {
   LoopCatalogAggregate,
   LoopCatalogEntry,
@@ -6,7 +7,7 @@ import type {
   useLoops,
   useLoopsAggregate,
 } from "@/systems/loops";
-import { DESTINATION_COPY, type DataScope, type WorkspaceBadgeIdentity } from "@/systems/workspace";
+import { destinationCopy, type DataScope, type WorkspaceBadgeIdentity } from "@/systems/workspace";
 
 type LoopsQuery = ReturnType<typeof useLoops>;
 type LoopsBatchQuery = ReturnType<typeof useLoopsAggregate>;
@@ -88,9 +89,13 @@ export function loopsCatalogQueryState(
 }
 
 /** The scope name shown by the catalog: All projects, User, or the project. */
-export function loopsWorkspaceLabel(scope: DataScope | null, projectName: string): string {
-  if (scope?.kind === "all") return DESTINATION_COPY.allProjects;
-  if (scope?.kind === "user") return DESTINATION_COPY.user;
+export function loopsWorkspaceLabel(
+  scope: DataScope | null,
+  projectName: string,
+  locale: Locale
+): string {
+  if (scope?.kind === "all") return destinationCopy(locale).allProjects;
+  if (scope?.kind === "user") return destinationCopy(locale).user;
   return projectName;
 }
 

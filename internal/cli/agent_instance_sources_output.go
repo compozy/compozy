@@ -7,13 +7,14 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/heartbeat"
+	sourcepkg "github.com/compozy/compozy/internal/heartbeat/source"
 )
 
 func sourceItemCount(n int64) string {
 	if n == 1 {
 		return "1 item"
 	}
-	return fmt.Sprintf("%d items", n)
+	return fmt.Sprintf(humanLabel("%s items"), humanNumber(n))
 }
 
 func instanceSourcesText(instance contract.AgentInstancePayload) string {
@@ -21,18 +22,18 @@ func instanceSourcesText(instance contract.AgentInstancePayload) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Sources\n")
+	b.WriteString(humanLabel("Sources\n"))
 	for _, source := range instance.Sources {
-		fmt.Fprintf(&b, "  %s  %s  %s", source.ID, instanceSourceRef(source), source.Status)
+		fmt.Fprintf(&b, "  %s  %s  %s", source.ID, instanceSourceRef(source), humanLabel(source.Status))
 		if source.Error != nil {
-			fmt.Fprintf(&b, "  %s: %s", source.Error.Code, source.Error.Detail)
+			fmt.Fprintf(&b, "  %s", heartbeatSourceErrorText(source.Error))
 			if source.FailureStreak > 0 {
-				fmt.Fprintf(&b, " (%d in a row)", source.FailureStreak)
+				b.WriteString(humanQuantity(source.FailureStreak, " (1 in a row)", " (%s in a row)"))
 			}
 		} else if source.Status == "ok" {
 			fmt.Fprintf(&b, "  %s", sourceItemCount(source.LastItemCount))
 			if polled, err := time.Parse(time.RFC3339, source.LastPolledAt); err == nil {
-				fmt.Fprintf(&b, "  polled %s", polled.Format("15:04"))
+				fmt.Fprintf(&b, humanLabel("  polled %s"), polled.Format("15:04"))
 			}
 		}
 		b.WriteByte('\n')
@@ -53,32 +54,56 @@ func instanceCheckText(
 	states []heartbeat.HeartbeatSourceStatus,
 ) string {
 	if result.Gate == "source_poll_in_flight" {
-		return fmt.Sprintf("Not started: a source check is already running for %s (source_poll_in_flight)\n", target)
+		return fmt.Sprintf(
+			humanLabel("Not started: a source check is already running for %s (source_poll_in_flight)\n"),
+			target,
+		)
 	}
 	var b strings.Builder
 	if len(result.Sources) == 0 {
-		fmt.Fprintf(&b, "%s%s\n", result.Gate, result.OccurrenceID)
+		gate := humanLabel(result.Gate)
+		if gate != result.Gate {
+			gate += " (" + result.Gate + ")"
+		}
+		fmt.Fprintf(&b, "%s%s\n", gate, result.OccurrenceID)
 	} else {
 		wouldRun := "no"
 		if result.Gate == "would_run" || result.OccurrenceID != "" {
 			wouldRun = yesFlagName
 		}
-		fmt.Fprintf(&b, "Would run: %s\nSources:\n", wouldRun)
+		fmt.Fprintf(&b, humanLabel("Would run: %s\nSources:\n"), humanLabel(wouldRun))
 		refs := make(map[string]string, len(states))
 		for _, state := range states {
 			refs[state.ID] = instanceSourceRef(state)
 		}
 		for _, source := range result.Sources {
-			fmt.Fprintf(&b, "  %s  %s  %s  %s  (%d ms)\n",
-				source.ID, refs[source.ID], source.Result, sourceItemCount(int64(source.Items)), source.DurationMS)
+			fmt.Fprintf(
+				&b,
+				"  %s  %s  %s  %s  (%s ms)\n",
+				source.ID,
+				refs[source.ID],
+				humanLabel(source.Result),
+				sourceItemCount(int64(source.Items)),
+				humanNumber(source.DurationMS),
+			)
 			if source.Error != nil {
-				fmt.Fprintf(&b, "    %s: %s\n", source.Error.Code, source.Error.Detail)
+				fmt.Fprintf(&b, "    %s\n", heartbeatSourceErrorText(source.Error))
 			}
 		}
-		b.WriteString("Digest:\n")
+		b.WriteString(humanLabel("Digest:\n"))
 	}
 	for _, item := range result.Digest {
 		fmt.Fprintf(&b, "  %s  %s\n", item.Key, item.Summary)
 	}
 	return b.String()
+}
+
+// Only exact daemon code and detail pairs are localized. Script stderr stays intact.
+func heartbeatSourceErrorText(failure *sourcepkg.Error) string {
+	if usePortuguese() {
+		if detail, ok := portugueseOutput()[failure.Error()]; ok {
+			return string(failure.Code) + ": " + detail
+		}
+	}
+	return failure.Error()
 }

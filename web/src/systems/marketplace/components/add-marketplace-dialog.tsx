@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Check } from "@compozy/ui/icons";
 
 import {
@@ -40,6 +42,8 @@ export interface AddMarketplaceDialogProps {
  * successful check of the current reference and name.
  */
 export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketplaceDialogProps) {
+  const locale = useLocale();
+
   const form = useAddMarketplaceForm({ onOpenChange, onAdded });
 
   return (
@@ -57,19 +61,22 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
           }}
         >
           <DialogHeader variant="ruled">
-            <DialogTitle>Add a plugin marketplace</DialogTitle>
+            <DialogTitle>{m.marketplace_add_a_plugin_marketplace({}, { locale })}</DialogTitle>
             <DialogDescription>
-              CompozyOS reads its plugin list and shows the plugins in the Marketplace. Nothing
-              installs until you choose to.
+              {m.marketplace_compozyos_reads_its_plugin_list_and_shows_the({}, { locale })}
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
             <Field data-invalid={form.refInvalid ? true : undefined}>
               <FieldHeader>
-                <FieldLabel htmlFor={REF_ID}>GitHub repository or folder</FieldLabel>
-                <HelpTip label="What the repository needs">
-                  The repository needs a <MonoId value="marketplace.json" /> at its root or under{" "}
+                <FieldLabel htmlFor={REF_ID}>
+                  {m.marketplace_github_repository_or_folder({}, { locale })}
+                </FieldLabel>
+                <HelpTip label={m.marketplace_what_the_repository_needs({}, { locale })}>
+                  {m.marketplace_the_repository_needs_a({}, { locale })}{" "}
+                  <MonoId value="marketplace.json" />{" "}
+                  {m.marketplace_at_its_root_or_under({}, { locale })}{" "}
                   <MonoId value=".claude-plugin/" />.
                 </HelpTip>
               </FieldHeader>
@@ -83,7 +90,10 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
                 id={REF_ID}
                 onBlur={form.check}
                 onChange={form.editRef}
-                placeholder="owner/repo · https://github.com/owner/repo · /path/to/folder"
+                placeholder={m.marketplace_owner_repo_https_github_com_owner_repo_path(
+                  {},
+                  { locale }
+                )}
                 spellCheck={false}
                 value={form.draft.ref}
               />
@@ -92,7 +102,7 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
             {form.showNameField ? (
               <Field data-invalid={form.nameInvalid ? true : undefined}>
                 <FieldHeader>
-                  <FieldLabel htmlFor={NAME_ID}>Name</FieldLabel>
+                  <FieldLabel htmlFor={NAME_ID}>{m.marketplace_name({}, { locale })}</FieldLabel>
                 </FieldHeader>
                 <Input
                   aria-describedby={`${NAME_ID}-hint`}
@@ -109,7 +119,7 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
                   value={form.draft.name}
                 />
                 <FieldDescription id={`${NAME_ID}-hint`}>
-                  Optional. Leave empty to use the repository or folder name.
+                  {m.marketplace_optional_leave_empty_to_use_the_repository_or({}, { locale })}
                 </FieldDescription>
               </Field>
             ) : null}
@@ -121,7 +131,7 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3.5" />
-                Reading the plugin list…
+                {m.marketplace_reading_the_plugin_list({}, { locale })}
               </p>
             ) : null}
 
@@ -130,14 +140,18 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
                 data-testid="add-marketplace-found"
                 description={
                   <>
-                    Read from <MonoId value={form.found.document_path} />.
+                    {m.marketplace_read_from({}, { locale })}{" "}
+                    <MonoId value={form.found.document_path} />.
                     {form.found.plugins === 0
-                      ? " Nothing will show in the Marketplace until this list has plugins."
+                      ? m.marketplace_nothing_will_show_in_the_marketplace_until_this(
+                          {},
+                          { locale }
+                        )
                       : null}
                   </>
                 }
                 icon={Check}
-                title={previewSummary(form.found)}
+                title={previewSummary(form.found, locale)}
                 tone="success"
               />
             ) : null}
@@ -154,7 +168,7 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
           <DialogFooter variant="ruled">
             {form.found ? (
               <span className="mr-auto text-form-hint text-subtle">
-                Refreshes with the catalog.
+                {m.marketplace_refreshes_with_the_catalog({}, { locale })}
               </span>
             ) : null}
             <Button
@@ -164,11 +178,13 @@ export function AddMarketplaceDialog({ open, onOpenChange, onAdded }: AddMarketp
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.marketplace_cancel({}, { locale })}
             </Button>
             <Button data-testid="add-marketplace-submit" disabled={!form.canAdd} type="submit">
               {form.isPending ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
-              {form.isPending ? "Adding…" : "Add marketplace"}
+              {form.isPending
+                ? m.marketplace_adding({}, { locale })
+                : m.marketplace_add_marketplace({}, { locale })}
             </Button>
           </DialogFooter>
         </form>
@@ -187,6 +203,8 @@ function AddMarketplaceFailureNotice({
   disabled: boolean;
   onUseSuggestedName: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   const suggested = failure.suggestedName;
   return (
     <ActionResultBanner
@@ -200,7 +218,7 @@ function AddMarketplaceFailureNotice({
             type="button"
             variant="secondary"
           >
-            Use {suggested}
+            {m.marketplace_use({}, { locale })} {suggested}
           </Button>
         ) : undefined
       }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useContext } from "react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 
@@ -7,7 +8,7 @@ import { useProfileReadScope } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
 import {
-  SESSION_BOARD_COLUMNS,
+  sessionBoardColumns,
   type SessionBoardColumnId,
   type SessionBoardPayload,
 } from "../lib/session-board-contract";
@@ -137,6 +138,8 @@ export function useSessionsBoardColumns(
   computerId: ComputerId = LOCAL_COMPUTER_ID,
   offline = false
 ): SessionsBoardColumnView[] {
+  const locale = useLocale();
+
   const queryClient = useContext(QueryClientContext);
   const computerDenialStore = useUnlabeledCatalogDenialStore(
     queryClient,
@@ -174,7 +177,7 @@ export function useSessionsBoardColumns(
   });
   const counts = active && !facets.isError ? facets.data?.facets.board : undefined;
   const pages = { needs_you: needsYou, working, waiting, in_review: inReview, done };
-  return SESSION_BOARD_COLUMNS.map(({ id, label }) => {
+  return sessionBoardColumns(locale).map(({ id, label }) => {
     const colPage = pages[id];
     const hideStaleCount =
       (labeled && colPage.failure !== null) || colPage.denied === true || computerDenied;
@@ -222,6 +225,8 @@ export function useSessionsBoard({
   labelView?: SessionLabelViewState;
   enabled?: boolean;
 }): SessionsBoardView {
+  const locale = useLocale();
+
   const profileScope = useProfileReadScope();
   const { params, aggregate } = profileScope;
   const { registeredWorkspaces } = useActiveWorkspace();
@@ -368,34 +373,37 @@ export function useSessionsBoard({
     targetComputerId
   );
 
-  return assembleSessionsBoardView({
-    scope,
-    params,
-    orderComputers: order.computers,
-    breadth,
-    effectiveGroupBy,
-    grouped,
-    banded,
-    togetherGrouped,
-    labelCanvasOwned,
-    singleGroupingActive,
-    emptyRemoteMatch,
-    targetComputerId,
-    targetWorkspaces,
-    multi,
-    columns,
-    singleGate,
-    activeGate,
-    arrangedGroups: arranged.groups,
-    arrangedLoadError: arranged.loadError,
-    groupingLoading: grouping.loading,
-    groupingError: grouping.error,
-    folds,
-    archive,
-    later,
-    shared,
-    labelReadBaseFilters,
-    sort,
-    labelView,
-  });
+  return assembleSessionsBoardView(
+    {
+      scope,
+      params,
+      orderComputers: order.computers,
+      breadth,
+      effectiveGroupBy,
+      grouped,
+      banded,
+      togetherGrouped,
+      labelCanvasOwned,
+      singleGroupingActive,
+      emptyRemoteMatch,
+      targetComputerId,
+      targetWorkspaces,
+      multi,
+      columns,
+      singleGate,
+      activeGate,
+      arrangedGroups: arranged.groups,
+      arrangedLoadError: arranged.loadError,
+      groupingLoading: grouping.loading,
+      groupingError: grouping.error,
+      folds,
+      archive,
+      later,
+      shared,
+      labelReadBaseFilters,
+      sort,
+      labelView,
+    },
+    locale
+  );
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -25,6 +27,8 @@ export interface SessionComposerProcessesProps {
  * keep running.
  */
 export function SessionComposerProcesses({ session }: SessionComposerProcessesProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const count = sessionRunningProcesses(session);
   // The control unmounts at zero without reporting a close, so the read follows the count too.
@@ -40,11 +44,13 @@ export function SessionComposerProcesses({ session }: SessionComposerProcessesPr
     const listed: readonly SessionProcessTree[] = model.trees;
     model
       .stop(request)
-      .then(response => reportProcessStop(response.results, listed))
+      .then(response => reportProcessStop(response.results, listed, locale))
       .catch(error => {
         console.error("Could not stop processes.", error);
         toast.error(
-          error instanceof Error && error.message ? error.message : "Couldn't stop processes."
+          error instanceof Error && error.message
+            ? error.message
+            : m.composer_couldnt_stop_processes({}, { locale })
         );
       });
   };

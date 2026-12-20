@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -81,7 +82,8 @@ export function groupBoardColumnThreadRows(
 function boardRootSortKey(
   entry: Pick<BoardMergeSourceEntry, "computerId" | "profileId">,
   session: SessionPayload,
-  sort: SessionListSort
+  sort: SessionListSort,
+  locale: Locale
 ): SessionThreadSortKey {
   return sessionThreadSortKey(
     {
@@ -90,7 +92,8 @@ function boardRootSortKey(
       computerId: entry.computerId,
       profileId: entry.profileId,
     },
-    sort
+    sort,
+    locale
   );
 }
 
@@ -99,13 +102,16 @@ function boardRootSortKey(
  * (when `sortGroup` is active) or window board sort, truncating past the earliest incomplete source
  * boundary and returning ONLY the limiting source's cursor (ADR-002).
  */
-export function mergeBoardOrderedEntries(options: {
-  entries: readonly BoardMergeSourceEntry[];
-  sortGroup: SessionLabelRef | null;
-  facets: readonly SharedLabelFacet[];
-  sortFacet?: SharedLabelFacet;
-  boardSort: SessionListSort;
-}): {
+export function mergeBoardOrderedEntries(
+  options: {
+    entries: readonly BoardMergeSourceEntry[];
+    sortGroup: SessionLabelRef | null;
+    facets: readonly SharedLabelFacet[];
+    sortFacet?: SharedLabelFacet;
+    boardSort: SessionListSort;
+  },
+  locale: Locale = getLocale()
+): {
   sessions: SessionBoardPayload[];
   nextTarget: { specKey: string; computerId: ComputerId; cursor: string } | null;
 } {
@@ -125,7 +131,7 @@ export function mergeBoardOrderedEntries(options: {
       : only.sessions
           .map(session => ({
             session,
-            key: boardRootSortKey(only, session, boardSort),
+            key: boardRootSortKey(only, session, boardSort, locale),
           }))
           .sort((left, right) => compareSessionThreadSortKeys(left.key, right.key))
           .map(item => item.session as SessionBoardPayload);
@@ -164,7 +170,7 @@ export function mergeBoardOrderedEntries(options: {
             sourceIndex,
           })
         : null,
-      threadKey: sortGroup ? null : boardRootSortKey(entry, session, boardSort),
+      threadKey: sortGroup ? null : boardRootSortKey(entry, session, boardSort, locale),
     })),
   }));
 

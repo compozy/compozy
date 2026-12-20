@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: FSL-1.1-MIT -->
 
 <!doctype html>
-<html lang="en">
+<html lang="{{ .Locale.Tag }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -32,9 +32,9 @@
         </picture>
         <img class="wordmark" src="/brand/svg/compozy-wordmark-white.svg" alt="" />
         <p>
-          {{ if .Code }}Your agents, on all your computers.{{ else if .ShowPlans }}Free on your
-          computer. Pro across all of them.{{ else }}Your computers, reachable from anywhere.{{ end
-          }}
+          {{ if .Code }}{{ $.Locale.Text "native_cloud_agents" }}{{ else if .ShowPlans }}{{
+          $.Locale.Text "native_cloud_pro_promo" }}{{ else }}{{ $.Locale.Text
+          "native_cloud_access_promo" }}{{ end }}
         </p>
       </aside>
       <div class="content">
@@ -48,20 +48,22 @@
             <h1 id="page-title">{{ .Title }}</h1>
             {{ if .CheckoutCanceled }}
             <p class="purchase-notice" role="status">
-              Checkout was cancelled. Nothing was charged.
+              {{ $.Locale.Text "native_cloud_checkout_canceled" }}
             </p>
             {{ end }} {{ if .Message }}
             <p class="purchase-notice" role="alert">{{ .Message }}</p>
             {{ end }} {{ if .ShowPlans }}
-            <p>Unlimited remote computers, hosted routes, phone access and hosted webhooks.</p>
+            <p>{{ $.Locale.Text "native_cloud_features" }}</p>
             {{ end }} {{ if and .Email .CSRF }}
             <div class="purchase-account">
-              <p>Signed in as <strong>{{ .Email }}</strong></p>
+              <p>{{ $.Locale.Text "native_cloud_signed_in_as" }} <strong>{{ .Email }}</strong></p>
               <form method="post" action="/billing/upgrade/sign-out">
                 <input type="hidden" name="csrf" value="{{ .CSRF }}" />
                 <input type="hidden" name="interval" value="{{ .Target.Interval }}" />
                 <input type="hidden" name="hostname" value="{{ .Target.Hostname }}" />
-                <button class="purchase-switch" type="submit">Not you?</button>
+                <button class="purchase-switch" type="submit">
+                  {{ $.Locale.Text "native_cloud_switch_account" }}
+                </button>
               </form>
             </div>
             {{ end }} {{ if .Providers }}
@@ -72,28 +74,31 @@
               {{ range .Providers }}
               <button type="submit" name="provider" value="{{ .ID }}">
                 <img alt="" src="/auth-assets/{{ .ID }}.svg" />
-                Continue with {{ .Name }}
+                {{ $.Locale.Text "native_cloud_continue_with" }} {{ .Name }}
               </button>
               {{ end }}
               <p id="turnstile-error" role="alert" hidden>
-                We couldn't verify this browser. Try again.
+                {{ $.Locale.Text "native_cloud_browser_failed" }}
               </p>
               <div
                 id="turnstile"
                 data-site-key="{{ .SiteKey }}"
                 data-action="browser_authorize"
               ></div>
-              <noscript><p>Enable JavaScript to verify this browser.</p></noscript>
+              <noscript><p>{{ $.Locale.Text "native_cloud_enable_js" }}</p></noscript>
             </form>
             <p class="purchase-terms">
-              By continuing, you agree to the
-              <a href="https://compozy.com/legal/terms">Terms</a> and
-              <a href="https://compozy.com/legal/privacy">Privacy Policy</a>.
+              {{ $.Locale.Text "native_cloud_agree" }}
+              <a href="https://compozy.com/legal/terms">{{ $.Locale.Text "native_cloud_terms" }}</a>
+              {{ $.Locale.Text "native_cloud_and" }}
+              <a href="https://compozy.com/legal/privacy"
+                >{{ $.Locale.Text "native_cloud_privacy_policy" }}</a
+              >.
             </p>
             {{ end }} {{ if .ShowPlans }} {{ $form := "checkout-form" }}{{ if .Providers }}{{ $form
             = "provider-form" }}{{ end }}
             <fieldset class="purchase-plans">
-              <legend>Choose a Pro billing period</legend>
+              <legend>{{ $.Locale.Text "native_cloud_choose_period" }}</legend>
               <label class="purchase-plan">
                 <input
                   type="radio"
@@ -109,10 +114,12 @@
                   }}
                 />
                 <span
-                  ><strong>Pro annual</strong><span class="purchase-price">USD 79.99/year</span
-                  ><span>USD 6.67/month, billed yearly</span></span
+                  ><strong>{{ $.Locale.Text "native_cloud_annual" }}</strong
+                  ><span class="purchase-price"
+                    >{{ $.Locale.Text "native_cloud_annual_price" }}</span
+                  ><span>{{ $.Locale.Text "native_cloud_annual_monthly" }}</span></span
                 >
-                <span class="purchase-saving">Save 33%</span>
+                <span class="purchase-saving">{{ $.Locale.Text "native_cloud_savings" }}</span>
               </label>
               <label class="purchase-plan">
                 <input
@@ -128,16 +135,18 @@
                   }}
                 />
                 <span
-                  ><strong>Pro monthly</strong><span class="purchase-price">USD 9.99/month</span
-                  ><span>Billed monthly</span></span
+                  ><strong>{{ $.Locale.Text "native_cloud_monthly" }}</strong
+                  ><span class="purchase-price"
+                    >{{ $.Locale.Text "native_cloud_monthly_price" }}</span
+                  ><span>{{ $.Locale.Text "native_cloud_monthly_billing" }}</span></span
                 >
               </label>
             </fieldset>
-            <p>Prices in USD. Plus applicable taxes, calculated at checkout.</p>
+            <p>{{ $.Locale.Text "native_cloud_taxes" }}</p>
             {{ if not .Target.Hostname }}
             <details class="purchase-promotion">
-              <summary>Have a promotion code?</summary>
-              <p>Enter your code in Stripe Checkout before paying.</p>
+              <summary>{{ $.Locale.Text "native_cloud_promo" }}</summary>
+              <p>{{ $.Locale.Text "native_cloud_promo_help" }}</p>
             </details>
             {{ end }}
             <form method="post" action="/billing/upgrade/checkout" id="checkout-form">
@@ -156,19 +165,19 @@
                 end
                 }}
               >
-                Continue to checkout
+                {{ $.Locale.Text "native_cloud_checkout" }}
               </button>
             </form>
             {{ end }} {{ if or .AlreadyPro .Success .OpeningCheckout }}
             <dl class="purchase-summary">
               {{ if .Success }}
               <div>
-                <dt>Account</dt>
+                <dt>{{ $.Locale.Text "native_cloud_account" }}</dt>
                 <dd>{{ .Email }}</dd>
               </div>
               {{ end }}
               <div>
-                <dt>Plan</dt>
+                <dt>{{ $.Locale.Text "native_cloud_plan" }}</dt>
                 <dd>{{ .PlanLabel }}</dd>
               </div>
               {{ if .AlreadyPro }} {{ if .PeriodEnd }}
@@ -178,18 +187,20 @@
               </div>
               {{ end }}
               <div>
-                <dt>Remote computers</dt>
-                <dd>Unlimited</dd>
+                <dt>{{ $.Locale.Text "native_cloud_remote_computers" }}</dt>
+                <dd>{{ $.Locale.Text "native_cloud_unlimited" }}</dd>
               </div>
               <div>
-                <dt>Hosted routes</dt>
-                <dd>{{ .Overview.HostedUsed }} of {{ .Overview.HostedLimit }} used</dd>
+                <dt>{{ $.Locale.Text "native_cloud_hosted_routes" }}</dt>
+                <dd>{{ .HostedCount }}</dd>
               </div>
               {{ end }} {{ if .Success }}
               <div>
-                <dt>Status</dt>
+                <dt>{{ $.Locale.Text "native_cloud_status" }}</dt>
                 <dd>
-                  {{ if .Overview.Billing.PaymentIssue }}Payment issue{{ else }}Active{{ end }}
+                  {{ if .Overview.Billing.PaymentIssue }}{{ $.Locale.Text
+                  "native_cloud_payment_issue" }}{{ else }}{{ $.Locale.Text "native_cloud_active"
+                  }}{{ end }}
                 </dd>
               </div>
               {{ end }}
@@ -199,30 +210,49 @@
               <input type="hidden" name="csrf" value="{{ .CSRF }}" />
               <input type="hidden" name="interval" value="{{ .Target.Interval }}" />
               <input type="hidden" name="hostname" value="{{ .Target.Hostname }}" />
-              <button class="primary" type="submit">Manage billing</button>
+              <button class="primary" type="submit">
+                {{ $.Locale.Text "native_cloud_manage" }}
+              </button>
             </form>
             {{ end }} {{ if .Success }}
-            <p>Sign in with <strong>{{ .Email }}</strong> in the app.</p>
-            <a class="purchase-action primary" href="compozyos://open/">Open CompozyOS</a>
-            <a class="purchase-action" href="https://compozy.com/download">Download CompozyOS</a>
-            {{ end }} {{ if and .AlreadyPro (not .Overview.HostedURL) }}
-            <a class="purchase-action" href="compozyos://open/">Open CompozyOS</a>
-            {{ end }} {{ if .Overview.HostedURL }}{{ if not .ShowPlans }}
-            <a class="purchase-action" href="{{ .Overview.HostedURL }}">Open this computer</a>
-            {{ end }}{{ end }} {{ if .Redirecting }}
-            <p>Stripe opens in this tab.</p>
-            <a class="purchase-action primary" data-billing-redirect href="{{ .NextURL }}"
-              >Continue to Stripe</a
+            <p>
+              {{ $.Locale.Text "native_cloud_sign_in_with" }} <strong>{{ .Email }}</strong> {{
+              $.Locale.Text "native_cloud_in_app" }}
+            </p>
+            <a class="purchase-action primary" href="compozyos://open/"
+              >{{ $.Locale.Text "native_cloud_open_app" }}</a
             >
-            <a href="{{ .Target.URL }}">Back to plans</a>
-            {{ end }} {{ if .RetryURL }}<a href="{{ .RetryURL }}">Try again</a>{{ end }} {{ if eq
-            .Code "account_suspended" }}<a href="mailto:support@compozy.com">Contact support</a>{{
-            end }}
+            <a class="purchase-action" href="https://compozy.com/download"
+              >{{ $.Locale.Text "native_cloud_download" }}</a
+            >
+            {{ end }} {{ if and .AlreadyPro (not .Overview.HostedURL) }}
+            <a class="purchase-action" href="compozyos://open/"
+              >{{ $.Locale.Text "native_cloud_open_app" }}</a
+            >
+            {{ end }} {{ if .Overview.HostedURL }}{{ if not .ShowPlans }}
+            <a class="purchase-action" href="{{ .Overview.HostedURL }}"
+              >{{ $.Locale.Text "native_cloud_open_computer" }}</a
+            >
+            {{ end }}{{ end }} {{ if .Redirecting }}
+            <p>{{ $.Locale.Text "native_cloud_stripe_tab" }}</p>
+            <a class="purchase-action primary" data-billing-redirect href="{{ .NextURL }}"
+              >{{ $.Locale.Text "native_cloud_continue_stripe" }}</a
+            >
+            <a href="{{ .Target.URL }}">{{ $.Locale.Text "native_cloud_back_plans" }}</a>
+            {{ end }} {{ if .RetryURL }}<a href="{{ .RetryURL }}"
+              >{{ $.Locale.Text "native_cloud_retry" }}</a
+            >{{ end }} {{ if eq .Code "account_suspended" }}<a href="mailto:support@compozy.com"
+              >{{ $.Locale.Text "native_cloud_support" }}</a
+            >{{ end }}
           </section>
           <footer>
-            <a href="https://compozy.com/legal/terms">Terms</a>
-            <a href="https://compozy.com/legal/privacy">Privacy</a>
-            <a href="https://compozy.com/legal/refunds">Refunds</a>
+            <a href="https://compozy.com/legal/terms">{{ $.Locale.Text "native_cloud_terms" }}</a>
+            <a href="https://compozy.com/legal/privacy"
+              >{{ $.Locale.Text "native_cloud_privacy" }}</a
+            >
+            <a href="https://compozy.com/legal/refunds"
+              >{{ $.Locale.Text "native_cloud_refunds" }}</a
+            >
           </footer>
         </div>
       </div>

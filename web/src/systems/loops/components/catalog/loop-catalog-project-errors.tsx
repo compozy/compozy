@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw, TriangleAlert } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, Button } from "@compozy/ui";
@@ -26,6 +28,8 @@ export function LoopCatalogProjectErrors({
   truncated,
   onRetry,
 }: LoopCatalogProjectErrorsProps) {
+  const locale = useLocale();
+
   if (errors.length === 0 && !truncated) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="loop-catalog-batch-notices">
@@ -38,18 +42,20 @@ export function LoopCatalogProjectErrors({
           variant="destructive"
         >
           <TriangleAlert aria-hidden="true" />
-          <AlertDescription title={error.message}>Couldn't load {error.label}</AlertDescription>
+          <AlertDescription title={error.message}>
+            {m.loops_couldnt_load({}, { locale })} {error.label}
+          </AlertDescription>
           <AlertActions>
             <Button onClick={onRetry} size="sm" type="button" variant="secondary">
               <RotateCcw aria-hidden="true" />
-              Retry
+              {m.loops_retry_3({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
       ))}
       {truncated ? (
         <p className="text-caption text-muted-foreground" data-testid="loop-catalog-truncated">
-          Showing the first 2,000 definitions
+          {m.loops_showing_the_first_2_000_definitions({}, { locale })}
         </p>
       ) : null}
     </div>

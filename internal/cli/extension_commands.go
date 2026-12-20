@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -16,7 +15,7 @@ func newExtensionCommandsCommand(deps commandDeps) *cobra.Command {
 		Short: "List active extension-contributed commands",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 1 || (len(args) == 1 && strings.TrimSpace(args[0]) == "") {
-				return fmt.Errorf("cli: commands accepts at most one extension name")
+				return cliErrorf("cli: commands accepts at most one extension name")
 			}
 			return nil
 		},
@@ -100,7 +99,7 @@ func renderExtensionCommandTree(response ExtensionCommandsRecord) string {
 			command.Extension,
 			path,
 			command.ToolID,
-			string(command.RiskClass),
+			humanState("tool_risk.", string(command.RiskClass)),
 			command.Summary,
 		})
 	}

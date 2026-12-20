@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Presentation model for one row of an automation's run accordion, for jobs
  * and triggers alike.
@@ -39,7 +41,7 @@ export interface AutomationRunMeta {
 export interface AutomationRunLink {
   kind: "session" | "loop-run";
   id: string;
-  label: "Open session" | "Open loop run";
+  label: string;
   workspaceId?: string;
 }
 
@@ -74,17 +76,20 @@ export interface AutomationRunView {
  */
 export function automationRunProject(
   run: Pick<AutomationRun, "attribution" | "workspace_id">,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale = getLocale()
 ): WorkspaceBadgeIdentity {
-  if (run.attribution === "unknown" || run.workspace_id == null) return unknownProjectIdentity();
-  return workspaceBadgeIdentity(run.workspace_id, names);
+  if (run.attribution === "unknown" || run.workspace_id == null)
+    return unknownProjectIdentity(locale);
+  return workspaceBadgeIdentity(run.workspace_id, names, locale);
 }
 
-const SKIP_TEXT = {
-  self_overlap: "The previous run was still going",
-  misfire_grace_exceeded: "CompozyOS was off at the start time",
-  "no inputs": "The input command found no work",
-} as const satisfies Record<AutomationSkipReason, string>;
+const skipTextForLocale = (locale = getLocale()) =>
+  ({
+    self_overlap: m.automation_the_previous_run_was_still_going({}, { locale }),
+    misfire_grace_exceeded: m.automation_compozyos_was_off_at_the_start_time({}, { locale }),
+    "no inputs": m.automation_the_input_command_found_no_work({}, { locale }),
+  }) as const satisfies Record<AutomationSkipReason, string>;
 
 function firstLine(text: string): string {
   return text.split("\n", 1)[0].trim();
@@ -98,75 +103,116 @@ function isManualRun(run: AutomationRun): boolean {
   return Boolean(run.job_id) && !run.fire_id && !run.scheduled_at;
 }
 
-function targetName(entity: AutomationEntity): string {
-  if (isRetiredAutomationTarget(entity)) return "The retired task target";
+function targetName(entity: AutomationEntity, locale = getLocale()): string {
+  if (isRetiredAutomationTarget(entity))
+    return m.automation_the_retired_task_target({}, { locale });
   const target = projectAutomationTarget(entity);
   return target.kind === "loop" ? target.loopName : target.agentName;
 }
 
-function produced(run: AutomationRun): AutomationRunMeta & { icon: AutomationRunIcon } {
-  if (run.loop_run_id) return { icon: "loop", text: "Loop run", monoId: run.loop_run_id };
-  if (run.task_id) return { icon: "task", text: "Archived task", monoId: run.task_id };
-  if (run.session_id) return { icon: "session", text: "Session", monoId: run.session_id };
-  return { icon: "clock", text: "Accepted · not started yet", monoId: null };
+function produced(
+  run: AutomationRun,
+  locale = getLocale()
+): AutomationRunMeta & { icon: AutomationRunIcon } {
+  if (run.loop_run_id)
+    return { icon: "loop", text: m.automation_loop_run({}, { locale }), monoId: run.loop_run_id };
+  if (run.task_id)
+    return { icon: "task", text: m.automation_archived_task({}, { locale }), monoId: run.task_id };
+  if (run.session_id)
+    return { icon: "session", text: m.automation_session({}, { locale }), monoId: run.session_id };
+  return {
+    icon: "clock",
+    text: m.automation_accepted_not_started_yet({}, { locale }),
+    monoId: null,
+  };
 }
 
 function rowMeta(
   run: AutomationRun,
-  skip: AutomationSkipReason | null
+  skip: AutomationSkipReason | null,
+  locale = getLocale()
 ): AutomationRunMeta & { icon: AutomationRunIcon } {
-  if (skip) return { icon: "skip", text: SKIP_TEXT[skip], monoId: null };
+  if (skip) return { icon: "skip", text: skipTextForLocale(locale)[skip], monoId: null };
   if (run.status === "failed") {
     const cause = [run.error, run.delivery_error].find(value => value?.trim());
     if (cause) return { icon: "agent", text: firstLine(cause), monoId: null };
   }
   if (run.status === "canceled")
-    return { icon: "skip", text: "This run was canceled", monoId: null };
-  const output = produced(run);
+    return {
+      icon: "skip",
+      text: m.automation_this_run_was_canceled_2({}, { locale }),
+      monoId: null,
+    };
+  const output = produced(run, locale);
   if (isManualRun(run) && output.monoId) {
-    return { ...output, icon: "manual", text: `Run now · ${output.text}` };
+    return {
+      ...output,
+      icon: "manual",
+      text: m.automation_run_now_text({ text: output.text }, { locale }),
+    };
   }
   return output;
 }
 
 function runLink(
   run: AutomationRun,
-  loopWorkspaceId: string | undefined
+  loopWorkspaceId: string | undefined,
+  locale = getLocale()
 ): AutomationRunLink | null {
   if (run.loop_run_id) {
     return {
       kind: "loop-run",
       id: run.loop_run_id,
-      label: "Open loop run",
+      label: m.automation_open_loop_run({}, { locale }),
       ...(loopWorkspaceId ? { workspaceId: loopWorkspaceId } : {}),
     };
   }
-  if (run.session_id) return { kind: "session", id: run.session_id, label: "Open session" };
+  if (run.session_id)
+    return {
+      kind: "session",
+      id: run.session_id,
+      label: m.automation_open_session({}, { locale }),
+    };
   return null;
 }
 
-function failedLines(run: AutomationRun, noRetries: boolean): AutomationRunDrawerLine[] {
+function failedLines(
+  run: AutomationRun,
+  noRetries: boolean,
+  locale = getLocale()
+): AutomationRunDrawerLine[] {
   const lines: AutomationRunDrawerLine[] = [];
   if (run.error?.trim()) lines.push({ id: "error", text: run.error, tone: "destructive" });
   if (run.delivery_error?.trim()) {
     lines.push({
       id: "delivery-error",
-      text: `Delivery: ${run.delivery_error}`,
+      text: m.automation_delivery_delivery_error(
+        { delivery_error: run.delivery_error },
+        { locale }
+      ),
       tone: "destructive",
     });
   }
   if (lines.length === 0) {
     lines.push({
       id: "error",
-      text: "The run failed before any detail was recorded.",
+      text: m.automation_the_run_failed_before_any_detail_was_recorded({}, { locale }),
       tone: "destructive",
     });
   }
   if (run.attempt > 1) {
-    lines.push({ id: "attempt", text: `Attempt ${run.attempt}.`, tone: "default" });
+    lines.push({
+      id: "attempt",
+      text: m.automation_attempt_attempt({ attempt: run.attempt }, { locale }),
+      tone: "default",
+    });
   }
   if (noRetries) {
-    lines.push({ id: "retries", text: "No retries are set, so it stopped here.", tone: "default" });
+    lines.push({
+      id: "retries",
+      text: m.automation_no_retries_are_set_so_it_stopped_here({}, { locale }),
+      tone: "default",
+    });
   }
   return lines;
 }
@@ -178,64 +224,80 @@ function summary(text: string): AutomationRunDrawerLine[] {
 function drawerLines(
   run: AutomationRun,
   entity: AutomationEntity,
-  skip: AutomationSkipReason | null
+  skip: AutomationSkipReason | null,
+  locale = getLocale()
 ): AutomationRunDrawerLine[] {
-  const name = targetName(entity);
+  const name = targetName(entity, locale);
   const noun = isAutomationTrigger(entity)
     ? entity.event === "webhook"
-      ? "request"
-      : "event"
-    : "run";
-  const byHand = isManualRun(run) ? "Started by hand with Run now. " : "";
+      ? m.automation_request({}, { locale })
+      : m.automation_event({}, { locale })
+    : m.automation_run({}, { locale });
+  const byHand = isManualRun(run) ? m.automation_started_by_hand_with_run_now({}, { locale }) : "";
   switch (run.status) {
     case "completed":
       return summary(
         run.loop_run_id
-          ? `${byHand}${name} finished. Open the loop run for the attempt ledger.`
+          ? m.automation_byhand_name_finished_open_the_loop_run_for({ byHand, name }, { locale })
           : run.task_id || isRetiredAutomationTarget(entity)
-            ? `${byHand}Finished a historical task run. Past run details stay readable here.`
-            : `${byHand}${name} finished. Open the session to read the summary.`
+            ? m.automation_byhand_finished_a_historical_task_run_past_run({ byHand }, { locale })
+            : m.automation_byhand_name_finished_open_the_session_to_read(
+                { byHand, name },
+                { locale }
+              )
       );
     case "delegated":
       return summary(
         run.task_id || isRetiredAutomationTarget(entity)
-          ? `${byHand}Created a historical task record. Past run details stay readable here.`
-          : `${byHand}Handed to ${name}. The Loop owns the rest of the run.`
+          ? m.automation_byhand_created_a_historical_task_record_past_run({ byHand }, { locale })
+          : m.automation_byhand_handed_to_name_the_loop_owns_the({ byHand, name }, { locale })
       );
     case "running":
-      return summary(`${byHand}${name} is still working on this ${noun}.`);
+      return summary(
+        m.automation_byhand_name_is_still_working_on_this_noun({ byHand, name, noun }, { locale })
+      );
     case "failed":
-      return failedLines(run, entity.retry.strategy === "none");
+      return failedLines(run, entity.retry.strategy === "none", locale);
     case "scheduled":
-      return summary(`The ${noun} was accepted. The open link appears once it starts.`);
+      return summary(
+        m.automation_the_noun_was_accepted_the_open_link_appears({ noun }, { locale })
+      );
     case "canceled":
-      return summary(skip ? `${SKIP_TEXT[skip]}.` : "This run was canceled.");
+      return summary(
+        skip
+          ? `${skipTextForLocale(locale)[skip]}.`
+          : m.automation_this_run_was_canceled({}, { locale })
+      );
   }
 }
 
 export function buildAutomationRunView(
   run: AutomationRun,
   entity: AutomationEntity,
-  projectOf?: (run: AutomationRun) => WorkspaceBadgeIdentity
+  projectOf?: (run: AutomationRun) => WorkspaceBadgeIdentity,
+  locale = getLocale()
 ): AutomationRunView {
   const project = projectOf?.(run);
   const target = projectAutomationTarget(entity);
   const skip = automationRunSkipReason(run);
-  const meta = rowMeta(run, skip);
+  const meta = rowMeta(run, skip, locale);
   const hasBothTimestamps = Boolean(run.started_at) && Boolean(run.ended_at);
   return {
     id: run.id,
-    statusLabel: automationLastRunLabel({
-      status: run.status,
-      ...(skip ? { skipReason: skip } : {}),
-    }),
+    statusLabel: automationLastRunLabel(
+      {
+        status: run.status,
+        ...(skip ? { skipReason: skip } : {}),
+      },
+      locale
+    ),
     glyph: automationRunStateGlyph(run.status),
     icon: meta.icon,
     meta: { text: meta.text, monoId: meta.monoId },
-    duration: hasBothTimestamps ? formatRunDuration(run) : "—",
+    duration: hasBothTimestamps ? formatRunDuration(run, locale) : "—",
     at: run.started_at ?? run.scheduled_at ?? null,
-    drawerLines: drawerLines(run, entity, skip),
-    link: runLink(run, target.kind === "loop" ? target.workspaceId : undefined),
+    drawerLines: drawerLines(run, entity, skip, locale),
+    link: runLink(run, target.kind === "loop" ? target.workspaceId : undefined, locale),
     offerRetries: run.status === "failed" && entity.retry.strategy === "none",
     ...(project ? { project } : {}),
   };

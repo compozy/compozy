@@ -1,0 +1,19 @@
+{
+    "title": "Layout",
+    "pages": [
+        "index",
+        "apply",
+        "arrange",
+        "balance",
+        "export",
+        "frame-resize",
+        "get",
+        "preview",
+        "redo",
+        "resize",
+        "undo",
+        "validate",
+        "watch",
+        "migration"
+    ]
+}

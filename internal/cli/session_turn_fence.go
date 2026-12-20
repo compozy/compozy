@@ -13,6 +13,6 @@ func warnExpectedTurnAlias(cmd *cobra.Command) error {
 		return nil
 	}
 	_, err := fmt.Fprintln(cmd.ErrOrStderr(),
-		"Warning: --expected-turn-id is deprecated; use --expected-turn (removed in v0.5.0)")
+		commandLabel(cmd, "Warning: --expected-turn-id is deprecated; use --expected-turn (removed in v0.5.0)"))
 	return err
 }

@@ -30,18 +30,23 @@ func registerRemovedGatewayCommands(root *cobra.Command) {
 		if ok && flag.GetSpecifiedName() == "confirm-gateway-requirement" {
 			return removedGatewayUsage("--confirm-gateway-requirement")
 		}
-		return err
+		return commandFlagError(err)
 	})
 }
 
 type removedGatewayError string
 
-func (e removedGatewayError) Error() string { return string(e) }
+func (e removedGatewayError) Error() string { return e.message(OutputJSON) }
+
+func (e removedGatewayError) message(format OutputFormat) string {
+	return fmt.Sprintf(
+		format.label("%s was removed in 0.8.0; use compozy computer — see https://compozy.com/docs/computers"),
+		string(e),
+	)
+}
 
 func (removedGatewayError) cliExitCode() int { return 2 }
 
 func removedGatewayUsage(name string) error {
-	return removedGatewayError(fmt.Sprintf(
-		"%s was removed in 0.8.0; use compozy computer — see https://compozy.com/docs/computers", name,
-	))
+	return removedGatewayError(name)
 }

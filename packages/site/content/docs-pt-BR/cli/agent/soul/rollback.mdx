@@ -1,0 +1,54 @@
+---
+title: "compozy agent soul rollback"
+description: "Restaurar SOUL.md para uma revisão gerenciada"
+---
+
+## compozy agent soul rollback
+
+Restaurar SOUL.md para uma revisão gerenciada
+
+```
+compozy agent soul rollback <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent soul rollback coder --revision-id rev_123 --expected-digest sha256:old --json
+```
+
+### Opções
+
+```
+      --expected-digest string   Digest atual esperado de Soul para CAS
+  -h, --help                     ajuda para rollback
+      --idempotency-key string   Chave de idempotência opcional
+      --revision-id string       ID da revisão gerenciada de Soul a restaurar
+      --workspace string         Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent soul rollback <agent> -o json
+```

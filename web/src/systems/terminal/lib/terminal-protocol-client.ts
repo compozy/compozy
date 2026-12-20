@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The live terminal connection.
  *
@@ -17,7 +19,8 @@ import type {
   TerminalStreamStatus,
 } from "./terminal-protocol-contract";
 import type { TerminalSignal } from "../types";
-import { decodeTerminalServerFrame, TERMINAL_SERVER_OP } from "./terminal-wire";
+import { readTerminalFrame, terminalAttachTimeout } from "./terminal-frame-errors";
+import { TERMINAL_SERVER_OP } from "./terminal-wire";
 import { TerminalCommandSender } from "./terminal-command-sender";
 import { terminalStreamFatalCode } from "./terminal-stream-fatal";
 import {
@@ -90,37 +93,40 @@ export class TerminalProtocolClient {
   private readonly abort = new AbortController();
 
   constructor(private readonly options: TerminalProtocolClientOptions) {
-    this.consumers = createTerminalFrameConsumers({
-      write: data => this.options.sink.write(data),
-      reset: () => this.options.sink.reset(),
-      readSnapshot: () =>
-        readTerminal(
-          this.options.workspaceId,
-          this.options.terminalId,
-          { view: "screen" },
-          this.options.scope,
-          this.abort.signal,
-          this.options.computerId
-        ),
-      commit: seqEnd => this.replay.commit(seqEnd),
-      currentEpoch: () => this.connectionEpoch,
-      isStopped: () => this.stopped,
-      isGapCancelled: () => this.replay.isResyncCancelled(this.stopped, this.connectionEpoch),
-      replayTarget: () => this.replay.replayTarget,
-      discardReplay: () => this.replay.discardReplay,
-      finishReplay: () => this.replay.finishReplay(),
-      onReplayComplete: () => {
-        if (!this.consumers.resync.isRunning) this.setInputEnabled(this.options.mode === "write");
+    this.consumers = createTerminalFrameConsumers(
+      {
+        write: data => this.options.sink.write(data),
+        reset: () => this.options.sink.reset(),
+        readSnapshot: () =>
+          readTerminal(
+            this.options.workspaceId,
+            this.options.terminalId,
+            { view: "screen" },
+            this.options.scope,
+            this.abort.signal,
+            this.options.computerId
+          ),
+        commit: seqEnd => this.replay.commit(seqEnd),
+        currentEpoch: () => this.connectionEpoch,
+        isStopped: () => this.stopped,
+        isGapCancelled: () => this.replay.isResyncCancelled(this.stopped, this.connectionEpoch),
+        replayTarget: () => this.replay.replayTarget,
+        discardReplay: () => this.replay.discardReplay,
+        finishReplay: () => this.replay.finishReplay(),
+        onReplayComplete: () => {
+          if (!this.consumers.resync.isRunning) this.setInputEnabled(this.options.mode === "write");
+        },
+        onTrustedFrame: frame => this.options.handlers?.onRedactedInput?.(frame),
+        setStatus: status => this.setStatus(status),
+        setInputEnabled: enabled => this.setInputEnabled(enabled),
+        onRecovered: () => this.options.handlers?.onGapCleared?.(),
+        mayWrite: () => this.options.mode === "write",
+        reportError: (cause, fallback) => this.reportClientError(cause, fallback),
+        reconnectFromCommitted: () => this.reconnectFromCommitted(),
+        resynchronize: () => void this.startResync(),
       },
-      onTrustedFrame: frame => this.options.handlers?.onRedactedInput?.(frame),
-      setStatus: status => this.setStatus(status),
-      setInputEnabled: enabled => this.setInputEnabled(enabled),
-      onRecovered: () => this.options.handlers?.onGapCleared?.(),
-      mayWrite: () => this.options.mode === "write",
-      reportError: (cause, fallback) => this.reportClientError(cause, fallback),
-      reconnectFromCommitted: () => this.reconnectFromCommitted(),
-      resynchronize: () => void this.startResync(),
-    });
+      getLocale()
+    );
   }
 
   start(): void {
@@ -220,7 +226,7 @@ export class TerminalProtocolClient {
       // A mint aborted by its own deadline was already handed to the stall path.
       if (this.stopped || attemptAbort.signal.aborted) return;
       this.clearAttachDeadline();
-      const fatalCode = terminalStreamFatalCode(cause);
+      const fatalCode = terminalStreamFatalCode(cause, getLocale());
       if (fatalCode !== null) {
         this.ended = true;
         // An exited terminal already has its exit surface; the other refusals
@@ -233,7 +239,10 @@ export class TerminalProtocolClient {
         this.setStatus("closed");
         return;
       }
-      this.reportClientError(cause, "Failed to open a connection pass.");
+      this.reportClientError(
+        cause,
+        m.terminal_failed_to_open_a_connection_pass({}, { locale: getLocale() })
+      );
       this.scheduleReconnect();
       return;
     }
@@ -268,7 +277,12 @@ export class TerminalProtocolClient {
         this.options.handlers?.onStreamError?.({
           error: {
             code: "remote_entitlement_unavailable",
-            message: event.reason || "Remote access paused: your Pro plan is inactive.",
+            message:
+              event.reason ||
+              m.terminal_remote_access_paused_your_pro_plan_is_inactive(
+                {},
+                { locale: getLocale() }
+              ),
           },
         });
         this.setStatus("closed");
@@ -279,7 +293,9 @@ export class TerminalProtocolClient {
         this.options.handlers?.onStreamError?.({
           error: {
             code: "remote_scope_denied",
-            message: event.reason || "Permission denied on this computer.",
+            message:
+              event.reason ||
+              m.terminal_permission_denied_on_this_computer({}, { locale: getLocale() }),
           },
         });
         this.setStatus("closed");
@@ -294,20 +310,10 @@ export class TerminalProtocolClient {
   }
 
   private handleMessage(event: MessageEvent<unknown>): void {
-    const data = event.data;
-    if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) {
-      this.reportClientError(
-        new Error("The terminal stream sent a non-binary frame."),
-        "The terminal stream sent a non-binary frame."
-      );
-      this.reconnectFromCommitted();
-      return;
-    }
-    let frame;
-    try {
-      frame = decodeTerminalServerFrame(data);
-    } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent a frame this client cannot read.");
+    const frame = readTerminalFrame(event.data, getLocale(), (cause, message) =>
+      this.reportClientError(cause, message)
+    );
+    if (!frame) {
       this.reconnectFromCommitted();
       return;
     }
@@ -356,7 +362,10 @@ export class TerminalProtocolClient {
         onError: frame => handlers?.onStreamError?.(frame),
       });
     } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent an unreadable frame.");
+      this.reportClientError(
+        cause,
+        m.terminal_the_terminal_stream_sent_an_unreadable_frame({}, { locale: getLocale() })
+      );
       this.reconnectFromCommitted();
     }
   }
@@ -472,10 +481,7 @@ export class TerminalProtocolClient {
       return;
     }
     this.options.handlers?.onStreamError?.({
-      error: {
-        code: "attach_timeout",
-        message: `The terminal did not connect after ${TERMINAL_MAX_STALLED_ATTACHES} attempts.`,
-      },
+      error: terminalAttachTimeout(TERMINAL_MAX_STALLED_ATTACHES, getLocale()),
     });
     this.setStatus("closed");
   }

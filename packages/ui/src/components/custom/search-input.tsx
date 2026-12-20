@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
 
@@ -32,7 +34,7 @@ export interface SearchInputProps extends Omit<
 function SearchInput({
   value,
   onChange,
-  placeholder = "Search...",
+  placeholder: providedPlaceholder,
   kbd,
   className,
   containerClassName,
@@ -42,6 +44,9 @@ function SearchInput({
   ref,
   ...props
 }: SearchInputProps) {
+  const locale = useLocale();
+  const placeholder =
+    providedPlaceholder === undefined ? m.ui_controls_search({}, { locale }) : providedPlaceholder;
   const isControlled = value !== undefined;
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const mergedRef = useMergedRefs(inputRef, ref);
@@ -97,7 +102,7 @@ function SearchInput({
           variant="quiet"
           size="icon-xs"
           data-slot="search-input-clear"
-          aria-label="Clear search field"
+          aria-label={m.ui_controls_clear_search_field({}, { locale })}
           tabIndex={-1}
           onMouseDown={event => event.preventDefault()}
           onClick={clear}

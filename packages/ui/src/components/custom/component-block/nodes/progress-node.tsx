@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `progress`: a determinate bar, a ring, a segmented meter (`segments`, values sum ≤ 1), or an
  * indeterminate glint (`value: null`). `warnAt` turns the meter to the warning tone at or above
@@ -53,6 +55,7 @@ function SegmentedMeter({
   label?: string;
   warnAt?: number;
 }) {
+  const locale = useLocale();
   const [active, setActive] = useState<string | null>(null);
   const parts = segments.map((segment, index) => ({
     key: `${index}:${segment.label}`,
@@ -98,15 +101,21 @@ function SegmentedMeter({
               )}
             />
           )}
-          <span>{state === "limit" ? "Limit reached" : `${percentText(clampUnit(sum))} used`}</span>
+          <span>
+            {state === "limit"
+              ? m.ui_content_limit_reached({}, { locale })
+              : m.ui_content_used({ percentText: percentText(clampUnit(sum)) }, { locale })}
+          </span>
         </span>
       </div>
 
       <ProgressPrimitive.Root
-        aria-label={label ?? "Usage"}
+        aria-label={label ?? m.ui_content_usage({}, { locale })}
         className="relative"
         data-slot="progress"
-        getAriaValueText={() => `${percentText(clampUnit(sum))} used`}
+        getAriaValueText={() =>
+          m.ui_content_used({ percentText: percentText(clampUnit(sum)) }, { locale })
+        }
         value={Math.round(clampUnit(sum) * 100)}
       >
         <ProgressTrack className="h-2 gap-0.5 overflow-hidden">
@@ -163,18 +172,21 @@ function SegmentedMeter({
 }
 
 function IndeterminateMeter({ label }: { label?: string }) {
+  const locale = useLocale();
   return (
     <ProgressPrimitive.Root
-      aria-label={label ?? "In progress"}
+      aria-label={label ?? m.ui_content_in_progress_2({}, { locale })}
       className="flex flex-col gap-1.5"
       data-slot="component-block-progress-indeterminate"
       value={null}
     >
       <div className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-meta font-medium text-fg">
-          {label ?? "Working…"}
+          {label ?? m.ui_content_working({}, { locale })}
         </span>
-        <span className="shrink-0 text-meta text-subtle tabular-nums">In progress</span>
+        <span className="shrink-0 text-meta text-subtle tabular-nums">
+          {m.ui_content_in_progress_2({}, { locale })}
+        </span>
       </div>
       <ProgressTrack className="progress-glint relative h-1.5 overflow-hidden" />
     </ProgressPrimitive.Root>
@@ -192,13 +204,14 @@ function RingMeter({
   tone: BlockTone;
   limit: boolean;
 }) {
+  const locale = useLocale();
   const stroke = toneColorVar(tone) ?? "var(--color-fg)";
   const size = 48;
   const radius = 19;
   const percent = Math.round(ratio * 100);
   return (
     <ProgressPrimitive.Root
-      aria-label={label ?? "Progress"}
+      aria-label={label ?? m.ui_content_progress({}, { locale })}
       className="flex items-center gap-3.5 tabular-nums"
       data-slot="component-block-progress-ring"
       data-tone={tone}
@@ -233,7 +246,9 @@ function RingMeter({
           </div>
         ) : null}
         {limit ? (
-          <div className="truncate text-meta leading-4 text-destructive">Limit reached</div>
+          <div className="truncate text-meta leading-4 text-destructive">
+            {m.ui_content_limit_reached({}, { locale })}
+          </div>
         ) : null}
       </div>
     </ProgressPrimitive.Root>
@@ -248,6 +263,7 @@ export function ProgressNodeView({
   variant = "bar",
   warnAt,
 }: ProgressNode["props"]) {
+  const locale = useLocale();
   if (segments && segments.length > 0) {
     return <SegmentedMeter label={label} segments={segments} warnAt={warnAt} />;
   }
@@ -266,7 +282,7 @@ export function ProgressNodeView({
 
   return (
     <Progress
-      aria-label={label ? undefined : "Progress"}
+      aria-label={label ? undefined : m.ui_content_progress({}, { locale })}
       className={cn(
         "gap-y-1.5 [&_[data-slot=progress-indicator]]:rounded-full",
         effective === "neutral" && "[&_[data-slot=progress-indicator]]:bg-fg/75"
@@ -286,7 +302,9 @@ export function ProgressNodeView({
           state === "limit" ? "text-destructive" : "text-muted-foreground"
         )}
       >
-        {() => (state === "limit" ? `Limit reached · ${percent}%` : `${percent}%`)}
+        {() =>
+          state === "limit" ? m.ui_content_limit_reached_2({ percent }, { locale }) : `${percent}%`
+        }
       </ProgressValue>
     </Progress>
   );

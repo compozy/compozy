@@ -168,7 +168,7 @@ func TestTerminalErrorEnvelopeShouldPreserveCodeAcrossHTTPStreamAndStructuredOut
 
 	t.Run("Should parse the WebSocket ERROR frame", func(t *testing.T) {
 		t.Parallel()
-		err := terminalStreamFrameError(body, "stream")
+		err := terminalStreamFrameError(body)
 		terminalErr, ok := errors.AsType[*terminalAPIError](err)
 		if !ok || terminalErr.payload.Error.Code != "terminal_limit" {
 			t.Fatalf("terminalStreamFrameError() = %#v, want terminal_limit", err)
@@ -199,7 +199,7 @@ func TestTerminalErrorEnvelopeShouldPreserveCodeAcrossHTTPStreamAndStructuredOut
 		{
 			name: "Should preserve an unknown WebSocket transport code",
 			parse: func() error {
-				return terminalStreamFrameError(unknownBody, "stream")
+				return terminalStreamFrameError(unknownBody)
 			},
 		},
 	} {
@@ -871,4 +871,111 @@ func TestTerminalCLIStructuredFailureExitCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminalStreamLanguage(t *testing.T) {
+	t.Run("Should count hidden characters without changing the sequence", func(t *testing.T) {
+		for _, item := range []struct {
+			language string
+			count    int
+			want     string
+		}{
+			{"", 1, "hidden input · 1 characters"},
+			{cliPortuguese, 1, "entrada oculta · 1 caractere"},
+			{cliPortuguese, 1234, "entrada oculta · 1.234 caracteres"},
+		} {
+			t.Setenv("COMPOZY_LANG", item.language)
+			var output bytes.Buffer
+			var after uint64
+			payload := fmt.Appendf(nil, "{\"seq\":\"40\",\"characters\":%d}", item.count)
+			err := consumeTerminalRedactedInput(&output, payload, &after)
+			if err != nil || after != 41 || output.String() != item.want {
+				t.Fatalf("hidden input = %q, sequence %d, error %v", output.String(), after, err)
+			}
+		}
+	})
+
+	t.Run("Should leave preamble bytes intact and stop retries after a bad sequence", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		var after, attached uint64
+		frame := []byte("{\"seq\":\"1234\",\"preamble\":\"active\"}")
+		if err := consumeTerminalAttached(&output, frame, &after, &attached); err != nil ||
+			output.String() != "active" || attached != 1234 {
+			t.Fatalf("attached = %d, output %q, error %v", attached, output.String(), err)
+		}
+		err := consumeTerminalGap([]byte("{\"to_seq\":\"active\"}"), &after)
+		assertErrorContains(t, err, "decode GAP to_seq")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao decodificar GAP to_seq") || terminalReconnectableError(err) {
+			t.Fatalf("human gap error = %q", got)
+		}
+	})
+}
+
+func TestTerminalResponseLanguage(t *testing.T) {
+	t.Run("Should keep signal values and response field names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := terminalExecResultFromContract(contract.TerminalExecResponse{
+			CommandID: "cmd-1", Signal: new(contract.TerminalSignal("active")),
+		})
+		assertErrorContains(t, err, "unsupported signal \"active\"")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "sinal incompatível: \"active\"") {
+			t.Fatalf("signal error = %q", got)
+		}
+		_, err = terminalExecResultFromContract(contract.TerminalExecResponse{CommandID: "cmd-1", StillRunning: true})
+		got, ok = renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não contém terminal_id") {
+			t.Fatalf("running command error = %q", got)
+		}
+	})
+
+	t.Run("Should retain invalid envelope identity and the frame type", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := terminalStreamFrameError([]byte("{}"))
+		assertErrorContains(t, err, "decode terminal stream ERROR frame: terminal error envelope is invalid")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, errInvalidTerminalErrorEnvelope) || terminalReconnectableError(err) ||
+			!strings.Contains(
+				got,
+				"frame ERROR do terminal (stream): o formato da resposta de erro do terminal é inválido",
+			) {
+			t.Fatalf("frame error = %q", got)
+		}
+	})
+}
+
+func TestTerminalInputLanguage(t *testing.T) {
+	t.Run("Should keep the invalid environment entry in the original error and JSON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := terminalEnvironment([]string{"active"})
+		assertErrorContains(t, err, "invalid --env \"active\"; expected K=V")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "valor inválido para --env: \"active\". Use K=V") {
+			t.Fatalf("environment error = %q", got)
+		}
+		data, ok := marshalStructuredExecutionError([]string{"terminal", "exec", "-o", "json"}, err)
+		var payload contract.TerminalErrorResponse
+		if !ok || json.Unmarshal(data, &payload) != nil || payload.Error.Message != err.Error() ||
+			payload.Error.Code != terminalTransportCodeInvalidRequest {
+			t.Fatalf("environment JSON = %s", data)
+		}
+	})
+
+	t.Run("Should retain the terminal ID and request flag on selection failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := selectTerminalRequestID("active", nil)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, terminalpkg.ErrInputNotFound) ||
+			!strings.Contains(got, "não há solicitações de entrada pendentes no terminal active") {
+			t.Fatalf("empty selection = %q", got)
+		}
+		_, err = selectTerminalRequestID("active", []terminalpkg.PendingInputRequest{{ID: "1"}, {ID: "2"}})
+		assertErrorContains(t, err, "terminal active has multiple pending input requests")
+		got, ok = renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "terminal active tem várias") || !strings.HasSuffix(got, "com --request") {
+			t.Fatalf("ambiguous selection = %q", got)
+		}
+	})
 }

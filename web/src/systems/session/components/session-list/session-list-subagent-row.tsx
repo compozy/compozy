@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type { HTMLAttributes, ReactElement, ReactNode } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -61,14 +63,19 @@ export function SessionListSubagentRow({
   menuTestId?: string;
   testIdPrefix?: string;
 }) {
+  const locale = useLocale();
+
   const drawerSelected = useSubagentDrawerSelected(subagent.id, workspaceId, computerId);
   const rowSelection = useSubagentRowSelection(bulk);
-  const display = subagentDisplay(subagent);
+  const display = subagentDisplay(subagent, undefined, locale);
   const identity = useAgentIdentityView(subagent.runtime.agent ?? "", { workspace, profile });
   const runtime = subagentRuntimeWords(subagent, identity.label);
   const highlighted = current || drawerSelected || rowSelection.checked;
   const trigger = subagentRowTrigger({
-    label: `Open ${subagent.title} · ${runtime.label}`,
+    label: m.session_sidebar_open_title_label(
+      { title: subagent.title, label: runtime.label },
+      { locale }
+    ),
     word: display.word,
     highlighted,
     current: current || drawerSelected,

@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -17,12 +19,14 @@ import {
   type QuarantineCauseGroup,
 } from "@/systems/loops";
 
-function errorText(failure: unknown): string {
-  return failure instanceof Error ? failure.message : "The request did not go through";
+function errorText(failure: unknown, locale: Locale = getLocale()): string {
+  return failure instanceof Error
+    ? failure.message
+    : m.shell_apps_the_request_did_not_go_through({}, { locale });
 }
 
-function successCountMessage(verb: string, count: number): string {
-  return `${verb} ${count} ${count === 1 ? "step" : "steps"}`;
+function successCountMessage(verb: string, count: number, locale: Locale = getLocale()): string {
+  return `${verb} ${count} ${count === 1 ? m.shell_apps_step({}, { locale }) : m.shell_apps_steps_2({}, { locale })}`;
 }
 
 function findGroupByReason(
@@ -95,7 +99,13 @@ async function runBulkReasonMutation(
       ctx.setOpenCauseReason(null);
       if (response.succeeded > 0) {
         toast.success(
-          successCountMessage(action === "requeue" ? "Retried" : "Canceled", response.succeeded)
+          successCountMessage(
+            action === "requeue"
+              ? m.shell_apps_retried({}, { locale: getLocale() })
+              : m.shell_apps_canceled_2({}, { locale: getLocale() }),
+            response.succeeded,
+            getLocale()
+          )
         );
       }
       return;
@@ -111,7 +121,7 @@ async function runBulkReasonMutation(
       )
     );
   } catch (failure) {
-    const message = errorText(failure);
+    const message = errorText(failure, getLocale());
     toast.error(message);
     ctx.setDialogError(message);
   }
@@ -133,7 +143,13 @@ async function runBulkAmendMutation(
     });
     ctx.closeDialog();
     if (response.failed === 0 && response.skipped === 0) {
-      toast.success(successCountMessage("Updated", response.succeeded));
+      toast.success(
+        successCountMessage(
+          m.shell_apps_updated({}, { locale: getLocale() }),
+          response.succeeded,
+          getLocale()
+        )
+      );
     }
     ctx.setReport(
       projectBulkQuarantineReport(
@@ -146,7 +162,7 @@ async function runBulkAmendMutation(
       )
     );
   } catch (failure) {
-    const message = errorText(failure);
+    const message = errorText(failure, getLocale());
     toast.error(message);
     ctx.setDialogError(message);
   }
@@ -171,10 +187,12 @@ async function runSingleAmendMutation(
         reason: trimmed === "" ? undefined : trimmed,
       },
     });
-    toast.success(`Updated ${node.label} — ready to retry`);
+    toast.success(
+      m.shell_apps_updated_ready_to_retry({ label: node.label }, { locale: getLocale() })
+    );
     ctx.closeDialog();
   } catch (failure) {
-    const message = errorText(failure);
+    const message = errorText(failure, getLocale());
     toast.error(message);
     ctx.setDialogError(message);
   }
@@ -228,8 +246,11 @@ async function runRepeatFailedMutation(
       if (response.succeeded > 0) {
         toast.success(
           successCountMessage(
-            prevReport.action === "requeue" ? "Retried" : "Canceled",
-            response.succeeded
+            prevReport.action === "requeue"
+              ? m.shell_apps_retried({}, { locale: getLocale() })
+              : m.shell_apps_canceled_2({}, { locale: getLocale() }),
+            response.succeeded,
+            getLocale()
           )
         );
       }
@@ -243,7 +264,13 @@ async function runRepeatFailedMutation(
       response.skipped === 0 &&
       response.succeeded > 0
     ) {
-      toast.success(successCountMessage("Updated", response.succeeded));
+      toast.success(
+        successCountMessage(
+          m.shell_apps_updated({}, { locale: getLocale() }),
+          response.succeeded,
+          getLocale()
+        )
+      );
     }
     ctx.setReport(
       projectBulkQuarantineReport(
@@ -256,7 +283,7 @@ async function runRepeatFailedMutation(
       )
     );
   } catch (failure) {
-    toast.error(errorText(failure));
+    toast.error(errorText(failure, getLocale()));
   }
 }
 

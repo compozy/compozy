@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * How long an unanswered question has left.
  *
@@ -18,12 +20,13 @@ export interface TerminalInputExpiry {
 
 export function terminalInputExpiry(
   requestedAt: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  locale = getLocale()
 ): TerminalInputExpiry {
   const asked = Date.parse(requestedAt);
   if (Number.isNaN(asked)) return { label: "", expired: false };
   const remaining = asked + REQUEST_LIFETIME_MS - now;
-  if (remaining <= 0) return { label: "expired", expired: true };
+  if (remaining <= 0) return { label: m.terminal_expired({}, { locale }), expired: true };
   const minutes = Math.max(1, Math.ceil(remaining / MINUTE_MS));
-  return { label: `expires in ${minutes}m`, expired: false };
+  return { label: m.terminal_expires_in_minutes_m({ minutes }, { locale }), expired: false };
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -23,6 +24,8 @@ export function useSessionOrigin(
   session: SessionPayload,
   workspaceId: string
 ): SessionOriginView | null {
+  const locale = useLocale();
+
   const computerId = sessionComputerOf(session);
   const titleOf = useSessionTitleOf({
     workspace: session.workspace_id ?? null,
@@ -41,5 +44,5 @@ export function useSessionOrigin(
   let parent: SessionOriginParent | null | undefined;
   if (parentQuery.data) parent = { title: titleOf(parentQuery.data) };
   else if (parentQuery.isError) parent = null;
-  return sessionOriginView(session, parent);
+  return sessionOriginView(session, parent, locale);
 }

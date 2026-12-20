@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Checkbox,
   Field,
@@ -12,8 +14,12 @@ import {
 import type { CleanupChoiceCounts, CleanupWhat } from "../../lib/archived-cleanup-model";
 
 export function CountBadge({ count }: { count: number }) {
+  const locale = useLocale();
+
   return (
-    <span className="text-meta text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+    <span className="text-meta text-muted-foreground tabular-nums">
+      {count.toLocaleString(locale)}
+    </span>
   );
 }
 
@@ -71,7 +77,9 @@ export function WhatChecks({
   disabled: boolean;
   onChange: (next: Partial<CleanupWhat>) => void;
 }) {
-  const included = "Included in Everything.";
+  const locale = useLocale();
+
+  const included = m.session_sidebar_included_in_everything({}, { locale });
   return (
     <div
       aria-labelledby="archived-cleanup-what-label"
@@ -82,10 +90,13 @@ export function WhatChecks({
       <CheckRow
         checked={what.everything}
         count={counts?.everything}
-        description="Archived sessions, with their child sessions and subagents."
+        description={m.session_sidebar_archived_sessions_with_their_child_sessions_and_subagents(
+          {},
+          { locale }
+        )}
         disabled={disabled}
         id="archived-cleanup-what-everything"
-        label="Everything"
+        label={m.session_sidebar_everything({}, { locale })}
         onCheckedChange={everything => onChange({ everything })}
       />
       {/* The rail continues from the center of Everything's check; each arm lands on a part's check. */}
@@ -94,10 +105,12 @@ export function WhatChecks({
           <CheckRow
             checked={what.everything || what.children}
             count={counts?.children}
-            description={what.everything ? included : "The main sessions stay."}
+            description={
+              what.everything ? included : m.session_sidebar_the_main_sessions_stay({}, { locale })
+            }
             disabled={disabled || what.everything}
             id="archived-cleanup-what-children"
-            label="Child sessions"
+            label={m.session_sidebar_child_sessions({}, { locale })}
             onCheckedChange={children => onChange({ children })}
           />
         </TreeBranchNode>
@@ -105,10 +118,14 @@ export function WhatChecks({
           <CheckRow
             checked={what.everything || what.subagents}
             count={counts?.subagents}
-            description={what.everything ? included : "Main and child sessions stay."}
+            description={
+              what.everything
+                ? included
+                : m.session_sidebar_main_and_child_sessions_stay({}, { locale })
+            }
             disabled={disabled || what.everything}
             id="archived-cleanup-what-subagents"
-            label="Subagents"
+            label={m.session_sidebar_subagents({}, { locale })}
             onCheckedChange={subagents => onChange({ subagents })}
           />
         </TreeBranchNode>
@@ -127,11 +144,15 @@ export function TypedConfirm({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Field>
       <FieldLabel htmlFor="archived-cleanup-typed">
         <span>
-          Type <span className="tabular-nums">{total.toLocaleString()}</span> to confirm
+          {m.session_sidebar_type({}, { locale })}{" "}
+          <span className="tabular-nums">{total.toLocaleString(locale)}</span>{" "}
+          {m.session_sidebar_to_confirm({}, { locale })}
         </span>
       </FieldLabel>
       <Input
@@ -140,7 +161,7 @@ export function TypedConfirm({
         id="archived-cleanup-typed"
         inputMode="numeric"
         onChange={event => onChange(event.target.value)}
-        placeholder={total.toLocaleString()}
+        placeholder={total.toLocaleString(locale)}
         value={value}
       />
     </Field>

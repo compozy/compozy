@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -86,7 +84,7 @@ func labelAction(
 		}
 		c, ok := api.(sessionLabelClient)
 		if !ok {
-			return errors.New("cli: session labels unavailable")
+			return cliErrorf("cli: session labels unavailable")
 		}
 		return fn(cmd, c, values)
 	}}
@@ -101,6 +99,22 @@ func labelOutput(cmd *cobra.Command, v any, lines []string) error {
 	render := func() (string, error) { return strings.Join(lines, "\n"), nil }
 	return writeCommandOutput(cmd, outputBundle{jsonValue: v, human: render, toon: render})
 }
+func (format OutputFormat) sessionLabelCatalogLines(v store.SessionLabelCatalog) []string {
+	lines := []string{v.Revision}
+	groups := map[string]string{"": format.label("Ungrouped")}
+	for _, g := range v.Groups {
+		groups[g.ID] = g.Name
+		lines = append(lines, strings.Join([]string{g.Name, format.label(g.Mode), g.ID}, "  "))
+	}
+	for _, l := range v.Labels {
+		lines = append(lines, strings.Join([]string{groups[l.Group()], l.Name, l.Color, l.ID}, "  "))
+	}
+	if v.Page != nil && v.Page.HasMore {
+		lines = append(lines, format.label("Next cursor")+"  "+v.Page.NextCursor)
+	}
+	return lines
+}
+
 func newLabelCommand(deps commandDeps, group bool) *cobra.Command {
 	cmd := &cobra.Command{Use: sessionLabelKey, Short: "Manage session labels for one profile"}
 	ops := []string{labelCreateAction, labelUpdateAction, labelReorderAction, labelArchiveAction, "restore"}
@@ -120,25 +134,17 @@ func newLabelCommand(deps commandDeps, group bool) *cobra.Command {
 			false,
 			func(cmd *cobra.Command, c sessionLabelClient, _ []string) error {
 				if cmd.Flags().Changed("limit") && limit < 1 {
-					return errors.New("limit must be positive")
+					return cliErrorf("limit must be positive")
 				}
 				v, err := c.labelCatalog(cmd.Context(), archived, limit, cursor)
 				if err != nil {
 					return err
 				}
-				lines := []string{v.Revision}
-				groups := map[string]string{"": "Ungrouped"}
-				for _, g := range v.Groups {
-					groups[g.ID] = g.Name
-					lines = append(lines, strings.Join([]string{g.Name, g.Mode, g.ID}, "  "))
+				format, err := resolveInheritedOutputFormat(cmd)
+				if err != nil {
+					return err
 				}
-				for _, l := range v.Labels {
-					lines = append(lines, strings.Join([]string{groups[l.Group()], l.Name, l.Color, l.ID}, "  "))
-				}
-				if v.Page != nil && v.Page.HasMore {
-					lines = append(lines, "Next cursor  "+v.Page.NextCursor)
-				}
-				return labelOutput(cmd, v, lines)
+				return labelOutput(cmd, v, format.sessionLabelCatalogLines(v))
 			},
 		)
 		list.Flags().BoolVar(&archived, "archived", false, "List archived labels")
@@ -252,7 +258,7 @@ func (edit labelEditFlags) run(
 	}
 	if f.Changed("group") {
 		if edit.ungroup {
-			return store.SessionLabelResult{}, errors.New("choose one destination")
+			return store.SessionLabelResult{}, cliErrorf("choose one destination")
 		}
 		e.GroupID = &edit.parent
 	}
@@ -269,7 +275,11 @@ func renderLabelEdit(cmd *cobra.Command, v store.SessionLabelResult) error {
 		lines = append(lines, v.Group.Name+"  "+v.Group.ID)
 	}
 	if v.Ungrouped != nil {
-		lines = append(lines, fmt.Sprintf("Ungrouped  %d", *v.Ungrouped))
+		format, err := resolveInheritedOutputFormat(cmd)
+		if err != nil {
+			return err
+		}
+		lines = append(lines, format.label("Ungrouped")+"  "+format.count(*v.Ungrouped))
 	}
 	lines = append(lines, v.LabelIDs...)
 	lines = append(lines, v.GroupIDs...)

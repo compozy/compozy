@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Activity, Repeat2 } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -19,6 +21,7 @@ import {
 } from "@/systems/loops";
 
 export function LoopsCatalogLocation({ search }: { search: LoopsRouteSearch }) {
+  const locale = useLocale();
   const page = useLoopsCatalog(search);
   const { catalogQuery } = page;
 
@@ -26,10 +29,10 @@ export function LoopsCatalogLocation({ search }: { search: LoopsRouteSearch }) {
     <ListingToolbar>
       <ListingToolbar.Leading>
         <ListingToolbar.Search
-          aria-label="Search loops"
+          aria-label={m.shell_apps_search_loops({}, { locale })}
           data-testid="loop-search-input"
           onChange={page.setSearchQuery}
-          placeholder="Search loops"
+          placeholder={m.shell_apps_search_loops({}, { locale })}
           value={page.searchQuery}
         />
         <ListingToolbar.Filters>
@@ -62,7 +65,7 @@ export function LoopsCatalogLocation({ search }: { search: LoopsRouteSearch }) {
           to="/loop-runs"
         >
           <Activity aria-hidden="true" />
-          Runs
+          {m.shell_apps_runs({}, { locale })}
         </Link>
       </div>
     ),
@@ -91,13 +94,15 @@ export function LoopsCatalogLocation({ search }: { search: LoopsRouteSearch }) {
         <Empty
           action={
             <Button onClick={catalogQuery.retry} size="sm" type="button" variant="secondary">
-              Retry
+              {m.shell_apps_retry({}, { locale })}
             </Button>
           }
           className="max-w-md"
-          description={catalogQuery.error.message ?? "Failed to load loops"}
+          description={
+            catalogQuery.error.message ?? m.shell_apps_failed_to_load_loops({}, { locale })
+          }
           icon={AlertCircle}
-          title="Unable to load loops"
+          title={m.shell_apps_unable_to_load_loops({}, { locale })}
         />
       </div>
     );
@@ -109,7 +114,9 @@ export function LoopsCatalogLocation({ search }: { search: LoopsRouteSearch }) {
       <LoopCatalog
         aggregate={page.aggregate}
         emptyDescription={
-          page.allProjects ? "No project has Loops yet." : "This project has no Loops yet."
+          page.allProjects
+            ? m.shell_apps_no_project_has_loops_yet({}, { locale })
+            : m.shell_apps_this_project_has_no_loops_yet({}, { locale })
         }
         entries={page.entries}
         errorMessage={catalogQuery.error?.message}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
@@ -161,19 +162,21 @@ func (s *Service) requestInitialViewFrame(
 }
 
 type panelOpenKey struct {
-	hostID    string
-	profile   ProfileLensID
-	workspace WorkspaceID
-	client    ClientID
-	owner     ViewSessionOwner
-	session   string
-	panel     string
+	portuguese bool
+	hostID     string
+	profile    ProfileLensID
+	workspace  WorkspaceID
+	client     ClientID
+	owner      ViewSessionOwner
+	session    string
+	panel      string
 }
 
 func (s *Service) reservePanelOpen(
 	ctx context.Context, request ViewSessionOpenRequest,
 ) (ViewSessionOpenResult, func(), error) {
 	key := panelOpenKey{
+		slices.Contains(request.Panel.Host.Capabilities, ViewCapabilityPortuguese),
 		request.Panel.HostID,
 		request.ProfileLens.ID,
 		request.Workspace,
@@ -224,7 +227,8 @@ func (s *Service) panelForClientLocked(key panelOpenKey) *viewSession {
 		if session.panel != nil && session.client == key.client && session.owner == key.owner &&
 			session.workspace == key.workspace &&
 			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session &&
-			session.view == key.panel && session.panel.HostID == key.hostID {
+			session.view == key.panel && session.panel.HostID == key.hostID &&
+			slices.Contains(session.panel.Host.Capabilities, ViewCapabilityPortuguese) == key.portuguese {
 			return session
 		}
 	}

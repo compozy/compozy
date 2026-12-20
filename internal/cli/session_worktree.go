@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,7 +33,7 @@ func newSessionWorktreeCommand(deps commandDeps) *cobra.Command {
 				}
 				bindingClient, ok := client.(sessionWorktreeClient)
 				if !ok {
-					return errors.New("cli: session worktree client is unavailable")
+					return cliErrorf("cli: session worktree client is unavailable")
 				}
 				if !cmd.Flags().Changed("expected-worktree") {
 					current, err := client.GetSession(cmd.Context(), args[0])
@@ -47,7 +46,7 @@ func newSessionWorktreeCommand(deps commandDeps) *cobra.Command {
 				if bind {
 					ref = strings.TrimSpace(args[1])
 					if ref == "" {
-						return errors.New("cli: worktree ref is required")
+						return cliErrorf("cli: worktree ref is required")
 					}
 				}
 				info, err := bindingClient.ChangeSessionWorktree(cmd.Context(), args[0], ref, expected)

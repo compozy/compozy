@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { ChevronRight, File } from "@compozy/ui/icons";
@@ -111,6 +113,8 @@ export interface FilesSearchResultsProps {
  * then one row per matching line. ↑/↓ move between matches and open each one.
  */
 export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchResultsProps) {
+  const locale = useLocale();
+
   const { scrollRef, rows, selected, virtualizer, open, toggle, onKeyDown } = useFilesSearchResults(
     files,
     onOpenMatch
@@ -126,7 +130,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
     <div
       ref={scrollRef}
       role="listbox"
-      aria-label="Search results"
+      aria-label={m.files_search_results({}, { locale })}
       aria-activedescendant={active ? `${id}-${active.index}` : undefined}
       aria-busy={dimmed}
       tabIndex={0}
@@ -162,7 +166,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
                 />
               ) : (
                 <p className="flex h-full items-center ps-13 text-xs text-muted-foreground">
-                  100+ in this file
+                  {m.files_100_in_this_file({}, { locale })}
                 </p>
               )}
             </div>

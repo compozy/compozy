@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { cn } from "@compozy/ui";
@@ -8,11 +11,37 @@ import type { WindowManagerConfig } from "@/systems/os";
 
 type GapKey = keyof WindowManagerConfig["gaps"];
 
-const OUTER: ReadonlyArray<{ key: Exclude<GapKey, "inner">; label: string; axis: "x" | "y" }> = [
-  { key: "top", label: "Top gap", axis: "y" },
-  { key: "right", label: "Right gap", axis: "x" },
-  { key: "bottom", label: "Bottom gap", axis: "y" },
-  { key: "left", label: "Left gap", axis: "x" },
+const OUTER = (
+  locale: Locale
+): ReadonlyArray<{ key: Exclude<GapKey, "inner">; label: string; axis: "x" | "y" }> => [
+  {
+    key: "top",
+    get label() {
+      return m.settings_layout_top_gap({}, { locale });
+    },
+    axis: "y",
+  },
+  {
+    key: "right",
+    get label() {
+      return m.settings_layout_right_gap({}, { locale });
+    },
+    axis: "x",
+  },
+  {
+    key: "bottom",
+    get label() {
+      return m.settings_layout_bottom_gap({}, { locale });
+    },
+    axis: "y",
+  },
+  {
+    key: "left",
+    get label() {
+      return m.settings_layout_left_gap({}, { locale });
+    },
+    axis: "x",
+  },
 ];
 
 /**
@@ -27,6 +56,8 @@ export function WindowManagerGapEditor({
   draft: WindowManagerConfig;
   setDraft: Dispatch<SetStateAction<WindowManagerConfig>>;
 }) {
+  const locale = useLocale();
+
   const gaps = draft.gaps;
   const setGap = (key: GapKey) => (value: number) =>
     setDraft(current => ({ ...current, gaps: { ...current.gaps, [key]: value } }));
@@ -52,7 +83,7 @@ export function WindowManagerGapEditor({
           ))}
         </div>
 
-        {OUTER.map(edge => (
+        {OUTER(locale).map(edge => (
           <GapGuide
             axis={edge.axis}
             invert={edge.key === "right" || edge.key === "bottom"}
@@ -70,7 +101,7 @@ export function WindowManagerGapEditor({
 
         <GapGuide
           axis="x"
-          label="Gap between tiles"
+          label={m.settings_layout_gap_between_tiles({}, { locale })}
           scale={() => 2}
           style={{
             left: "calc(50% - 5px)",
@@ -82,7 +113,7 @@ export function WindowManagerGapEditor({
         />
         <GapGuide
           axis="y"
-          label="Gap between tiles"
+          label={m.settings_layout_gap_between_tiles({}, { locale })}
           scale={() => 2}
           style={{
             top: "calc(50% - 5px)",
@@ -95,14 +126,14 @@ export function WindowManagerGapEditor({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-form-hint text-subtle">
-        <Readout label="Between tiles" value={gaps.inner} />
-        <Readout label="Top" value={gaps.top} />
-        <Readout label="Right" value={gaps.right} />
-        <Readout label="Bottom" value={gaps.bottom} />
-        <Readout label="Left" value={gaps.left} />
+        <Readout label={m.settings_layout_between_tiles({}, { locale })} value={gaps.inner} />
+        <Readout label={m.settings_layout_top({}, { locale })} value={gaps.top} />
+        <Readout label={m.settings_layout_right({}, { locale })} value={gaps.right} />
+        <Readout label={m.settings_layout_bottom({}, { locale })} value={gaps.bottom} />
+        <Readout label={m.settings_layout_left({}, { locale })} value={gaps.left} />
         <span className="flex-1" />
         <span className="flex items-center gap-2 text-faint">
-          Shown at actual size
+          {m.settings_layout_shown_at_actual_size({}, { locale })}
           <span aria-hidden="true" className="block h-px w-16 bg-line-strong" />
           <span className="font-mono text-badge">64 px</span>
         </span>
@@ -128,6 +159,8 @@ function GapGuide({
   invert?: boolean;
   onChange: (next: number) => void;
 }) {
+  const locale = useLocale();
+
   const range = WINDOW_MANAGER_RANGES.gap;
   const drag = useDragValue({
     axis,
@@ -141,7 +174,7 @@ function GapGuide({
 
   return (
     <div
-      {...dragValueAria(label, value, range.min, range.max)}
+      {...dragValueAria(label, value, range.min, range.max, locale)}
       className={cn(
         "group/guide absolute z-5 flex items-center justify-center",
         axis === "x" ? "w-2.5 cursor-ew-resize" : "h-2.5 cursor-ns-resize",

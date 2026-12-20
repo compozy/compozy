@@ -54,7 +54,7 @@ func sessionArchiveStoppedArgs(cmd *cobra.Command, args []string) error {
 	}
 	for _, name := range archiveStoppedConflicts {
 		if cmd.Flags().Changed(name) {
-			return newCLIUsageError(fmt.Sprintf("cli: --stopped cannot be combined with --%s", name))
+			return newCLIUsageError(fmt.Sprintf(commandLabel(cmd, "cli: --stopped cannot be combined with --%s"), name))
 		}
 	}
 	return nil
@@ -63,7 +63,7 @@ func sessionArchiveStoppedArgs(cmd *cobra.Command, args []string) error {
 func sessionArchiveStoppedOnlyFlagError(cmd *cobra.Command) error {
 	for _, name := range []string{workspaceFlagName, allWorkspacesFlagName, archiveDryRunFlagName} {
 		if cmd.Flags().Changed(name) {
-			return newCLIUsageError(fmt.Sprintf("cli: --%s requires --stopped", name))
+			return newCLIUsageError(fmt.Sprintf(commandLabel(cmd, "cli: --%s requires --stopped"), name))
 		}
 	}
 	return nil
@@ -81,10 +81,10 @@ func runSessionArchiveStopped(
 	}
 	client, ok := base.(sessionArchiveStoppedClient)
 	if !ok {
-		return errors.New("cli: archive stopped is unavailable")
+		return errors.New(commandLabel(cmd, "cli: archive stopped is unavailable"))
 	}
 	request := contract.SessionArchiveStoppedRequest{AllWorkspaces: flags.allWorkspaces, DryRun: flags.dryRun}
-	scope := "all projects"
+	scope := commandLabel(cmd, "all projects")
 	if !flags.allWorkspaces {
 		workspaceRef, flagErr := commandWorkspaceFlag(cmd)
 		if flagErr != nil {
@@ -107,7 +107,7 @@ func runSessionArchiveStopped(
 		return err
 	}
 	if sessionArchiveStoppedFailureCount(response) > 0 {
-		return withCommandExitCode(1, errors.New("cli: some threads failed to archive"))
+		return withCommandExitCode(1, errors.New(commandLabel(cmd, "cli: some threads failed to archive")))
 	}
 	return nil
 }
@@ -149,10 +149,10 @@ func renderSessionArchiveStoppedHuman(response contract.SessionArchiveStoppedRes
 	if response.DryRun {
 		verb = "Would archive"
 	}
-	lines := []string{fmt.Sprintf("%s %d %s (%d %s) in %s.",
-		verb,
-		response.ArchivedThreadCount, threadNoun(response.ArchivedThreadCount),
-		response.ArchivedSessionCount, sessionNoun(response.ArchivedSessionCount),
+	lines := []string{fmt.Sprintf(humanLabel("%s %s %s (%s %s) in %s."),
+		humanLabel(verb),
+		OutputHuman.count(response.ArchivedThreadCount), threadNoun(response.ArchivedThreadCount),
+		OutputHuman.count(response.ArchivedSessionCount), sessionNoun(response.ArchivedSessionCount),
 		scope,
 	)}
 	if skips := sessionArchiveStoppedSkipSummary(response.SkipCounts); skips != "" {
@@ -160,7 +160,7 @@ func renderSessionArchiveStoppedHuman(response contract.SessionArchiveStoppedRes
 	}
 	if len(response.Failures) > 0 {
 		failed := sessionArchiveStoppedFailureCount(response)
-		lines = append(lines, fmt.Sprintf("Failed %d %s:", failed, threadNoun(failed)))
+		lines = append(lines, fmt.Sprintf(humanLabel("Failed %s %s:"), OutputHuman.count(failed), threadNoun(failed)))
 		for _, failure := range response.Failures {
 			lines = append(
 				lines,
@@ -168,7 +168,7 @@ func renderSessionArchiveStoppedHuman(response contract.SessionArchiveStoppedRes
 			)
 		}
 		if response.FailuresTruncated {
-			lines = append(lines, "  (more failures not shown)")
+			lines = append(lines, humanLabel("  (more failures not shown)"))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -197,16 +197,21 @@ func sessionArchiveStoppedSkipSummary(counts map[string]int) string {
 	})
 	parts := make([]string, 0, len(reasons))
 	for _, item := range reasons {
-		parts = append(parts, fmt.Sprintf("%d %s", item.count, item.reason))
+		parts = append(parts, fmt.Sprintf("%s %s", OutputHuman.count(item.count), humanLabel(item.reason)))
 	}
-	return fmt.Sprintf("Skipped %d %s: %s.", total, threadNoun(total), strings.Join(parts, ", "))
+	return fmt.Sprintf(
+		humanLabel("Skipped %s %s: %s."),
+		OutputHuman.count(total),
+		threadNoun(total),
+		strings.Join(parts, ", "),
+	)
 }
 
 func threadNoun(count int) string {
 	if count == 1 {
-		return "thread"
+		return humanLabel("thread")
 	}
-	return "threads"
+	return humanLabel("threads")
 }
 
 // sessionArchiveStoppedFailureCount counts every failed thread; failures lists at most 100.

@@ -1,3 +1,4 @@
+import { messageCatalogs } from "../packages/i18n/scripts/vite";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -16,6 +17,7 @@ const fontAssetPattern = /\.(?:eot|otf|ttf|woff2?)$/iu;
  */
 export default defineConfig({
   plugins: [
+    messageCatalogs(),
     viteReact(),
     babel({
       presets: [reactCompilerPreset()],

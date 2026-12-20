@@ -72,7 +72,7 @@ export {
   type SessionListPreferencesModel,
 } from "./hooks/use-session-list-preferences";
 export {
-  SESSION_LIST_MANUAL_SORT_NOTE,
+  sessionListManualSortNote,
   useSessionListView,
   type SessionListViewModel,
 } from "./hooks/use-session-list-view";

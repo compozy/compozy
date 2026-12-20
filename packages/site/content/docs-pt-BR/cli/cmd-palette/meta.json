@@ -1,0 +1,17 @@
+{
+    "title": "Paleta de comandos",
+    "pages": [
+        "index",
+        "bind",
+        "bindings",
+        "clients",
+        "inspect",
+        "invoke",
+        "list",
+        "pin",
+        "unbind",
+        "unpin",
+        "alias",
+        "personalization"
+    ]
+}

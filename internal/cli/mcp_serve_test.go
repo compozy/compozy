@@ -228,3 +228,24 @@ func (c *mcpServeRelayClient) invokedWorkspace() string {
 	defer c.mu.Unlock()
 	return c.workspace
 }
+
+func TestMCPServeLanguage(t *testing.T) {
+	t.Run("Should preserve the transport name and the structured error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := runMCPServe(t.Context(), commandDeps{}, mcpServeOptions{Transport: "active"})
+		if err == nil || err.Error() != `cli: unsupported MCP transport "active"` {
+			t.Fatalf("transport error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `o transporte MCP "active" não é compatível`) {
+			t.Fatalf("transport error = %q", got)
+		}
+	})
+	t.Run("Should identify the missing HTTP flag before daemon discovery", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := runMCPServe(t.Context(), commandDeps{}, mcpServeOptions{Transport: mcpServeTransportHTTP})
+		if err == nil || humanCLIErrorText(err) != "cli: --transport http exige --listen" {
+			t.Fatalf("listener error = %v", err)
+		}
+	})
+}

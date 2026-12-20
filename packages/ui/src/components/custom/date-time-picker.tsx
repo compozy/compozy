@@ -1,4 +1,8 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
+
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 
 import { startOfDay } from "date-fns";
 import * as React from "react";
@@ -48,14 +52,6 @@ export interface DateTimePickerProps {
   "data-testid"?: string;
 }
 
-const VALUE_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 /**
  * Date and time in one popover: optional presets, a month calendar, and a
  * time list. Picking a day keeps the popover open for the time; picking a
@@ -68,11 +64,11 @@ export function DateTimePicker({
   presets,
   minuteStep = 30,
   defaultTime = [9, 0],
-  placeholder = "Pick a date",
-  clearLabel = "Clear date",
-  timeLabel = "Time",
-  presetsLabel = "Suggestions",
-  formatValue = date => VALUE_FORMATTER.format(date),
+  placeholder: providedPlaceholder,
+  clearLabel: providedClearLabel,
+  timeLabel: providedTimeLabel,
+  presetsLabel: providedPresetsLabel,
+  formatValue,
   id,
   disabled,
   className,
@@ -81,22 +77,30 @@ export function DateTimePicker({
   "aria-labelledby": ariaLabelledBy,
   "data-testid": testId,
 }: DateTimePickerProps) {
+  const locale = useLocale();
+  const placeholder = localizedLabel(providedPlaceholder, m.ui_controls_pick_a_date, locale);
+  const clearLabel = localizedLabel(providedClearLabel, m.ui_controls_clear_date, locale);
+  const timeLabel = localizedLabel(providedTimeLabel, m.ui_controls_time, locale);
+  const presetsLabel = localizedLabel(providedPresetsLabel, m.ui_controls_suggestions, locale);
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
   const { open, month, setMonth, selectedSlotRef, openChange, pickDay, pickTime, pickPreset } =
     useDateTimePicker({ value, onValueChange, min, minuteStep, defaultTime, disabled });
   const slots = value ? dateTimePickerSlots(value, minuteStep, value) : [];
-  const formatters = React.useMemo(
-    () => ({
-      time: new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }),
-      zoned: new Intl.DateTimeFormat(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZoneName: "short",
+  // Intl captures the system time zone at construction. A new picker must read the current zone.
+  const formatters = React.useMemo(() => {
+    const clock = { hour: "2-digit", minute: "2-digit" } as const;
+    return {
+      time: new Intl.DateTimeFormat(locale, clock),
+      zoned: new Intl.DateTimeFormat(locale, { ...clock, timeZoneName: "shortOffset" }),
+      value: new Intl.DateTimeFormat(locale, {
+        ...clock,
+        weekday: "short",
+        month: "short",
+        day: "numeric",
       }),
-    }),
-    []
-  );
+    };
+  }, [locale]);
   const slotLabels = dateTimePickerSlotLabels(slots, formatters);
 
   return (
@@ -124,7 +128,7 @@ export function DateTimePicker({
         >
           <CalendarClock aria-hidden="true" className="text-subtle" />
           <span className={cn("truncate", value ? "text-fg" : "text-subtle")}>
-            {value ? formatValue(value) : placeholder}
+            {value ? (formatValue?.(value) ?? formatters.value.format(value)) : placeholder}
           </span>
         </PopoverTrigger>
         <PopoverContent
@@ -193,7 +197,7 @@ export function DateTimePicker({
                     </div>
                   ) : (
                     <p className="px-1 py-2 text-center text-eyebrow text-subtle">
-                      Pick a day first
+                      {m.ui_controls_pick_a_day_first({}, { locale })}
                     </p>
                   )}
                 </ScrollArea>

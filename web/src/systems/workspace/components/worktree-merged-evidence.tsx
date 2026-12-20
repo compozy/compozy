@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { CircleAlertIcon, GitMergeIcon, ShieldCheckIcon } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
@@ -64,11 +66,15 @@ function EvidenceText({
   cleanup: WorktreeExitCleanupEvidence;
   staleLabel?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="min-w-0 grow basis-40 wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
       {cleanup.summary ?? cleanup.forge_state}
       {cleanup.stale && staleLabel ? (
-        <span className="text-form-hint text-subtle">{` as of ${staleLabel}`}</span>
+        <span className="text-form-hint text-subtle">
+          {m.workspace_as_of_stale_label({ stale_label: staleLabel }, { locale })}
+        </span>
       ) : null}
       {cleanup.blocker ? (
         <span
@@ -96,6 +102,8 @@ export function WorktreeMergedEvidence({
   onCleanUp,
   staleLabel,
 }: WorktreeMergedEvidenceProps) {
+  const locale = useLocale();
+
   if (!cleanup.summary && !cleanup.blocker && !cleanup.forge_state) return null;
 
   const tone = evidenceTone(cleanup);
@@ -120,7 +128,7 @@ export function WorktreeMergedEvidence({
       <EvidenceText cleanup={cleanup} staleLabel={staleLabel} />
       {canCleanUp ? (
         <Button onClick={onCleanUp} size="sm" type="button" variant="secondary">
-          Clean up
+          {m.workspace_clean_up({}, { locale })}
         </Button>
       ) : null}
     </div>

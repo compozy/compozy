@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { getLocale } from "@compozy/i18n";
 import { placeOnLaneAxis, type LaneAxisBreak, type LaneAxisPoint } from "./lane-chart-axis";
 
 export type LaneChartArcKind = "handoff" | "return";
@@ -15,10 +17,12 @@ export interface LaneChartArc {
   detail?: string;
 }
 
-export const LANE_ARC_KIND_LABEL: Record<LaneChartArcKind, string> = {
-  handoff: "Handoff",
-  return: "Sent back",
-};
+function arcKindLabel(kind: LaneChartArcKind, locale = getLocale()) {
+  return {
+    handoff: m.ui_content_handoff({}, { locale }),
+    return: m.ui_content_sent_back({}, { locale }),
+  }[kind];
+}
 
 /** One arc of a group: its time and the index of its target lane. */
 export interface LaneArcMember {
@@ -77,13 +81,20 @@ function placeArcs(
   return placed.sort((a, b) => a.atMs - b.atMs);
 }
 
-function groupLabel(kind: LaneChartArcKind, members: readonly LaneArcMember[]): string {
+function groupLabel(
+  kind: LaneChartArcKind,
+  members: readonly LaneArcMember[],
+  locale = getLocale()
+): string {
   const first = members[0]?.arc.label;
   if (first && members.every(member => member.arc.label === first)) return first;
-  return LANE_ARC_KIND_LABEL[kind];
+  return arcKindLabel(kind, locale);
 }
 
-function finishGroup(group: Omit<LaneArcGroup, "nearIdx" | "farIdx" | "label">): LaneArcGroup {
+function finishGroup(
+  group: Omit<LaneArcGroup, "nearIdx" | "farIdx" | "label">,
+  locale = getLocale()
+): LaneArcGroup {
   const distances = group.members.map(member => Math.abs(member.toIdx - group.fromIdx));
   const near = group.members[distances.indexOf(Math.min(...distances))];
   const far = group.members[distances.indexOf(Math.max(...distances))];
@@ -91,7 +102,7 @@ function finishGroup(group: Omit<LaneArcGroup, "nearIdx" | "farIdx" | "label">):
     ...group,
     nearIdx: near?.toIdx ?? group.fromIdx,
     farIdx: far?.toIdx ?? group.fromIdx,
-    label: groupLabel(group.kind, group.members),
+    label: groupLabel(group.kind, group.members, locale),
   };
 }
 
@@ -102,7 +113,8 @@ function finishGroup(group: Omit<LaneArcGroup, "nearIdx" | "farIdx" | "label">):
 export function groupLaneArcs(
   arcs: readonly LaneChartArc[],
   laneIndex: ReadonlyMap<string, number>,
-  axis: { fromMs: number; toMs: number; cursorMs: number; breaks: readonly LaneAxisBreak[] }
+  axis: { fromMs: number; toMs: number; cursorMs: number; breaks: readonly LaneAxisBreak[] },
+  locale = getLocale()
 ): LaneArcGroup[] {
   const groups: Omit<LaneArcGroup, "nearIdx" | "farIdx" | "label">[] = [];
   const latest = new Map<string, { index: number; frac: number }>();
@@ -134,5 +146,5 @@ export function groupLaneArcs(
       members: [member],
     });
   }
-  return groups.map(finishGroup);
+  return groups.map(group => finishGroup(group, locale));
 }

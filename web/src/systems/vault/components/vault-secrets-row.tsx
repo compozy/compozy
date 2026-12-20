@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, Trash2 } from "@compozy/ui/icons";
 
 import { Button, ListingRow, Pill, Time } from "@compozy/ui";
@@ -18,6 +20,8 @@ export function VaultSecretsRow({
   onSelect,
   onDelete,
 }: VaultSecretsRowProps) {
+  const locale = useLocale();
+
   const trimmedKind = secret.kind?.trim();
   const selectable = onSelect !== undefined;
   const title = vaultSecretTitle(secret.ref);
@@ -35,7 +39,7 @@ export function VaultSecretsRow({
           render={
             <button
               aria-description={secret.ref}
-              aria-label={`Open ${title}`}
+              aria-label={m.vault_open_title({ title }, { locale })}
               data-testid={`vault-secrets-select-${secret.ref}`}
               onClick={() => onSelect(secret)}
               title={secret.ref}
@@ -63,7 +67,7 @@ export function VaultSecretsRow({
         {onDelete ? (
           <Button
             aria-description={secret.ref}
-            aria-label={`Delete ${title}`}
+            aria-label={m.vault_delete_title({ title }, { locale })}
             data-testid={`vault-secrets-delete-${secret.ref}`}
             onClick={event => {
               event.stopPropagation();
@@ -82,6 +86,8 @@ export function VaultSecretsRow({
 }
 
 function VaultSecretsRowBody({ secret }: { secret: VaultSecret }) {
+  const locale = useLocale();
+
   return (
     <>
       <ListingRow.Icon>
@@ -97,7 +103,7 @@ function VaultSecretsRowBody({ secret }: { secret: VaultSecret }) {
           <span>{vaultSecretLocation(secret.ref) || secret.namespace}</span>
           <ListingRow.MetaDot />
           <span>
-            updated{" "}
+            {m.vault_updated_9({}, { locale })}{" "}
             <Time data-testid={`vault-secrets-updated-${secret.ref}`} iso={secret.updated_at} />
           </span>
         </ListingRow.Meta>

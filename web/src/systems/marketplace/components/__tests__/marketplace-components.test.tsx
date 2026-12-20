@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   createExtensionInputDraft,
   prepareExtensionInputs,
@@ -1481,6 +1482,50 @@ describe("Marketplace page and cards", () => {
     expect(await screen.findByTestId("marketplace-installed-card-Alpha")).toBeVisible();
     expect(screen.queryByTestId("marketplace-installed-card-Zulu")).not.toBeInTheDocument();
   });
+  it("Should search translated bundled descriptions and preserve local extension text", async () => {
+    const previous = getLocalePreference();
+    const entry = {
+      ...extensionFixtures[0]!,
+      marketplace: null,
+      origin: null,
+      workspace_id: undefined,
+    };
+    extensions = [
+      {
+        ...entry,
+        name: "swarm",
+        source: "bundled",
+        dev: false,
+        description: "Coordinate named member sessions around one objective.",
+      },
+      { ...entry, name: "spec-cycle", source: "git", description: "Custom review process" },
+    ];
+    const view = setup(undefined, "/marketplace/installed");
+    const swarm = await screen.findByTestId("marketplace-installed-card-swarm");
+    expect(swarm).toHaveTextContent("Coordinate named member sessions around one objective.");
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(swarm).toHaveTextContent("objetivo comum");
+      expect(screen.getByTestId("marketplace-installed-card-spec-cycle")).toHaveTextContent(
+        "Custom review process"
+      );
+      await act(async () => {
+        await view.router.navigate({
+          to: "/marketplace/installed",
+          search: { q: "objetivo comum" },
+        });
+      });
+      expect(await screen.findByTestId("marketplace-installed-card-swarm")).toBeVisible();
+      expect(screen.queryByTestId("marketplace-installed-card-spec-cycle")).not.toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should distinguish Installed empties from filtered inventory", async () => {
     const view = setup(undefined, "/marketplace/installed");
     expect(await screen.findByText("No extensions installed yet")).toBeVisible();

@@ -1,6 +1,9 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { AssistantChatTransport } from "@assistant-ui/react-ai-sdk";
 import type { UIMessage } from "ai";
 
+import { GoalCommandFailure, GOAL_FAILURE_HEADER } from "./session-goal-chat-transport";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { parseSessionPromptRefusal, SESSION_REBIND_TIMEOUT_CODE } from "./session-prompt-refusal";
 
@@ -43,39 +46,50 @@ function latestUserMessage(messages: readonly UIMessage[]): UIMessage {
  * mints one idempotency key and one prepared body per submission and reuses both
  * when the same message is retried.
  */
-export function createSessionPromptChatTransport({
-  api,
-  fetch,
-  getBrowserAnnotations,
-  getRuntimeSnapshot,
-  idempotencyKeys = new Map<string, string>(),
-  onPromptPrepared,
-  prepareUserMessage,
-  preparedUserMessages = new Map<string, UIMessage>(),
-}: SessionPromptChatTransportOptions): AssistantChatTransport<UIMessage> {
+export function createSessionPromptChatTransport(
+  {
+    api,
+    fetch,
+    getBrowserAnnotations,
+    getRuntimeSnapshot,
+    idempotencyKeys = new Map<string, string>(),
+    onPromptPrepared,
+    prepareUserMessage,
+    preparedUserMessages = new Map<string, UIMessage>(),
+  }: SessionPromptChatTransportOptions,
+  locale: Locale = getLocale()
+): AssistantChatTransport<UIMessage> {
   return new AssistantChatTransport<UIMessage>({
     api,
     fetch: async (input, init) => {
       const response = await fetch(input, init);
       if (response.ok) return response;
+      if (response.headers.get(GOAL_FAILURE_HEADER) === "1") {
+        throw new GoalCommandFailure(await response.text());
+      }
       const { reason, rebindTimeout } = parseSessionPromptRefusal(
         response.status,
-        await response.text()
+        await response.text(),
+        locale
       );
       if (rebindTimeout) {
         throw new SessionApiError(
-          reason ?? "The provider session took too long to reload",
+          reason ??
+            m.transcript_status_the_provider_session_took_too_long_to_reload({}, { locale }),
           response.status,
           undefined,
           { code: SESSION_REBIND_TIMEOUT_CODE }
         );
       }
       // The AI SDK renders other non-2xx response text directly as its error message.
-      return new Response(reason ?? "Couldn't send the message. Your draft was kept.", {
-        status: response.status,
-        statusText: response.statusText,
-        headers: { "content-type": "text/plain" },
-      });
+      return new Response(
+        reason ?? m.transcript_status_couldnt_send_the_message_your_draft_was_kept({}, { locale }),
+        {
+          status: response.status,
+          statusText: response.statusText,
+          headers: { "content-type": "text/plain" },
+        }
+      );
     },
     prepareSendMessagesRequest: ({ messages }) => {
       const raw = latestUserMessage(messages);

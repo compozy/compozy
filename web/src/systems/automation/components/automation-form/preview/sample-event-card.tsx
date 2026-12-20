@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, Braces, Check } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -75,10 +77,12 @@ interface SampleEventCardProps {
 
 /** Sample envelope JSON with matched filter keys highlighted, plus a match badge. */
 export function SampleEventCard({ json, matchState, matchLabel, children }: SampleEventCardProps) {
+  const locale = useLocale();
+
   return (
     <PreviewCard
       icon={Braces}
-      label="Sample event"
+      label={m.automation_sample_event({}, { locale })}
       right={<MatchBadge label={matchLabel} state={matchState} />}
     >
       <pre className="overflow-x-auto rounded-md border border-line-soft bg-rail p-3 font-mono text-form-hint leading-relaxed whitespace-pre text-fg">

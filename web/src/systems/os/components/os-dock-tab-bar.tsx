@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
@@ -25,6 +27,8 @@ function TabBarItem({
   onPreload?: (id: string) => void | Promise<unknown>;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
+
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !disabled);
   const badge = item.pendingLogins ?? item.badge;
@@ -36,7 +40,7 @@ function TabBarItem({
       data-slot="os-dock-item"
       data-app={item.id}
       data-state={state}
-      aria-label={dockItemAccessibleName(item)}
+      aria-label={dockItemAccessibleName(item, locale)}
       aria-current={item.active ? "true" : undefined}
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}
@@ -78,7 +82,7 @@ function TabBarItem({
   return (
     <Tooltip>
       <TooltipTrigger render={button} />
-      <TooltipContent side="top">{dockItemAccessibleName(item)}</TooltipContent>
+      <TooltipContent side="top">{dockItemAccessibleName(item, locale)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -107,6 +111,7 @@ export function OsDockTabBar({
   className,
   ...props
 }: OsDockTabBarProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
   return (
@@ -119,7 +124,7 @@ export function OsDockTabBar({
       {...props}
     >
       <nav
-        aria-label="Dock"
+        aria-label={m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-2 py-2"
         style={{ paddingInlineStart: "calc(var(--spacing) * 2 + env(safe-area-inset-left, 0px))" }}
         onKeyDown={event => moveDockRovingFocus(event, "horizontal")}

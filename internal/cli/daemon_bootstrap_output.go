@@ -18,7 +18,12 @@ func writeBootstrapEvent(cmd *cobra.Command, event bootstrapEvent) error {
 	if mode == OutputJSON || mode == OutputJSONL {
 		return writeJSONLineWithoutWorkspaceResolution(cmd, event)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", event.Phase, event.Message)
+	phase := mode.domainLabel("bootstrap_phase.", string(event.Phase))
+	message := event.Message
+	if event.Status != bootstrapStatusFailed {
+		message = mode.domainLabel("bootstrap_message.", message)
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", phase, message)
 	return err
 }
 
@@ -45,7 +50,7 @@ func writeBootstrapMigrationProgress(cmd *cobra.Command, progress contract.Resta
 		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusStarted,
 		Resolution: bootstrapResolutionProvision, Stage: bootstrapStageMigrate, Percent: &percent,
 		Completed: &completed, Total: &total, Migration: progress.Stage,
-		Message: fmt.Sprintf("Upgrading CompozyOS data (%d%%).", percent),
+		Message: fmt.Sprintf(commandLabel(cmd, "Upgrading CompozyOS data (%d%%)."), percent),
 	})
 }
 
@@ -58,6 +63,9 @@ func writeBootstrapFailure(
 	event := bootstrapEvent{
 		Type: bootstrapEventType, Phase: phase, Status: bootstrapStatusFailed, Classification: classification,
 		Message: cause.Error(),
+	}
+	if localizedCommand(cmd) {
+		event.Message = humanCLIErrorText(cause)
 	}
 	if compatibilityFailure, ok := errors.AsType[*bootstrapCompatibilityFailure](cause); ok {
 		event.Compatibility = new(compatibilityFailure.bootstrapCompatibility)

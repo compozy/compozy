@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { useLayoutCanvasSelection } from "../../hooks/use-layout-canvas-selection";
@@ -23,6 +25,8 @@ interface LayoutStageProps {
  * reviewed.
  */
 export function LayoutStage({ editor }: LayoutStageProps) {
+  const locale = useLocale();
+
   const [activeIndex, setActiveIndex] = useState(0);
   const document = editor.draft;
   const index = Math.min(activeIndex, Math.max(0, document.desktops.length - 1));
@@ -36,7 +40,7 @@ export function LayoutStage({ editor }: LayoutStageProps) {
         className="rounded-lg bg-card shadow-card px-4 py-5 text-form-label text-subtle"
         data-testid="layout-stage-empty"
       >
-        This project has no desktops yet. Open a window to create the first one.
+        {m.settings_layout_this_project_has_no_desktops_yet_open_a({}, { locale })}
       </div>
     );
   }

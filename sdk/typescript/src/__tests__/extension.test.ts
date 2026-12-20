@@ -25,7 +25,7 @@ import {
   ToolExecutionError,
 } from "../errors.js";
 import { panel, panelBlocks } from "../panel-blocks.js";
-import type { PanelSession } from "../session-panel.js";
+import { panelLocale, type PanelSession } from "../session-panel.js";
 import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
 import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
@@ -873,6 +873,8 @@ describe("Extension", () => {
     extension.sessionPanel("activity", {
       open: request => {
         handle.updates = request.updates;
+        expect(panelLocale(request.host)).toBe("pt-BR");
+        expect(panelLocale({ ...request.host, capabilities: [] })).toBe("en");
         return panel(panelBlocks.header({ title: request.session.id }));
       },
       event: async event => {
@@ -913,7 +915,11 @@ describe("Extension", () => {
             fold: false,
           },
         },
-        host: { protocol_version: 1, blocks: ["header"], capabilities: ["collection"] },
+        host: {
+          protocol_version: 1,
+          blocks: ["header"],
+          capabilities: ["collection", "locale:pt-BR"],
+        },
         args: { session: "sess_untrusted" },
       })
     ).resolves.toMatchObject({

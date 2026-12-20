@@ -1,3 +1,5 @@
+import * as messages from "@compozy/i18n/messages/ui";
+import { getLocale } from "@compozy/i18n";
 /**
  * Pure 5-field cron expression parsing, validation, and weekly round-trip helpers
  * used by `SchedulePicker`.
@@ -181,10 +183,12 @@ export function parseCronFields(expr: string): ParsedCronFields | null {
 }
 
 /** Validates a 5-field cron expression, returning `null` when valid or an error message. */
-export function validateCronExpression(expr: string): string | null {
+export function validateCronExpression(expr: string, locale = getLocale()): string | null {
   const trimmed = expr.trim();
-  if (!trimmed) return "Enter a 5-field cron expression.";
-  return parseCronFields(trimmed) ? null : "Expected 5 valid cron fields (min hour dom month dow).";
+  if (!trimmed) return messages.ui_enter_a_5_field_cron_expression({}, { locale });
+  return parseCronFields(trimmed)
+    ? null
+    : messages.ui_expected_5_valid_cron_fields_min_hour_dom({}, { locale });
 }
 
 /**

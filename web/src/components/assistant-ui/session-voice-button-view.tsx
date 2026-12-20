@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { InputGroupButton, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { Check, Mic, Pause, RotateCw, TextCursorInput, TriangleAlert, X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
@@ -65,19 +68,29 @@ export interface SessionVoiceButtonViewProps {
   microphone?: MicrophoneMenuProps;
 }
 
-const PHASE_ANNOUNCEMENT: Partial<Record<VoiceDictationPhase, string>> = {
-  recording: "Recording",
-  paused: "Paused",
-  transcribing: "Transcribing",
-  failed: "Part of the dictation wasn't transcribed",
-};
+const PHASE_ANNOUNCEMENT = (locale: Locale): Partial<Record<VoiceDictationPhase, string>> => ({
+  get recording() {
+    return m.web_chat_recording({}, { locale });
+  },
+  get paused() {
+    return m.web_chat_paused({}, { locale });
+  },
+  get transcribing() {
+    return m.web_chat_transcribing({}, { locale });
+  },
+  get failed() {
+    return m.web_chat_part_of_the_dictation_wasnt_transcribed({}, { locale });
+  },
+});
 
 /** Outlined container that holds every dictation control while one is in progress. */
 function DictationPill({ children, testId }: { children: ReactNode; testId: string }) {
+  const locale = useLocale();
+
   return (
     <span
       role="group"
-      aria-label="Voice dictation"
+      aria-label={m.web_chat_voice_dictation({}, { locale })}
       data-slot="dictation"
       className="flex h-(--size-button-icon-default) min-w-0 max-w-full items-center gap-1 rounded-full whitespace-nowrap border border-line bg-canvas pr-0.5 pl-0.5 [&>button]:shrink-0"
       data-testid={testId}
@@ -88,6 +101,8 @@ function DictationPill({ children, testId }: { children: ReactNode; testId: stri
 }
 
 function RecordingClock({ elapsedMs, limitMs }: { elapsedMs: number; limitMs: number }) {
+  const locale = useLocale();
+
   const remaining = limitMs - elapsedMs;
   const warning = remaining <= LIMIT_WARNING_MS;
   return (
@@ -98,7 +113,12 @@ function RecordingClock({ elapsedMs, limitMs }: { elapsedMs: number; limitMs: nu
       )}
       data-testid="composer-voice-elapsed"
     >
-      {warning ? `${formatElapsed(Math.max(0, remaining))} left` : formatElapsed(elapsedMs)}
+      {warning
+        ? m.web_chat_format_elapsed_left(
+            { format_elapsed: String(formatElapsed(Math.max(0, remaining))) },
+            { locale }
+          )
+        : formatElapsed(elapsedMs)}
     </span>
   );
 }
@@ -129,6 +149,8 @@ function RecordingPill({
   onCancel?: () => void;
   microphone?: MicrophoneMenuProps;
 }) {
+  const locale = useLocale();
+
   const status = paused ? (
     <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
   ) : (
@@ -144,8 +166,8 @@ function RecordingPill({
       <InputGroupButton
         size="tool-icon"
         className="rounded-full"
-        aria-label="Discard recording"
-        title="Discard (Esc)"
+        aria-label={m.web_chat_discard_recording({}, { locale })}
+        title={m.web_chat_discard_esc({}, { locale })}
         data-testid="composer-voice-cancel"
         onClick={onCancel}
       >
@@ -158,9 +180,14 @@ function RecordingPill({
         <InputGroupButton
           size="tool-icon"
           className="rounded-full"
-          aria-label="Resume recording"
+          aria-label={m.web_chat_resume_recording({}, { locale })}
           title={
-            atLimit ? `The recording reached its ${limitMs / 60_000} minute limit` : "Resume (P)"
+            atLimit
+              ? m.web_chat_the_recording_reached_its_value_minute_limit(
+                  { value: limitMs / 60_000 },
+                  { locale }
+                )
+              : m.web_chat_resume_p({}, { locale })
           }
           data-testid="composer-voice-resume"
           disabled={atLimit}
@@ -172,8 +199,8 @@ function RecordingPill({
         <InputGroupButton
           size="tool-icon"
           className="rounded-full"
-          aria-label="Pause recording"
-          title="Pause (P)"
+          aria-label={m.web_chat_pause_recording({}, { locale })}
+          title={m.web_chat_pause_p({}, { locale })}
           data-testid="composer-voice-pause"
           onClick={onPause}
         >
@@ -183,8 +210,8 @@ function RecordingPill({
       <InputGroupButton
         size="tool-icon"
         className="rounded-full text-brand-strong hover:text-brand-strong"
-        aria-label="Finish and transcribe"
-        title="Done (Enter)"
+        aria-label={m.web_chat_finish_and_transcribe({}, { locale })}
+        title={m.web_chat_done_enter({}, { locale })}
         data-testid="composer-voice-done"
         onClick={onStop}
       >
@@ -208,15 +235,20 @@ function FailedPill({
   onRetry?: () => void;
   onKeepTranscribed?: () => void;
 }) {
-  const parts = failedParts === 1 ? "1 part" : `${failedParts} parts`;
+  const locale = useLocale();
+
+  const parts =
+    failedParts === 1
+      ? m.web_chat_1_part({}, { locale })
+      : m.web_chat_failed_parts_parts({ failed_parts: failedParts }, { locale });
   return (
     <DictationPill testId="composer-voice-failed">
       {announcement}
       <InputGroupButton
         size="tool-icon"
         className="rounded-full"
-        aria-label="Discard dictation"
-        title="Discard (Esc)"
+        aria-label={m.web_chat_discard_dictation({}, { locale })}
+        title={m.web_chat_discard_esc({}, { locale })}
         data-testid="composer-voice-cancel"
         onClick={onCancel}
       >
@@ -227,20 +259,21 @@ function FailedPill({
         className="min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:sr-only"
         data-testid="composer-voice-failed-parts"
       >
-        {parts} not transcribed
+        {parts}
+        {m.web_chat_not_transcribed({}, { locale })}
       </span>
       {/* A narrow composer shows a short label, so the warning never needs truncation. */}
       <span
         aria-hidden="true"
         className="hidden min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:inline"
       >
-        {failedParts} failed
+        {m.web_chat_failed_parts_failed({ failed_parts: failedParts }, { locale })}
       </span>
       <InputGroupButton
         size="tool-icon"
         className="rounded-full"
-        aria-label="Keep the text transcribed so far"
-        title="Keep the text transcribed so far and drop the rest"
+        aria-label={m.web_chat_keep_the_text_transcribed_so_far({}, { locale })}
+        title={m.web_chat_keep_the_text_transcribed_so_far_and_drop({}, { locale })}
         data-testid="composer-voice-keep"
         onClick={onKeepTranscribed}
       >
@@ -249,8 +282,8 @@ function FailedPill({
       <InputGroupButton
         size="tool-icon"
         className="rounded-full text-brand-strong hover:text-brand-strong"
-        aria-label="Retry transcription"
-        title="Retry (Enter)"
+        aria-label={m.web_chat_retry_transcription({}, { locale })}
+        title={m.web_chat_retry_enter({}, { locale })}
         data-testid="composer-voice-retry"
         onClick={onRetry}
       >
@@ -282,9 +315,11 @@ export function SessionVoiceButtonView({
   onKeepTranscribed,
   microphone,
 }: SessionVoiceButtonViewProps) {
+  const locale = useLocale();
+
   const announcement = (
     <span aria-live="polite" className="sr-only">
-      {PHASE_ANNOUNCEMENT[phase] ?? ""}
+      {PHASE_ANNOUNCEMENT(locale)[phase] ?? ""}
     </span>
   );
   if (phase === "recording" || phase === "paused") {
@@ -321,7 +356,7 @@ export function SessionVoiceButtonView({
         {announcement}
         <span
           role="status"
-          aria-label="Transcribing dictation"
+          aria-label={m.web_chat_transcribing_dictation({}, { locale })}
           aria-busy="true"
           className="flex size-button-icon-default items-center justify-center text-fg-2"
         >
@@ -330,8 +365,8 @@ export function SessionVoiceButtonView({
         <InputGroupButton
           size="tool-icon"
           className="rounded-full"
-          aria-label="Cancel transcription"
-          title="Cancel (Esc)"
+          aria-label={m.web_chat_cancel_transcription({}, { locale })}
+          title={m.web_chat_cancel_esc({}, { locale })}
           data-testid="composer-voice-cancel"
           onClick={onCancel}
         >
@@ -345,8 +380,8 @@ export function SessionVoiceButtonView({
       <InputGroupButton
         size="tool-icon"
         aria-busy="true"
-        aria-label="Starting the microphone"
-        title="Esc to cancel"
+        aria-label={m.web_chat_starting_the_microphone({}, { locale })}
+        title={m.web_chat_esc_to_cancel({}, { locale })}
         data-testid="composer-voice-busy"
         onClick={onCancel}
       >
@@ -360,7 +395,7 @@ export function SessionVoiceButtonView({
         render={
           <InputGroupButton
             size="tool-icon"
-            aria-label="Dictate"
+            aria-label={m.web_chat_dictate({}, { locale })}
             data-testid="composer-voice-button"
             disabled={disabled}
             onClick={onStart}
@@ -369,7 +404,7 @@ export function SessionVoiceButtonView({
       >
         <Mic aria-hidden="true" />
       </TooltipTrigger>
-      <TooltipContent>Dictate</TooltipContent>
+      <TooltipContent>{m.web_chat_dictate({}, { locale })}</TooltipContent>
     </Tooltip>
   );
 }

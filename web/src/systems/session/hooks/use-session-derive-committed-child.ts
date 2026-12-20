@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -71,7 +73,9 @@ async function fetchAndOpenChild(run: () => Promise<void>): Promise<string | nul
     await run();
     return null;
   } catch (cause) {
-    return cause instanceof Error ? cause.message : "Couldn't open the new session.";
+    return cause instanceof Error
+      ? cause.message
+      : m.session_actions_couldnt_open_the_new_session({}, { locale: getLocale() });
   }
 }
 

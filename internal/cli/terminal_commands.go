@@ -70,7 +70,7 @@ func newTerminalListCommand(deps commandDeps) *cobra.Command {
 		Use: terminalListCommandKey, Short: "List workspace terminals", Args: terminalArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
-				return writeAggregateCatalog(cmd, deps, "terminals")
+				return writeAggregateCatalog(cmd, deps, aggregateTerminals)
 			}
 			client, workspaceID, err := terminalClientAndWorkspace(cmd, deps, workspace)
 			if err != nil {
@@ -186,7 +186,13 @@ func terminalRecordBundle(record contract.TerminalInfoPayload) outputBundle {
 		jsonValue: value,
 		json:      terminalHTTPJSON(value),
 		human: func() (string, error) {
-			return fmt.Sprintf("%s\t%s\t%s\t%s", record.ID, record.ProfileName, record.State, record.Title), nil
+			return fmt.Sprintf(
+				"%s\t%s\t%s\t%s",
+				record.ID,
+				record.ProfileName,
+				humanLabel(string(record.State)),
+				record.Title,
+			), nil
 		},
 	}
 }
@@ -204,7 +210,7 @@ func terminalListBundle(
 			if len(records) == 0 {
 				workspace, profile := terminalListScopeLabels(cmd)
 				return fmt.Sprintf(
-					"No terminals in workspace %s (profile: %s). Open one: compozy terminal open",
+					humanLabel("No terminals in workspace %s (profile: %s). Open one: compozy terminal open"),
 					workspace,
 					profile,
 				), nil
@@ -215,6 +221,7 @@ func terminalListBundle(
 				headers = append(headers, "PROFILE")
 			}
 			headers = append(headers, "TITLE", "STATE", "CREATED")
+			_, headers = humanTableLabels("", headers)
 			lines := []string{strings.Join(headers, "\t")}
 			for _, record := range records {
 				fields := []string{string(record.ID)}
@@ -223,7 +230,7 @@ func terminalListBundle(
 				}
 				fields = append(fields,
 					record.Title,
-					string(record.State),
+					humanLabel(string(record.State)),
 					terminalListAge(now, record.CreatedAt),
 				)
 				lines = append(lines, strings.Join(fields, "\t"))
@@ -234,7 +241,7 @@ func terminalListBundle(
 }
 
 func terminalListScopeLabels(cmd *cobra.Command) (string, string) {
-	workspace := terminalCurrentWorkspaceLabel
+	workspace := humanLabel(terminalCurrentWorkspaceLabel)
 	if resolution, ok := commandWorkspaceResolution(cmd); ok {
 		workspace = strings.TrimSpace(resolution.Name)
 		if workspace == "" {
@@ -244,7 +251,7 @@ func terminalListScopeLabels(cmd *cobra.Command) (string, string) {
 	profile := configDefaultKey
 	if selection, ok := commandProfileReadSelection(cmd); ok {
 		if selection.AllProfiles {
-			profile = cliAllValue
+			profile = humanLabel(cliAllValue)
 		} else if strings.TrimSpace(selection.Profile) != "" {
 			profile = strings.TrimSpace(selection.Profile)
 		}
@@ -257,7 +264,7 @@ func terminalListAge(now func() time.Time, createdAt time.Time) string {
 	if age == "" {
 		return "--"
 	}
-	return age + " ago"
+	return fmt.Sprintf(humanLabel("%s ago"), age)
 }
 
 func terminalHTTPJSON(value any) func(*cobra.Command) error {
@@ -270,14 +277,14 @@ func terminalExitBundle(id string, exit TerminalExitRecord) outputBundle {
 	return outputBundle{
 		jsonValue: map[string]any{"exit": exit},
 		human: func() (string, error) {
-			detail := exit.Cause
+			detail := humanLabel(exit.Cause)
 			if exit.Signal != nil && strings.TrimSpace(*exit.Signal) != "" {
-				detail += ", signal " + strings.TrimSpace(*exit.Signal)
+				detail += humanLabel(", signal ") + strings.TrimSpace(*exit.Signal)
 			}
 			if exit.Code != nil {
-				detail += fmt.Sprintf(", exit code %d", *exit.Code)
+				detail += fmt.Sprintf(humanLabel(", exit code %d"), *exit.Code)
 			}
-			return fmt.Sprintf("%s terminated (%s)", id, detail), nil
+			return fmt.Sprintf(humanLabel("%s terminated (%s)"), id, detail), nil
 		},
 	}
 }

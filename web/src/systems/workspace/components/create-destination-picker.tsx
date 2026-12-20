@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { ChevronDown } from "@compozy/ui/icons";
 
@@ -40,6 +42,8 @@ export function CreateDestinationPicker({
   disabled,
   testId,
 }: CreateDestinationPickerProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = options.find(option => option.value === value);
@@ -55,7 +59,7 @@ export function CreateDestinationPicker({
       <CommandSelectTrigger
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`${axis}: ${selected?.label ?? "none"}`}
+        aria-label={`${axis}: ${selected?.label ?? m.workspace_none({}, { locale })}`}
         data-testid={testId}
         disabled={disabled}
         selected={Boolean(selected)}
@@ -69,12 +73,20 @@ export function CreateDestinationPicker({
           "hover:bg-surface-2 focus-visible:border-transparent [&>svg:last-child]:hidden"
         )}
       >
-        <span className="min-w-0 truncate">{selected?.label ?? "Choose"}</span>
+        <span className="min-w-0 truncate">
+          {selected?.label ?? m.workspace_choose({}, { locale })}
+        </span>
         <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-subtle" />
       </CommandSelectTrigger>
       <CommandSelectShell
         className="min-w-56"
-        inputPlaceholder={`Search ${axis.toLowerCase()}s…`}
+        inputPlaceholder={
+          axis === m.workspace_profile({}, { locale })
+            ? m.workspace_search_profiles({}, { locale })
+            : axis === m.workspace_project({}, { locale })
+              ? m.workspace_search_projects({}, { locale })
+              : m.workspace_search_axis({ axis: axis.toLowerCase() }, { locale })
+        }
         inputProps={{
           value: query,
           onValueChange: setQuery,
@@ -82,7 +94,7 @@ export function CreateDestinationPicker({
         }}
       >
         <CommandList>
-          <CommandEmpty>No matches.</CommandEmpty>
+          <CommandEmpty>{m.workspace_no_matches({}, { locale })}</CommandEmpty>
           <CommandSelectGroup heading={axis}>
             {options.map(option => (
               <CommandItem

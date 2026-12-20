@@ -93,6 +93,44 @@ func localDatabaseMigrationDiagnostic(err error) (code string, title string) {
 	}
 }
 
+func renderLocalDatabaseExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	failure, ok := errors.AsType[*localDatabaseOpenError](err)
+	if !ok || failure == nil || failure.Error() != err.Error() {
+		return "", false
+	}
+	message := fmt.Sprintf(humanLabel("cli: open %s database %q: %s"),
+		humanLabel(failure.Surface), failure.Path, humanLocalDatabaseCause(failure.Err))
+	return humanLabel(humanErrorPrefix) + message, true
+}
+
+func humanLocalDatabaseCause(err error) string {
+	if refusal, ok := errors.AsType[*store.MigrationRefusalError](err); ok && refusal.Error() == err.Error() {
+		recovery := humanLabel("local_database.recovery")
+		if refusal.LegacyTable != "" {
+			return fmt.Sprintf(humanLabel("local_database.legacy"), refusal.Path, refusal.LegacyTable, recovery)
+		}
+		return fmt.Sprintf(humanLabel("local_database.ahead"),
+			refusal.Path, refusal.Stream, refusal.Version, refusal.MaxVersion, recovery)
+	}
+	upgrade, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+	if !ok || upgrade.Error() != err.Error() {
+		return fmt.Sprint(err)
+	}
+	cause := fmt.Sprint(upgrade.Cause)
+	if translated, found := portugueseOutput()["local_database."+cause]; found {
+		cause = translated
+	}
+	if upgrade.Committed {
+		return fmt.Sprintf(humanLabel("database upgrade committed; %s failed at %s: %s"),
+			upgrade.Step, upgrade.Path, cause)
+	}
+	return fmt.Sprintf(humanLabel("%s at %s (%s); your data is unchanged: %s"),
+		upgrade.Code, upgrade.Path, upgrade.Step, cause)
+}
+
 func openLocalGlobalDatabase(
 	ctx context.Context,
 	path string,

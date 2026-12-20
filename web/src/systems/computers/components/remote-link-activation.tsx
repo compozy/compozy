@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, buttonVariants } from "@compozy/ui";
 import { ExternalLink } from "@compozy/ui/icons";
 
@@ -10,6 +12,8 @@ export function RemoteLinkActivation({
   onCancel?: () => void;
   inSettings?: boolean;
 }) {
+  const locale = useLocale();
+
   if (!activation) return null;
 
   return (
@@ -22,7 +26,7 @@ export function RemoteLinkActivation({
       data-testid="remote-link-activation"
     >
       <p className="text-small-body">
-        Sign in with this code to link this computer and turn on remote access.
+        {m.computers_sign_in_with_this_code_to_link_this({}, { locale })}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <code className="font-mono font-semibold select-all">{activation.code}</code>
@@ -32,12 +36,12 @@ export function RemoteLinkActivation({
           rel="noreferrer"
           target="_blank"
         >
-          Open verification page
+          {m.computers_open_verification_page({}, { locale })}
           <ExternalLink aria-hidden="true" />
         </a>
         {onCancel && (
           <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-            Cancel
+            {m.computers_cancel({}, { locale })}
           </Button>
         )}
       </div>

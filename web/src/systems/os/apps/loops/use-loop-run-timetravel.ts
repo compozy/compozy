@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
@@ -37,6 +39,7 @@ export function useLoopRunTimetravel({
   inputSchema,
   sourceInputs,
 }: LoopRunTimetravelInput) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const [forkGeneration, setForkGeneration] = useState<number | null>(null);
   const [forkFieldErrors, setForkFieldErrors] = useState<Readonly<Record<string, string>>>();
@@ -89,7 +92,7 @@ export function useLoopRunTimetravel({
           reason: reason === "" ? undefined : reason,
         },
       });
-      toast.success("Fork started");
+      toast.success(m.shell_apps_fork_started({}, { locale }));
       setForkGeneration(null);
       openRun(result.run.id);
     } catch (failure) {
@@ -106,7 +109,11 @@ export function useLoopRunTimetravel({
         toast.info(failure.message);
         return;
       }
-      toast.error(failure instanceof Error ? failure.message : "The fork did not go through");
+      toast.error(
+        failure instanceof Error
+          ? failure.message
+          : m.shell_apps_the_fork_did_not_go_through({}, { locale })
+      );
     }
   };
 

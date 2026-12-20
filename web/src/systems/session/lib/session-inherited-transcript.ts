@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { ComputerId } from "@/lib/computer-scope";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 
@@ -47,8 +49,10 @@ export interface SessionInheritedView {
 
 type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
 
-function messages(count: number): string {
-  return count === 1 ? "1 message" : `${count.toLocaleString()} messages`;
+function messages(count: number, locale: Locale): string {
+  return count === 1
+    ? m.transcript_status_1_message({}, { locale })
+    : m.transcript_status_value_messages({ value: count.toLocaleString(locale) }, { locale });
 }
 
 function nonNegative(value: number | null | undefined): number | null {
@@ -59,23 +63,37 @@ function isNativeClone(derivation: SessionDerivation): boolean {
   return derivation.seed === "native_fork" && derivation.native_state !== "failed";
 }
 
-function agentLine(derivation: SessionDerivation): string | null {
+function agentLine(derivation: SessionDerivation, locale: Locale): string | null {
   if (isNativeClone(derivation))
-    return "The agent continues from its own copy of this conversation.";
+    return m.transcript_status_the_agent_continues_from_its_own_copy_of({}, { locale });
   const received = nonNegative(derivation.replay_message_count);
   if (received === null) return null;
   const total = received + (nonNegative(derivation.replay_omitted_count) ?? 0);
   if (total === 0) return null;
   if (received < total) {
-    return `The agent gets the last ${received.toLocaleString()} of ${messages(total)}.`;
+    return m.transcript_status_the_agent_gets_the_last_value_of_detail1(
+      {
+        value: received.toLocaleString(locale),
+        detail1: messages(total, locale),
+      },
+      { locale }
+    );
   }
   return received === 1
-    ? "The agent gets this message."
-    : `The agent gets all ${messages(received)}.`;
+    ? m.transcript_status_the_agent_gets_this_message({}, { locale })
+    : m.transcript_status_the_agent_gets_all_value(
+        { value: messages(received, locale) },
+        { locale }
+      );
 }
 
-function items(count: number): string {
-  return count === 1 ? "1 earlier item was" : `${count.toLocaleString()} earlier items were`;
+function items(count: number, locale: Locale): string {
+  return count === 1
+    ? m.transcript_status_1_earlier_item_was({}, { locale })
+    : m.transcript_status_value_earlier_items_were(
+        { value: count.toLocaleString(locale) },
+        { locale }
+      );
 }
 
 /**
@@ -87,7 +105,8 @@ function items(count: number): string {
 function movedInheritedView(
   session: SessionPayload,
   derivation: SessionDerivation,
-  workspaceId: string
+  workspaceId: string,
+  locale: Locale
 ): SessionInheritedView | null {
   const count = nonNegative(derivation.inherited_message_count);
   const omitted = nonNegative(derivation.copy_omitted_count) ?? 0;
@@ -98,11 +117,17 @@ function movedInheritedView(
     workspaceId,
     label:
       count === null || count === 0
-        ? "Earlier conversation"
-        : `Earlier conversation · ${messages(count)}`,
-    agentLine: agentLine(derivation),
+        ? m.transcript_status_earlier_conversation({}, { locale })
+        : m.transcript_status_earlier_conversation_value(
+            { value: messages(count, locale) },
+            { locale }
+          ),
+    agentLine: agentLine(derivation, locale),
     nativeClone: false,
-    notCopiedLine: omitted > 0 ? `${items(omitted)} not copied.` : null,
+    notCopiedLine:
+      omitted > 0
+        ? m.transcript_status_value_not_copied({ value: items(omitted, locale) }, { locale })
+        : null,
     nothingCopied: count === 0,
   };
 }
@@ -114,10 +139,12 @@ function movedInheritedView(
  */
 export function sessionInheritedView(
   session: SessionPayload,
-  workspaceId: string
+  workspaceId: string,
+  locale: Locale = getLocale()
 ): SessionInheritedView | null {
   const derivation = session.derivation;
-  if (derivation?.kind === "move") return movedInheritedView(session, derivation, workspaceId);
+  if (derivation?.kind === "move")
+    return movedInheritedView(session, derivation, workspaceId, locale);
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
   const replacement = derivation.replace_source === true;
@@ -127,10 +154,13 @@ export function sessionInheritedView(
     workspaceId,
     label:
       replacement || count === null
-        ? "Earlier conversation"
-        : `Earlier conversation · ${messages(count)}`,
+        ? m.transcript_status_earlier_conversation({}, { locale })
+        : m.transcript_status_earlier_conversation_value(
+            { value: messages(count, locale) },
+            { locale }
+          ),
     ...(replacement ? { replacement: true } : {}),
-    agentLine: agentLine(derivation),
+    agentLine: agentLine(derivation, locale),
     nativeClone: isNativeClone(derivation),
   };
 }
@@ -153,7 +183,8 @@ export function isInheritedTranscriptUnavailable(error: unknown): boolean {
 export function sessionInheritedTranscriptOptions(
   workspaceId: string,
   sessionId: string,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  locale: Locale = getLocale()
 ) {
   const queryKey = sessionKeys.forComputer(computerId).inheritedTranscript(workspaceId, sessionId);
   return infiniteQueryOptions({
@@ -167,7 +198,12 @@ export function sessionInheritedTranscriptOptions(
         computerId
       );
       if (!transcriptPageMatchesFence(response, pageParam)) {
-        throw new Error("The source conversation changed while loading earlier messages");
+        throw new Error(
+          m.transcript_status_the_source_conversation_changed_while_loading_earlier_messages(
+            {},
+            { locale }
+          )
+        );
       }
       if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return transcriptPageFromResponse(response);

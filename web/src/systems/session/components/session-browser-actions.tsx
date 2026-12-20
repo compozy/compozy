@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   ListGroup,
@@ -15,6 +17,8 @@ import {
 export type { SessionBrowserProps };
 
 export function SessionBrowserActions(props: SessionBrowserProps & { windowId: string }) {
+  const locale = useLocale();
+
   const actions = useSessionBrowserActions(props);
   if (!actions) return null;
   const {
@@ -47,7 +51,7 @@ export function SessionBrowserActions(props: SessionBrowserProps & { windowId: s
           type="button"
           size="sm"
           variant="secondary"
-          aria-label={`Open ${single.url} in Browser`}
+          aria-label={m.session_work_open_url_in_browser({ url: single.url }, { locale })}
           disabled={opening}
           onClick={() => openServer(single.url)}
         >
@@ -63,7 +67,7 @@ export function SessionBrowserActions(props: SessionBrowserProps & { windowId: s
                 type="button"
                 size="sm"
                 variant="secondary"
-                aria-label="Dev servers"
+                aria-label={m.session_work_dev_servers({}, { locale })}
                 disabled={opening}
               />
             }
@@ -72,7 +76,7 @@ export function SessionBrowserActions(props: SessionBrowserProps & { windowId: s
             {available.length}
           </PopoverTrigger>
           <PopoverContent className="w-80 p-1" align="end">
-            <ListGroup label="Dev servers">
+            <ListGroup label={m.session_work_dev_servers({}, { locale })}>
               {available.map(server => (
                 <ListingRow key={server.url}>
                   <ListingRow.Main>
@@ -83,10 +87,10 @@ export function SessionBrowserActions(props: SessionBrowserProps & { windowId: s
                     type="button"
                     size="sm"
                     variant="ghost"
-                    aria-label={`Open ${server.url} in Browser`}
+                    aria-label={m.session_work_open_url_in_browser({ url: server.url }, { locale })}
                     onClick={() => openServer(server.url)}
                   >
-                    Open
+                    {m.session_work_open({}, { locale })}
                   </Button>
                 </ListingRow>
               ))}

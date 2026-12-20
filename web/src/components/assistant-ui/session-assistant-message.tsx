@@ -1,9 +1,11 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { Marker } from "@compozy/ui";
-import { isGoalCommandFailureGuidance } from "@/systems/session/lib/session-goal-chat-transport";
+import { GOAL_FAILURE_MARKER } from "@/systems/session/lib/session-goal-chat-transport";
 import { assistantMessageHasContent } from "@/systems/session/lib/session-thinking-state";
 import { useAssistantMessagePlacement } from "./hooks/use-assistant-message-placement";
 import { MessageActions } from "./message-actions";
@@ -27,7 +29,7 @@ function SessionMessageErrorNotice() {
     return message;
   });
 
-  if (error === null || isGoalCommandFailureGuidance(error)) {
+  if (error === null || error === GOAL_FAILURE_MARKER) {
     return null;
   }
 
@@ -52,6 +54,8 @@ function SessionMessageErrorNotice() {
  * content mounts the error marker alone.
  */
 export function AssistantMessage() {
+  const locale = useLocale();
+
   const { traceCount, renders, hasRenderableContent, joinsPrevious, joinsNext } =
     useAssistantMessagePlacement();
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
@@ -89,7 +93,7 @@ export function AssistantMessage() {
         {hasContent ? (
           <MessageActions
             align="start"
-            copyLabel="Copy message"
+            copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
           />
         ) : null}

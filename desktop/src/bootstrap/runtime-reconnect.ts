@@ -1,3 +1,4 @@
+import { desktopFailure } from "../boot/desktop-failure";
 import type { DesktopLogger } from "../logging/desktop-logger";
 import type { ShellSnapshot } from "../state/app-state";
 import { RuntimeHealthMonitor, type RuntimeIdentity } from "./runtime-health-monitor";
@@ -152,14 +153,7 @@ export function monitorProductRuntime(
       } catch (error) {
         // Without this, the boot page would stay "disconnected", which offers no Retry.
         shell.logger.error("close product window for runtime recovery", error);
-        const failure = {
-          state: "error",
-          error: {
-            code: "runtime_recovery_failed",
-            safe_message: "CompozyOS stopped responding and could not reconnect.",
-            log_path: shell.logPath,
-          },
-        } as const;
+        const failure = desktopFailure("runtime_recovery_failed", shell.logPath);
         // The boot window shows Retry even when the app record cannot be written.
         shell.renderBoot(failure);
         try {

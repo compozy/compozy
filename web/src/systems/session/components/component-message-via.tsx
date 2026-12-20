@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 import { Layers } from "@compozy/ui/icons";
 
@@ -8,6 +10,8 @@ import type { ComponentMessageOrigin } from "../lib/session-message-payload";
  * reads the title the daemon recorded when the message was sent, in the origin pill grammar.
  */
 export function ComponentMessageVia({ origin }: { origin: ComponentMessageOrigin }) {
+  const locale = useLocale();
+
   return (
     <Pill
       className="min-w-0 shrink overflow-hidden"
@@ -16,7 +20,7 @@ export function ComponentMessageVia({ origin }: { origin: ComponentMessageOrigin
       size="xs"
     >
       <Layers aria-hidden="true" className="shrink-0 text-subtle" />
-      <span className="shrink-0">via</span>{" "}
+      <span className="shrink-0">{m.transcript_cards_via({}, { locale })}</span>{" "}
       <span className="min-w-0 max-w-[22ch] truncate text-fg">{origin.titleAtSend}</span>
     </Pill>
   );

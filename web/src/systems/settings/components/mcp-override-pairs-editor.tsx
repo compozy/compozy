@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, Trash2 } from "@compozy/ui/icons";
 
 import { Button, Empty, Input } from "@compozy/ui";
@@ -28,19 +30,24 @@ export function MCPOverridePairsEditor({
   disabled: boolean;
   onChange: (next: MCPOverridePair[]) => void;
 }) {
+  const locale = useLocale();
+
   const rowKeys = useLocalRowKeys(pairs, `mcp-override-${field}`);
   const testPrefix = `settings-mcp-override-editor-${field}`;
-  const noun = field === "env" ? "setting" : "header";
+  const noun =
+    field === "env"
+      ? m.settings_mcp_setting_noun({}, { locale })
+      : m.settings_mcp_header_noun({}, { locale });
   return (
     <div>
-      <MCPFieldLabel hint="name / value">{label}</MCPFieldLabel>
+      <MCPFieldLabel hint={m.settings_mcp_name_value({}, { locale })}>{label}</MCPFieldLabel>
       <div className="flex flex-col gap-1.5" data-testid={`${testPrefix}-list`}>
         {pairs.length === 0 ? (
           <Empty
             data-testid={`${testPrefix}-empty`}
-            description="The extension's own values apply."
+            description={m.settings_mcp_the_extensions_own_values_apply({}, { locale })}
             size="compact"
-            title="Nothing changed yet"
+            title={m.settings_mcp_nothing_changed_yet({}, { locale })}
           />
         ) : null}
         {pairs.map((pair, index) => {
@@ -52,7 +59,10 @@ export function MCPOverridePairsEditor({
                 <Input
                   aria-describedby={errorId}
                   aria-invalid={rowError ? true : undefined}
-                  aria-label={`${label} ${noun} name ${index + 1}`}
+                  aria-label={m.settings_mcp_label_noun_name_value(
+                    { label, noun, value: String(index + 1) },
+                    { locale }
+                  )}
                   className="col-span-2 w-full font-mono @sm/pair:col-span-1"
                   data-testid={`${testPrefix}-key-${index}`}
                   disabled={disabled}
@@ -67,7 +77,10 @@ export function MCPOverridePairsEditor({
                 <Input
                   aria-describedby={errorId}
                   aria-invalid={rowError ? true : undefined}
-                  aria-label={`${label} ${noun} value ${index + 1}`}
+                  aria-label={m.settings_mcp_label_noun_value_value(
+                    { label, noun, value: String(index + 1) },
+                    { locale }
+                  )}
                   className="flex-1 font-mono"
                   data-testid={`${testPrefix}-value-${index}`}
                   disabled={disabled}
@@ -76,11 +89,14 @@ export function MCPOverridePairsEditor({
                     next[index] = { ...pair, value: event.target.value };
                     onChange(next);
                   }}
-                  placeholder="value"
+                  placeholder={m.settings_mcp_pair_value({}, { locale })}
                   value={pair.value}
                 />
                 <Button
-                  aria-label={`Remove ${noun} ${index + 1}`}
+                  aria-label={m.settings_mcp_remove_noun_value(
+                    { noun, value: String(index + 1) },
+                    { locale }
+                  )}
                   data-testid={`${testPrefix}-remove-${index}`}
                   disabled={disabled}
                   onClick={() => {

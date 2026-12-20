@@ -1,0 +1,159 @@
+---
+title: "Diagnostique uma sessão que falhou ou travou"
+description: "Diagnostique sessões do CompozyOS pela saúde do daemon, pelo status da sessão, pelo histórico de eventos, pela saída do reparo e pelos arquivos do runtime."
+---
+
+Este guia ajuda a identificar a causa de um comportamento inesperado e reunir evidências para agir. Comece pela saúde do runtime. Depois, examine uma sessão específica e seu histórico persistente de eventos.
+
+<OperatorNote label="Evite tirar conclusões a partir de um único sintoma">
+  Um prompt com falha, um subprocesso encerrado, um problema no daemon e uma sessão indisponível
+  para retomada podem apresentar sintomas parecidos. Confira o daemon, o status da sessão e o
+  histórico de eventos antes de alterar a configuração ou excluir qualquer item.
+</OperatorNote>
+
+## 1. Confirme que o daemon está acessível
+
+```bash
+compozy status
+```
+
+Para obter uma saída legível por programas, use o comando a seguir.
+
+```bash
+compozy status -o json
+```
+
+O CompozyOS consultou o daemon em segundo plano pela interface local de controle do runtime. Se a consulta falhar, investigue o daemon antes da sessão.
+
+Páginas úteis para continuar a investigação.
+
+- [Operações do daemon](/docs/operations/daemon)
+- [Solução de problemas](/docs/operations/troubleshooting)
+- [Locais dos arquivos](/docs/configuration/file-locations)
+
+## 2. Salve um pacote de suporte antes de fazer alterações
+
+Se o daemon estiver acessível, gere o arquivo de incidente com tamanho limitado e dados sensíveis ocultos. Faça isso antes de alterar a configuração, reparar uma transcrição ou remover uma sessão.
+
+```bash
+compozy support bundle --yes --output /tmp/compozy-support-bundle.tar.gz
+```
+
+O pacote contém o status, o diagnóstico do Doctor, metadados de providers, configuração sem segredos, resumos de eventos e um trecho final limitado dos logs. Ele exclui transcrições e bancos de eventos de cada sessão. Mantenha o arquivo privado mesmo com os dados sensíveis ocultos.
+
+## 3. Verifique a saúde geral do runtime
+
+```bash
+compozy doctor -o json
+```
+
+Procure problemas nos subsistemas antes de examinar o processo do agente. Falhas no armazenamento de eventos ou na conexão com o daemon podem afetar uma sessão mesmo quando o processo do provider funciona.
+
+## 4. Consulte o status da sessão
+
+```bash
+compozy session status sess_1234 -o json
+```
+
+Verifique os itens a seguir.
+
+- Estado da sessão.
+- Nome do agente e workspace.
+- Motivo da parada.
+- Disponibilidade para conexão.
+- Tipo de falha e resumo com tamanho limitado.
+- Estado do prompt atual.
+- Datas e horários de criação e atualização.
+
+O daemon retornou o registro atual da sessão sem reconstruí-lo pela transcrição. Use esse registro para entender a atividade que o CompozyOS identifica neste momento.
+
+### Quando o provider não responde durante a inicialização
+
+Cada solicitação de controle ACP tem um prazo de 30 segundos. Isso inclui `initialize`, `session/new`, `session/load` e alterações das opções da sessão. Se `session/new` exceder o prazo, o CompozyOS encerra a árvore de processos que controla. Após confirmar a saída, ele tenta uma vez com um processo novo. Outras falhas de inicialização e cancelamentos pelo operador não acionam essa tentativa. As duas tentativas podem consumir o prazo completo, além do tempo para encerrar os processos.
+
+Se a criação continuar falhando, a sessão passa a `stopped` e o erro de inicialização identifica o método ACP e o provider. `compozy session stop <id>` também cancela uma inicialização pendente e encerra a árvore de processos do provider. A execução de prompts e os pedidos interativos de esclarecimento mantêm seus prazos próprios. O prazo de controle não limita o turno de trabalho do agente.
+
+## 5. Leia o fluxo persistente de eventos
+
+```bash
+compozy session events sess_1234
+```
+
+Se a sessão ainda estiver ativa, acompanhe os eventos ao vivo.
+
+```bash
+compozy session events sess_1234 --follow
+```
+
+O CompozyOS leu o banco de eventos da sessão, que aceita apenas acréscimos. Essa é a principal evidência de envio de prompts, solicitações de permissão, mensagens do provider, chamadas de ferramentas, erros e paradas. O modo de acompanhamento da CLI lê eventos brutos salvos. Para exibir mensagens completas, os clientes no navegador usam frames SSE de transcrição.
+
+## 6. Reconstrua o histórico da conversa
+
+```bash
+compozy session history sess_1234
+```
+
+Consulte o histórico para entender a sequência de turnos que o usuário vê. Consulte os eventos para obter detalhes operacionais.
+
+## 7. Simule o reparo de uma transcrição interrompida
+
+```bash
+compozy session repair sess_1234 --dry-run -o json
+```
+
+O reparo só pode acrescentar eventos quando a sessão está em `stopped`. Sem `--force`, as alterações se limitam às paradas por `agent_crashed` e `error`. Se a simulação indicar ações seguras para uma sessão elegível, aplique-as explicitamente.
+
+```bash
+compozy session repair sess_1234 -o json
+```
+
+`--force` amplia os motivos de parada aceitos para o reparo. Essa opção não torna uma sessão ativa elegível nem reinicia uma sessão encerrada definitivamente. O reparo finaliza a transcrição por acréscimo de eventos. Ainda é necessário verificar a saúde do daemon.
+
+## 8. Conecte-se ou continue somente após entender o estado
+
+```bash
+compozy session recap sess_1234
+```
+
+Se o status mostrar `active` e `attachable: true`, conecte-se à sessão em execução.
+
+```bash
+compozy session resume sess_1234
+```
+
+Se uma sessão de usuário parou após `process_exit`, consulte o resumo, o histórico, os eventos e o pacote da falha para identificar o que já ocorreu. A sessão original continua disponível para leitura. O CompozyOS recusa novos prompts para evitar outra tentativa de `session/load` do ACP. Crie uma sessão filha que registre a original como origem.
+
+```bash
+compozy session new --parent sess_1234 --agent <agent-name> --workspace <workspace>
+```
+
+O CompozyOS evita repetir automaticamente o prompt interrompido porque os efeitos externos podem ser incertos. A sessão filha mantém a transcrição e o diagnóstico originais intactos. Use o resumo para transferir o contexto relevante. Consulte [Retomada, conexão e reprodução](/docs/sessions/resume) antes de interpretar uma recusa de conexão como perda de dados.
+
+## Sintomas comuns
+
+| Sintoma                                      | Primeira verificação                                           | Leitura seguinte                                        |
+| -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
+| `compozy session prompt` trava               | `compozy session events sess_1234 --follow`                    | [Streaming de eventos](/docs/sessions/events)           |
+| O prompt mostra uma resposta parcial e falha | `compozy session status sess_1234 -o json` e o pacote da falha | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
+| A sessão para inesperadamente                | `compozy session status sess_1234 -o json`                     | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
+| A interface web está desatualizada           | `compozy status` e `compozy doctor`                            | [Interface web](/docs/getting-started/web-ui)           |
+| O sistema recusa a conexão                   | `compozy session list --resumable` e `compozy session recap`   | [Retomada, conexão e reprodução](/docs/sessions/resume) |
+| O agente não vê o contexto do projeto        | `compozy workspace info <name>`                                | [Resolução de workspaces](/docs/workspaces/resolver)    |
+
+## Evidências para reunir antes de relatar um bug
+
+Crie primeiro um pacote de suporte. Depois, guarde os comandos exatos que você usou na sessão.
+
+```bash
+compozy support bundle --yes --output /tmp/compozy-support-bundle.tar.gz
+compozy session status sess_1234 -o json
+compozy session repair sess_1234 --dry-run -o json
+```
+
+Exclua dos relatos de bugs os segredos brutos, as chaves de API dos providers, os tokens OAuth e os tokens de reivindicação. O CompozyOS oculta campos sensíveis do runtime no pacote. O texto copiado do terminal e as transcrições ainda podem conter dados privados de projetos ou prompts.
+
+## Próximos passos
+
+- Consulte [Escolha uma interface de controle](/docs/guides/choose-an-operator-surface) para selecionar uma interface para scripts, agentes ou integrações no navegador.
+- Se suspeitar de falhas no armazenamento de eventos ou do catálogo, consulte [Operações do banco de dados](/docs/operations/database).
+- Para falhas do daemon, socket, agente ou banco de dados, consulte [Solução de problemas](/docs/operations/troubleshooting).

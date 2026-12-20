@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"net/url"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -52,12 +51,12 @@ func checkLabelPage(q SessionListQuery, r *contract.SessionCatalogResponse) erro
 	if (l.View == store.LabelThreadView || l.View == "" && q.Sort == sessionLabelKey) && r.Page.Unit != "thread" ||
 		l.GroupBy != "" && r.LabelBuckets == nil ||
 		l.Revision != "" && r.LabelCatalogRevision != l.Revision {
-		return errors.New("cli: incomplete session label page")
+		return cliErrorf("cli: incomplete session label page")
 	}
 	for i := range r.Sessions {
 		v := &r.Sessions[i]
 		if l.Scoped() && v.LabelRootID == "" || q.Sort == sessionLabelKey && v.LabelSortKey == nil {
-			return errors.New("cli: missing label ownership or sort key")
+			return cliErrorf("cli: missing label ownership or sort key")
 		}
 	}
 	return nil
@@ -81,7 +80,7 @@ func decorateLabelOutput(bundle outputBundle, page SessionListPage) outputBundle
 		if unit == "" {
 			unit = sessionSessionKey
 		}
-		return body + "\nCounting unit  " + unit, nil
+		return body + humanLabel("\nCounting unit  ") + humanLabel(unit), nil
 	}
 	return bundle
 }

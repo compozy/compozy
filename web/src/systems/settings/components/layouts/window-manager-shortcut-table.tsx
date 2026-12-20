@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { Button, Empty, Table, TableBody, TableHead, TableHeader, TableRow } from "@compozy/ui";
@@ -46,10 +49,15 @@ export function WindowManagerShortcutTable({
   apply,
   focusCommandId,
 }: WindowManagerShortcutTableProps) {
+  const locale = useLocale();
+
   const [source, setSource] = useState<string>(SHORTCUT_SOURCE_ALL);
-  const rows = buildShortcutTableRows(section, recorder.conflicts);
+  const rows = buildShortcutTableRows(section, recorder.conflicts, locale);
   const counts = shortcutSourceCounts(rows);
-  const sources = orderShortcutSources(rows.map(row => row.source));
+  const sources = orderShortcutSources(
+    rows.map(row => row.source),
+    locale
+  );
   const activeSource =
     counts.has(source) || source === SHORTCUT_SOURCE_ALL ? source : SHORTCUT_SOURCE_ALL;
   const visible = rows
@@ -87,13 +95,13 @@ export function WindowManagerShortcutTable({
           variant="secondary"
           onClick={recorder.resetAll}
         >
-          Reset all
+          {m.settings_layout_reset_all({}, { locale })}
         </Button>
       </div>
 
       {apply && !windowManagerApplyFailed(apply) ? (
         <div className="px-4 py-2 text-form-hint text-fg-muted" role="status">
-          <p>{windowManagerApplyMessage(apply)}</p>
+          <p>{windowManagerApplyMessage(apply, locale)}</p>
           {apply.warnings?.map((warning, index) => (
             <p key={`${index}:${warning}`}>{warning}</p>
           ))}
@@ -122,21 +130,27 @@ export function WindowManagerShortcutTable({
           data-testid="window-manager-shortcut-empty"
           description={
             rows.length === 0
-              ? "No shortcuts are available for this project yet."
-              : "No commands come from this source."
+              ? m.settings_layout_no_shortcuts_are_available_for_this_project_yet({}, { locale })
+              : m.settings_layout_no_commands_come_from_this_source({}, { locale })
           }
-          title={rows.length === 0 ? "No commands to bind" : "No matches"}
+          title={
+            rows.length === 0
+              ? m.settings_layout_no_commands_to_bind({}, { locale })
+              : m.settings_layout_no_matches({}, { locale })
+          }
         />
       ) : (
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-2/5">Command</TableHead>
-              <TableHead>Effective binding</TableHead>
-              <TableHead>Alias</TableHead>
-              <TableHead>Source</TableHead>
+              <TableHead className="w-2/5">{m.settings_layout_command({}, { locale })}</TableHead>
+              <TableHead>{m.settings_layout_effective_binding({}, { locale })}</TableHead>
+              <TableHead>{m.settings_layout_alias({}, { locale })}</TableHead>
+              <TableHead>{m.settings_layout_source({}, { locale })}</TableHead>
               <TableHead className="text-end">
-                <span className="sr-only">Reset to default</span>
+                <span className="sr-only">
+                  {m.settings_layout_reset_to_default({}, { locale })}
+                </span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -155,7 +169,7 @@ export function WindowManagerShortcutTable({
                 }
                 busy={recorder.saving}
                 key={row.commandId}
-                notice={renderNotice(row.commandId, recorder, aliases, titleFor)}
+                notice={renderNotice(row.commandId, recorder, aliases, titleFor, locale)}
                 onRecord={(commandId, mode) => recorder.start(commandId, mode)}
                 onReset={recorder.reset}
                 recording={recorder.recording === row.commandId}
@@ -173,18 +187,24 @@ function renderNotice(
   commandId: string,
   recorder: ShortcutRecorderModel,
   aliases: AliasEditorModel,
-  titleFor: (commandId: string) => string
+  titleFor: (commandId: string) => string,
+  locale: Locale = getLocale()
 ) {
   const chordConflict = recorder.conflict;
   if (chordConflict !== null && chordConflict.commandId === commandId) {
     return (
       <WindowManagerBindingConflict
         claim={shortcutLabel(chordConflict.chord)}
-        consequence={`Overwriting leaves ${titleFor(chordConflict.owner)} unbound.`}
+        consequence={m.settings_layout_overwriting_leaves_title_for_unbound(
+          {
+            title_for: String(titleFor(chordConflict.owner)),
+          },
+          { locale }
+        )}
         onCancel={recorder.dismissConflict}
         onOverwrite={recorder.overwrite}
         ownerTitle={titleFor(chordConflict.owner)}
-        overwriteLabel="Overwrite"
+        overwriteLabel={m.settings_layout_overwrite({}, { locale })}
         testId={`shortcut-conflict-${commandId}`}
       />
     );
@@ -194,11 +214,16 @@ function renderNotice(
     return (
       <WindowManagerBindingConflict
         claim={aliasConflict.alias}
-        consequence={`Moving it leaves ${aliasConflict.ownerTitle} without an alias.`}
+        consequence={m.settings_layout_moving_it_leaves_owner_title_without_an_alias(
+          {
+            owner_title: aliasConflict.ownerTitle,
+          },
+          { locale }
+        )}
         onCancel={aliases.dismissConflict}
         onOverwrite={aliases.overwrite}
         ownerTitle={aliasConflict.ownerTitle}
-        overwriteLabel="Move alias"
+        overwriteLabel={m.settings_layout_move_alias({}, { locale })}
         testId={`alias-conflict-${commandId}`}
       />
     );

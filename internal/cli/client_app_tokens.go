@@ -79,7 +79,7 @@ func appTokenClientFromDeps(deps commandDeps) (appTokenClientAPI, error) {
 	}
 	appClient, ok := client.(appTokenClientAPI)
 	if !ok {
-		return nil, errors.New("cli: daemon client does not support app token management")
+		return nil, cliErrorf("cli: daemon client does not support app token management")
 	}
 	return appClient, nil
 }

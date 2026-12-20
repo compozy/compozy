@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { toast } from "@compozy/ui";
 
@@ -9,7 +11,13 @@ const SessionRouteSync = createOsRouteSync("session");
 
 export const Route = createFileRoute("/_app/agents/$name/sessions/$id")({
   beforeLoad: () => ({
-    topbar: { crumb: { label: "Session" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_session({}, { locale: getLocale() });
+        },
+      },
+    },
   }),
   validateSearch: validateSessionDeepLinkSearch,
   loaderDeps: ({ search }) => ({
@@ -50,7 +58,7 @@ export const Route = createFileRoute("/_app/agents/$name/sessions/$id")({
       }
       return data;
     }
-    toast.error("Session not found");
+    toast.error(m.web_routes_session_not_found({}, { locale: getLocale() }));
     throw redirect({
       to: "/agents/$name",
       params: { name: params.name },

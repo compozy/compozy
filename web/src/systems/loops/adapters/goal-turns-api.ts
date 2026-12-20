@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import {
   apiClient,
   apiRequestFailed,
@@ -29,9 +31,17 @@ export async function listGoalTurns(
   );
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch Goal turns for run "${runId}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_goal_turns_for_run_runid({ runId }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch Goal turns for run "${runId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_goal_turns_for_run_runid({ runId }, { locale: getLocale() })
+  );
 }

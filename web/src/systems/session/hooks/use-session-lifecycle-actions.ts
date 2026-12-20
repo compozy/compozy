@@ -1,4 +1,5 @@
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useSessionBatchMenuActions } from "@/systems/session/hooks/use-session-batch-menu-actions";
 import { batchSkipNote, batchVerbPast, reportBatch } from "../lib/session-batch-feedback";
@@ -13,7 +14,7 @@ import {
   runSessionBatch,
   type SessionBatchResult,
 } from "../lib/session-batch";
-import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionRowKeyFor } from "../lib/session-row-ref";
 
 import {
   sessionBatchCoverage,
@@ -33,6 +34,7 @@ import { confirmSessionDelete } from "./session-delete-confirmation";
 import { useSessionDeleteTarget } from "./use-session-delete-target";
 import {
   archiveTarget,
+  lifecycleComputerScope,
   notifyArchivedSessions,
   descendantsOf,
   reportActionError,
@@ -47,6 +49,7 @@ import { useSessionDeleteSubagents } from "./use-session-delete-subagents";
 import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type {
   SessionBatchExtras,
+  SessionLifecycleOptions,
   SessionLifecycleAction,
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
@@ -66,19 +69,10 @@ import { useSessionTitleOf } from "./use-session-display-title";
  * Lists stay presentational and their host keeps one shared delete confirmation.
  */
 export function useSessionLifecycleActions(
-  options: Parameters<typeof useDeleteSession>[0] & {
-    /** The host whose lifetime owns archive requests, independent of their targets. */
-    archiveRequestOwnerId?: string;
-    /** Each session this host archived, single or batched, once the daemon confirmed it. */
-    onArchiveSuccess?: (session: SessionPayload) => void | Promise<void>;
-    /** Each session this host moved to Later, single or batched, once the daemon confirmed it. */
-    onLaterSuccess?: (session: SessionPayload) => void;
-    /** Resolves which computer owns a session row; defaults to row provenance or local. */
-    computerOf?: (session: SessionPayload) => ComputerId | undefined;
-    /** Display name for a remote computer id when reporting multi-computer batch failures. */
-    computerNameOf?: (computerId: ComputerId) => string | undefined;
-  } = {}
+  options: SessionLifecycleOptions = {}
 ): UseSessionLifecycleActionsResult {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const titleOf = useSessionTitleOf();
   const windowComputerId = useCurrentComputerId();
@@ -90,14 +84,7 @@ export function useSessionLifecycleActions(
     computerNameOf,
     ...deleteOptions
   } = options;
-  const rowComputerId = (session: SessionPayload): ComputerId | undefined => {
-    const resolved = computerOf?.(session) ?? sessionComputerOf(session);
-    return isRemoteComputerId(resolved) ? resolved : undefined;
-  };
-  const withComputer = <T extends SessionPayload>(session: T): T & { computerId?: ComputerId } => {
-    const targetComputer = rowComputerId(session);
-    return targetComputer ? { ...session, computerId: targetComputer } : session;
-  };
+  const { rowComputerId, withComputer } = lifecycleComputerScope(computerOf);
   const stop = useStopSession();
   const archive = useArchiveSession({ requestOwnerId: archiveRequestOwnerId });
   const unarchive = useUnarchiveSession();
@@ -217,7 +204,10 @@ export function useSessionLifecycleActions(
             ...policy,
           });
           if (!outcome.verified || outcome.state !== "stopped") {
-            throw new Error(outcome.attention || "Session stop could not be verified.");
+            throw new Error(
+              outcome.attention ||
+                m.session_actions_session_stop_could_not_be_verified({}, { locale })
+            );
           }
         }
       },
@@ -232,11 +222,18 @@ export function useSessionLifecycleActions(
     sessions: readonly SessionPayload[],
     { onSettled, skipped: alsoSkipped }: SessionBatchExtras = {}
   ) => {
-    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped);
+    const { eligible, skipped } = splitBatchTargets(action, sessions, alsoSkipped, locale);
     if (eligible.length === 0) {
       onSettled?.([]);
-      const skipNote = batchSkipNote(skipped);
-      if (skipNote) toast.info(`No sessions ${batchVerbPast(action)}`, { description: skipNote });
+      const skipNote = batchSkipNote(skipped, locale);
+      if (skipNote)
+        toast.info(
+          m.session_actions_no_sessions_value(
+            { value: batchVerbPast(action, undefined, locale) },
+            { locale }
+          ),
+          { description: skipNote }
+        );
       return;
     }
     const run = (
@@ -246,7 +243,7 @@ export function useSessionLifecycleActions(
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
         if (!results) return;
-        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf);
+        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf, locale);
         onSettled?.(results);
       });
     };
@@ -289,7 +286,7 @@ export function useSessionLifecycleActions(
     deleteTarget.onSelectionChange?.(failures.map(result => result.id));
     if (failures.length === 0) {
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions(results, subagentResults);
+      reportDeletedSessions(results, subagentResults, locale);
     } else
       narrowDeleteTarget(
         deleteTarget.sessions.flatMap(session => {
@@ -317,7 +314,7 @@ export function useSessionLifecycleActions(
     remove.mutate(
       { ...withComputer(deleteSession), ...policy, ...descendantsOf(deleteSession, trees) },
       {
-        onError: error => reportActionError("delete", error),
+        onError: error => reportActionError("delete", error, locale),
         onSuccess: () => {
           setDeleteTarget(current =>
             current?.sessions[0] && sessionRowKeyFor(current.sessions[0]) === deleteKey
@@ -367,7 +364,7 @@ export function useSessionLifecycleActions(
       deleteTarget.onSelectionChange?.(failed);
       if (failed.length > 0) return;
       setDeleteTarget(target => (target ? { ...target, open: false } : null));
-      reportDeletedSessions(batchResults, results);
+      reportDeletedSessions(batchResults, results, locale);
     });
     return true;
   };
@@ -401,7 +398,7 @@ export function useSessionLifecycleActions(
     rename.mutate(
       { ...withComputer(renameTarget), name },
       {
-        onError: error => reportActionError("rename", error),
+        onError: error => reportActionError("rename", error, locale),
         onSuccess: () => {
           setRenameTarget(current =>
             current && sessionRowKeyFor(current) === renameKey ? null : current
@@ -426,20 +423,20 @@ export function useSessionLifecycleActions(
         void askAboutProcesses("stop", [session], processes =>
           stop.mutate(
             { ...withComputer(session), ...(processes ? { processes } : {}) },
-            { onError: error => reportActionError("stop", error) }
+            { onError: error => reportActionError("stop", error, locale) }
           )
         ),
       onArchive: session =>
         void askAboutProcesses("archive", [session], (processes, _readErrors, trees) =>
           archive.mutate(archiveTarget(withComputer(session), processes, trees), {
-            onError: error => reportActionError("archive", error),
+            onError: error => reportActionError("archive", error, locale),
             onSuccess: () => void notifyArchived(session, trees),
           })
         ),
       onUnarchive: session => {
         cancelDeletePrepare();
         unarchive.mutate(withComputer(session), {
-          onError: error => reportActionError("unarchive", error),
+          onError: error => reportActionError("unarchive", error, locale),
         });
       },
       onDelete: session => prepareDelete([session], false),
@@ -474,7 +471,8 @@ export function useSessionLifecycleActions(
               settled.flatMap(result => (result.status === "failed" ? [result.id] : []))
             );
           }
-          if (deleteTarget.bulk) reportDeletedSessions(batchResults, subagentDeletes.results);
+          if (deleteTarget.bulk)
+            reportDeletedSessions(batchResults, subagentDeletes.results, locale);
           subagentDeletes.clear();
           closeDeleteTarget();
         }

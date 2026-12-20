@@ -1,4 +1,5 @@
 "use client";
+import { useLocale } from "@compozy/i18n/react";
 
 import type { KeyboardEvent } from "react";
 
@@ -157,12 +158,13 @@ export function StageNodeButton({
   onHoverChange,
   onKeyDown,
 }: StageNodeButtonProps) {
+  const locale = useLocale();
   const isCurrent =
     stage.status === "running" || stage.status === "attention" || stage.status === "failed";
 
   return (
     <button
-      aria-label={`${stage.label}: ${STAGE_STATUS_LABEL[stage.status]}`}
+      aria-label={`${stage.label}: ${STAGE_STATUS_LABEL[stage.status]({}, { locale })}`}
       aria-pressed={selected}
       className={cn(
         "group relative z-10 flex min-h-12 min-w-0 flex-col items-center gap-2 rounded-md px-0.5 py-1.5 text-center outline-none",

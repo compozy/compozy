@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopContract, LoopContractVerification } from "../types";
 
 const COMMAND_CHECK_TYPE = "command";
@@ -29,19 +31,22 @@ export interface LoopConfigCheckDescriptor {
 export type EnabledChecksMap = Record<string, { enabled?: boolean; command?: string }>;
 
 /** Compact method line for one criterion (`command · expect …`), mirrors the contract panel. */
-function verificationMethod(criterion: LoopContractVerification): string {
+function verificationMethod(criterion: LoopContractVerification, locale = getLocale()): string {
   const parts: string[] = [];
   if (criterion.check) parts.push(criterion.check);
-  if (criterion.expect) parts.push(`expect ${criterion.expect}`);
-  if (criterion.agent) parts.push(`agent ${criterion.agent}`);
-  if (criterion.tool) parts.push(`tool ${criterion.tool}`);
+  if (criterion.expect) parts.push(m.loops_expect_expect({ expect: criterion.expect }, { locale }));
+  if (criterion.agent) parts.push(m.loops_agent_agent({ agent: criterion.agent }, { locale }));
+  if (criterion.tool) parts.push(m.loops_tool_tool({ tool: criterion.tool }, { locale }));
   if (criterion.rubric) parts.push(criterion.rubric);
   if (criterion.prompt) parts.push(criterion.prompt);
   return parts.join(" · ");
 }
 
 /** Builds the ordered check descriptors from a loop's declared verification criteria. */
-export function buildCheckDescriptors(contract: LoopContract): LoopConfigCheckDescriptor[] {
+export function buildCheckDescriptors(
+  contract: LoopContract,
+  locale = getLocale()
+): LoopConfigCheckDescriptor[] {
   const verification = contract.verification ?? [];
   return verification.map(criterion => {
     const isCommand = criterion.type === COMMAND_CHECK_TYPE;
@@ -51,7 +56,7 @@ export function buildCheckDescriptors(contract: LoopContract): LoopConfigCheckDe
       isCommand,
       locked: !isCommand,
       declaredCommand: isCommand ? (criterion.check ?? "") : "",
-      method: verificationMethod(criterion),
+      method: verificationMethod(criterion, locale),
     };
   });
 }

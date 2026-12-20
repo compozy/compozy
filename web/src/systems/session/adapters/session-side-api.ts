@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
@@ -34,7 +36,10 @@ export async function openSessionSide(
       signal,
     }
   );
-  const fallback = `Failed to open a side chat on session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_open_a_side_chat_on_session(
+    { session_id: sessionId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) throwSessionDeriveError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -57,7 +62,12 @@ export async function fetchSessionSides(
       signal,
     }
   );
-  const fallback = `Failed to list side chats of session "${sessionId}"`;
+  const fallback = m.session_api_failed_to_list_side_chats_of_session_session(
+    {
+      session_id: sessionId,
+    },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, fallback, sessionId);
   }
@@ -117,7 +127,11 @@ function deletePartialError(error: unknown, sideId: string): SessionSideDeletePa
     ? rawIds.filter((id): id is string => typeof id === "string")
     : [];
   return new SessionSideDeletePartialError(
-    stringField(error, "message") ?? `Failed to delete side chat "${sideId}"`,
+    stringField(error, "message") ??
+      m.session_api_failed_to_delete_side_chat_side_id(
+        { side_id: sideId },
+        { locale: getLocale() }
+      ),
     sideId,
     deletePhase(stringField(error, "phase")),
     deletedIds,
@@ -157,7 +171,10 @@ export async function deleteSessionSide(
       signal,
     }
   );
-  const fallback = `Failed to delete side chat "${sideId}"`;
+  const fallback = m.session_api_failed_to_delete_side_chat_side_id(
+    { side_id: sideId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error)) {
     const partial = deletePartialError(error, sideId);
     if (partial) throw partial;
@@ -184,7 +201,10 @@ export async function promoteSessionSide(
       signal,
     }
   );
-  const fallback = `Failed to promote side chat "${sideId}"`;
+  const fallback = m.session_api_failed_to_promote_side_chat_side_id(
+    { side_id: sideId },
+    { locale: getLocale() }
+  );
   if (apiRequestFailed(response, error))
     throwSessionRequestError(response, error, fallback, sideId);
   return requireResponseData(data, response, fallback);

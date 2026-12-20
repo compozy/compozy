@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   CodeHighlightPoolProvider,
@@ -39,6 +41,8 @@ export function FilesAppWindow({
   computerId: explicitComputerId,
   onSwitchProject,
 }: FilesAppWindowProps) {
+  const locale = useLocale();
+
   const computerId = useCurrentComputerId(explicitComputerId);
   const isRemote = isRemoteComputerId(computerId);
   const computers = useComputers({ enabled: isRemote });
@@ -51,7 +55,9 @@ export function FilesAppWindow({
   useTopbarSlot({
     glyph: FILES_GLYPH,
     tabLabel: named ? (target ? fileBaseName(target.path) : workspaceName) : undefined,
-    status: remoteComputer ? <ComputerChip computer={toComputerView(remoteComputer)} /> : undefined,
+    status: remoteComputer ? (
+      <ComputerChip computer={toComputerView(remoteComputer, undefined, locale)} />
+    ) : undefined,
     // The project and root follow the app identity in the head row.
     context: named ? (
       <div className="flex min-w-0 items-center gap-1.5" data-testid="files-app-pickers">
@@ -74,7 +80,11 @@ export function FilesAppWindow({
 
   if (status === "loading") {
     return (
-      <SkeletonRegion label="Loading files" className="p-3" data-testid="files-app-loading">
+      <SkeletonRegion
+        label={m.files_loading_files_2({}, { locale })}
+        className="p-3"
+        data-testid="files-app-loading"
+      >
         <SkeletonRows count={8} />
       </SkeletonRegion>
     );
@@ -83,8 +93,8 @@ export function FilesAppWindow({
     return (
       <Empty
         icon={Archive}
-        title="Project archived"
-        description="Unarchive it to browse its files again."
+        title={m.files_project_archived({}, { locale })}
+        description={m.files_unarchive_it_to_browse_its_files_again({}, { locale })}
         data-testid="files-app-archived"
       />
     );
@@ -93,8 +103,8 @@ export function FilesAppWindow({
     return (
       <Empty
         icon={FolderX}
-        title="Project not found"
-        description="It was removed from CompozyOS."
+        title={m.files_project_not_found({}, { locale })}
+        description={m.files_it_was_removed_from_compozyos({}, { locale })}
         data-testid="files-app-missing"
       />
     );
@@ -121,7 +131,7 @@ export function FilesAppWindow({
               data-testid="files-switch-to-project-root"
               onClick={() => place.selectRoot(null)}
             >
-              Switch to project root
+              {m.files_switch_to_project_root({}, { locale })}
             </Button>
           }
         />
@@ -132,16 +142,18 @@ export function FilesAppWindow({
 
 /** The Files window with no project to show (US-002.EC-1). */
 export function FilesAppNoProjects({ onAddProject }: { onAddProject: () => void }) {
+  const locale = useLocale();
+
   useTopbarSlot({ glyph: FILES_GLYPH });
   return (
     <Empty
       icon={FolderTree}
-      title="No projects yet"
-      description="Add a project to browse its files."
+      title={m.files_no_projects_yet({}, { locale })}
+      description={m.files_add_a_project_to_browse_its_files({}, { locale })}
       action={
         <Button type="button" size="sm" onClick={onAddProject} data-testid="files-add-project">
           <Plus aria-hidden />
-          Add project
+          {m.files_add_project({}, { locale })}
         </Button>
       }
       data-testid="files-app-no-projects"

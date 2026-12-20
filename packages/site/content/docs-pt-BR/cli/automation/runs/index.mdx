@@ -1,0 +1,61 @@
+---
+title: "compozy automation runs"
+description: "Inspecionar o histórico de execuções de automações"
+---
+
+## compozy automation runs
+
+Inspecionar o histórico de execuções de automações
+
+```
+compozy automation runs [flags]
+```
+
+### Opções
+
+```
+      --all-profiles        Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces      Listar todos os projetos e o escopo do usuário
+      --cursor string       Continuar após page.next_cursor (filtros de tempo em RFC3339)
+  -h, --help                ajuda para runs
+      --job-id string       Filtrar por ID da tarefa de automação
+      --last int            Máximo de execuções por página (0 usa 50, limite de 200) (padrão 50)
+      --since string        Mostrar execuções desde uma data RFC3339 ou duração relativa. Ao paginar, use o horário absoluto da primeira página
+      --status string       Filtrar por status da execução
+      --trigger-id string   Filtrar por ID do gatilho de automação
+      --until string        Mostrar execuções até uma data RFC3339 ou duração relativa. Ao paginar, use o horário absoluto da primeira página
+      --workspace string    Filtrar por projeto de origem
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy automation runs -o json
+```
+
+## Subcomandos
+
+| Comando                                                            | Descrição                               |
+| ------------------------------------------------------------------ | --------------------------------------- |
+| [compozy automation runs cancel](/docs/cli/automation/runs/cancel) | Cancelar uma execução órfã de automação |
+| [compozy automation runs get](/docs/cli/automation/runs/get)       | Mostrar uma execução de automação       |

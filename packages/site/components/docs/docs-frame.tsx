@@ -6,6 +6,7 @@
  * opened or closed across client navigations; only the current section's tree changes.
  */
 import { cn } from "@compozy/ui";
+import { basePath } from "@/lib/site-locale";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
@@ -29,7 +30,7 @@ export function DocsFrame({
   railless: readonly string[];
   children: ReactNode;
 }) {
-  const url = normalizeDocsUrl(usePathname());
+  const url = normalizeDocsUrl(basePath(usePathname()));
   const [folders, setFolders] = useState<{ url: string; toggled: Record<string, boolean> }>({
     url,
     toggled: {},

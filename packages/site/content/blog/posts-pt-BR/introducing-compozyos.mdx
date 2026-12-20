@@ -1,0 +1,90 @@
+---
+title: "Conheça o CompozyOS"
+description: "O CompozyOS v0.3 reúne sessões, trabalho, memória, permissões, automação, coordenação e uma interface de sistema operacional em um runtime local e extensível."
+date: 2026-07-27
+category: runtime
+tags:
+  - runtime
+  - agent-operating-system
+  - extensibility
+  - beta
+  - launch
+author: pedronauck
+featured: true
+cover: ../covers/introducing-compozyos.webp
+---
+
+> **Nota histórica sobre esta versão** — Removemos os recursos Networks, Bridges e Sandbox descritos neste artigo.
+> Tasks, autonomia, Goal, HEARTBEAT.md e SOUL.md continuam disponíveis.
+> Consulte as [notas de migração atuais](/docs/migration#networks-bridges-and-sandbox-removal).
+
+> **Contexto da versão** — Este artigo registra o lançamento da v0.3.0-beta.1.
+> Para instalar a beta atual, consulte o [guia de instalação](/docs/getting-started/installation)
+> e o [histórico de versões](/changelog).
+
+Foi na v0.3 que o CompozyOS ganhou sua forma atual. Um único sistema executa o trabalho dos agentes, preserva o estado e controla as permissões. Ele também conecta esse trabalho às pessoas e aos agentes que dão continuidade a ele.
+
+## O único sistema operacional completo para agentes de IA
+
+Uma janela para conversar com um agente é só o começo. Um sistema operacional executa o trabalho, preserva a memória, define as permissões e conecta os agentes entre si. Também permite que você crie novos recursos sobre essa base. O CompozyOS é o único projetado para atender a todos esses critérios.
+
+A diferença está na integração. Uma tarefa pode iniciar uma sessão durável. Um Loop pode coordenar o trabalho. As permissões acompanham a execução. A memória permanece no escopo do workspace correto. O shell do sistema, a CLI, as interfaces HTTP/SSE, o socket de domínio Unix e as ferramentas dos agentes consultam o mesmo estado mantido pelo daemon.
+
+Essa integração é a principal entrega da versão. As pessoas a veem no shell. O runtime dá a ela as funções de um sistema operacional.
+
+## O que mudou
+
+A série v0.3 substitui os antigos limites do produto sem acrescentar camadas de compatibilidade.
+
+- O produto, o binário, o pacote, o ambiente, o armazenamento, a API e as ferramentas nativas usam os namespaces do CompozyOS.
+- Um único daemon gerencia sessões, tarefas, Loops, memória, permissões, automações, hooks, extensões e ferramentas.
+- Agentes criaram o Loop `review-and-fix`. Um revisor gera uma lista estruturada de problemas e outros agentes fazem as correções. Artefatos determinísticos registram a rodada sem depender de um provider externo de revisão.
+- Os parâmetros dos Loops podem vir da execução, do workspace, da configuração global ou dos valores padrão da definição. As mesmas interfaces de controle mostram a origem de cada valor.
+- O ciclo de desenvolvimento incluso é uma extensão com skills que você pode inspecionar. Ele usa os mesmos recursos disponíveis a outras extensões.
+
+Esta versão também remove interfaces que já não se encaixam no produto. Se você usa a v0.2, apontar a instalação para o diretório de estado da v0.3 não faz uma atualização automática. O [guia completo de migração para a v0.3](/docs/migration) relaciona comandos e configurações, lista as interfaces removidas e explica como começar com um estado limpo.
+
+## Uma base para criar novos recursos
+
+Um sistema operacional é útil quando outros recursos podem se integrar a ele. O CompozyOS permite essa integração por meio de extensões, hooks tipados, skills, capacidades, contratos do SDK, MCP, ferramentas nativas e registros mantidos pelo daemon.
+
+O mesmo princípio vale para a administração. Um recurso está incompleto quando depende de uma chamada privada em Go ou de uma tela que só uma pessoa pode operar. Quando o contrato do runtime permite, o CompozyOS oferece saída estruturada na CLI, rotas HTTP ou UDS e ferramentas que os agentes podem chamar. Os próprios agentes podem operar o sistema dentro dos limites de permissão que as pessoas definem.
+
+O ciclo de desenvolvimento incluso demonstra como isso funciona. Uma extensão implementa o planejamento de tarefas, a execução, a revisão e as correções por meio dos contratos públicos do runtime. O próprio produto usa as interfaces disponíveis para outras extensões.
+
+## Trabalho que continua depois que o terminal fecha
+
+Fechar uma aba do terminal não deve encerrar o trabalho de um agente. O daemon do CompozyOS mantém as sessões e o histórico de eventos em um banco SQLite local. Os workspaces isolam o contexto de cada projeto. Tarefas e Loops permitem acompanhar e recuperar trabalhos longos. A memória fica em arquivos que você pode inspecionar, mesmo fora da conversa com o modelo.
+
+Você pode iniciar uma sessão na CLI, acompanhá-la no shell do sistema e consultar o mesmo estado via HTTP ou UDS. Depois, pode deixar um agente continuar o trabalho com ferramentas estruturadas. O registro do trabalho permanece o mesmo em todas essas interfaces.
+
+## O que significa usar a beta
+
+A v0.3.0-beta.1 é uma prévia. O canal estável continua disponível. Instale a beta se quiser testar o novo runtime e puder fixar a versão. Antes de migrar um ambiente existente, examine as mudanças de cada nova beta.
+
+Há três formas de instalar a beta.
+
+```bash
+$ curl -fsSL https://compozy.com/install.sh | sh
+# or: npm install -g @compozy/cli@beta
+# or: go install github.com/compozy/compozy@v0.3.0-beta.1
+```
+
+O instalador hospedado verifica a procedência da versão e instala a beta indicada na documentação. O npm usa a tag `beta`. A instalação via Go exige a versão explícita da prévia. Durante a avaliação da beta, a série v0.2 e seus materiais de apoio continuam na branch `legacy/v0.2`.
+
+O repositório já usava a licença MIT. Um campo antigo nos metadados do GoReleaser ainda indicava BSL-1.1. A v0.3 corrige os metadados de distribuição. A licença continua a mesma.
+
+## Comece com uma sessão real
+
+Após instalar a beta, inicialize o diretório do CompozyOS, inicie o daemon, registre o workspace atual e abra uma sessão durável.
+
+```bash
+$ compozy install
+$ compozy daemon start
+$ compozy workspace add "$PWD" --name current
+$ compozy session new --workspace current --agent general --name first-run
+```
+
+Continue pelo [guia de início rápido](/docs/getting-started/quick-start) e consulte a [documentação do runtime](/docs).
+
+Se você já usa a v0.2, comece pelo [guia de migração](/docs/migration). Ele documenta as mudanças incompatíveis, o procedimento para iniciar com um estado limpo e o destino de cada interface antiga. Também identifica as interfaces que ficaram sem substituto na v0.3.

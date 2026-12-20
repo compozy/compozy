@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -45,9 +47,18 @@ export async function searchSessionTranscript(
           }
         );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to search session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_search_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to search session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_search_session_id({ id }, { locale: getLocale() })
+  );
 }
 
 export async function fetchSessionTranscriptOutline(
@@ -70,7 +81,16 @@ export async function fetchSessionTranscriptOutline(
           }
         );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(response, error, `Failed to read the outline of session "${id}"`, id);
+    throwSessionRequestError(
+      response,
+      error,
+      m.session_api_failed_to_read_the_outline_of_session_id({ id }, { locale: getLocale() }),
+      id
+    );
   }
-  return requireResponseData(data, response, `Failed to read the outline of session "${id}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.session_api_failed_to_read_the_outline_of_session_id({ id }, { locale: getLocale() })
+  );
 }

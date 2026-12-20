@@ -1,0 +1,53 @@
+---
+title: "compozy loop executions"
+description: "Listar tentativas de execução do Loop"
+---
+
+## compozy loop executions
+
+Listar tentativas de execução do Loop
+
+```
+compozy loop executions [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Listar todos os projetos e o escopo do usuário
+      --cursor string      Continuar com o mesmo escopo e filtros
+  -h, --help               ajuda para executions
+      --kind strings       Filtrar por coordinator, worker ou goal_segment (repetível)
+      --limit int          Tamanho da página (máximo de 200) (padrão 50)
+      --node string        Filtrar por ID do nó
+      --run-id string      Filtrar por ID da execução do Loop
+      --status string      Filtrar por status da execução
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop executions -o json
+```

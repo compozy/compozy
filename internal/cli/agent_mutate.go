@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const agentClientInitError = "cli: initialize agent client"
+
 func newAgentCreateCommand(deps commandDeps) *cobra.Command {
 	var flags agentDefinitionFlags
 	cmd := &cobra.Command{
@@ -30,18 +32,18 @@ func newAgentCreateCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: initialize agent client: %w", err)
+				return wrapCLIError(agentClientInitError, err)
 			}
 			request, err := createAgentRequestFromFlags(cmd, deps, client, args[0], flags)
 			if err != nil {
-				return fmt.Errorf("cli: build create-agent request: %w", err)
+				return wrapCLIError("cli: build create-agent request", err)
 			}
 			agent, err := client.CreateAgent(cmd.Context(), request)
 			if err != nil {
-				return fmt.Errorf("cli: create agent: %w", err)
+				return wrapCLIError("cli: create agent", err)
 			}
 			if err := writeCommandOutput(cmd, agentBundle(&agent)); err != nil {
-				return fmt.Errorf("cli: write created agent output: %w", err)
+				return wrapCLIError("cli: write created agent output", err)
 			}
 			return nil
 		},
@@ -64,11 +66,11 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: initialize agent client: %w", err)
+				return wrapCLIError(agentClientInitError, err)
 			}
 			workspace, err := resolveWorkspaceFlagOverride(cmd, deps, client, false)
 			if err != nil {
-				return fmt.Errorf("cli: prepare update workspace: %w", err)
+				return wrapCLIError("cli: prepare update workspace", err)
 			}
 			request, err := updateAgentRequestFromFlags(
 				cmd,
@@ -79,14 +81,14 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 				flags,
 			)
 			if err != nil {
-				return fmt.Errorf("cli: build update-agent request: %w", err)
+				return wrapCLIError("cli: build update-agent request", err)
 			}
 			agent, err := client.UpdateAgent(cmd.Context(), args[0], request)
 			if err != nil {
-				return fmt.Errorf("cli: update agent: %w", err)
+				return wrapCLIError("cli: update agent", err)
 			}
 			if err := writeCommandOutput(cmd, agentBundle(&agent)); err != nil {
-				return fmt.Errorf("cli: write updated agent output: %w", err)
+				return wrapCLIError("cli: write updated agent output", err)
 			}
 			return nil
 		},
@@ -108,22 +110,22 @@ func newAgentDeleteCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := confirmAgentDelete(cmd, args[0], yes, deps.inputIsTerminal); err != nil {
-				return fmt.Errorf("cli: confirm agent deletion: %w", err)
+				return wrapCLIError("cli: confirm agent deletion", err)
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: initialize agent client: %w", err)
+				return wrapCLIError(agentClientInitError, err)
 			}
 			workspace, err := resolveWorkspaceFlagOverride(cmd, deps, client, false)
 			if err != nil {
-				return fmt.Errorf("cli: prepare delete workspace: %w", err)
+				return wrapCLIError("cli: prepare delete workspace", err)
 			}
 			result, err := client.DeleteAgent(cmd.Context(), args[0], workspace)
 			if err != nil {
-				return fmt.Errorf("cli: delete agent: %w", err)
+				return wrapCLIError("cli: delete agent", err)
 			}
 			if err := writeCommandOutput(cmd, agentDeleteBundle(result)); err != nil {
-				return fmt.Errorf("cli: write deleted agent output: %w", err)
+				return wrapCLIError("cli: write deleted agent output", err)
 			}
 			return nil
 		},
@@ -143,18 +145,18 @@ func newAgentDuplicateCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
-				return fmt.Errorf("cli: initialize agent client: %w", err)
+				return wrapCLIError(agentClientInitError, err)
 			}
 			request, err := duplicateAgentRequestFromFlags(cmd, deps, client, args[1], scope, flags)
 			if err != nil {
-				return fmt.Errorf("cli: build duplicate-agent request: %w", err)
+				return wrapCLIError("cli: build duplicate-agent request", err)
 			}
 			agent, err := client.DuplicateAgent(cmd.Context(), args[0], request)
 			if err != nil {
-				return fmt.Errorf("cli: duplicate agent: %w", err)
+				return wrapCLIError("cli: duplicate agent", err)
 			}
 			if err := writeCommandOutput(cmd, agentBundle(&agent)); err != nil {
-				return fmt.Errorf("cli: write duplicated agent output: %w", err)
+				return wrapCLIError("cli: write duplicated agent output", err)
 			}
 			return nil
 		},
@@ -179,22 +181,26 @@ func confirmAgentDelete(
 		return err
 	}
 	if mode != OutputHuman {
-		return errors.New("cli: agent deletion requires --yes for structured output")
+		return cliErrorf("cli: agent deletion requires --yes for structured output")
 	}
 	input := cmd.InOrStdin()
 	if isTerminal == nil || !isTerminal(input) {
-		return errors.New("cli: agent deletion requires --yes when stdin is not interactive")
+		return cliErrorf("cli: agent deletion requires --yes when stdin is not interactive")
 	}
-	if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Delete agent %q? [y/N] ", strings.TrimSpace(name)); err != nil {
-		return fmt.Errorf("cli: write agent deletion prompt: %w", err)
+	if _, err := fmt.Fprintf(
+		cmd.ErrOrStderr(),
+		humanLabel("Delete agent %q? [y/N] "),
+		strings.TrimSpace(name),
+	); err != nil {
+		return wrapCLIError("cli: write agent deletion prompt", err)
 	}
 	line, err := bufio.NewReader(input).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("cli: read agent deletion consent: %w", err)
+		return wrapCLIError("cli: read agent deletion consent", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != yesFlagName {
-		return errors.New("cli: agent deletion declined")
+	if !promptYes(answer) {
+		return cliErrorf("cli: agent deletion declined")
 	}
 	return nil
 }
@@ -229,7 +235,7 @@ func normalizePublicAgentName(name string) (string, error) {
 
 func validateAgentReasoningEffort(value string) error {
 	if err := session.ValidateReasoningEffort(strings.TrimSpace(value)); err != nil {
-		return fmt.Errorf("cli: invalid agent reasoning effort: %w", err)
+		return wrapCLIError("cli: invalid agent reasoning effort", err)
 	}
 	return nil
 }
@@ -240,6 +246,30 @@ func parseAgentCreateScope(value string) (contract.AgentCreateScope, error) {
 	case "", contract.AgentCreateScopeGlobal, contract.AgentCreateScopeWorkspace:
 		return scope, nil
 	default:
-		return "", fmt.Errorf("cli: invalid agent scope %q", value)
+		return "", cliErrorf("cli: invalid agent scope %q", value)
 	}
+}
+
+func humanAgentValidationError(err error) string {
+	if invalid, ok := errors.AsType[*compozyconfig.InvalidAgentNameError](err); ok && invalid.Error() == err.Error() {
+		if invalid.Name == "" {
+			return humanLabel(invalid.Error())
+		}
+		return fmt.Sprintf(
+			humanLabel("agent name %q must start with a lowercase letter, use only lowercase letters, numbers, "+
+				"hyphens, or underscores, and be at most %d characters"),
+			invalid.Name, compozyconfig.AgentNameMaxLength,
+		)
+	}
+	if errors.Is(err, compozyconfig.ErrAgentKindInvalid) || errors.Is(err, compozyconfig.ErrAgentKindImmutable) ||
+		errors.Is(err, session.ErrInvalidRuntimeOverride) {
+		return humanLabel(err.Error())
+	}
+	if errors.Is(err, compozyconfig.ErrCommandMissingExecutable) {
+		message := compozyconfig.ErrCommandMissingExecutable.Error()
+		if path, ok := strings.CutSuffix(err.Error(), ": "+message); ok {
+			return path + ": " + humanLabel(message)
+		}
+	}
+	return err.Error()
 }

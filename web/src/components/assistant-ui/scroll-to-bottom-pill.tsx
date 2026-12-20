@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowDown } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
@@ -14,6 +16,8 @@ export function ScrollToBottomPill({
   visible: boolean;
   onClick: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn(
@@ -27,7 +31,7 @@ export function ScrollToBottomPill({
         type="button"
         data-testid="scroll-to-bottom-pill"
         data-visible={visible}
-        aria-label="Scroll to latest"
+        aria-label={m.web_chat_scroll_to_latest({}, { locale })}
         disabled={!visible}
         onClick={onClick}
         tabIndex={visible ? 0 : -1}

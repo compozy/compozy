@@ -41,7 +41,7 @@ import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/sess
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { useSessionListGroups, type SessionListGroupsInput } from "../use-session-list-groups";
-import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-session-list-view";
+import { sessionListManualSortNote, useSessionListView } from "../use-session-list-view";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import { useSessionSidebarState } from "../use-session-sidebar-state";
 import { useWorkspaceWorkingSessions } from "../use-workspace-working-sessions";
@@ -654,7 +654,7 @@ describe("useSessionListView", () => {
     act(() => enableAllProjects());
     const { result } = renderHook(() => useSessionListView(), { wrapper });
 
-    await waitFor(() => expect(result.current.sortNote).toBe(SESSION_LIST_MANUAL_SORT_NOTE));
+    await waitFor(() => expect(result.current.sortNote).toBe(sessionListManualSortNote("en")));
     expect(result.current.sort).toBe("manual");
     await waitFor(() =>
       expect(fetchSessionCatalogPage).toHaveBeenCalledWith(

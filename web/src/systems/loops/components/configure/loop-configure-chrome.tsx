@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw, Save, SlidersHorizontal } from "@compozy/ui/icons";
 
 import { Button, EntityDialogFooter, EntityDialogHeader } from "@compozy/ui";
@@ -10,13 +12,18 @@ interface LoopConfigureHeaderProps {
 
 /** The dialog's header; static for a Loop, so the pending and loaded forms share it. */
 export function LoopConfigureHeader({ name, onClose }: LoopConfigureHeaderProps) {
+  const locale = useLocale();
+
   return (
     <EntityDialogHeader
-      description={`Adjust how ${name} runs without changing its structure.`}
-      eyebrow="Loops · Configure"
+      description={m.loops_adjust_how_name_runs_without_changing_its_structure(
+        { name },
+        { locale }
+      )}
+      eyebrow={m.loops_loops_configure({}, { locale })}
       icon={SlidersHorizontal}
       onClose={onClose}
-      title={`Configure ${name}`}
+      title={m.loops_configure_name({ name }, { locale })}
     />
   );
 }
@@ -33,6 +40,8 @@ interface LoopConfigureFooterProps {
 
 /** The dialog's footer: Reset to defaults, Cancel and the one primary action. */
 export function LoopConfigureFooter({ onCancel, actions }: LoopConfigureFooterProps) {
+  const locale = useLocale();
+
   const busy = actions?.busy ?? false;
   return (
     <EntityDialogFooter
@@ -49,14 +58,16 @@ export function LoopConfigureFooter({ onCancel, actions }: LoopConfigureFooterPr
           variant="ghost"
         >
           <RotateCcw aria-hidden="true" className="size-3.5" />
-          Reset to defaults
+          {m.loops_reset_to_defaults({}, { locale })}
         </Button>
       }
       onCancel={onCancel}
       onPrimary={actions?.onPrimary}
       primaryDisabled={!actions}
       primaryIcon={Save}
-      primaryLabel={busy ? "Saving..." : "Save configuration"}
+      primaryLabel={
+        busy ? m.loops_saving({}, { locale }) : m.loops_save_configuration({}, { locale })
+      }
       primaryTestId="loop-configure-save"
     />
   );

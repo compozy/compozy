@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -37,6 +39,8 @@ interface Props {
 }
 
 export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: Props) {
+  const locale = useLocale();
+
   const secrets = useQuery({
     ...api.secrets,
     enabled: policies.isSuccess,
@@ -51,10 +55,15 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
 
   return (
     <SettingsGroup
-      title={<BrowserSettingLabel icon={ShieldCheck}>Site access</BrowserSettingLabel>}
-      description={
-        "Choose which sites can use secrets from " + scope.profile + " in " + workspaceName + "."
+      title={
+        <BrowserSettingLabel icon={ShieldCheck}>
+          {m.web_routes_site_access({}, { locale })}
+        </BrowserSettingLabel>
       }
+      description={m.web_routes_choose_which_sites_can_use_secrets_from_profile(
+        { profile: scope.profile, workspace: workspaceName },
+        { locale }
+      )}
       action={
         <Link
           to="/vault"
@@ -62,13 +71,13 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
           className={buttonVariants({ size: "sm", variant: "secondary" })}
         >
           <KeyRound aria-hidden />
-          New browser secret
+          {m.web_routes_new_browser_secret({}, { locale })}
         </Link>
       }
     >
       {error ? (
         <SettingRow
-          label="Origin policies"
+          label={m.web_routes_origin_policies({}, { locale })}
           error={error.message}
           control={
             <div>
@@ -76,17 +85,17 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
                 size="sm"
                 onClick={() => void (policies.error ? policies.refetch() : secrets.refetch())}
               >
-                Retry
+                {m.web_routes_retry({}, { locale })}
               </Button>
             </div>
           }
         />
       ) : policies.isPending || secrets.isPending ? (
-        <SettingRow label="Loading policies" control={<Spinner />} />
+        <SettingRow label={m.web_routes_loading_policies({}, { locale })} control={<Spinner />} />
       ) : !ref ? (
         <SettingRow
-          label="No browser secrets"
-          description="Create a browser secret to approve an origin."
+          label={m.web_routes_no_browser_secrets({}, { locale })}
+          description={m.web_routes_create_a_browser_secret_to_approve_an_origin({}, { locale })}
         />
       ) : (
         <OriginEditor
@@ -115,6 +124,8 @@ function OriginEditor({
   allowed: string[];
   onSelect: (value: string) => void;
 }) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const [address, setAddress] = useState("");
   const valid = validOrigin(address) && !allowed.includes(address);
@@ -131,7 +142,11 @@ function OriginEditor({
   return (
     <>
       <SettingRow
-        label={<BrowserSettingLabel icon={KeyRound}>Secret</BrowserSettingLabel>}
+        label={
+          <BrowserSettingLabel icon={KeyRound}>
+            {m.web_routes_secret({}, { locale })}
+          </BrowserSettingLabel>
+        }
         error={save.error?.message}
         control={
           <Select
@@ -139,7 +154,7 @@ function OriginEditor({
             disabled={save.isPending}
             onValueChange={next => next !== null && onSelect(next)}
           >
-            <SelectTrigger aria-label="Secret">
+            <SelectTrigger aria-label={m.web_routes_secret({}, { locale })}>
               <SelectValue>{secret}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -157,7 +172,7 @@ function OriginEditor({
           <Alert variant="warning">
             <AlertTriangle />
             <AlertDescription>
-              Browser cannot fill this secret until an operator approves an exact origin.
+              {m.web_routes_browser_cannot_fill_this_secret_until_an_operator({}, { locale })}
             </AlertDescription>
           </Alert>
         </div>
@@ -166,7 +181,7 @@ function OriginEditor({
         <SettingRow
           key={origin}
           label={<BrowserSettingLabel icon={Globe}>{origin}</BrowserSettingLabel>}
-          description="Approved origin"
+          description={m.web_routes_approved_origin({}, { locale })}
           control={
             <div>
               <Button
@@ -176,22 +191,28 @@ function OriginEditor({
                 onClick={() => save.mutate(allowed.filter(item => item !== origin))}
               >
                 <X />
-                Remove
+                {m.web_routes_remove({}, { locale })}
               </Button>
             </div>
           }
         />
       ))}
       <SettingRow
-        label={<BrowserSettingLabel icon={Link2}>Allow an origin</BrowserSettingLabel>}
-        description="Include the scheme, host and optional port. Omit the path."
+        label={
+          <BrowserSettingLabel icon={Link2}>
+            {m.web_routes_allow_an_origin({}, { locale })}
+          </BrowserSettingLabel>
+        }
+        description={m.web_routes_include_the_scheme_host_and_optional_port_omit({}, { locale })}
         error={
-          address && !valid ? "Enter a new exact origin without a path or wildcard." : undefined
+          address && !valid
+            ? m.web_routes_enter_a_new_exact_origin_without_a_path({}, { locale })
+            : undefined
         }
         control={
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              aria-label="Origin"
+              aria-label={m.web_routes_origin({}, { locale })}
               className="w-64"
               value={address}
               disabled={save.isPending}
@@ -204,7 +225,7 @@ function OriginEditor({
               onClick={() => save.mutate([...allowed, address])}
             >
               <ShieldCheck />
-              Approve origin
+              {m.web_routes_approve_origin({}, { locale })}
             </Button>
           </div>
         }

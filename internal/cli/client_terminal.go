@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -86,7 +85,7 @@ func (c *daemonClient) DeleteTerminal(
 		return TerminalExitRecord{}, err
 	}
 	if response.Exit == nil {
-		return TerminalExitRecord{}, errors.New("terminal close response is missing exit")
+		return TerminalExitRecord{}, cliErrorf("terminal close response is missing exit")
 	}
 	var exitSignal *string
 	if response.Exit.Signal != nil {

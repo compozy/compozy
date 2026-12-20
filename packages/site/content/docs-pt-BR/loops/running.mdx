@@ -1,0 +1,189 @@
+---
+title: "Execução e acompanhamento"
+description: "Preencha o formulário, simule o plano, acompanhe as gerações ao vivo, responda às etapas de aprovação e monitore todas as execuções do workspace."
+---
+
+Para executar um Loop, forneça as entradas declaradas. Se quiser, simule o plano. Depois, acompanhe a execução ao vivo até que ela termine com um dos resultados definidos.
+
+## O formulário de execução
+
+O formulário deriva das [entradas declaradas](/docs/loops/dsl-reference#declared-inputs) do Loop. Cada entrada tem um campo tipado com indicação do tipo, marca de obrigatoriedade e validação no próprio campo. As entradas `agent` e `ref` mostram o catálogo correspondente do workspace. Uma referência `secret` lista os metadados do Vault com dados sensíveis ocultos. Uma entrada `runtime` oferece modelos do provedor, raciocínio, velocidade `normal|fast` e outras opções que o ACP anuncia. Ela também aceita IDs exatos de modelos personalizados. Uma entrada `boolean` aparece como um interruptor. Quando a definição especifica um `enum`, as opções dele sempre substituem as do catálogo. Se uma referência salva sair da lista, o campo mantém o valor exato visível. Assim, o daemon pode informar o erro no campo sem substituir o valor em silêncio. A entrada `file` continua como campo de texto. O formulário não navega pelos arquivos nem verifica o caminho. Uma prévia fixa ao lado do formulário mostra o que será executado. Ela inclui o contrato, as linhas de verificação, os sete indicadores de resultado final e uma linha sobre o ciclo de vida. A prévia é recalculada a cada mudança. Se a simulação funcionar, a prévia passa a usar o `materialized_contract` retornado. Assim, o texto da meta que depende das entradas corresponde exatamente ao que o runtime usará.
+
+Duas ações enviam o formulário.
+
+- **Iniciar execução** inicia a execução. A ação fica desativada até você preencher as entradas obrigatórias.
+- **Simular** valida as entradas e mostra o plano da primeira geração **sem iniciar uma execução**. A simulação não consome orçamento nem cria um registro de execução. Consulte o [guia de criação](/docs/loops/authoring).
+
+**Fechar**, na barra superior, fecha o formulário sem enviá-lo. A seção recolhida **Limites · apenas nesta execução** permite substituir seis limites para a execução atual. São eles o máximo de iterações, o orçamento de tokens, o orçamento de tempo, a janela sem progresso, a janela de distribuição e o máximo de revisões por etapa de decisão. Você também pode escolher a política para quando a execução exceder o orçamento. Cada campo numérico mostra o valor padrão do Loop e o limite do runtime. O daemon não fixa um máximo para a janela de distribuição. O valor positivo de `max_fan_out` de cada nó limita a amplitude lógica. O resumo muda de “padrões do Loop” para “substituições definidas” apenas quando algum valor de fato difere do padrão.
+
+Os mesmos controles tipados aparecem em todos os locais de edição das entradas do Loop. Isso inclui automações agendadas, mapeamentos de gatilhos de eventos, ramificações, correções e respostas a solicitações humanas com a anotação `x-compozy-kind`. Todas as interfaces enviam o identificador exato armazenado. Nenhuma usa os rótulos de exibição como referências.
+
+Na CLI, repita `--input key=value`. O [tipo de entrada declarado](/docs/loops/dsl-reference#declared-inputs) pelo Loop determina como ler o texto. Entradas `number` ou `boolean` decodificam o literal (`1`, `false`). Entradas `string`, `file`, `agent` e `ref` mantêm o texto como você o digitou. Assim, `--input gate_command=false` passa a string `false`. Quando uma entrada de texto precisar de um valor que pareça de outro tipo, use aspas no formato JSON. Por exemplo, `--input gate_command='"false"'` resulta na string `false`. A mesma regra vale para `compozy loop fork --input`. Esse comando converte as substituições conforme a definição usada na execução de origem. O daemon usa essa mesma definição para revalidar a ramificação. A CLI envia chaves não declaradas na definição como JSON decodificado para que o daemon as rejeite. Entradas de runtime também aceitam `provider/model@reasoning:speed=normal|fast`. Use `-` para deixar o provedor ou o modelo sem valor e `-/-:speed=fast` para selecionar apenas a velocidade. Quando a execução precisar de outro controle anunciado, use um objeto JSON de runtime com `acp_options: [{"id":"thinking","bool_value":true}]`. Em um terminal interativo, `compozy loop run` solicita apenas entradas obrigatórias compatíveis que ainda faltam após aplicar os valores padrão. Para falhar nesse caso, use `--no-prompt`. A saída estruturada e a entrada não interativa nunca solicitam dados. Assim, os scripts mantêm um comportamento determinístico.
+
+Se a validação falhar, HTTP/UDS, CLI, ferramentas nativas e formulário web recebem o payload estável `input_validation`, com o formato `{ loop, field, kind?, value?, origin, reason }`. O formulário web mostra o motivo no campo correspondente. A CLI indica o campo com erro e o tipo declarado. Para um erro `type_mismatch` em uma entrada de texto, ela também mostra o formato com aspas que passaria na validação. O sistema não cria registro de execução, tarefa nem ação externa.
+
+<OperatorNote label="O que o formulário de execução não oferece">
+  Não há teto de custo. O custo serve [apenas para
+  consulta](/docs/loops/guardrails#cost-is-a-meter-not-a-cap). Você escolhe a estratégia de novas
+  tentativas ao [configurar o Loop](/docs/loops/configure). Ela vale para todas as execuções. Os
+  padrões de entrega são `iteration_cap: 50` e orçamentos desativados (`0`). Uma definição que
+  contém `watch-source` usa por padrão o modo de monitoramento sem limite. Para remover o limite de
+  um Loop com `watch-events`, defina o [máximo de iterações do
+  Loop](/docs/loops/configure#how-it-stores-and-merges) como `0`.
+</OperatorNote>
+
+## A página da execução ao vivo
+
+A página mostra o estado real de uma execução em tempo real. Ela recebe as atualizações por SSE e exibe apenas os controles compatíveis com o runtime.
+
+**Um cabeçalho fixo do contrato** mostra o indicador de status ao vivo, que pulsa apenas em `running` ou `watching`. Ele também mostra a contagem de gerações e tentativas, os metadados de início, a meta e a ação disponível entre **Pausar**, **Retomar** e **Cancelar execução**. Cancelar é uma ação destrutiva que só aparece durante uma execução ativa. A seção Progresso usa o `materialized_contract` da execução. **Inspecionar** mantém o `executed_definition` original disponível para consultas de criação e auditoria.
+
+**Cinco medidores** comparam o consumo aos limites de tentativas, tokens, tempo, custo e amplitude da distribuição. As barras só usam a cor de alerta perto de um limite. O medidor de custo mostra um cálculo (tokens × preço). Ele nunca limita a execução.
+
+**Uma linha do tempo de gerações** mostra cada geração como um cartão recolhível em uma sequência linear de nós. A distribuição aparece como ramificações em lotes. Uma etapa de decisão aparece como um cartão de veredito sem níveis internos. Ele mostra `pass` na cor de sucesso ou `fail` na cor de perigo, além do motivo e da rota (`revise` ou `next_generation`). Quando um Loop controla um Loop filho, a execução do filho fica vinculada à do pai para inspeção.
+
+Cada geração também mostra os valores persistidos de `origin` e `parent_generation`. A maioria das gerações aponta para `N-1`. Uma geração com origem `ratchet_restore` aponta para a melhor geração anterior que serviu de base. Vereditos com pontuação mostram `score`. A referência aceita recebe o marcador Melhor. O cabeçalho separa `best_generation` e `best_score` da geração atual. Assim, mesmo em caso de regressão ou esgotamento dos recursos, a última tentativa não aparece indevidamente como vencedora.
+
+A saída estruturada do status também inclui `generations[].route_causes`. Cada item identifica o nó de roteamento ou a etapa de decisão, o próximo nó escolhido, o índice da linha, o motivo da decisão e o horário. Uma condição de rota inclui `matched_when`. A escolha da rota padrão define `default: true`. Esses dados pertencem ao workspace e vêm do evento persistente `route_taken`. Assim, HTTP, CLI, status das ferramentas nativas e reprodução de SSE mostram os mesmos dados.
+
+## Consulte o uso de uma execução por uma extensão
+
+Uma extensão que declara `loops/usage` recebe a área de consentimento `loop:read` e pode ler o consumo medido de tokens sem executar a CLI. Faça a chamada com `workspace_id`, `run_id` e `include_children`. A resposta inclui `tokens_used` da execução consultada, as execuções filhas diretas em ordem de `created_at` e depois de ID, e `total_tokens` para as medições retornadas. Ela indica `scope: "self"` se você excluir a leitura de filhas ou se não houver nenhuma. Nos demais casos, indica `scope: "nested"`.
+
+O uso nunca é uma estimativa. Os campos `complete: false` e `missing` identificam uma execução filha que desapareceu ou ficou inacessível após o carregamento da lista. Ela fica fora de `children` e de `total_tokens`. A consulta lê no máximo 10.000 filhas diretas. Se a distribuição ultrapassar esse número, a resposta indica `complete: false`, inclui `children_truncated` em `missing` e informa `total_tokens` apenas para as medições retornadas. O sistema aplica o isolamento do workspace antes da leitura. Uma execução de outro workspace aparece como inexistente.
+
+### Solicitações de resposta humana
+
+Um nó `ask` coloca a execução em espera até alguém responder. Um bloco `review` coloca um nó de ação em espera até alguém decidir sobre os argumentos que ele usará. Ambos aparecem na seção **Precisa de você** da página da execução. Você também pode responder pela CLI e pela API.
+
+As solicitações pendentes mostram uma pergunta por vez. A pergunta corresponde ao prompt que o daemon salvou, com a linha e o prazo ao lado. Quando há várias solicitações, o cabeçalho “Pergunta 1 de N” permite avançar e voltar sem empilhar formulários. A seção **Detalhes** fica recolhida sob a resposta e reúne os outros dados que o daemon salvou. Ela inclui uma prévia limitada do contexto com dados sensíveis ocultos, uma opção para obter todo o contexto com a mesma proteção e o nó e a geração que fizeram a pergunta.
+
+O formulário de resposta mostra apenas o que o daemon autorizou. Uma pergunta usa o esquema `expect` para gerar os campos. Os valores enumerados viram opções selecionáveis e os booleanos aceitam Sim ou Não. Uma revisão mostra os argumentos propostos e a lista de decisões permitidas pelo nó. Uma decisão sem autorização **não aparece** entre os botões. Na ação `edit`, os campos já contêm os argumentos propostos. O envio desativa o formulário até o daemon responder. Se a resposta tiver formato inválido, o campo que causou o erro mostra a falha e a solicitação continua aberta. Se outra pessoa já respondeu ou se a execução terminou, o resultado registrado aparece no lugar do formulário.
+
+Cada linha de distribuição tem sua própria solicitação, identificada pela linha. Você pode responder a cada uma separadamente. O painel lateral de esperas conta as solicitações pendentes junto com temporizadores e eventos.
+
+### Estratégia de distribuição e conclusão parcial
+
+Quando uma distribuição declara uma estratégia de conclusão, o painel de progresso informa a estratégia e o limite mínimo. Ele separa quatro grupos que uma única contagem de falhas confundiria. São as linhas que tiveram sucesso, as que falharam, as que **a estratégia cancelou** e as que **nunca foram criadas** porque a janela não as abriu. Uma junção `best_effort` que atingiu o mínimo com lacunas indica `partial` e mostra os números de cobertura. Como a conclusão parcial é um atributo da execução (`completion_state`), o valor `partial` aparece no cartão de resultado, nas listas de execuções e no diff. Uma distribuição ampla mostra totais agregados em vez de uma entrada por linha.
+
+### Etapas de aprovação
+
+Uma etapa `human` coloca a execução em `needs-approval`. Essa é uma **pausa com a execução ativa**. A página mostra a pergunta já preenchida e a rodada atual, mesmo após recarregar. Há três ações.
+
+- **Aprovar** → a execução continua.
+- **Pedir alterações** → a execução faz uma revisão e segue para a próxima geração.
+- **Rejeitar** → a execução termina com o resultado final `blocked`.
+
+Inclua o contexto necessário para a revisão no `prompt` do critério humano. Novos vereditos em espera mantêm a pergunta exibida. Vereditos antigos registrados sem pergunta mantêm seus dados originais e mostram o contexto disponível da etapa e do uso.
+
+O painel lateral Uso compara o tempo ativo com o orçamento de tempo. Ele exclui a espera por uma decisão humana. Em Execuções, a duração de uma execução encerrada ainda inclui o tempo de espera.
+
+### Pausar, retomar e cancelar
+
+- **Pausar** só tem efeito **entre gerações**. A ação não cancela um nó em andamento. O daemon registra o pedido de pausa e os nós já assumidos na geração atual terminam. Só então ocorre a transição `running → paused`.
+  Fora de `running`, a ação Pausar fica oculta ou desativada.
+- **Retomar** dá continuidade a uma execução pausada ou com pedido de pausa. Na versão 0.6.1, execuções iniciadas antes da 0.6.0 podem falhar na próxima ação de ferramenta com `ActionContractStale` (`action_contract_stale`). Terminou o período de uma versão de compatibilidade com contratos fixados antes da introdução das visualizações de resultado. Inicie outra execução a partir da definição com `compozy loop run --name <name>` para fixar os contratos atuais. Retomar mantém os contratos anteriores.
+- **Cancelar execução** impede imediatamente novos trabalhos e grava `canceled` com a causa `operator_cancel`. Em seguida, o daemon interrompe em paralelo todas as sessões que pertencem à execução. Se não conseguir interromper uma sessão, ele a mantém em uma fila persistente de limpeza. Após uma falha transitória ou uma reinicialização do daemon, ele tenta de novo. O daemon nunca interrompe uma sessão emprestada pela origem da execução.
+
+Cancelar é uma ação destrutiva e idempotente. Repetir uma solicitação já aceita retorna o resultado gravado sem iniciar outro fluxo. Você não pode retomar uma execução cancelada. Use **Executar novamente a partir daqui** para iniciar uma nova geração com trabalho e sessões novos.
+
+### Controles e inventários de nós
+
+A página da execução oferece apenas as ações válidas para o estado atual do nó. Elas incluem **Pausar**, **Retomar**, **Cancelar**, **Reenfileirar**, **Corrigir saída** e **Executar novamente a partir daqui**. Pausar aceita `drain` (padrão) ou `cancel`. Retomar aceita `plain`, `reset_attempts` ou `immediate` e pode incluir um payload JSON para uma espera manual. Reenfileirar só está disponível para trabalho em quarentena e cria uma geração sucessora com limites.
+
+**Corrigir saída** corrige uma saída já definida em um nó em espera ou pausado. A ação só aparece quando o nó declara um formato de saída para validação. Ela mostra o valor original em modo somente leitura ao lado do valor corrigido e pede um motivo. Cada correção acrescenta um registro. A saída original permanece intacta. A retomada e as leituras seguintes usam o valor corrigido. Os dois valores continuam visíveis no histórico e no diff. Corrigir não executa novamente os consumidores. Para isso, combine a ação com **Executar novamente a partir daqui**.
+
+**Executar novamente a partir daqui** abre uma nova geração a partir de um nó finalizado. A caixa de diálogo mostra quais nós serão executados de novo, incluindo o nó selecionado e todos os que dependem dele. Ela também indica quantos serão reaproveitados sem alteração. A ação não aparece enquanto o nó estiver em espera ou houver uma geração em andamento.
+
+Antes de agir, use os inventários do workspace para localizar trabalho persistente.
+
+| Estado        | O que encontra                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| `waiting`     | Esperas e aprovações persistentes que aguardam uma ação.                                       |
+| `quarantined` | Tentativas retiradas do despacho até alguém reenfileirá-las explicitamente.                    |
+| `attention`   | Casos que exigem atenção por silêncio, esgotamento das retomadas ou dependência em quarentena. |
+| `retrying`    | Tentativas com `next_attempt_at` persistido.                                                   |
+
+O comando `compozy loop nodes` tem dois modos de leitura. Use `--run` para escolher o modo.
+
+| Modo                    | Comando                                     | Valores aceitos por `--state`                                                                                              | Tamanho da página            |
+| ----------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Inventário do workspace | `compozy loop nodes --state <state>`        | `waiting`, `quarantined`, `attention`, `retrying`                                                                          | 50 por padrão, no máximo 200 |
+| Lista da execução       | `compozy loop nodes --run <run id> [--all]` | `all`, `running`, `queued`, `waiting`, `retrying`, `paused`, `quarantined`, `succeeded`, `failed`, `canceled`, `not_taken` | 50 por padrão, no máximo 500 |
+
+O inventário abrange o workspace e exige `--state` porque só acompanha estados de exceção. A opção `--state running` só é válida no modo de lista da execução. Para filtrar o inventário, use `--loop` ou `--run-id`.
+
+A lista inclui os nós de uma execução em todas as gerações. Use `--generation` para restringir a lista a uma rodada. A opção `--all` percorre todas as páginas em uma única chamada. Por isso, `--all` e `--cursor` se excluem mutuamente. Tanto `--all` quanto `--generation` exigem `--run`.
+
+Os workers da distribuição mantêm os índices dos itens de origem que os criaram. Filtros e lotes podem deixar lacunas, como `2, 5`. Os índices ausentes não indicam workers pendentes. O progresso da lista e `fanout_rollups` contam apenas os registros de workers existentes.
+
+Nos dois modos, os registros estruturados identificam exatamente a execução, a geração, o nó e o item necessários às ações de nó. Consulte a sintaxe dos comandos em [Tratamento de falhas](/docs/loops/failure-handling#inspect-and-recover-nodes).
+
+## Execuções no workspace
+
+A visualização **Execuções** reúne todas as execuções de todos os Loops do workspace. O caminho na janela é Loops › Execuções. O catálogo fica a um clique. Os grupos **Precisa de você**, **Ativas** e **Recentes** mostram contagens para o intervalo carregado. Os filtros da barra de ferramentas restringem a lista por resultado, origem (catálogo ou sessão) ou ID exato da sessão de origem. Você pode selecionar qualquer status, mesmo que a lista fique vazia. O seletor Execuções/Nós abre o inventário de nós na mesma visualização. Cada tabela mostra nome do Loop, status, progresso, horário de início e duração. Em telas estreitas, role a tabela na horizontal para acessar as outras colunas. Quando nenhuma execução corresponder aos filtros, escolha **Limpar filtro** para remover de uma vez os filtros de origem, ID de sessão e resultado e voltar à lista completa.
+
+## Detalhes do status e resumos de execução
+
+Consulte os detalhes para ver a procedência dos dados ou as decisões das etapas de verificação. As listas mantêm apenas um resumo.
+
+| Interface                                      | Formato                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compozy loop status` / `compozy__loop_status` | O objeto `run` pode incluir `completed_at`, `best_generation` e `best_score`. Mesmo na visualização compacta, `generations[]` inclui `parent_generation`, `origin`, `verdicts[]` e as saídas. Na ferramenta nativa, solicite `result_view: "full"` para ver `executed_definition` em formato original, `materialized_contract` com as entradas resolvidas e `effective_config` fixada no snapshot, com `sources` por campo. A CLI mantém todos os detalhes. |
+| `compozy loop runs` / `compozy__loop_runs`     | O resumo de cada execução pode incluir `best_generation` e `best_score`. O histórico de gerações fica fora do resumo.                                                                                                                                                                                                                                                                                                                                       |
+| Lista do catálogo de Loops                     | O campo `last_run` pode incluir `best_generation` e `best_score`. Ele não inclui o histórico de gerações.                                                                                                                                                                                                                                                                                                                                                   |
+
+Os campos de melhor resultado só aparecem quando uma pontuação finita e aprovada estabelece uma referência. Veja um exemplo de resposta JSON detalhada.
+
+```json
+{
+  "run": {
+    "generation": 3,
+    "best_generation": 1,
+    "best_score": 0.82
+  },
+  "generations": [
+    {
+      "generation": 3,
+      "parent_generation": 1,
+      "origin": "ratchet_restore",
+      "verdicts": [{ "gate_id": "quality", "outcome": "rejected", "score": 0.61 }]
+    }
+  ]
+}
+```
+
+O campo `completed_at` indica o momento exato em que a execução entrou em um estado final. Ele fica ausente em execuções ativas e em históricos migrados sem um evento persistente de status final. A duração final é `completed_at - started_at`. A duração de uma execução ativa continua a usar o horário do progresso mais recente. Ao executar de novo explicitamente, o sistema limpa o horário anterior de conclusão antes de reativar a execução.
+
+Os detalhes sempre retornam a configuração efetiva que o sistema salvou com a execução. O objeto `sources` mapeia caminhos JSON Pointer para origens lógicas como `definition`, `loops.defaults.delivery`, `loop_config` ou `per_run`. Alterar os padrões atuais não muda a resposta de status de uma execução anterior.
+
+O runtime aceita apenas estas origens — `initial`, `stop_when`, `reattempt`, `gate_revise`, `gate_next_generation`, `dod_retry`, `ratchet_restore`, `requeue`, `operator_rerun` e `fork_seed`. Consulte [Ratchets](/docs/loops/ratchet) para entender como a melhor pontuação altera a sucessão de gerações.
+
+## Todas as interfaces disponíveis
+
+| Ação                              | CLI                                                                 | HTTP                                      | Ferramenta nativa                              |
+| --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------- |
+| Iniciar ou simular                | `compozy loop run [--dry-run]`                                      | `POST /loops/:name/run[?dry=true]`        | `compozy__loop_run`                            |
+| Status da execução                | `compozy loop status`                                               | `GET /loop-runs/:id`                      | `compozy__loop_status`                         |
+| Listar execuções                  | `compozy loop runs`                                                 | `GET /loop-runs`                          | `compozy__loop_runs`                           |
+| Pausar ou retomar                 | `compozy loop pause` · `compozy loop resume`                        | `POST /loop-runs/:id/pause` · `/resume`   | `compozy__loop_pause` · `compozy__loop_resume` |
+| Aprovar                           | `compozy loop approve <run-id> --workspace … --gate … --decision …` | `POST /loop-runs/:id/approve`             | `compozy__loop_approve`                        |
+| Cancelar execução                 | `compozy loop cancel`                                               | `POST /loop-runs/:id/cancel`              | `compozy__loop_cancel`                         |
+| Listar estados dos nós            | `compozy loop nodes --state …`                                      | `GET /loop-nodes?state=…`                 | `compozy__loop_nodes`                          |
+| Pausar nó                         | `compozy loop node pause`                                           | `POST /loop-runs/:id/nodes/:node/pause`   | `compozy__loop_node_pause`                     |
+| Retomar nó                        | `compozy loop node resume`                                          | `POST /loop-runs/:id/nodes/:node/resume`  | `compozy__loop_node_resume`                    |
+| Cancelar nó                       | `compozy loop node cancel`                                          | `POST /loop-runs/:id/nodes/:node/cancel`  | `compozy__loop_node_cancel`                    |
+| Corrigir saída do nó              | `compozy loop node amend`                                           | `POST /loop-runs/:id/nodes/:node/amend`   | `compozy__loop_node_amend`                     |
+| Reenfileirar nó                   | `compozy loop node requeue`                                         | `POST /loop-runs/:id/nodes/:node/requeue` | `compozy__loop_node_requeue`                   |
+| Listar solicitações               | `compozy loop requests`                                             | `GET /loop-requests`                      | `compozy__loop_requests`                       |
+| Detalhes da solicitação           | `compozy loop request`                                              | `GET /loop-runs/:id/nodes/:node/request`  | `compozy__loop_request`                        |
+| Responder à solicitação           | `compozy loop respond`                                              | `POST /loop-runs/:id/nodes/:node/respond` | `compozy__loop_respond`                        |
+| Comparar histórico                | `compozy loop diff`                                                 | `GET /loop-runs/:id/diff`                 | `compozy__loop_diff`                           |
+| Executar novamente a partir do nó | `compozy loop rerun`                                                | `POST /loop-runs/:id/rerun`               | `compozy__loop_rerun`                          |
+| Criar ramificação da execução     | `compozy loop fork`                                                 | `POST /loop-runs/:id/fork`                | `compozy__loop_fork`                           |
+
+Informe `--item` ou `item_index` para pausar, retomar ou cancelar uma célula da distribuição sem alterar as demais. Você só pode corrigir uma saída já definida enquanto a execução, o nó ou a célula estiver em espera. A correção acrescenta informações de procedência e uma camada com a saída efetiva. A saída registrada da geração permanece intacta. A retomada ou a execução dos nós seguintes lê a correção mais recente. Os detalhes da execução retornam `amendments[]` com valores de tamanho limitado e dados sensíveis ocultos. Para dados grandes, retornam um resumo com o tamanho em bytes e o hash do conteúdo. Nenhuma API lê diretamente a referência privada de saída de uma correção.
+
+O histórico também mostra a relação entre ramificações nos dois sentidos. Uma execução filha inclui `forked_from` e a execução de origem lista `forks`. Consulte as regras de diff, reexecução, ramificação e idempotência em [Viagem no tempo](/docs/loops/time-travel).
+
+Os eventos ao vivo chegam por `GET /loop-runs/:id/events` (SSE). As rotas HTTP pertencem ao workspace e ficam sob `/api/workspaces/{workspace_id}/…`. A referência da [API de Loops](/docs/api/loops) lista os caminhos e payloads exatos. Consulte também o comando [`compozy loop`](/docs/cli/loop) da CLI.

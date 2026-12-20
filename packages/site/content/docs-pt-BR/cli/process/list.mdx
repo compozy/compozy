@@ -1,0 +1,48 @@
+---
+title: "compozy process list"
+description: "Listar processos agrupados por sessão"
+---
+
+## compozy process list
+
+Listar processos agrupados por sessão
+
+```
+compozy process list [flags]
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Incluir todos os workspaces e o escopo do usuário
+  -h, --help               ajuda para list
+      --orphaned           Somente processos de sessões paradas, arquivadas ou ausentes
+      --workspace string   ID, nome ou caminho do workspace ou @user
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy process list -o json
+```

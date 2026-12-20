@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_ui";
 import {
   Table,
   TableHeader,
@@ -11,19 +13,21 @@ import manifest from "../../../../openapi/sdk-samples.json";
 import { appAllowedOperations, type SDKSampleManifest } from "@/lib/sdk-samples";
 
 export function AppAllowedOperations({
+  locale = "en",
   samples = manifest as SDKSampleManifest,
 }: {
+  locale?: Locale;
   samples?: SDKSampleManifest;
 }) {
   return (
     <>
-      <p>Operations allowed by the API contract used to build this documentation.</p>
+      <p>{m.docs_ui_permitted({}, { locale })}</p>
       {appAllowedOperations(samples).map(([resource, operations]) => (
         <Table key={resource}>
           <TableCaption>{resource}</TableCaption>
           <TableHeader>
             <TableRow>
-              <TableHead>Allowed operation</TableHead>
+              <TableHead>{m.docs_ui_op({}, { locale })}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_background";
 import type { AgentAvatarState, PillTone } from "@compozy/ui";
 
 import {
@@ -56,7 +58,7 @@ export interface CompanionBudgetSnapshot {
 
 export interface CompanionMcpServerView {
   name: string;
-  accessLabel: "Read & change" | "Read only";
+  canWrite: boolean;
 }
 
 export type CompanionReadPreviewState =
@@ -66,18 +68,29 @@ export type CompanionReadPreviewState =
   | { phase: "error"; label?: string; message: string }
   | { phase: "finished"; label?: string; occurrence: AgentInstanceOccurrence };
 
-const AUTO_ACCEPT_NOTES: Record<string, string> = {
-  inactive: "The agent was paused",
-  no_main: "The agent has no main session",
-  limit: "Daily auto-accept limit reached",
-  queue_full: "The agent is busy; pick it when ready",
-  unapproved: "Waiting for your approval of check-in changes",
-};
+const AUTO_ACCEPT_NOTES = (locale: Locale): Record<string, string> => ({
+  get inactive() {
+    return m.session_background_the_agent_was_paused({}, { locale });
+  },
+  get no_main() {
+    return m.session_background_the_agent_has_no_main_session({}, { locale });
+  },
+  get limit() {
+    return m.session_background_daily_auto_accept_limit_reached({}, { locale });
+  },
+  get queue_full() {
+    return m.session_background_the_agent_is_busy_pick_it_when_ready({}, { locale });
+  },
+  get unapproved() {
+    return m.session_background_waiting_for_your_approval_of_check_in_changes({}, { locale });
+  },
+});
 
 /** Extract action proposals from projected reports, strictly excluding `skill_review_id` reports. */
 export function extractCompanionProposals(
   reports: readonly AgentInstanceReport[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  locale: Locale
 ): CompanionProposalItem[] {
   const items: CompanionProposalItem[] = [];
   for (const report of reports) {
@@ -111,7 +124,7 @@ export function extractCompanionProposals(
         snoozedUntil = disposition.snoozedUntil;
       }
 
-      const autoAcceptNote = AUTO_ACCEPT_NOTES[proposal.auto_accept_status ?? ""];
+      const autoAcceptNote = AUTO_ACCEPT_NOTES(locale)[proposal.auto_accept_status ?? ""];
       items.push({
         id: `${report.id}:${index}`,
         reportId: report.id,
@@ -174,33 +187,57 @@ export function extractCompanionBudget(instance: AgentInstancePayload): Companio
   };
 }
 
-function formatUsd(value: number): string {
-  return `$${value.toFixed(2)}`;
+function formatUsd(value: number, locale: Locale): string {
+  return value.toLocaleString(locale, {
+    style: "currency",
+    currency: "USD",
+    useGrouping: false,
+  });
 }
 
-function formatTokens(value: number): string {
-  return value.toLocaleString("en-US");
+function formatTokens(value: number, locale: Locale): string {
+  return value.toLocaleString(locale);
 }
 
 /** Truthful daily budget headline: never hides unpriced usage or fabricates zero spend. */
-export function formatCompanionBudgetHeadline(budget: CompanionBudgetSnapshot): {
+export function formatCompanionBudgetHeadline(
+  budget: CompanionBudgetSnapshot,
+  locale: Locale
+): {
   primary: string;
   secondary: string;
   ratio: number | null;
   tone: "neutral" | "warning";
 } {
-  const suffix = budget.hasUnpricedUsage ? "+ est." : " est.";
+  const suffix = budget.hasUnpricedUsage
+    ? m.session_background_est({}, { locale })
+    : m.session_background_est_2({}, { locale });
   const primary =
     budget.capUsd !== null
-      ? `${formatUsd(budget.spentUsd)}${suffix} / ${formatUsd(budget.capUsd)}`
+      ? `${formatUsd(budget.spentUsd, locale)}${suffix} / ${formatUsd(budget.capUsd, locale)}`
       : budget.spentUsd === 0 && !budget.hasUnpricedUsage
-        ? "Unlimited · $0.00 today"
-        : `Unlimited · ${formatUsd(budget.spentUsd)}${suffix} today`;
+        ? m.session_background_unlimited_0_00_today({}, { locale })
+        : m.session_background_unlimited_amount_suffix_today(
+            {
+              amount: formatUsd(budget.spentUsd, locale),
+              suffix,
+            },
+            { locale }
+          );
 
   const secondary =
     budget.capTokens !== null
-      ? `${formatTokens(budget.usedTokens)} / ${formatTokens(budget.capTokens)} tokens`
-      : `${formatTokens(budget.usedTokens)} tokens today`;
+      ? m.session_background_used_limit_tokens(
+          {
+            used: formatTokens(budget.usedTokens, locale),
+            limit: formatTokens(budget.capTokens, locale),
+          },
+          { locale }
+        )
+      : m.session_background_value_tokens_today(
+          { value: formatTokens(budget.usedTokens, locale) },
+          { locale }
+        );
 
   const usdRatio = budget.capUsd ? Math.min(1, budget.spentUsd / budget.capUsd) : null;
   const tokenRatio = budget.capTokens ? Math.min(1, budget.usedTokens / budget.capTokens) : null;
@@ -220,16 +257,21 @@ export function formatCompanionBudgetHeadline(budget: CompanionBudgetSnapshot): 
 export function companionStateBadge(
   instance: AgentInstancePayload,
   needsYouCount: number,
-  archived: boolean
+  archived: boolean,
+  locale: Locale
 ): { label: string; tone: PillTone; avatarState: AgentAvatarState } {
   if (archived) {
-    return { label: "Archived", tone: "neutral", avatarState: "paused" };
+    return {
+      label: m.session_background_archived({}, { locale }),
+      tone: "neutral",
+      avatarState: "paused",
+    };
   }
   if (instance.state === "paused") {
     const label =
       instance.pause_reason === "daily_budget" || instance.pause_reason === "daily_budget_recovery"
-        ? "Budget paused"
-        : "Paused";
+        ? m.session_background_budget_paused({}, { locale })
+        : m.session_background_paused({}, { locale });
     return {
       label,
       tone: instance.pause_reason === "manual" ? "neutral" : "warning",
@@ -237,59 +279,82 @@ export function companionStateBadge(
     };
   }
   if (instance.activity === "working") {
-    return { label: "Checking", tone: "info", avatarState: "working" };
+    return {
+      label: m.session_background_checking({}, { locale }),
+      tone: "info",
+      avatarState: "working",
+    };
   }
   if (needsYouCount > 0 || instance.needs_attention) {
-    return { label: "Needs you", tone: "attn", avatarState: "needs-you" };
+    return {
+      label: m.session_background_needs_you({}, { locale }),
+      tone: "attn",
+      avatarState: "needs-you",
+    };
   }
   const avatarState = agentInstanceAvatarState(instance);
   if (avatarState === "failed") {
-    return { label: "Failed", tone: "destructive", avatarState: "failed" };
+    return {
+      label: m.session_background_failed({}, { locale }),
+      tone: "destructive",
+      avatarState: "failed",
+    };
   }
-  return { label: "Active", tone: "success", avatarState };
+  return { label: m.session_background_active({}, { locale }), tone: "success", avatarState };
 }
 
 /** Human-readable schedule cadence + optional IANA timezone. */
-export function formatJobCadence(job: AutomationJob): string {
-  const cadence = job.schedule ? describeSchedule(job.schedule) : "Scheduled";
+export function formatJobCadence(job: AutomationJob, locale: Locale): string {
+  const cadence = job.schedule
+    ? describeSchedule(job.schedule, undefined, locale)
+    : m.session_background_scheduled({}, { locale });
   const tz = job.schedule?.timezone?.trim();
   return tz ? `${cadence} · ${tz}` : cadence;
 }
 
-const LOCAL_JOB_NEXT_RUN_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const LOCAL_JOB_NEXT_RUN_FORMATTER = {
+  en: new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }),
+  "pt-BR": new Intl.DateTimeFormat("pt-BR", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }),
+};
 
 const TZ_JOB_NEXT_RUN_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
-function getJobNextRunFormatter(tz?: string): Intl.DateTimeFormat {
-  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER;
-  const cached = TZ_JOB_NEXT_RUN_FORMATTERS.get(tz);
+function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.DateTimeFormat {
+  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
+  const key = locale + ":" + tz;
+  const cached = TZ_JOB_NEXT_RUN_FORMATTERS.get(key);
   if (cached) return cached;
   try {
-    const formatter = new Intl.DateTimeFormat(undefined, {
+    const formatter = new Intl.DateTimeFormat(locale, {
       month: "short",
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
       timeZone: tz,
     });
-    TZ_JOB_NEXT_RUN_FORMATTERS.set(tz, formatter);
+    TZ_JOB_NEXT_RUN_FORMATTERS.set(key, formatter);
     return formatter;
   } catch {
-    return LOCAL_JOB_NEXT_RUN_FORMATTER;
+    return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
   }
 }
 
 /** Formats `job.next_run` in the job's effective IANA timezone (falling back cleanly to local). */
-export function formatJobNextRun(job: AutomationJob): string | null {
+export function formatJobNextRun(job: AutomationJob, locale: Locale): string | null {
   if (!job.next_run) return null;
   const at = new Date(job.next_run);
   if (Number.isNaN(at.getTime())) return null;
-  return getJobNextRunFormatter(job.schedule?.timezone?.trim()).format(at);
+  return getJobNextRunFormatter(job.schedule?.timezone?.trim(), locale).format(at);
 }
 
 /** Group MCP tools exposed to this agent into per-server readiness pills. */
@@ -307,6 +372,6 @@ export function groupConnectedMcpServers(
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, canWrite]) => ({
       name,
-      accessLabel: canWrite ? "Read & change" : "Read only",
+      canWrite,
     }));
 }

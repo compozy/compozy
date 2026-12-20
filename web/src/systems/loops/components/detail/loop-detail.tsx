@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -101,9 +104,11 @@ export function LoopDetailView({
   deleteError,
   onAutomate,
 }: LoopDetailProps) {
+  const locale = useLocale();
+
   const definition = loop.definition;
   const category = loop.catalog?.category;
-  const sourceLabel = loopSourceLabel(loop);
+  const sourceLabel = loopSourceLabel(loop, locale);
   const writable = loop.source === "workspace";
   const declaredKinds = (definition.start ?? []).map(binding => binding.kind);
   const navigate = useNavigate();
@@ -112,7 +117,7 @@ export function LoopDetailView({
     void navigate({ to: "/loops" });
   };
   useTopbarSlot({
-    ...loopDetailTopbarIdentity(loop.name, backToLoops),
+    ...loopDetailTopbarIdentity(loop.name, backToLoops, locale),
     actions: (
       <div className="flex items-center gap-1.5" data-testid="loop-detail-actions">
         <Button
@@ -123,7 +128,7 @@ export function LoopDetailView({
           data-testid="loop-run-action"
         >
           <Play aria-hidden="true" className="size-3.5" />
-          Run loop
+          {m.loops_run_loop({}, { locale })}
         </Button>
         <LoopAutomateMenu starts={loopAutomateStarts(declaredKinds)} onAutomate={onAutomate} />
       </div>
@@ -131,7 +136,7 @@ export function LoopDetailView({
     overflow: (
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="More actions"
+          aria-label={m.loops_more_actions({}, { locale })}
           data-testid="loop-detail-overflow"
           render={<Button type="button" variant="ghost" size="icon-sm" />}
         >
@@ -144,11 +149,11 @@ export function LoopDetailView({
             ) : (
               <Copy aria-hidden="true" className="size-3.5" />
             )}
-            {writable ? "Edit" : "Copy and edit"}
+            {writable ? m.loops_edit({}, { locale }) : m.loops_copy_and_edit({}, { locale })}
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="loop-configure-action" onClick={onConfigure}>
             <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-            Configure
+            {m.loops_configure({}, { locale })}
           </DropdownMenuItem>
           {writable ? (
             <>
@@ -159,7 +164,7 @@ export function LoopDetailView({
                 variant="destructive"
               >
                 <Trash2 aria-hidden="true" className="size-3.5" />
-                Delete loop
+                {m.loops_delete_loop({}, { locale })}
               </DropdownMenuItem>
             </>
           ) : null}
@@ -175,9 +180,9 @@ export function LoopDetailView({
           lede={loop.description}
           meta={[
             ...(category ? [category] : []),
-            `${graph.nodes.length} ${graph.nodes.length === 1 ? "step" : "steps"}`,
+            `${graph.nodes.length} ${graph.nodes.length === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale })}`,
             ...(aggregate && successRate !== null
-              ? [detailActivityLine(aggregate.runs, successRate)]
+              ? [detailActivityLine(aggregate.runs, successRate, locale)]
               : []),
           ]}
           name={loop.name}
@@ -193,8 +198,8 @@ export function LoopDetailView({
             right={
               <span className="flex items-center gap-1">
                 {writable ? null : (
-                  <HelpTip label="About copying built-in Loops">
-                    Built-in Loops are read-only. Editing makes your own copy in this project.
+                  <HelpTip label={m.loops_about_copying_built_in_loops({}, { locale })}>
+                    {m.loops_built_in_loops_are_read_only_editing_makes({}, { locale })}
                   </HelpTip>
                 )}
                 <Button
@@ -205,11 +210,13 @@ export function LoopDetailView({
                   variant="ghost"
                 >
                   {writable ? <PencilLine aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                  {writable ? "Edit steps" : "Copy and edit"}
+                  {writable
+                    ? m.loops_edit_steps({}, { locale })
+                    : m.loops_copy_and_edit({}, { locale })}
                 </Button>
               </span>
             }
-            title="Steps"
+            title={m.loops_steps_2({}, { locale })}
           >
             <LoopBodyDag graph={graph} />
           </LoopSection>
@@ -221,14 +228,14 @@ export function LoopDetailView({
                 className={buttonVariants({ size: "sm", variant: "ghost" })}
                 data-testid="loop-all-runs"
               >
-                All Loop runs
+                {m.loops_all_loop_runs({}, { locale })}
                 <ArrowRight aria-hidden="true" className="size-3" />
               </Link>
             }
-            title="Recent runs"
+            title={m.loops_recent_runs({}, { locale })}
           >
             {recentRunsLoading ? (
-              <SkeletonRegion label="Loading recent runs">
+              <SkeletonRegion label={m.loops_loading_recent_runs({}, { locale })}>
                 <LoopRecentRunsSkeleton />
               </SkeletonRegion>
             ) : (
@@ -268,10 +275,11 @@ export function LoopDetailView({
   );
 }
 
-const AUTOMATE_ITEMS = {
-  schedule: { icon: Clock3, label: "On a schedule" },
-  event: { icon: Radio, label: "When something happens" },
-} as const;
+const automateItemsForLocale = (locale = getLocale()) =>
+  ({
+    schedule: { icon: Clock3, label: m.loops_on_a_schedule_2({}, { locale }) },
+    event: { icon: Radio, label: m.loops_when_something_happens({}, { locale }) },
+  }) as const;
 
 /** One "Automate ▾" menu with the starts the Loop's allowlist permits; absent when none. */
 function LoopAutomateMenu({
@@ -281,6 +289,8 @@ function LoopAutomateMenu({
   starts: readonly LoopAutomateStart[];
   onAutomate: (start: LoopAutomateStart) => void;
 }) {
+  const locale = useLocale();
+
   if (starts.length === 0) return null;
   return (
     <DropdownMenu>
@@ -289,12 +299,12 @@ function LoopAutomateMenu({
         render={<Button type="button" variant="ghost" size="sm" />}
       >
         <Zap aria-hidden="true" className="size-3.5" />
-        Automate
+        {m.loops_automate({}, { locale })}
         <ChevronDown aria-hidden="true" className="size-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="loop-automate-menu">
         {starts.map(start => {
-          const { icon: Icon, label } = AUTOMATE_ITEMS[start];
+          const { icon: Icon, label } = automateItemsForLocale(locale)[start];
           return (
             <DropdownMenuItem
               data-testid={`loop-automate-${start}`}
@@ -312,7 +322,9 @@ function LoopAutomateMenu({
 }
 
 /** The lede's 30-day line; a Loop with no runs states that instead of "0% success". */
-function detailActivityLine(runs: number, successRate: number): string {
-  const activity = loopMonthActivity(runs, successRate);
-  return activity.hasRuns ? `${activity.rate} success · ${activity.runs}` : activity.runs;
+function detailActivityLine(runs: number, successRate: number, locale = getLocale()): string {
+  const activity = loopMonthActivity(runs, successRate, locale);
+  return activity.hasRuns
+    ? m.loops_rate_success_runs({ rate: activity.rate, runs: activity.runs }, { locale })
+    : activity.runs;
 }

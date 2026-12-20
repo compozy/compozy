@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { ChevronRight } from "../../icons";
@@ -33,16 +36,18 @@ export interface BranchGraphProps {
   className?: string;
 }
 
-function commitStatusText(item: PlacedBranchCommit): string {
+function commitStatusText(item: PlacedBranchCommit, locale: Locale): string {
   switch (item.commit.status) {
     case "conflict":
-      return "Resolving overlap";
+      return m.ui_controls_resolving_overlap({}, { locale });
     case "failed":
-      return "Stopped before landing";
+      return m.ui_controls_stopped_before_landing({}, { locale });
     case "integrating":
-      return "Combining now";
+      return m.ui_controls_combining_now({}, { locale });
     default:
-      return item.isHead ? "Latest" : "Landed";
+      return item.isHead
+        ? m.ui_controls_latest({}, { locale })
+        : m.ui_controls_landed({}, { locale });
   }
 }
 
@@ -63,6 +68,7 @@ function BranchCommitRowButton({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onHover: (id: string | null) => void;
 }) {
+  const locale = useLocale();
   const { commit, isHead } = item;
   const emphasized = commit.status !== "landed" || isHead;
 
@@ -105,11 +111,11 @@ function BranchCommitRowButton({
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle tabular-nums">
         <span className={cn("shrink-0", emphasized ? "font-medium text-fg-2" : "text-subtle")}>
-          {commitStatusText(item)}
+          {commitStatusText(item, locale)}
         </span>
         {item.isConflictPartner && commit.status === "landed" ? (
           <span className="shrink-0 rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-fg">
-            File overlap
+            {m.ui_controls_file_overlap({}, { locale })}
           </span>
         ) : null}
         {commit.timeLabel ? (
@@ -127,16 +133,23 @@ function BranchCommitRowButton({
  * readable; hashes, branches, and trailers expand on click. Read-only apart from copying a SHA.
  */
 export function BranchGraph({
-  title = "Landed changes",
+  title: providedTitle,
   headerAccessory,
   branch,
   headSha,
   commits,
   defaultExpandedId = null,
   onSelectCommit,
-  emptyMessage = "Nothing has landed yet.",
+  emptyMessage: providedEmptyMessage,
   className,
 }: BranchGraphProps) {
+  const locale = useLocale();
+  const title =
+    providedTitle === undefined ? m.ui_controls_landed_changes({}, { locale }) : providedTitle;
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.ui_controls_nothing_has_landed_yet({}, { locale })
+      : providedEmptyMessage;
   const [expandedId, setExpandedId] = useState<string | null>(defaultExpandedId);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -158,11 +171,11 @@ export function BranchGraph({
   let landedCount = 0;
   for (const commit of commits) if (commit.status === "landed") landedCount += 1;
   const highlightedId = hoveredId ?? expandedId;
-  const heading = title || "Landed changes";
+  const heading = title || m.ui_controls_landed_changes({}, { locale });
 
   return (
     <section
-      aria-label={`${heading} on ${branch}`}
+      aria-label={m.ui_controls_branch_heading({ heading, branch }, { locale })}
       className={cn("flex min-w-0 flex-col gap-3", className)}
       data-slot="branch-graph"
     >
@@ -174,7 +187,14 @@ export function BranchGraph({
           {headerAccessory}
         </div>
         {landedCount > 0 ? (
-          <span className="shrink-0 text-xs text-subtle tabular-nums">{landedCount} landed</span>
+          <span className="shrink-0 text-xs text-subtle tabular-nums">
+            {landedCount === 1
+              ? m.ui_controls_1_landed({}, { locale })
+              : m.ui_controls_landed_2(
+                  { landedCount: landedCount.toLocaleString(locale) },
+                  { locale }
+                )}
+          </span>
         ) : null}
       </div>
 

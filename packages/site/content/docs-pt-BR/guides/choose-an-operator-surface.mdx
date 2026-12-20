@@ -1,0 +1,144 @@
+---
+title: "Escolha uma interface de controle"
+description: "Escolha entre CLI, interface web, HTTP/SSE, UDS, ferramentas nativas e MCP conforme quem executa a operação e o limite de confiança."
+---
+
+Este guia ajuda a escolher a interface do CompozyOS para um operador, script, agente gerenciado, cliente MCP externo de confiança ou integração no navegador. Identifique primeiro quem executa a operação e seu limite de confiança. Mudar de interface não dá permissão para contornar esse limite.
+
+<OperatorNote label="Comportamento do runtime">
+  Um recurso está incompleto se os agentes só puderem gerenciá-lo pela interface web. Agentes
+  gerenciados devem usar as ferramentas nativas filtradas por política sempre que disponíveis. A
+  CLI, HTTP/UDS e a projeção MCP limitada ao workspace atendem a necessidades de controle e
+  integração fora das chamadas nativas comuns.
+</OperatorNote>
+
+## Resumo
+
+| Quem executa                               | Limite de confiança                                                                                                   | Interface preferencial         | Quando usar                                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Pessoa no computador do daemon             | A conta do sistema operacional e o `COMPOZY_HOME` selecionado conferem autoridade de operador.                        | CLI                            | Para executar um comando explícito, criar um pipeline no shell ou obter um resultado `-o json`.                  |
+| Pessoa no navegador                        | O listener HTTP do daemon define quem alcança a interface e a API.                                                    | Interface web                  | Para consultar visualmente o estado atual do runtime.                                                            |
+| Agente gerenciado pelo CompozyOS           | Aplicam-se a identidade da sessão, o vínculo com o workspace, a política de ferramentas e os controles de capacidade. | Ferramenta nativa `compozy__*` | Para executar uma operação estruturada do runtime sujeita à política da sessão gerenciada.                       |
+| Cliente MCP externo de confiança           | O relay vincula o cliente a um workspace e delega autoridade de operador.                                             | `compozy mcp serve`            | Quando um cliente de agente externo precisa do subconjunto autorizado da Host API via stdio ou HTTP de loopback. |
+| Processo local no computador do daemon     | As permissões do sistema de arquivos sobre o socket UDS controlam o acesso local.                                     | UDS                            | Para usar as APIs do daemon sem expor outro listener TCP.                                                        |
+| Navegador ou integração remota intencional | O listener TCP configurado faz parte do limite de rede da implantação.                                                | HTTP/SSE                       | Para usar APIs de solicitação e resposta ou receber eventos ordenados em tempo real via Server-Sent Events.      |
+
+Consulte a [Referência da CLI](/docs/cli) para comandos exatos, a [Referência da API](/docs/api) para contratos HTTP/UDS, [Ferramentas](/docs/tools) para o registro nativo e [MCP Serve](/docs/operations/mcp-serve) para a projeção a clientes externos.
+
+## Escolha conforme quem executa a operação
+
+<Workflow>
+  <WorkflowStep title="Uma pessoa precisa executar uma tarefa">
+    Comece pela CLI. Ela aceita comandos explícitos e scripts e reflete diretamente o estado do daemon.
+
+    ```bash
+    compozy status
+    compozy session list
+    compozy session events sess_1234 --follow
+    ```
+
+    Nesse exemplo, o operador consultou o estado atual do daemon e acompanhou o fluxo persistente de eventos de uma sessão.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Um agente gerenciado precisa consultar ou alterar o CompozyOS">
+    Prefira uma ferramenta nativa disponível para chamada. Localize `compozy__tool_search`, consulte o descritor escolhido com `compozy__tool_info` e chame a referência retornada com o schema atual. A resposta inclui disponibilidade e política de risco.
+
+    Use a CLI ou HTTP/UDS apenas quando a ferramenta nativa estiver ausente, bloqueada ou for insuficiente, ou quando houver solicitação explícita dessas interfaces. Nunca extraia dados da interface web por scraping nem deduza o schema de uma ferramenta pelo ID.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Um cliente de agente externo de confiança precisa do CompozyOS">
+    Execute em primeiro plano um relay MCP vinculado ao workspace desejado.
+
+    ```bash
+    compozy mcp serve --workspace checkout-api
+    ```
+
+    O relay stdio se comunica com o daemon em execução. Ele não inicia outro daemon nem abre os bancos de dados diretamente. O processo que o inicia recebe os métodos de operador publicados para aquele workspace. Inicie o relay apenas para clientes de confiança. Se o cliente não puder iniciar um processo stdio, use o modo HTTP de loopback autenticado descrito em [MCP Serve](/docs/operations/mcp-serve).
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Um navegador ou uma integração precisa de atualizações ao vivo">
+    Use HTTP com SSE. Consultas periódicas dificultam a ordenação e a recuperação. O CompozyOS já registra os eventos do runtime em sequência, apenas por acréscimo.
+
+    ```bash
+    curl http://localhost:2123/api/status
+    curl 'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess_1234/transcript?limit=200'
+    curl -N \
+      -H 'Last-Event-ID: 42' \
+      'http://localhost:2123/api/workspaces/ws_alpha/sessions/sess_1234/stream?epoch=3&generation=7&limit=200'
+    ```
+
+    Nesse exemplo, o navegador ou a integração lê uma página limitada da transcrição, guarda `epoch`, `generation` e o cursor aplicado e assina as alterações dentro desses limites. Use os valores retornados pela sua própria página no lugar dos valores do exemplo.
+
+    Adicione `frames=raw` quando a integração precisar dos registros brutos de eventos salvos em vez dos frames de transcrição.
+
+  </WorkflowStep>
+
+  <WorkflowStep title="Uma ferramenta local precisa funcionar sem TCP">
+    Use o transporte UDS. Ele mantém o acesso ao daemon restrito ao diretório local do runtime e usa os mesmos contratos de API do HTTP.
+
+    ```bash
+    compozy status
+    compozy doctor -o json
+    ```
+
+    Nesse exemplo, a CLI se comunicou com o daemon pelo socket local e retornou dados estruturados de saúde sem expor um listener público.
+
+  </WorkflowStep>
+</Workflow>
+
+## Decisões comuns
+
+### Iniciar ou parar um daemon
+
+Use a CLI.
+
+```bash
+compozy daemon start
+compozy status
+compozy daemon stop
+```
+
+Para supervisão, logs em primeiro plano, caminhos de sockets e detalhes de processos, consulte [Operações do daemon](/docs/operations/daemon).
+
+### Consultar uma sessão
+
+Comece pela CLI e use a interface web quando a inspeção visual ajudar.
+
+```bash
+compozy session status sess_1234 -o json
+compozy session history sess_1234
+compozy session events sess_1234 --follow
+```
+
+Consulte o modelo por trás desses comandos em [Ciclo de vida da sessão](/docs/sessions/lifecycle).
+
+### Permitir que outro sistema monitore o CompozyOS
+
+Use HTTP/SSE. O mapa da API lista as famílias de rotas implementadas e indica quais são geradas a partir do OpenAPI. Os guias explicam quando usar cada rota.
+
+Comece pelas páginas a seguir.
+
+- [Referência da API](/docs/api)
+- [Streaming de eventos](/docs/sessions/events)
+- [Status do runtime](/docs/cli/status)
+- [Diagnóstico do Doctor](/docs/cli/doctor)
+
+### Permitir que agentes gerenciem o trabalho
+
+Em uma sessão gerenciada, use as ferramentas nativas de sessões e Loops disponíveis no registro atual. Para consultas, comece por `compozy__session_list`, `compozy__loop_runs` e `compozy__loop_executions`. Use `compozy__loop_execution_result` para a saída de execuções e `compozy__loop_nodes_{requeue,cancel,amend}` para recuperar nós em quarentena. Consulte cada descritor antes da primeira chamada.
+
+A CLI e HTTP/UDS oferecem operações equivalentes para o operador quando uma ferramenta nativa está indisponível ou alguém precisa comparar o mesmo estado do daemon. A interface web exibe esse estado. A automação por agentes usa as interfaces estruturadas.
+
+### Reserve as funções exclusivas do operador para as interfaces de controle
+
+Use CLI, HTTP ou UDS para o ciclo de vida do daemon, segredos brutos, inicialização de providers, OAuth do MCP e raízes de confiança. A mesma regra vale para reparos destrutivos e alterações de estado de terminais entre sessões. A exceção é quando o registro atual expõe explicitamente uma ferramenta com escopo definido. `compozy mcp serve` mantém esse limite e publica apenas o subconjunto autorizado da Host API vinculado ao workspace.
+
+## Próximos passos
+
+- Quando a interface indicar problemas, consulte [Diagnostique uma sessão que falhou ou travou](/docs/guides/debug-a-failed-session).
+- Para delegar por meio de tarefas, consulte [Transferência de trabalho entre agentes](/docs/use-cases/handoff-between-agents).
+
+- Para comandos e flags exatos, consulte a [Referência da CLI](/docs/cli).

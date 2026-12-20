@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -47,6 +49,7 @@ function FileTablePreview({
   className,
   ...props
 }: FileTablePreviewProps) {
+  const locale = useLocale();
   const table = React.useMemo(() => parseDelimited(text, delimiter), [text, delimiter]);
   const widths = React.useMemo(
     () => columnWidths(table.header, table.rows, table.columnCount),
@@ -75,7 +78,10 @@ function FileTablePreview({
             className="grid bg-canvas-soft font-medium text-muted-foreground"
             style={{ gridTemplateColumns: template }}
           >
-            <th aria-label="Row" className={cn(CELL, "sticky start-0 bg-canvas-soft text-end")} />
+            <th
+              aria-label={m.ui_content_row({}, { locale })}
+              className={cn(CELL, "sticky start-0 bg-canvas-soft text-end")}
+            />
             {columns.map(column => (
               <th
                 key={column}

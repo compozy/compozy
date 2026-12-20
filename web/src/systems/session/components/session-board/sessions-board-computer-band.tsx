@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 
 import { Icon, StatusDot, cn } from "@compozy/ui";
@@ -14,7 +17,7 @@ import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
 import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
-import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "../../lib/session-board-contract";
+import { sessionBoardColumns, type SessionBoardColumnId } from "../../lib/session-board-contract";
 import { gatedBoardColumns } from "../../lib/session-board-label-status";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
@@ -34,6 +37,7 @@ function FoldedBoardBandCounts({
   needsYou: number;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
   if (!boardCounts) return null;
   return (
     <div
@@ -42,12 +46,16 @@ function FoldedBoardBandCounts({
     >
       {needsYou > 0 ? (
         <StatusDot
-          label={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+          label={
+            needsYou === 1
+              ? m.session_board_attention_one({ count: needsYou }, { locale })
+              : m.session_board_attention_many({ count: needsYou }, { locale })
+          }
           size="sm"
           tone="attn"
         />
       ) : null}
-      {SESSION_BOARD_COLUMNS.map(column => (
+      {sessionBoardColumns(locale).map(column => (
         <span className="flex items-center gap-1.5 whitespace-nowrap" key={column.id}>
           <SessionsBoardColumnGlyph id={column.id} />
           {column.label}
@@ -81,22 +89,25 @@ function bandColumnsConfig(band: SessionsBoardComputerBand) {
   };
 }
 
-function resolveBandColumns({
-  band,
-  labelGateAllowsRead,
-  multiBandColumns,
-  singleColumns,
-}: {
-  band: SessionsBoardComputerBand;
-  labelGateAllowsRead: boolean;
-  multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
-  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
-}) {
+function resolveBandColumns(
+  {
+    band,
+    labelGateAllowsRead,
+    multiBandColumns,
+    singleColumns,
+  }: {
+    band: SessionsBoardComputerBand;
+    labelGateAllowsRead: boolean;
+    multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+    singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+  },
+  locale: Locale
+) {
   if (!band.labelRead) return singleColumns;
-  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, []);
+  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, [], locale);
   return labelGateAllowsRead
     ? (multiBandColumns ?? [])
-    : gatedBoardColumns(band.labelRead.gate, []);
+    : gatedBoardColumns(band.labelRead.gate, [], locale);
 }
 
 /** Mounted only for an open ungrouped band so folded bands never read column pages (`C7`, `K3`). */
@@ -109,6 +120,8 @@ function BandColumnsRow({
   row: SessionsBoardRow;
   rank: number;
 }) {
+  const locale = useLocale();
+
   const config = bandColumnsConfig(band);
   const singleColumns = useSessionsBoardColumns(
     band.baseFilters,
@@ -117,12 +130,15 @@ function BandColumnsRow({
     config.singleOffline
   );
   const multiBand = useTogetherBoardColumns(config.togetherArgs);
-  const columns = resolveBandColumns({
-    band,
-    labelGateAllowsRead: config.labelGateAllowsRead,
-    multiBandColumns: multiBand.columns,
-    singleColumns,
-  });
+  const columns = resolveBandColumns(
+    {
+      band,
+      labelGateAllowsRead: config.labelGateAllowsRead,
+      multiBandColumns: multiBand.columns,
+      singleColumns,
+    },
+    locale
+  );
   return (
     <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
       <SessionsBoardColumnsRow
@@ -147,6 +163,8 @@ function BandBody({
   row: SessionsBoardRow;
   rank: number;
 }) {
+  const locale = useLocale();
+
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const { source } = band;
   const testIdPrefix = `sessions-board-band-${source.key}`;
@@ -194,7 +212,8 @@ function BandBody({
     return (
       <div className="min-w-0 ps-3 @xs/band:ps-6">
         <p className="m-0 text-small-body wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
-          No sessions on {source.name} yet.
+          {m.session_board_no_sessions_on({}, { locale })} {source.name}{" "}
+          {m.session_board_yet({}, { locale })}
         </p>
       </div>
     );

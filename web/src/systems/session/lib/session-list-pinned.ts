@@ -1,3 +1,4 @@
+import { type Locale, getLocale } from "@compozy/i18n";
 import { createContext } from "react";
 
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -81,10 +82,11 @@ export function sessionListPinnedFilters(groupFilters: SessionListFilters): Sess
  */
 export function sessionListPinnedCount(
   pinned: PinnedCountRead,
-  filtering: boolean
+  filtering: boolean,
+  locale: Locale
 ): number | string | null {
   if (filtering) return null;
-  const loaded = buildSessionListThreads(pinned.sessions, "").length;
+  const loaded = buildSessionListThreads(pinned.sessions, "", undefined, locale).length;
   return pinned.more ? `${Math.max(SESSION_LIST_PINNED_LIMIT, loaded)}+` : loaded;
 }
 
@@ -94,9 +96,10 @@ export function sessionListPinnedCount(
  */
 export function sessionListPinnedToggleCount(
   pinned: PinnedCountRead | undefined,
-  filtering: boolean
+  filtering: boolean,
+  locale: Locale = getLocale()
 ): number | undefined {
   if (!pinned || pinned.loading || filtering) return undefined;
-  const count = sessionListPinnedCount(pinned, false);
+  const count = sessionListPinnedCount(pinned, false, locale);
   return typeof count === "number" ? count : SESSION_LIST_PINNED_LIMIT;
 }

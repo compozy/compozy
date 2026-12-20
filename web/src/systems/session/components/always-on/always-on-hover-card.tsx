@@ -1,8 +1,11 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 import { Pause, Play } from "@compozy/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  AGENT_AVATAR_STATE_LABEL,
+  agentAvatarStateLabels,
   Button,
   Eyebrow,
   HoverCardContent,
@@ -52,11 +55,22 @@ function checkMark({ result }: AgentInstanceCheckIn): CheckMark {
 }
 
 export function CheckTicks({ checkIns }: { checkIns: readonly AgentInstanceCheckIn[] }) {
+  const locale = useLocale();
+
   const marks = checkIns.map(checkMark);
   const quiet = marks.filter(mark => mark === "quiet").length;
   return (
     <div
-      aria-label={`${marks.length === 1 ? "Last heartbeat" : `Last ${marks.length} heartbeats`}, ${quiet} with nothing to report`}
+      aria-label={m.session_background_span_quiet_with_nothing_to_report(
+        {
+          span:
+            marks.length === 1
+              ? m.session_background_last_heartbeat({}, { locale })
+              : m.session_background_last_length_heartbeats({ length: marks.length }, { locale }),
+          quiet,
+        },
+        { locale }
+      )}
       className="flex h-3 items-center gap-0.5"
       role="img"
     >
@@ -79,11 +93,19 @@ function CheckIns({
   instance: AgentInstancePayload;
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
+
   const { data } = useQuery(agentInstanceCheckInsOptions(instance, computerId));
   const checkIns = data?.check_ins ?? [];
-  const last = formatRelativeClock(instance.last_wake_at);
-  const next = instance.state === "paused" ? null : formatRelativeClock(instance.next_wake_at);
-  const line = [last ? `Last check ${last}` : null, next ? `next ${next}` : null]
+  const last = formatRelativeClock(instance.last_wake_at, undefined, locale);
+  const next =
+    instance.state === "paused"
+      ? null
+      : formatRelativeClock(instance.next_wake_at, undefined, locale);
+  const line = [
+    last ? m.session_background_last_check_last({ last }, { locale }) : null,
+    next ? m.session_background_next_next({ next }, { locale }) : null,
+  ]
     .filter(Boolean)
     .join(", ");
   if (checkIns.length === 0 && !line) return null;
@@ -92,7 +114,12 @@ function CheckIns({
       {checkIns.length > 0 ? (
         <>
           <Eyebrow className="text-subtle">
-            {checkIns.length === 1 ? "Last heartbeat" : `Last ${checkIns.length} heartbeats`}
+            {checkIns.length === 1
+              ? m.session_background_last_heartbeat({}, { locale })
+              : m.session_background_last_length_heartbeats(
+                  { length: checkIns.length },
+                  { locale }
+                )}
           </Eyebrow>
           <CheckTicks checkIns={checkIns} />
         </>
@@ -104,19 +131,24 @@ function CheckIns({
 
 /** S7: what wakes it next, so a sleeping agent says what it's waiting for. */
 function NextWake({ instance }: { instance: AgentInstancePayload }) {
+  const locale = useLocale();
+
   // The next heartbeat already reads in the heartbeats line above.
-  const line = instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance);
+  const line =
+    instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance, undefined, locale);
   if (!line) return null;
   return (
     <div className="flex flex-col gap-0.5">
-      <Eyebrow className="text-subtle">Wakes up next</Eyebrow>
+      <Eyebrow className="text-subtle">
+        {m.session_background_wakes_up_next({}, { locale })}
+      </Eyebrow>
       <span className="text-small-body text-fg">{line}</span>
     </div>
   );
 }
 
-function doingLine(instance: AgentInstancePayload) {
-  return agentPauseCopy(instance) || instance.now.trim() || null;
+function doingLine(instance: AgentInstancePayload, locale: Locale) {
+  return agentPauseCopy(instance, locale) || instance.now.trim() || null;
 }
 
 function AlwaysOnAttention({
@@ -128,6 +160,8 @@ function AlwaysOnAttention({
   computerId?: ComputerId;
   canManage: boolean;
 }) {
+  const locale = useLocale();
+
   const markSeen = useMarkAgentInstanceSeen(computerId);
   return (
     <>
@@ -139,7 +173,9 @@ function AlwaysOnAttention({
           type="button"
           variant="quiet"
         >
-          {markSeen.isPending ? "Marking seen…" : "Mark as seen"}
+          {markSeen.isPending
+            ? m.session_background_marking_seen({}, { locale })
+            : m.session_background_mark_as_seen({}, { locale })}
         </Button>
       ) : null}
       {markSeen.error ? (
@@ -167,10 +203,12 @@ export function AlwaysOnHoverCardContent({
   onOpen: () => void;
   onTogglePause: () => void;
 }) {
+  const locale = useLocale();
+
   const state = agentInstanceAvatarState(instance);
   const paused = instance.state === "paused";
-  const doing = doingLine(instance);
-  const held = heldPhrase(instance.held_wakes ?? 0);
+  const doing = doingLine(instance, locale);
+  const held = heldPhrase(instance.held_wakes ?? 0, locale);
   return (
     <HoverCardContent align="start" className="flex w-80 flex-col gap-3.5 p-4" sideOffset={8}>
       <div className="flex items-center gap-3">
@@ -186,12 +224,12 @@ export function AlwaysOnHoverCardContent({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-heading font-medium text-fg-strong">{instance.label}</span>
           <span className="truncate text-small-body text-muted-foreground">
-            {agentScopeLabel(instance.scope)}
+            {agentScopeLabel(instance.scope, locale)}
           </span>
         </div>
         {state === "unknown" ? null : (
           <Pill size="sm" tone={STATE_TONE[state] ?? "neutral"}>
-            {AGENT_AVATAR_STATE_LABEL[state]}
+            {agentAvatarStateLabels(locale)[state]}
           </Pill>
         )}
       </div>
@@ -199,10 +237,12 @@ export function AlwaysOnHoverCardContent({
       {canManage ? <CheckIns instance={instance} computerId={computerId} /> : null}
       <NextWake instance={instance} />
       {paused && held ? (
-        <p className="text-small-body text-muted-foreground">{held} for you to resume</p>
+        <p className="text-small-body text-muted-foreground">
+          {held} {m.session_background_for_you_to_resume({}, { locale })}
+        </p>
       ) : null}
-      {agentAuthorityCopy(instance) ? (
-        <p className="text-small-body text-warning">{agentAuthorityCopy(instance)}</p>
+      {agentAuthorityCopy(instance, locale) ? (
+        <p className="text-small-body text-warning">{agentAuthorityCopy(instance, locale)}</p>
       ) : null}
       <AlwaysOnAttention instance={instance} computerId={computerId} canManage={canManage} />
       <div className="flex gap-2">
@@ -214,10 +254,14 @@ export function AlwaysOnHoverCardContent({
           type="button"
           variant="secondary"
         >
-          Open conversation
+          {m.session_background_open_conversation({}, { locale })}
         </Button>
         <Button
-          aria-label={paused ? "Resume" : "Pause"}
+          aria-label={
+            paused
+              ? m.session_background_resume({}, { locale })
+              : m.session_background_pause({}, { locale })
+          }
           disabled={!canManage || (paused && agentInstanceResumeBlocked(instance))}
           onClick={onTogglePause}
           size="icon-sm"

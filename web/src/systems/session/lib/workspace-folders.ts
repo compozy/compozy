@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import {
   USER_SCOPE_SELECTOR,
   workspaceSelectorForScope,
@@ -48,16 +49,19 @@ export function projectGroupsForView(
     lens: SessionListGroupSpec["lens"];
     computerId?: SessionListGroupSpec["computerId"];
     placements?: readonly WorkspacePlacementPayload[];
-  }
+  },
+  locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.showEmpty) return groups.filter(group => group.total > 0 || group.hasResident);
   const shown = new Set(groups.flatMap(group => projectGroupWorkspaceId(group) ?? []));
   const added = input.workspaces.flatMap(workspace =>
-    shown.has(workspace.id) ? [] : [projectSessionGroup(workspace.id, EMPTY_GROUP_FACETS, input)]
+    shown.has(workspace.id)
+      ? []
+      : [projectSessionGroup(workspace.id, EMPTY_GROUP_FACETS, input, locale)]
   );
   const userPlaced = (input.placements ?? []).some(row => row.workspace_id === USER_SCOPE_SELECTOR);
   if (userPlaced && !shown.has(USER_SCOPE_SELECTOR)) {
-    added.push(projectSessionGroup("", EMPTY_GROUP_FACETS, input));
+    added.push(projectSessionGroup("", EMPTY_GROUP_FACETS, input, locale));
   }
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
   const rank = (group: SessionListGroupSpec) => {

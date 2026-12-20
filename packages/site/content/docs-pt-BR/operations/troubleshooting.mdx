@@ -1,0 +1,283 @@
+---
+title: "Solução de problemas"
+description: "Diagnostique e resolva problemas comuns do daemon, dos sockets, dos agentes, das sessões e dos bancos de dados do CompozyOS."
+---
+
+Use este guia se um comando de operação falhar ou se o daemon apresentar um comportamento inesperado. Cada tópico descreve os sintomas, o diagnóstico e as etapas para resolver o problema.
+
+<OperatorNote>
+  Comece por `compozy status`, `compozy doctor` e `$COMPOZY_HOME/logs/compozy.log`. Em geral, essas
+  três fontes indicam se a falha está na detecção do processo, no funcionamento do runtime ou em uma
+  etapa anterior da inicialização.
+</OperatorNote>
+
+## O daemon informa que já está em execução
+
+| Campo       | O que verificar                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | `cli: daemon already running (pid=12345)` ou `daemon: already running with pid 12345`.                                                   |
+| Diagnóstico | Um processo ativo mantém o arquivo de bloqueio ou `daemon.json` aponta para um processo ainda em execução.                               |
+| Solução     | Use o daemon existente ou interrompa-o com `compozy daemon stop`. Mantenha `daemon.lock` enquanto o processo com esse PID estiver ativo. |
+
+Inspecione os arquivos atuais de descoberta.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+compozy status
+cat "$COMPOZY_HOME/daemon.json"
+cat "$COMPOZY_HOME/daemon.lock"
+```
+
+Se o PID registrado estiver inativo, uma nova inicialização do daemon deve obter o bloqueio e remover o caminho obsoleto do socket. Ela também deve encerrar os processos filhos órfãos do daemon anterior.
+
+## A inicialização em segundo plano excede o tempo limite ou termina antes de o daemon ficar pronto
+
+| Campo       | O que verificar                                                                                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | `cli: daemon did not become ready before timeout` ou `cli: detached daemon exited before readiness`.                                                                                                                 |
+| Diagnóstico | O processo filho em segundo plano falhou antes de disponibilizar `/api/status` via UDS. As causas comuns incluem configuração inválida, conflito de porta ou de caminho do socket e falha ao abrir o banco de dados. |
+| Solução     | Leia as linhas mais recentes do log. Depois, inicie o daemon em primeiro plano para ver diretamente o erro de inicialização.                                                                                         |
+
+Comandos
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+compozy daemon start --foreground
+```
+
+Corrija o erro informado em primeiro plano e inicie o daemon normalmente.
+
+```bash
+compozy daemon start
+```
+
+## Uma configuração inválida impede a inicialização do aplicativo para desktop
+
+| Campo       | O que verificar                                                                                                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sintomas    | A janela de inicialização mostra “Não foi possível iniciar o CompozyOS” com o código `config_invalid`. Os detalhes indicam o arquivo de configuração e as opções que o CompozyOS não reconhece ou a linha TOML inválida. |
+| Diagnóstico | O aplicativo não conseguiu carregar `$COMPOZY_HOME/config.toml`. Ele informa o erro uma única vez, pois outra tentativa leria o mesmo arquivo. Um daemon já ativo continua em execução.                                  |
+| Solução     | Selecione **Abrir arquivo de configuração**. Remova ou renomeie as opções indicadas ou corrija a linha do TOML. Salve e selecione **Tentar novamente**.                                                                  |
+
+Para verificar o arquivo pelo terminal, execute o comando a seguir.
+
+```bash
+compozy config validate
+```
+
+## O aplicativo para desktop aguarda outra atualização ou reinicialização
+
+| Campo       | O que verificar                                                                                                                                                                                                                                    |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | A janela permanece em “Iniciando o CompozyOS” com a mensagem “Outra atualização ou reinicialização está em andamento” ou para com o código `update_lock_held`.                                                                                     |
+| Diagnóstico | Outro processo mantém `$COMPOZY_HOME/update.lock` durante uma atualização do runtime, uma reinicialização ou outra inicialização. O aplicativo espera até 10 minutos sem consumir tentativas de inicialização. Depois, informa o problema uma vez. |
+| Solução     | Aguarde a conclusão da outra operação e selecione **Tentar novamente**. Se nenhuma atualização ou reinicialização estiver em andamento, verifique o processo indicado na janela e o log do runtime antes de interrompê-lo.                         |
+
+Para consultar a atividade do runtime, execute o comando a seguir.
+
+```bash
+compozy status -o json
+```
+
+`daemon.readiness.phase` pode ser `starting`, `serving`, `ready` ou `stopping`. `daemon.readiness.step` identifica a etapa atual. Em `serving`, o runtime responde a leituras enquanto retoma as sessões interrompidas. Ele aceita novos prompts e sessões ao atingir `ready`.
+
+## O CompozyOS recusa um banco de dados incompatível
+
+| Campo       | O que verificar                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | Se a recusa afetar o daemon inteiro, a inicialização para e indica `$COMPOZY_HOME/compozy.db`. Se afetar uma sessão, a falha pode aparecer depois que o CompozyOS estiver pronto. Isso ocorre quando `compozy session history <id> -o json` ou a rota de histórico via HTTP ou UDS abre `events.db` dessa sessão.                                                                                                                        |
+| Diagnóstico | `legacy_database` indica que o arquivo é anterior à sequência de migrações do Goose no CompozyOS. `schema_ahead` indica que a versão do Goose registrada é mais nova que o binário em execução. Nos dois casos, o arquivo incompatível permanece intacto. O estado de prontidão confirma apenas as migrações globais. O daemon abre os bancos das sessões sob demanda.                                                                   |
+| Solução     | Para `schema_ahead`, pare o daemon, preserve todos os arquivos do banco e execute um binário compatível mais recente do CompozyOS. Essa opção é a recomendada para preservar o estado. Para `legacy_database`, com o daemon parado, mova o conjunto completo de `COMPOZY_HOME` ou de `.compozy` do workspace e selecione um novo diretório de dados. Nunca edite a tabela de versões nem mova um banco ou arquivo auxiliar isoladamente. |
+
+Com o daemon parado, os comandos de autenticação de provedor, extensões e autenticação MCP retornam a mesma recusa em um único documento de erro estruturado com `-o json`. Confira se `diagnostic.code` contém `legacy_database` ou `schema_ahead`. O diagnóstico inclui a interface que abriu o banco diretamente e o caminho canônico do arquivo incompatível.
+
+Se optar por iniciar com um novo diretório de dados, pare o CompozyOS e preserve primeiro todo o diretório antigo.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+compozy daemon stop
+legacy_home="${COMPOZY_HOME}.pre-goose-$(date +%Y%m%d-%H%M%S)"
+mv "$COMPOZY_HOME" "$legacy_home"
+mkdir -p "$COMPOZY_HOME"
+compozy daemon start
+compozy status -o json | jq '.daemon.schema_streams'
+```
+
+O último comando deve mostrar a sequência de migrações `global`, a versão aplicada e o resumo criptográfico do esquema. Ele não valida cada `events.db` de sessão. Teste separadamente a leitura do histórico da sessão afetada. Não copie tabelas antigas ou diretórios de sessões para o novo diretório. Mantenha `$legacy_home` separado para inspeção com o binário correspondente anterior ao Goose. Para `schema_ahead`, mantenha o diretório original e use um binário compatível mais recente para preservar o estado. Consulte [Operações de banco de dados](/docs/operations/database) para ver as regras de backup com o daemon parado e em execução.
+
+## Sessões desaparecem após uma atualização ou os avisos de metadados se repetem
+
+Execute `compozy doctor --only runtime.session_metadata -o json`. O diagnóstico informa `checked_count`, `unreadable_count`, até cinco exemplos de sessões com seus erros e `omitted_count`. Ele lê os metadados e os registros comprobatórios de criação do catálogo sem alterá-los. Se a consulta exceder o tempo limite ou a varredura falhar, o diagnóstico indica a falha explicitamente.
+
+O sistema aceita as versões 4 (inclusive 0.3.0-beta.21) e 5 do perfil de criação. A versão 4 não inclui seleções de ACP. A referência ao perfil original e os resumos da política e da criação permanecem intactos. A atualização dispensa reinicialização dos dados e edição manual do banco. Versões desconhecidas e registros de criação corrompidos continuam ilegíveis e intactos. Preserve todo o diretório de dados e analise os erros de exemplo antes de escolher um reparo ou um binário compatível.
+
+A listagem de sessões registra um resumo com até cinco exemplos. Se as falhas permanecerem iguais, o aviso se repete no máximo uma vez a cada cinco minutos. Mudanças aparecem na varredura seguinte. O doctor continua disponível entre os avisos. A varredura verifica metadados e registros de criação. Verifique separadamente o histórico dos bancos de eventos de cada sessão com `compozy session history <id> -o json`.
+
+O daemon ignora intencionalmente os diretórios cujo `meta.json` indica um tipo de sessão ou uma função interna de criação da antiga funcionalidade de memória. Ele registra `observe.session_recovery_skipped` uma vez por execução e preserva os arquivos. Consulte [Diretórios de sessão que o daemon não recupera](/docs/sessions/lifecycle#session-directories-the-daemon-does-not-recover).
+
+## Não é possível criar ou abrir o socket Unix
+
+| Campo       | O que verificar                                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | O daemon falha com `udsapi: existing path ".../daemon.sock" is not a unix socket` ou a CLI não consegue se conectar ao socket do daemon.             |
+| Diagnóstico | Um arquivo comum ocupa o caminho configurado para o socket ou o usuário da CLI não pode ler e gravar nele. As permissões do socket ativo são `0600`. |
+| Solução     | Pare o daemon, mova o arquivo comum para outro local e execute o daemon e a CLI com a mesma conta do sistema operacional.                            |
+
+Inspecione o caminho do socket.
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+socket="$COMPOZY_HOME/daemon.sock"
+
+compozy status
+ls -ld "$COMPOZY_HOME" "$(dirname "$socket")"
+ls -l "$socket"
+file "$socket"
+```
+
+Se `file "$socket"` mostrar um arquivo comum e o daemon estiver parado, mova o arquivo para outro local.
+
+```bash
+mv "$socket" "$socket.stale"
+compozy daemon start
+```
+
+Se o socket ficar fora de `COMPOZY_HOME`, confira o caminho `[daemon].socket` e o proprietário do diretório pai em [config.toml](/docs/configuration/config-toml).
+
+## A interface web ou a API HTTP está indisponível
+
+| Campo       | O que verificar                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | O navegador não consegue carregar `http://localhost:2123` ou `curl` não consegue se conectar à API.                                                                                                   |
+| Diagnóstico | O daemon está parado, a porta HTTP mudou ou outro processo impediu que o daemon usasse a porta configurada.                                                                                           |
+| Solução     | Consulte o status do runtime para identificar o endereço e a porta HTTP ativos. Se o daemon não conseguir usar o endereço HTTP ao iniciar, altere `[http].port` ou interrompa o processo em conflito. |
+
+Comandos
+
+```bash
+compozy status
+curl -s http://localhost:2123/api/status | jq '.daemon'
+```
+
+O endereço HTTP padrão é `localhost:2123`. Para uso local em produção, mantenha `localhost` como endereço, exceto se você configurar um proxy reverso protegido na frente do CompozyOS.
+
+## Falha ao iniciar o agente
+
+| Campo       | O que verificar                                                                                                                                                                                                                                                |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | A criação da sessão falha com um erro no subprocesso ACP ou na inicialização. Os logs mencionam `acp: start subprocess`, `initialize session`, `command not found` ou `permission denied`.                                                                     |
+| Diagnóstico | O comando do provedor pode ter um formato inválido ou não ser executável. Outras causas possíveis incluem caminho de workspace inválido, segredo vinculado ausente, falta de autenticação nativa do provedor ou falha na inicialização do runtime ACP externo. |
+| Solução     | Verifique a definição do agente, o comando do provedor, o modo e o status da autenticação, o ambiente do daemon e os caminhos do workspace. Depois, reinicie ou recrie a sessão.                                                                               |
+
+Comandos
+
+```bash
+compozy agent info <agent-name>
+compozy daemon start --foreground
+tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+command -v npx
+command -v codex
+command -v gemini
+```
+
+Os subprocessos dos agentes herdam o ambiente do daemon. Eles recebem as credenciais do provedor por meio de `credential_slots` vinculado apenas quando `auth_mode = "bound_secret"`. Se o provedor usar uma referência de segredo `env:NAME`, defina a variável no shell ou gerenciador de serviços que inicia o daemon. Se usar uma referência `vault:providers/<provider>/<slot>`, salve a credencial pela API de configurações ou pelo editor de provedores da interface web. Confirme que o status do provedor indica a presença da credencial.
+
+Os provedores ACP nativos usam a autenticação e o estado de sessão das próprias CLIs. Confira esses dados com os comandos a seguir.
+
+```bash
+compozy provider auth status <provider>
+compozy provider auth login <provider>
+```
+
+`compozy provider auth login` exige que o provedor defina `auth_login_command`. Os provedores integrados `claude`, `codex`, `opencode` e `pi` já têm essa definição. Para um provedor nativo personalizado, adicione o comando a `config.toml` ou defina `providers.<provider>.auth_login_command` com `compozy config set` ou `compozy__config_set`. O campo aceita apenas gravação. O sistema oculta o valor na resposta da gravação e em todas as leituras de configuração. O status do provedor, o doctor, as Configurações, o HTTP e o UDS omitem o comando completo, os argumentos, o prefixo de ambiente e o caminho completo do executável.
+
+`compozy provider auth login` executa localmente o comando de autenticação configurado e conecta o terminal quando stdin, stdout e stderr são TTYs. Assim, os prompts do provedor e as URLs do OAuth ficam visíveis. Para provedores com diretórios isolados, o comando usa o diretório do provedor no CompozyOS sem mostrar a preparação do ambiente. O resultado inclui o status do provedor com os dados sensíveis ocultos e o descritor seguro `login`. Ele informa se há configuração, a origem `auth_login_command`, o nome do executável, a presença de `present`, `missing` e `unknown` e uma ação recomendada (`install_cli`, `login`, `bind_secret`, `retry`, `inspect` ou `no_retry`). Use `--no-tty` para execuções não interativas previsíveis e `--timeout` para limitar a duração da tentativa. O HTTP, o UDS e as verificações anteriores à inicialização do daemon usam apenas consultas `auth_status_command` não interativas. Eles nunca executam comandos de autenticação. As únicas opções de autenticação são `--no-tty` e `--timeout`.
+
+Consulte [Criação de sessões](/docs/agents/spawning) para conhecer a sequência exata de inicialização e negociação do ACP.
+
+## Uma sessão fica travada após uma falha
+
+| Campo       | O que verificar                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | Após uma falha do daemon ou do agente, a sessão parece continuar em `starting`, `active` ou `stopping`.                                        |
+| Diagnóstico | Os metadados em disco podem indicar uma atividade em andamento de um processo anterior do daemon.                                              |
+| Solução     | Reinicie o daemon e liste ou inspecione a sessão. O CompozyOS corrige metadados desatualizados durante a inicialização e a leitura de sessões. |
+
+Comandos
+
+```bash
+compozy daemon start
+compozy session list --all --include-archived
+compozy session status <session-id>
+compozy session repair <session-id> --dry-run
+```
+
+O reparo segue as regras abaixo.
+
+| Estado desatualizado | Estado corrigido                                 |
+| -------------------- | ------------------------------------------------ |
+| `active`             | `stopped` com o motivo de parada `agent_crashed` |
+| `stopping`           | `stopped` com o motivo de parada `agent_crashed` |
+| `starting`           | `stopped` com o motivo de parada `error`         |
+
+Para sessões já interrompidas com `agent_crashed` ou `error`, a inicialização também corrige transcrições incompletas com eventos de reparo que indicam o encerramento. Se a transcrição ou a reprodução do chat ainda mostrar uma chamada pendente ou uma mensagem em transmissão após a reinicialização, execute o comando a seguir.
+
+```bash
+compozy session repair <session-id> --dry-run
+compozy session repair <session-id>
+```
+
+Se a retomada ainda falhar, confirme que o diretório do workspace, a definição do agente e `$COMPOZY_HOME/sessions/<session-id>/events.db` ainda existem.
+
+## O banco de dados está bloqueado ou corrompido
+
+| Campo       | O que verificar                                                                                                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | O SQLite informa `database is locked` ou `database disk image is malformed`, ou o daemon não consegue abrir `compozy.db` ou `events.db`.                                                                      |
+| Diagnóstico | Um daemon ativo pode manter o banco aberto. Uma cópia pelo sistema de arquivos pode ter omitido arquivos auxiliares WAL. Outra possibilidade é o SQLite ter classificado o banco como corrompido.             |
+| Solução     | Pare o daemon. Preserve uma cópia exata de todos os arquivos do banco e faça o diagnóstico com a cópia offline. Se houver corrupção, restaure um conjunto completo cuja integridade já tenha sido confirmada. |
+
+Comandos
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+compozy daemon stop
+sqlite3 -readonly "/path/to/cold-backup/compozy.db" "pragma integrity_check;"
+```
+
+O CompozyOS não renomeia nem recria um banco que identificou como corrompido. Consulte [Operações de banco de dados](/docs/operations/database) para saber como fazer backup com o daemon parado, preservar o conjunto de arquivos e restaurar os dados.
+
+## Erros de permissão em COMPOZY_HOME
+
+| Campo       | O que verificar                                                                                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | Os logs de inicialização mostram falhas ao criar a estrutura do diretório de dados, o arquivo de bloqueio, o log, o diretório do socket ou o diretório do banco.  |
+| Diagnóstico | O usuário do daemon não é o proprietário de `COMPOZY_HOME` ou o gerenciador de serviços inicia o CompozyOS com um diretório de dados diferente do usado pela CLI. |
+| Solução     | Use um `COMPOZY_HOME` estável e garanta que ele pertença ao usuário do daemon. Ao gerenciar esse daemon, execute a CLI com o mesmo `COMPOZY_HOME`.                |
+
+Comandos
+
+```bash
+export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
+ls -ld "$COMPOZY_HOME" "$COMPOZY_HOME/logs" "$COMPOZY_HOME/sessions"
+compozy status
+```
+
+Em instalações com systemd ou launchd, defina `COMPOZY_HOME` no ambiente do serviço e mantenha as chaves de API dos provedores nesse mesmo ambiente.
+
+## As configurações descontinuadas não são arquivadas
+
+| Campo       | O que verificar                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sintomas    | O log contém um aviso `config.retired_keys_archive_failed` com `path` de um `config.toml` e um `reason`, como `config changed during retirement migration` ou um erro de gravação. O daemon e os comandos continuam funcionando. O arquivo ainda contém as configurações descontinuadas.                                                                                                                           |
+| Diagnóstico | O carregador encontrou configurações descontinuadas em `<path>` e tentou arquivá-las como comentários. O arquivo mudou ou foi substituído entre a leitura e a gravação. Outra possibilidade é que o carregador não tenha conseguido substituí-lo, por exemplo, em um diretório somente leitura. O carregador não gravou nada. Os valores descontinuados permanecem inativos até que o arquivamento seja concluído. |
+| Solução     | Interrompa outros processos que editam o arquivo e permita a gravação no arquivo e no diretório. Na próxima leitura, o carregador arquiva o conteúdo atual e registra `config.retired_keys_archived`. O aviso deixa de aparecer. As configurações descontinuadas já não têm efeito e dispensam outras alterações.                                                                                                  |
+
+Consulte [Arquivamento das configurações descontinuadas](/docs/configuration/config-toml#archived-retired-settings) para saber o que o carregador arquiva.
+
+## Páginas relacionadas
+
+- [Operações do daemon](/docs/operations/daemon) descreve o bloqueio, o socket, os logs e o comportamento do gerenciador de serviços.
+- [Operações de banco de dados](/docs/operations/database) explica como fazer backup e inspecionar os dados.
+- [Lista de verificação para produção](/docs/operations/production) reúne essas verificações em critérios de preparação para produção.

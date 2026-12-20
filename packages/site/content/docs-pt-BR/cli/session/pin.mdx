@@ -1,0 +1,59 @@
+---
+title: "compozy session pin"
+description: "Fixar uma sessão acima da lista de sessões"
+---
+
+## compozy session pin
+
+Fixar uma sessão acima da lista de sessões
+
+### Sinopse
+
+Fixe uma sessão acima da lista de sessões. Ela passa ao topo da seção de itens fixados, acima dos grupos de projetos e pastas. As sessões filhas ficam abaixo dela. Todas mantêm a pasta, a posição manual e a ordem de atividade. Fixar uma sessão já fixada não altera nada. Reordene com `compozy session reorder --pinned`. Você pode fixar a sessão principal de um agente sempre ativo. Os subagentes acompanham a sessão pai. Após a rotação, use o ID da sessão principal atual.
+
+```
+compozy session pin <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Manter uma sessão e suas filhas no topo da lista
+  compozy session pin sess-123
+
+  # Listar sessões fixadas na ordem da seção de itens fixados
+  compozy session list --pinned only --sort pinned
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para pin
+      --workspace string   ID, nome ou caminho do workspace ou @user. O padrão é o workspace da sessão.
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session pin <id> -o json
+```

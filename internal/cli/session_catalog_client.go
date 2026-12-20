@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,7 +61,7 @@ func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery)
 			return SessionListPage{}, err
 		}
 		if catalog.Revision == "" {
-			return SessionListPage{}, fmt.Errorf("cli: remote label catalog omitted revision")
+			return SessionListPage{}, cliErrorf("cli: remote label catalog omitted revision")
 		}
 	}
 	var response contract.SessionCatalogResponse
@@ -70,7 +69,7 @@ func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery)
 		return SessionListPage{}, err
 	}
 	if response.Page.Total == nil {
-		return SessionListPage{}, fmt.Errorf("cli: counted session catalog omitted total")
+		return SessionListPage{}, cliErrorf("cli: counted session catalog omitted total")
 	}
 	var labels *contract.SessionCatalogResponse
 	if query.Labels.Enabled() {
@@ -143,7 +142,7 @@ func (c *daemonClient) sessionPathInWorkspace(ctx context.Context, workspaceRef,
 func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string) (string, error) {
 	record, err := c.GetSessionForRouting(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("cli: resolve session %q workspace: %w", sessionID, err)
+		return "", wrapCLIError("cli: resolve session %q workspace", err, sessionID)
 	}
 	workspaceID := strings.TrimSpace(record.WorkspaceID)
 	if workspaceID == "" {

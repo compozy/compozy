@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { EmojiPicker, type Locale as EmojiLocale } from "frimousse";
 
 import { IDENTITY_SURFACE_VALUE, identityColorsFor } from "../../lib/identity-palette";
@@ -21,13 +22,14 @@ export interface SymbolPickerEmojiPaneProps {
 /** Emoji tab body: frimousse search, skin tone, and virtualized grid. */
 export function SymbolPickerEmojiPane({
   emojibaseUrl,
-  locale = "en",
+  locale,
   selected,
   onSelect,
   color,
   surface = IDENTITY_SURFACE_VALUE,
   labels,
 }: SymbolPickerEmojiPaneProps) {
+  const language = useLocale();
   const plate = identityColorsFor(color, surface).bg;
   const { columns, cellProbe, viewport } = useSymbolPickerEmojiColumns();
 
@@ -35,7 +37,7 @@ export function SymbolPickerEmojiPane({
     <EmojiPicker.Root
       {...(columns === undefined ? {} : { columns })}
       emojibaseUrl={emojibaseUrl}
-      locale={locale}
+      locale={locale ?? (language === "pt-BR" ? "pt" : "en")}
       onEmojiSelect={picked => onSelect(picked.emoji)}
       data-slot="symbol-picker-emoji-pane"
       className="relative flex flex-col gap-3"

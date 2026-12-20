@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * How a session's linked work groups and summarizes. The daemon owns every fact here, its order
  * included; the list route returns the full set, so grouping is presentation over one complete
@@ -31,11 +33,20 @@ export interface SessionRunsIn {
 
 export type LinkGroupId = "needs-you" | "in-progress" | "done";
 
-export const LINK_GROUP_LABEL: Record<LinkGroupId, string> = {
-  "needs-you": "Needs you",
-  "in-progress": "In progress",
-  done: "Done",
-};
+export const linkGroupLabels = (locale: Locale): Record<LinkGroupId, string> => ({
+  get "needs-you"() {
+    return m.session_status_needs_you({}, { locale });
+  },
+  get "in-progress"() {
+    return m.session_status_in_progress({}, { locale });
+  },
+  get done() {
+    return m.session_status_done({}, { locale });
+  },
+});
+
+// The static design drafts use English labels.
+export const LINK_GROUP_LABEL = linkGroupLabels("en");
 
 /** Past this many items the list groups by Needs you, In progress and Done. */
 export const LIST_GROUPS_MIN = 5;
@@ -71,9 +82,12 @@ export function linkFacts(item: SessionLinkedWorkItem): SessionPullRequestFacts 
   };
 }
 
-export function linkChip(item: SessionLinkedWorkItem): PullRequestChipModel {
-  const chip = pullRequestChipModel(linkFacts(item));
-  if (!chip) throw new Error(`Linked work on "${item.branch}" has no branch`);
+export function linkChip(item: SessionLinkedWorkItem, locale: Locale): PullRequestChipModel {
+  const chip = pullRequestChipModel(linkFacts(item), locale);
+  if (!chip)
+    throw new Error(
+      m.session_status_linked_work_on_branch_has_no_branch({ branch: item.branch }, { locale })
+    );
   return chip;
 }
 
@@ -82,15 +96,15 @@ export function isRolledUp(item: SessionLinkedWorkItem): boolean {
   return Boolean(item.source_session_id);
 }
 
-function needsYou(item: SessionLinkedWorkItem): boolean {
-  const chip = linkChip(item);
+function needsYou(item: SessionLinkedWorkItem, locale: Locale): boolean {
+  const chip = linkChip(item, locale);
   return chip.kind === "pull-request" && chip.signals.some(part => part.tone === "destructive");
 }
 
-function linkGroup(item: SessionLinkedWorkItem): LinkGroupId {
+function linkGroup(item: SessionLinkedWorkItem, locale: Locale): LinkGroupId {
   const pr = item.pull_request;
   if (pr && pr.state !== "open") return "done";
-  return needsYou(item) ? "needs-you" : "in-progress";
+  return needsYou(item, locale) ? "needs-you" : "in-progress";
 }
 
 export interface LinkGroup {
@@ -100,9 +114,12 @@ export interface LinkGroup {
 
 const GROUP_ORDER: readonly LinkGroupId[] = ["needs-you", "in-progress", "done"];
 
-export function groupLinks(items: readonly SessionLinkedWorkItem[]): LinkGroup[] {
+export function groupLinks(
+  items: readonly SessionLinkedWorkItem[],
+  locale: Locale = getLocale()
+): LinkGroup[] {
   return GROUP_ORDER.flatMap(id => {
-    const members = items.filter(item => linkGroup(item) === id);
+    const members = items.filter(item => linkGroup(item, locale) === id);
     return members.length > 0 ? [{ id, items: members }] : [];
   });
 }
@@ -112,17 +129,29 @@ export function leadLink(items: readonly SessionLinkedWorkItem[]): SessionLinked
   return items[0] ?? null;
 }
 
-export function needsYouCount(items: readonly SessionLinkedWorkItem[]): number {
-  return items.filter(needsYou).length;
+export function needsYouCount(
+  items: readonly SessionLinkedWorkItem[],
+  locale: Locale = getLocale()
+): number {
+  return items.filter(item => needsYou(item, locale)).length;
 }
 
-export function needsYouLabel(count: number): string {
-  return `${count} ${count === 1 ? "needs" : "need"} you`;
+export function needsYouLabel(count: number, locale: Locale = getLocale()): string {
+  return m.session_status_count_verb_you(
+    {
+      count,
+      verb:
+        count === 1
+          ? m.session_status_needs({}, { locale })
+          : m.session_status_need({}, { locale }),
+    },
+    { locale }
+  );
 }
 
-function moreCountLabel(rest: number, allPullRequests: boolean): string | null {
+function moreCountLabel(rest: number, allPullRequests: boolean, locale: Locale): string | null {
   if (rest <= 0) return null;
-  if (!allPullRequests) return `+${rest} more`;
+  if (!allPullRequests) return m.session_status_rest_more({ rest }, { locale });
   return `+${rest} ${rest === 1 ? "PR" : "PRs"}`;
 }
 
@@ -134,11 +163,14 @@ export interface LinkedWorkCount {
   needsYou: number;
 }
 
-export function linkCount(items: readonly SessionLinkedWorkItem[]): LinkedWorkCount {
+export function linkCount(
+  items: readonly SessionLinkedWorkItem[],
+  locale: Locale = getLocale()
+): LinkedWorkCount {
   return {
     total: items.length,
     allPullRequests: items.every(item => linkNumber(item) !== null),
-    needsYou: needsYouCount(items),
+    needsYou: needsYouCount(items, locale),
   };
 }
 
@@ -152,30 +184,49 @@ export function summaryLinkCount(summary: SessionLinkedWorkSummary): LinkedWorkC
 }
 
 /** `8 linked PRs` when every item is a pull request, `8 linked` when one is not. */
-export function linkedCountLabel({ total, allPullRequests }: LinkedWorkCount): string {
-  if (!allPullRequests) return `${total} linked`;
-  return `${total} linked ${total === 1 ? "PR" : "PRs"}`;
+export function linkedCountLabel(
+  { total, allPullRequests }: LinkedWorkCount,
+  locale: Locale = getLocale()
+): string {
+  if (!allPullRequests) return m.session_status_total_linked({ total }, { locale });
+  return m.session_status_total_linked_detail1(
+    { total, detail1: total === 1 ? "PR" : "PRs" },
+    { locale }
+  );
 }
 
 /** `+3 PRs` past the catalog summary's lead, `+3 more` when the rest are not all pull requests. */
-export function summaryMoreLabel(summary: SessionLinkedWorkSummary): string | null {
+export function summaryMoreLabel(
+  summary: SessionLinkedWorkSummary,
+  locale: Locale = getLocale()
+): string | null {
   const rest = summary.total - 1;
   const leadIsPullRequest = summary.lead ? linkNumber(summary.lead) !== null : false;
-  return moreCountLabel(rest, summary.pull_requests - Number(leadIsPullRequest) === rest);
+  return moreCountLabel(rest, summary.pull_requests - Number(leadIsPullRequest) === rest, locale);
 }
 
 /** The item's name in one short phrase, for toasts. */
-export function linkShortName(item: SessionLinkedWorkItem): string {
+export function linkShortName(item: SessionLinkedWorkItem, locale: Locale = getLocale()): string {
   const number = linkNumber(item);
   if (number !== null) return `#${number}`;
-  return item.worktree_name ? `worktree ${item.worktree_name}` : `branch ${item.branch}`;
+  return item.worktree_name
+    ? m.session_status_worktree_worktree_name({ worktree_name: item.worktree_name }, { locale })
+    : m.session_status_branch_branch_2({ branch: item.branch }, { locale });
 }
 
 /** Says what did not happen, because that is what a person worries about after unlinking. */
-export function linkUnlinkedNote(item: SessionLinkedWorkItem): string {
+export function linkUnlinkedNote(
+  item: SessionLinkedWorkItem,
+  locale: Locale = getLocale()
+): string {
   return linkNumber(item) !== null
-    ? `It's still on ${repositoryForgeName(item.repository)}. Only the link to this session is gone.`
-    : "Its files are untouched. Only the link to this session is gone.";
+    ? m.session_status_its_still_on_value_only_the_link_to(
+        {
+          value: repositoryForgeName(item.repository, locale),
+        },
+        { locale }
+      )
+    : m.session_status_its_files_are_untouched_only_the_link_to({}, { locale });
 }
 
 /** What a row calls the item: its title, else the worktree, else the branch. */
@@ -202,40 +253,70 @@ export function matchesLink(item: SessionLinkedWorkItem, query: string): boolean
  * Who put the item here, only for the exceptions: work the session made itself is the expected
  * case, and a rolled-up item names its child instead.
  */
-export function linkSourceLabel(item: SessionLinkedWorkItem, agentLabel: string): string | null {
+export function linkSourceLabel(
+  item: SessionLinkedWorkItem,
+  agentLabel: string,
+  locale: Locale = getLocale()
+): string | null {
   if (isRolledUp(item)) return null;
-  if (item.provenance === "user") return "Added by you";
-  return item.provenance === "agent" ? `Added by ${agentLabel}` : null;
+  if (item.provenance === "user") return m.session_status_added_by_you({}, { locale });
+  return item.provenance === "agent"
+    ? m.session_status_added_by_agent_label({ agent_label: agentLabel }, { locale })
+    : null;
 }
 
 /** The fact a rolled-up row reads on line two. */
-export function linkOriginLabel(item: SessionLinkedWorkItem): string | null {
+export function linkOriginLabel(
+  item: SessionLinkedWorkItem,
+  locale: Locale = getLocale()
+): string | null {
   if (!isRolledUp(item)) return null;
-  return `From ${item.source_session_title?.trim() || "a child session"}`;
+  return m.session_status_from_value(
+    {
+      value: item.source_session_title?.trim() || m.session_status_a_child_session({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 /** The one status a row shows: the board card's words, else the plainest fact that is left. */
-export function linkStatus(item: SessionLinkedWorkItem): PullRequestPill {
-  const chip = linkChip(item);
+export function linkStatus(
+  item: SessionLinkedWorkItem,
+  locale: Locale = getLocale()
+): PullRequestPill {
+  const chip = linkChip(item, locale);
   if (chip.kind === "branch") {
     // A stored number means a pull request exists; only its facts are missing.
     const unknown =
       chip.marker === "unavailable" || chip.marker === "incomplete" || !!item.pr_number;
-    return { label: unknown ? "PR status unknown" : "No pull request yet", tone: "neutral" };
+    return {
+      label: unknown
+        ? m.session_status_pr_status_unknown({}, { locale })
+        : m.session_status_no_pull_request_yet({}, { locale }),
+      tone: "neutral",
+    };
   }
   const { pull_request: pr, pull_request_lookup: lookup } = linkFacts(item);
-  const pill = pullRequestPill(pr, lookup);
+  const pill = pullRequestPill(pr, lookup, locale);
   if (pill) return chip.stale ? { ...pill, tone: "neutral" } : pill;
   if (pr?.checks.state === "pending") {
-    return { label: `${pr.checks.pending} checks pending`, tone: "neutral" };
+    return {
+      label: m.session_status_pending_checks_pending({ pending: pr.checks.pending }, { locale }),
+      tone: "neutral",
+    };
   }
   const approved = pr?.review_decision === "approved";
-  return { label: approved ? "Approved" : "Review required", tone: "neutral" };
+  return {
+    label: approved
+      ? m.session_status_approved({}, { locale })
+      : m.session_status_review_required({}, { locale }),
+    tone: "neutral",
+  };
 }
 
 /** Why the status can't be trusted, when it can't. */
-export function linkCaution(item: SessionLinkedWorkItem): string | null {
-  const chip = linkChip(item);
+export function linkCaution(item: SessionLinkedWorkItem, locale: Locale): string | null {
+  const chip = linkChip(item, locale);
   if (chip.kind === "pull-request") return chip.causeText;
   return chip.marker === "unavailable" || chip.marker === "incomplete" ? chip.detail : null;
 }
@@ -283,7 +364,10 @@ export interface SessionLinkFailure {
 }
 
 /** Names what is still unlinked, because the rest of the selection went through. */
-export function linkFailureMessage(failures: readonly SessionLinkFailure[]): string | null {
+export function linkFailureMessage(
+  failures: readonly SessionLinkFailure[],
+  locale: Locale
+): string | null {
   if (failures.length === 0) return null;
   const names = failures.map(({ candidate }) =>
     candidate.pr_number ? `#${candidate.pr_number}` : candidate.branch
@@ -292,13 +376,21 @@ export function linkFailureMessage(failures: readonly SessionLinkFailure[]): str
     cause instanceof Error && cause.message ? [cause.message] : []
   );
   const reason = [...new Set(causes)].join("; ");
-  return `Couldn't link ${names.join(", ")}${reason ? `: ${reason}` : "."}`;
+  return m.session_status_couldnt_link_value_detail1(
+    {
+      value: names.join(", "),
+      detail1: reason ? `: ${reason}` : ".",
+    },
+    { locale }
+  );
 }
 
 /** Refused forks in one sentence, so a selection reads as one refusal. */
-export function linkForkTitle(numbers: readonly number[]): string {
+export function linkForkTitle(numbers: readonly number[], locale: Locale = getLocale()): string {
   const names = numbers.map(number => `#${number}`).join(", ");
-  return numbers.length === 1 ? `${names} comes from a fork` : `${names} come from forks`;
+  return numbers.length === 1
+    ? m.session_status_names_comes_from_a_fork({ names }, { locale })
+    : m.session_status_names_come_from_forks({ names }, { locale });
 }
 
 /**

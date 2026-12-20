@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -22,7 +21,7 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 				return "", err
 			}
 			if cmp.Or(current.Instance.WorkspaceID, "@user") != workspace {
-				return "", errors.New("cli: the instance belongs to another workspace")
+				return "", cliErrorf("cli: the instance belongs to another workspace")
 			}
 		}
 		return target, nil
@@ -40,20 +39,19 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 	}
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("cli: instance for agent %q not found", target)
+		return "", cliErrorf("cli: instance for agent %q not found", target)
 	case 1:
 		return matches[0].ID, nil
 	}
 	if restore {
-		return "", fmt.Errorf("cli: multiple archives match agent %q. Specify an instance ID", target)
+		return "", cliErrorf("cli: multiple archives match agent %q. Specify an instance ID", target)
 	}
 	// An all-profiles read can find the agent in several profiles; never pick one silently.
 	owners := make([]string, 0, len(matches))
 	for _, match := range matches {
 		owners = append(owners, fmt.Sprintf("%s (%s)", match.ID, cmp.Or(match.ProfileName, match.ProfileID)))
 	}
-	return "", fmt.Errorf(
-		"cli: agent %q has instances in several profiles: %s; pass an instance ID or --profile",
+	return "", cliErrorf("cli: agent %q has instances in several profiles: %s; pass an instance ID or --profile",
 		target, strings.Join(owners, ", "),
 	)
 }

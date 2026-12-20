@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { GoalTurnsRead } from "../../hooks/use-goal-turns";
 import { LoopRunTurnsDisclosure } from "./loop-run-turns-disclosure";
 import { startTransition, useState } from "react";
@@ -127,6 +130,8 @@ export function LoopRunRegisters({
   events,
   watchEvents,
 }: LoopRunRegistersProps) {
+  const locale = useLocale();
+
   const [localLane, setLocalLane] = useState<LoopInspectLane>("graph");
   const lane = controlledLane ?? localLane;
   // A transition, so the lane's `<ViewTransition>` crossfades a tall lane into the next one
@@ -144,26 +149,32 @@ export function LoopRunRegisters({
   const [roundChoice, setRoundChoice] = useState<number | "all" | null>(null);
   const round = roundChoice === "all" ? null : (roundChoice ?? registers.round);
 
-  const panel = selectNodePanel(nodes, selection, graph, prunedSessionIds);
+  const panel = selectNodePanel(nodes, selection, graph, prunedSessionIds, locale);
   // A node whose lifecycle row exists keeps it — the roster does not model
   // pauses, waits or quarantine, and dropping them would offer verbs the daemon
   // refuses. A healthy node gets a stand-in built only from roster truth.
   const verbTarget = resolveNodeVerbTarget(selection, nodeLifecycles, nodes);
-  const roster = buildRosterTable({
-    nodes,
-    rollups,
-    graph,
-    round,
-    nowMs,
-    isComplete: registers.reach.isComplete,
-  });
-  const generationRows = buildGenerationHistory({
-    generations,
-    nodes,
-    runStatus,
-    bestGeneration,
-  });
-  const reachNote = loopRosterReachNote(registers.reach);
+  const roster = buildRosterTable(
+    {
+      nodes,
+      rollups,
+      graph,
+      round,
+      nowMs,
+      isComplete: registers.reach.isComplete,
+    },
+    locale
+  );
+  const generationRows = buildGenerationHistory(
+    {
+      generations,
+      nodes,
+      runStatus,
+      bestGeneration,
+    },
+    locale
+  );
+  const reachNote = loopRosterReachNote(registers.reach, locale);
 
   const selectRosterRow = (row: LoopRosterRow) =>
     onSelectionChange({
@@ -182,13 +193,16 @@ export function LoopRunRegisters({
       }
     : undefined;
 
-  const footNotes = buildInspectFootnotes({
-    lane,
-    registers,
-    reachNote,
-    onLoadMoreRoster,
-    isLoadingMoreRoster,
-  });
+  const footNotes = buildInspectFootnotes(
+    {
+      lane,
+      registers,
+      reachNote,
+      onLoadMoreRoster,
+      isLoadingMoreRoster,
+    },
+    locale
+  );
 
   return (
     <LoopRunInspectRegister
@@ -256,19 +270,22 @@ export function LoopRunRegisters({
 }
 
 /** Collects only actionable footer notes so an uneventful register has no empty footer. */
-function buildInspectFootnotes({
-  lane,
-  registers,
-  reachNote,
-  onLoadMoreRoster,
-  isLoadingMoreRoster,
-}: {
-  lane: LoopInspectLane;
-  registers: LoopRunRegistersModel;
-  reachNote: ReturnType<typeof loopRosterReachNote>;
-  onLoadMoreRoster?: () => void;
-  isLoadingMoreRoster: boolean;
-}): ReactNode[] {
+function buildInspectFootnotes(
+  {
+    lane,
+    registers,
+    reachNote,
+    onLoadMoreRoster,
+    isLoadingMoreRoster,
+  }: {
+    lane: LoopInspectLane;
+    registers: LoopRunRegistersModel;
+    reachNote: ReturnType<typeof loopRosterReachNote>;
+    onLoadMoreRoster?: () => void;
+    isLoadingMoreRoster: boolean;
+  },
+  locale = getLocale()
+): ReactNode[] {
   const focusNote =
     lane === "graph" && registers.dag.focusReason ? registers.dag.focusReason : null;
   // Collected rather than nested, so "no notes at all" is a value the register
@@ -310,7 +327,9 @@ function buildInspectFootnotes({
           type="button"
           variant="ghost"
         >
-          {isLoadingMoreRoster ? "Reading…" : "Read the rest"}
+          {isLoadingMoreRoster
+            ? m.loops_reading({}, { locale })
+            : m.loops_read_the_rest({}, { locale })}
         </Button>
       );
     }

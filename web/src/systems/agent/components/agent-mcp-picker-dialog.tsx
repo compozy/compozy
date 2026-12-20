@@ -1,3 +1,6 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, type ReactNode } from "react";
 import { Bot, Globe, Plus, Search, Terminal } from "@compozy/ui/icons";
 
@@ -38,9 +41,14 @@ export interface AgentMCPPickerDialogProps {
   onClose: () => void;
 }
 
-function saveLabel(count: number) {
-  if (count === 0) return "Save";
-  return `Save · ${count} ${count === 1 ? "server" : "servers"}`;
+function saveLabel(count: number, locale: Locale = getLocale()) {
+  if (count === 0) return m.agent_save({}, { locale });
+  return (count === 1 ? m.agent_save_servers_one : m.agent_save_servers_many)(
+    {
+      count: count.toLocaleString(locale),
+    },
+    { locale }
+  );
 }
 
 /** Searchable checklist of the person's configured servers for one agent. */
@@ -58,6 +66,8 @@ export function AgentMCPPickerDialog({
   onSave,
   onClose,
 }: AgentMCPPickerDialogProps) {
+  const locale = useLocale();
+
   return (
     <Dialog
       open
@@ -73,8 +83,8 @@ export function AgentMCPPickerDialog({
       >
         <EntityDialogHeader
           icon={Bot}
-          title={`Tools for ${agentLabel}`}
-          description="Pick the MCP servers this agent can use. It gets them on its next message."
+          title={m.agent_tools_for_agent_label({ agent_label: agentLabel }, { locale })}
+          description={m.agent_pick_the_mcp_servers_this_agent_can_use({}, { locale })}
           onClose={onClose}
         />
         <EntityDialogBody className="flex flex-col gap-3">
@@ -89,8 +99,8 @@ export function AgentMCPPickerDialog({
                 <Search aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
-                aria-label="Search servers"
-                placeholder="Search your servers"
+                aria-label={m.agent_search_servers({}, { locale })}
+                placeholder={m.agent_search_your_servers({}, { locale })}
                 value={query}
                 onChange={event => onQueryChange(event.target.value)}
               />
@@ -109,11 +119,11 @@ export function AgentMCPPickerDialog({
           leading={
             <Button type="button" size="sm" variant="ghost" className="-ml-2" onClick={onNewServer}>
               <Plus data-icon="inline-start" />
-              Add a new server
+              {m.agent_add_a_new_server({}, { locale })}
             </Button>
           }
           onCancel={onClose}
-          primaryLabel={saveLabel(checkedCount)}
+          primaryLabel={saveLabel(checkedCount, locale)}
           onPrimary={onSave}
           primaryTestId="agent-mcp-picker-save"
         />
@@ -135,16 +145,20 @@ function PickerList({
 > & {
   hasError: boolean;
 }) {
+  const locale = useLocale();
+
   const listId = useId();
-  if (loading) return <PlainNote>Loading your servers…</PlainNote>;
+  if (loading) return <PlainNote>{m.agent_loading_your_servers({}, { locale })}</PlainNote>;
   if (rows.length === 0)
     return hasError ? null : (
-      <PlainNote>
-        You have no servers to pick yet. Add a new server to give it to this agent.
-      </PlainNote>
+      <PlainNote>{m.agent_you_have_no_servers_to_pick_yet_add({}, { locale })}</PlainNote>
     );
   if (visibleRows.length === 0)
-    return <PlainNote>{`No servers match “${query.trim()}”.`}</PlainNote>;
+    return (
+      <PlainNote>
+        {m.agent_no_servers_match_value({ value: String(query.trim()) }, { locale })}
+      </PlainNote>
+    );
   return (
     <ul
       className="flex flex-col overflow-hidden rounded-lg bg-sunken shadow-hairline-inset"
@@ -168,7 +182,7 @@ function PickerList({
             {row.saved ? (
               // A saved server can't be unchecked here; say why to a screen reader too.
               <span className="sr-only" id={`${listId}-${index}-saved`}>
-                Already added
+                {m.agent_already_added({}, { locale })}
               </span>
             ) : null}
             <KindIcon
@@ -190,17 +204,22 @@ function PickerList({
 }
 
 function PickerStatus({ row }: { row: AgentMCPPickerRow }) {
+  const locale = useLocale();
+
   if (row.status.kind === "needs-sign-in")
     return (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-muted-foreground">
         <StatusDot aria-hidden="true" tone="warning" size="sm" />
-        Needs sign-in
+        {m.agent_needs_sign_in({}, { locale })}
       </span>
     );
   if (row.status.kind === "tools")
     return (
       <span className="shrink-0 text-meta text-faint tabular-nums">
-        {row.status.count} {row.status.count === 1 ? "tool" : "tools"}
+        {(row.status.count === 1 ? m.agent_tools_count_one : m.agent_tools_count_many)(
+          { count: row.status.count.toLocaleString(locale) },
+          { locale }
+        )}
       </span>
     );
   return null;

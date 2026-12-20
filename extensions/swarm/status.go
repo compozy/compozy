@@ -54,6 +54,7 @@ type statusResult struct {
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
+	locale        panelLanguage    // Set only on a view-local copy of the status.
 	createdAt     string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
@@ -157,7 +158,7 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		return statusResult{}, err
 	}
 	r.applySessionActivity(nil)
-	r.Counts.NeedsOperator = operatorAttention(r).count
+	r.Counts.NeedsOperator = operatorAttention(&r).count
 	return r, nil
 }
 
@@ -281,7 +282,7 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 				return result, err
 			}
 			r.applySessionActivity(nil)
-			r.Counts.NeedsOperator = operatorAttention(r).count
+			r.Counts.NeedsOperator = operatorAttention(&r).count
 			entries[i].Counts = r.Counts
 		}
 	}

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn, Input, Switch } from "@compozy/ui";
@@ -75,6 +77,8 @@ function renderControl({
 
 /** One editable role policy field rendered as a settings row. */
 export function RoleFieldControl(props: RoleFieldControlProps) {
+  const locale = useLocale();
+
   const { field, hasEffective, effective, error, testId } = props;
   return (
     <SettingsFieldRow
@@ -83,7 +87,10 @@ export function RoleFieldControl(props: RoleFieldControlProps) {
       help={field.description}
       description={
         hasEffective ? (
-          <RoleEffectiveHint effective={effective} emptyLabel="Decided when the role runs." />
+          <RoleEffectiveHint
+            effective={effective}
+            emptyLabel={m.settings_providers_decided_when_the_role_runs({}, { locale })}
+          />
         ) : undefined
       }
       error={error}

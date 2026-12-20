@@ -9,9 +9,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ATTACHED_SHELL_REASON,
-  GENERIC_UNAVAILABLE_REASON,
-  RUNTIME_UNAVAILABLE_REASON,
+  attachedShellReason,
+  genericUnavailableReason,
+  runtimeUnavailableReason,
   predicateMatches,
   resolvePaletteAvailability,
 } from "../cmd-palette-availability";
@@ -104,7 +104,7 @@ describe("cmd-palette availability (UT-096, UT-097, UT-098, UT-100, UT-101)", ()
     expect(resolvePaletteAvailability(command(), snapshot(), unreachable)).toEqual({
       visible: true,
       available: false,
-      reason: RUNTIME_UNAVAILABLE_REASON,
+      reason: runtimeUnavailableReason(),
     });
     const cheatsheet = command({ id: "shortcuts.cheatsheet", availability_exempt: true });
     expect(resolvePaletteAvailability(cheatsheet, snapshot(), unreachable).available).toBe(true);
@@ -113,7 +113,7 @@ describe("cmd-palette availability (UT-096, UT-097, UT-098, UT-100, UT-101)", ()
   it("Should hide a command whose failing predicate describes the surface, not the moment [UT-097]", () => {
     const desktopOnly = command({
       id: "window.move",
-      when: [{ key: "shell.desktop", value: true, reason: ATTACHED_SHELL_REASON }],
+      when: [{ key: "shell.desktop", value: true, reason: attachedShellReason() }],
     });
     // A browser client will never grow a desktop shell mid-session, so the row
     // is fully irrelevant here rather than permanently disabled.
@@ -147,7 +147,7 @@ describe("cmd-palette availability (UT-096, UT-097, UT-098, UT-100, UT-101)", ()
     expect(
       resolvePaletteAvailability(unexplained, snapshot({ "window.focused": false }), reachable)
         .reason
-    ).toBe(GENERIC_UNAVAILABLE_REASON);
+    ).toBe(genericUnavailableReason());
   });
 
   it("Should flip availability when the focused window changes [UT-100]", () => {
@@ -170,7 +170,7 @@ describe("cmd-palette availability (UT-096, UT-097, UT-098, UT-100, UT-101)", ()
     expect(resolvePaletteAvailability(command(), null, reachable)).toEqual({
       visible: true,
       available: false,
-      reason: ATTACHED_SHELL_REASON,
+      reason: attachedShellReason(),
     });
     const tool = command({
       id: "ext.notes.capture",
@@ -180,7 +180,7 @@ describe("cmd-palette availability (UT-096, UT-097, UT-098, UT-100, UT-101)", ()
     expect(resolvePaletteAvailability(tool, null, reachable)).toEqual({
       visible: true,
       available: false,
-      reason: ATTACHED_SHELL_REASON,
+      reason: attachedShellReason(),
     });
     const unconditionalTool = command({
       id: "ext.notes.list",

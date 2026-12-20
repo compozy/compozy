@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
@@ -55,6 +57,7 @@ export function useSessionBoardWindow(
   sessionId: string | null,
   drawerOpen: boolean
 ) {
+  const locale = useLocale();
   const scope = useDataScope();
   const profile = useProfileReadScope();
   const { coordinator, manager } = useOsShell();
@@ -151,7 +154,10 @@ export function useSessionBoardWindow(
       })
       .catch(() => {
         if (request !== openRequest.current) return;
-        notifyUser({ message: "Couldn't open this session. Try again.", tone: "error" });
+        notifyUser({
+          message: m.shell_apps_couldnt_open_this_session_try_again({}, { locale }),
+          tone: "error",
+        });
       });
   };
   /** List shows the drawer's session full size: leaving the board takes the drawer with it. */

@@ -23,11 +23,12 @@ export interface LoopEditorState {
   pendingValidationGeneration: number | null;
   positionsDirty: boolean;
   positionsGeneration: number;
+  /** Raw transport detail. The hook derives translated messages from the failure kind and issues. */
   publishError: string | null;
   /** Discriminator for `publishError`: a 422 validation rejection vs a transport/unknown failure. */
   publishFailureKind: "rejected" | "transport" | null;
   /**
-   * The issues a publish 422 returned, kept beside the message so the rejected strip can list
+   * The issues a publish 422 returned. The rejected strip lists
    * the daemon's own verdict even while the dock is collapsed. Empty for a transport failure,
    * which has no issue list to show.
    */
@@ -97,7 +98,7 @@ export type LoopEditorEvents = {
   };
   positionsSaveSucceeded: { generation: number; scopeGeneration: number };
   publishFailed: {
-    error: string;
+    error: string | null;
     generation: number;
     revision: number;
     scopeGeneration: number;

@@ -160,7 +160,7 @@ import {
   default as DocsRoutePage,
   generateMetadata as generateDocsMetadata,
   generateStaticParams as generateDocsStaticParams,
-} from "@/app/docs/[[...slug]]/page";
+} from "@/app/[locale]/docs/[[...slug]]/page";
 
 function pageProps(slug: string[]) {
   return {

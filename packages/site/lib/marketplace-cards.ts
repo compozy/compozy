@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_marketplace";
+import type { Locale } from "@compozy/i18n";
 /**
  * The marketplace card shape and the pure helpers over it. This module holds no catalog data, so
  * client components can import it without pulling the plugin snapshot into their bundle.
@@ -23,20 +25,21 @@ export function isCategoryId(value: string | null | undefined): value is Marketp
   return MARKETPLACE_CATEGORY_IDS.some(id => id === value);
 }
 
-export const CATEGORY_LABELS: Record<MarketplaceCategoryId, string> = {
-  productivity: "Productivity",
-  communication: "Communication",
+const categoryLabels = (locale: Locale): Record<MarketplaceCategoryId, string> => ({
+  productivity: m.site_marketplace_productivity({}, { locale }),
+  communication: m.site_marketplace_communication({}, { locale }),
   design: "Design",
-  development: "Development",
-  data: "Data & Analytics",
-  cloud: "Cloud & Infrastructure",
-  finance: "Finance & Payments",
-  "sales-marketing": "Sales & Marketing",
-  research: "Research & Learning",
-  security: "Security",
-  "ai-agents": "AI & Agents",
-  more: "More",
-};
+  development: m.site_marketplace_development({}, { locale }),
+  data: m.site_marketplace_data({}, { locale }),
+  cloud: m.site_marketplace_cloud({}, { locale }),
+  finance: m.site_marketplace_finance({}, { locale }),
+  "sales-marketing": m.site_marketplace_sales({}, { locale }),
+  research: m.site_marketplace_research({}, { locale }),
+  security: m.site_marketplace_security({}, { locale }),
+  "ai-agents": m.site_marketplace_ai({}, { locale }),
+  more: m.site_marketplace_more({}, { locale }),
+});
+const labels = { en: categoryLabels("en"), "pt-BR": categoryLabels("pt-BR") };
 
 /** Plain data, safe to pass from the server pages into the client browser. */
 export interface MarketplaceCard {
@@ -70,8 +73,8 @@ export function sortCards(cards: readonly MarketplaceCard[]): MarketplaceCard[] 
   );
 }
 
-export function categoryLabel(id: string): string {
-  return isCategoryId(id) ? CATEGORY_LABELS[id] : CATEGORY_LABELS.more;
+export function categoryLabel(id: string, locale: Locale = "en"): string {
+  return labels[locale][isCategoryId(id) ? id : "more"];
 }
 
 export function inCategory(cards: readonly MarketplaceCard[], id: string): MarketplaceCard[] {
@@ -80,12 +83,13 @@ export function inCategory(cards: readonly MarketplaceCard[], id: string): Marke
 
 /** Categories in the daemon's order, with their counts; empty ones are left out. */
 export function categoriesWithEntries(
-  cards: readonly MarketplaceCard[]
+  cards: readonly MarketplaceCard[],
+  locale: Locale = "en"
 ): Array<{ id: MarketplaceCategoryId; label: string; count: number }> {
   const categories: Array<{ id: MarketplaceCategoryId; label: string; count: number }> = [];
   for (const id of MARKETPLACE_CATEGORY_IDS) {
     const count = inCategory(cards, id).length;
-    if (count > 0) categories.push({ id, label: CATEGORY_LABELS[id], count });
+    if (count > 0) categories.push({ id, label: categoryLabel(id, locale), count });
   }
   return categories;
 }
@@ -102,7 +106,10 @@ export function matchesCard(card: MarketplaceCard, needle: string): boolean {
     .includes(needle);
 }
 
-export function tierLabel(tier: string): string {
+export function tierLabel(tier: string, locale: Locale = "en"): string {
+  if (tier === "official") return m.site_marketplace_official({}, { locale });
+  if (tier === "community") return m.site_marketplace_community({}, { locale });
+  if (tier === "unverified") return m.site_marketplace_verified({}, { locale });
   return tier.slice(0, 1).toUpperCase() + tier.slice(1);
 }
 

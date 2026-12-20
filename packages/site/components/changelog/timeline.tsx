@@ -1,10 +1,13 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_changelog";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** One continuous release line. Betas run as a side branch that forks off a stable release and merges back at the one they led to. */
 import { Button, cn } from "@compozy/ui";
 import { GitBranch } from "@compozy/ui/icons";
-import { m, useInView, useScroll } from "motion/react";
-import Link from "next/link";
+import { m as motion, useInView, useScroll } from "motion/react";
+import Link from "@/components/site/site-link";
 import { useRef, type RefObject } from "react";
 
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
@@ -35,12 +38,12 @@ function Spine({ target }: { target: RefObject<HTMLDivElement | null> }) {
       aria-hidden
       className="pointer-events-none absolute inset-y-0 left-[var(--rail)] w-0.5 -translate-x-1/2 bg-site-light-120"
     >
-      <m.span
+      <motion.span
         style={{ scaleY: reduced ? 1 : fill }}
         className={cn("absolute inset-0 origin-top", BEAM)}
       />
       {reduced ? null : (
-        <m.span
+        <motion.span
           style={{ top: head }}
           className="absolute left-1/2 size-3 -translate-1/2 rounded-full bg-[#1f87fc] shadow-[0_0_24px_6px_rgba(31,135,252,0.75)]"
         />
@@ -78,17 +81,21 @@ function Node({ release, className }: { release: TimelineRelease; className: str
 }
 
 function Flags({ release }: { release: TimelineRelease }) {
+  const locale = useSiteLocale();
   if (!release.pre && !release.breaking) return null;
   return (
     <p className="m-0 mb-2 flex flex-wrap gap-x-3 text-[13.5px]">
       {release.pre ? <span className="text-subtle">Beta</span> : null}
-      {release.breaking ? <span className="text-warning">Breaking changes</span> : null}
+      {release.breaking ? (
+        <span className="text-warning">{m.site_changelog_breaking({}, { locale })}</span>
+      ) : null}
     </p>
   );
 }
 
 /** The full version, beside its point on the line. */
 function VersionLabel({ release, prominent }: { release: TimelineRelease; prominent: boolean }) {
+  const locale = useSiteLocale();
   return (
     <div
       className={cn(
@@ -111,17 +118,18 @@ function VersionLabel({ release, prominent }: { release: TimelineRelease; promin
       <p
         className={cn("m-0 text-subtle", prominent ? "mt-2 text-[13.5px]" : "mt-0.5 text-[12.5px]")}
       >
-        {formatDate(release.date)}
+        {formatDate(release.date, locale)}
       </p>
     </div>
   );
 }
 
 function MobileMeta({ release }: { release: TimelineRelease }) {
+  const locale = useSiteLocale();
   return (
     <p className="m-0 mb-2 flex flex-wrap items-center gap-x-3 text-[14px] lg:hidden">
       <span className="font-mono text-fg">{release.version}</span>
-      <span className="text-subtle">{formatDate(release.date)}</span>
+      <span className="text-subtle">{formatDate(release.date, locale)}</span>
     </p>
   );
 }
@@ -130,7 +138,8 @@ const NODE_MAIN = "left-[-26px] lg:left-[-48px]";
 const NODE_BRANCH = "left-[calc(-26px+var(--branch))] lg:left-[calc(-48px+var(--branch))]";
 
 function Entry({ release, branch }: { release: TimelineRelease; branch: boolean }) {
-  const capture = releaseCapture(release.version);
+  const locale = useSiteLocale();
+  const capture = releaseCapture(release.version, locale);
   const rich = Boolean(release.lead || capture) || release.noted;
   const href = hrefOf(release.version);
   if (!rich) {
@@ -146,7 +155,9 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
           <span className="min-w-0 flex-1 text-[15.5px] text-muted-foreground">
             {release.title}
           </span>
-          <span className="text-[13px] text-subtle lg:hidden">{formatDate(release.date)}</span>
+          <span className="text-[13px] text-subtle lg:hidden">
+            {formatDate(release.date, locale)}
+          </span>
         </Link>
       </li>
     );
@@ -209,7 +220,7 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
             <span />
           )}
           <TextLink href={href} className="text-[14px]">
-            Read the full notes
+            {m.site_changelog_read_full({}, { locale })}
           </TextLink>
         </div>
       </article>
@@ -232,8 +243,12 @@ function BranchBracket({ className }: { className?: string }) {
 }
 
 function EraSection({ era }: { era: Era<TimelineRelease> }) {
+  const locale = useSiteLocale();
   return (
-    <section aria-label={`Version ${era.key}`} className={cn(GRID, "py-2")}>
+    <section
+      aria-label={m.site_changelog_version({ version: era.key }, { locale })}
+      className={cn(GRID, "py-2")}
+    >
       {era.beta ? <BranchBracket className="inset-y-8" /> : null}
       <ol className="col-start-2 m-0 list-none p-0 lg:col-start-3">
         {era.releases.map(release => (
@@ -248,33 +263,46 @@ function plainVersion(version: string) {
   return version.replace(/^v/, "");
 }
 
-function runStory(run: BetaRun) {
+function runStory(run: BetaRun, locale: Locale) {
   const many = run.count !== 1;
-  const subject = many ? "They" : "It";
+  const count = run.count.toLocaleString(locale);
   const after = plainVersion(run.after);
   if (!run.target) {
     return {
-      headline: `${run.count} ${many ? "betas" : "beta"} so far toward ${run.minor}`,
-      detail: `${subject} branched off after ${after}. The stable release has not shipped yet.`,
+      headline: (many ? m.site_changelog_pending : m.site_changelog_pending_one)(
+        { count, minor: run.minor },
+        { locale }
+      ),
+      detail: (many ? m.site_changelog_open : m.site_changelog_open_one)({ after }, { locale }),
     };
   }
   const target = plainVersion(run.target);
   return {
-    headline: `${run.count} ${many ? "betas" : "beta"} led to ${target}`,
+    headline: (many ? m.site_changelog_led : m.site_changelog_led_one)(
+      { count, target },
+      { locale }
+    ),
     detail: run.firstStable
-      ? `${subject} branched off after ${after} and merged back when CompozyOS went stable.`
-      : `${subject} branched off after ${after} and merged back at ${target}.`,
+      ? (many ? m.site_changelog_first : m.site_changelog_first_one)({ after }, { locale })
+      : (many ? m.site_changelog_merged : m.site_changelog_merged_one)(
+          { after, target },
+          { locale }
+        ),
   };
 }
 
 function BetaLoop({ run, onShow }: { run: BetaRun; onShow: () => void }) {
-  const story = runStory(run);
+  const locale = useSiteLocale();
+  const story = runStory(run, locale);
   return (
-    <section aria-label="Beta releases" className={cn(GRID, "py-8")}>
+    <section
+      aria-label={m.site_changelog_beta_versions({}, { locale })}
+      className={cn(GRID, "py-8")}
+    >
       <BranchBracket className="inset-y-8" />
       <div className="col-start-2 mb-2 pt-8 pl-3 lg:col-start-1 lg:row-start-1 lg:mb-0 lg:pt-6 lg:pl-0">
         <p className="m-0 font-display text-[30px] leading-none tracking-[-0.01em] text-fg/60">
-          {run.minor} betas
+          {m.site_changelog_betas_for({ minor: run.minor }, { locale })}
         </p>
         <p className="m-0 mt-2 text-[13.5px] text-subtle">{run.range}</p>
       </div>
@@ -287,7 +315,7 @@ function BetaLoop({ run, onShow }: { run: BetaRun; onShow: () => void }) {
           <Muted className="mt-1.5">{story.detail}</Muted>
         </div>
         <Button variant="outline" onClick={onShow}>
-          Show betas
+          {m.site_changelog_show({}, { locale })}
         </Button>
       </div>
     </section>

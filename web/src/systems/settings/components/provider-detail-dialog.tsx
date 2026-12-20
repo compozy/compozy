@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Pencil, Save, Settings2, Trash2 } from "@compozy/ui/icons";
 import { ViewTransition, type ReactNode } from "react";
 
@@ -164,31 +167,58 @@ function ProviderDetailHeader({
   draft: ProviderDraft | null;
   onClose: (() => void) | undefined;
 }) {
+  const locale = useLocale();
+
   return (
     <EntityDialogHeader
       className="border-b-0 pb-3"
-      description={headerDescription(mode, statusProvider)}
+      description={headerDescription(mode, statusProvider, locale)}
       // Create/edit titles already name the entity; only the bare-name inspect view needs the kind.
-      eyebrow={mode === "inspect" ? "Provider" : undefined}
+      eyebrow={mode === "inspect" ? m.settings_providers_provider({}, { locale }) : undefined}
       icon={Settings2}
       onClose={onClose}
-      title={<span data-testid="provider-detail-title">{headerTitle(mode, provider, draft)}</span>}
+      title={
+        <span data-testid="provider-detail-title">
+          {headerTitle(mode, provider, draft, locale)}
+        </span>
+      }
     />
   );
 }
 
-function headerDescription(mode: DetailMode, provider: SettingsProviderEntry | null): ReactNode {
-  if (mode === "create") return "Connect an agent app to CompozyOS.";
+function headerDescription(
+  mode: DetailMode,
+  provider: SettingsProviderEntry | null,
+  locale: Locale = getLocale()
+): ReactNode {
+  if (mode === "create")
+    return m.settings_providers_connect_an_agent_app_to_compozyos({}, { locale });
   if (!provider) return undefined;
   return (
-    <ProviderHeaderStatus isDefault={provider.default} state={getProviderStateView(provider)} />
+    <ProviderHeaderStatus
+      isDefault={provider.default}
+      state={getProviderStateView(provider, locale)}
+    />
   );
 }
 
-const DETAIL_TABS = [
-  { value: "overview", label: "Overview", testId: "provider-detail-tab-overview" },
-  { value: "configure", label: "Configure", testId: "provider-detail-tab-configure" },
-] satisfies { value: DetailTab; label: string; testId: string }[];
+const DETAIL_TABS = (locale: Locale) =>
+  [
+    {
+      value: "overview",
+      get label() {
+        return m.settings_providers_overview({}, { locale });
+      },
+      testId: "provider-detail-tab-overview",
+    },
+    {
+      value: "configure",
+      get label() {
+        return m.settings_providers_configure({}, { locale });
+      },
+      testId: "provider-detail-tab-configure",
+    },
+  ] satisfies { value: DetailTab; label: string; testId: string }[];
 
 function ProviderDetailTabs({
   activeTab,
@@ -199,11 +229,13 @@ function ProviderDetailTabs({
   onChange: (next: DetailTab) => void;
   provider: SettingsProviderEntry | null;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-5 pb-2">
       <LaneTabs<DetailTab>
-        ariaLabel="Provider detail sections"
-        items={DETAIL_TABS}
+        ariaLabel={m.settings_providers_provider_detail_sections({}, { locale })}
+        items={DETAIL_TABS(locale)}
         onChange={onChange}
         value={activeTab}
       />
@@ -325,22 +357,26 @@ function ProviderEditFooter({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const saveLabel = isCreate ? "Create provider" : "Save provider";
+  const locale = useLocale();
+
+  const saveLabel = isCreate
+    ? m.settings_providers_create_provider({}, { locale })
+    : m.settings_providers_save_provider({}, { locale });
   return (
     <EntityDialogFooter
       cancelDisabled={isSaving}
       cancelTestId="provider-detail-cancel"
       hint={
         isCreate
-          ? "Key fields depend on who handles sign-in."
-          : "Saved keys stay as they are unless you replace them."
+          ? m.settings_providers_key_fields_depend_on_who_handles_sign_in({}, { locale })
+          : m.settings_providers_saved_keys_stay_as_they_are_unless_you({}, { locale })
       }
       isSaving={isSaving}
       onCancel={onCancel}
       onPrimary={onSave}
       primaryDisabled={!canSave}
       primaryIcon={Save}
-      primaryLabel={isSaving ? "Saving…" : saveLabel}
+      primaryLabel={isSaving ? m.settings_providers_saving({}, { locale }) : saveLabel}
       primaryTestId="provider-detail-save"
     />
   );
@@ -359,12 +395,14 @@ function ProviderInspectFooter({
   onEdit: () => void;
   onRequestDelete: () => void;
 }) {
+  const locale = useLocale();
+
   const deletable = Boolean(
     provider && provider.source_metadata.effective_source.kind !== "builtin-provider"
   );
   return (
     <EntityDialogFooter
-      cancelLabel="Close"
+      cancelLabel={m.settings_providers_close({}, { locale })}
       cancelTestId="provider-detail-close"
       hint={
         deletable ? (
@@ -377,7 +415,9 @@ function ProviderInspectFooter({
             variant="ghost"
           >
             <Trash2 aria-hidden="true" />
-            {provider?.fallback ? "Reset to default" : "Delete provider"}
+            {provider?.fallback
+              ? m.settings_providers_reset_to_default({}, { locale })
+              : m.settings_providers_delete_provider({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -385,7 +425,7 @@ function ProviderInspectFooter({
       onPrimary={onEdit}
       primaryDisabled={isDeleting}
       primaryIcon={Pencil}
-      primaryLabel="Edit settings"
+      primaryLabel={m.settings_providers_edit_settings({}, { locale })}
       primaryTestId="provider-detail-edit"
     />
   );
@@ -394,11 +434,12 @@ function ProviderInspectFooter({
 function headerTitle(
   mode: DetailMode,
   provider: SettingsProviderEntry | null,
-  draft: ProviderDraft | null
+  draft: ProviderDraft | null,
+  locale: Locale = getLocale()
 ): string {
-  if (mode === "create") return "Create provider";
+  if (mode === "create") return m.settings_providers_create_provider({}, { locale });
   const name = provider?.settings.display_name?.trim() || provider?.name || draft?.name || "";
-  return mode === "edit" ? `Edit ${name}` : name;
+  return mode === "edit" ? m.settings_providers_edit_name({ name }, { locale }) : name;
 }
 
 function ProviderHeaderStatus({
@@ -408,6 +449,8 @@ function ProviderHeaderStatus({
   isDefault: boolean;
   state: ProviderStateView | null;
 }) {
+  const locale = useLocale();
+
   if (!isDefault && !state) return null;
   return (
     <span className="flex flex-wrap items-center gap-2" data-testid="provider-detail-status">
@@ -417,7 +460,9 @@ function ProviderHeaderStatus({
           {state.display}
         </Pill>
       ) : null}
-      {isDefault ? <Pill tone="neutral">Default</Pill> : null}
+      {isDefault ? (
+        <Pill tone="neutral">{m.settings_providers_default({}, { locale })}</Pill>
+      ) : null}
     </span>
   );
 }

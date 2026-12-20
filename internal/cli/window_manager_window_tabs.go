@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -64,7 +63,7 @@ func parseWindowManagerWindowIDs(raw string) ([]windowmanager.WindowID, error) {
 		return nil, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationRequired,
 			"windows",
-			errors.New("cli: --windows is required"),
+			cliErrorf("cli: --windows is required"),
 		)
 	}
 	parts := strings.Split(raw, ",")
@@ -76,14 +75,14 @@ func parseWindowManagerWindowIDs(raw string) ([]windowmanager.WindowID, error) {
 			return nil, newWindowManagerCLIValidationError(
 				windowManagerCLIValidationInvalidValue,
 				"windows",
-				errors.New("cli: --windows must contain non-empty comma-separated IDs"),
+				cliErrorf("cli: --windows must contain non-empty comma-separated IDs"),
 			)
 		}
 		if _, duplicate := seen[windowID]; duplicate {
 			return nil, newWindowManagerCLIValidationError(
 				windowManagerCLIValidationInvalidValue,
 				"windows",
-				errors.New("cli: --windows must not contain duplicate IDs"),
+				cliErrorf("cli: --windows must not contain duplicate IDs"),
 			)
 		}
 		seen[windowID] = struct{}{}
@@ -180,7 +179,7 @@ func newWindowReorderCommand(deps commandDeps) *cobra.Command {
 		Use: "reorder <window-id>", Short: "Reorder the window's tab", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("index") {
-				return errors.New("cli: --index is required")
+				return cliErrorf("cli: --index is required")
 			}
 			return executeWindowTabCommand(
 				cmd,

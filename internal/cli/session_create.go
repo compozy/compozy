@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -46,7 +45,7 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 		Example: sessionCreateExample,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(lineageKind) != "" && strings.TrimSpace(parentID) == "" {
-				return errors.New("cli: --lineage-kind requires --parent")
+				return cliErrorf("cli: --lineage-kind requires --parent")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -68,13 +67,7 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 				ParentSessionID: strings.TrimSpace(parentID),
 				LineageKind:     strings.TrimSpace(lineageKind),
 				FolderID:        strings.TrimSpace(folderID),
-			}
-			if cmd.Flags().Changed("new-worktree") {
-				name := strings.TrimSpace(newWorktree)
-				if name == sessionNewWorktreeAutoValue {
-					name = ""
-				}
-				request.NewWorktree = &contract.NewSessionWorktreeRequest{Name: name}
+				NewWorktree:     sessionNewWorktreeRequest(cmd.Flags().Changed("new-worktree"), newWorktree),
 			}
 			created, err := client.CreateSession(cmd.Context(), request)
 			if err != nil {
@@ -107,4 +100,15 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("user", "new-worktree")
 	cmd.MarkFlagsMutuallyExclusive("cwd", "worktree", "new-worktree")
 	return cmd
+}
+
+func sessionNewWorktreeRequest(changed bool, name string) *contract.NewSessionWorktreeRequest {
+	if !changed {
+		return nil
+	}
+	name = strings.TrimSpace(name)
+	if name == sessionNewWorktreeAutoValue {
+		name = ""
+	}
+	return &contract.NewSessionWorktreeRequest{Name: name}
 }

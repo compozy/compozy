@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { Button, Kbd, SearchInput, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 import { useBrowserFindBar } from "../hooks/use-browser-find-bar";
@@ -31,12 +33,14 @@ export function BrowserFindView({
   onMove: (delta: number) => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const disabled = !text.trim() || busy;
   return (
     <div className="absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop">
       <SearchInput
         autoFocus
-        aria-label="Find on page"
+        aria-label={m.browser_find_on_page({}, { locale })}
         value={text}
         onChange={onChange}
         onKeyDown={event => {
@@ -50,20 +54,26 @@ export function BrowserFindView({
       </span>
       {[
         {
-          label: "Previous match",
+          label: m.browser_previous_match({}, { locale }),
           shortcut: "⇧Enter",
           icon: ChevronUp,
           run: () => onMove(-1),
           disabled,
         },
         {
-          label: "Next match",
+          label: m.browser_next_match({}, { locale }),
           shortcut: "Enter",
           icon: ChevronDown,
           run: () => onMove(1),
           disabled,
         },
-        { label: "Close find bar", shortcut: "Esc", icon: X, run: onClose, disabled: false },
+        {
+          label: m.browser_close_find_bar({}, { locale }),
+          shortcut: "Esc",
+          icon: X,
+          run: onClose,
+          disabled: false,
+        },
       ].map(({ label, shortcut, icon: Icon, run, disabled: inactive }) => (
         <Tooltip key={label}>
           <TooltipTrigger

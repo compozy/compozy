@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { HelpTip } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Eye, Square } from "@compozy/ui/icons";
 
@@ -5,7 +6,7 @@ import {
   SessionSideHeaderButton,
   SessionSideHeaderRow,
   SessionSideSubagentTitle,
-  SIDE_CHAT_COPY,
+  sideChatCopy,
 } from "@/systems/session";
 
 import {
@@ -16,14 +17,16 @@ import { SubagentContent } from "./session-subagent-transcript";
 
 /** Provider-native subagents are followed, never controlled: no Stop, Open or decisions. */
 function ReadOnlyMark() {
+  const locale = useLocale();
+  const copy = sideChatCopy(locale);
   return (
     <span
       className="mr-1 inline-flex shrink-0 items-center gap-1.5 text-small-body text-muted-foreground"
       data-testid="side-subagent-native-badge"
     >
       <Eye aria-hidden="true" className="size-3.5" />
-      {SIDE_CHAT_COPY.readOnly}
-      <HelpTip label={SIDE_CHAT_COPY.readOnlyHint}>{SIDE_CHAT_COPY.readOnlyHint}</HelpTip>
+      {copy.readOnly}
+      <HelpTip label={copy.readOnlyHint}>{copy.readOnlyHint}</HelpTip>
     </span>
   );
 }
@@ -34,12 +37,14 @@ function ReadOnlyMark() {
  * read-only and offers no control.
  */
 export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
+  const locale = useLocale();
+  const copy = sideChatCopy(locale);
   const { sideTitle, navigation, onBack, onHide } = props;
   const { subagent, delegated, target, stoppable, stop } = useSideSubagentDrillIn(props);
   return (
     <SessionSideHeaderRow onHide={onHide} testId="side-subagent-header">
       <SessionSideHeaderButton
-        label={`${SIDE_CHAT_COPY.backTo} ${sideTitle}`}
+        label={`${copy.backTo} ${sideTitle}`}
         onClick={onBack}
         testId="side-subagent-back"
       >
@@ -49,7 +54,7 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
       {stoppable ? (
         <SessionSideHeaderButton
           disabled={stop.pending}
-          label={SIDE_CHAT_COPY.stopSubagent}
+          label={copy.stopSubagent}
           onClick={stop.stop}
           testId="side-subagent-stop"
         >
@@ -58,7 +63,7 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
       ) : null}
       {target ? (
         <SessionSideHeaderButton
-          label={SIDE_CHAT_COPY.openSubagent}
+          label={copy.openSubagent}
           onClick={() => navigation.openSession(target, { newWindow: false })}
           testId="side-subagent-open"
         >

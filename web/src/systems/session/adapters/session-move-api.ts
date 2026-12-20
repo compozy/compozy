@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiErrorCode, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
@@ -71,7 +73,11 @@ export function throwSessionMoveError(response: Response, body: unknown, fallbac
 
 function requireMoveData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
-    throw new SessionMoveApiError(`${fallback}: empty response`, response.status, null);
+    throw new SessionMoveApiError(
+      m.session_api_fallback_empty_response({ fallback }, { locale: getLocale() }),
+      response.status,
+      null
+    );
   }
   return data;
 }
@@ -85,7 +91,7 @@ export async function previewSessionMove(
   body: SessionMovePreflightRequest,
   signal?: AbortSignal
 ): Promise<SessionMovePreflightResponse> {
-  const fallback = "Couldn't check the computers";
+  const fallback = m.session_api_couldnt_check_the_computers({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST("/api/session-moves/preflight", {
     body,
     signal,
@@ -99,7 +105,7 @@ export async function startSessionMove(
   body: StartSessionMoveRequest,
   signal?: AbortSignal
 ): Promise<StartSessionMoveResponse> {
-  const fallback = "Couldn't start the move";
+  const fallback = m.session_api_couldnt_start_the_move({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST("/api/session-moves", { body, signal });
   if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
   return requireMoveData(data, response, fallback);
@@ -110,7 +116,7 @@ export async function fetchSessionMove(
   moveId: string,
   signal?: AbortSignal
 ): Promise<SessionMoveStatusResponse> {
-  const fallback = "Couldn't read the move";
+  const fallback = m.session_api_couldnt_read_the_move({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/session-moves/{move_id}", {
     params: { path: { move_id: moveId } },
     signal,
@@ -128,7 +134,7 @@ export async function resolveSessionMoveChain(
   sessionId: string,
   signal?: AbortSignal
 ): Promise<SessionMoveLocationResponse> {
-  const fallback = "Couldn't find where the session moved";
+  const fallback = m.session_api_couldnt_find_where_the_session_moved({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/session-moves/resolve", {
     params: { query: { computer, session_id: sessionId } },
     signal,
@@ -142,7 +148,7 @@ export async function cancelSessionMove(
   moveId: string,
   signal?: AbortSignal
 ): Promise<CancelSessionMoveResponse> {
-  const fallback = "Couldn't cancel the move";
+  const fallback = m.session_api_couldnt_cancel_the_move({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST("/api/session-moves/{move_id}/cancel", {
     params: { path: { move_id: moveId } },
     signal,
@@ -160,7 +166,7 @@ export async function confirmSessionMoveWriters(
   body: ConfirmSessionMoveRequest,
   signal?: AbortSignal
 ): Promise<SessionMoveStatusResponse> {
-  const fallback = "Couldn't confirm the move";
+  const fallback = m.session_api_couldnt_confirm_the_move({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST("/api/session-moves/{move_id}/confirm", {
     params: { path: { move_id: moveId } },
     body,
@@ -179,7 +185,7 @@ export async function dismissSessionMoveRequest(
   body: DismissSessionMoveRequest,
   signal?: AbortSignal
 ): Promise<DismissSessionMoveResponse> {
-  const fallback = "Couldn't dismiss the move request";
+  const fallback = m.session_api_couldnt_dismiss_the_move_request({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST(
     "/api/session-moves/requests/{request_id}/dismiss",
     { params: { path: { request_id: requestId } }, body, signal }

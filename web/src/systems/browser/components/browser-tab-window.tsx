@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import type { RefObject } from "react";
 import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
 import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
@@ -25,6 +27,8 @@ import { ElectronBrowserHost } from "./electron-browser-host";
 type WindowProps = { app: BrowserWindowOptions; tab: BrowserTab };
 type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
+  const locale = useLocale();
+
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
   const { page, takeControl } = useBrowserPageFocus(
@@ -32,11 +36,11 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
     view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
   );
   useTopbarSlot({
-    tabLabel: tab.load_error?.url || tab.title || "Browser",
+    tabLabel: tab.load_error?.url || tab.title || m.browser_browser({}, { locale }),
     status: tab.vault_tainted ? (
-      <Pill>Vault protected</Pill>
+      <Pill>{m.browser_vault_protected({}, { locale })}</Pill>
     ) : view.remote ? (
-      <Pill form="plain">Streamed</Pill>
+      <Pill form="plain">{m.browser_streamed({}, { locale })}</Pill>
     ) : undefined,
     toolbar: (
       <BrowserChromeBar
@@ -50,7 +54,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
     <>
       {view.chrome.loading && (
         <Progress
-          aria-label="Loading page"
+          aria-label={m.browser_loading_page({}, { locale })}
           value={null}
           className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
         />

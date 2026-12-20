@@ -236,14 +236,16 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
           { workspace_id: "", facets: facet(3) },
         ],
       },
-      { workspaces, lens: { profile: "default" } }
+      { workspaces, lens: { profile: "default" } },
+      "en"
     );
     expect(groups.map(group => group.key)).toEqual(["user", "project:ws-beta", "project:ws-alpha"]);
 
     const withSoloInstance = withInstanceProjectGroups(
       groups.filter(group => group.key !== "project:ws-alpha"),
       ["ws-alpha"],
-      { workspaces, lens: { profile: "default" }, ready: true }
+      { workspaces, lens: { profile: "default" }, ready: true },
+      "en"
     );
     expect(withSoloInstance.map(group => group.key)).toEqual([
       "user",
@@ -254,7 +256,8 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
 
     const viewGroups = projectGroupsForView(
       groups.filter(group => group.key !== "project:ws-beta"),
-      { workspaces, lens: { profile: "default" }, showEmpty: true }
+      { workspaces, lens: { profile: "default" }, showEmpty: true },
+      "en"
     );
     expect(viewGroups.map(group => group.key)).toEqual([
       "user",
@@ -291,7 +294,11 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
         later: 0,
       },
     };
-    const togetherGroups = buildTogetherProjectGroups([togetherSource], { profile: "default" });
+    const togetherGroups = buildTogetherProjectGroups(
+      [togetherSource],
+      { profile: "default" },
+      "en"
+    );
     expect(togetherGroups.map(group => group.scope.kind)).toEqual(["user", "project"]);
   });
 });

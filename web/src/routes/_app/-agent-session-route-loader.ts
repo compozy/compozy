@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
@@ -97,7 +98,7 @@ export async function prefetchAgentSessionRoute({
 
   await settleRouteQueries([
     queryClient.ensureInfiniteQueryData(
-      sessionTranscriptOptions(ownership.ownerWorkspaceId, sessionId)
+      sessionTranscriptOptions(ownership.ownerWorkspaceId, sessionId, undefined, getLocale())
     ),
   ]);
 
@@ -122,7 +123,9 @@ async function resolveForeignSession(
       queryClient.ensureQueryData(sessionAcrossProfilesOptions(sessionId))
     );
     await settleRouteQueries([
-      queryClient.ensureInfiniteQueryData(sessionTranscriptOptions(owner.workspaceId, sessionId)),
+      queryClient.ensureInfiniteQueryData(
+        sessionTranscriptOptions(owner.workspaceId, sessionId, undefined, getLocale())
+      ),
     ]);
     return {
       status: "loaded",

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,10 +19,10 @@ import (
 const serviceInstallVerb = "install"
 
 var (
-	errLocalDaemonAlreadyRunning = errors.New("cli: daemon already running")
+	errLocalDaemonAlreadyRunning = cliErrorf("cli: daemon already running")
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
-	errServiceDaemonChanged      = errors.New("cli: the user service daemon changed before attachment. Retry bootstrap")
-	errServiceDidNotStart        = errors.New(
+	errServiceDaemonChanged      = cliErrorf("cli: the user service daemon changed before attachment. Retry bootstrap")
+	errServiceDidNotStart        = cliErrorf(
 		"cli: the user service did not start a daemon for this home. Check the service manager log",
 	)
 )
@@ -71,7 +72,7 @@ func serviceVerb(
 			}
 			result, err := run(manager, cmd.Context())
 			if err != nil {
-				return err
+				return serviceOperationError(err)
 			}
 			if name == serviceInstallVerb && result.Installed {
 				probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
@@ -95,13 +96,13 @@ func serviceVerb(
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				switch {
 				case result.Warning == service.NoManager:
-					return "This computer has no supported user service manager.", nil
+					return humanLabel("This computer has no supported user service manager."), nil
 				case result.Running:
-					return fmt.Sprintf("CompozyOS service is running (%s).", result.Manager), nil
+					return fmt.Sprintf(humanLabel("CompozyOS service is running (%s)."), result.Manager), nil
 				case result.Installed:
-					return "CompozyOS service is installed and stopped.", nil
+					return humanLabel("CompozyOS service is installed and stopped."), nil
 				default:
-					return "CompozyOS service is not installed.", nil
+					return humanLabel("CompozyOS service is not installed."), nil
 				}
 			}})
 		}}
@@ -115,7 +116,12 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 	}
 	registration, err := manager.Registration(ctx)
 	if err != nil {
-		return false, writeBootstrapFailure(e.cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
+		return false, writeBootstrapFailure(
+			e.cmd,
+			bootstrapPhaseResolve,
+			bootstrapProbeUnavailable,
+			serviceOperationError(err),
+		)
 	}
 	if !registration.Enabled {
 		return false, nil
@@ -152,8 +158,9 @@ func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (boo
 				e.options.minimumRuntime,
 				e.options.appVersion,
 			); err != nil {
-				err = fmt.Errorf(
-					"cli: wait for active turns to end, stop the user service, and reopen the desktop app: %w", err,
+				err = wrapCLIError(
+					"cli: wait for active turns to end, stop the user service, and reopen the desktop app",
+					err,
 				)
 				return true, writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeListeningUnhealthy, err)
 			}
@@ -188,7 +195,7 @@ func (e *bootstrapExecution) startOrWaitForService(
 			}
 		}
 		if err := manager.Start(ctx); err != nil {
-			return DaemonStatus{}, err
+			return DaemonStatus{}, serviceOperationError(err)
 		}
 	}
 	return e.waitForUserService(ctx, probe, manager)
@@ -284,7 +291,7 @@ func checkedServicePID(
 ) (int, error) {
 	pid, err := manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err := daemonInfo(paths, deps)
 	if err != nil || !running || info.PID == pid {
@@ -293,7 +300,7 @@ func checkedServicePID(
 	// The manager can replace its process between the PID and discovery reads.
 	pid, err = manager.MainPID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, serviceOperationError(err)
 	}
 	info, running, err = daemonInfo(paths, deps)
 	if err == nil && running && info.PID != pid {
@@ -324,4 +331,32 @@ func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 	default:
 		return err
 	}
+}
+
+// Only the service manager supplies these operation labels. Keep paths and
+// errors from the operating system verbatim.
+func serviceOperationError(err error) error {
+	if !usePortuguese() || !strings.HasPrefix(err.Error(), "service: ") {
+		return err
+	}
+	return &cliContextError{cause: err, render: func(format OutputFormat) string {
+		if format != OutputHuman {
+			return err.Error()
+		}
+		cause := errors.Unwrap(err)
+		if cause == nil {
+			return humanLabel(err.Error())
+		}
+		label, found := strings.CutSuffix(err.Error(), ": "+cause.Error())
+		if !found {
+			return err.Error()
+		}
+		for _, prefix := range []string{"service: create directory for ", "service: write "} {
+			if path, ok := strings.CutPrefix(label, prefix); ok {
+				label = fmt.Sprintf(humanLabel(prefix+"%s"), path)
+				return label + ": " + humanCLIErrorText(cause)
+			}
+		}
+		return humanLabel(label) + ": " + humanCLIErrorText(cause)
+	}}
 }

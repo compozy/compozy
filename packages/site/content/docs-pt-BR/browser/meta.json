@@ -1,0 +1,5 @@
+{
+    "title": "Navegador integrado",
+    "icon": "AppWindow",
+    "pages": ["index", "automation", "settings"]
+}

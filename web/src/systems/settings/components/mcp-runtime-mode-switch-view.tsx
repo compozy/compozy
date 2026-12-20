@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { cn, Switch } from "@compozy/ui";
@@ -22,10 +24,16 @@ export function MCPRuntimeModeSwitchView({
   pending = false,
   error,
   onCheckedChange,
-  label = "Use in CompozyOS sessions",
+  label: providedLabel,
   className,
   "data-testid": testId,
 }: MCPRuntimeModeSwitchViewProps) {
+  const locale = useLocale();
+  const label =
+    providedLabel === undefined
+      ? m.settings_mcp_use_in_compozyos_sessions({}, { locale })
+      : providedLabel;
+
   const errorId = useId();
   return (
     <span
@@ -39,7 +47,10 @@ export function MCPRuntimeModeSwitchView({
         <Switch
           aria-busy={pending || undefined}
           aria-describedby={error ? errorId : undefined}
-          aria-label={`Use ${runtimeName}'s own MCP servers in CompozyOS sessions`}
+          aria-label={m.settings_mcp_use_runtime_name_s_own_mcp_servers_in(
+            { runtime_name: runtimeName },
+            { locale }
+          )}
           checked={checked}
           data-testid={testId}
           disabled={pending}

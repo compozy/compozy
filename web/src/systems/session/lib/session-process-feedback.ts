@@ -1,3 +1,5 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
 
 import type { SessionProcessResult } from "../adapters/session-processes-api";
@@ -47,18 +49,24 @@ export function processTreeResults(
 /** One toast per stop, naming each tree the daemon refused by its lead command. */
 export function reportProcessStop(
   results: readonly SessionProcessResult[],
-  trees: readonly SessionProcessTree[]
+  trees: readonly SessionProcessTree[],
+  locale: Locale
 ): void {
   const grouped = processTreeResults(results, trees);
   const commands = new Map(
     grouped.map(({ result, tree }) => [
       processIdentity(result),
-      tree ? processCommandLabel(tree.lead) : `pid ${result.pid}`,
+      tree
+        ? processCommandLabel(tree.lead)
+        : m.session_management_pid_pid({ pid: result.pid }, { locale }),
     ])
   );
   const report = processStopReport(
     grouped.map(({ result }) => result),
-    result => commands.get(processIdentity(result)) ?? `pid ${result.pid}`
+    result =>
+      commands.get(processIdentity(result)) ??
+      m.session_management_pid_pid({ pid: result.pid }, { locale }),
+    locale
   );
   const options = report.description ? { description: report.description } : undefined;
   if (report.tone === "success") toast.success(report.title, options);

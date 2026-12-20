@@ -13,6 +13,8 @@
  *   - Inner function declarations
  *
  * Does NOT count:
+ *   - Locale reads (useLocale and its site alias useSiteLocale). The active
+ *     language is a render input like a prop. It adds no behavior to the component.
  *   - Inline JSX callbacks (onClick={() => ...})
  *   - Callbacks passed directly to hooks (useEffect(() => ..., []))
  *   - Functions defined inside nested scopes
@@ -34,6 +36,16 @@ function isHookCall(node) {
     return callee.property.name === "use" || /^use[A-Z]/.test(callee.property.name);
   }
   return false;
+}
+
+// Hooks that only read a render input. They do not add behavior to a component.
+const RENDER_INPUT_HOOKS = new Set(["useLocale", "useSiteLocale"]);
+
+function isBehaviorHookCall(node) {
+  if (!isHookCall(node)) return false;
+  const callee = node.callee;
+  const name = callee.type === "Identifier" ? callee.name : callee.property.name;
+  return !RENDER_INPUT_HOOKS.has(name);
 }
 
 const WRAPPER_NAMES = new Set(["forwardRef", "memo", "React.forwardRef", "React.memo"]);
@@ -249,7 +261,7 @@ const maxComponentComplexity = {
 
       // --- Count hook calls ---
       CallExpression(node) {
-        if (isHookCall(node) && isDirectChildOfCurrentComponent(node)) {
+        if (isBehaviorHookCall(node) && isDirectChildOfCurrentComponent(node)) {
           getCurrentComponent().hooks++;
         }
       },

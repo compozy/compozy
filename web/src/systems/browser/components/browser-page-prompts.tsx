@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import { useProfileActionScope } from "../hooks/use-browser-window-actions";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import {
@@ -32,6 +35,8 @@ interface PagePromptsProps extends BrowserPagePromptOptions {
   onDismissMenu?: () => void;
 }
 export function BrowserPagePrompts(props: PagePromptsProps) {
+  const locale = useLocale();
+
   const { tab, menu, send, onDismissMenu } = props;
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
@@ -63,7 +68,7 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
           value: entry.value,
           selector: menu.selector,
         });
-        if (!sent) toast.error("The page disconnected. Try again.");
+        if (!sent) toast.error(m.browser_the_page_disconnected_try_again({}, { locale }));
       }}
     />
   );
@@ -98,12 +103,14 @@ interface PromptView {
 }
 
 function PromptError({ error, onRefresh }: Pick<PromptView, "error" | "onRefresh">) {
+  const locale = useLocale();
+
   if (!error) return null;
   return (
     <div role="alert" className="flex items-center gap-2 text-small-body text-destructive">
       <span className="flex-1">{error}</span>
       <Button type="button" variant="secondary" size="sm" onClick={onRefresh}>
-        Refresh
+        {m.browser_refresh({}, { locale })}
       </Button>
     </div>
   );
@@ -114,23 +121,32 @@ function promptCopy(
   host: string,
   auth: boolean,
   credentialsAvailable: boolean,
-  canOpenStreamed: boolean
+  canOpenStreamed: boolean,
+  locale: Locale = getLocale()
 ) {
   if (auth) {
     const challenge = browserLocation(dialog.message).host;
-    const title = challenge ? "Sign in to " + challenge : "Sign in";
-    if (credentialsAvailable) return { title, description: "Enter your username and password." };
+    const title = challenge
+      ? m.browser_sign_in_to_host({ host: challenge }, { locale })
+      : m.browser_sign_in({}, { locale });
+    if (credentialsAvailable)
+      return { title, description: m.browser_enter_your_username_and_password({}, { locale }) };
     const description = canOpenStreamed
-      ? "Open a streamed Incognito tab to sign in. It does not share cookies with “This computer”."
-      : "The sign-in address is unavailable. Cancel and reload the page.";
+      ? m.browser_open_a_streamed_incognito_tab_to_sign_in({}, { locale })
+      : m.browser_the_sign_in_address_is_unavailable_cancel_and({}, { locale });
     return { title, description };
   }
   if (dialog.type === "beforeunload") {
-    return { title: "Leave this page?", description: "You may lose unsaved changes." };
+    return {
+      title: m.browser_leave_this_page({}, { locale }),
+      description: m.browser_you_may_lose_unsaved_changes({}, { locale }),
+    };
   }
   return {
-    title: host ? host + " says" : "Page message",
-    description: dialog.message || "This page needs your response.",
+    title: host
+      ? m.browser_host_says({ host }, { locale })
+      : m.browser_page_message({}, { locale }),
+    description: dialog.message || m.browser_this_page_needs_your_response({}, { locale }),
   };
 }
 
@@ -151,6 +167,8 @@ export function BrowserPageDialog({
   answer: (form?: FormData) => void;
   onOpenStreamed?: () => void;
 }) {
+  const locale = useLocale();
+
   const unavailable = auth && !credentialsAvailable;
   const leaving = dialog.type === "beforeunload";
   const alertOnly = dialog.type === "alert";
@@ -159,7 +177,8 @@ export function BrowserPageDialog({
     host,
     auth,
     credentialsAvailable,
-    Boolean(onOpenStreamed)
+    Boolean(onOpenStreamed),
+    locale
   );
   return (
     <Dialog
@@ -188,16 +207,16 @@ export function BrowserPageDialog({
                 disabled={busy}
                 autoComplete="off"
                 name="username"
-                aria-label="Username"
-                placeholder="Username"
+                aria-label={m.browser_username({}, { locale })}
+                placeholder={m.browser_username({}, { locale })}
               />
               <Input
                 disabled={busy}
                 type="password"
                 autoComplete="off"
                 name="password"
-                aria-label="Password"
-                placeholder="Password"
+                aria-label={m.browser_password({}, { locale })}
+                placeholder={m.browser_password({}, { locale })}
               />
             </>
           )}
@@ -205,7 +224,7 @@ export function BrowserPageDialog({
             <Input
               disabled={busy}
               name="prompt"
-              aria-label="Response"
+              aria-label={m.browser_response({}, { locale })}
               defaultValue={dialog.default_prompt}
             />
           )}
@@ -213,18 +232,22 @@ export function BrowserPageDialog({
           <DialogFooter>
             {!alertOnly && (
               <Button type="button" variant="ghost" disabled={busy} onClick={() => answer()}>
-                {leaving ? "Stay" : "Cancel"}
+                {leaving ? m.browser_stay({}, { locale }) : m.browser_cancel({}, { locale })}
               </Button>
             )}
             {unavailable ? (
               onOpenStreamed && (
                 <Button type="button" disabled={busy} onClick={onOpenStreamed}>
-                  Open streamed
+                  {m.browser_open_streamed({}, { locale })}
                 </Button>
               )
             ) : (
               <Button type="submit" disabled={busy}>
-                {auth ? "Sign in" : leaving ? "Leave" : "OK"}
+                {auth
+                  ? m.browser_sign_in({}, { locale })
+                  : leaving
+                    ? m.browser_leave({}, { locale })
+                    : m.browser_ok({}, { locale })}
               </Button>
             )}
           </DialogFooter>
@@ -245,7 +268,11 @@ export function BrowserFileChooser({
   chooser: BrowserTab["pending_file_choosers"][number];
   upload: (files: File[]) => void;
 }) {
-  const label = chooser.multiple ? "Choose files" : "Choose a file";
+  const locale = useLocale();
+
+  const label = chooser.multiple
+    ? m.browser_choose_files({}, { locale })
+    : m.browser_choose_a_file({}, { locale });
   return (
     <Dialog
       open
@@ -256,10 +283,12 @@ export function BrowserFileChooser({
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
-            {host ? "Share files with " + host + "?" : "Share files with this page?"}
+            {host
+              ? m.browser_share_files_with_host({ host }, { locale })
+              : m.browser_share_files_with_this_page({}, { locale })}
           </DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            Only select files you want to share.
+            {m.browser_only_select_files_you_want_to_share({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <label
@@ -271,7 +300,9 @@ export function BrowserFileChooser({
             if (!busy && files.length) upload(files);
           }}
         >
-          {chooser.multiple ? "Drop files here" : "Drop a file here"}
+          {chooser.multiple
+            ? m.browser_drop_files_here({}, { locale })
+            : m.browser_drop_a_file_here({}, { locale })}
           <Input
             disabled={busy}
             aria-label={label}
@@ -288,7 +319,7 @@ export function BrowserFileChooser({
         <PromptError error={error} onRefresh={onRefresh} />
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => upload([])}>
-            Cancel
+            {m.browser_cancel({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -307,6 +338,8 @@ export function BrowserPageOptions({
   onSelect: (index: number) => void;
   onDismiss: () => void;
 }) {
+  const locale = useLocale();
+
   const [measure, box] = useMeasure<HTMLDivElement>();
   const frame = browserFrameRect(box, viewport, 1);
   const selected = menu.options.findIndex(entry => entry.selected);
@@ -323,7 +356,7 @@ export function BrowserPageOptions({
     >
       <div ref={measure} className="pointer-events-none absolute inset-0">
         <SelectTrigger
-          aria-label="Page options"
+          aria-label={m.browser_page_options({}, { locale })}
           className="absolute size-px min-w-0 border-0 p-0 opacity-0 data-[size=default]:h-px"
           style={{
             left: frame.left + ((menu.x ?? 0) * frame.width) / Math.max(1, viewport.width),
@@ -355,14 +388,20 @@ export function ProfileActionDialog({
   tab: BrowserTab;
   view: BrowserWindowState;
 }) {
+  const locale = useLocale();
+
   const clear = view.confirm === "clear";
   const preview = useProfileActionScope(app, tab.browser_profile, clear);
-  const profile = tab.browser_profile === "default" ? "Default" : view.chrome.profile;
+  const profile =
+    tab.browser_profile === "default" ? m.browser_default({}, { locale }) : view.chrome.profile;
   const action = view.profileAction;
   const disabled =
     !preview.count || !profile || Boolean(preview.error) || view.locked || action.isPending;
   const error = action.error
-    ? action.error.message + " Some tabs may have changed. Check Browser before you retry."
+    ? m.browser_error_some_tabs_may_have_changed_check_browser(
+        { error: action.error.message },
+        { locale }
+      )
     : preview.error;
   return (
     <BrowserProfileConfirm
@@ -402,38 +441,49 @@ export function BrowserProfileConfirm({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const affected = (count ?? 0) + " " + (count === 1 ? "tab" : "tabs");
+  const locale = useLocale();
+
+  const affected =
+    count === 1
+      ? m.browser_count_tab({ count }, { locale })
+      : m.browser_count_tabs({ count: count ?? 0 }, { locale });
   const description = clear
-    ? "This closes " +
-      affected +
-      " in " +
-      profile +
-      " and removes cookies, site storage and cache. You will need to sign in again."
-    : "This reloads " +
-      affected +
-      " in " +
-      profile +
-      ". Cookies move with the profile. Local storage and IndexedDB remain separate.";
+    ? m.browser_this_closes_tabs_in_profile_and_removes_cookies(
+        { tabs: affected, profile: profile ?? "" },
+        { locale }
+      )
+    : m.browser_this_reloads_tabs_in_profile_cookies_move_with(
+        { tabs: affected, profile: profile ?? "" },
+        { locale }
+      );
   return (
     <ConfirmDialog
       open
       onOpenChange={open => {
         if (!open && !pending) onClose();
       }}
-      title={clear ? "Clear browser data?" : "Switch all tabs in this browser profile?"}
+      title={
+        clear
+          ? m.browser_clear_browser_data({}, { locale })
+          : m.browser_switch_all_tabs_in_this_browser_profile({}, { locale })
+      }
       description={
         count != null && profile
           ? description
           : error
             ? undefined
-            : "Checking which tabs use this profile…"
+            : m.browser_checking_which_tabs_use_this_profile({}, { locale })
       }
-      note="Save changes on each page before you continue."
+      note={m.browser_save_changes_on_each_page_before_you_continue({}, { locale })}
       noteTone="warning"
       tone={clear ? "destructive" : "warning"}
-      cancelLabel="Cancel"
+      cancelLabel={m.browser_cancel({}, { locale })}
       confirmLabel={
-        clear ? "Clear data" : "Move " + affected + (desktop ? " to streamed" : " to this computer")
+        clear
+          ? m.browser_clear_data({}, { locale })
+          : desktop
+            ? m.browser_move_tabs_to_streamed({ tabs: affected }, { locale })
+            : m.browser_move_tabs_to_this_computer({ tabs: affected }, { locale })
       }
       isPending={pending}
       confirmButtonProps={{ disabled }}

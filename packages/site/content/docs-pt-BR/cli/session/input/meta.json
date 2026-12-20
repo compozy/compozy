@@ -1,0 +1,4 @@
+{
+    "title": "Entrada",
+    "pages": ["index", "cancel", "clear", "edit", "list", "steer"]
+}

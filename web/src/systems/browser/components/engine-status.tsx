@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/browser";
 import {
   Alert,
   AlertDescription,
@@ -20,21 +22,26 @@ export function EngineProgress({
   bytes_downloaded: number;
   bytes_total: number;
 }) {
+  const locale = useLocale();
+
   const known = bytes_total > 0;
   return (
     <Progress
       value={known ? Math.min(100, (bytes_downloaded * 100) / bytes_total) : null}
       className="w-full"
-      aria-label="Installing Chromium"
+      aria-label={m.browser_installing_chromium({}, { locale })}
     >
-      <ProgressLabel>Installing Chromium</ProgressLabel>
+      <ProgressLabel>{m.browser_installing_chromium({}, { locale })}</ProgressLabel>
       {known && (
         <ProgressValue>
           {() =>
-            Math.floor(bytes_downloaded / 1048576) +
-            " MB of " +
-            Math.ceil(bytes_total / 1048576) +
-            " MB"
+            m.browser_done_mb_of_total_mb(
+              {
+                done: Math.floor(bytes_downloaded / 1048576),
+                total: Math.ceil(bytes_total / 1048576),
+              },
+              { locale }
+            )
           }
         </ProgressValue>
       )}
@@ -43,12 +50,14 @@ export function EngineProgress({
 }
 
 export function HostSetup({ cause, command }: { cause?: string; command: string }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="warning">
       <AlertTriangle />
-      <AlertTitle>Browser needs one setup step</AlertTitle>
+      <AlertTitle>{m.browser_browser_needs_one_setup_step({}, { locale })}</AlertTitle>
       <AlertDescription>
-        {cause} Run this command on the host computer.
+        {cause} {m.browser_run_this_command_on_the_host_computer({}, { locale })}
         <div className="mt-3 flex items-center gap-2 rounded-md bg-sunken p-2">
           <code className="min-w-0 flex-1 break-words text-fg">{command}</code>
           <Tooltip>
@@ -57,13 +66,15 @@ export function HostSetup({ cause, command }: { cause?: string; command: string 
                 <Button
                   variant="quiet"
                   size="icon-sm"
-                  aria-label="Copy setup command"
+                  aria-label={m.browser_copy_setup_command({}, { locale })}
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(command);
-                      toast.success("Command copied");
+                      toast.success(m.browser_command_copied({}, { locale }));
                     } catch {
-                      toast.error("Could not copy the command. Select the text to copy it.");
+                      toast.error(
+                        m.browser_could_not_copy_the_command_select_the_text({}, { locale })
+                      );
                     }
                   }}
                 >
@@ -71,7 +82,7 @@ export function HostSetup({ cause, command }: { cause?: string; command: string 
                 </Button>
               }
             />
-            <TooltipContent>Copy setup command</TooltipContent>
+            <TooltipContent>{m.browser_copy_setup_command({}, { locale })}</TooltipContent>
           </Tooltip>
         </div>
       </AlertDescription>

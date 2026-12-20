@@ -1,0 +1,43 @@
+---
+title: "compozy daemon"
+description: "Gerenciar o daemon do CompozyOS"
+---
+
+## compozy daemon
+
+Gerenciar o daemon do CompozyOS
+
+### Opções
+
+```
+  -h, --help   ajuda para daemon
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                | Descrição                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| [compozy daemon bootstrap](/docs/cli/daemon/bootstrap) | Localizar, provisionar e iniciar o runtime do desktop                    |
+| [compozy daemon profile](/docs/cli/daemon/profile)     | Capturar um perfil do runtime pelo socket local do daemon (experimental) |
+| [compozy daemon restart](/docs/cli/daemon/restart)     | Reiniciar o daemon local do CompozyOS                                    |
+| [compozy daemon start](/docs/cli/daemon/start)         | Iniciar o daemon do CompozyOS                                            |
+| [compozy daemon stop](/docs/cli/daemon/stop)           | Parar o daemon do CompozyOS                                              |

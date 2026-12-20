@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -278,14 +280,14 @@ function laneSessions(workspaceId: string, column: SessionBoardColumnId) {
     .map(session => ({ ...session, workspace_id: workspaceId }));
 }
 
-function projectLane(workspaceId: string): SessionsBoardLane {
+function projectLane(workspaceId: string, locale: Locale): SessionsBoardLane {
   const columns = Object.keys(SESSIONS_BOARD_SESSIONS) as SessionBoardColumnId[];
   const total = columns.reduce((sum, id) => sum + laneSessions(workspaceId, id).length, 0);
   return {
     group: {
       key: `project:${workspaceId}`,
       kind: "project",
-      badge: workspaceBadgeIdentity(workspaceId, LANE_NAMES),
+      badge: workspaceBadgeIdentity(workspaceId, LANE_NAMES, locale),
       total,
       working: laneSessions(workspaceId, "working").length,
       needsYou: laneSessions(workspaceId, "needs_you").length,
@@ -345,11 +347,15 @@ export const GroupedByProject: Story = {
     board: {
       ...sessionsBoardView(),
       columns: [],
-      lanes: LANE_WORKSPACES.map(projectLane),
       groupBy: "project",
       groupByOptions: ["none", "project"],
     },
     actions: CARD_ACTIONS,
+  },
+  render: function ProjectBoard(args) {
+    const locale = useLocale();
+    const lanes = LANE_WORKSPACES.map(id => projectLane(id, locale));
+    return <SessionsBoard {...args} board={{ ...args.board, lanes }} />;
   },
   parameters: storybookMswParameters({ session: laneHandlers }),
 };

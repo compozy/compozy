@@ -1,3 +1,6 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 import { lazy, Suspense, useState } from "react";
 
@@ -14,19 +17,23 @@ const LazyDesktopsOverview = lazy(() =>
   import("./desktops-overview").then(module => ({ default: module.DesktopsOverview }))
 );
 
-function overviewState(input: {
-  hydration: "pending" | "live" | "degraded";
-  activeDesktopId: string | null;
-  desktops: readonly DesktopOverviewItem[];
-  conflictMessage: string | null;
-  diagnosticMessage: string | null;
-}): DesktopsOverviewState {
+function overviewState(
+  input: {
+    hydration: "pending" | "live" | "degraded";
+    activeDesktopId: string | null;
+    desktops: readonly DesktopOverviewItem[];
+    conflictMessage: string | null;
+    diagnosticMessage: string | null;
+  },
+  locale: Locale = getLocale()
+): DesktopsOverviewState {
   if (input.conflictMessage) return { status: "conflict", message: input.conflictMessage };
   if (input.hydration === "pending") return { status: "loading" };
   if (input.hydration === "degraded" && input.desktops.length === 0) {
     return {
       status: "error",
-      message: input.diagnosticMessage ?? "The saved window layout is unavailable.",
+      message:
+        input.diagnosticMessage ?? m.shell_the_saved_window_layout_is_unavailable({}, { locale }),
     };
   }
   return {
@@ -73,6 +80,7 @@ export function DesktopManagerSurfaces({
   onResolveConflict,
   className,
 }: DesktopManagerSurfacesProps) {
+  const locale = useLocale();
   // Keep command-progress subscriptions here instead of rerendering the shared shell.
   const model = useDesktopManagerSurfaces();
   // The overview portals into this host, which the shell places over the tab bar and the desk;
@@ -96,15 +104,18 @@ export function DesktopManagerSurfaces({
     win.app === "session" && win.instanceKey
       ? sessionById.get(sessionWindowLookupKey(win))
       : undefined;
-  const overview = overviewState({
-    hydration: model.hydration,
-    activeDesktopId: model.activeDesktopId,
-    desktops,
-    conflictMessage: model.conflict
-      ? "Your desktops changed somewhere else. Reload to see the latest."
-      : null,
-    diagnosticMessage: model.diagnostic?.message ?? null,
-  });
+  const overview = overviewState(
+    {
+      hydration: model.hydration,
+      activeDesktopId: model.activeDesktopId,
+      desktops,
+      conflictMessage: model.conflict
+        ? m.shell_your_desktops_changed_somewhere_else_reload_to_see({}, { locale })
+        : null,
+      diagnosticMessage: model.diagnostic?.message ?? null,
+    },
+    locale
+  );
 
   return (
     <>

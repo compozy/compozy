@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   QueryClient,
   QueryClientProvider,
@@ -3321,6 +3322,30 @@ describe("SessionList Pinned", () => {
     vi.unstubAllGlobals();
   });
 
+  it("Should keep the pin, title, and fold key while translating the header", () => {
+    const previous = getLocalePreference();
+    const toggleGroup = vi.fn();
+    try {
+      setLocalePreference("en");
+      renderList({ sessions: [], view: { ...view, pinned: pinnedRead([pinned]), toggleGroup } });
+      const section = screen.getByTestId("session-sidebar-pinned");
+      expect(section).toHaveAccessibleName("Pinned");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(section).toHaveAccessibleName("Fixadas");
+      expect(within(section).getByTestId("session-sidebar-session-pinned")).toHaveTextContent(
+        "Launch plan"
+      );
+      fireEvent.click(screen.getByTestId("session-sidebar-pinned-toggle"));
+      expect(toggleGroup).toHaveBeenCalledExactlyOnceWith("pinned");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should list pinned sessions above the list and show no empty state below them", async () => {
     const user = userEvent.setup();
     const toggleGroup = vi.fn();
@@ -3875,6 +3900,27 @@ describe("SessionList row copy actions", () => {
     await chooseItem(user, screen.getByRole("menuitem", { name: "Copy title" }));
     expect(writeText).toHaveBeenLastCalledWith("Stopped work");
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Title copied"));
+  });
+
+  it("Should confirm a Portuguese title copy without translating the session title", async () => {
+    const previous = getLocalePreference();
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const success = vi.spyOn(toast, "success");
+    try {
+      setLocalePreference("pt-BR");
+      renderList();
+      fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-stopped"));
+      const menu = await screen.findByRole("menu");
+      await openSubmenu(user, within(menu).getByRole("menuitem", { name: "Copiar" }));
+      await chooseItem(user, await screen.findByRole("menuitem", { name: "Copiar título" }));
+      expect(writeText).toHaveBeenLastCalledWith("Stopped work");
+      await waitFor(() => expect(success).toHaveBeenLastCalledWith("Título copiado"));
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should copy the session's branch name from Copy ▸", async () => {
@@ -5511,7 +5557,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "", facets: facet(1) },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
   const grouped = (overrides: Partial<SessionListViewModel> = {}) =>
     sessionListViewFixture({
@@ -5990,7 +6037,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -6007,7 +6055,8 @@ describe("SessionList breadth and Group by", () => {
       projectSessionGroup(
         "ws-alpha",
         { all: total, working: 0, needs_you: 0 },
-        { workspaces: WORKSPACES, lens: { profile: "default" } }
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
       );
     const list = renderList({ sessions: [], view: grouped({ groups: [alpha(1)] }) });
     expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
@@ -6021,7 +6070,8 @@ describe("SessionList breadth and Group by", () => {
     const empty = projectSessionGroup(
       "ws-gamma",
       { all: 0, working: 0, needs_you: 0 },
-      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } }
+      { workspaces: [{ id: "ws-gamma", name: "Gamma" }], lens: { profile: "default" } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ groups: [empty], showEmptyProjects: true }) });
 
@@ -6083,7 +6133,8 @@ describe("SessionList breadth and Group by", () => {
           { workspace_id: "ws-beta", facets: { ...facet(4, 2), working: 3 } },
         ],
       },
-      { workspaces: WORKSPACES, lens: { profile: "default" } }
+      { workspaces: WORKSPACES, lens: { profile: "default" } },
+      "en"
     );
     renderList({
       sessions: [],
@@ -6196,7 +6247,8 @@ describe("SessionList breadth and Group by", () => {
   it("Should split a project group under All profiles into profile pairs", async () => {
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     expect(groups[0]!.pair).toBeNull();
     renderList({
@@ -6273,7 +6325,8 @@ describe("SessionList breadth and Group by", () => {
     const user = userEvent.setup();
     const groups = projectSessionGroups(
       { by_workspace: [{ workspace_id: "ws-alpha", facets: facet(2) }] },
-      { workspaces: WORKSPACES, lens: { all_profiles: true } }
+      { workspaces: WORKSPACES, lens: { all_profiles: true } },
+      "en"
     );
     renderList({ sessions: [], view: grouped({ aggregate: true, scopeLabel: null, groups }) });
 
@@ -6333,11 +6386,16 @@ describe("SessionList breadth and Group by", () => {
 
   it("Should drag a remote group row into a folder on the same computer", async () => {
     listedFolders.set("ws-alpha", [{ ...FOLDER, name: "Remote folder", profile_id: "default" }]);
-    const remote = projectSessionGroup("ws-alpha", facet(1), {
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const remote = projectSessionGroup(
+      "ws-alpha",
+      facet(1),
+      {
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups: [remote] }) });
 
     const source = await screen.findByTestId("session-sidebar-session-a1");
@@ -6362,12 +6420,16 @@ describe("SessionList breadth and Group by", () => {
   });
 
   it("Should omit controller project mutations from a synthesized empty remote project header", async () => {
-    const groups = projectGroupsForView([], {
-      showEmpty: true,
-      workspaces: WORKSPACES,
-      lens: { profile: "default" },
-      computerId: "cmp_remote",
-    });
+    const groups = projectGroupsForView(
+      [],
+      {
+        showEmpty: true,
+        workspaces: WORKSPACES,
+        lens: { profile: "default" },
+        computerId: "cmp_remote",
+      },
+      "en"
+    );
     renderList({ sessions: [], view: grouped({ groups }) });
 
     const toggle = await screen.findByTestId("session-sidebar-group-project:ws-alpha");

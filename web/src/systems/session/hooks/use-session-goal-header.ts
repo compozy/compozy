@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_actions";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useRef } from "react";
@@ -41,6 +43,8 @@ export function useSessionGoalHeader(
     readOnly?: boolean;
   } = {}
 ) {
+  const locale = useLocale();
+
   const { enabled = true, onPrefillComposer, stream = true, readOnly = false } = options;
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
@@ -53,13 +57,13 @@ export function useSessionGoalHeader(
   const snapshot = query.data?.goal ?? null;
   const continuationDisabledReason =
     options.sessionState === "stopping"
-      ? "Wait for the session to stop. Send a message to reopen it, then resume the goal."
+      ? m.session_actions_wait_for_the_session_to_stop_send_a({}, { locale })
       : options.stopping
-        ? "Wait for the current work to stop before continuing this goal."
+        ? m.session_actions_wait_for_the_current_work_to_stop_before({}, { locale })
         : options.sessionState === "starting"
-          ? "Wait for the session to finish starting before continuing this goal."
+          ? m.session_actions_wait_for_the_session_to_finish_starting_before({}, { locale })
           : options.sessionState !== "active"
-            ? "Send a message to reopen this session, then resume the goal."
+            ? m.session_actions_send_a_message_to_reopen_this_session_then({}, { locale })
             : undefined;
 
   useLoopStream(workspaceId, snapshot?.run_id ?? "", {
@@ -116,7 +120,8 @@ export function useSessionGoalHeader(
       applyResult(next);
       if (next.outcome === "error") {
         throw new Error(
-          describeGoalCommandFailure(next.reason_code) ?? "Couldn't update the goal. Try again."
+          describeGoalCommandFailure(next.reason_code, locale) ??
+            m.session_actions_couldnt_update_the_goal_try_again({}, { locale })
         );
       }
       // A terminal frame can race the HTTP response; reread after installing its receipt.

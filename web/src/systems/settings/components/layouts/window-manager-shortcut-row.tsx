@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive, CircleOff, Plus, RotateCcw, TriangleAlert } from "@compozy/ui/icons";
 
 import { Button, MonoId, Pill, TableCell, TableRow, cn } from "@compozy/ui";
@@ -52,8 +54,16 @@ function shortcutRowState(row: ShortcutTableRow, recording: boolean) {
 }
 
 function ShortcutChord({ row, recording }: { row: ShortcutTableRow; recording: boolean }) {
-  if (recording) return <span className="text-form-label text-fg">Press keys…</span>;
-  if (row.unbound) return <RowFlag kind="unbound">unbound</RowFlag>;
+  const locale = useLocale();
+
+  if (recording)
+    return (
+      <span className="text-form-label text-fg">
+        {m.settings_layout_press_keys({}, { locale })}
+      </span>
+    );
+  if (row.unbound)
+    return <RowFlag kind="unbound">{m.settings_layout_unbound({}, { locale })}</RowFlag>;
   return <ShortcutBindingKeys bindings={row.bindings} overridden={row.overridden} />;
 }
 
@@ -63,10 +73,12 @@ function ShortcutBindingCell({
   busy,
   onRecord,
 }: Pick<WindowManagerShortcutRowProps, "row" | "recording" | "busy" | "onRecord">) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col items-start gap-1">
       <button
-        aria-label={`${row.title} shortcut`}
+        aria-label={m.settings_layout_title_shortcut({ title: row.title }, { locale })}
         className={cn(
           "inline-flex min-h-control-compact shrink-0 items-center rounded-pill px-2.5",
           "bg-surface-2 transition-colors duration-base ease-out hover:bg-selected motion-reduce:transition-none",
@@ -84,15 +96,15 @@ function ShortcutBindingCell({
       </button>
       {row.retired ? (
         <>
-          <RowFlag kind="retired">retired</RowFlag>
+          <RowFlag kind="retired">{m.settings_layout_retired({}, { locale })}</RowFlag>
           <p className="max-w-64 text-form-hint wrap-anywhere whitespace-normal text-muted-foreground">
-            This action was retired with tabs and splits, so the shortcut does nothing. Remove it.
+            {m.settings_layout_this_action_was_retired_with_tabs_and_splits({}, { locale })}
           </p>
         </>
       ) : null}
       {row.dormantReason !== null ? (
         <>
-          <RowFlag kind="dormant">dormant</RowFlag>
+          <RowFlag kind="dormant">{m.settings_layout_dormant({}, { locale })}</RowFlag>
           <p className="max-w-64 text-form-hint wrap-anywhere whitespace-normal text-muted-foreground">
             {row.dormantReason}
           </p>
@@ -124,10 +136,15 @@ function ShortcutActions({
   onRecord,
   onReset,
 }: Pick<WindowManagerShortcutRowProps, "row" | "busy" | "onRecord" | "onReset">) {
+  const locale = useLocale();
+
   return (
     <div className="inline-flex items-center gap-0.5">
       <Button
-        aria-label={`Add an alternate shortcut for ${row.title}`}
+        aria-label={m.settings_layout_add_an_alternate_shortcut_for_title(
+          { title: row.title },
+          { locale }
+        )}
         className={cn("pointer-coarse:size-10", row.retired && "invisible")}
         disabled={busy || row.retired}
         size="icon-xs"
@@ -140,8 +157,14 @@ function ShortcutActions({
       <Button
         aria-label={
           row.retired
-            ? `Remove the retired shortcut for ${row.title}`
-            : `Reset ${row.title} to its default shortcut`
+            ? m.settings_layout_remove_the_retired_shortcut_for_title(
+                { title: row.title },
+                { locale }
+              )
+            : m.settings_layout_reset_title_to_its_default_shortcut(
+                { title: row.title },
+                { locale }
+              )
         }
         className={cn("pointer-coarse:size-10", !row.overridden && "invisible")}
         data-testid={`shortcut-reset-${row.commandId}`}

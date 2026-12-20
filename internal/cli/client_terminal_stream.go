@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -74,12 +73,12 @@ func (c *daemonClient) attachTerminalOnce(
 		if response != nil {
 			return options.AfterSeq, readAndCloseStreamHandshakeError(response)
 		}
-		return options.AfterSeq, fmt.Errorf("cli: dial terminal stream: %w", err)
+		return options.AfterSeq, wrapCLIError("cli: dial terminal stream", err)
 	}
 	defer func() {
 		closeErr := conn.Close()
 		if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-			returnErr = errors.Join(returnErr, fmt.Errorf("cli: close terminal stream: %w", closeErr))
+			returnErr = errors.Join(returnErr, wrapCLIError("cli: close terminal stream", closeErr))
 		}
 	}()
 	return runTerminalClientStreamWithInput(
@@ -108,7 +107,7 @@ func (c *daemonClient) mintTerminalTicket(ctx context.Context, workspace, id, mo
 		return "", err
 	}
 	if strings.TrimSpace(response.Ticket) == "" {
-		return "", terminalPermanentError(errors.New("cli: terminal ticket response is empty"))
+		return "", terminalPermanentError(cliErrorf("cli: terminal ticket response is empty"))
 	}
 	return response.Ticket, nil
 }
@@ -119,7 +118,7 @@ func (c *daemonClient) terminalStreamTarget(
 	options TerminalAttachOptions,
 ) (string, http.Header, error) {
 	if strings.TrimSpace(ticket) == "" {
-		return "", nil, terminalPermanentError(errors.New("cli: terminal attach ticket is required"))
+		return "", nil, terminalPermanentError(cliErrorf("cli: terminal attach ticket is required"))
 	}
 	base, err := c.target.websocketBaseURL()
 	if err != nil {
@@ -199,7 +198,7 @@ func runTerminalClientStreamWithInput(
 				returnErr = nil
 			}
 			if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-				returnErr = errors.Join(returnErr, fmt.Errorf("cli: close terminal input stream: %w", closeErr))
+				returnErr = errors.Join(returnErr, wrapCLIError("cli: close terminal input stream", closeErr))
 			}
 		}
 	}()
@@ -218,7 +217,7 @@ func runTerminalClientStreamWithInput(
 		case read := <-serverReads:
 			if read.err != nil {
 				serverReadFailed = true
-				return afterSeq, fmt.Errorf("cli: read terminal stream: %w", read.err)
+				return afterSeq, wrapCLIError("cli: read terminal stream", read.err)
 			}
 			done, err := handleTerminalServerFrame(
 				conn, &writes, output, read.frame, &ackPending, &afterSeq, &attachedSeq,

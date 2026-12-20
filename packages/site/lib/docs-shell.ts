@@ -13,7 +13,8 @@ import {
   sectionHeads,
   type DocsSection,
 } from "@/lib/docs-navigation";
-import { docsSource } from "@/lib/source";
+import type { Locale } from "@compozy/i18n";
+import { docsFor } from "@/lib/localized-source";
 
 /** A sidebar row: a page, a folder (with its landing page as `url`), or a labeled separator. */
 export interface DocsNavNode {
@@ -164,11 +165,14 @@ export function buildDocsShell(tree: Root, info: (url: string) => PageInfo): Doc
   };
 }
 
-let shell: DocsShell | null = null;
+const shells = new Map<Locale, DocsShell>();
 
 /** The shell model of the real docs, built on first use. */
-export function getDocsShell(): DocsShell {
-  shell ??= buildDocsShell(docsSource.pageTree, url => {
+export function getDocsShell(locale: Locale = "en"): DocsShell {
+  const cached = shells.get(locale);
+  if (cached) return cached;
+  const docsSource = docsFor(locale);
+  const shell = buildDocsShell(docsSource.pageTree, url => {
     const slug = url
       .replace(/^\/docs\/?/, "")
       .split("/")
@@ -176,6 +180,7 @@ export function getDocsShell(): DocsShell {
     const page = docsSource.getPage(slug);
     return page ? { title: page.data.title, description: page.data.description ?? "" } : undefined;
   });
+  shells.set(locale, shell);
   return shell;
 }
 

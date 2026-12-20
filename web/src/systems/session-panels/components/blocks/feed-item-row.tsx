@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Marker, Pill } from "@compozy/ui";
 import { Info, TriangleAlert, OctagonX, CircleCheck, FileText, Link2 } from "@compozy/ui/icons";
 
@@ -38,15 +40,17 @@ export interface PanelFeedItemRowProps {
 
 /** Time only; the full date shows on hover, and the day divider carries the day. */
 function FeedClock({ iso }: { iso: string | undefined }) {
+  const locale = useLocale();
+
   const ms = iso ? Date.parse(iso) : Number.NaN;
   if (!Number.isFinite(ms)) return null;
   return (
     <time
       className="text-micro text-subtle tabular-nums"
       dateTime={iso}
-      title={formatMessageTimestampFull(ms)}
+      title={formatMessageTimestampFull(ms, locale)}
     >
-      {formatMessageTimestamp(ms)}
+      {formatMessageTimestamp(ms, locale)}
     </time>
   );
 }
@@ -147,6 +151,8 @@ function FeedItemMedia({
 }
 
 function TraceButton({ row, onTrace }: Pick<PanelFeedItemRowProps, "row" | "onTrace">) {
+  const locale = useLocale();
+
   const number = row.number;
   if (number === null || !onTrace) return null;
   return (
@@ -155,12 +161,14 @@ function TraceButton({ row, onTrace }: Pick<PanelFeedItemRowProps, "row" | "onTr
       size="xs"
       variant="quiet"
       className="gap-1 text-muted-foreground hover:text-brand-strong"
-      aria-label={`Trace citations for #${number}`}
-      title="Trace citations"
+      aria-label={m.panels_trace_citations_for_number({ number }, { locale })}
+      title={m.panels_trace_citations({}, { locale })}
       onClick={event => onTrace(number, event.currentTarget)}
     >
       <Link2 aria-hidden="true" className="size-3" />
-      <span className="hidden @min-[27rem]/work-panel:inline">Trace</span>
+      <span className="hidden @min-[27rem]/work-panel:inline">
+        {m.panels_trace({}, { locale })}
+      </span>
     </Button>
   );
 }

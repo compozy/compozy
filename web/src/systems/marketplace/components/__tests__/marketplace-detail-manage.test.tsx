@@ -1,6 +1,7 @@
 // Invariant: installed extension details preserve management, runtime evidence, and dev-overlay protection.
 // Owner: Marketplace installed-detail composition; canonical suite: marketplace-detail-manage.test.tsx.
 // HTTP, EventSource, and the profile-dialog navigation command are the mocked I/O boundaries.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -8,7 +9,7 @@ import {
   createMemoryHistory,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
@@ -429,6 +430,27 @@ describe("Marketplace installed-detail management", () => {
     expect(within(profiles).getByText("Dormant")).toBeInTheDocument();
     await user.click(within(profiles).getByRole("button", { name: "Create profile" }));
     expect(mocks.openProfileDialog).toHaveBeenCalledWith({ flow: "create", profile: "growth" });
+  });
+
+  it("Should translate an absent restart delay and retain the extension profile ID", async () => {
+    const previous = getLocalePreference();
+    try {
+      const user = userEvent.setup();
+      await renderDetail(extensionDetailData());
+      const advanced = await openRailCard(user, "Advanced");
+      expect(within(advanced).getByTestId("extension-restart-backoff")).toHaveTextContent("none");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(within(advanced).getByTestId("extension-restart-backoff")).toHaveTextContent(
+        "nenhuma"
+      );
+      expect(within(advanced).getByRole("region", { name: "Pacote" })).toHaveTextContent("default");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should report crash-loop counters, integrity evidence, and the log stream state", async () => {

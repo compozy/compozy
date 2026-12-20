@@ -1,3 +1,5 @@
+import { type Locale, getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -76,7 +78,7 @@ export function createSessionPermissionDecisionLogic() {
         enqueue.effect(() => {
           console.error("Failed to submit permission decision", event.error);
           notifyUser({
-            message: permissionDecisionFailureMessage(event.error),
+            message: permissionDecisionFailureMessage(event.error, getLocale()),
             tone: "error",
           });
         });
@@ -86,13 +88,13 @@ export function createSessionPermissionDecisionLogic() {
   });
 }
 
-function permissionDecisionFailureMessage(error: Error): string {
+function permissionDecisionFailureMessage(error: Error, locale: Locale): string {
   const terminal = terminalPermissionFailure(error);
   if (terminal === "expired")
-    return "This permission request expired. The action was not approved.";
+    return m.session_actions_this_permission_request_expired_the_action_was_not({}, { locale });
   if (terminal === "canceled")
-    return "This permission request was canceled. The action was not approved.";
-  return "Failed to send permission response. The agent may continue waiting.";
+    return m.session_actions_this_permission_request_was_canceled_the_action_was({}, { locale });
+  return m.session_actions_failed_to_send_permission_response_the_agent_may({}, { locale });
 }
 
 function terminalPermissionFailure(error: Error): "expired" | "canceled" | null {
@@ -118,13 +120,15 @@ function enqueueDecision(
       trigger.decisionResolved({ requestId });
     } catch (error) {
       trigger.decisionFailed({
-        error: normalizePermissionError(error),
+        error: normalizePermissionError(error, getLocale()),
         requestId,
       });
     }
   });
 }
 
-function normalizePermissionError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Failed to submit permission decision");
+function normalizePermissionError(error: unknown, locale: Locale): Error {
+  return error instanceof Error
+    ? error
+    : new Error(m.session_actions_failed_to_submit_permission_decision({}, { locale }));
 }

@@ -1136,3 +1136,109 @@ func (c *mcpApprovalCommandClient) SetSettingsMCPApproval(
 		},
 	}, nil
 }
+
+func TestMCPApprovalLanguage(t *testing.T) {
+	t.Run("Should localize consent and revocation without replacing identities", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		allowed := formatMCPApprovalOutput("active", "failed", "running", false)
+		revoked := formatMCPApprovalOutput("active", "failed", "running", true)
+		if !strings.Contains(allowed, "active autorizado em failed para o perfil running") ||
+			!strings.Contains(allowed, "próxima mensagem") ||
+			!strings.Contains(revoked, "active revogada em failed para o perfil running") ||
+			!strings.Contains(revoked, "próxima chamada") {
+			t.Fatalf("allowed = %q, revoked = %q", allowed, revoked)
+		}
+	})
+}
+
+func TestMCPAuthStatusLanguage(t *testing.T) {
+	t.Run("Should format scopes, expiration and refresh failures in both human views", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := mcpAuthStatus("active", "user", "", true, new(fixedTestNow))
+		status.Inherited = true
+		status.ExpiresAt = new(fixedTestNow)
+		status.Scopes = []string{"read", "active"}
+		status.Diagnostic = "the provider ended this sign-in (HTTP 400 invalid_grant); sign in again"
+		status.LastRefreshFailure = &contract.SettingsMCPAuthRefreshFailurePayload{
+			HTTPStatus: 400, OAuthError: "invalid_grant", GrantRejected: true, OccurredAt: fixedTestNow,
+		}
+		detail := mcpAuthStatusBundle(status)
+		for _, bundle := range []outputBundle{detail, mcpAuthStatusListBundle([]SettingsMCPAuthStatusRecord{status})} {
+			got, err := bundle.human()
+			if err != nil || !strings.Contains(got, "usuário (herdado)") || !strings.Contains(got, "autenticado") ||
+				!strings.Contains(got, "03/04/2026 12:00:00") ||
+				!strings.Contains(got, "o provider encerrou este login (HTTP 400 invalid_grant)") {
+				t.Fatalf("status = %q, %v", got, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "authenticated") || !strings.Contains(toon, status.Diagnostic) ||
+				!strings.Contains(toon, fixedTestNow.Format(time.RFC3339)) {
+				t.Fatalf("auth TOON = %q, %v", toon, err)
+			}
+		}
+		got, err := detail.human()
+		if err != nil || !strings.Contains(got, "read, active") ||
+			!strings.Contains(got, "HTTP 400 invalid_grant, login encerrado pelo provider em 03/04/2026") {
+			t.Fatalf("auth detail = %q, %v", got, err)
+		}
+	})
+	t.Run("Should preserve opaque diagnostics that match unrelated labels", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := mcpAuthStatus("fixture", "user", "", false, nil)
+		status.Diagnostic = "running"
+		got, err := mcpAuthStatusBundle(status).human()
+		if err != nil || !strings.Contains(got, "login necessário") || !strings.Contains(got, "running") {
+			t.Fatalf("auth detail = %q, %v", got, err)
+		}
+	})
+}
+
+func TestMCPAuthLoginLanguage(t *testing.T) {
+	t.Run("Should translate only human prompts and keep the redirect private", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const url = "https://auth.example/authorize?state=active"
+		client := &stubClient{
+			getSettingsMCPAuthStatusFn: func(
+				context.Context, SettingsMCPAuthTarget,
+			) (SettingsMCPAuthStatusRecord, error) {
+				return mcpAuthStatus("active", "user", "", false, nil), nil
+			},
+			beginSettingsMCPAuthFn: func(
+				context.Context, SettingsMCPAuthTarget, SettingsMCPAuthBeginRequest,
+			) (SettingsMCPAuthBeginRecord, error) {
+				return SettingsMCPAuthBeginRecord{AuthorizationURL: url, ManualSupported: true}, nil
+			},
+		}
+		for _, tc := range []struct{ format, open, paste string }{
+			{"human", "Abra esta URL para autorizar active:", "Cole a URL completa"},
+			{"json", "Open this URL to authorize active:", "Paste the full"},
+		} {
+			stdout, stderr, err := executeMCPAuthCommandWithInput(
+				t, newWorkspaceTestDeps(t, client), "private-code\n",
+				"mcp", "auth", "login", "active", "--manual", "-o", tc.format,
+			)
+			if err == nil || err.Error() != "cli: authorization redirect URL must be absolute" ||
+				!strings.Contains(stderr, tc.open+"\n"+url) || !strings.Contains(stderr, tc.paste) ||
+				strings.Contains(stdout+stderr, "private-code") {
+				t.Fatalf("%s login = %q, %q, %v", tc.format, stdout, stderr, err)
+			}
+			if got := humanCLIErrorText(err); got != "cli: a URL de redirecionamento da autorização deve ser absoluta" {
+				t.Fatalf("redirect error = %q", got)
+			}
+		}
+	})
+	t.Run("Should preserve timeout causes and localize joined input failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		err := errors.Join(
+			mcpAuthorizationTimeoutError(context.DeadlineExceeded),
+			wrapMCPAuthInputDeadlineError("reset", cause),
+		)
+		got := humanCLIErrorText(err)
+		if !errors.Is(err, cause) || !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(got, "o tempo limite da autorização MCP expirou") ||
+			!strings.Contains(got, "redefinir o prazo da entrada de autorização MCP: running") {
+			t.Fatalf("timeout = %q, %v", got, err)
+		}
+	})
+}

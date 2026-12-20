@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, Plus, Zap } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -42,14 +44,18 @@ export function LoopStartBindingsPanel({
   triggers,
   isLoading = false,
 }: LoopStartBindingsPanelProps) {
+  const locale = useLocale();
+
   const counts = countLoopBindings(bindings.length, jobs, triggers);
   return (
     <LoopRailSection
       data-testid="loop-start-bindings"
       // "Manual only" would be a claim about a read that has not answered yet.
-      gist={isLoading ? <SkeletonText className="ml-auto w-24" /> : bindingsGist(counts.total)}
+      gist={
+        isLoading ? <SkeletonText className="ml-auto w-24" /> : bindingsGist(counts.total, locale)
+      }
       icon={<Zap aria-hidden="true" className="size-3.5" />}
-      title="Automations"
+      title={m.loops_automations_2({}, { locale })}
     >
       <div className="[&>*:first-child]:border-t-0">
         {counts.paginated && counts.hasMore ? (
@@ -57,7 +63,8 @@ export function LoopStartBindingsPanel({
             className="border-t border-line-soft px-4 py-2 text-form-hint text-faint"
             data-testid="loop-bindings-progress"
           >
-            Showing {counts.loaded} of {counts.total}
+            {m.loops_showing({}, { locale })} {counts.loaded} {m.loops_of({}, { locale })}{" "}
+            {counts.total}
           </p>
         ) : null}
         <LoopBindingsList bindings={bindings} isLoading={isLoading} />
@@ -81,9 +88,11 @@ function LoopBindingsList({
   bindings: readonly LoopBindingRow[];
   isLoading: boolean;
 }) {
+  const locale = useLocale();
+
   if (isLoading) {
     return (
-      <SkeletonRegion label="Loading automations">
+      <SkeletonRegion label={m.loops_loading_automations({}, { locale })}>
         {placeholderSlots("binding", 2).map(slot => (
           <div
             aria-hidden="true"
@@ -103,7 +112,7 @@ function LoopBindingsList({
         className="border-t border-line-soft px-4 py-3 text-form-hint leading-relaxed text-subtle"
         data-testid="loop-bindings-empty"
       >
-        Runs only when you start it.
+        {m.loops_runs_only_when_you_start_it({}, { locale })}
       </p>
     );
   }
@@ -111,6 +120,8 @@ function LoopBindingsList({
 }
 
 function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
+  const locale = useLocale();
+
   return (
     <div
       className="border-t border-line-soft px-4 py-2.5"
@@ -119,7 +130,7 @@ function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
     >
       <div className="flex min-w-0 items-center gap-2">
         <StatusDot
-          label={binding.enabled ? "On" : "Off"}
+          label={binding.enabled ? m.loops_on({}, { locale }) : m.loops_off_2({}, { locale })}
           size="sm"
           tone={binding.enabled ? "success" : "faint"}
         />
@@ -131,7 +142,7 @@ function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
           {binding.name}
         </span>
         <Pill className="ms-auto shrink-0" size="xs" tone="neutral">
-          {bindingKindLabel(binding.kind)}
+          {bindingKindLabel(binding.kind, locale)}
         </Pill>
       </div>
       <div className="mt-1 ps-3.5 wrap-anywhere text-form-hint text-subtle">{binding.meta}</div>
@@ -155,21 +166,23 @@ function LoopBindingsLoadMore({
   jobs?: LoopBindingPagination;
   triggers?: LoopBindingPagination;
 }) {
+  const locale = useLocale();
+
   if (!jobs?.hasMore && !triggers?.hasMore) return null;
   return (
     <div className="flex flex-wrap gap-2 border-t border-line-soft px-4 py-2.5">
       {jobs?.hasMore ? (
         <LoadMoreButton
-          idleLabel="Load more schedules"
-          loadingLabel="Loading schedules…"
+          idleLabel={m.loops_load_more_schedules({}, { locale })}
+          loadingLabel={m.loops_loading_schedules({}, { locale })}
           pagination={jobs}
           testId="loop-bindings-load-more-jobs"
         />
       ) : null}
       {triggers?.hasMore ? (
         <LoadMoreButton
-          idleLabel="Load more event automations"
-          loadingLabel="Loading event automations…"
+          idleLabel={m.loops_load_more_event_automations({}, { locale })}
+          loadingLabel={m.loops_loading_event_automations({}, { locale })}
           pagination={triggers}
           testId="loop-bindings-load-more-triggers"
         />
@@ -214,6 +227,8 @@ function LoopBindingsFooter({
   loopName: string;
   total: number;
 }) {
+  const locale = useLocale();
+
   if (total > 0) {
     return (
       <div className="border-t border-line-soft px-2 py-1.5">
@@ -223,7 +238,7 @@ function LoopBindingsFooter({
           search={{ loop: loopName }}
           to="/automations"
         >
-          {bindingsGist(total)}
+          {bindingsGist(total, locale)}
           <ArrowRight aria-hidden="true" className="size-3" />
         </Link>
       </div>
@@ -233,7 +248,7 @@ function LoopBindingsFooter({
   return (
     <div className="flex items-center gap-1.5 border-t border-line-soft px-4 py-2.5 text-badge text-faint">
       <Plus aria-hidden="true" className="size-3" />
-      This Loop can only be started by hand.
+      {m.loops_this_loop_can_only_be_started_by_hand({}, { locale })}
     </div>
   );
 }

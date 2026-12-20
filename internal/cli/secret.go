@@ -57,9 +57,7 @@ func newSecretSetCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, secretMutationBundle(secretMutationRecord{
-				Ref: metadata.Ref, Profile: resolution.Profile.Name, Status: "saved",
-			}))
+			return writeCommandOutput(cmd, secretMutationBundle(resolution.Profile, parsed, metadata.Ref, "saved"))
 		},
 	}
 	cmd.Flags().BoolVar(&valueStdin, secretValueStdinFlag, false, "Read the secret value from stdin")
@@ -93,10 +91,7 @@ func newSecretRemoveCommand(deps commandDeps) *cobra.Command {
 			if err := client.DeleteVaultSecret(cmd.Context(), ref); err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, secretMutationBundle(secretMutationRecord{
-				Ref: ref, Profile: resolution.Profile.Name, Status: lifecycleRemovedKey,
-				Warnings: profileSecretRemovalWarnings(resolution.Profile, parsed),
-			}))
+			return writeCommandOutput(cmd, secretMutationBundle(resolution.Profile, parsed, ref, lifecycleRemovedKey))
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, yesFlagName, "y", false, "Confirm removal without prompting")
@@ -149,7 +144,7 @@ func parseSecretPath(path string) (parsedSecretPath, error) {
 	raw := strings.Trim(strings.TrimSpace(path), "/")
 	segments := strings.Split(raw, "/")
 	if len(segments) != 3 || (segments[0] != "providers" && segments[0] != "extensions") {
-		return parsedSecretPath{}, errors.New(
+		return parsedSecretPath{}, cliErrorf(
 			"cli: secret path must match providers/<provider>/<slot> or extensions/<extension>/<key>",
 		)
 	}
@@ -165,7 +160,7 @@ func readProfileSecretValue(
 ) (string, error) {
 	fromEnv = strings.TrimSpace(fromEnv)
 	if fromEnv != "" && valueStdin {
-		return "", errors.New("cli: --from-env and --value-stdin are mutually exclusive")
+		return "", cliErrorf("cli: --from-env and --value-stdin are mutually exclusive")
 	}
 	if fromEnv != "" {
 		if profileName != configDefaultKey {
@@ -179,14 +174,15 @@ func readProfileSecretValue(
 		}
 		value := deps.getenv(fromEnv)
 		if strings.TrimSpace(value) == "" {
-			return "", fmt.Errorf("cli: environment variable %q is empty or unset", fromEnv)
+			return "", cliErrorf("cli: environment variable %q is empty or unset", fromEnv)
 		}
 		return value, nil
 	}
 	if valueStdin {
 		return readVaultSecretStdin(cmd)
 	}
-	return newExtensionSecretReader(cmd.InOrStdin(), cmd.ErrOrStderr(), deps.inputIsTerminal).Read("Enter value")
+	reader := newExtensionSecretReader(cmd.InOrStdin(), cmd.ErrOrStderr(), deps.inputIsTerminal)
+	return reader.Read(commandLabel(cmd, "Enter value"))
 }
 
 func confirmProfileSecretRemoval(
@@ -204,7 +200,7 @@ func confirmProfileSecretRemoval(
 		return err
 	}
 	if mode != OutputHuman || deps.inputIsTerminal == nil || !deps.inputIsTerminal(cmd.InOrStdin()) {
-		return errors.New("cli: secret removal with owned work requires --yes")
+		return cliErrorf("cli: secret removal with owned work requires --yes")
 	}
 	provider := strings.TrimSpace(parsed.owner)
 	fallback := "future runs fall back to the user credential"
@@ -213,30 +209,30 @@ func confirmProfileSecretRemoval(
 	}
 	if _, err := fmt.Fprintf(
 		cmd.ErrOrStderr(),
-		"%s has %d work items that may use %s — %s. Remove? [y/N] ",
+		humanLabel("%s has %s %s — %s. Remove? [y/N] "),
 		profile.Name,
-		profile.WorkItems,
+		humanQuantity(int64(profile.WorkItems), "1 work item that may use", "%s work items that may use"),
 		provider,
-		fallback,
+		humanLabel(fallback),
 	); err != nil {
-		return fmt.Errorf("cli: write secret removal confirmation: %w", err)
+		return wrapCLIError("cli: write secret removal confirmation", err)
 	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("cli: read secret removal confirmation: %w", err)
+		return wrapCLIError("cli: read secret removal confirmation", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != yesFlagName {
-		return errors.New("cli: secret removal declined")
+	if !promptYes(answer) {
+		return cliErrorf("cli: secret removal declined")
 	}
 	return nil
 }
 
-func profileSecretRemovalWarnings(profile contract.Profile, parsed parsedSecretPath) []string {
+func (format OutputFormat) profileSecretRemovalWarnings(profile contract.Profile, parsed parsedSecretPath) []string {
 	if profile.WorkItems == 0 {
 		return nil
 	}
-	provider := "credential"
+	provider := format.label("credential")
 	if strings.TrimSpace(parsed.owner) != "" {
 		provider = strings.TrimSpace(parsed.owner)
 	}
@@ -244,27 +240,36 @@ func profileSecretRemovalWarnings(profile contract.Profile, parsed parsedSecretP
 	if profile.Name == configDefaultKey {
 		fallback = "future runs have no saved credential"
 	}
+	if format == OutputHuman && usePortuguese() && profile.WorkItems == 1 {
+		return []string{fmt.Sprintf(humanLabel("%s has 1 work item using %s — %s"),
+			profile.Name, provider, humanLabel(fallback))}
+	}
 	return []string{fmt.Sprintf(
-		"%s has %d work items using %s — %s",
+		format.label("%s has %s work items using %s — %s"),
 		profile.Name,
-		profile.WorkItems,
+		format.count(profile.WorkItems),
 		provider,
-		fallback,
+		format.label(fallback),
 	)}
 }
 
-func secretMutationBundle(record secretMutationRecord) outputBundle {
-	rows := []keyValue{
-		{Label: vaultRefValue, Value: record.Ref},
-		{Label: sessionProfileValue, Value: record.Profile},
-		{Label: vaultStatusValue, Value: record.Status},
-	}
-	if len(record.Warnings) > 0 {
-		rows = append(rows, keyValue{Label: "Warning", Value: strings.Join(record.Warnings, "; ")})
+func secretMutationBundle(profile contract.Profile, parsed parsedSecretPath, ref, status string) outputBundle {
+	record := secretMutationRecord{Ref: ref, Profile: profile.Name, Status: status}
+	if status == lifecycleRemovedKey {
+		record.Warnings = OutputJSON.profileSecretRemovalWarnings(profile, parsed)
 	}
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			rows := []keyValue{
+				{Label: vaultRefValue, Value: record.Ref},
+				{Label: sessionProfileValue, Value: record.Profile},
+				{Label: vaultStatusValue, Value: humanLabel(record.Status)},
+			}
+			if len(record.Warnings) > 0 {
+				warnings := OutputHuman.profileSecretRemovalWarnings(profile, parsed)
+				rows = append(rows, keyValue{Label: "Warning", Value: strings.Join(warnings, "; ")})
+			}
 			return renderHumanSection("Profile Secret", rows), nil
 		},
 		toon: func() (string, error) {

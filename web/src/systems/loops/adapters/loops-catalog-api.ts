@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import {
   apiClient,
   apiRequestFailed,
@@ -46,12 +48,20 @@ export async function listLoops(
 
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loops", response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loops({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch loops");
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loops({}, { locale: getLocale() })
+  );
 }
 
 export async function getLoop(
@@ -69,14 +79,23 @@ export async function getLoop(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_loop_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch loop "${name}"`).loop;
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_loop_name({ name }, { locale: getLocale() })
+  ).loop;
 }
 
 export async function createLoop(
@@ -93,15 +112,30 @@ export async function createLoop(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
-      throw new LoopsApiError(defaultApiErrorMessage("Loop already exists", response, error), 409);
+      throw new LoopsApiError(
+        defaultApiErrorMessage(
+          m.loops_loop_already_exists({}, { locale: getLocale() }),
+          response,
+          error
+        ),
+        409
+      );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to create loop", response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_create_loop({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to create loop").loop;
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_create_loop({}, { locale: getLocale() })
+  ).loop;
 }
 
 function isValidationResult(value: unknown): value is ValidateLoopResult {
@@ -125,27 +159,47 @@ export async function patchLoop(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     if (response.status === 409) {
       throw new LoopsApiError(
-        defaultApiErrorMessage(`Loop "${name}" was modified by another editor`, response, error),
+        defaultApiErrorMessage(
+          m.loops_loop_name_was_modified_by_another_editor({ name }, { locale: getLocale() }),
+          response,
+          error
+        ),
         409
       );
     }
     if (response.status === 422 && isValidationResult(error)) {
       const count = error.errors?.length ?? 0;
       throw new LoopValidationError(
-        `Publish rejected: ${name} has ${count} lint issue${count === 1 ? "" : "s"}`,
+        m.loops_publish_rejected_name_has_count_lint_issue_value(
+          {
+            name,
+            count,
+            value: count === 1 ? "" : "s",
+          },
+          { locale: getLocale() }
+        ),
         error
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to publish loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_publish_loop_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to publish loop "${name}"`).loop;
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_publish_loop_name({ name }, { locale: getLocale() })
+  ).loop;
 }
 
 export async function deleteLoop(
@@ -163,9 +217,14 @@ export async function deleteLoop(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to delete loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_delete_loop_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
@@ -189,12 +248,21 @@ export async function validateLoop(
 
   if (response.status === 422 && isValidationResult(error)) return error;
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }, { locale: getLocale() }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to validate loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_validate_loop_name({ name }, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to validate loop "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_validate_loop_name({ name }, { locale: getLocale() })
+  );
 }

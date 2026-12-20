@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 // Invariant: Setup labels key off the daemon `state`, saves only typed fields, and reports restart,
 // remaining missing inputs, daemon-env inputs and field errors (T-13).
 // Owner: the Setup dialog composition; HTTP is the mocked I/O boundary (MSW).
@@ -295,4 +297,24 @@ describe("ExtensionSetupDialog", () => {
     expect(screen.queryByTestId("extension-setup-remaining")).not.toBeInTheDocument();
     expect(screen.getByTestId("extension-setup-dialog")).toBeInTheDocument();
   });
+});
+
+it("Should preserve edited extension inputs when the language changes", async () => {
+  const previous = getLocalePreference();
+  try {
+    const { user } = await renderDialog();
+    const region = screen.getByTestId("extension-input-region");
+    await user.type(region, "west");
+    localeAct(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByTestId("extension-input-region")).toBe(region);
+    expect(region).toHaveValue("west");
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(requests.put).toHaveLength(0);
+  } finally {
+    localeAct(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

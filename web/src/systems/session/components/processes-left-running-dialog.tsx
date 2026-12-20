@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -47,6 +49,8 @@ function LeftRunningGroup({
   stopping: ReadonlySet<string> | null;
   onStop: (processes: readonly SessionProcessPayload[]) => void;
 }) {
+  const locale = useLocale();
+
   const trees = buildProcessTrees(sortSessionProcesses(group.items), group.trees);
   // One target per tree, its lead: the daemon stops each whole tree.
   const processes = trees.map(processTreeTarget);
@@ -54,18 +58,18 @@ function LeftRunningGroup({
   const locked = stopping !== null;
   return (
     <section
-      aria-label={name || "Deleted session"}
+      aria-label={name || m.session_dialogs_deleted_session({}, { locale })}
       className="flex flex-col gap-1"
       data-testid={`left-running-group-${group.session_id}`}
     >
       <div className="flex items-center gap-2 px-0.5">
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
           <span className="min-w-0 wrap-anywhere text-transcript-meta font-semibold text-fg-strong">
-            {name || "Deleted session"}
+            {name || m.session_dialogs_deleted_session({}, { locale })}
           </span>
           {name ? null : <MonoId value={group.session_id} />}
           <span className="shrink-0 text-transcript-caption text-faint">
-            {processCountLabel(trees.length)}
+            {processCountLabel(trees.length, locale)}
           </span>
         </span>
         {trees.length > 1 ? (
@@ -75,9 +79,12 @@ function LeftRunningGroup({
             size="xs"
             disabled={locked}
             onClick={() => onStop(processes)}
-            aria-label={`Stop all processes from ${name || "this deleted session"}`}
+            aria-label={m.session_dialogs_stop_all_processes_from_value(
+              { value: name || m.session_dialogs_this_deleted_session({}, { locale }) },
+              { locale }
+            )}
           >
-            Stop all
+            {m.session_dialogs_stop_all({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -106,6 +113,8 @@ export function ProcessesLeftRunningDialog({
   onStop,
   stopping = null,
 }: ProcessesLeftRunningDialogProps) {
+  const locale = useLocale();
+
   const all = groups.flatMap(group =>
     buildProcessTrees(group.items, group.trees).map(processTreeTarget)
   );
@@ -118,9 +127,9 @@ export function ProcessesLeftRunningDialog({
         data-testid="processes-left-running-dialog"
       >
         <DialogHeader className="shrink-0">
-          <DialogTitle>Processes left running</DialogTitle>
+          <DialogTitle>{m.session_dialogs_processes_left_running({}, { locale })}</DialogTitle>
           <DialogDescription>
-            Started by sessions that are no longer running. They keep running until you stop them.
+            {m.session_dialogs_started_by_sessions_that_are_no_longer_running({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
@@ -136,7 +145,9 @@ export function ProcessesLeftRunningDialog({
         </div>
         {treeCount > 1 && groups.length > 1 ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-            <Eyebrow>{processCountLabel(treeCount)} in total</Eyebrow>
+            <Eyebrow>
+              {processCountLabel(treeCount, locale)} {m.session_dialogs_in_total({}, { locale })}
+            </Eyebrow>
             <Button
               type="button"
               variant="destructive"
@@ -145,7 +156,9 @@ export function ProcessesLeftRunningDialog({
               onClick={() => onStop(all)}
               data-testid="left-running-stop-all"
             >
-              {anyStopping ? "Stopping…" : "Stop all"}
+              {anyStopping
+                ? m.session_dialogs_stopping({}, { locale })
+                : m.session_dialogs_stop_all({}, { locale })}
             </Button>
           </div>
         ) : null}
@@ -163,6 +176,8 @@ function LeftRunningBody({
   onStop,
   stopping,
 }: Omit<ProcessesLeftRunningDialogProps, "open" | "onOpenChange">) {
+  const locale = useLocale();
+
   if (!supported || groups.length === 0) {
     // The shared list owns the unsupported, loading, failed, and empty lines.
     return (
@@ -173,7 +188,7 @@ function LeftRunningBody({
         failed={failed}
         onRetry={onRetry}
         placeholderCount={3}
-        emptyLabel="Nothing was left running."
+        emptyLabel={m.session_dialogs_nothing_was_left_running({}, { locale })}
       />
     );
   }
@@ -187,7 +202,12 @@ function LeftRunningBody({
           onStop={onStop}
         />
       ))}
-      {failed ? <ProcessListNote message="Couldn't refresh processes." onRetry={onRetry} /> : null}
+      {failed ? (
+        <ProcessListNote
+          message={m.session_dialogs_couldnt_refresh_processes({}, { locale })}
+          onRetry={onRetry}
+        />
+      ) : null}
     </>
   );
 }

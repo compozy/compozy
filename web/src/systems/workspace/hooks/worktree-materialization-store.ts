@@ -36,13 +36,13 @@ type WorktreeMaterializationEvents = {
     worktree: WorktreePayload;
     cancel: (worktreeId: string) => Promise<void>;
   };
-  createFailed: { attempt: number; error: string };
+  createFailed: { attempt: number; error: string | undefined };
   cancelRequested: { execute: (worktreeId: string) => Promise<void> };
   retryRequested: {
     execute: (name: string) => Promise<WorktreePayload>;
     cancel: (worktreeId: string) => Promise<void>;
   };
-  failureObserved: { worktreeId: string; error: string };
+  failureObserved: { worktreeId: string; error: string | undefined };
   reset: {};
 };
 
@@ -70,7 +70,10 @@ export const worktreeMaterializationLogic = createStoreLogic<
             cancel: event.cancel,
           });
         } catch (cause) {
-          trigger.createFailed({ attempt, error: materializationError(cause) });
+          trigger.createFailed({
+            attempt,
+            error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
+          });
         }
       });
       return {
@@ -138,7 +141,10 @@ export const worktreeMaterializationLogic = createStoreLogic<
             cancel: event.cancel,
           });
         } catch (cause) {
-          trigger.createFailed({ attempt, error: materializationError(cause) });
+          trigger.createFailed({
+            attempt,
+            error: cause instanceof Error && cause.message.trim() ? cause.message : undefined,
+          });
         }
       });
       return {
@@ -159,9 +165,3 @@ export const worktreeMaterializationLogic = createStoreLogic<
     }),
   },
 });
-
-function materializationError(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== ""
-    ? error.message
-    : "Failed to create the worktree.";
-}

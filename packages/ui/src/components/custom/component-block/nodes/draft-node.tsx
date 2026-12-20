@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * `draft` node (AffectUI `email-draft-clean.tsx`): agent-written email, post, or message. Shows
  * hairline fields (`To`, `Subject`), a variant switch, and the markdown body. `ComponentBlock`
@@ -9,13 +11,14 @@ import { PillGroup } from "../../pill-group";
 import { useBlockDraft } from "../hooks/use-block-context";
 import type { DraftNode } from "../types";
 
-const KIND_LABELS: Record<DraftNode["props"]["kind"], string> = {
-  email: "Email draft",
-  post: "Post draft",
-  message: "Message draft",
-};
+const KIND_LABELS = {
+  email: m.ui_content_email_draft,
+  post: m.ui_content_post_draft,
+  message: m.ui_content_message_draft,
+} satisfies Record<DraftNode["props"]["kind"], () => string>;
 
 export function DraftNodeView({ kind, fields = [], body, variants = [] }: DraftNode["props"]) {
+  const locale = useLocale();
   const { selectedId, select } = useBlockDraft();
   const active = variants.find(variant => variant.id === selectedId) ?? variants[0];
   const shownBody = active?.body ?? body;
@@ -31,11 +34,13 @@ export function DraftNodeView({ kind, fields = [], body, variants = [] }: DraftN
         <div className="flex flex-col gap-2 border-b border-line-soft px-3.5 py-2.5">
           {switchable ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-eyebrow font-medium text-subtle">{KIND_LABELS[kind]}</span>
+              <span className="text-eyebrow font-medium text-subtle">
+                {KIND_LABELS[kind]({}, { locale })}
+              </span>
               {/* The header tint is surface-2, the PillGroup's own active plate. The active
                   variant steps up to `selected` so the choice reads as a neutral plate. */}
               <PillGroup
-                aria-label="Draft variant"
+                aria-label={m.ui_content_draft_variant({}, { locale })}
                 className="*:data-[active=true]:bg-selected *:data-[active=true]:text-fg-strong"
                 data-slot="component-block-draft-variants"
                 items={variants.map(variant => ({ value: variant.id, label: variant.label }))}

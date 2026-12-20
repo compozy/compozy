@@ -1,0 +1,64 @@
+---
+title: "compozy daemon profile"
+description: "Capturar um perfil do runtime pelo socket local do daemon (experimental)"
+---
+
+## compozy daemon profile
+
+Capturar um perfil do runtime pelo socket local do daemon (experimental)
+
+### Sinopse
+
+Capture cpu, heap, allocs, goroutine, mutex, block ou threadcreate em um arquivo .pprof bruto.
+Experimental. Somente UDS local. As capturas de CPU, mutex e block coletam amostras por 1 a 120 segundos.
+A amostragem de mutex/block só fica ativa durante a captura. Os perfis contêm pilhas do runtime,
+contagens e rótulos de ID, sem conteúdo de prompts ou arquivos. Capturas simultâneas de CPU retornam
+profile_busy. Perfis de snapshot recusam --seconds. Inspecione com go tool pprof. Use -tags
+para listar rótulos e -tagfocus session_id=\<id> para selecionar uma sessão ativa.
+
+```
+compozy daemon profile <kind> [flags]
+```
+
+### Exemplos
+
+```
+  compozy daemon profile cpu --seconds 30 --file cpu.pprof
+  compozy daemon profile heap --file heap.pprof
+  go tool pprof -top cpu.pprof
+  go tool pprof -http :0 cpu.pprof
+  go tool pprof -tagfocus session_id=sess-example cpu.pprof
+```
+
+### Opções
+
+```
+      --file string   Arquivo .pprof de destino (obrigatório)
+  -h, --help          ajuda para profile
+      --seconds int   Duração da captura para cpu, mutex e block (1–120 segundos) (padrão 30)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy daemon profile <kind> -o json
+```

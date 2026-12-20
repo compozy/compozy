@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Skeleton,
   SkeletonRegion,
@@ -138,9 +140,11 @@ export function SessionListSkeleton({
   className?: string;
   showLocation?: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading sessions"
+      label={m.session_sidebar_loading_sessions({}, { locale })}
       data-testid="session-list-skeleton"
       className={cn(SESSION_LIST_BODY_FRAME, className)}
     >
@@ -169,9 +173,11 @@ function SessionGroupHeaderSkeleton({ position }: { position: number }) {
 
 /** A group's rows while its page loads, under the group's own header, which is already real. */
 export function SessionGroupRowsSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading sessions"
+      label={m.session_sidebar_loading_sessions({}, { locale })}
       data-testid="session-list-group-skeleton"
       className="flex flex-col gap-1 pl-2.5"
     >
@@ -182,9 +188,11 @@ export function SessionGroupRowsSkeleton() {
 
 /** The groups themselves while their facets load: headers, each with its first rows. */
 export function SessionGroupsSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
-      label="Loading sessions"
+      label={m.session_sidebar_loading_sessions({}, { locale })}
       data-testid="session-list-groups-skeleton"
       className="flex flex-col gap-1"
     >
@@ -219,8 +227,10 @@ function SessionSubagentRowSkeleton({ position }: { position: number }) {
 
 /** `count` subagent rows on their parent's rail while its list loads, under one status region. */
 export function SessionSubagentRowsSkeleton({ count }: { count: number }) {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading subagents">
+    <SkeletonRegion label={m.session_sidebar_loading_subagents({}, { locale })}>
       {ROW_POSITIONS.slice(0, count).map(position => (
         <SessionSubagentRowSkeleton key={position} position={position} />
       ))}

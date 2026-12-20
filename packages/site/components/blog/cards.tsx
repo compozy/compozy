@@ -1,7 +1,9 @@
+import * as m from "@compozy/i18n/messages/site_blog";
+import type { Locale } from "@compozy/i18n";
 /** Composed covers: brand art, a number and the title set on it, so no post ships a bare image. */
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import type { PostAuthor } from "@/lib/blog";
 import { formatPostDate, type BlogEntry } from "@/lib/blog-index";
@@ -12,17 +14,27 @@ import { categoryLabel } from "./format";
 
 const LABEL = "font-mono text-[12.5px] text-fg/80";
 
-function CoverLabels({ entry }: { entry: BlogEntry }) {
+function CoverLabels({ entry, locale = "en" }: { entry: BlogEntry; locale?: Locale }) {
   return (
     <span className="absolute inset-x-6 top-5 flex items-center justify-between">
-      <span className={LABEL}>{categoryLabel(entry.category)}</span>
-      <span className={LABEL}>No. {entry.number}</span>
+      <span className={LABEL}>{categoryLabel(entry.category, locale)}</span>
+      <span className={LABEL}>
+        {m.site_blog_number({}, { locale })} {entry.number}
+      </span>
     </span>
   );
 }
 
 /** A portrait poster: the title lives on the cover. */
-export function PosterCard({ entry, className }: { entry: BlogEntry; className?: string }) {
+export function PosterCard({
+  entry,
+  className,
+  locale = "en",
+}: {
+  locale?: Locale;
+  entry: BlogEntry;
+  className?: string;
+}) {
   return (
     <Link
       href={entry.permalink}
@@ -37,7 +49,7 @@ export function PosterCard({ entry, className }: { entry: BlogEntry; className?:
         className="h-[62%]"
       />
       <span aria-hidden className="blog-shade absolute inset-0" />
-      <CoverLabels entry={entry} />
+      <CoverLabels locale={locale} entry={entry} />
       <span className="absolute inset-x-0 bottom-0 block p-6">
         <span className="block font-display text-[25px]/[1.14] tracking-[-0.02em] text-balance text-fg">
           {entry.title}
@@ -47,7 +59,7 @@ export function PosterCard({ entry, className }: { entry: BlogEntry; className?:
         </span>
         <span className="mt-5 flex items-center justify-between text-[13.5px] text-subtle">
           <span>
-            {formatPostDate(entry.date)} · {entry.minutes} min
+            {formatPostDate(entry.date, locale)} · {entry.minutes.toLocaleString(locale)} min
           </span>
           <ArrowRight
             aria-hidden
@@ -60,7 +72,15 @@ export function PosterCard({ entry, className }: { entry: BlogEntry; className?:
 }
 
 /** The lead story: art on one side, the pitch on the other. */
-export function LeadStory({ entry, author }: { entry: BlogEntry; author: PostAuthor }) {
+export function LeadStory({
+  entry,
+  author,
+  locale = "en",
+}: {
+  locale?: Locale;
+  entry: BlogEntry;
+  author: PostAuthor;
+}) {
   return (
     <Link
       href={entry.permalink}
@@ -69,7 +89,7 @@ export function LeadStory({ entry, author }: { entry: BlogEntry; author: PostAut
       <span className="relative block min-h-[260px] overflow-hidden bg-black lg:min-h-[480px]">
         <CoverArt cover={entry.cover} sizes="(min-width: 1024px) 720px, 100vw" priority />
         <span aria-hidden className="blog-shade-side absolute inset-0 hidden lg:block" />
-        <CoverLabels entry={entry} />
+        <CoverLabels locale={locale} entry={entry} />
         <span
           aria-hidden
           className="absolute bottom-3 left-6 font-display text-[120px] leading-none tracking-[-0.05em] text-fg/90 lg:text-[176px]"
@@ -79,7 +99,7 @@ export function LeadStory({ entry, author }: { entry: BlogEntry; author: PostAut
       </span>
       <span className="flex flex-col justify-between gap-10 p-7 lg:p-11">
         <span className="block">
-          <span className={LABEL}>Featured</span>
+          <span className={LABEL}>{m.site_blog_featured({}, { locale })}</span>
           <span className="mt-5 block font-display text-[32px]/[1.08] tracking-[-0.025em] text-balance text-fg lg:text-[46px]/[1.04]">
             {entry.title}
           </span>
@@ -93,12 +113,13 @@ export function LeadStory({ entry, author }: { entry: BlogEntry; author: PostAut
             <span>
               <span className="block text-[14.5px] text-fg">{author.name}</span>
               <span className="block text-[13px] text-subtle">
-                {formatPostDate(entry.date)} · {entry.minutes} min read
+                {formatPostDate(entry.date, locale)} · {entry.minutes.toLocaleString(locale)}{" "}
+                {m.site_blog_read_min({}, { locale })}
               </span>
             </span>
           </span>
           <span className="inline-flex items-center gap-2 text-[15px] text-fg">
-            Read the post
+            {m.site_blog_read({}, { locale })}
             <ArrowRight
               aria-hidden
               className="size-4 transition-transform duration-300 group-hover/post:translate-x-1"
@@ -111,7 +132,7 @@ export function LeadStory({ entry, author }: { entry: BlogEntry; author: PostAut
 }
 
 /** One line of the index. Its cover peeks in on hover. */
-export function IndexRow({ entry }: { entry: BlogEntry }) {
+export function IndexRow({ entry, locale = "en" }: { entry: BlogEntry; locale?: Locale }) {
   return (
     <li className="border-t border-site-light-080 first:border-t-0">
       <Link
@@ -127,14 +148,15 @@ export function IndexRow({ entry }: { entry: BlogEntry }) {
             {entry.description}
           </span>
           <span className="mt-2 block text-[13.5px] text-subtle lg:hidden">
-            {categoryLabel(entry.category)} · {formatPostDate(entry.date)} · {entry.minutes} min
+            {categoryLabel(entry.category, locale)} · {formatPostDate(entry.date, locale)} ·{" "}
+            {entry.minutes.toLocaleString(locale)} min
           </span>
         </span>
         <span className="hidden text-[14px] text-muted-foreground lg:block">
-          {categoryLabel(entry.category)}
+          {categoryLabel(entry.category, locale)}
         </span>
         <span className="hidden text-[14px] text-subtle tabular-nums lg:block">
-          {entry.minutes} min
+          {entry.minutes.toLocaleString(locale)} min
         </span>
         <ArrowRight
           aria-hidden
