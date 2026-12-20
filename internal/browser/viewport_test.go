@@ -21,7 +21,6 @@ func newAgentFillStream(t *testing.T) (*Stream, Actor) {
 		call: func(context.Context, string, uint64, string, any, any) error { return nil },
 	})
 	tab := s.tab
-	tab.media.life = t.Context()
 	tab.hub.viewers[s.viewer] = struct{}{}
 	requireOK(t, tab.resizeMedia(t.Context(), 1, Viewport{Mode: viewportFill, Width: 1280, Height: 800}))
 	agent := Actor{
@@ -225,22 +224,28 @@ func TestViewport(t *testing.T) {
 			requireOK(t, <-mutated)
 		})
 	})
-	t.Run("Should reject a waiting claim when Chromium never acknowledges Fill", func(t *testing.T) {
+	t.Run("Should publish a late Fill reply before the next claim without retiring the tab", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			s, agent := newAgentFillStream(t)
 			tab := s.tab
 			sent := make(chan struct{})
+			ack := make(chan struct{})
 			tab.driver = mockPage{call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
 				if method != "Emulation.setDeviceMetricsOverride" {
 					t.Errorf("Unexpected Fill command: %s", method)
 				}
 				close(sent)
-				<-work.Done()
-				return work.Err()
+				select {
+				case <-ack:
+					return nil
+				case <-work.Done():
+					return work.Err()
+				}
 			}}
 			start := time.Now()
+			_, revision := tab.media.viewport.Current()
 			tab.media.viewport.metricsMu.Lock()
 			released := make(chan error, 1)
 			go func() { released <- tab.control.TurnSettled(ctx, agent) }()
@@ -250,20 +255,34 @@ func TestViewport(t *testing.T) {
 			next := agent
 			next.ID = "next"
 			claim := make(chan error, 1)
-			go func() { claim <- tab.control.Take(ctx, next) }()
+			go func() {
+				err := tab.control.Take(ctx, next)
+				if got := tab.snapshot().Viewport; got.Width != 900 || got.Height != 600 {
+					t.Errorf("The claim saw the wrong Fill dimensions: %+v", got)
+				}
+				claim <- err
+			}()
+			requireOK(t, <-released)
+			if time.Since(start) != displayTimeout {
+				t.Error("The release ignored the display deadline.")
+			}
+			time.Sleep(time.Second)
 			synctest.Wait()
 			select {
 			case err := <-claim:
-				t.Fatalf("The claim completed before the Fill deadline: %v", err)
+				t.Fatalf("The claim completed before the Fill reply: %v", err)
 			default:
 			}
-			requireOK(t, <-released)
-			requireCode(t, <-claim, ErrorCodeControlLost)
 			info := tab.snapshot()
-			if time.Since(start) != 5*time.Second || !info.Control.Draining || info.Viewport.Width != 1280 {
-				t.Fatalf("The unconfirmed target was not retired within the Fill budget: %+v", info)
+			if info.Control.Draining || info.Control.Owner != Unclaimed || info.Viewport.Width != 1280 {
+				t.Errorf("The timeout changed the live tab before the reply: %+v", info)
 			}
-			requireCode(t, tab.control.Take(ctx, next), ErrorCodeControlLost)
+			close(ack)
+			requireOK(t, <-claim)
+			if _, after := tab.media.viewport.Current(); after != revision+1 ||
+				tab.control.Observe().Owner != next.OwnerKey() {
+				t.Fatal("Fill did not publish once before the next owner took control.")
+			}
 		})
 	})
 	t.Run("Should resume Fill for a remaining operator when the last operator leaves", func(t *testing.T) {
