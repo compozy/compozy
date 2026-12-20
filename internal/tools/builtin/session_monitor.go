@@ -71,7 +71,8 @@ func monitorCreateDescriptor() toolspkg.Descriptor {
 			"open ends, timeout_seconds expires, or you cancel it; you decide when delivery is done. kind=terminal watches a "+
 			"terminal_id from compozy__terminal_exec (still_running) or compozy__terminal_open until it exits or its "+
 			"output matches a pattern; kind=timer fires once after "+
-			"delay_seconds; kind=session watches other sessions authorized by workspace access policy in "+
+			"delay_seconds. Use kind=browser to watch a tab in this workspace and profile. Set tab_id and until. "+
+			"kind=session watches other sessions authorized by workspace access policy in "+
 			"target_session_ids until any or all of them reach states (one wake with each session's state; failed, "+
 			"stopped, or deleted sessions always count). Sessions with queued input are still working. A target is "+
 			"read as it is now, and a condition that already holds fires at once. "+
@@ -101,6 +102,7 @@ func monitorCreateDescriptor() toolspkg.Descriptor {
 			"wait for deploy",
 			"wake me when done",
 			"watch terminal",
+			"watch browser tab",
 			"schedule wakeup",
 			"notify on exit",
 			"wait for sessions",
@@ -113,17 +115,23 @@ const monitorCreateInputSchema = `{
 	"type":"object",
 	"required":["kind","description"],
 	"properties":{
-		"kind":{"type":"string","enum":["terminal","timer","pull_request","session"]},
+		"kind":{"type":"string","enum":["terminal","timer","pull_request","session","browser"]},
 		"description":{"type":"string","minLength":1,"maxLength":200,
 			"description":"What this monitor waits for; echoed back in the wake."},
 		"terminal_id":` + terminalIDPropertySchema + `,
-		"until":{"type":"string","enum":["exit","match","any","all"],
-			"description":"Terminal: exit (default) or match. Session: all (default) or any."},
-		"pattern":{"type":"string","minLength":1,"maxLength":512,"description":"Go regular expression for until=match."},
+		"tab_id":{"type":"string","pattern":"^brw_[0-9a-z]+$",
+			"description":"For browser monitors, specify the tab ID from this workspace and profile."},
+		"until":{"type":"string","enum":["exit","match","any","all","console_error","http_error","url_match","text_match"],
+			"description":"Terminal monitors use exit (default) or match. Session monitors use all (default) or any. ` +
+	`Browser monitors require console_error, http_error, url_match or text_match."},
+		"status_min":{"type":"integer","minimum":400,"maximum":599,
+			"description":"Minimum HTTP status for http_error only. The default is 400."},
+		"pattern":{"type":"string","minLength":1,"maxLength":512,
+			"description":"Specify a Go regular expression for match, url_match or text_match."},
 		"branch":{"type":"string","minLength":1,"maxLength":255,
 			"description":"pull_request monitors only; defaults to this session's branch. Use owner:branch for a GitHub fork."},
 		"timeout_seconds":{"type":"integer","minimum":1,"maximum":86400,
-			"description":"Defaults: terminal 1800 (max 21600), session 7200 (max 21600), ` +
+			"description":"Defaults: terminal and browser 1800 (max 21600), session 7200 (max 21600), ` +
 	`pull_request 21600 (max 86400). A timeout still wakes you."},
 		"delay_seconds":{"type":"integer","minimum":5,"maximum":86400,"description":"Timer monitors only."},
 		"target_session_ids":{"type":"array","minItems":1,"maxItems":32,
@@ -150,9 +158,11 @@ const monitorItemSchema = `{
 	"properties":{
 		"monitor_id":{"type":"string"},
 		"session_id":{"type":"string"},
-		"kind":{"type":"string","enum":["terminal","timer","pull_request","session"]},
+		"kind":{"type":"string","enum":["terminal","timer","pull_request","session","browser"]},
 		"description":{"type":"string"},
 		"terminal_id":{"type":"string"},
+		"tab_id":{"type":"string"},
+		"status_min":{"type":"integer"},
 		"until":{"type":"string"},
 		"pattern":{"type":"string"},
 		"branch":{"type":"string"},
