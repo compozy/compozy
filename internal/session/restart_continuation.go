@@ -35,7 +35,9 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 		if info == nil || !blocked.blocks(ctx, info.ID) {
 			return false
 		}
-		blocked.markUnrecovered(info.ID)
+		if info.StopReason == store.StopShutdown {
+			blocked.markUnrecovered(info.ID)
+		}
 		return true
 	})
 	ctx = blocked.WithContext(ctx)

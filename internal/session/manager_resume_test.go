@@ -53,6 +53,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should reopen a disjoint checkout after a recovery failure", instance: true, independent: true, wantLive: true},
 		{name: "Should record why an idle instance main cannot resume", instance: true, disabled: true},
 		{name: "Should preserve an explicit idle instance stop", instance: true, explicit: true},
+		{name: "Should preserve an explicit idle instance stop in a blocked checkout", instance: true, explicit: true, blocked: true},
 		{name: "Should explain why an ordinary idle session has no continuation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +105,8 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if filter.ResumePending(main.ID) != (tc.blocked || tc.disabled) || filter.ResumePending("other") {
+			wantPending := (tc.blocked && !tc.explicit) || tc.disabled
+			if filter.ResumePending(main.ID) != wantPending || filter.ResumePending("other") {
 				t.Fatalf("Unexpected recovery state for %s", main.ID)
 			}
 			_, live := h.manager.Get(main.ID)
