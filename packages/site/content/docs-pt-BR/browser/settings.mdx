@@ -3,12 +3,56 @@ title: "Configurações do navegador"
 description: "Escolha os padrões do navegador, limite recursos e controle o acesso remoto em config.toml."
 ---
 
-Use o [config.toml](/docs/configuration/config-toml) para definir as preferências do navegador. Este exemplo abre os links do terminal no CompozyOS e limita cada visualizador remoto a dez quadros por segundo. Aplique o exemplo no escopo do daemon, pois ele inclui configurações de acesso remoto.
+Abra **Configurações → Navegador** no computador que executa suas abas. Somente operadores podem alterar essas configurações.
+Selecione um workspace ou **Usuário** antes de gerenciar os perfis do navegador e o acesso a sites.
+
+## Defina os padrões para novas abas
+
+1. Em **Geral**, escolha um **Mecanismo de busca** para o campo de endereço.
+2. Se escolher **Personalizado**, informe uma **URL de busca** HTTP ou HTTPS com `%s` no lugar da consulta. Omita as credenciais.
+3. Em **Novas abas**, escolha **Automático** ou **Transmitido** em **Runtime**.
+4. Em **Área de visualização**, escolha **Preencher**, uma predefinição ou **Personalizada**. Para a opção **Personalizada**, informe a largura e a altura em pixels.
+5. Selecione **Zoom da página** e depois **Salvar alterações**. Abra uma nova aba para usar os padrões.
+
+**Automático** usa o runtime ativo do perfil, quando disponível. **Transmitido** solicita o Chromium no computador que executa o workspace.
+Para mudar o esquema de cores da página, defina `default_appearance` no [config.toml](/docs/configuration/config-toml).
+
+Em **Geral**, a opção **Abrir links em** guarda sua preferência entre **Navegador** e **Navegador do sistema**.
+Ative **Abrir links do terminal no Navegador** para definir `BROWSER` em novas sessões do terminal integrado.
+Programas que usam essa variável de ambiente podem abrir links no CompozyOS.
+
+## Gerencie logins e o acesso a sites
+
+Em **Perfis e logins**, selecione **Criar perfil** para separar as contas.
+Você pode criar até 24 perfis de navegador com nome. Cada perfil persistente mantém seus próprios cookies e dados de sites.
+
+- Selecione **Limpar cookies e cache** para remover os dados de um perfil. Você precisará fazer login novamente.
+- Selecione a lixeira ao lado de um perfil com nome. Confirme com **Excluir perfil** para remover o perfil e os dados dos sites.
+- Na tela inicial do Navegador, selecione **Anônimo** para abrir uma aba temporária. Ela não salva registros no Histórico.
+
+Para permitir que um site receba um [segredo do Vault](/docs/browser/automation#login-handoff-and-vault), abra **Acesso a sites**.
+Escolha o segredo e informe a origem exata, como `https://staging.example.com:8443`.
+Inclua o esquema, o host e, se necessário, a porta. Omita caminhos e curingas. Selecione **Aprovar origem**.
+
+## Defina o prazo de retenção do Histórico
+
+Em **Histórico**, informe um número positivo de dias em **Manter registros do histórico**. Selecione **Salvar alterações**.
+O padrão é de 30 dias. Se precisar manter os registros por mais tempo, [exporte-os](/docs/browser#review-the-workspace-journal) antes que expirem.
+
+## Prepare o Chromium
+
+Em **Mecanismo**, confira o status do Chromium e o caminho do executável.
+Selecione **Instalar** para baixar o Chromium ou **Verificar instalação** para conferir uma instalação existente.
+Se o Navegador mostrar um comando de configuração, execute-o no computador que executa o CompozyOS. Depois, confira o status novamente.
+
+## Configure o Navegador no config.toml
+
+Este exemplo define `BROWSER` para novos terminais e limita cada visualizador remoto a dez quadros por segundo.
+Aplique o exemplo no escopo do daemon, pois ele inclui configurações de acesso remoto.
 
 ```toml
 [browser]
 terminal_open = true
-link_target = "app"
 
 [browser.remote]
 max_fps = 10
@@ -18,21 +62,21 @@ max_fps = 10
 
 As configurações de perfil e de workspace podem substituir estas chaves de `[browser]`. As alterações entram em vigor sem reiniciar o daemon.
 
-| Chave                    | Padrão         | Comportamento                                                                                          |
-| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------ |
-| `enabled`                | `true`         | Ativa o navegador integrado.                                                                           |
-| `default_runtime`        | `"auto"`       | Usa o runtime ativo ou escolhe um para quem fez a chamada. Use `"headless"` para solicitar o Chromium. |
-| `max_tabs_per_workspace` | `16`           | Aceita de 1 a 32 abas, até o limite do daemon.                                                         |
-| `idle_tab_timeout`       | `"30m"`        | Fecha abas autônomas ociosas sem visualizadores, monitores ou solicitações de login pendentes.         |
-| `idle_browser_timeout`   | `"5m"`         | Encerra o Chromium quando a última aba é fechada.                                                      |
-| `default_viewport`       | `"fill"`       | Use `fill`, `preset:<id>` ou dimensões como `1280x800`.                                                |
-| `default_zoom`           | `1.0`          | Defina um fator de zoom entre 0,25 e 5,0.                                                              |
-| `default_appearance`     | `"system"`     | Use `system`, `light` ou `dark`.                                                                       |
-| `search_engine`          | `"duckduckgo"` | Escolha `duckduckgo`, `google`, `bing`, `brave`, `kagi` ou `custom`.                                   |
-| `custom_search_url`      | `""`           | Inclua `%s` para o texto da pesquisa ao selecionar `custom`.                                           |
-| `terminal_open`          | `false`        | Define `BROWSER` nos terminais integrados para usar o wrapper do CompozyOS.                            |
-| `link_target`            | `"app"`        | Escolha `app` ou `system` para abrir links.                                                            |
-| `journal_retention_days` | `30`           | Remove registros antigos do diário e artefatos do navegador sem referências após esse período.         |
+| Chave                    | Padrão         | Comportamento                                                                                                                  |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`                | `true`         | Ativa o navegador integrado.                                                                                                   |
+| `default_runtime`        | `"auto"`       | Usa o runtime ativo ou escolhe um para quem fez a chamada. Use `"headless"` para solicitar o Chromium.                         |
+| `max_tabs_per_workspace` | `16`           | Aceita de 1 a 32 abas, até o limite do daemon.                                                                                 |
+| `idle_tab_timeout`       | `"30m"`        | Fecha abas autônomas ociosas sem visualizadores, monitores ou solicitações de login pendentes.                                 |
+| `idle_browser_timeout`   | `"5m"`         | Encerra o Chromium quando a última aba é fechada.                                                                              |
+| `default_viewport`       | `"fill"`       | Use `fill`, uma predefinição como `preset:iphone-se` ou dimensões como `1280x800`. Cada dimensão aceita de 100 a 4.096 pixels. |
+| `default_zoom`           | `1.0`          | Defina um fator de zoom entre 0,25 e 5,0.                                                                                      |
+| `default_appearance`     | `"system"`     | Use `system`, `light` ou `dark`.                                                                                               |
+| `search_engine`          | `"duckduckgo"` | Escolha `duckduckgo`, `google`, `bing`, `brave`, `kagi` ou `custom`.                                                           |
+| `custom_search_url`      | `""`           | Para `custom`, use uma URL HTTP ou HTTPS com `%s` no lugar do texto da busca.                                                  |
+| `terminal_open`          | `false`        | Define `BROWSER` nos novos terminais integrados para usar o wrapper do CompozyOS.                                              |
+| `link_target`            | `"app"`        | Salva o destino preferido para abrir links, `app` ou `system`.                                                                 |
+| `journal_retention_days` | `30`           | Remove registros antigos do Histórico e artefatos do navegador sem referências após esse período.                              |
 
 ## Configurações do daemon
 
@@ -49,11 +93,16 @@ Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
+A opção **Ativar importação de cookies** em **Perfis e logins** vale para todo o computador.
 A importação de cookies vem desativada por padrão. Hosts com a importação desativada retornam `browser_cookie_import_disabled` (HTTP 403). O host incluído pode listar os metadados de origem, mas não pode importar cookies. Se você ativar a importação sem um adaptador, o host retornará `browser_import_unavailable` (HTTP 503) antes de solicitar consentimento.
 
 ## Computadores remotos
 
-Todas as configurações de `[browser.remote]` exigem o escopo do daemon. Cada visualizador remoto tem limites próprios. Uma conexão remota lenta não reduz a qualidade da transmissão para um visualizador local.
+Em **Computadores remotos**, use **Transmitir abas remotas** para controlar a transmissão.
+Defina **Taxa de quadros**, **Qualidade JPEG** e **Largura máxima**. Depois, selecione **Salvar alterações**.
+Esses limites valem para todos os workspaces deste computador.
+
+Todas as configurações de `[browser.remote]` exigem o escopo do daemon. O Navegador aplica os limites a cada visualizador remoto separadamente. Uma conexão remota lenta não reduz a qualidade da transmissão para um visualizador local.
 
 | Chave         | Padrão | Comportamento                                                     |
 | ------------- | ------ | ----------------------------------------------------------------- |
