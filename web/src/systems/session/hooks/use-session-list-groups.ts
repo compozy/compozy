@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -109,6 +111,7 @@ function buildGroupFacetFilters(
  * Each group then reads its own catalog page, independently.
  */
 export function useSessionListGroups(input: SessionListGroupsInput): SessionListGroupsModel {
+  const locale = useLocale();
   const {
     groupBy,
     scope,
@@ -146,6 +149,7 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
   const profiles = useProfiles(byProfile, remote ? computerId : undefined);
   const instances = useAgentInstances(remote ? computerId : undefined);
   const groups = resolveGroups(grouped, {
+    locale,
     groupBy,
     scope,
     lens,
@@ -183,6 +187,7 @@ function resolveGroups(
     SessionListGroupsInput,
     "groupBy" | "scope" | "lens" | "workspaces" | "computerId" | "matchedWorkspaceIds"
   > & {
+    locale: Locale;
     facets: Parameters<typeof projectSessionGroups>[0] & Parameters<typeof profileSessionGroups>[0];
     residents: readonly string[];
     profiles: ReturnType<typeof useProfiles>["data"];
@@ -192,9 +197,10 @@ function resolveGroups(
   if (!grouped || scope === null) return [];
   if (groupBy === "project") {
     return withInstanceProjectGroups(
-      projectSessionGroups(facets, { workspaces, lens, computerId }),
+      projectSessionGroups(facets, { workspaces, lens, computerId }, input.locale),
       residents,
-      { workspaces, lens, computerId, ready: facets !== undefined }
+      { workspaces, lens, computerId, ready: facets !== undefined },
+      input.locale
     );
   }
   return profileSessionGroups(profiles ? facets : undefined, {

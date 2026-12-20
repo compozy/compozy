@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useContext } from "react";
 
@@ -60,6 +62,7 @@ export function useSessionListComputerView({
   /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
   labelSources?: SessionLabelSourcesModel;
 }) {
+  const locale = useLocale();
   const queryClient = useContext(QueryClientContext);
   const { dataScope } = useActiveWorkspace();
   const profile = useProfileReadScope();
@@ -101,7 +104,7 @@ export function useSessionListComputerView({
   const listedSessions = computerListRows(queryClient, source, dataScope, computerView);
 
   const bodyView = offline
-    ? offlineComputerListView(computerView, source, dataScope)
+    ? offlineComputerListView(computerView, source, dataScope, locale)
     : computerView;
   return { offline, readOnly, computerView, bodyView, listedSessions, dialogState };
 }
@@ -147,17 +150,22 @@ function computerListRows(
 function offlineComputerListView(
   view: SessionListViewModel,
   source: ComputerSessionsSource,
-  scope: DataScope | null
+  scope: DataScope | null,
+  locale: Locale
 ): SessionListViewModel {
   if (scope === null || !source.facets) return { ...view, groupBy: "none" };
   const groupInput = { computerId: source.key, offline: true };
   const groups =
     view.groupBy === "project"
-      ? projectSessionGroups(source.facets, {
-          ...groupInput,
-          workspaces: source.workspaces,
-          lens: { all_profiles: true },
-        })
+      ? projectSessionGroups(
+          source.facets,
+          {
+            ...groupInput,
+            workspaces: source.workspaces,
+            lens: { all_profiles: true },
+          },
+          locale
+        )
       : view.groupBy === "profile"
         ? profileSessionGroups(source.facets, {
             ...groupInput,

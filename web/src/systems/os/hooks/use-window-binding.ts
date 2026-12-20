@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import {
   GLOBAL_DESKTOP_WORKSPACE_ID,
@@ -24,6 +25,7 @@ export interface WindowBinding {
  * read the aggregate and show no badge.
  */
 export function useWindowBinding(windowId: string): WindowBinding {
+  const locale = useLocale();
   const partition = useDesktop(state => state.snapshot?.workspaceId ?? null);
   const binding = useDesktop(
     state => state.windows[windowId]?.route.search[WINDOW_BINDING_SEARCH_KEY]
@@ -38,7 +40,8 @@ export function useWindowBinding(windowId: string): WindowBinding {
     bound && scope !== null && scope.kind !== "all"
       ? workspaceBadgeIdentity(
           scope.kind === "user" ? "" : scope.workspaceId,
-          new Map((workspaces.data ?? []).map(workspace => [workspace.id, workspace.name]))
+          new Map((workspaces.data ?? []).map(workspace => [workspace.id, workspace.name])),
+          locale
         )
       : null;
   return { data: { partition, binding }, badge };

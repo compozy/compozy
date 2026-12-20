@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -39,8 +40,6 @@ const WORKTREES = [
   worktree("wt-login-web", "ws-beacon", "login-form"),
 ];
 
-const DESTINATIONS = terminalLauncherDestinations(WORKSPACES, WORKTREES, "work");
-
 const meta: Meta<typeof TerminalLauncher> = {
   title: "systems/os/components/TerminalLauncher",
   component: TerminalLauncher,
@@ -53,9 +52,18 @@ const meta: Meta<typeof TerminalLauncher> = {
       },
     },
   },
+  render: function Launcher(args) {
+    const locale = useLocale();
+    const destinations = terminalLauncherDestinations(WORKSPACES, WORKTREES, "work", locale);
+    return (
+      <TerminalLauncher
+        {...args}
+        destinations={destinations}
+        defaultDestination={defaultTerminalLauncherDestination(destinations, "ws-atlas")}
+      />
+    );
+  },
   args: {
-    destinations: DESTINATIONS,
-    defaultDestination: defaultTerminalLauncherDestination(DESTINATIONS, "ws-atlas"),
     running: runningTerminals(TERMINAL_FIXTURES),
     projectNames: new Map(WORKSPACES.map(workspace => [workspace.id, workspace.name])),
     onOpenNew: fn(),
@@ -103,13 +111,25 @@ export const SearchExpanded: Story = {
   },
 };
 
-const ATLAS_DESTINATIONS = terminalLauncherProjectDestinations(WORKSPACES[0], WORKTREES, "work");
-
 /** One project (#1606): the dock opens the launcher on that project's root and its ready worktrees only; unfolded, a worktree is selected to start in. */
 export const SingleProject: Story = {
+  render: function Launcher(args) {
+    const locale = useLocale();
+    const destinations = terminalLauncherProjectDestinations(
+      WORKSPACES[0],
+      WORKTREES,
+      "work",
+      locale
+    );
+    return (
+      <TerminalLauncher
+        {...args}
+        destinations={destinations}
+        defaultDestination={defaultTerminalLauncherDestination(destinations, "ws-atlas")}
+      />
+    );
+  },
   args: {
-    destinations: ATLAS_DESTINATIONS,
-    defaultDestination: defaultTerminalLauncherDestination(ATLAS_DESTINATIONS, "ws-atlas"),
     running: runningTerminals(TERMINAL_FIXTURES).filter(
       terminal => terminal.workspace_id === "ws-atlas"
     ),

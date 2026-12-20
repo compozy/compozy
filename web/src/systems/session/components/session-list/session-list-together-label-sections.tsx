@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
@@ -63,7 +64,7 @@ export interface SessionListTogetherLabelSectionsBodyProps {
   testIdPrefix: string;
 }
 
-function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[]) {
+function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[], locale: Locale) {
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>(
     answeredSources.map(source => [
       source.key,
@@ -73,7 +74,7 @@ function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[
   return (session: SessionPayload) => {
     const computerId = sessionComputerOf(session) ?? LOCAL_COMPUTER_ID;
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, {
       isRemote: isRemoteComputerId(computerId),
     });
   };
@@ -182,7 +183,7 @@ function SessionListTogetherLabelSection({
   });
 
   const computerMap = buildTogetherComputerMap(entries);
-  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
+  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources, locale) : undefined;
   const sectionFooterPrefix = `${testIdPrefix}-label-section-${bucket.sectionTestId}`;
   const uncountedNames = [...failed.map(item => item.name), ...denied.map(item => item.name)];
 

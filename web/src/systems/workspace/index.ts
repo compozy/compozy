@@ -75,7 +75,6 @@ export {
 } from "./lib/query-options";
 export {
   allProjectsTooltipOn,
-  DESTINATION_COPY,
   destinationCopy,
   destinationLabel,
   focusLabel,

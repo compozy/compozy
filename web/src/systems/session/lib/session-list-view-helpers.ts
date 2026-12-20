@@ -164,12 +164,13 @@ export function newFolderUnavailableReason(
 
 export function sessionBadgeResolver(
   workspaces: readonly { id: string; name: string }[],
-  isRemote = false
+  isRemote: boolean,
+  locale: Locale
 ): (session: SessionPayload) => WorkspaceBadgeIdentity {
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
   if (isRemote) {
     return (session: SessionPayload) =>
-      computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true });
+      computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, { isRemote: true });
   }
-  return (session: SessionPayload) => workspaceBadgeIdentity(session.workspace_id, names);
+  return (session: SessionPayload) => workspaceBadgeIdentity(session.workspace_id, names, locale);
 }

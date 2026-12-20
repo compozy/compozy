@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -119,6 +120,7 @@ function resolvePostFilteredPinnedCursors(input: {
 }
 
 function buildMultiComputerPinnedRead(input: {
+  locale: Locale;
   aggregated: ReturnType<typeof aggregatePinnedEntries>;
   allProjects: boolean;
   groupFilters: SessionListFilters;
@@ -127,7 +129,9 @@ function buildMultiComputerPinnedRead(input: {
   loadMore: () => void;
 }): MultiComputerPinnedRead {
   const { aggregated, allProjects, groupFilters, reorder, retryAll, loadMore } = input;
-  const badgeOf = allProjects ? pinnedBadgeResolver(aggregated.namesByComputer) : undefined;
+  const badgeOf = allProjects
+    ? pinnedBadgeResolver(aggregated.namesByComputer, input.locale)
+    : undefined;
   return {
     sessions: aggregated.sessions,
     loading: aggregated.loading && aggregated.sessions.length === 0,
@@ -267,6 +271,7 @@ export function useMultiComputerPinned(options: {
   });
 
   return buildMultiComputerPinnedRead({
+    locale,
     aggregated,
     allProjects,
     groupFilters,

@@ -216,6 +216,7 @@ export function useProjectFolderGroups(options: {
   projectFolders?: { layout: WorkspaceLayout; tree: ProjectGroupTree };
   loadError?: { retry: () => void };
 } {
+  const locale = useLocale();
   const { groupBy, breadth, lens, showEmptyProjects: showEmpty } = options;
   const projectGrouping = groupBy === "project" && breadth.allProjects;
   // Project folders belong to one profile and arrange the project groups of All projects.
@@ -228,13 +229,17 @@ export function useProjectFolderGroups(options: {
   });
   const visible = (placements?: WorkspaceLayout["placements"]) =>
     projectGrouping
-      ? projectGroupsForView(options.groups, {
-          showEmpty,
-          workspaces: options.workspaces,
-          computerId: options.computerId,
-          lens,
-          placements,
-        })
+      ? projectGroupsForView(
+          options.groups,
+          {
+            showEmpty,
+            workspaces: options.workspaces,
+            computerId: options.computerId,
+            lens,
+            placements,
+          },
+          locale
+        )
       : options.groups;
   if (!layout) return { groups: visible(), loadError };
   const tree = buildProjectGroupTree(visible(layout.placements), layout, {

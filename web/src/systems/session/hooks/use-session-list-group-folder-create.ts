@@ -1,4 +1,5 @@
-import { getLocale } from "@compozy/i18n";
+import { useLocale } from "@compozy/i18n/react";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -56,6 +57,7 @@ export function useSessionListGroupFolderCreate(target: {
   /** Target computer when creating a folder on a remote daemon (`F10`, `F15`). */
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
   const store = useStore(groupFolderDialogLogic);
   const picks = useSelector(store, snapshot => snapshot.context);
   const { open } = picks;
@@ -73,7 +75,7 @@ export function useSessionListGroupFolderCreate(target: {
   const projectWorkspaces = remote
     ? (remoteWorkspaces.data ?? []).filter(workspace => !workspace.archived_at)
     : active.projectWorkspaces;
-  const project = groupFolderProject(target.workspaceId, picks.project, projectWorkspaces);
+  const project = groupFolderProject(target.workspaceId, picks.project, projectWorkspaces, locale);
   const { workspaceId } = project;
   const profile = groupFolderProfile(
     target.profile,
@@ -121,9 +123,10 @@ export function useSessionListGroupFolderCreate(target: {
 function groupFolderProject(
   target: string | null,
   picked: string | null,
-  workspaces: Parameters<typeof sessionProjectOptions>[0]
+  workspaces: Parameters<typeof sessionProjectOptions>[0],
+  locale: Locale
 ) {
-  const options = target === null ? sessionProjectOptions(workspaces) : [];
+  const options = target === null ? sessionProjectOptions(workspaces, locale) : [];
   const workspaceId = groupFolderWorkspace(target, picked, options);
   const label =
     options.find(option => option.value === workspaceId)?.label ??

@@ -25,7 +25,7 @@ export function useAlwaysOnPlaces(): {
   const locale = useLocale();
 
   const active = useActiveWorkspace();
-  const options = sessionProjectOptions(active.projectWorkspaces);
+  const options = sessionProjectOptions(active.projectWorkspaces, locale);
   const focusedBinding = active.focus.kind === "project" ? active.focus.workspaceId : null;
   return {
     places: options.map(option => ({

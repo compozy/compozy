@@ -252,6 +252,7 @@ export function useSessionsBoardComputers(options: {
 
   const foldLens = sessionGroupFoldLens(scope, profile, mode.effectiveGroupBy);
   const scopedOfflineLanes = offlineBoardLanes(mode.scopedRemoteSource, {
+    locale,
     scope,
     shared,
     sort,
@@ -263,6 +264,7 @@ export function useSessionsBoardComputers(options: {
     labelSources: mode.activeLabelSources,
   });
   const computerBands = buildComputerBands({
+    locale,
     enabled: mode.separate,
     sources: sourcesResult.sources,
     scope,
@@ -277,6 +279,7 @@ export function useSessionsBoardComputers(options: {
     labelSources: mode.activeLabelSources,
   });
   const togetherLanes = buildTogetherLanes({
+    locale,
     enabled: mode.together && !labelColumnsActive && !mode.labelGroupByActive,
     groupBy: mode.effectiveGroupBy,
     sources: sourcesResult.sources,
@@ -320,7 +323,7 @@ export function useSessionsBoardComputers(options: {
     failedComputers,
     multiArchive,
     multiLater,
-    workspaceNameOf: boardWorkspaceNameResolver(sourcesResult.sources, allProjects),
+    workspaceNameOf: boardWorkspaceNameResolver(sourcesResult.sources, allProjects, locale),
     localBoardSource: mode.localBoardSource,
     labelSources: multiLabelSources,
     labelGroupByActive: mode.labelGroupByActive,

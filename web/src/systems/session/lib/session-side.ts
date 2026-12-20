@@ -11,230 +11,216 @@ import type { SessionPayload } from "../types";
  */
 
 /** Product copy for the side chat surfaces; `COPY.md` §Side Chat Terms owns these words. */
-const createSideChatCopy = (readLocale: () => Locale) =>
+export const sideChatCopy = (locale: Locale) =>
   ({
     get toggle() {
-      return m.composer_states_side_toggle({}, { locale: readLocale() });
+      return m.composer_states_side_toggle({}, { locale });
     },
     get newSideChat() {
-      return m.composer_states_new_side_chat({}, { locale: readLocale() });
+      return m.composer_states_new_side_chat({}, { locale });
     },
     get closeSideChat() {
-      return m.composer_states_side_close_side_chat({}, { locale: readLocale() });
+      return m.composer_states_side_close_side_chat({}, { locale });
     },
     get closedSideChats() {
-      return m.composer_states_side_closed_side_chats({}, { locale: readLocale() });
+      return m.composer_states_side_closed_side_chats({}, { locale });
     },
     get noClosedSideChats() {
-      return m.composer_states_side_no_closed_side_chats({}, { locale: readLocale() });
+      return m.composer_states_side_no_closed_side_chats({}, { locale });
     },
     get hide() {
-      return m.composer_states_side_hide({}, { locale: readLocale() });
+      return m.composer_states_side_hide({}, { locale });
     },
     get untitled() {
-      return m.composer_states_side_untitled({}, { locale: readLocale() });
+      return m.composer_states_side_untitled({}, { locale });
     },
     get draft() {
-      return m.composer_states_draft({}, { locale: readLocale() });
+      return m.composer_states_draft({}, { locale });
     },
     get discardDraft() {
-      return m.composer_states_side_discard_draft({}, { locale: readLocale() });
+      return m.composer_states_side_discard_draft({}, { locale });
     },
     get switcherLabel() {
-      return m.composer_states_side_switcher_label({}, { locale: readLocale() });
+      return m.composer_states_side_switcher_label({}, { locale });
     },
     get switcherFilter() {
-      return m.composer_states_side_switcher_filter({}, { locale: readLocale() });
+      return m.composer_states_side_switcher_filter({}, { locale });
     },
     get switcherEmpty() {
-      return m.composer_states_side_switcher_empty({}, { locale: readLocale() });
+      return m.composer_states_side_switcher_empty({}, { locale });
     },
     get noOpenSideChats() {
-      return m.composer_states_side_no_open_side_chats({}, { locale: readLocale() });
+      return m.composer_states_side_no_open_side_chats({}, { locale });
     },
     get askAboutSelection() {
-      return m.composer_states_side_ask_about_selection({}, { locale: readLocale() });
+      return m.composer_states_side_ask_about_selection({}, { locale });
     },
     get draftHint() {
-      return m.composer_states_side_draft_hint({}, { locale: readLocale() });
+      return m.composer_states_side_draft_hint({}, { locale });
     },
     get draftKeptHint() {
-      return m.composer_states_side_draft_kept_hint({}, { locale: readLocale() });
+      return m.composer_states_side_draft_kept_hint({}, { locale });
     },
     get rename() {
-      return m.composer_states_side_rename({}, { locale: readLocale() });
+      return m.composer_states_side_rename({}, { locale });
     },
     get renameLabel() {
-      return m.composer_states_side_rename_label({}, { locale: readLocale() });
+      return m.composer_states_side_rename_label({}, { locale });
     },
     get renameInvalid() {
-      return m.composer_states_side_rename_invalid({}, { locale: readLocale() });
+      return m.composer_states_side_rename_invalid({}, { locale });
     },
     get renameFailed() {
-      return m.composer_states_side_rename_failed({}, { locale: readLocale() });
+      return m.composer_states_side_rename_failed({}, { locale });
     },
     get stop() {
-      return m.composer_states_stop({}, { locale: readLocale() });
+      return m.composer_states_stop({}, { locale });
     },
     get stopFailed() {
-      return m.composer_states_side_stop_failed({}, { locale: readLocale() });
+      return m.composer_states_side_stop_failed({}, { locale });
     },
     get promote() {
-      return m.composer_states_side_promote({}, { locale: readLocale() });
+      return m.composer_states_side_promote({}, { locale });
     },
     get promoted() {
-      return m.composer_states_side_promoted({}, { locale: readLocale() });
+      return m.composer_states_side_promoted({}, { locale });
     },
     get promoteFailed() {
-      return m.composer_states_side_promote_failed({}, { locale: readLocale() });
+      return m.composer_states_side_promote_failed({}, { locale });
     },
     get openSession() {
-      return m.composer_states_open_session({}, { locale: readLocale() });
+      return m.composer_states_open_session({}, { locale });
     },
     get close() {
-      return m.composer_states_side_close({}, { locale: readLocale() });
+      return m.composer_states_side_close({}, { locale });
     },
     get reopen() {
-      return m.composer_states_side_reopen({}, { locale: readLocale() });
+      return m.composer_states_side_reopen({}, { locale });
     },
     get reopenFailed() {
-      return m.composer_states_side_reopen_failed({}, { locale: readLocale() });
+      return m.composer_states_side_reopen_failed({}, { locale });
     },
     get delete() {
-      return m.composer_states_delete({}, { locale: readLocale() });
+      return m.composer_states_delete({}, { locale });
     },
     get deleteConfirm() {
-      return m.composer_states_side_delete_confirm({}, { locale: readLocale() });
+      return m.composer_states_side_delete_confirm({}, { locale });
     },
     get deleteConfirmAgain() {
-      return m.composer_states_side_delete_confirm_again({}, { locale: readLocale() });
+      return m.composer_states_side_delete_confirm_again({}, { locale });
     },
     get deleteFailed() {
-      return m.composer_states_side_delete_failed({}, { locale: readLocale() });
+      return m.composer_states_side_delete_failed({}, { locale });
     },
     get deleteGone() {
-      return m.composer_states_side_delete_gone({}, { locale: readLocale() });
+      return m.composer_states_side_delete_gone({}, { locale });
     },
     get deleteChanged() {
-      return m.composer_states_side_delete_changed({}, { locale: readLocale() });
+      return m.composer_states_side_delete_changed({}, { locale });
     },
     get deleteRereadFailed() {
-      return m.composer_states_side_delete_reread_failed({}, { locale: readLocale() });
+      return m.composer_states_side_delete_reread_failed({}, { locale });
     },
     get deleteCleanupFailed() {
-      return m.composer_states_side_delete_cleanup_failed({}, { locale: readLocale() });
+      return m.composer_states_side_delete_cleanup_failed({}, { locale });
     },
     get deleteRestoreFailed() {
-      return m.composer_states_side_delete_restore_failed({}, { locale: readLocale() });
+      return m.composer_states_side_delete_restore_failed({}, { locale });
     },
     get deleteUndo() {
-      return m.composer_states_side_delete_undo({}, { locale: readLocale() });
+      return m.composer_states_side_delete_undo({}, { locale });
     },
     get deleteUndoHint() {
-      return m.composer_states_side_delete_undo_hint({}, { locale: readLocale() });
+      return m.composer_states_side_delete_undo_hint({}, { locale });
     },
     get deleteSubagentHint() {
-      return m.composer_states_side_delete_subagent_hint({}, { locale: readLocale() });
+      return m.composer_states_side_delete_subagent_hint({}, { locale });
     },
     get questionLabel() {
-      return m.composer_states_side_question_label({}, { locale: readLocale() });
+      return m.composer_states_side_question_label({}, { locale });
     },
     get replyLabel() {
-      return m.composer_states_side_reply_label({}, { locale: readLocale() });
+      return m.composer_states_side_reply_label({}, { locale });
     },
     get questionPlaceholder() {
-      return m.composer_states_side_question_placeholder({}, { locale: readLocale() });
+      return m.composer_states_side_question_placeholder({}, { locale });
     },
     get send() {
-      return m.composer_states_side_send({}, { locale: readLocale() });
+      return m.composer_states_side_send({}, { locale });
     },
     get attach() {
-      return m.composer_states_side_attach({}, { locale: readLocale() });
+      return m.composer_states_side_attach({}, { locale });
     },
     get opening() {
-      return m.composer_states_side_opening({}, { locale: readLocale() });
+      return m.composer_states_side_opening({}, { locale });
     },
     get openFailed() {
-      return m.composer_states_side_open_failed({}, { locale: readLocale() });
+      return m.composer_states_side_open_failed({}, { locale });
     },
     get retry() {
-      return m.composer_states_side_retry({}, { locale: readLocale() });
+      return m.composer_states_side_retry({}, { locale });
     },
     get closeConfirmTitle() {
-      return m.composer_states_side_close_confirm_title({}, { locale: readLocale() });
+      return m.composer_states_side_close_confirm_title({}, { locale });
     },
     get closeConfirmBody() {
-      return m.composer_states_side_close_confirm_body({}, { locale: readLocale() });
+      return m.composer_states_side_close_confirm_body({}, { locale });
     },
     get closeConfirm() {
-      return m.composer_states_side_close_confirm({}, { locale: readLocale() });
+      return m.composer_states_side_close_confirm({}, { locale });
     },
     get closeFailed() {
-      return m.composer_states_side_close_failed({}, { locale: readLocale() });
+      return m.composer_states_side_close_failed({}, { locale });
     },
     get stoppedNote() {
-      return m.composer_states_side_stopped_note({}, { locale: readLocale() });
+      return m.composer_states_side_stopped_note({}, { locale });
     },
     get deleteLine() {
-      return m.composer_states_side_delete_line({}, { locale: readLocale() });
+      return m.composer_states_side_delete_line({}, { locale });
     },
     get listFailed() {
-      return m.composer_states_side_list_failed({}, { locale: readLocale() });
+      return m.composer_states_side_list_failed({}, { locale });
     },
     get nested() {
-      return m.composer_states_side_nested({}, { locale: readLocale() });
+      return m.composer_states_side_nested({}, { locale });
     },
     get unsupported() {
-      return m.composer_states_side_unsupported({}, { locale: readLocale() });
+      return m.composer_states_side_unsupported({}, { locale });
     },
     get askInSideChat() {
-      return m.composer_states_side_ask_in_side_chat({}, { locale: readLocale() });
+      return m.composer_states_side_ask_in_side_chat({}, { locale });
     },
     get sendToMain() {
-      return m.composer_states_side_send_to_main({}, { locale: readLocale() });
+      return m.composer_states_side_send_to_main({}, { locale });
     },
     get addedToMain() {
-      return m.composer_states_side_added_to_main({}, { locale: readLocale() });
+      return m.composer_states_side_added_to_main({}, { locale });
     },
     get backTo() {
-      return m.composer_states_side_back_to({}, { locale: readLocale() });
+      return m.composer_states_side_back_to({}, { locale });
     },
     get stopSubagent() {
-      return m.composer_states_side_stop_subagent({}, { locale: readLocale() });
+      return m.composer_states_side_stop_subagent({}, { locale });
     },
     get openSubagent() {
-      return m.composer_states_side_open_subagent({}, { locale: readLocale() });
+      return m.composer_states_side_open_subagent({}, { locale });
     },
     get readOnly() {
-      return m.composer_states_side_read_only({}, { locale: readLocale() });
+      return m.composer_states_side_read_only({}, { locale });
     },
     get readOnlyHint() {
-      return m.composer_states_side_read_only_hint({}, { locale: readLocale() });
+      return m.composer_states_side_read_only_hint({}, { locale });
     },
   }) as const;
 
-export function sideChatCopy(locale: Locale) {
-  return createSideChatCopy(() => locale);
-}
-
 /** The head toggle of the side chats panel, as SessionPanelToggle props. */
-function panelToggle(copy: ReturnType<typeof sideChatCopy>) {
+export function sideChatPanelToggle(locale: Locale) {
   return {
     icon: "messages-square",
-    get name() {
-      return copy.toggle;
-    },
+    name: sideChatCopy(locale).toggle,
     testId: "session-side-toggle",
   } as const;
 }
-
-export function sideChatPanelToggle(locale: Locale) {
-  return panelToggle(sideChatCopy(locale));
-}
-
-// The window shell and design drafts read these properties on demand.
-export const SIDE_CHAT_COPY = createSideChatCopy(getLocale);
-export const SIDE_CHAT_PANEL_TOGGLE = panelToggle(SIDE_CHAT_COPY);
 
 /** A side chat title is 1 to 64 characters (`_uiux.md` S1 inline rename). */
 export const SIDE_CHAT_TITLE_MAX = 64;

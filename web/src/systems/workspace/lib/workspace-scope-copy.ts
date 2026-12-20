@@ -27,21 +27,6 @@ export function destinationCopy(locale: Locale) {
   } as const;
 }
 
-export const DESTINATION_COPY = {
-  get allProjects() {
-    return destinationCopy(getLocale()).allProjects;
-  },
-  get user() {
-    return destinationCopy(getLocale()).user;
-  },
-  get liveOn() {
-    return destinationCopy(getLocale()).liveOn;
-  },
-  get liveOff() {
-    return destinationCopy(getLocale()).liveOff;
-  },
-} as const;
-
 /** Globe tooltip while All projects is on: where turning it off returns. */
 export function allProjectsTooltipOn(focusName: string, locale: Locale = getLocale()): string {
   return m.workspace_back_to_focus_name({ focus_name: focusName }, { locale });

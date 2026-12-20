@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
@@ -105,8 +106,9 @@ export function SessionListTogetherProjectGroups(
     emptyMessage: string | null;
   }
 ) {
+  const locale = useLocale();
   const profile = useProfileReadScope();
-  const groups = buildTogetherProjectGroups(props.sources, profile.params);
+  const groups = buildTogetherProjectGroups(props.sources, profile.params, locale);
   return <TogetherGroupList {...props} groups={groups} />;
 }
 
@@ -126,7 +128,7 @@ export function SessionListTogetherProfileGroups(
   return <TogetherGroupList {...rest} groups={groups} />;
 }
 
-function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[]) {
+function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[], locale: Locale) {
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>(
     answeredSources.map(source => [
       source.key,
@@ -136,7 +138,7 @@ function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[
   return (session: SessionPayload) => {
     const computerId = sessionComputerOf(session) ?? LOCAL_COMPUTER_ID;
     const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, {
       isRemote: isRemoteComputerId(computerId),
     });
   };
@@ -190,7 +192,7 @@ export function SessionListTogetherFlatBody({
   });
 
   const computerMap = buildTogetherComputerMap(entries);
-  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
+  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources, locale) : undefined;
 
   const connecting = sources.filter(source => source.read === "connecting");
   const uncountedNames = [...failed.map(item => item.name), ...denied.map(item => item.name)];

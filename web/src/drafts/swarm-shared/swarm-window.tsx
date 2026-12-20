@@ -3,13 +3,14 @@
  * `DraftShell`, `SwarmRail`, snapshot-derived lead transcript + `DraftComposer`, window head
  * with panel toggles, `RightRegion` (docked >= 900 px, drawer < 900 px), and `overlay`.
  */
+import { useLocale } from "@compozy/i18n/react";
 import { MessageSquare, Network, type LucideIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { cn, type TopbarSlotValue } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
+import { sideChatPanelToggle } from "@/systems/session/lib/session-side";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell, type DraftTab } from "../always-on-agents-shared/draft-shell";
@@ -219,6 +220,7 @@ export function SwarmWindow({
   overlay,
   panel,
 }: SwarmWindowProps) {
+  const locale = useLocale();
   const {
     shellRef,
     windowBodyRef,
@@ -247,7 +249,7 @@ export function SwarmWindow({
         {topbar?.actions}
         <SessionPanelToggle onToggle={() => undefined} open={false} panel="review" />
         <SessionPanelToggle
-          {...SIDE_CHAT_PANEL_TOGGLE}
+          {...sideChatPanelToggle(locale)}
           attention={false}
           count={sideChatsCount}
           onToggle={() => undefined}

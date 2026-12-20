@@ -1,6 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 
+import type { Locale } from "@compozy/i18n";
 import type { EntityMode } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -149,7 +150,8 @@ function buildDestinationAxes(
 
 function resolveDialogDestination(
   target: ReturnType<typeof useSessionCreateTarget>,
-  local: Parameters<typeof resolveSessionCreateDestination>[0]
+  local: Parameters<typeof resolveSessionCreateDestination>[0],
+  locale: Locale
 ) {
   const destination = resolveSessionCreateDestination(
     target.projectAxis || target.namedProject
@@ -159,7 +161,8 @@ function resolveDialogDestination(
           dataScope: target.scope,
           userHomeDir: local.userHomeDir,
         }
-      : local
+      : local,
+    locale
   );
   // A named project the catalog has not confirmed blocks creation instead of falling back.
   const binding = target.namedProjectUnresolved ? null : destination.binding;
@@ -208,12 +211,16 @@ export function useSessionCreateDialogViewModel(
     computerId: projectSourceComputerId,
     open: flow.open,
   });
-  const { destination, binding } = resolveDialogDestination(target, {
-    activeWorkspace,
-    projectWorkspaceId,
-    dataScope,
-    userHomeDir,
-  });
+  const { destination, binding } = resolveDialogDestination(
+    target,
+    {
+      activeWorkspace,
+      projectWorkspaceId,
+      dataScope,
+      userHomeDir,
+    },
+    locale
+  );
 
   const placement = useSessionCreatePlacement({
     isAuto,

@@ -16,7 +16,7 @@ import {
   sessionRowKey,
 } from "@/systems/session";
 import {
-  DESTINATION_COPY,
+  destinationCopy,
   ownerDataScope,
   sameDataScope,
   type DataScope,
@@ -109,7 +109,7 @@ export function useOsPaletteLandingActions({
     ) {
       const name =
         binding.kind === "user"
-          ? DESTINATION_COPY.user
+          ? destinationCopy(locale).user
           : (registeredWorkspaces.find(workspace => workspace.id === binding.workspaceId)?.name ??
             session.workspaceLabel ??
             binding.workspaceId);

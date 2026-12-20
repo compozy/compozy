@@ -15,7 +15,7 @@ import {
 import type { ExtensionEntry } from "@/systems/extensions";
 import type { VaultSecret } from "@/systems/vault";
 import { ownerFromRow, type ProfileOwner, type ProfileOwnerLabel } from "@/systems/profiles";
-import { DESTINATION_COPY, type DataScope } from "@/systems/workspace";
+import { destinationCopy, type DataScope } from "@/systems/workspace";
 
 import { compareStatusAttentionFirst } from "@/lib/status-tone";
 
@@ -95,10 +95,11 @@ export function isPaletteDomainSearchEnabled(
 export function workspaceLabel(
   scope: DataScope,
   workspaceId: string | null | undefined,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): string | undefined {
   if (scope.kind !== "all") return undefined;
-  if (!workspaceId) return DESTINATION_COPY.user;
+  if (!workspaceId) return destinationCopy(locale).user;
   return names.get(workspaceId) ?? workspaceId;
 }
 
@@ -254,7 +255,8 @@ export function section(
 export function projectVaultRows(
   secrets: readonly VaultSecret[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteVaultRow[] {
   return secrets.map(secret => {
     const name = secret.ref.split("/").at(-1) || secret.ref;
@@ -262,7 +264,7 @@ export function projectVaultRows(
       key: `vault:${secret.ref}`,
       label: name,
       detail: [secret.namespace, secret.kind].filter(Boolean).join(" · "),
-      workspaceLabel: workspaceLabel(scope, undefined, names),
+      workspaceLabel: workspaceLabel(scope, undefined, names, locale),
       app: "vault",
       route: vaultRoute(secret.ref),
       namespace: secret.namespace,
@@ -301,13 +303,14 @@ export function paletteAutomationViews(
 export function projectAutomationRows(
   views: readonly AutomationView[],
   scope: DataScope,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
+  locale: Locale
 ): readonly OsPaletteDomainRow[] {
   return views.map(view => ({
     key: `${view.kind}:${view.id}`,
     label: view.name,
     detail: automationSentenceText(view.sentence),
-    workspaceLabel: workspaceLabel(scope, view.workspaceId, names),
+    workspaceLabel: workspaceLabel(scope, view.workspaceId, names, locale),
     app: "automations",
     icon: AUTOMATION_START_ICON[view.start],
     route: { pathname: view.detailPath, search: {} },

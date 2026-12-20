@@ -63,7 +63,7 @@ function useLoopsCatalog(search: LoopsRouteSearch = {}) {
   );
 
   const names = new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]));
-  const projectOf = (id: string | undefined) => workspaceBadgeIdentity(id, names);
+  const projectOf = (id: string | undefined) => workspaceBadgeIdentity(id, names, locale);
   const batchEntries = loopCatalogBatchEntries(batchQuery.entries);
   const aggregate = allProjects ? loopsCatalogAggregate(batchQuery, projectOf) : undefined;
 
@@ -122,7 +122,7 @@ function useLoopsCatalog(search: LoopsRouteSearch = {}) {
   return {
     allProjects,
     aggregate,
-    workspaceLabel: loopsWorkspaceLabel(scope, projectOf(workspaceId).name),
+    workspaceLabel: loopsWorkspaceLabel(scope, projectOf(workspaceId).name, locale),
     /** Under All profiles definitions resolve for one concrete profile; the toolbar says which. */
     definitionsNote: profile.aggregate
       ? m.shell_apps_definitions_for({ destination: profile.destination }, { locale })

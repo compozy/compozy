@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 
 import { useSessionCatalog, type SessionPayload } from "@/systems/session";
-import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
+import { destinationCopy, useActiveWorkspace } from "@/systems/workspace";
 
 import { OsPaletteSessionChips } from "../components/os-palette-session-chips";
 import { OsPaletteSessionRowsSkeleton } from "../components/os-palette-skeletons";
@@ -71,7 +71,7 @@ export function useOsPaletteSessionsView({
 
   return {
     rows: [
-      ...projectPaletteSessionRows(visible, profile, {
+      ...projectPaletteSessionRows(visible, profile, locale, {
         allWorkspaces,
         workspaceNames,
         onDismiss,
@@ -160,6 +160,7 @@ function paletteSessionCounts(facets: PaletteSessionCatalog["facets"]) {
 function projectPaletteSessionRows(
   sessions: readonly SessionPayload[],
   profile: ReturnType<typeof useProfileReadScope>,
+  locale: Locale,
   {
     allWorkspaces,
     workspaceNames,
@@ -188,7 +189,7 @@ function projectPaletteSessionRows(
           allWorkspaces
             ? session.workspace_id
               ? workspaceNames.get(session.workspace_id)
-              : DESTINATION_COPY.user
+              : destinationCopy(locale).user
             : undefined
         }
       />

@@ -201,7 +201,7 @@ export function buildSessionListViewModel(
     allProjects: breadth.allProjects,
     focusedScopeName: focusedScopeName(scope, workspaces, locale),
     ownerOf: profile.ownerOf,
-    badgeOf: breadth.allProjects ? sessionBadgeResolver(workspaces, remote) : undefined,
+    badgeOf: breadth.allProjects ? sessionBadgeResolver(workspaces, remote, locale) : undefined,
     selectionKey,
     totals,
     pinned,

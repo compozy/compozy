@@ -26,7 +26,7 @@ import { OsWorkspacesWorktreeMenu } from "./os-workspaces-worktree-menu";
 import {
   WorkspaceProjectActions,
   contractHomePath,
-  DESTINATION_COPY,
+  destinationCopy,
   groupWorkspaceTree,
   type WorkspacePayload,
   type WorkspaceTreeNode,
@@ -182,7 +182,7 @@ function captionFor(
 function userCaption(locale: Locale): OsWorkspacesCaptionModel {
   return {
     key: "user",
-    title: DESTINATION_COPY.user,
+    title: destinationCopy(locale).user,
     meta: m.shell_work_outside_any_project({}, { locale }),
     path: "~",
   };

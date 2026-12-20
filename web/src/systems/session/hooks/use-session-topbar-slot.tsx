@@ -362,7 +362,7 @@ function useSessionHeader(input: UseSessionTopbarSlotInput) {
   const instance = alwaysOnMainInstance(useAgentInstances(computerId), session.id);
   const workspaces = useWorkspaces({ computerId });
   const workspaceNames = new Map((workspaces.data ?? []).map(row => [row.id, row.name]));
-  const identity = workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames);
+  const identity = workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames, locale);
   const remote = useRemoteSessionTopbar(session);
   const access = sessionAccess(input, remote.controls, isRemoteComputerId(computerId));
   const { canReadFiles, worktreeBlocked, canOperate } = access;
