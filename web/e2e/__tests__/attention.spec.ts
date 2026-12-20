@@ -326,8 +326,10 @@ test.describe("E2E-011 silent completions in the bell", () => {
       waitForBadge(runtime, second.id, "done"),
     ]);
 
-    await page.waitForTimeout(1_000);
+    await page.waitForTimeout(1_500);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
     await page.locator(bell.trigger).click();
     await expect(page.getByTestId(bell.finished)).toBeVisible();
     await expect(page.getByTestId(`os-attention-session-${first.id}`)).toBeVisible();
@@ -368,6 +370,7 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
 
     // The last child stops: the coordinator becomes done silently in the bell without a toast.
     const stopped = await fetch(
@@ -376,8 +379,10 @@ test.describe("Sessions Kanban E2E-004 waiting is not done", () => {
     );
     expect(stopped.ok).toBe(true);
     await waitForBadge(runtime, coordinator.id, "done");
-    await page.waitForTimeout(1_000);
+    await page.waitForTimeout(1_500);
     await expect(page.getByTestId("os-attention-toast-finished")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-needs-you")).toHaveCount(0);
+    await expect(page.getByTestId("os-attention-toast-agent")).toHaveCount(0);
     await page.locator(bell.trigger).click();
     await expect(page.getByTestId(`os-attention-session-${coordinator.id}`)).toBeVisible();
   });

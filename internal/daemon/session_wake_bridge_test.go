@@ -196,8 +196,9 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("wake prompt leaked claim token: %q", promptOpts.Message)
 		}
 		if !strings.Contains(promptOpts.Message, "compozy__session_clarify_answer") ||
-			!strings.Contains(promptOpts.Message, "compozy__session_events") {
-			t.Fatalf("wake prompt = %q, want actionable native tools", promptOpts.Message)
+			!strings.Contains(promptOpts.Message, "compozy__session_events") ||
+			!strings.Contains(promptOpts.Message, "compozy__notify") {
+			t.Fatalf("wake prompt = %q, want actionable native tools and escalation hint", promptOpts.Message)
 		}
 		if promptOpts.Metadata.ChildSessionID != "child-1" ||
 			promptOpts.Metadata.ChildAgentName != "researcher" ||
@@ -207,6 +208,25 @@ func TestSessionWakeBridge(t *testing.T) {
 		}
 		if err := bridge.shutdown(testutil.Context(t)); err != nil {
 			t.Fatalf("shutdown() error = %v", err)
+		}
+	})
+
+	t.Run("Should keep compozy__notify guidance within 240 runes for long child agent names", func(t *testing.T) {
+		t.Parallel()
+
+		prompt := formatSpawnWakePrompt(session.SpawnWakeEvent{
+			ChildSessionID: "sess_0123456789abcdef0123456789",
+			ChildAgentName: strings.Repeat("agent-name-", 10),
+			Reason:         session.SpawnWakeReasonNeedsAttention,
+			Badge:          session.BadgeWaitingForInput,
+			Detail:         strings.Repeat("waiting for confirmation ", 10),
+		})
+		if got := len([]rune(prompt)); got > 240 {
+			t.Fatalf("wake prompt runes = %d, want <= 240 (%q)", got, prompt)
+		}
+		if !strings.Contains(prompt, "compozy__notify") ||
+			!strings.Contains(prompt, "compozy__session_clarify_answer") {
+			t.Fatalf("wake prompt = %q, want escalation and clarify guidance preserved", prompt)
 		}
 	})
 

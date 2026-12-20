@@ -37,6 +37,26 @@ describe("attention sound (UT-069)", () => {
     expect(element.play).toHaveBeenCalledTimes(2);
   });
 
+  it("Should share the cooldown window between OS notification allowances and in-app chimes", () => {
+    let clock = 5_000;
+    const element = fakeAudio(() => Promise.resolve());
+    const player = createAttentionSoundPlayer(
+      () => element,
+      () => clock
+    );
+
+    expect(player.consumeAllowance()).toBe(true);
+    expect(player.consumeAllowance()).toBe(false);
+    player.play();
+    expect(element.play).not.toHaveBeenCalled();
+
+    clock += SOUND_COOLDOWN_MS;
+    expect(player.consumeAllowance()).toBe(true);
+    clock += SOUND_COOLDOWN_MS;
+    player.play();
+    expect(element.play).toHaveBeenCalledTimes(1);
+  });
+
   it("Should swallow an autoplay rejection without surfacing an error", async () => {
     // Browsers reject `play()` until the operator has interacted with the page.
     // Visual delivery already happened; there is nothing to report and nothing

@@ -187,20 +187,31 @@ export function useAttentionNotifier({
   }, [bellOpen]);
 
   // Dismiss stale needs-you toasts as soon as their session resolves.
+  // The attention list is cursor-paginated (100 rows per page), so when the
+  // page is full we only dismiss sessions confirmed finished; SSE resolution
+  // edges handle the rest via `onResolveNeedsYou`.
   useEffect(() => {
     const activeNeedsYouIds = new Set<string>();
     for (const row of sections.needsYou) {
       if (row.kind === "session") activeNeedsYouIds.add(row.id);
     }
+    const finishedSessionIds = new Set<string>();
+    for (const row of sections.finished) {
+      if (row.kind === "session") finishedSessionIds.add(row.id);
+    }
+    const listMayBeTruncated = activeNeedsYouIds.size >= 100;
     for (const id of toast.activeIds()) {
       const key = String(id);
       if (!key.startsWith("needs-you:")) continue;
       const sessionId = key.slice("needs-you:".length);
-      if (!activeNeedsYouIds.has(sessionId)) {
+      if (
+        finishedSessionIds.has(sessionId) ||
+        (streamLive && !listMayBeTruncated && !activeNeedsYouIds.has(sessionId))
+      ) {
         toast.dismiss(id);
       }
     }
-  }, [sections.needsYou]);
+  }, [sections.needsYou, sections.finished, streamLive]);
 
   useLayoutUpgradeToast({
     sections,
@@ -223,19 +234,24 @@ export function useAttentionNotifier({
         });
       }
     }
+    const systemArmed = systemNotificationsArmed(policy.system) && !appActive;
     // System alerts escalate only while the app cannot show a toast the
-    // operator would already see.
-    if (systemNotificationsArmed(policy.system) && !appActive) {
-      for (const delivery of batch) {
+    // operator would already see. Share the sound cooldown across OS and
+    // in-app chimes so a burst never produces a double chime or chorus.
+    if (systemArmed) {
+      const allowSystemSound = policy.sound && sound.consumeAllowance();
+      batch.forEach((delivery, index) => {
         showSystemNotification({
           ...systemNotificationContent(delivery, name => identityOfRef.current(name).label, locale),
+          silent: !(allowSystemSound && index === 0),
           onActivate: () =>
             activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth, locale),
         });
-      }
+      });
+    } else if (policy.sound) {
+      // One chime for the whole batch, throttled by the player's cooldown.
+      sound.play();
     }
-    // One chime for the whole batch, throttled by the player's cooldown.
-    if (policy.sound) sound.play();
   };
 
   // The engine's lifetime is the live stream's lifetime. That is the rule, not
@@ -249,6 +265,7 @@ export function useAttentionNotifier({
       now: () => Date.now(),
       getContext: () => contextRef.current,
       deliver: batch => renderRef.current(batch),
+      onResolveNeedsYou: sessionId => toast.dismiss(`needs-you:${sessionId}`),
     });
     engineRef.current = engine;
     const unsubscribeEdges = subscribeAttentionEdges(edge => engine.ingestEdge(edge));

@@ -17,6 +17,7 @@ import {
   DELIVERY_BATCH_MS,
   NEEDS_YOU_DEDUP_MS,
   RESOLVE_GRACE_MS,
+  SEEN_NOTIFICATION_IDS_CAP,
   takeMCPAuthDelivery,
   type AttentionDelivery,
   type AttentionDeliveryContext,
@@ -55,12 +56,14 @@ function edge(overrides: Partial<SessionAttentionEventPayload> = {}): SessionAtt
 interface Harness {
   engine: AttentionDeliveryEngine;
   batches: AttentionDelivery[][];
+  resolvedSessionIds: string[];
   setTargets: (targets: AttentionDeliveryTarget[]) => void;
   setContext: (patch: Partial<AttentionDeliveryContext>) => void;
 }
 
 function harness(initial: AttentionDeliveryTarget[] = [target()]): Harness {
   const batches: AttentionDelivery[][] = [];
+  const resolvedSessionIds: string[] = [];
   let targets = new Map(initial.map(entry => [entry.id, entry]));
   let context: AttentionDeliveryContext = {
     mutedWorkspaceIds: new Set<string>(),
@@ -72,10 +75,12 @@ function harness(initial: AttentionDeliveryTarget[] = [target()]): Harness {
     now: () => Date.now(),
     getContext: () => context,
     deliver: batch => batches.push(batch),
+    onResolveNeedsYou: sessionId => resolvedSessionIds.push(sessionId),
   });
   return {
     engine,
     batches,
+    resolvedSessionIds,
     setTargets: next => {
       targets = new Map(next.map(entry => [entry.id, entry]));
     },
@@ -95,7 +100,7 @@ afterEach(() => {
 });
 
 describe("needs-you delivery (UT-055)", () => {
-  it("Should micro-batch near-simultaneous transitions into one delivery call", () => {
+  it("Should micro-batch near-simultaneous transitions in chronological order", () => {
     const targets = ["a", "b", "c", "d", "e"].map(id => target({ id: `sess-${id}` }));
     const world = harness(targets);
     for (const entry of targets) {
@@ -109,7 +114,7 @@ describe("needs-you delivery (UT-055)", () => {
     expect(world.batches[0]).toHaveLength(5);
     expect(world.batches[0]?.every(delivery => delivery.kind === "needs-you")).toBe(true);
     expect(world.batches[0]?.map(delivery => delivery.key)).toEqual(
-      ["e", "d", "c", "b", "a"].map(id => `needs-you:sess-${id}`)
+      ["a", "b", "c", "d", "e"].map(id => `needs-you:sess-${id}`)
     );
   });
 
@@ -142,12 +147,70 @@ describe("needs-you delivery (UT-055)", () => {
     expect(world.batches[1]?.[0]?.key).toBe("needs-you:sess-1");
   });
 
-  it("Should drop stale needs-you edges whose session already resolved", () => {
+  it("Should wait for a stale done row to refresh into needs-you before dropping", () => {
     const world = harness([target({ id: "sess-1", badge: "done" })]);
     world.engine.ingestEdge(edge({ session_id: "sess-1" }));
     vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(0);
+
+    // Refetch catches up and reports the new needs-you badge inside the grace window.
+    world.setTargets([target({ id: "sess-1", badge: "waiting-for-input" })]);
+    world.engine.refresh();
+    vi.advanceTimersByTime(1);
+    expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]?.[0]?.key).toBe("needs-you:sess-1");
+
+    // An edge whose row stays done until grace expires is dropped cleanly.
+    world.setTargets([target({ id: "sess-stale", badge: "done" })]);
+    world.engine.ingestEdge(edge({ session_id: "sess-stale" }));
+    vi.advanceTimersByTime(RESOLVE_GRACE_MS + 500);
+    expect(world.batches).toHaveLength(1);
+  });
+
+  it("Should cancel pending needs-you and invoke onResolveNeedsYou when a resolution edge arrives", () => {
+    const world = harness([target({ id: "sess-1", badge: "waiting-for-input" })]);
+    world.engine.ingestEdge(edge({ session_id: "sess-1" }));
+    vi.advanceTimersByTime(50);
+    world.engine.ingestEdge(
+      edge({ session_id: "sess-1", from: "waiting-for-input", to: "running", class: "none" })
+    );
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
 
     expect(world.batches).toHaveLength(0);
+    expect(world.resolvedSessionIds).toEqual(["sess-1"]);
+  });
+
+  it("Should keep newly arrived alerts micro-batched while another edge waits on resolve", () => {
+    const world = harness([target({ id: "sess-ready" })]);
+    world.engine.ingestEdge(edge({ session_id: "sess-unlisted" }));
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(0);
+
+    // A new burst arrives while sess-unlisted is waiting on a catalog refresh.
+    world.engine.ingestEdge(edge({ session_id: "sess-ready" }));
+    vi.advanceTimersByTime(50);
+    world.engine.refresh();
+    vi.advanceTimersByTime(1);
+    // Refresh for sess-unlisted must not flush sess-ready before its 350ms batch window closes.
+    expect(world.batches).toHaveLength(0);
+
+    world.engine.ingestNotification({
+      notification_id: "ntf-batched",
+      session_id: "sess-ready",
+      workspace_id: "ws-compozy",
+      title: "Escalation",
+      body: "Needs review",
+      at: "2026-07-20T12:00:00Z",
+      profile_id: "00000000000000000000000000",
+      profile_name: "default",
+    });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS);
+
+    expect(world.batches).toHaveLength(1);
+    expect(world.batches[0]?.map(delivery => delivery.key)).toEqual([
+      "needs-you:sess-ready",
+      "agent:ntf-batched",
+    ]);
   });
 
   it("Should wait for the refetch that names the session, then drop what never arrives", () => {
@@ -310,6 +373,33 @@ describe("agent notifications (UT-083)", () => {
     vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
     expect(world.batches).toHaveLength(2);
     expect(world.batches[1]).toHaveLength(1);
+  });
+
+  it("Should bound remembered notification ids so long-lived tabs do not leak memory", () => {
+    const world = harness();
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-0",
+      title: "Title 0",
+    });
+    for (let i = 1; i <= SEEN_NOTIFICATION_IDS_CAP; i += 1) {
+      world.engine.ingestNotification({
+        ...notification,
+        notification_id: `ntf-${i}`,
+        title: `Title ${i}`,
+      });
+    }
+    vi.advanceTimersByTime(AGENT_NOTIFICATION_DEDUP_MS + DELIVERY_BATCH_MS + 1);
+    const before = world.batches.length;
+
+    // ntf-0 was evicted once SEEN_NOTIFICATION_IDS_CAP newer ids arrived.
+    world.engine.ingestNotification({
+      ...notification,
+      notification_id: "ntf-0",
+      title: "Title 0",
+    });
+    vi.advanceTimersByTime(DELIVERY_BATCH_MS + 1);
+    expect(world.batches).toHaveLength(before + 1);
   });
 
   it("Should apply the same focus and mute rules as any other delivery", () => {

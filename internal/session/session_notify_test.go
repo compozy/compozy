@@ -464,6 +464,127 @@ func TestApprovalExpiryNotification(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should suppress expiry notifications for child and subagent sessions", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newNotifyTestManager()
+		events, cancel, err := manager.SubscribeSessionCatalogEvents(t.Context(),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		event := (acp.AgentEvent{
+			Type: acp.EventTypePermission, Action: "edit", Resource: "docs/guide.md", Decision: "reject_once",
+		}).WithResolvedBy("timeout")
+		suppressed := []*Session{
+			{
+				ID: "child-expiry", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-expiry",
+				Lineage: &store.SessionLineage{ParentSessionID: "parent-1", Kind: store.LineageKindSpawn},
+			},
+			{
+				ID: "subagent-expiry", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-expiry",
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "parent-1", Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
+				},
+			},
+		}
+		for _, current := range suppressed {
+			manager.notifyManagedPromptEvent(t.Context(), current, nil, event)
+		}
+		select {
+		case received := <-events:
+			t.Fatalf("suppressed child/subagent expiry published: %+v", received)
+		default:
+		}
+	})
+}
+
+func TestResolveOperatorNotificationTarget(t *testing.T) {
+	t.Parallel()
+
+	parent := &Info{ID: "sess-parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}
+	sessions := map[string]*Info{
+		"sess-parent": parent,
+		"sess-child": {
+			ID: "sess-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn},
+		},
+		"sess-grandchild": {
+			ID: "sess-grandchild", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-child", Kind: store.LineageKindSpawn},
+		},
+		"sess-triage": {
+			ID: "sess-triage", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Type:    SessionTypeTriage,
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn},
+		},
+		"sess-other-ws": {
+			ID: "sess-other-ws", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-2",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn},
+		},
+		"sess-other-ws-child": {
+			ID: "sess-other-ws-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-other-ws", Kind: store.LineageKindSpawn},
+		},
+		"sess-cycle-a": {
+			ID: "sess-cycle-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-cycle-b", Kind: store.LineageKindSpawn},
+		},
+		"sess-cycle-b": {
+			ID: "sess-cycle-b", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{ParentSessionID: "sess-cycle-a", Kind: store.LineageKindSpawn},
+		},
+		"sess-subagent": {
+			ID: "sess-subagent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			Lineage: &store.SessionLineage{
+				ParentSessionID: "sess-parent", Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole,
+			},
+		},
+	}
+	lookup := func(_ context.Context, id string) (*Info, error) {
+		info, ok := sessions[id]
+		if !ok {
+			return nil, ErrSessionNotFound
+		}
+		return info, nil
+	}
+
+	t.Run("Should allow root caller and public same-scope descendants", func(t *testing.T) {
+		t.Parallel()
+		for _, targetID := range []string{"", "sess-parent", "sess-child", "sess-grandchild"} {
+			got, err := ResolveOperatorNotificationTarget(t.Context(), lookup, parent, targetID)
+			if err != nil {
+				t.Fatalf("ResolveOperatorNotificationTarget(%q) error = %v", targetID, err)
+			}
+			wantID := cmp.Or(targetID, parent.ID)
+			if got.ID != wantID {
+				t.Fatalf("ResolveOperatorNotificationTarget(%q) = %q, want %q", targetID, got.ID, wantID)
+			}
+		}
+	})
+
+	t.Run("Should reject child and subagent callers directly notifying operator", func(t *testing.T) {
+		t.Parallel()
+		for _, caller := range []*Info{sessions["sess-child"], sessions["sess-subagent"]} {
+			_, err := ResolveOperatorNotificationTarget(t.Context(), lookup, caller, "")
+			if !errors.Is(err, ErrInvalidNotification) {
+				t.Fatalf("caller %q error = %v, want ErrInvalidNotification", caller.ID, err)
+			}
+		}
+	})
+
+	t.Run("Should reject non-public, cross-workspace, and cyclic targets", func(t *testing.T) {
+		t.Parallel()
+		for _, targetID := range []string{
+			"sess-triage", "sess-other-ws", "sess-other-ws-child", "sess-cycle-a", "sess-missing",
+		} {
+			_, err := ResolveOperatorNotificationTarget(t.Context(), lookup, parent, targetID)
+			if !errors.Is(err, ErrInvalidNotification) {
+				t.Fatalf("target %q error = %v, want ErrInvalidNotification", targetID, err)
+			}
+		}
+	})
 }
 
 func TestUserScopeSourceNotification(t *testing.T) {

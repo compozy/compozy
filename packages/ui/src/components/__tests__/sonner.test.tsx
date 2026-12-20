@@ -1,8 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "../sonner";
 import { toast } from "../sonner-toast";
+
+afterEach(() => {
+  act(() => {
+    toast.dismiss();
+  });
+});
 
 describe("Toaster", () => {
   it("Should mount the Sonner root region", () => {
@@ -56,14 +62,53 @@ describe("Toaster", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("Should keep visible stacked toasts pointer-interactive while hidden overflow stays non-interactive", async () => {
-    render(<Toaster position="top-right" visibleToasts={3} />);
+  it("Should stack custom toasts to visibleToasts, hide overflow from interaction, and expand on hover", async () => {
+    render(<Toaster position="top-right" expand={false} visibleToasts={3} />);
     act(() => {
-      toast.info("Stacked toast notice", { duration: Infinity });
+      for (const label of ["First", "Second", "Third", "Fourth"]) {
+        toast.custom(
+          () => (
+            <div data-testid={`card-${label}`}>
+              <span>{label}</span>
+            </div>
+          ),
+          { id: `custom-${label}`, duration: Infinity }
+        );
+      }
     });
-    const body = await screen.findByText("Stacked toast notice");
-    const notice = body.closest<HTMLElement>("[data-sonner-toast]");
-    expect(notice?.className).toContain("data-[visible=true]:pointer-events-auto");
-    expect(notice?.className).toContain("data-[visible=false]:pointer-events-none");
+
+    await screen.findByText("Fourth");
+    const items = Array.from(document.querySelectorAll<HTMLElement>("[data-sonner-toast]"));
+    expect(items).toHaveLength(4);
+
+    const visibleItems = items.filter(item => item.getAttribute("data-visible") === "true");
+    const hiddenItems = items.filter(item => item.getAttribute("data-visible") === "false");
+    expect(visibleItems).toHaveLength(3);
+    expect(hiddenItems).toHaveLength(1);
+
+    const front = items[0];
+    const hidden = hiddenItems[0];
+    expect(front?.getAttribute("data-front")).toBe("true");
+    expect(front?.getAttribute("data-styled")).toBe("false");
+    expect(front?.getAttribute("data-expanded")).toBe("false");
+    expect(front?.className).toContain("data-[visible=true]:pointer-events-auto");
+    expect(front?.className).toContain(
+      "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-title]>*>*]:opacity-0"
+    );
+    expect(front?.className).not.toContain("[&>*>*]:opacity-0");
+    expect(hidden?.className).toContain("data-[visible=false]:invisible");
+    expect(hidden?.className).toContain("data-[visible=false]:pointer-events-none");
+    expect(hidden?.className).toContain("data-[visible=false]:[&_*]:pointer-events-none");
+
+    const list = document.querySelector<HTMLElement>("[data-sonner-toaster]");
+    if (!list) throw new Error("Expected Sonner toaster list");
+    fireEvent.mouseEnter(list);
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("true");
+    });
+    fireEvent.mouseLeave(list);
+    await waitFor(() => {
+      expect(front?.getAttribute("data-expanded")).toBe("false");
+    });
   });
 });

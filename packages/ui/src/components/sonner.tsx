@@ -48,11 +48,14 @@ function Toaster({
           ...toastOptions?.classNames,
           toast: cn(
             toastOptions?.classNames?.toast,
-            "data-[visible=true]:pointer-events-auto data-[visible=false]:pointer-events-none",
-            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*]:h-full",
-            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*]:overflow-hidden",
-            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&>*>*]:opacity-0",
-            "[&>*>*]:transition-opacity [&>*>*]:duration-200"
+            "data-[visible=true]:pointer-events-auto",
+            "data-[visible=false]:invisible data-[visible=false]:pointer-events-none data-[visible=false]:[&_*]:pointer-events-none",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-content]]:h-full",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-title]]:h-full",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-title]>*]:h-full",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-title]>*]:overflow-hidden",
+            "data-[expanded=false]:data-[front=false]:data-[styled=false]:[&_[data-title]>*>*]:opacity-0",
+            "[&_[data-title]>*>*]:transition-opacity [&_[data-title]>*>*]:duration-200"
           ),
           actionButton: cn(toastOptions?.classNames?.actionButton, "pointer-events-auto"),
           cancelButton: cn(toastOptions?.classNames?.cancelButton, "pointer-events-auto"),

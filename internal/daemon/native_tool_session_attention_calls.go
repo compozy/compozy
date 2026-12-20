@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/compozy/compozy/internal/session"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -52,23 +51,17 @@ func (n *daemonNativeTools) notifyOperator(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	target := info
-	if targetID := strings.TrimSpace(input.TargetSessionID); targetID != "" && targetID != info.ID {
-		candidate, candidateErr := n.nativeSessionInWorkspace(ctx, scope, req.ToolID, workspaceID, targetID)
-		if candidateErr != nil {
-			return toolspkg.ToolResult{}, candidateErr
+	target, err := session.ResolveOperatorNotificationTarget(
+		ctx,
+		n.deps.Sessions.Status,
+		info,
+		input.TargetSessionID,
+	)
+	if err != nil {
+		if errors.Is(err, session.ErrInvalidNotification) {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 		}
-		within, hierarchyErr := n.nativeCallerWithinHierarchy(ctx, candidate.ID, info.ID)
-		if hierarchyErr != nil {
-			return toolspkg.ToolResult{}, hierarchyErr
-		}
-		if !within {
-			return toolspkg.ToolResult{}, nativeInputError(
-				req.ToolID,
-				errors.New("target_session_id must be the caller session or one of its descendants"),
-			)
-		}
-		target = candidate
+		return toolspkg.ToolResult{}, err
 	}
 	publisher, ok := n.deps.Sessions.(operatorNotificationPublisher)
 	if !ok {

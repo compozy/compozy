@@ -23,6 +23,8 @@ export interface SystemNotificationOptions {
   body?: string;
   /** Collapses repeats of the same subject in the platform's own stack. */
   tag?: string;
+  /** Suppresses the platform notification sound when another alert already chimed. */
+  silent?: boolean;
   onActivate?: () => void;
 }
 
@@ -73,6 +75,7 @@ export function showSystemNotification(options: SystemNotificationOptions): bool
     const notification = new window.Notification(options.title, {
       ...(options.body ? { body: options.body } : {}),
       ...(options.tag ? { tag: options.tag } : {}),
+      ...(options.silent !== undefined ? { silent: options.silent } : {}),
     });
     notification.onclick = () => {
       window.focus();

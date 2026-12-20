@@ -201,7 +201,11 @@ func childWakeAdmitted(
 func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
 	child := event.ChildSessionID
 	if event.ChildAgentName != "" {
-		child += " (" + event.ChildAgentName + ")"
+		name := event.ChildAgentName
+		if !event.EndedEarly {
+			name = truncateWakeRunes(name, 28)
+		}
+		child += " (" + name + ")"
 	}
 	lines := []string{
 		"Session wake: child session " + child + " reported " + string(event.Badge) + ".",
@@ -224,6 +228,14 @@ func sessionWakePromptMessage(event session.SpawnWakeEvent) string {
 	return session.SanitizeSpawnWakeText(strings.Join(lines, "\n"))
 }
 
+func truncateWakeRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
 func sessionWakeKind(event session.SpawnWakeEvent) string {
 	if event.Automatic {
 		return session.SpawnWakeKindChildSettled
@@ -244,9 +256,9 @@ func sessionWakeAction(event session.SpawnWakeEvent) string {
 	}
 	switch event.Badge {
 	case session.BadgeWaitingForInput:
-		return "Use compozy__session_clarify_answer or compozy__session_events to act, or compozy__notify to escalate."
+		return "Use compozy__session_clarify_answer or compozy__session_events, or compozy__notify to escalate."
 	case session.BadgeWaitingForAuth:
-		return "Use compozy__session_approve or compozy__session_events to act, or compozy__notify to escalate."
+		return "Use compozy__session_approve or compozy__session_events, or compozy__notify to escalate."
 	case session.BadgeDone:
 		return "Read its answer with compozy__session_history limit 1; notify_on_complete returns answers inline."
 	default:

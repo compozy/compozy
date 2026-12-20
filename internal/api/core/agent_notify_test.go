@@ -139,6 +139,16 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 					Kind:            store.LineageKindContinue,
 				},
 			},
+			"sess-triage": {
+				ID:          "sess-triage",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-1",
+				Type:        session.SessionTypeTriage,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: "sess-parent",
+					Kind:            store.LineageKindSpawn,
+				},
+			},
 		}
 		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 			info, ok := sessions[id]
@@ -162,7 +172,7 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			t.Fatalf("escalated request = %#v, want child target + parent rate limit", got)
 		}
 
-		for _, rejected := range []string{"sess-other", "sess-continued", "sess-missing"} {
+		for _, rejected := range []string{"sess-other", "sess-continued", "sess-triage", "sess-missing"} {
 			resp := performAgentNotify(
 				t, manager,
 				[]byte(`{"title":"Nope","target_session_id":"`+rejected+`"}`),
@@ -171,6 +181,11 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			if resp.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("target %s status/body = %d/%s, want 422", rejected, resp.Code, resp.Body.String())
 			}
+		}
+
+		childResp := performAgentNotifyAs(t, manager, []byte(`{"title":"Direct from child"}`), "sess-child")
+		if childResp.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("child caller status/body = %d/%s, want 422", childResp.Code, childResp.Body.String())
 		}
 	})
 }
@@ -194,6 +209,20 @@ func performAgentNotify(
 	withIdentity bool,
 ) *httptest.ResponseRecorder {
 	t.Helper()
+	sessionID := ""
+	if withIdentity {
+		sessionID = "sess-parent"
+	}
+	return performAgentNotifyAs(t, manager, body, sessionID)
+}
+
+func performAgentNotifyAs(
+	t *testing.T,
+	manager *notifyStubSessionManager,
+	body []byte,
+	sessionID string,
+) *httptest.ResponseRecorder {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
@@ -204,8 +233,8 @@ func performAgentNotify(
 	req := httptest.NewRequestWithContext(
 		t.Context(), http.MethodPost, "/api/agent/notify", bytes.NewReader(body),
 	)
-	if withIdentity {
-		req.Header.Set(agentidentity.HeaderSessionID, "sess-parent")
+	if sessionID != "" {
+		req.Header.Set(agentidentity.HeaderSessionID, sessionID)
 		req.Header.Set(agentidentity.HeaderAgent, "coder")
 	}
 	router.ServeHTTP(recorder, req)
