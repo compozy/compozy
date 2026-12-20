@@ -51,6 +51,12 @@ export function resolveDeviceLocale(): Locale {
   return resolveLocale("system", languages?.length ? languages : [language]);
 }
 
+export function subscribeDeviceLocale(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("languagechange", listener);
+  return () => window.removeEventListener("languagechange", listener);
+}
+
 export function localeLanguageOptions(): LanguageOption[] {
   return locales.map(value => ({
     value,

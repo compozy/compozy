@@ -937,6 +937,91 @@ describe("OsDock", () => {
     }
   );
 
+  it("Should update the System flag on device languagechange and re-sync highlight on reopen", async () => {
+    const user = userEvent.setup();
+    const originalPreference = getLocalePreference();
+    const originalLanguages = Object.getOwnPropertyDescriptor(window.navigator, "languages");
+    const originalLanguage = Object.getOwnPropertyDescriptor(window.navigator, "language");
+    try {
+      setLocalePreference("pt-BR");
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["en-US"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "en-US",
+      });
+
+      renderDock(
+        <DesktopDock
+          badges={{}}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+
+      const trigger = screen.getByRole("button", { name: "Idioma" });
+      await user.click(trigger);
+      const systemOption = await screen.findByRole("option", { name: "Sistema" });
+      expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+        "data-locale",
+        "en"
+      );
+
+      Object.defineProperty(window.navigator, "languages", {
+        configurable: true,
+        value: ["pt-BR"],
+      });
+      Object.defineProperty(window.navigator, "language", {
+        configurable: true,
+        value: "pt-BR",
+      });
+      act(() => {
+        window.dispatchEvent(new Event("languagechange"));
+      });
+      await waitFor(() =>
+        expect(systemOption.querySelector('[data-slot="locale-flag"]')).toHaveAttribute(
+          "data-locale",
+          "pt-BR"
+        )
+      );
+
+      const search = screen.getByPlaceholderText("Buscar idioma…");
+      await user.type(search, "english");
+      expect(screen.getByRole("option", { name: "English" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await user.keyboard("{Escape}");
+
+      await user.click(trigger);
+      const reopenedSearch = await screen.findByPlaceholderText("Buscar idioma…");
+      await waitFor(() => expect(reopenedSearch).toHaveFocus());
+      const reopenedPortuguese = screen.getByRole("option", {
+        name: "Português (Brasil)",
+      });
+      await waitFor(() => expect(reopenedPortuguese).toHaveAttribute("aria-selected", "true"));
+      await user.keyboard("{Enter}");
+      expect(getLocalePreference()).toBe("pt-BR");
+    } finally {
+      if (originalLanguages) {
+        Object.defineProperty(window.navigator, "languages", originalLanguages);
+      } else {
+        Reflect.deleteProperty(window.navigator, "languages");
+      }
+      if (originalLanguage) {
+        Object.defineProperty(window.navigator, "language", originalLanguage);
+      } else {
+        Reflect.deleteProperty(window.navigator, "language");
+      }
+      act(() => {
+        setLocalePreference(originalPreference);
+      });
+    }
+  });
+
   it("Should put the theme toggle and Settings in the rail foot, outside the launcher navigation", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();

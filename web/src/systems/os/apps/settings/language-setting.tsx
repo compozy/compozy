@@ -15,12 +15,14 @@ export function LanguageSetting() {
   const preference = useLocalePreference();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [highlighted, setHighlighted] = useState<string>(preference);
   const label = m.shell_language_label({}, { locale });
   const currentLabel = languageTriggerLabel(preference, locale);
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     setSearch("");
+    if (nextOpen) setHighlighted(preference);
   }
 
   function handleSelect(value: LocalePreference) {
@@ -65,7 +67,7 @@ export function LanguageSetting() {
             aria-label={label}
             inputPlaceholder={m.shell_language_search({}, { locale })}
             inputProps={{ value: search, onValueChange: setSearch }}
-            commandProps={{ label, defaultValue: preference }}
+            commandProps={{ label, value: highlighted, onValueChange: setHighlighted }}
           >
             <OsLanguageComboboxList
               locale={locale}

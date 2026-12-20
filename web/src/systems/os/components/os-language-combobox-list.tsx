@@ -10,10 +10,12 @@ import {
   LocaleFlag,
 } from "@compozy/ui";
 import { Monitor } from "@compozy/ui/icons";
+import { useSyncExternalStore } from "react";
 
 import {
   localeLanguageOptions,
   resolveDeviceLocale,
+  subscribeDeviceLocale,
   systemLanguageOption,
 } from "../lib/language-options";
 
@@ -35,7 +37,11 @@ export function OsLanguageComboboxList({
   onSelect,
   showHelp = true,
 }: OsLanguageComboboxListProps) {
-  const deviceLocale = resolveDeviceLocale();
+  const deviceLocale = useSyncExternalStore(
+    subscribeDeviceLocale,
+    resolveDeviceLocale,
+    resolveDeviceLocale
+  );
   const explicitOptions = localeLanguageOptions();
   const systemOption = systemLanguageOption(locale, deviceLocale);
 
