@@ -5295,5 +5295,7 @@
     "cli: get agent": "cli: falha ao consultar o agente",
     "cli: list roles": "cli: falha ao listar as funções",
     "cli: get role": "cli: falha ao consultar a função",
-    "unknown agent memory operation": "operação de memória do agente desconhecida"
+    "unknown agent memory operation": "operação de memória do agente desconhecida",
+    "session_not_found: Session %s not found.": "session_not_found: sessão %s não encontrada.",
+    "subagent_not_found: subagent %s not found": "subagent_not_found: subagente %s não encontrado"
 }

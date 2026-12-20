@@ -5666,3 +5666,43 @@ func TestAgentClientLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentLookupLanguage(t *testing.T) {
+	for _, item := range []struct {
+		name       string
+		list       bool
+		english    string
+		translated string
+	}{
+		{"Should keep the parent ID", true, "session_not_found: Session active not found.",
+			"session_not_found: sessão active não encontrada."},
+		{"Should keep the subagent ID", false, "subagent_not_found: subagent active not found",
+			"subagent_not_found: subagente active não encontrado"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/sessions/active" {
+						return newHTTPResponse(200, "{\"session\":{\"id\":\"active\",\"workspace_id\":\"ws\"}}"), nil
+					}
+					return newHTTPResponse(404, "{\"code\":\"subagent_error\",\"error\":\"request refused\"}"), nil
+				})},
+			}
+			var err error
+			if item.list {
+				_, err = client.ListSessionSubagents(t.Context(), "active", SubagentListQuery{})
+			} else {
+				_, err = client.GetSubagent(t.Context(), "ws", "active")
+			}
+			if err == nil || err.Error() != item.english || cliExitCodeForError(err) != 1 {
+				t.Fatalf("subagent lookup error = %v", err)
+			}
+			got, ok := renderHumanExecutionError(err)
+			if !ok || !strings.HasSuffix(got, item.translated) {
+				t.Fatalf("human lookup error = %q", got)
+			}
+		})
+	}
+}
